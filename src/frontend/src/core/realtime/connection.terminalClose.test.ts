@@ -1,0 +1,247 @@
+/**
+ * core/realtime/connection.terminalClose.test.ts
+ * ---------------------------------------------------------------------------
+ * #856: the shared hub connection after a TERMINAL close that is not a sign-out (auto-reconnect
+ * exhausted, e.g. repeated 403s when the principal changed), against the REAL wrapper over fake
+ * hub connections (`@/test/fakeHubConnection`), on fake timers:
+ *  - a terminal close rebuilds ONCE with the current token and recovers;
+ *  - the rebuild budget is refilled only after STABLE_CONNECTION_MS of staying connected (and a
+ *    reconnecting episode cancels that timer), so a hub that accepts and then drops us cannot
+ *    loop: at most one rebuild per window;
+ *  - no rebuild when signed out or after a deliberate stop();
+ *  - a listener that synchronously restarts on the close owns the restart (one new connection);
+ *  - a late frame from the abandoned connection reaches nobody;
+ *  - a failed rebuild announces the loss only if its connection is still the current one;
+ *  - the pre-existing stop() semantics this relies on (a consumer restarting on 'stopped' builds
+ *    one connection; a stop during a start in flight leaves no overtaken connection live).
+ *
+ * An exercise switch is NOT handled here: the console reloads the page instead.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HubConnectionState, STABLE_CONNECTION_MS } from './connection'
+import type { RealtimeStateReason } from './connection'
+import { clearTokens, setTokens } from '@/core/auth/tokenStore'
+import { createFakeTransport } from '@/test/fakeHubConnection'
+import type { FakeTransport } from '@/test/fakeHubConnection'
+
+const flush = () => vi.advanceTimersByTimeAsync(0)
+
+interface Seen {
+  readonly state: HubConnectionState
+  readonly reason: RealtimeStateReason | undefined
+}
+
+function observe(transport: FakeTransport): Seen[] {
+  const seen: Seen[] = []
+  transport.connection.onStateChange((state, reason) => seen.push({ state, reason }))
+  return seen
+}
+
+const reasonlessLoss = (seen: Seen[]) =>
+  seen.filter(s => s.state === HubConnectionState.Disconnected && s.reason === undefined).length
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  setTokens({ token: 'token-exercise-A' })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  clearTokens()
+})
+
+describe('stop() semantics the rebuild relies on', () => {
+  it('a consumer that restarts on "stopped" builds exactly one connection', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.connection.onStateChange((_state, reason) => {
+      if (reason === 'stopped') void transport.connection.start().catch(() => {})
+    })
+
+    void transport.connection.stop() // a sign-in's reset
+    await flush()
+
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.connection.state).toBe(HubConnectionState.Connected)
+  })
+
+  it('a stop during a start in flight leaves no overtaken connection live', async () => {
+    let hold: { release: () => void } | undefined
+    const transport = createFakeTransport((fake, index) => {
+      if (index === 0) {
+        fake.completesDespiteStop = true // a transport that finishes its handshake anyway
+        hold = fake.holdStart()
+      }
+    })
+    transport.connection.subscribe('X', () => {})
+    const inFlight = transport.connection.start()
+    inFlight.catch(() => {})
+
+    void transport.connection.stop()
+    hold?.release()
+    await flush()
+    await flush()
+    expect(transport.fakes[0]?.state).toBe(HubConnectionState.Disconnected)
+
+    await transport.connection.start()
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.fakes[0]?.state).toBe(HubConnectionState.Disconnected)
+    expect(transport.latest().state).toBe(HubConnectionState.Connected)
+  })
+})
+
+describe('terminal close that is not a sign-out', () => {
+  it('rebuilds once with the current token and recovers', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    setTokens({ token: 'token-exercise-B' })
+
+    transport.latest().triggerClose()
+    await flush()
+
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.latest().startedWithToken).toBe('token-exercise-B')
+    expect(transport.connection.state).toBe(HubConnectionState.Connected)
+  })
+
+  it('a hub that keeps refusing gets one rebuild, then the loss is announced (no storm)', async () => {
+    const transport = createFakeTransport((fake, index) => {
+      if (index >= 1) fake.startImpl = () => Promise.reject(new Error('403'))
+    })
+    const seen = observe(transport)
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+
+    transport.latest().triggerClose()
+    await flush()
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS * 3)
+
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.latest().startCallCount).toBe(1)
+    expect(reasonlessLoss(seen)).toBeGreaterThan(0)
+    expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
+  })
+
+  it('a rebuilt connection that connects and then drops again and again: one rebuild per window, no loop', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+
+    transport.latest().triggerClose() // rebuild #1 (budget spent)
+    await flush()
+    expect(transport.fakes).toHaveLength(2)
+
+    for (let i = 0; i < 6; i += 1) {
+      await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS - 1000) // never stable long enough
+      transport.latest().triggerClose()
+      await flush()
+    }
+    expect(transport.fakes).toHaveLength(2) // no further rebuild
+    expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
+  })
+
+  it('refills the budget after the connection stayed up for STABLE_CONNECTION_MS', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.latest().triggerClose()
+    await flush()
+    expect(transport.fakes).toHaveLength(2)
+
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS)
+    transport.latest().triggerClose()
+    await flush()
+    expect(transport.fakes).toHaveLength(3)
+  })
+
+  it('does not rebuild when signed out, nor a connection a deliberate stop() abandoned', async () => {
+    const signedOut = createFakeTransport()
+    signedOut.connection.subscribe('X', () => {})
+    await signedOut.connection.start()
+    clearTokens()
+    signedOut.latest().triggerClose()
+    await flush()
+    expect(signedOut.fakes).toHaveLength(1)
+
+    setTokens({ token: 'token-exercise-A' })
+    const stopped = createFakeTransport()
+    stopped.connection.subscribe('X', () => {})
+    await stopped.connection.start()
+    await stopped.connection.stop()
+    await flush()
+    expect(stopped.fakes).toHaveLength(1)
+  })
+
+  it('a listener that restarts synchronously on the close owns the restart: one new connection', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.connection.onStateChange(state => {
+      if (state !== HubConnectionState.Disconnected) return
+      void transport.connection.start().catch(() => {})
+    })
+
+    transport.latest().triggerClose()
+    await flush()
+
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.fakes[0]?.startCallCount).toBe(1) // the dead connection was not revived
+    expect(transport.latest().startCallCount).toBe(1)
+  })
+
+  it('a late frame from the dead connection after the rebuild reaches nobody', async () => {
+    const transport = createFakeTransport()
+    const received: unknown[] = []
+    transport.connection.subscribe('PostReceived', p => received.push(p))
+    await transport.connection.start()
+    const dead = transport.latest()
+
+    dead.triggerClose()
+    await flush()
+    dead.emit('PostReceived', 'late-from-dead')
+    transport.latest().emit('PostReceived', 'from-rebuilt')
+
+    expect(received).toEqual(['from-rebuilt'])
+  })
+
+  it('a failed rebuild that a stop() overtook does not announce a reasonless loss', async () => {
+    let hold: { fail: () => void } | undefined
+    const transport = createFakeTransport((fake, index) => {
+      if (index === 1) hold = fake.holdStart()
+    })
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    const seen = observe(transport)
+
+    transport.latest().triggerClose() // rebuild started, held
+    await flush()
+    expect(reasonlessLoss(seen)).toBe(1) // the close itself
+    void transport.connection.stop() // a stop overtakes the rebuild
+    await transport.connection.start() // and a consumer starts its own connection
+    hold?.fail() // now the overtaken rebuild's start fails
+    await flush()
+
+    expect(reasonlessLoss(seen)).toBe(1)
+    expect(transport.latest().state).toBe(HubConnectionState.Connected)
+  })
+})
+
+describe('the stable timer', () => {
+  it('a reconnecting episode cancels the stable timer, so it cannot refill the budget meanwhile', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.latest().triggerClose() // rebuild #1: budget spent, stable timer armed
+    await flush()
+    expect(transport.fakes).toHaveLength(2)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    transport.latest().triggerReconnecting() // SignalR is reconnecting: not stable any more
+    await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS * 2)
+    transport.latest().triggerClose() // the reconnect gave up
+
+    await flush()
+    expect(transport.fakes).toHaveLength(2) // the budget was never refilled: no second rebuild
+  })
+})

@@ -40,14 +40,11 @@
  * `../services/staffAssignmentsService.ts` for the mock seam
  * (`USE_MOCK_DATA`) that lets this render fully with no backend.
  *
- * SCOPE REFRESH (staff-navigation/04, COR-073 — the follow-up this header used
- * to flag as a KNOWN LIMITATION, now built): `ExerciseContextProvider` is no
- * longer mount-once. `useSetActiveExercise` re-resolves the scope FROM THE
- * SERVER on success and commits it atomically, so every `useExerciseContext()`
- * consumer — `StaffHeader`'s exercise-name badge above all — follows a switch
- * with no page reload and no remount. See that hook's header for the
- * cancel → re-resolve → commit → reset ordering guarantee.
- *
+ * SWITCHING RELOADS THE CONSOLE (#856, superseding staff-navigation/04's in-place re-resolve):
+ * `useSetActiveExercise` stops the hub, POSTs the switch and, on success (or an ambiguous
+ * failure), reloads into the staff root so boot re-resolves the scope from the server and builds
+ * every store fresh. `ExerciseContextProvider.refresh` still exists for the other callers
+ * (exercise lifecycle actions); see the hook's header for the reasoning and residual risk.
  * WHY `justSwitchedTo` SURVIVES (it is no longer the mechanism, and no longer
  * a workaround for a missing one): the switch mutation's own 200 response is
  * the server's statement of which assignment is now active, and this component

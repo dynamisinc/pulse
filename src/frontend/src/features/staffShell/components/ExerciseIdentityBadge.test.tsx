@@ -8,7 +8,8 @@
  *  - the menu lists every exercise (name + role) and marks the active one with
  *    the TEXT "Active" (plus a check icon; never color alone);
  *  - choosing another exercise calls the existing switch path (the
- *    `setActiveExercise` service via `useSetActiveExercise`) and closes the menu;
+ *    `setActiveExercise` service via `useSetActiveExercise`), which RELOADS the console into the
+ *    staff root (#856), and closes the menu;
  *  - a failed switch shows its error inside the menu and keeps it open;
  *  - Escape closes the menu and returns focus to the trigger;
  *  - Enter opens it from the keyboard.
@@ -188,8 +189,14 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('choosing another exercise calls the existing switch path and closes the menu', async () => {
+  it('choosing another exercise calls the existing switch path, reloads, and closes the menu', async () => {
     mockSetActiveExercise.mockResolvedValue(BRAVO)
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
     const user = userEvent.setup()
     renderBadge()
 
@@ -198,8 +205,9 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
 
     await waitFor(() => expect(mockSetActiveExercise).toHaveBeenCalledTimes(1))
     expect(mockSetActiveExercise.mock.calls[0]?.[0]).toBe('ex-bravo')
-    await waitFor(() => expect(mockRefreshExerciseScope).toHaveBeenCalled())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/staff'))
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
   })
 
   it('choosing the already-active exercise just closes the menu (no switch call)', async () => {

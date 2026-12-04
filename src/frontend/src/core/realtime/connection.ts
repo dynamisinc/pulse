@@ -47,35 +47,22 @@
  *     connection was actually up or coming up) so a consumer can tell a deliberate
  *     stop from "auto-reconnect exhausted" and re-attach instead of giving up.
  *
- * EXERCISE SWITCH + TERMINAL CLOSE (#856). A staff exercise switch rewrites the session's principal
- * server-side WITHOUT a sign-in, so nothing above ran `stop()`. The server already cuts the
- * session's hub connections on a switch (`StaffAssignmentService.SetActiveExerciseAsync` ->
- * `RevokeAsync`), and SignalR's automatic reconnect then rejoins as exercise B - at a moment the
- * console has not yet committed B's scope - while, since the ASP.NET Core servicing update, a
- * long-poll/SSE request whose user changed is refused (403). So the client owns the transition:
- *   - `stop('scope-changed')` BEFORE the switch request: A's frames stop at once and the
- *     auto-reconnect cannot deliver B frames early. The reason `'scope-changed'` (not
- *     `'stopped'`) tells consumers this is a missed-push window - they mark a gap and resync
- *     once the connection is back - and that nobody should restart it yet.
- *   - SUSPENSION. `stop('scope-changed')` also SUSPENDS the connection: while suspended,
- *     `start()` builds nothing and REJECTS quietly (`SUSPENDED`), so a consumer's recovery driver
- *     (the feed's poll loop, a re-attach) cannot reopen the hub mid-switch, nor after a switch
- *     whose scope could not be re-resolved (fail closed). Rejecting is the honest answer: the
- *     connection is not up, so a consumer keeps whatever fallback it has. Only `resume()` or a
- *     plain `stop()` (sign-out / sign-in, via the session reset) lifts it, so a sign-out in the
- *     middle of a switch cannot strand the next identity's connection.
- *   - `resume()` once the new scope has been committed: lifts the suspension and starts on the
- *     current token, with every handler re-attached. It does nothing when no handler is
- *     subscribed or nobody is signed in, and it never rejects. If the connection is somehow
- *     already Connected it announces `Connected` again, so gap consumers still resync under the
- *     new scope.
- *     If the switch fails to re-resolve, nobody calls it and the hub stays stopped.
- *   - a TERMINAL close that is not a sign-out (auto-reconnect exhausted, e.g. repeated 403s):
- *     rebuild ONCE with the current token. The attempt budget is spent when it is made and is
- *     refilled only after a connection has stayed Connected for `STABLE_CONNECTION_MS`, so a hub
- *     that accepts and then drops us cannot make a loop: at most one rebuild per window, then
- *     consumers' own polling fallback / recovery driver takes over. No rebuild when no token is
- *     stored (signed out: fail closed).
+ * TERMINAL CLOSE THAT IS NOT A SIGN-OUT (#856). Since the ASP.NET Core servicing update the server
+ * refuses a long-poll/SSE request whose user differs from its negotiate request (403), so a
+ * connection can end for good (auto-reconnect exhausted) while the session is still signed in.
+ * The connection rebuilds ONCE with the current token. The attempt budget is spent when the
+ * rebuild is made and is refilled only after a connection has stayed Connected for
+ * `STABLE_CONNECTION_MS` (a reconnecting episode cancels that timer), so a hub that accepts and
+ * then drops us cannot make a loop: at most one rebuild per window, then consumers' own polling
+ * fallback / recovery driver takes over. No rebuild when no token is stored (signed out: fail
+ * closed), none for a connection a deliberate `stop()` abandoned, and a failed rebuild announces
+ * the loss only if it is still the current connection. The dead connection and its start memo
+ * are dropped BEFORE listeners hear the close, so a listener that calls `start()` straight away
+ * builds a fresh connection instead of reviving the dead one.
+ *
+ * A staff EXERCISE SWITCH does not go through any of this: the console reloads the page
+ * (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope from the server
+ * and builds every store and this connection fresh.
  *
  * TESTABILITY. `createRealtimeConnection({ hubUrl, buildConnection })` lets a
  * test point the connection at a fake transport (or override the hub URL)
@@ -88,7 +75,7 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import type { HubConnection } from '@microsoft/signalr'
 import { getAccessToken } from '@/core/auth/tokenStore'
-import { registerExerciseScopeMountHandler, registerSessionReset } from '@/core/auth/sessionReset'
+import { registerSessionReset } from '@/core/auth/sessionReset'
 import type { HotModule } from '@/core/auth/sessionReset'
 
 export { HubConnectionState } from '@microsoft/signalr'
@@ -98,17 +85,13 @@ export { HubConnectionState } from '@microsoft/signalr'
 export type RealtimeEventHandler = (payload: unknown) => void
 
 /**
- * Why a state transition happened, when the transport knows. A bare `Disconnected` (no reason)
- * means the connection was LOST and auto-reconnect is exhausted: a consumer that polls as a
- * fallback should degrade. The two reasons are DELIBERATE ends:
- *  - `'stopped'`: the session's identity changed (sign-out / sign-in). A consumer still started
- *    re-attaches, and it is not a gap (its own session reset clears its state).
- *  - `'scope-changed'`: the session's EXERCISE changed (staff switch, #856). Frames sent while
- *    the connection is down are lost, so a consumer treats it as a GAP and resyncs when
- *    `Connected` returns, but must NOT restart the connection itself: the switch owner calls
- *    `resume()` once the new scope is committed.
+ * Why a state transition happened, when the transport knows. Only one reason exists:
+ * `'stopped'` accompanies the `Disconnected` that `stop()` causes (a DELIBERATE end,
+ * e.g. the session's identity changed), as opposed to a bare `Disconnected`, which means
+ * the connection was lost and auto-reconnect is exhausted. A consumer that polls as a
+ * fallback should degrade on the latter and re-attach on the former.
  */
-export type RealtimeStateReason = 'stopped' | 'scope-changed'
+export type RealtimeStateReason = 'stopped'
 
 /** Observes connection-state transitions; `reason` is set only for a deliberate stop. */
 export type RealtimeStateListener = (
@@ -151,45 +134,11 @@ export interface RealtimeConnection {
    * that do not care (the session reset) may ignore the promise, and `start()` never
    * waits on it.
    */
-  stop(reason?: RealtimeStateReason): Promise<void>
+  stop(): Promise<void>
 
   /** The current connection state (`Disconnected` before the first start). */
   readonly state: HubConnectionState
-
-  /**
-   * True while `stop('scope-changed')` has the connection suspended (an exercise switch is in
-   * progress): `start()` is refused, and a polling consumer should skip its tick rather than
-   * read the NEW exercise's data into the OLD exercise's state. Optional so test doubles need not
-   * implement it.
-   */
-  readonly suspended?: boolean
 }
-
-/**
- * The app's shared connection: {@link RealtimeConnection} plus the one operation only the
- * session layer needs. Kept off the base interface so a consumer's test double need not fake it.
- */
-export interface ManagedRealtimeConnection extends RealtimeConnection {
-  /**
-   * Starts the connection again after `stop('scope-changed')`, once the new exercise scope is
-   * committed (#856). Starts on the then-current token with every `subscribe`d handler
-   * re-attached. Lifts the suspension `stop('scope-changed')` put in place. Does nothing (beyond
-   * lifting it) when no handler is subscribed or no session token is stored. If the connection
-   * is already Connected it emits a fresh `Connected` so gap consumers resync. Never throws or
-   * rejects.
-   */
-  resume(): Promise<void>
-
-  /**
-   * Lifts a suspension without starting anything. Run when the exercise scope resolves on a
-   * fresh mount, so a console remounted after a fail-closed switch does not run with a hub that
-   * nobody is going to resume.
-   */
-  clearSuspension(): void
-}
-
-/** Why `start()` refused while the connection is suspended by `stop('scope-changed')`. */
-export const SUSPENDED = 'The realtime connection is suspended while the exercise scope changes.'
 
 /**
  * How long a rebuilt connection must stay `Connected` before the terminal-close rebuild budget
@@ -320,7 +269,7 @@ async function closeQuietly(
  * below) touches neither the network nor `window`. After `stop()` it is built
  * afresh on the next `subscribe`/`start` (see the module header).
  */
-class SharedRealtimeConnection implements ManagedRealtimeConnection {
+class SharedRealtimeConnection implements RealtimeConnection {
   private readonly buildConnection: (hubUrl: string) => HubConnection
   private readonly hubUrlOverride: string | undefined
   private readonly stateListeners = new Set<RealtimeStateListener>()
@@ -335,18 +284,12 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   private closing: Promise<void> = Promise.resolve()
   /** True once a terminal close has been answered with a rebuild; refilled by a good connect. */
   private rebuildSpent = false
-  /** Set by `stop('scope-changed')`; while true `start()` refuses. See the module header. */
-  private suspendedFlag = false
   /** Refills the rebuild budget once the connection has stayed up for STABLE_CONNECTION_MS. */
   private stableTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(options: CreateRealtimeConnectionOptions = {}) {
     this.buildConnection = options.buildConnection ?? createDefaultHubConnection
     this.hubUrlOverride = options.hubUrl
-  }
-
-  get suspended(): boolean {
-    return this.suspendedFlag
   }
 
   get state(): HubConnectionState {
@@ -373,7 +316,6 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   }
 
   start(): Promise<void> {
-    if (this.suspendedFlag) return Promise.reject(new Error(SUSPENDED))
     const connection = this.ensureConnection()
     if (connection.state === HubConnectionState.Connected) return Promise.resolve()
     if (this.startPromise !== null) return this.startPromise
@@ -400,10 +342,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     return pending
   }
 
-  stop(reason: RealtimeStateReason = 'stopped'): Promise<void> {
-    // A scope change SUSPENDS (no start() until resume()); any other stop - a sign-out or
-    // sign-in - lifts a suspension, so a session that ends mid-switch cannot strand the next one.
-    this.suspendedFlag = reason === 'scope-changed'
+  stop(): Promise<void> {
     const connection = this.connection
     if (connection === null) return this.closing
 
@@ -431,38 +370,9 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     // token clear that follows it) so a listener that re-attaches sees the world as it
     // will be, not as it was.
     void Promise.resolve().then(() => {
-      this.emitState(HubConnectionState.Disconnected, reason)
+      this.emitState(HubConnectionState.Disconnected, 'stopped')
     })
     return this.closing
-  }
-
-  resume(): Promise<void> {
-    this.suspendedFlag = false
-    if (this.subscriptions.size === 0) return Promise.resolve()
-    // Signed out meanwhile: there is no identity to connect as (negotiate would only 401).
-    if (getAccessToken() === null) return Promise.resolve()
-    // A deliberate resume starts a new situation, not a retry of the last close.
-    this.rebuildSpent = false
-    if (this.connection?.state === HubConnectionState.Connected) {
-      // Suspension makes this unreachable in practice; if it ever happens, consumers that
-      // recorded a gap must still resync under the new scope.
-      this.emitState(HubConnectionState.Connected)
-      return Promise.resolve()
-    }
-    const attempt = this.start()
-    const started = this.connection
-    return attempt.catch(() => {
-      // Failed. Consumers parked themselves on `'scope-changed'` (the feed holds in 'connecting'
-      // and does not poll), so they need a plain loss to fall back and retry: announce it - but
-      // only if this attempt is still the story (not re-suspended, not replaced, not up).
-      if (this.suspendedFlag || this.connection !== started) return
-      if (started?.state === HubConnectionState.Connected) return
-      this.emitState(HubConnectionState.Disconnected)
-    })
-  }
-
-  clearSuspension(): void {
-    this.suspendedFlag = false
   }
 
   private armStableTimer(): void {
@@ -505,7 +415,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     const rebuilt = this.connection
     attempt.catch(() => {
       // Failed. Announce the loss only if the connection WE started is still the current one:
-      // a stop()/resume() that overtook it owns the story now. The budget stays spent.
+      // a stop() that overtook it owns the story now. The budget stays spent.
       if (this.connection === rebuilt) this.emitState(HubConnectionState.Disconnected)
     })
   }
@@ -554,7 +464,7 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
  */
 export function createRealtimeConnection(
   options: CreateRealtimeConnectionOptions = {},
-): ManagedRealtimeConnection {
+): RealtimeConnection {
   return new SharedRealtimeConnection(options)
 }
 
@@ -562,7 +472,7 @@ export function createRealtimeConnection(
  * The app-wide shared connection. Every consumer subscribes here — nothing else
  * should construct a `HubConnection`. Lazy: no side effects until first use.
  */
-export const realtimeConnection: ManagedRealtimeConnection = createRealtimeConnection()
+export const realtimeConnection: RealtimeConnection = createRealtimeConnection()
 
 // The shared connection belongs to ONE identity (see the module header), so every end of a
 // session - sign-out and every sign-in, both through `resetClientSession()` - stops it. Done
@@ -571,7 +481,6 @@ export const realtimeConnection: ManagedRealtimeConnection = createRealtimeConne
 registerSessionReset(() => {
   void realtimeConnection.stop()
 }, import.meta.hot)
-registerExerciseScopeMountHandler(() => realtimeConnection.clearSuspension(), import.meta.hot)
 
 /**
  * Stops `connection` when Vite hot-replaces the module that calls this (dev only; `hot` is
