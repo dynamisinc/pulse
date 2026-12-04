@@ -37,9 +37,10 @@ public sealed class OrgInviteDto
     public required string PersonId { get; init; }
 
     /// <summary>
-    /// The single-use invite link (<c>{FrontendBaseUrl}/staff/invite#token=…</c>). Shown once; never log it. The email
-    /// invite always returns it. The by-id invite (#849) returns it ONLY while no mailer is configured (the CR-001 rule,
-    /// #862) and <c>null</c> once one is, when the link goes by email only.
+    /// The single-use invite link (<c>{FrontendBaseUrl}/staff/invite#token=…</c>). Shown once; never log it. Always
+    /// returned when the email invite CREATES the person. When it reuses an existing person (<c>created = false</c>), and
+    /// on the by-id invite (#849), it is returned ONLY while no mailer is configured (the CR-001 rule, #862) and is
+    /// <c>null</c> once one is, when the link goes to the person's address by email only.
     /// </summary>
     [JsonPropertyName("inviteUrl")]
     public required string? InviteUrl { get; init; }

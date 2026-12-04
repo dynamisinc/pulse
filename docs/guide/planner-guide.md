@@ -174,14 +174,23 @@ so for someone with no email on file it would add a second, empty person.
 > same address, **Invite** on the original person is refused because the address is taken. There is
 > no fix for this in the directory yet (#863); raise it with engineering.
 
-**Resend invite.** Someone with an email on file who has not set a password yet (their link was lost
-or has expired) gets a **Resend invite** button on their row. It makes a new invite for the email on
-file, and the old link stops working.
+**Send invite.** Someone with an email on file who has not set a Pulse password gets a **Send invite**
+button on their row. That covers a person whose invite link was lost or has expired, and a staff
+member who signs in another way and was never invited. It makes a new invite for the email on file,
+and any earlier link stops working.
 
 > **While Pulse does not send email** (today), the invite link is shown to you, the admin who made it.
 > Anyone holding that link can set the person's password, including you. This is accepted while email
-> is off: give the link only to the person, over a private channel. Once Pulse emails invites, the
-> **Invite** and **Resend invite** links go straight to the person's address and are not shown to you.
+> is off: give the link only to the person, over a private channel.
+>
+> **Once Pulse emails invites**, the link goes straight to the person's address and is not shown to
+> you for **Invite**, **Send invite**, and **Invite person** when that person is already in the
+> directory. **Invite person** for someone new still shows you the link, and also emails it.
+>
+> **The address you enter is trusted.** For someone with no email on file, you choose the address
+> that **Invite** saves and sends to. An org admin can therefore set a person's email to an address
+> they control and receive the link, even once Pulse emails invites. This is accepted: org admins
+> already manage everyone in their organization. Check the address carefully.
 
 ---
 

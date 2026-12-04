@@ -8,7 +8,7 @@
  * server's `cannot-disable-self` 409 is still mapped in the dialog. "Reset link" is disabled on
  * org-admin and disabled rows with a VISIBLE text reason (the server would 409; the 409 mappings
  * stay for a stale row). "Invite" (#849) shows only on a row with no email and no password (a
- * legacy allowlist staffer), and "Resend invite" (#862) on a row with an email but no password;
+ * legacy allowlist staffer), and "Send invite" (#862) on a row with an email but no password;
  * neither on a disabled or org-admin row (`inviteActionFor`). Both open `InvitePersonDialog` for
  * that person, so the invite reuses them instead of creating a duplicate. A dialog's success
  * sentence is passed up via `onActionSuccess`.
@@ -181,10 +181,10 @@ export function OrgPeopleTable({
                         size="small"
                         sx={ACTION_SX}
                         startIcon={<FontAwesomeIcon icon={faEnvelope} aria-hidden="true" />}
-                        aria-label={`${inviteAction === 'invite' ? 'Invite' : 'Resend invite to'} ${p.displayName}`}
+                        aria-label={`${inviteAction === 'invite' ? 'Invite' : 'Send invite to'} ${p.displayName}`}
                         onClick={() => setInviting(p)}
                       >
-                        {inviteAction === 'invite' ? 'Invite' : 'Resend invite'}
+                        {inviteAction === 'invite' ? 'Invite' : 'Send invite'}
                       </CobraSecondaryButton>
                     )}
                     <CobraSecondaryButton

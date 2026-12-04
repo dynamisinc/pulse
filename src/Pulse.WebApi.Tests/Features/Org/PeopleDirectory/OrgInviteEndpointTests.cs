@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Credentials;
+using Pulse.WebApi.Features.Identity.LinkEmail;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Org.PeopleDirectory;
 using Pulse.WebApi.Tests.Data;
@@ -384,7 +385,76 @@ public sealed class OrgInviteEndpointTests
         redeem.StatusCode.Should().Be(HttpStatusCode.NoContent, "the reset contract is unchanged");
     }
 
+    // ---------------------------------------------------------------- Link delivery with a mailer (#862 W-001 / F1)
+
+    [RequiresDockerFact]
+    public async Task WithAMailerConfigured_ANewPerson_StillGetsTheLinkReturned_AndEmailed()
+    {
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var (_, adminToken) = await SeedAdminAsync(org);
+        var email = $"new.mailed.{Guid.NewGuid():N}@example.com";
+        var mailer = new RecordingMailer();
+
+        await using var factory = MailerFactory(mailer);
+        using var client = CredentialTestWorld.CreateClient(factory, adminToken);
+        var body = await InviteOkAsync(client, email, "New Person");
+
+        body.GetProperty("created").GetBoolean().Should().BeTrue();
+        body.GetProperty("inviteUrl").GetString().Should().StartWith(
+            $"{CredentialTestWorld.FrontendBaseUrl}{OrgInviteService.StaffInvitePath}#token=", "a brand-new person keeps today's copy-link flow");
+        body.GetProperty("emailed").GetBoolean().Should().BeTrue();
+        mailer.Sent.Should().ContainSingle().Which.RecipientAddress.Should().Be(email);
+    }
+
+    [RequiresDockerFact]
+    public async Task WithAMailerConfigured_ReinvitingAnExistingPerson_EmailsOnly_AndReturnsNoLink()
+    {
+        // The email route must not bypass the CR-001 rule the by-id invite follows: a REUSED person's link goes by email only.
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var (_, adminToken) = await SeedAdminAsync(org);
+        var email = $"again.mailed.{Guid.NewGuid():N}@example.com";
+        var mailer = new RecordingMailer();
+
+        await using var factory = MailerFactory(mailer);
+        using var client = CredentialTestWorld.CreateClient(factory, adminToken);
+        var first = await InviteOkAsync(client, email, "Existing Person");
+        first.GetProperty("created").GetBoolean().Should().BeTrue("precondition: the person now exists, with no password");
+
+        using var response = await client.PostAsJsonAsync(InviteUri, new { email, displayName = "Existing Person" });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var second = await response.Content.ReadFromJsonAsync<JsonElement>();
+        second.GetProperty("created").GetBoolean().Should().BeFalse();
+        second.GetProperty("inviteUrl").ValueKind.Should().Be(JsonValueKind.Null, "a reused person's link goes by email only");
+        second.GetProperty("emailed").GetBoolean().Should().BeTrue();
+
+        mailer.Sent.Should().HaveCount(2);
+        var resent = mailer.Sent.Last();
+        resent.RecipientAddress.Should().Be(email, "the stored address");
+        (await response.Content.ReadAsStringAsync()).Should().NotContain(TokenOf(resent.Link));
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private CredentialProbeFactory MailerFactory(IPulseMailer mailer) => new(
+        _fixture.ConnectionString!,
+        configureServices: services =>
+        {
+            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<IPulseMailer>(services);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, mailer);
+        });
+
+    private sealed class RecordingMailer : IPulseMailer
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<CredentialMail> Sent { get; } = new();
+
+        public bool IsConfigured => true;
+
+        public Task<LinkMailSendOutcome> SendCredentialLinkAsync(CredentialMail mail, System.Threading.CancellationToken cancellationToken)
+        {
+            Sent.Enqueue(mail);
+            return Task.FromResult(LinkMailSendOutcome.Sent);
+        }
+    }
 
     internal static string TokenOf(string url) => url[(url.IndexOf("#token=", StringComparison.Ordinal) + "#token=".Length)..];
 

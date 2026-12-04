@@ -248,6 +248,60 @@ public sealed class OpsAdminInviteReissueEndpointTests
     }
 
     [RequiresDockerFact]
+    public async Task AFacetWhosePulseSubjectNamesAnotherId_FailsClosed_409AlreadyActive()
+    {
+        // #862 F5: only the admin's OWN Pulse-local subject ("pulse|{adminId:N}") counts as not-yet-active. A "pulse|"
+        // subject naming a different id is not one Pulse created for this person, so the re-issue refuses.
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!, settings: SecretSettings);
+        using var client = CredentialTestWorld.CreateClient(factory);
+        var (slug, admin, email, _) = await ProvisionAsync(client);
+        await using (var context = _world.ReadContext())
+        {
+            await context.StaffUsers.IgnoreQueryFilters().Where(u => u.Id == admin)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.ExternalSubject, $"{OpsOrganizationService.PulseLocalSubjectPrefix}{Guid.NewGuid():N}"));
+        }
+
+        using var response = await ReissueAsync(client, slug, new { adminEmail = email }, Secret);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()
+            .Should().Be(OrgInviteService.AlreadyActiveError);
+    }
+
+    [RequiresDockerFact]
+    public async Task ALegacyIdpFacetWithADifferentId_IsAnotherPersons_AndDoesNotBlockTheReissue()
+    {
+        // #862 F5: a facet is linked to its person by the shared key (StaffUser.Id = Person.Id). An allowlist facet with a
+        // different id belongs to someone else in the org and says nothing about this admin.
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!, settings: SecretSettings);
+        using var client = CredentialTestWorld.CreateClient(factory);
+        var (slug, admin, email, _) = await ProvisionAsync(client);
+        var org = await OrganizationIdAsync(slug);
+        var (other, _) = await _world.SeedPersonAsync(org); // an IdP ("idp|…") facet, its own id
+        other.Should().NotBe(admin);
+
+        using var response = await ReissueAsync(client, slug, new { adminEmail = email }, Secret);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "the admin's own facet is Pulse-local");
+    }
+
+    [RequiresDockerFact]
+    public async Task AnAdminWhoseHashIsAnEmptyString_HasNoPassword_AndIsReissued()
+    {
+        // #862 S-005 / W-001: an empty-string hash is not a password in the re-issue's projection.
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!, settings: SecretSettings);
+        using var client = CredentialTestWorld.CreateClient(factory);
+        var (slug, admin, email, _) = await ProvisionAsync(client);
+        await using (var context = _world.ReadContext())
+        {
+            await context.People.IgnoreQueryFilters().Where(p => p.Id == admin)
+                .ExecuteUpdateAsync(set => set.SetProperty(p => p.PasswordHash, string.Empty));
+        }
+
+        using var response = await ReissueAsync(client, slug, new { adminEmail = email }, Secret);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "an empty hash is no password, so the invite is still pending");
+    }
+
+    [RequiresDockerFact]
     public async Task Reissue_OfAnActuallyExpiredInvite_IssuesAWorkingLink()
     {
         await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!, settings: SecretSettings);

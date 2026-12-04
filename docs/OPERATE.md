@@ -208,12 +208,24 @@ once, a bearer credential, private channel only.
 ### Accepted risk while email is off: whoever holds an invite link can redeem it (#862)
 
 Until a mailer is configured, every invite link is handed to a person rather than emailed: the ops caller for the
-first admin (above), and the org admin for **Invite person** and the directory's **Invite** / **Resend invite** row
+first admin (above), and the org admin for **Invite person** and the directory's **Invite** / **Send invite** row
 actions (`POST /api/org/people/{id}/invite`). Whoever holds the link can set that person's password, including the
 admin or operator who made it. Tom accepted this on 2026-11-20 for the email-off period, and the planner guide tells
-org admins. Once `IPulseMailer.IsConfigured` is true, the ops routes and the by-id invite email the link to the
-person's own address only and return `inviteUrl: null` (CR-001). **Invite person** (`POST /api/org/people/invite`)
-still returns its link either way.
+org admins.
+
+Once `IPulseMailer.IsConfigured` is true, the link is emailed to the person's address only and `inviteUrl` is `null`
+(CR-001) on:
+- the ops routes;
+- the by-id invite;
+- **Invite person** (`POST /api/org/people/invite`) when it re-invites a person already in the directory
+  (`created: false`).
+
+**Invite person** for a brand-new person still returns its link, and emails it too.
+
+**Residual risk, accepted (#862 F2).** For a person with no email on file, the by-id invite saves and sends to the
+address the org admin types. **An org admin can set a legacy person's email to any address they control** and receive
+the link, even with a mailer configured. Org admins already control everyone in their organization (Tom's principle on
+#849), so this is accepted. The planner guide tells admins to check the address.
 
 ## Timeout auto-send (swamped mode): single instance only
 

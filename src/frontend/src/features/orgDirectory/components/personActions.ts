@@ -91,8 +91,9 @@ export function resetUnavailableReason(person: {
  * The invite row action a person gets, or null (#849, #862 S-004):
  *   - `'invite'`: no email and no password (typically a legacy allowlist staffer); the by-id invite
  *     saves their email, so no duplicate person is created.
- *   - `'resend'`: an email on file but no password yet (an unused or expired invite); a fresh
- *     invite to the stored address.
+ *   - `'resend'` (labelled "Send invite"): an email on file but no Pulse password yet (an unused
+ *     or expired invite, or an allowlist staffer who was never invited); a fresh invite to the
+ *     stored address.
  * Never for a disabled person or an org admin: the server would refuse both (409
  * `person-disabled` / `target-is-org-admin`), so the button is not shown at all.
  */

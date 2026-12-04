@@ -382,6 +382,18 @@ describe('invite person', () => {
     expect(screen.queryByText(INVITE)).toBeNull()
   })
 
+  it('re-inviting an existing person with a mailer shows no link and says where it was emailed (#862)', async () => {
+    vi.mocked(inviteOrgPerson).mockResolvedValue({
+      personId: 'p-old', inviteUrl: null, emailed: true, created: false,
+    })
+    await openDialog()
+    fill('old@example.org', 'Olga Old')
+    await waitFor(() =>
+      expect(screen.getByTestId('invite-result').textContent).toContain('emailed to old@example.org'))
+    expect(screen.queryByTestId('invite-link-panel')).toBeNull()
+    expect(screen.getByTestId('org-people-action-status').textContent).toBe('Invite emailed to Olga Old.')
+  })
+
   it('validates email and display name before calling the server', async () => {
     await openDialog()
     fill('not-an-email', 'Nina')
@@ -444,9 +456,9 @@ describe('invite this person (#849)', () => {
     // The server would refuse these (person-disabled / target-is-org-admin): no button (S-004).
     expect(screen.queryByRole('button', { name: /Invite.*Dee Disabled/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Invite.*Al Admin/ })).toBeNull()
-    // An email on file but no password yet: Resend invite, not Invite.
+    // An email on file but no password yet: Send invite, not Invite.
     expect(screen.queryByRole('button', { name: 'Invite Ivy Invitee' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Resend invite to Ivy Invitee' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Send invite to Ivy Invitee' })).toBeTruthy()
   })
 
   it('asks the admin to double-check the address, which becomes the sign-in email', async () => {
@@ -463,9 +475,9 @@ describe('invite this person (#849)', () => {
     })
     renderPage()
     await screen.findByTestId('org-people-table')
-    fireEvent.click(screen.getByRole('button', { name: 'Resend invite to Ivy Invitee' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send invite to Ivy Invitee' }))
     const dialog = await screen.findByTestId('invite-person-dialog')
-    expect(within(dialog).getByRole('heading', { name: 'Resend invite to Ivy Invitee' })).toBeTruthy()
+    expect(within(dialog).getByRole('heading', { name: 'Send invite to Ivy Invitee' })).toBeTruthy()
     expect(within(dialog).queryByLabelText(/^Email/)).toBeNull()
     expect(dialog.textContent).toContain('ivy@example.org')
     fireEvent.click(within(dialog).getByTestId('invite-submit'))

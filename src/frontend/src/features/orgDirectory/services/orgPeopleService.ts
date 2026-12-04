@@ -14,6 +14,7 @@
  *
  *   POST  /api/org/people/invite { email, displayName } (#575b)
  *     -> { personId, inviteUrl, emailed, created }
+ *        (inviteUrl is null for a reused person, created: false, once a mailer is configured)
  *         400 invalid-email | invalid-display-name; 409 already-active | person-disabled |
  *         target-is-org-admin; 503 invite-link-unavailable
  *
@@ -135,7 +136,7 @@ export async function inviteExistingOrgPerson(
     const response = await api.post<OrgInviteResult>(`${personEndpoint(request.personId)}/invite`, {
       email: request.email,
     })
-    return readInviteResult(response.data, true)
+    return readInviteResult(response.data)
   } catch (error) {
     if (error instanceof OrgPeopleError) throw error
     throw toError(error, 'Inviting the person')
@@ -143,13 +144,13 @@ export async function inviteExistingOrgPerson(
 }
 
 /**
- * Validates an invite body. `allowNoLink`: the by-id route returns `inviteUrl: null` once a mailer
- * is configured (email only, CR-001); the email invite always returns a link.
+ * Validates an invite body. A REUSED person (`created: false`, both routes) gets `inviteUrl: null`
+ * once a mailer is configured (email only, CR-001, #862); a newly created person always has a link.
  */
-function readInviteResult(body: unknown, allowNoLink = false): OrgInviteResult {
+function readInviteResult(body: unknown): OrgInviteResult {
   const data = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {}
   const link = data.inviteUrl
-  const linkOk = typeof link === 'string' ? link.length > 0 : allowNoLink && link === null
+  const linkOk = typeof link === 'string' ? link.length > 0 : link === null && data.created === false
   if (typeof data.personId !== 'string' || !linkOk) {
     throw new OrgPeopleError('Inviting the person failed')
   }

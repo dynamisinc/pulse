@@ -63,13 +63,13 @@ describe('orgPeopleService', () => {
     })
   })
 
-  it('accepts inviteUrl null on the by-id route only (email-only once a mailer exists)', async () => {
-    vi.mocked(api.post).mockResolvedValueOnce({
-      data: { personId: 'p', inviteUrl: null, emailed: true, created: false },
-    })
-    expect(await inviteExistingOrgPerson({ personId: 'p', email: 'a@b.org' })).toEqual({
-      personId: 'p', inviteUrl: null, emailed: true, created: false,
-    })
+  it('accepts inviteUrl null only for a reused person (email-only once a mailer exists, #862)', async () => {
+    const reused = { personId: 'p', inviteUrl: null, emailed: true, created: false }
+    vi.mocked(api.post).mockResolvedValueOnce({ data: reused })
+    expect(await inviteExistingOrgPerson({ personId: 'p', email: 'a@b.org' })).toEqual(reused)
+    vi.mocked(api.post).mockResolvedValueOnce({ data: reused })
+    expect(await inviteOrgPerson({ email: 'a@b.org', displayName: 'Ann' })).toEqual(reused)
+    // A newly created person always carries a link.
     vi.mocked(api.post).mockResolvedValueOnce({
       data: { personId: 'p', inviteUrl: null, emailed: true, created: true },
     })

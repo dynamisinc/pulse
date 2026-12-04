@@ -7,7 +7,7 @@
  *   - Row "Invite" (#849, a `person` with no email): Email only -> `POST /org/people/{id}/invite`,
  *     which saves the email on that existing person (no duplicate). The admin is asked to
  *     double-check the address, because it becomes the person's sign-in email.
- *   - Row "Resend invite" (#862, a `person` whose email is on file but who has no password yet):
+ *   - Row "Send invite" (#862, a `person` whose email is on file but who has no password yet):
  *     no input; the same by-id route with the stored email issues a fresh link.
  * On success the form is replaced by the shared one-time link panel (link shown once, Copy
  * button). When a mailer is configured, the by-id route emails the link only and returns no link
@@ -123,7 +123,7 @@ export function InvitePersonDialog({ onClose, onSuccess, person }: InvitePersonD
 
   const title = !existing
     ? 'Invite person'
-    : resend ? `Resend invite to ${person.displayName}` : `Invite ${person.displayName}`
+    : resend ? `Send invite to ${person.displayName}` : `Invite ${person.displayName}`
 
   let intro: string
   if (!existing) {
@@ -131,8 +131,8 @@ export function InvitePersonDialog({ onClose, onSuccess, person }: InvitePersonD
       + 'choose a password. Inviting someone who has not set a password yet replaces '
       + 'their earlier link.'
   } else if (resend) {
-    intro = `${person.displayName} has not set a password yet. This creates a new one-time invite `
-      + `for ${person.email ?? ''}, and their earlier invite link stops working.`
+    intro = `${person.displayName} has not set a Pulse password. This creates a one-time invite `
+      + `for ${person.email ?? ''} so they can choose one. Any earlier invite link stops working.`
   } else {
     intro = `${person.displayName} has no email on file. Enter their email: it is saved on `
       + 'their account, and a one-time invite is created so they can choose a password. '
@@ -238,7 +238,7 @@ export function InvitePersonDialog({ onClose, onSuccess, person }: InvitePersonD
               sx={PENDING_SX}
               data-testid="invite-submit"
             >
-              {pending ? 'Working…' : resend ? 'Send new invite' : 'Create invite link'}
+              {pending ? 'Working…' : resend ? 'Send invite' : 'Create invite link'}
             </CobraPrimaryButton>
           )}
         </DialogActions>

@@ -14,7 +14,7 @@ Identity-auth-roles story 19 (#574): the organization people directory at `/staf
   (`POST /api/org/people/{id}/invite {email}`, #849). The row action shows only for a person with no
   email and no password (`hasPassword` on the row) who is neither disabled nor an org admin; it
   saves the email on that person with the invite (409 `email-in-use` / `email-mismatch`), so no
-  duplicate person is created. **Resend invite** (#862) reuses the same route with the stored email
+  duplicate person is created. **Send invite** (#862) reuses the same route with the stored email
   for a person with an email but no password. Once a mailer is configured the by-id route returns
   `inviteUrl: null` (emailed only); the dialog then says whether the email went out.
 - Gated on `usePermissions().role === 'orgAdmin'` (no `StaffAction` was added: that table is frozen

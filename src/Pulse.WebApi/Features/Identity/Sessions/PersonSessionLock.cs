@@ -29,6 +29,11 @@ using Pulse.WebApi.Data.Entities;
 ///   sessions;</description></item>
 ///   <item><description>an enrollment change: the caller and the target in ONE statement → the exercise's enrollment
 ///   rows → sessions.</description></item>
+///   <item><description>an org-admin invite (#862, <c>OrgInviteService</c>: by email and by id): the caller → the target
+///   → its invite tokens (no session sweep). A peer-admin target is refused by a plain read before any lock, so two
+///   admins inviting each other never hold one row each;</description></item>
+///   <item><description>the ops first-admin re-issue (#847, <c>OpsOrganizationService</c>): ONE person row (the named
+///   admin, locked by email) → its invite tokens. Like the mint, it holds one person row only.</description></item>
 /// </list>
 /// The MINT can never be part of a deadlock cycle: it holds exactly one person row and waits for nothing else that a
 /// change holds while waiting for it. Two CHANGE paths can still deadlock with each other — for example, an

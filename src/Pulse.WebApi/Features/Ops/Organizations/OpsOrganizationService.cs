@@ -261,7 +261,7 @@ public sealed partial class OpsOrganizationService
     /// </para>
     /// <para>
     /// <b>Only a not-yet-credentialed admin.</b> An admin who already has a Pulse password, or who signs in through the
-    /// Dynamis allowlist (a staff facet whose subject is not <see cref="PulseLocalSubjectPrefix"/>), is refused
+    /// Dynamis allowlist (a linked staff facet whose subject is anything but its own <c>pulse|{personId:N}</c>), is refused
     /// (<c>409 already-active</c>): an invite would let the ops caller, who holds the link while email is off, set the
     /// password of an account already in use. A disabled admin is refused (<c>409 person-disabled</c>), a link they could
     /// never redeem.
@@ -345,14 +345,20 @@ public sealed partial class OpsOrganizationService
                 return OpsOrganizationResult.NotFound();
             }
 
-            // #862 (Sonnet 2): an admin who signs in through the Dynamis allowlist is just as active as one with a Pulse
-            // password. Their staff facet carries an IdP subject; only Pulse-created facets carry the Pulse-local
-            // "pulse|" subject (this service, the org-admin grant, the enrollment grant). Redeeming an invite would give
-            // the allowlist admin a Pulse password set by whoever holds the link, so they are refused like any active one.
+            // #862 (Sonnet 2, F5): an admin who signs in through the Dynamis allowlist is just as active as one with a Pulse
+            // password: redeeming an invite would give them a Pulse password set by whoever holds the link. FAIL CLOSED:
+            // the re-issue is allowed only when the person has no staff facet, or every facet linked to them is the
+            // Pulse-local one this service (and every other Pulse grant) creates, "pulse|{personId:N}". Any other subject,
+            // including a "pulse|" subject that names a different id, refuses.
+            // The link column: a facet is linked to its person by the SHARED KEY (StaffUser.Id is the foreign key to
+            // Person.Id, PulseDbContext HasForeignKey<StaffUser>(e => e.Id)); there is no separate PersonId column, so a
+            // person has at most one facet and a facet with another id is another person's. It is read in the person's own
+            // organization, where every org sign-in reads it too.
+            var ownLocalSubject = $"{PulseLocalSubjectPrefix}{admin.Id:N}";
             var signsInViaAllowlist = await _dbContext.StaffUsers
                 .AsNoTracking()
                 .InOrganization(organization.Id)
-                .AnyAsync(u => u.Id == admin.Id && !u.ExternalSubject.StartsWith(PulseLocalSubjectPrefix), cancellationToken);
+                .AnyAsync(u => u.Id == admin.Id && u.ExternalSubject != ownLocalSubject, cancellationToken);
 
             var refusal = admin.DisabledAt is not null
                 ? OrgInviteService.PersonDisabledError
