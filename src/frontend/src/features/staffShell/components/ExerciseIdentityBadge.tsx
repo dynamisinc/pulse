@@ -17,9 +17,10 @@
  *    `aria-expanded`) with a FontAwesome chevron, opening a MUI `Menu` that lists
  *    each assignment (name + role). The active one carries a check icon AND the
  *    text "Active" plus `aria-current` (never color alone). Choosing another one
- *    calls the SAME `useSetActiveExercise` mutation `ExerciseSwitcher` uses (scope
- *    re-resolve, cache reset and all); the menu closes on success and stays open
- *    on failure with the error shown inside it (`role="alert"`, icon + text).
+ *    calls the SAME `useSetActiveExercise` mutation `ExerciseSwitcher` uses (stop the hub,
+ *    POST, then a full page reload so boot re-resolves the scope - #856); the menu closes
+ *    on success and stays open on failure with the error shown inside it (`role="alert"`,
+ *    icon + text).
  *  - The menu can always be dismissed, even mid-switch (no keyboard trap); the
  *    switch keeps running and reopening shows it still pending.
  *  - The last-known assignments are retained while a post-switch refetch runs, so
@@ -37,7 +38,7 @@
  * `SurfaceLauncher` uses (COBRA has no menu component).
  */
 
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Box, CircularProgress, ListItemText, Menu, MenuItem, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -139,20 +140,12 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
   const scope = useExerciseContext()
   const switchMutation = useSetActiveExercise()
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
-  // Provisional echo of the switch response, superseded the moment the provider
-  // re-resolves (same rationale as `ExerciseSwitcher`'s `justSwitchedTo`).
-  const [justSwitchedTo, setJustSwitchedTo] = useState<Enrollment | null>(null)
   const menuId = useId()
   const open = anchorEl !== null
 
-  useEffect(() => {
-    setJustSwitchedTo(null)
-  }, [scope.exerciseId])
-
-  const activeExerciseId = justSwitchedTo?.exerciseId ?? scope.exerciseId
+  const activeExerciseId = scope.exerciseId
   // INTERNAL name from the assignments, never the (nullable) participant-facing scope name.
-  const displayName =
-    justSwitchedTo?.exerciseName ?? selectInternalName(assignments, scope.exerciseId)
+  const displayName = selectInternalName(assignments, scope.exerciseId)
 
   // Dismissal is ALWAYS allowed (Esc, Tab, backdrop): a slow or stalled switch must
   // never trap a keyboard user in the modal menu. Closing does not cancel the
@@ -173,11 +166,10 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
       setAnchorEl(null)
       return
     }
+    // On success the page reloads (see `useSetActiveExercise`); closing the menu is for the
+    // instant before it does.
     switchMutation.mutate(assignment.exerciseId, {
-      onSuccess: switched => {
-        setJustSwitchedTo(switched)
-        setAnchorEl(null)
-      },
+      onSuccess: () => setAnchorEl(null),
     })
   }
 

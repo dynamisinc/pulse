@@ -23,10 +23,11 @@
  * each staff route composition mounted its OWN inner `ExerciseContextProvider`,
  * the refresh committed into the OUTER one, and because a refresh deliberately
  * never remounts ("atomic commit, no remount"), the inner provider served the
- * PRE-switch scope forever. Meanwhile `useSetActiveExercise`'s step 3
- * (`resetQueries()`) refetched every surface under the NEW server scope: the
- * console rendered new-exercise data beneath the old exercise's header badge —
- * exactly failure mode (a) that hook's header claims to forbid.
+ * PRE-switch scope forever. Meanwhile the refresh caller's follow-up
+ * `resetQueries()` (then the exercise switcher's; today the lifecycle actions') refetched every
+ * surface under the NEW server scope: the console rendered new-exercise data beneath the old
+ * exercise's header badge. (The switcher has since moved to a page reload, #856; this guard
+ * still protects every other refresh caller.)
  *
  * So the assertions below mount the REAL `StaffRouteTree` with a real registry
  * entry whose element consumes `useExerciseContext()`, and trigger the refresh
@@ -105,9 +106,9 @@ function SurfaceScopeBadge() {
 }
 
 /**
- * Stands in for `ExerciseSwitcherSlot`: staff chrome that is a SIBLING of the
- * route tree and triggers the server-authoritative refresh, exactly as
- * `useSetActiveExercise`'s step 2 does after a successful POST.
+ * Stands in for staff chrome that is a SIBLING of the route tree and triggers the
+ * server-authoritative refresh (formerly `ExerciseSwitcherSlot` via `useSetActiveExercise`;
+ * today e.g. the exercise lifecycle actions).
  */
 function SwitcherSibling() {
   const refresh = useExerciseScopeRefresh()

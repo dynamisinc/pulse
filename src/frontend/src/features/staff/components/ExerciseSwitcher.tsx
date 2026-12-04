@@ -40,29 +40,17 @@
  * `../services/staffAssignmentsService.ts` for the mock seam
  * (`USE_MOCK_DATA`) that lets this render fully with no backend.
  *
- * SCOPE REFRESH (staff-navigation/04, COR-073 — the follow-up this header used
- * to flag as a KNOWN LIMITATION, now built): `ExerciseContextProvider` is no
- * longer mount-once. `useSetActiveExercise` re-resolves the scope FROM THE
- * SERVER on success and commits it atomically, so every `useExerciseContext()`
- * consumer — `StaffHeader`'s exercise-name badge above all — follows a switch
- * with no page reload and no remount. See that hook's header for the
- * cancel → re-resolve → commit → reset ordering guarantee.
- *
- * WHY `justSwitchedTo` SURVIVES (it is no longer the mechanism, and no longer
- * a workaround for a missing one): the switch mutation's own 200 response is
- * the server's statement of which assignment is now active, and this component
- * shows it as a LOCAL, PROVISIONAL echo so THIS control confirms the action it
- * just performed. It is superseded the instant the provider re-resolves to a
- * different exercise (see the convergence effect below), so the echo can never
- * out-live or contradict the authoritative scope. Two reasons to keep it:
- *  - it is server-sourced (the POST response body), never a client assertion;
- *  - under `USE_MOCK_DATA` the mock `/exercise-context` adapter is stateless
- *    and always re-resolves to the same canned exercise, so in dev/UAT it is
- *    the only true statement of the switch available to this row. FLAGGED: the
- *    mock `/staff/active-exercise` and mock `/exercise-context` adapters do not
- *    share a fake session, so a mock-mode switch does not move the header
- *    badge. That is a mock-seam gap, not a gap in this mechanism (against a
- *    real backend the badge moves) — worth a follow-up story.
+ * SWITCHING RELOADS THE CONSOLE (#856; superseding staff-navigation/04's in-place re-resolve).
+ * `useSetActiveExercise` stops the hub, POSTs the switch and, on success (or an ambiguous
+ * failure), reloads into the staff root, so boot re-resolves the scope from the server and
+ * builds every store fresh. This row therefore holds NO local echo of the switch: the active
+ * marker is always the server-resolved scope, and after a switch it moves because the page
+ * reloaded, not because this component said so. FLAGGED: under `USE_MOCK_DATA` the mock
+ * `/staff/active-exercise` and mock `/exercise-context` adapters do not share a fake session,
+ * so in mock mode a switch now looks like a no-op (the reloaded console re-resolves to the same
+ * canned exercise). That is a mock-seam gap, not a gap in the mechanism: against a real backend
+ * the marker moves. `ExerciseContextProvider.refresh` still exists for other callers
+ * (exercise lifecycle actions); see the hook's header for the reasoning and residual risk.
  *
  * ACCESSIBILITY (NFR-001, WCAG 2.1 AA):
  *  - The whole control has an accessible name (`aria-labelledby` to its own
@@ -84,7 +72,6 @@
  * SCENARIO TIME (COR-053): not applicable — staff world, no timestamps here.
  */
 
-import { useEffect, useState } from 'react'
 import { Box, CircularProgress, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleCheck, faRightLeft, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -212,26 +199,12 @@ export function ExerciseSwitcher() {
   const scope = useExerciseContext()
   const assignmentsQuery = useStaffAssignments()
   const switchMutation = useSetActiveExercise()
-  // See module header "WHY `justSwitchedTo` SURVIVES": a PROVISIONAL, local echo
-  // of the switch response — never the mechanism, never authoritative.
-  const [justSwitchedTo, setJustSwitchedTo] = useState<Enrollment | null>(null)
-
-  // CONVERGENCE. The moment the provider re-resolves to a different exercise,
-  // the server-resolved scope is the only truth this row may show — drop the
-  // echo so the two can never disagree (a switcher insisting on exercise X
-  // while the header badge reads Y is exactly the mixed-scope confusion
-  // COR-073 exists to remove).
-  useEffect(() => {
-    setJustSwitchedTo(null)
-  }, [scope.exerciseId])
-
-  const activeExerciseId = justSwitchedTo?.exerciseId ?? scope.exerciseId
+  const activeExerciseId = scope.exerciseId
 
   const handleSelect = (assignment: Enrollment) => {
     if (sameExercise(assignment.exerciseId, activeExerciseId) || switchMutation.isPending) return
-    switchMutation.mutate(assignment.exerciseId, {
-      onSuccess: switched => setJustSwitchedTo(switched),
-    })
+    // On success the page reloads (see the module header); nothing to echo locally.
+    switchMutation.mutate(assignment.exerciseId)
   }
 
   return (
