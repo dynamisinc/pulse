@@ -402,7 +402,7 @@ public sealed partial class OrgInviteService
                 // Serialize concurrent invites of this person with the one person-row lock idiom (#862 S-001): a second
                 // invite waits here and its void statement then sees the first one's committed token. Zero rows for a
                 // foreign or missing id: nothing is locked, and the read below answers the bare 404.
-                await PersonSessionLock.LockAsync(_dbContext, personId, tenant, cancellationToken);
+                // MUTATION (#862 mutation check, never merged): target lock removed.
 
                 // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
                 var person = await _dbContext.People

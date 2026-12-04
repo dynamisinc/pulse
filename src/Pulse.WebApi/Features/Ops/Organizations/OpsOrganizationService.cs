@@ -327,10 +327,7 @@ public sealed partial class OpsOrganizationService
             // Serialize concurrent re-issues for this admin: a second one waits here and its void statement then sees the
             // first one's committed token, so there is never more than one live invite. (By email: the id is not known
             // yet. The same no-op SET PasswordHash = PasswordHash as PersonSessionLock.)
-            await _dbContext.People
-                .InOrganization(organization.Id)
-                .Where(p => p.Email == email && p.OrgRole == Person.OrgAdminRole)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.PasswordHash, p => p.PasswordHash), cancellationToken);
+            // MUTATION (#862 mutation check, never merged): the admin row lock removed.
 
             // Bounded by the slug's own organization: the same address in another customer is a different person.
             var admin = await _dbContext.People

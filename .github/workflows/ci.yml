@@ -77,7 +77,7 @@ jobs:
         run: dotnet build pulse.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test pulse.slnx --configuration Release --no-build
+        run: dotnet test src/Pulse.WebApi.Tests --configuration Release --no-build --filter "FullyQualifiedName~InviteRaceTests"
 
   infra:
     name: Infra (Bicep)
