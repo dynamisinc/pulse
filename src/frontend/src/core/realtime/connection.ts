@@ -60,9 +60,12 @@
  * are dropped BEFORE listeners hear the close, so a listener that calls `start()` straight away
  * builds a fresh connection instead of reviving the dead one.
  *
- * A staff EXERCISE SWITCH does not go through any of this: the console reloads the page
- * (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope from the server
- * and builds every store and this connection fresh.
+ * A staff EXERCISE SWITCH does not keep this connection alive across the switch: the console
+ * reloads the page (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope
+ * from the server and builds every store and this connection fresh. While the switch request is
+ * in flight `beginExerciseSwitch()` stops the hub and turns `start()` into a quiet no-op, so a
+ * consumer that re-attaches on `'stopped'` cannot reopen it on the old principal; only a REFUSED
+ * switch (`endExerciseSwitch()`) lets it start again.
  *
  * TESTABILITY. `createRealtimeConnection({ hubUrl, buildConnection })` lets a
  * test point the connection at a fake transport (or override the hub URL)
@@ -138,6 +141,25 @@ export interface RealtimeConnection {
 
   /** The current connection state (`Disconnected` before the first start). */
   readonly state: HubConnectionState
+}
+
+/**
+ * The app's shared connection: {@link RealtimeConnection} plus the one-way guard the staff
+ * exercise switch uses. Kept off the base interface so a consumer's test double need not fake it.
+ */
+export interface ManagedRealtimeConnection extends RealtimeConnection {
+  /**
+   * An exercise switch is starting (#856): stops the connection and makes `start()` a QUIET NO-OP
+   * (resolves, builds nothing) until {@link ManagedRealtimeConnection.endExerciseSwitch}, so a
+   * consumer that re-attaches on `'stopped'` (the feed, a channel stream) cannot reopen the hub
+   * on the old principal while the switch request is in flight. One-way by design: a successful
+   * (or ambiguous) switch reloads the page, which discards this state; only a REFUSED switch
+   * ends it. Never rejects.
+   */
+  beginExerciseSwitch(): Promise<void>
+
+  /** The switch was refused: `start()` works again. Call `start()` afterwards to reconnect. */
+  endExerciseSwitch(): void
 }
 
 /**
@@ -269,7 +291,7 @@ async function closeQuietly(
  * below) touches neither the network nor `window`. After `stop()` it is built
  * afresh on the next `subscribe`/`start` (see the module header).
  */
-class SharedRealtimeConnection implements RealtimeConnection {
+class SharedRealtimeConnection implements ManagedRealtimeConnection {
   private readonly buildConnection: (hubUrl: string) => HubConnection
   private readonly hubUrlOverride: string | undefined
   private readonly stateListeners = new Set<RealtimeStateListener>()
@@ -284,6 +306,17 @@ class SharedRealtimeConnection implements RealtimeConnection {
   private closing: Promise<void> = Promise.resolve()
   /** True once a terminal close has been answered with a rebuild; refilled by a good connect. */
   private rebuildSpent = false
+  /** True between `beginExerciseSwitch()` and `endExerciseSwitch()`: `start()` is a no-op. */
+  private exerciseSwitching = false
+  /** Counts `stop()` calls, so a terminal-close handler can tell a stop happened meanwhile. */
+  private stopCount = 0
+  /**
+   * True while the current connection is a DEAD one left in place after a terminal close (the
+   * rebuild budget was spent, or the rebuild failed). A `stop()` must still drop it and announce
+   * `'stopped'`: the connection reads Disconnected, but consumers heard a bare loss and are
+   * waiting for a deliberate end before they re-attach for the next identity.
+   */
+  private deadAfterClose = false
   /** Refills the rebuild budget once the connection has stayed up for STABLE_CONNECTION_MS. */
   private stableTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -316,6 +349,9 @@ class SharedRealtimeConnection implements RealtimeConnection {
   }
 
   start(): Promise<void> {
+    // An exercise switch is in flight: the page is about to reload. Quiet no-op (see
+    // beginExerciseSwitch), so a consumer re-attach cannot reopen the hub on the old principal.
+    if (this.exerciseSwitching) return Promise.resolve()
     const connection = this.ensureConnection()
     if (connection.state === HubConnectionState.Connected) return Promise.resolve()
     if (this.startPromise !== null) return this.startPromise
@@ -328,6 +364,7 @@ class SharedRealtimeConnection implements RealtimeConnection {
           // it came up after all): do not announce a connection that is already abandoned.
           throw new Error(STOPPED_DURING_START)
         }
+        this.deadAfterClose = false
         this.armStableTimer()
         this.emitState(HubConnectionState.Connected)
       })
@@ -342,15 +379,32 @@ class SharedRealtimeConnection implements RealtimeConnection {
     return pending
   }
 
+  beginExerciseSwitch(): Promise<void> {
+    this.exerciseSwitching = true
+    return this.stop()
+  }
+
+  endExerciseSwitch(): void {
+    this.exerciseSwitching = false
+  }
+
   stop(): Promise<void> {
+    this.stopCount += 1
+    // A new identity (sign-out, then sign-in) gets its own terminal-close rebuild.
+    this.rebuildSpent = false
     const connection = this.connection
     if (connection === null) return this.closing
 
     const startInFlight = this.startPromise
-    const wasLive = connection.state !== HubConnectionState.Disconnected || startInFlight !== null
-    // Nothing up and nothing coming up (never started, or already closed): there is nothing
-    // to end, and the built-but-idle connection can serve the next start() as it is.
+    const wasLive =
+      connection.state !== HubConnectionState.Disconnected ||
+      startInFlight !== null ||
+      this.deadAfterClose
+    // Nothing up, nothing coming up and nothing dead to bury (never started, or already
+    // closed): there is nothing to end, and the built-but-idle connection can serve the next
+    // start() as it is.
     if (!wasLive) return this.closing
+    this.deadAfterClose = false
 
     // Abandon the connection SYNCHRONOUSLY, before anything awaits: from here `state` reads
     // Disconnected and a start() builds a new connection rather than touching this one.
@@ -398,6 +452,7 @@ class SharedRealtimeConnection implements RealtimeConnection {
   private handleTerminalClose(closed: HubConnection): void {
     this.clearStableTimer()
     this.startPromise = null
+    const stopsBefore = this.stopCount
     const rebuild = !this.rebuildSpent && getAccessToken() !== null
     if (rebuild) {
       this.rebuildSpent = true
@@ -407,16 +462,23 @@ class SharedRealtimeConnection implements RealtimeConnection {
       } catch {
         // Best effort; the connection is dead.
       }
+    } else {
+      // Left in place, dead: a later stop() must still bury it and announce 'stopped'.
+      this.deadAfterClose = true
     }
     this.emitState(HubConnectionState.Disconnected)
-    // A listener (or a stop()) already moved on: the restart is theirs.
+    // A listener (or a stop()) already moved on: the restart is theirs. Re-checked AFTER the
+    // emit: a listener may have stopped the connection or signed the session out meanwhile.
     if (!rebuild || this.connection !== null) return
+    if (this.stopCount !== stopsBefore || getAccessToken() === null) return
     const attempt = this.start()
     const rebuilt = this.connection
     attempt.catch(() => {
       // Failed. Announce the loss only if the connection WE started is still the current one:
       // a stop() that overtook it owns the story now. The budget stays spent.
-      if (this.connection === rebuilt) this.emitState(HubConnectionState.Disconnected)
+      if (this.connection !== rebuilt) return
+      this.deadAfterClose = true
+      this.emitState(HubConnectionState.Disconnected)
     })
   }
 
@@ -434,6 +496,7 @@ class SharedRealtimeConnection implements RealtimeConnection {
     })
     connection.onreconnected(() => {
       if (this.connection !== connection) return
+      this.deadAfterClose = false
       this.armStableTimer()
       this.emitState(HubConnectionState.Connected)
     })
@@ -464,7 +527,7 @@ class SharedRealtimeConnection implements RealtimeConnection {
  */
 export function createRealtimeConnection(
   options: CreateRealtimeConnectionOptions = {},
-): RealtimeConnection {
+): ManagedRealtimeConnection {
   return new SharedRealtimeConnection(options)
 }
 
@@ -472,7 +535,7 @@ export function createRealtimeConnection(
  * The app-wide shared connection. Every consumer subscribes here — nothing else
  * should construct a `HubConnection`. Lazy: no side effects until first use.
  */
-export const realtimeConnection: RealtimeConnection = createRealtimeConnection()
+export const realtimeConnection: ManagedRealtimeConnection = createRealtimeConnection()
 
 // The shared connection belongs to ONE identity (see the module header), so every end of a
 // session - sign-out and every sign-in, both through `resetClientSession()` - stops it. Done

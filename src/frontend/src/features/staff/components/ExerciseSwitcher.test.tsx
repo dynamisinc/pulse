@@ -22,13 +22,14 @@
  * (the shipped DEV path) per WAVE0-REVIEW precedent 19.
  */
 import type { ReactNode } from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { realtimeConnection } from '@/core/realtime/connection'
 import type { ExerciseScope } from '@/core/exerciseContext'
 import { ExerciseSwitcher } from './ExerciseSwitcher'
 import {
@@ -92,11 +93,37 @@ function renderSwitcher() {
   return render(<ExerciseSwitcher />, { wrapper: Wrapper })
 }
 
+// A switch stops the hub and, on success, reloads the page (#856). Stub both seams so no real
+// navigation or hub negotiate happens: the connection's lifecycle methods are spied, and
+// `window.location.assign` is replaced.
+const originalLocation = window.location
+let assignSpy: ReturnType<typeof vi.fn>
+function stubSwitchSideEffects(): void {
+  vi.spyOn(realtimeConnection, 'beginExerciseSwitch').mockResolvedValue()
+  vi.spyOn(realtimeConnection, 'endExerciseSwitch').mockImplementation(() => {})
+  vi.spyOn(realtimeConnection, 'stop').mockResolvedValue()
+  vi.spyOn(realtimeConnection, 'start').mockResolvedValue()
+  assignSpy = vi.fn()
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, assign: assignSpy },
+  })
+}
+function restoreSwitchSideEffects(): void {
+  Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+  vi.restoreAllMocks()
+}
+
 beforeEach(() => {
+  stubSwitchSideEffects()
   mockScope()
   mockGetAssignments.mockReset()
   mockSetActiveExercise.mockReset()
   mockGetAssignments.mockResolvedValue(ASSIGNMENTS)
+})
+
+afterEach(() => {
+  restoreSwitchSideEffects()
 })
 
 describe('ExerciseSwitcher — lists assignments from the mock seam (AC: make-real data source)', () => {
@@ -193,19 +220,19 @@ describe('ExerciseSwitcher — switching calls the mutation with the chosen exer
     expect(mockSetActiveExercise.mock.calls[0]?.[0]).toBe('ex-bravo')
   })
 
-  it('reflects the newly active exercise after a successful switch', async () => {
+  it('a successful switch stops the hub, reloads into the staff root, and does not move the marker in place', async () => {
     mockSetActiveExercise.mockResolvedValue(ASSIGNMENTS[1] as Enrollment)
     const user = userEvent.setup()
     renderSwitcher()
 
     await user.click(await screen.findByTestId('exercise-switcher-switch-button-ex-bravo'))
 
-    const newActiveRow = await screen.findByTestId('exercise-switcher-row-ex-bravo')
-    expect(newActiveRow).toHaveAttribute('aria-current', 'true')
-    expect(within(newActiveRow).getByText('ACTIVE')).toBeInTheDocument()
-    // Alpha is no longer marked active — it's now a plain switch button.
-    expect(screen.queryByTestId('exercise-switcher-row-ex-alpha')).not.toBeInTheDocument()
-    expect(screen.getByTestId('exercise-switcher-switch-button-ex-alpha')).toBeInTheDocument()
+    await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/staff'))
+    expect(realtimeConnection.beginExerciseSwitch).toHaveBeenCalledTimes(1)
+    // The marker follows the server-resolved scope, which only changes when the page reloads.
+    const stillActive = screen.getByTestId('exercise-switcher-row-ex-alpha')
+    expect(stillActive).toHaveAttribute('aria-current', 'true')
+    expect(within(stillActive).getByText('ACTIVE')).toBeInTheDocument()
     expect(screen.getByTestId('exercise-switcher-switch-success')).toHaveTextContent('Bravo Exercise')
   })
 

@@ -119,7 +119,8 @@ describe('terminal close that is not a sign-out', () => {
 
     expect(transport.fakes).toHaveLength(2)
     expect(transport.latest().startCallCount).toBe(1)
-    expect(reasonlessLoss(seen)).toBeGreaterThan(0)
+    // The close itself, then the refused rebuild: exactly two reasonless losses, no storm.
+    expect(reasonlessLoss(seen)).toBe(2)
     expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
   })
 
@@ -133,8 +134,10 @@ describe('terminal close that is not a sign-out', () => {
     expect(transport.fakes).toHaveLength(2)
 
     for (let i = 0; i < 6; i += 1) {
-      await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS - 1000) // never stable long enough
-      transport.latest().triggerClose()
+      await transport.connection.start() // a consumer's recovery driver reconnects it ...
+      expect(transport.connection.state).toBe(HubConnectionState.Connected)
+      await vi.advanceTimersByTimeAsync(STABLE_CONNECTION_MS - 1000) // ... never stable long enough
+      transport.latest().triggerClose() // ... and it drops again
       await flush()
     }
     expect(transport.fakes).toHaveLength(2) // no further rebuild
@@ -224,6 +227,107 @@ describe('terminal close that is not a sign-out', () => {
 
     expect(reasonlessLoss(seen)).toBe(1)
     expect(transport.latest().state).toBe(HubConnectionState.Connected)
+  })
+})
+
+describe('stop() after a terminal close', () => {
+  it('buries a dead connection left after a spent rebuild, and still announces stopped', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.latest().triggerClose() // rebuild #1 spends the budget
+    await flush()
+    transport.latest().triggerClose() // the rebuilt connection drops too: left dead in place
+    await flush()
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
+    const seen = observe(transport)
+
+    await transport.connection.stop() // a sign-out
+    await flush()
+
+    expect(seen).toEqual([{ state: HubConnectionState.Disconnected, reason: 'stopped' }])
+    await transport.connection.start() // the next identity builds a NEW connection
+    expect(transport.fakes).toHaveLength(3)
+  })
+
+  it('a stop() that never had anything to bury stays silent', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {}) // built, never started
+    const seen = observe(transport)
+
+    await transport.connection.stop()
+    await flush()
+
+    expect(seen).toEqual([])
+  })
+
+  it('resets the rebuild budget: a new identity after a sign-out gets its own rebuild', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.latest().triggerClose() // budget spent
+    await flush()
+    expect(transport.fakes).toHaveLength(2)
+
+    await transport.connection.stop() // sign-out
+    setTokens({ token: 'token-next-identity' }) // sign-in
+    await transport.connection.start()
+    expect(transport.fakes).toHaveLength(3)
+    transport.latest().triggerClose() // within the old stable window
+    await flush()
+
+    expect(transport.fakes).toHaveLength(4) // the new identity's own rebuild
+  })
+
+  it('a listener that stops the connection while the close is announced prevents the rebuild', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.connection.onStateChange((state, reason) => {
+      if (state === HubConnectionState.Disconnected && reason === undefined) {
+        void transport.connection.stop()
+      }
+    })
+
+    transport.latest().triggerClose()
+    await flush()
+
+    expect(transport.fakes).toHaveLength(1) // nothing rebuilt behind the stop's back
+  })
+
+  it('a listener that signs the session out while the close is announced prevents the rebuild', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.connection.onStateChange((state, reason) => {
+      if (state === HubConnectionState.Disconnected && reason === undefined) clearTokens()
+    })
+
+    transport.latest().triggerClose()
+    await flush()
+
+    expect(transport.fakes).toHaveLength(1)
+  })
+})
+
+describe('beginExerciseSwitch() (#856)', () => {
+  it('stops the hub and makes start() a quiet no-op until endExerciseSwitch()', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+
+    void transport.connection.beginExerciseSwitch()
+    await flush()
+    await expect(transport.connection.start()).resolves.toBeUndefined()
+    await expect(transport.connection.start()).resolves.toBeUndefined()
+    expect(transport.fakes).toHaveLength(1) // nothing was built
+    expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
+
+    transport.connection.endExerciseSwitch()
+    await transport.connection.start()
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.connection.state).toBe(HubConnectionState.Connected)
   })
 })
 

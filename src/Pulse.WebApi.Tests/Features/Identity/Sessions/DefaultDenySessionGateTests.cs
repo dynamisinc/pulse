@@ -337,12 +337,22 @@ public sealed class DefaultDenySessionGateTests
     [Fact]
     public async Task HubConnect_WhenTheSessionBehindTheTokenChangesBetweenNegotiateAndTransport_IsRefusedWith403()
     {
-        // The server behaviour the staff console's exercise-switch handling (#856) relies on: since the
-        // ASP.NET Core servicing update, HttpConnectionDispatcher refuses a long-poll/SSE request whose user
-        // differs from the negotiate request's. A staff exercise switch rewrites the session's principal, so a
-        // connection left running through one gets this 403 - which is why the client stops the hub BEFORE the
-        // switch and rebuilds it after. The stub resolves the same token to session S1 on the first call
-        // (negotiate) and to a different session on every later one.
+        // The server behaviour behind #856: since the ASP.NET Core servicing update, HttpConnectionDispatcher
+        // (RejectIfConnectionUserChangedAsync) refuses a long-poll/SSE request whose user differs from the
+        // negotiate request's. A staff exercise switch rewrites the session's principal, so a connection left
+        // running through one gets this 403; the console therefore stops its hub for the switch and reloads the
+        // page, and rebuilds once after a terminal close.
+        //
+        // WHAT IT COMPARES. The 10.0.15 dispatcher reads the NameIdentifier / upn claims (falling back to the
+        // identity Name) and logs "The name of the user changed ..." when those differ; it also has a generic
+        // "The user associated with this connection changed." path. Pulse principals (SessionPrincipal.Create)
+        // carry only pulse:* claims, so they have no NameIdentifier, upn or Name: this test, which drives the REAL
+        // SessionPrincipal.Create through the real pipeline, shows empirically that a different pulse:session-id
+        // is enough to trip the check, i.e. production principals are covered by it too. The exact comparison on
+        // that generic path was not read from source (only the DLL's strings), so if a future runtime narrows it
+        // to named claims this test will fail rather than silently stop protecting the assumption.
+        // The stub resolves the same token to session S1 on the first call (negotiate) and to a different session
+        // on every later one.
         using var factory = new GateProbeFactory(AcceptedToken, rotateSessionAfterFirstCall: true);
         using var client = factory.CreateClient();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -370,6 +380,15 @@ public sealed class DefaultDenySessionGateTests
         using var response = await client.GetAsync($"api/feed?access_token={AcceptedToken}");
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // Positive control: the SAME route with the SAME token as an Authorization header gets past the gate
+        // (it then reaches the handler and fails on the dummy database, but it is not a 401). Without this the
+        // 401 above could be the route refusing everyone.
+        using var authorized = new HttpRequestMessage(HttpMethod.Get, "api/feed");
+        authorized.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AcceptedToken);
+        using var authorizedResponse = await client.SendAsync(authorized);
+
+        authorizedResponse.StatusCode.Should().NotBe(HttpStatusCode.Unauthorized);
     }
 
     private static async Task<string> NegotiateAsync(HttpClient client, string token, CancellationToken cancellationToken)

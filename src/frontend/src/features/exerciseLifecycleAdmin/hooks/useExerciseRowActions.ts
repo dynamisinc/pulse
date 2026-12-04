@@ -29,8 +29,8 @@
  *    normally unmounted while this page is open, and a plain invalidate would
  *    leave the old name on screen until a remount's refetch landed). Renaming
  *    any OTHER exercise cannot reach it: the block is always the active
- *    exercise's, and switching exercise resets the whole cache
- *    (`useSetActiveExercise`).
+ *    exercise's, and switching exercise reloads the whole console
+ *    (`useSetActiveExercise`), which starts with an empty cache.
  *
  * ## A 404 or 409 means the list is stale
  * Another tab (or person) renamed, archived or removed the exercise, so the row

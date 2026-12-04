@@ -20,7 +20,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ExerciseScope } from '@/core/exerciseContext'
@@ -84,6 +84,13 @@ function renderBadge() {
   }
   return render(<ExerciseIdentityBadge role="CONTROLLER" cell="SIMCELL-1" />, { wrapper: Wrapper })
 }
+
+const originalLocation = window.location
+
+afterEach(() => {
+  // Some tests stub `window.location.assign` (a switch reloads the page, #856).
+  Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+})
 
 beforeEach(() => {
   vi.mocked(useExerciseContext).mockReturnValue(SCOPE)
@@ -192,7 +199,6 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
   it('choosing another exercise calls the existing switch path, reloads, and closes the menu', async () => {
     mockSetActiveExercise.mockResolvedValue(BRAVO)
     const assign = vi.fn()
-    const originalLocation = window.location
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: { ...originalLocation, assign },
@@ -207,7 +213,6 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
     expect(mockSetActiveExercise.mock.calls[0]?.[0]).toBe('ex-bravo')
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/staff'))
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
   })
 
   it('choosing the already-active exercise just closes the menu (no switch call)', async () => {

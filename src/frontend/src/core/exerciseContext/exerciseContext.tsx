@@ -66,12 +66,15 @@
  * is story 04/06.
  *
  * ## RE-RESOLUTION (`useExerciseScopeRefresh`, staff-navigation/04, COR-073)
- * The scope is resolved on mount AND re-resolvable on demand. The staff
- * cross-exercise switcher changes the session's active exercise SERVER-SIDE
- * (`POST /api/staff/active-exercise`); before this hook existed the provider had
- * no way to learn about that, so every `useExerciseContext()` consumer (the
- * staff header's exercise badge above all) kept displaying the PRE-switch
- * exercise until something remounted the tree.
+ * The scope is resolved on mount AND re-resolvable on demand. Some actions change the
+ * session's scope SERVER-SIDE under a mounted console (today the exercise lifecycle
+ * actions, `features/exerciseLifecycleAdmin`); before this hook existed the provider had
+ * no way to learn about that, so every `useExerciseContext()` consumer (the staff
+ * header's exercise badge above all) kept displaying the PRE-change exercise until
+ * something remounted the tree. NOTE (#856): the staff cross-exercise SWITCHER no longer
+ * uses this hook - `useSetActiveExercise` stops the hub, POSTs, and RELOADS the page, so
+ * boot re-resolves the scope and every store is built fresh. Keeping a whole console
+ * correct across a LIVE exercise switch proved to be an endless source of races.
  *
  * `useExerciseScopeRefresh()` returns a zero-argument function that re-runs the
  * SAME server resolution the mount path runs. Three properties make it safe on
@@ -85,11 +88,10 @@
  *     transient `null` would blow away the whole staff console: open flyouts,
  *     in-progress forms, focus). The previously-resolved scope keeps rendering
  *     until the new one lands, then swaps in a SINGLE state commit. It is the
- *     caller's job to order the surrounding cache work around that commit -
- *     see `features/staff/hooks/useSetActiveExercise.ts`, which cancels every
- *     in-flight query BEFORE the refresh and resets the query cache AFTER it,
- *     so no consumer can ever paint new-exercise data under the old scope or
- *     old-exercise data under the new one.
+ *     caller's job to order the surrounding cache work around that commit
+ *     (cancel in-flight queries BEFORE the refresh, reset the cache AFTER it), so
+ *     no consumer can paint new-exercise data under the old scope or the reverse.
+ *     (The switcher used to be the caller that did this; see the note above.)
  *  3. STILL FAIL-CLOSED. A refresh that fails does NOT keep serving the old
  *     scope as if nothing had happened - the provider transitions to `error`
  *     and unmounts every child, exactly like a failed first resolution, and the

@@ -7,8 +7,8 @@
  *
  * A query (not a mutation): the assignment list is a straightforward,
  * cacheable read the switcher lists on mount. `STAFF_ASSIGNMENTS_QUERY_KEY` is
- * exported so `useSetActiveExercise`'s success handler (or any other staff
- * surface) can target/invalidate exactly this data.
+ * exported so any staff surface can target/invalidate exactly this data. (A switch
+ * itself reloads the console - see `useSetActiveExercise` - so it no longer needs to.)
  *
  * World: STAFF. Pure data hook — no UI, no COBRA.
  */
