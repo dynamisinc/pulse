@@ -34,19 +34,19 @@ using Xunit;
 /// only the lock's conditions (the verified hash, not disabled, the org-admin grant) can notice the person changed. The
 /// sign-in must be refused, write the <c>"reason":"changed"</c> refusal and nothing else it had staged, and leave no live
 /// session. The exercise-bound staff login and the staff exercise switch are covered the same way. Runs on the
-/// READ_COMMITTED_SNAPSHOT database (<see cref="MsSqlRcsiFixture"/>), the production isolation.
+/// READ_COMMITTED_SNAPSHOT database (<see cref="MsSqlRcsiFixture"/>), the production isolation, AND on the default
+/// locking READ COMMITTED one (round-3 review): the staged moment holds no lock, so both must refuse identically.
 /// </summary>
-[Collection(MsSqlRcsiCollection.Name)]
-public sealed class StagedMintRefusalTests
+public abstract class StagedMintRefusalTestsBase
 {
     private readonly MsSqlContainerFixture _fixture;
     private readonly CredentialTestWorld _world;
     private readonly EnrollmentTestKit _enrollments;
 
-    public StagedMintRefusalTests(MsSqlRcsiFixture rcsi)
+    protected StagedMintRefusalTestsBase(MsSqlContainerFixture fixture)
     {
-        ArgumentNullException.ThrowIfNull(rcsi);
-        _fixture = rcsi.Sql;
+        ArgumentNullException.ThrowIfNull(fixture);
+        _fixture = fixture;
         _world = new CredentialTestWorld(_fixture);
         _enrollments = new EnrollmentTestKit(_fixture);
     }
@@ -60,9 +60,10 @@ public sealed class StagedMintRefusalTests
         var world = await SeedAsync(arm);
         var hook = BeforeMintLock(() => RunChangeAsync(arm, world));
 
-        var result = await OrgSignInAsync(world, hook);
+        var result = await OrgSignInAsync(world, hook.Hook);
 
         hook.Fired.Should().BeTrue("the {0} committed after the sign-in verified, just before its lock", arm);
+        AssertFiredOnTheMintLock(hook);
         result.Outcome.Should().Be(OrgStaffLoginOutcome.Rejected, "the lock's conditions see the committed {0}", arm);
         await AssertRefusedAsChangedAsync(world);
         await AssertNoLiveSessionAsync(world.Target);
@@ -77,13 +78,14 @@ public sealed class StagedMintRefusalTests
         var hook = BeforeMintLock(() => RunChangeAsync("disable", world));
 
         OrgStaffLoginResult result;
-        await using (var context = SignInContext(hook))
+        await using (var context = SignInContext(hook.Hook))
         {
             result = await OrgSignInTestKit.Service(context, IssuerFor(context)).ChooseAsync(
                 new StaffLoginChooseRequest { ChoiceToken = choiceToken, OrgSlug = world.Slug }, remoteIp: "test");
         }
 
         hook.Fired.Should().BeTrue();
+        AssertFiredOnTheMintLock(hook);
         result.Outcome.Should().Be(OrgStaffLoginOutcome.Rejected);
         await AssertRefusedAsChangedAsync(world);
         await using var read = _fixture.CreateContext();
@@ -109,7 +111,7 @@ public sealed class StagedMintRefusalTests
         var hook = BeforeMintLock(() => RunChangeAsync(arm, world));
 
         StaffLoginResult result;
-        await using (var context = SignInContext(hook))
+        await using (var context = SignInContext(hook.Hook))
         {
             var verifier = TestPasswordVerifiers.New();
             var provider = new PulsePasswordIdentityProvider(
@@ -124,6 +126,7 @@ public sealed class StagedMintRefusalTests
         }
 
         hook.Fired.Should().BeTrue("the {0} committed after the login verified, just before its lock", arm);
+        AssertFiredOnTheMintLock(hook);
         result.Outcome.Should().Be(StaffLoginOutcome.Rejected);
         await AssertNoLiveSessionAsync(world.Target);
         if (arm == "disable")
@@ -149,36 +152,82 @@ public sealed class StagedMintRefusalTests
             }
         });
 
-        var result = await SwitchAsync(world, sessionId, hook);
+        var result = await SwitchAsync(world, sessionId, hook.Hook);
 
         hook.Fired.Should().BeTrue("the removal committed just before the switch's lock");
+        hook.FiredOn.Should().Contain(LockSetClause, "it fired on the switch's person-row lock");
         result.Outcome.Should().Be(SetActiveExerciseOutcome.NotAssigned, "the enrollment is read under the lock, after the removal");
         await using var read = _fixture.CreateContext();
         (await read.Sessions.AsNoTracking().SingleAsync(s => s.Id == sessionId)).ExerciseId.Should().Be(
             world.HomeExercise, "the session was never re-bound to the removed grant");
     }
 
-    [RequiresDockerFact]
-    public async Task ExerciseSwitch_ADisableCommittedJustBeforeItsLock_IsUnauthenticated()
+    [RequiresDockerTheory]
+    [InlineData("disable")]
+    [InlineData("reset")]
+    public async Task ExerciseSwitch_ASweepCommittedJustBeforeItsLock_IsUnauthenticated(string arm)
     {
-        // S-002: the disable revoked the session that is switching; the switch must not re-bind a dead session.
-        var world = await SeedAsync("enrollment");
+        // S-002: the sweep revoked the session that is switching; the switch must not re-bind a dead session. A disable
+        // sets BOTH flags (revoked session, disabled person); a reset revokes the session and leaves the person enabled,
+        // so it tests the RevokedAt check on its own (W-4).
+        var world = await SeedAsync(arm);
         var (sessionId, _, _) = await _world.SeedStaffSessionAsync(world.Target, world.HomeExercise, "controller");
-        var hook = BeforeMintLock(() => RunChangeAsync("disable", world));
+        var hook = BeforeMintLock(() => RunChangeAsync(arm, world));
 
-        var result = await SwitchAsync(world, sessionId, hook);
+        var result = await SwitchAsync(world, sessionId, hook.Hook);
 
         hook.Fired.Should().BeTrue();
+        hook.FiredOn.Should().Contain(LockSetClause, "it fired on the switch's person-row lock");
         result.Outcome.Should().Be(SetActiveExerciseOutcome.Unauthenticated);
         await using var read = _fixture.CreateContext();
         var session = await read.Sessions.AsNoTracking().SingleAsync(s => s.Id == sessionId);
-        session.RevokedAt.Should().NotBeNull("the disable revoked it");
+        session.RevokedAt.Should().NotBeNull("the {0} revoked it", arm);
         session.ExerciseId.Should().Be(world.HomeExercise, "a revoked session is never re-bound");
+        if (arm == "reset")
+        {
+            (await read.People.AsNoTracking().SingleAsync(p => p.Id == world.Target)).DisabledAt.Should().BeNull(
+                "the reset left the person enabled — only the revoked-session check refused the switch");
+        }
     }
 
-    private static BeforeCommandHook BeforeMintLock(Func<Task> change) => new(
-        sql => sql.Contains("UPDATE", StringComparison.Ordinal) && sql.Contains("[People]", StringComparison.Ordinal),
-        change);
+    /// <summary>
+    /// Fires the change just before the first <c>UPDATE [People]</c> and records that statement's SQL, so each test can
+    /// assert it fired on the person-row LOCK (the no-op <c>SET PasswordHash = PasswordHash</c>) and not on some other
+    /// person update.
+    /// </summary>
+    private static MintLockHook BeforeMintLock(Func<Task> change) => new(change);
+
+    /// <summary>The person-row lock's no-op SET, as EF renders it.</summary>
+    private const string LockSetClause = "[PasswordHash] = [p].[PasswordHash]";
+
+    private sealed class MintLockHook
+    {
+        public MintLockHook(Func<Task> change) =>
+            Hook = new BeforeCommandHook(
+                sql =>
+                {
+                    var matches = sql.Contains("UPDATE", StringComparison.Ordinal) && sql.Contains("[People]", StringComparison.Ordinal);
+                    if (matches)
+                    {
+                        FiredOn = sql;
+                    }
+
+                    return matches;
+                },
+                change);
+
+        public BeforeCommandHook Hook { get; }
+
+        public string? FiredOn { get; private set; }
+
+        public bool Fired => Hook.Fired;
+    }
+
+    private static void AssertFiredOnTheMintLock(MintLockHook hook)
+    {
+        hook.FiredOn.Should().Contain(LockSetClause, "the change was staged before the mint's person-row LOCK");
+        hook.FiredOn.Should().Contain("[DisabledAt] IS NULL", "the lock carries the mint's conditions");
+    }
 
     private PulseDbContext SignInContext(IInterceptor hook) =>
         new(new DbContextOptionsBuilder<PulseDbContext>().UseSqlServer(_fixture.ConnectionString!).AddInterceptors(hook).Options);
@@ -288,3 +337,13 @@ public sealed class StagedMintRefusalTests
             Task.FromResult<CurrentStaffSession?>(new CurrentStaffSession { SessionId = sessionId, StaffUserId = staffUserId });
     }
 }
+
+/// <summary><see cref="StagedMintRefusalTestsBase"/> on the READ_COMMITTED_SNAPSHOT database (production isolation).</summary>
+[Collection(MsSqlRcsiCollection.Name)]
+public sealed class StagedMintRefusalTests(MsSqlRcsiFixture rcsi)
+    : StagedMintRefusalTestsBase((rcsi ?? throw new ArgumentNullException(nameof(rcsi))).Sql);
+
+/// <summary><see cref="StagedMintRefusalTestsBase"/> on the default locking READ COMMITTED database.</summary>
+[Collection(MsSqlCollection.Name)]
+public sealed class StagedMintRefusalLockingReadCommittedTests(MsSqlContainerFixture fixture)
+    : StagedMintRefusalTestsBase(fixture);

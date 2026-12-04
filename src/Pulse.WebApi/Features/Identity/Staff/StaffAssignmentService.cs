@@ -203,7 +203,7 @@ public sealed class StaffAssignmentService
         // change exactly like a sign-in mint: the caller's person row is locked FIRST, then the enrollment is read under
         // it. A change that locked first has committed (its enrollment is gone or changed by the read below); one that
         // locks after waits for this commit and its sweep sees the re-bound session. See PersonSessionLock.
-        await using var transaction = await AmbientTransaction.BeginUnlessAmbientAsync(_dbContext, cancellationToken);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         await PersonSessionLock.LockAsync(_dbContext, current.StaffUserId, exercise.OrganizationId, cancellationToken);
 
         // Authorization: the caller must hold a STAFF enrollment in the target exercise (never one with an account,
@@ -291,7 +291,7 @@ public sealed class StaffAssignmentService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitIfOwnedAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         // identity-auth-roles/15 (ADMIN-IDENTITY-MODEL §1.2, realtime scope): the switch MOVES the session's live hub
         // connections — out of the old exercise's groups now (no further old-exercise push reaches them), and closed so

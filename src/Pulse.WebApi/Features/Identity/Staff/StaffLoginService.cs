@@ -268,7 +268,7 @@ public sealed class StaffLoginService
         // and only then reads the enrollment and inserts the session. A change that locked first has committed, so a
         // changed person is refused here and a removed enrollment is not found below; a change that locks after this
         // waits for the commit and its sweep sees this session. See PersonSessionLock.
-        await using var transaction = await AmbientTransaction.BeginUnlessAmbientAsync(_dbContext, cancellationToken);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         var verifiedPasswordHash = passwordPerson is not null && passwordPerson.Id == staffUser.Id ? passwordPerson.PasswordHash : null;
         if (!await PersonSessionLock.TryLockForMintAsync(
                 _dbContext, staffUser.Id, exercise.OrganizationId, verifiedPasswordHash, requireOrgAdmin: false, cancellationToken))
@@ -276,7 +276,7 @@ public sealed class StaffLoginService
             // S-003: nothing staged on the strength of the replaced person (the display-name refresh, anything tracked)
             // lands, and the lockout counter was never cleared for a password that has since been replaced — only the
             // failure telemetry is written.
-            await transaction.RollbackIfOwnedAsync(cancellationToken);
+            await transaction.RollbackAsync(cancellationToken);
             _dbContext.ChangeTracker.Clear();
             _dbContext.TelemetryEvents.Add(BuildLoginTelemetry(
                 exerciseId, role: null, actingHumanId: null, outcome: FailureOutcomePayload,
@@ -315,7 +315,7 @@ public sealed class StaffLoginService
                 exerciseId, role: null, actingHumanId: staffUser.Id.ToString(), outcome: FailureOutcomePayload,
                 now: now, scenarioTime: scenarioTime, timeZone: exercise.TimeZone, targetStaffUserId: staffUser.Id));
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitIfOwnedAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             return StaffLoginResult.NotAssigned();
         }
@@ -350,7 +350,7 @@ public sealed class StaffLoginService
                 PersonId = staffUser.Id,
             },
             cancellationToken);
-        await transaction.CommitIfOwnedAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         await _sessionIssuer.CutDeferredConnectionsAsync(issued, cancellationToken);
 
         // isLead is read LIVE from the enrollment (never stored on the session) — here, the one just authorized.

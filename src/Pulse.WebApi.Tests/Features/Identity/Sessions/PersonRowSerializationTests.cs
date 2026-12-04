@@ -38,10 +38,11 @@ using Xunit;
 ///   <item><description><b>sign-in first</b> — the change starts once the sign-in holds the person lock. The change must
 ///   block on the person row, and its sweep must then revoke the session the sign-in committed.</description></item>
 /// </list>
-/// Either way the invariant holds: no live session carries the person state the change replaced.
+/// Either way the invariant holds: no live session carries the person state the change replaced. Runs on the
+/// READ_COMMITTED_SNAPSHOT database (production; reads never block, so only the person LOCK can make the sign-in wait)
+/// and on the default locking READ COMMITTED one (round-3 review).
 /// </summary>
-[Collection(MsSqlRcsiCollection.Name)]
-public sealed class PersonRowSerializationTests
+public abstract class PersonRowSerializationTestsBase
 {
     /// <summary>Long enough for an un-blocked competitor to finish (one PBKDF2 verify, a few statements).</summary>
     private static readonly TimeSpan BlockedWindow = TimeSpan.FromSeconds(3);
@@ -50,10 +51,9 @@ public sealed class PersonRowSerializationTests
     private readonly CredentialTestWorld _world;
     private readonly EnrollmentTestKit _enrollments;
 
-    public PersonRowSerializationTests(MsSqlRcsiFixture rcsi)
+    protected PersonRowSerializationTestsBase(MsSqlContainerFixture fixture)
     {
-        ArgumentNullException.ThrowIfNull(rcsi);
-        var fixture = rcsi.Sql;
+        ArgumentNullException.ThrowIfNull(fixture);
         _fixture = fixture;
         _world = new CredentialTestWorld(fixture);
         _enrollments = new EnrollmentTestKit(fixture);
@@ -62,7 +62,7 @@ public sealed class PersonRowSerializationTests
     public static TheoryData<string> Arms => new() { "reset", "disable", "demote", "enrollment-revoke", "role-change" };
 
     [RequiresDockerTheory]
-    [MemberData(nameof(Arms))]
+    [MemberData(nameof(Arms), MemberType = typeof(PersonRowSerializationTestsBase))]
     public async Task ChangeFirst_TheSignInWaitsOnThePersonRow_ThenCannotMintFromTheReplacedState(string arm)
     {
         var world = await SeedAsync(arm);
@@ -94,7 +94,7 @@ public sealed class PersonRowSerializationTests
     }
 
     [RequiresDockerTheory]
-    [MemberData(nameof(Arms))]
+    [MemberData(nameof(Arms), MemberType = typeof(PersonRowSerializationTestsBase))]
     public async Task SignInFirst_TheChangeWaitsOnThePersonRow_ThenItsSweepRevokesTheNewSession(string arm)
     {
         var world = await SeedAsync(arm);
@@ -262,3 +262,13 @@ public sealed class PersonRowSerializationTests
         Guid PlannerSession,
         string? ResetToken);
 }
+
+/// <summary><see cref="PersonRowSerializationTestsBase"/> on the READ_COMMITTED_SNAPSHOT database (production isolation).</summary>
+[Collection(MsSqlRcsiCollection.Name)]
+public sealed class PersonRowSerializationTests(MsSqlRcsiFixture rcsi)
+    : PersonRowSerializationTestsBase((rcsi ?? throw new ArgumentNullException(nameof(rcsi))).Sql);
+
+/// <summary><see cref="PersonRowSerializationTestsBase"/> on the default locking READ COMMITTED database.</summary>
+[Collection(MsSqlCollection.Name)]
+public sealed class PersonRowSerializationLockingReadCommittedTests(MsSqlContainerFixture fixture)
+    : PersonRowSerializationTestsBase(fixture);
