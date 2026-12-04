@@ -43,9 +43,11 @@ import {
   faRobot,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
-import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
+import { CobraPrimaryButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import { LEAD_ONLY_RAISE_REASON, usePermissions } from '@/core/auth'
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { srOnly } from '../../liveWorld/liveWorldStyles'
+import { RunSheetField } from '../../runSheet/RunSheetField'
 import {
   AMBIENT_MODES,
   AMBIENT_RESET_NOTE,
@@ -69,6 +71,9 @@ const AUTONOMOUS_NOTE_ID = 'ambient-autonomous-unauthorized-note-text'
 
 /** Id of the lead-only reason; the disabled raise controls point at it (story 17). */
 const LEAD_REASON_ID = 'ambient-lead-reason'
+
+/** Shown under a cap field whose value is not a whole number (text + icon, never colour alone). */
+const CAP_INVALID_TEXT = 'Whole number, 0 or more'
 
 interface ModeMeta {
   label: string
@@ -436,28 +441,33 @@ export function AmbientChatterSection(props: AmbientChatterSectionProps) {
         </Stack>
       )}
 
-      {/* Caps. */}
-      <Stack direction="row" sx={{ gap: 1 }}>
+      {/* Caps. `RunSheetField` puts each label ABOVE its input on the dark panel (#639,
+          same fix as the run sheet's #493) and shows a bad value as text + icon. */}
+      <Stack direction="row" sx={{ gap: 1, alignItems: 'flex-start' }}>
         {editing ? (
           <>
-            <CobraTextField
-              size="small"
-              label="Max per minute"
-              value={perMinuteText}
-              disabled={controlsDisabled}
-              error={perMinute === null}
-              onChange={e => setPerMinuteText(e.target.value)}
-              slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'ambient-max-per-minute' } }}
-            />
-            <CobraTextField
-              size="small"
-              label="Max per hour"
-              value={perHourText}
-              disabled={controlsDisabled}
-              error={perHour === null}
-              onChange={e => setPerHourText(e.target.value)}
-              slotProps={{ htmlInput: { inputMode: 'numeric', 'data-testid': 'ambient-max-per-hour' } }}
-            />
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <RunSheetField
+                id="ambient-max-per-minute"
+                label="Max per minute"
+                value={perMinuteText}
+                disabled={controlsDisabled}
+                error={perMinute === null ? CAP_INVALID_TEXT : undefined}
+                onChange={setPerMinuteText}
+                inputProps={{ inputMode: 'numeric', 'data-testid': 'ambient-max-per-minute' }}
+              />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <RunSheetField
+                id="ambient-max-per-hour"
+                label="Max per hour"
+                value={perHourText}
+                disabled={controlsDisabled}
+                error={perHour === null ? CAP_INVALID_TEXT : undefined}
+                onChange={setPerHourText}
+                inputProps={{ inputMode: 'numeric', 'data-testid': 'ambient-max-per-hour' }}
+              />
+            </Box>
           </>
         ) : (
           <Typography data-testid="ambient-caps-readonly" sx={{ fontSize: 11, color: chrome.ink }}>
@@ -465,10 +475,12 @@ export function AmbientChatterSection(props: AmbientChatterSectionProps) {
           </Typography>
         )}
       </Stack>
+      {/* The per-field error text is only read on focus; keep an immediate announcement of why
+          Save is blocked. Visually hidden: the fields already show it as text + icon. */}
       {editing && !capsValid && (
-        <Typography data-testid="ambient-caps-invalid" role="alert" sx={{ fontSize: 10.5, color: chrome.red }}>
+        <Box data-testid="ambient-caps-invalid" role="alert" sx={srOnly}>
           Caps must be whole numbers (0 or more).
-        </Typography>
+        </Box>
       )}
 
       {/* Allow-lists. */}
