@@ -37,9 +37,10 @@ using Pulse.WebApi.Data.Entities;
 ///   enabled admin rows in one statement (the last-admin count), and only then the caller and the target (global
 ///   order). That multi-row statement is the one place the order is the plan's, so it CAN form a cycle with another
 ///   change path;</description></item>
-///   <item><description>an org-admin invite (#862, <c>OrgInviteService</c>: by email and by id): the caller → the target
-///   → its invite tokens (no session sweep). A peer-admin target is refused by a plain read before any lock, so two
-///   admins inviting each other never hold one row each;</description></item>
+///   <item><description>an org-admin invite (#862, <c>OrgInviteService</c>: by email and by id) locks the caller (its
+///   conditional <see cref="LockIfAuthorizedAsync"/>) and the target in the global order, then its invite tokens (no
+///   session sweep). A peer-admin target is refused by a plain read before any lock, and a deadlock is retried once
+///   (then <c>409 invite-conflict</c>);</description></item>
 ///   <item><description>the ops first-admin re-issue (#847, <c>OpsOrganizationService</c>): ONE person row (the named
 ///   admin, locked by email) → its invite tokens. Like the mint, it holds one person row only.</description></item>
 /// </list>
