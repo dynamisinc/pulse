@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Identity.Sessions;
 
+using System.Data.SqlTypes;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
@@ -21,20 +22,30 @@ using Pulse.WebApi.Data.Entities;
 /// </summary>
 /// <remarks>
 /// <para>
-    /// <b>Lock order and deadlocks.</b> Every participant locks person rows FIRST and the person's sessions after:
+/// <b>Lock order and deadlocks — the real guarantees.</b> Person rows are always locked BEFORE the person's sessions.
+/// Where one path locks more than one SPECIFIC person row, it locks them one statement each, in the single global
+/// order <see cref="InLockOrder"/> defines (SQL Server's <c>uniqueidentifier</c> order) — never two rows in one
+/// statement, whose acquisition order would depend on the query plan:
 /// <list type="bullet">
-///   <item><description>the mint: ONE person row → its grant read (no lock) → the session insert;</description></item>
-///   <item><description>a credential change: the issuer → the person → its token → sessions;</description></item>
-///   <item><description>an org-directory change: the organization's enabled admin rows → the caller → the target →
-///   sessions;</description></item>
-///   <item><description>an enrollment change: the caller and the target in ONE statement → the exercise's enrollment
-///   rows → sessions.</description></item>
+///   <item><description>a MINT (sign-in) or an exercise SWITCH locks exactly ONE person row, then inserts or re-binds
+///   its session. Holding one row and waiting on nothing a change holds while waiting for it, it can never be part of a
+///   person-row deadlock cycle;</description></item>
+///   <item><description>an enrollment change locks the caller and the target (in that global order), then the
+///   exercise's enrollment rows, then sessions; a credential change locks the issuer and the person (global order),
+///   then its token, then sessions;</description></item>
+///   <item><description>an org-directory change that reduces the admin count first locks ALL the organization's
+///   enabled admin rows in one statement (the last-admin count), and only then the caller and the target (global
+///   order). That multi-row statement is the one place the order is the plan's, so it CAN form a cycle with another
+///   change path;</description></item>
+///   <item><description>an org-admin invite (#862, <c>OrgInviteService</c>: by email and by id): the caller → the target
+///   → its invite tokens (no session sweep). A peer-admin target is refused by a plain read before any lock, so two
+///   admins inviting each other never hold one row each;</description></item>
+///   <item><description>the ops first-admin re-issue (#847, <c>OpsOrganizationService</c>): ONE person row (the named
+///   admin, locked by email) → its invite tokens. Like the mint, it holds one person row only.</description></item>
 /// </list>
-/// The MINT can never be part of a deadlock cycle: it holds exactly one person row and waits for nothing else that a
-/// change holds while waiting for it. Two CHANGE paths can still deadlock with each other — for example, an
-/// enrollment change and an org-directory change that each hold a person row the other wants. Every change path
-/// recovers: SQL Server rolls the victim back whole, and the service retries it once from the top (then answers a
-/// clean 409, or for a credential change the uniform invalid-token).
+/// Change-versus-change cycles are therefore possible. Every change path recovers: SQL Server rolls the victim back
+/// whole, the service retries it ONCE from the top, and a second deadlock is a clean 409 (<c>concurrent-change</c>) —
+/// or, for a credential change, the uniform invalid-token — never a 500.
 /// </para>
 /// <para>
 /// <b>Tenant-bounded.</b> Every statement carries <c>InOrganization</c>: a person id from another organization matches
@@ -43,6 +54,44 @@ using Pulse.WebApi.Data.Entities;
 /// </remarks>
 public static class PersonSessionLock
 {
+    /// <summary>
+    /// Sorts person ids into the ONE global lock order (SQL Server's <c>uniqueidentifier</c> comparison, so the order is
+    /// the database's own), dropping duplicates. A path that locks several specific person rows locks them in this
+    /// order, one statement each.
+    /// </summary>
+    /// <param name="ids">The person ids (duplicates allowed).</param>
+    /// <returns>The distinct ids in lock order.</returns>
+    public static IReadOnlyList<Guid> InLockOrder(params Guid[] ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return ids.Distinct().OrderBy(id => new SqlGuid(id)).ToList();
+    }
+
+    /// <summary>
+    /// Locks <paramref name="personId"/>'s row ONLY while it is enabled and, when <paramref name="requireOrgAdmin"/>, an
+    /// org admin — the caller-authority re-check of a change path, under the lock. Inside the caller's transaction.
+    /// </summary>
+    /// <param name="dbContext">The unit of work (with its transaction open).</param>
+    /// <param name="personId">The person.</param>
+    /// <param name="organizationId">Their (server-resolved) organization.</param>
+    /// <param name="requireOrgAdmin">Whether the org-admin grant is required too.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> when the row matched (and is now locked).</returns>
+    public static async Task<bool> LockIfAuthorizedAsync(
+        PulseDbContext dbContext,
+        Guid personId,
+        Guid organizationId,
+        bool requireOrgAdmin,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+
+        return await dbContext.People
+            .InOrganization(organizationId)
+            .Where(p => p.Id == personId && p.DisabledAt == null && (!requireOrgAdmin || p.OrgRole == Person.OrgAdminRole))
+            .ExecuteUpdateAsync(set => set.SetProperty(p => p.PasswordHash, p => p.PasswordHash), cancellationToken) == 1;
+    }
+
     /// <summary>
     /// The CHANGE side: takes the exclusive row lock on <paramref name="personId"/>'s row (held to the caller's commit).
     /// Call it inside the change's transaction before the sweep reads the person's sessions.

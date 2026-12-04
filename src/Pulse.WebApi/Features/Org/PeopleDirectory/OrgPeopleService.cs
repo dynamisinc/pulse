@@ -106,6 +106,10 @@ public sealed partial class OrgPeopleService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OrgPeopleService> _logger;
 
+    // #858 review: set the moment a change commits. A deadlock surfacing AFTER that (a post-commit read or record) must
+    // never re-run the committed change, so the retry only ever replays work that was rolled back.
+    private bool _changeCommitted;
+
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The request-scoped persistence context (one unit of work).</param>
     /// <param name="staffCaller">The resolved staff caller (identity, role and tenant from the caller's own session).</param>
@@ -211,7 +215,7 @@ public sealed partial class OrgPeopleService
             {
                 return await UpdateOnceAsync(personId, request, cancellationToken);
             }
-            catch (Exception exception) when (SqlDeadlock.IsDeadlock(exception))
+            catch (Exception exception) when (SqlDeadlock.IsDeadlock(exception) && !_changeCommitted)
             {
                 _dbContext.ChangeTracker.Clear();
                 if (attempt >= 2)
@@ -253,25 +257,28 @@ public sealed partial class OrgPeopleService
                     .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.OrgRole, p => p.OrgRole), cancellationToken)
                 : 0;
 
-            // #840: the caller was authorized before this transaction opened. Re-read their own row here, as a locking
-            // no-op update over it only while it is still an ENABLED org admin of this organization: a demotion or
-            // disable of the caller that committed meanwhile matches nothing and is refused with 403, and one that has
-            // not committed yet waits behind this transaction. Taken AFTER the last-admin lock, which already holds the
-            // caller's row when they are an enabled admin, so it adds no new lock order on that path.
-            var callerStillAdmin = await _dbContext.People
-                .InOrganization(tenant)
-                .Where(p => p.Id == caller.StaffUserId && p.OrgRole == Person.OrgAdminRole && p.DisabledAt == null)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.OrgRole, p => p.OrgRole), cancellationToken);
-            if (callerStillAdmin != 1)
+            // Then the caller and the target, one statement each, in the global lock order (PersonSessionLock.InLockOrder)
+            // — sessions only after:
+            // - #840: the caller was authorized before this transaction opened. Their row is re-read here as a locking
+            //   no-op only while still an ENABLED org admin of this organization: a demotion or disable of the caller that
+            //   committed meanwhile matches nothing and is refused with 403; one not committed yet waits behind this.
+            // - #839: the target's row, BEFORE its sessions are swept (and before it is read), serializing this change
+            //   against a concurrent sign-in mint for the same person.
+            foreach (var lockedId in PersonSessionLock.InLockOrder(caller.StaffUserId, personId))
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return OrgPeopleResult.Forbidden();
+                if (lockedId == caller.StaffUserId)
+                {
+                    if (!await PersonSessionLock.LockIfAuthorizedAsync(_dbContext, lockedId, tenant, requireOrgAdmin: true, cancellationToken))
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return OrgPeopleResult.Forbidden();
+                    }
+                }
+                else
+                {
+                    await PersonSessionLock.LockAsync(_dbContext, lockedId, tenant, cancellationToken);
+                }
             }
-
-            // #839: the target's person row is locked BEFORE its sessions are swept (and before it is read), serializing
-            // this change against a concurrent sign-in mint for the same person (see PersonSessionLock). Lock order: the
-            // enabled admin rows (above), the caller, then the target — sessions only after.
-            await PersonSessionLock.LockAsync(_dbContext, personId, tenant, cancellationToken);
 
             // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
             var person = await _dbContext.People
@@ -374,6 +381,7 @@ public sealed partial class OrgPeopleService
                 StaffChangeRecorder.Stage(_dbContext, tenant, actor, person.Id, auditKind, payload!, now);
                 await _dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                _changeCommitted = true;
             }
         }
 

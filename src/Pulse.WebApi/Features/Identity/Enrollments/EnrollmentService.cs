@@ -128,6 +128,10 @@ public sealed partial class EnrollmentService
     private const string LeadNotRevokedConstraint = "CK_Enrollments_DeletedAt_NotLead";
 
     private readonly PulseDbContext _dbContext;
+
+    // #858 review: set the moment a change commits. A deadlock surfacing AFTER that (a post-commit read or record) must
+    // never re-run the committed change, so the retry only ever replays work that was rolled back.
+    private bool _changeCommitted;
     private readonly StaffCallerContext _staffCaller;
     private readonly IExerciseContext _exerciseContext;
     private readonly TimeProvider _timeProvider;
@@ -290,6 +294,7 @@ public sealed partial class EnrollmentService
 
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            _changeCommitted = true;
         }
         catch (DbUpdateException exception) when (IsUniqueKeyViolation(exception))
         {
@@ -378,7 +383,7 @@ public sealed partial class EnrollmentService
 
         // W-002 (#840): the grant commits in one transaction that first re-checks (and locks) the caller's own planner
         // grant, so a planner demoted or removed while this request is in flight cannot still grant.
-        await using var transaction = await AmbientTransaction.BeginUnlessAmbientAsync(_dbContext, cancellationToken);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (await LockCallerAndTargetPeopleAsync(caller, targetPersonId: null, exercise.OrganizationId, cancellationToken) is { } stalePerson)
         {
             return stalePerson;
@@ -444,7 +449,8 @@ public sealed partial class EnrollmentService
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitIfOwnedAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            _changeCommitted = true;
         }
         catch (DbUpdateException exception) when (IsUniqueKeyViolation(exception))
         {
@@ -529,6 +535,7 @@ public sealed partial class EnrollmentService
             Record(caller, exercise, enrollment, RoleChangedEventType, RoleChangedAuditKind, RolePayload(staffRole, previousRole), now);
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            _changeCommitted = true;
         }
 
         await TurnSwampedModeOffAfterCommitAsync(caller, exercise, enrollment, leadReleased, now, cancellationToken);
@@ -596,6 +603,7 @@ public sealed partial class EnrollmentService
             Record(caller, exercise, enrollment, RevokedEventType, RevokedAuditKind, RolePayload(role: null, enrollment.Role), now);
             await _dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            _changeCommitted = true;
         }
         catch (DbUpdateException exception) when (IsCheckViolation(exception, LeadNotRevokedConstraint))
         {
@@ -837,7 +845,7 @@ public sealed partial class EnrollmentService
             {
                 return await operation();
             }
-            catch (Exception exception) when (SqlDeadlock.IsDeadlock(exception))
+            catch (Exception exception) when (SqlDeadlock.IsDeadlock(exception) && !_changeCommitted)
             {
                 _dbContext.ChangeTracker.Clear();
                 if (attempt >= 2)
@@ -849,11 +857,11 @@ public sealed partial class EnrollmentService
     }
 
     /// <summary>
-    /// Locks, in ONE statement, the caller's person row — only while the caller is still enabled and, for an org-scope
-    /// caller, still an org admin (#858 review: an org-scope caller's whole authority is that grant) — and the target's
-    /// person row (#839: serializing a session sweep against a concurrent sign-in or exercise switch; see
-    /// <see cref="PersonSessionLock"/>). One statement takes both rows in key order, so two changes that name the same
-    /// two people the other way round cannot deadlock on them.
+    /// Locks the caller's person row — only while the caller is still enabled and, for an org-scope caller, still an
+    /// org admin (#858 review: an org-scope caller's whole authority is that grant) — and the target's person row (#839:
+    /// serializing a session sweep against a concurrent sign-in or exercise switch; see <see cref="PersonSessionLock"/>).
+    /// One statement per row, in the global lock order (<see cref="PersonSessionLock.InLockOrder"/>), so two changes that
+    /// name the same two people the other way round take them in the same order and cannot deadlock on them.
     /// </summary>
     /// <param name="caller">The authorized caller.</param>
     /// <param name="targetPersonId">The person whose sessions the change sweeps, or <c>null</c> when it sweeps none.</param>
@@ -867,33 +875,27 @@ public sealed partial class EnrollmentService
         CancellationToken cancellationToken)
     {
         var callerId = caller.StaffUserId;
-        var orgScope = caller.IsOrgScope;
+        var people = targetPersonId is { } targetId
+            ? PersonSessionLock.InLockOrder(callerId, targetId)
+            : PersonSessionLock.InLockOrder(callerId);
 
-        if (targetPersonId is not { } targetId || targetId == callerId)
+        foreach (var personId in people)
         {
-            var callerLocked = await _dbContext.People
-                .InOrganization(organizationId)
-                .Where(p => p.Id == callerId && p.DisabledAt == null && (!orgScope || p.OrgRole == Person.OrgAdminRole))
-                .ExecuteUpdateAsync(set => set.SetProperty(p => p.PasswordHash, p => p.PasswordHash), cancellationToken);
-            return callerLocked == 1 ? null : EnrollmentResult.Forbidden();
+            if (personId == callerId)
+            {
+                if (!await PersonSessionLock.LockIfAuthorizedAsync(
+                        _dbContext, callerId, organizationId, requireOrgAdmin: caller.IsOrgScope, cancellationToken))
+                {
+                    return EnrollmentResult.Forbidden();
+                }
+            }
+            else
+            {
+                await PersonSessionLock.LockAsync(_dbContext, personId, organizationId, cancellationToken);
+            }
         }
 
-        var locked = await _dbContext.People
-            .InOrganization(organizationId)
-            .Where(p => p.Id == targetId
-                || (p.Id == callerId && p.DisabledAt == null && (!orgScope || p.OrgRole == Person.OrgAdminRole)))
-            .ExecuteUpdateAsync(set => set.SetProperty(p => p.PasswordHash, p => p.PasswordHash), cancellationToken);
-        if (locked == 2)
-        {
-            return null;
-        }
-
-        // One row: it is the caller only when the target has no person row (nothing to sweep against); otherwise the
-        // caller did not match.
-        var targetExists = await _dbContext.People
-            .InOrganization(organizationId)
-            .AnyAsync(p => p.Id == targetId, cancellationToken);
-        return locked == 1 && !targetExists ? null : EnrollmentResult.Forbidden();
+        return null;
     }
 
     /// <summary>
