@@ -1,6 +1,9 @@
 namespace Pulse.WebApi.Tests.Data;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -71,8 +74,17 @@ public sealed class MsSqlContainerFixture : IAsyncLifetime
     }
 
     private readonly bool _readCommittedSnapshot;
+    private readonly bool _ownsLifecycle = true;
+    private readonly List<string> _extraDatabases = [];
 
-    private MsSqlContainer? _container;
+    // Set on the shared-container path once this fixture holds a reference to the shared SQL Server container.
+    private bool _holdsSharedContainer;
+
+    // A master-scoped connection string to the server this fixture runs on, used to CREATE/DROP databases.
+    private string? _masterConnectionString;
+
+    // Set only when this fixture created its own named database (the local-SQL path, or the RCSI fixture).
+    private string? _ownDatabaseName;
 
     /// <summary>The default fixture: the database's default (locking) READ COMMITTED isolation.</summary>
     public MsSqlContainerFixture()
@@ -88,10 +100,12 @@ public sealed class MsSqlContainerFixture : IAsyncLifetime
     /// <param name="readCommittedSnapshot">Whether to turn read-committed snapshot on for the test database.</param>
     internal MsSqlContainerFixture(bool readCommittedSnapshot) => _readCommittedSnapshot = readCommittedSnapshot;
 
-    // Set only on the local-SQL path — the ephemeral database created for this run, and a master-scoped
-    // connection string used to CREATE/DROP it.
-    private string? _localDatabaseName;
-    private string? _localMasterConnectionString;
+    /// <summary>A non-owning view over an already-migrated database (see <see cref="CreateIsolatedDatabaseAsync"/>).</summary>
+    private MsSqlContainerFixture(string connectionString)
+    {
+        ConnectionString = connectionString;
+        _ownsLifecycle = false;
+    }
 
     /// <summary>
     /// The migrated database's connection string. Exposed (widened from private) so a
@@ -104,38 +118,40 @@ public sealed class MsSqlContainerFixture : IAsyncLifetime
     /// <inheritdoc />
     public async Task InitializeAsync()
     {
+        if (!_ownsLifecycle)
+        {
+            return;
+        }
+
         var localConnection = Environment.GetEnvironmentVariable(LocalSqlConnectionEnvVar);
+        string serverConnection;
         if (!string.IsNullOrWhiteSpace(localConnection))
         {
-            // Docker-free path: create an ephemeral, uniquely-named database on the provided SQL Server so
-            // each run is isolated and self-cleaning, exactly like a fresh container would be. The database
-            // name is a GUID-derived identifier (no injection surface); it is bracket-quoted regardless.
-            _localDatabaseName = $"PulseTest_{Guid.NewGuid():N}";
-            _localMasterConnectionString =
-                new SqlConnectionStringBuilder(localConnection) { InitialCatalog = "master" }.ConnectionString;
-
-            await ExecuteNonQueryAsync(_localMasterConnectionString, $"CREATE DATABASE [{_localDatabaseName}];");
-            await EnableReadCommittedSnapshotAsync(_localMasterConnectionString, _localDatabaseName);
-
-            ConnectionString =
-                new SqlConnectionStringBuilder(localConnection) { InitialCatalog = _localDatabaseName }.ConnectionString;
+            // Docker-free path: the provided SQL Server. Every fixture creates its own ephemeral, uniquely-named database
+            // on it, so each run is isolated and self-cleaning, exactly like a fresh container would be.
+            serverConnection = localConnection;
         }
         else
         {
-            _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
-                .Build();
-            await _container.StartAsync();
-            ConnectionString = _container.GetConnectionString();
+            // #858 review S-1: ONE SQL Server container per test process, shared (ref-counted) by every fixture — the
+            // default and the RCSI one — instead of a container each.
+            serverConnection = await SharedSqlContainer.AcquireAsync();
+            _holdsSharedContainer = true;
+        }
 
-            if (_readCommittedSnapshot)
-            {
-                // master cannot take READ_COMMITTED_SNAPSHOT, so the RCSI fixture migrates its own database instead.
-                var databaseName = $"PulseRcsi_{Guid.NewGuid():N}";
-                var master = new SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = "master" }.ConnectionString;
-                await ExecuteNonQueryAsync(master, $"CREATE DATABASE [{databaseName}];");
-                await EnableReadCommittedSnapshotAsync(master, databaseName);
-                ConnectionString = new SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = databaseName }.ConnectionString;
-            }
+        _masterConnectionString = new SqlConnectionStringBuilder(serverConnection) { InitialCatalog = "master" }.ConnectionString;
+
+        if (_holdsSharedContainer && !_readCommittedSnapshot)
+        {
+            // The default fixture on the container keeps its long-standing target: the container's default database.
+            ConnectionString = serverConnection;
+        }
+        else
+        {
+            // The local path, and the RCSI fixture (master cannot take READ_COMMITTED_SNAPSHOT): a named database. The name
+            // is a GUID-derived identifier (no injection surface); it is bracket-quoted regardless.
+            _ownDatabaseName = $"PulseTest_{Guid.NewGuid():N}";
+            ConnectionString = await CreateDatabaseAsync(_ownDatabaseName, _readCommittedSnapshot);
         }
 
         await using var migrationContext = CreateContext();
@@ -145,29 +161,84 @@ public sealed class MsSqlContainerFixture : IAsyncLifetime
     /// <inheritdoc />
     public async Task DisposeAsync()
     {
-        if (_container is not null)
+        if (!_ownsLifecycle)
         {
-            await _container.DisposeAsync();
+            return;
         }
-        else if (_localDatabaseName is not null && _localMasterConnectionString is not null)
+
+        if (_holdsSharedContainer)
         {
-            // Release pooled connections to the ephemeral DB, then force-drop it (SINGLE_USER WITH ROLLBACK
-            // IMMEDIATE evicts any lingering session so the DROP can proceed even if a pooled connection
-            // survived). Best-effort: a failure to drop must not fail the run — the DB name is unique per run.
-            try
-            {
-                SqlConnection.ClearAllPools();
-                await ExecuteNonQueryAsync(
-                    _localMasterConnectionString,
-                    $"IF DB_ID('{_localDatabaseName}') IS NOT NULL " +
-                    $"BEGIN ALTER DATABASE [{_localDatabaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
-                    $"DROP DATABASE [{_localDatabaseName}]; END");
-            }
-            catch (SqlException)
-            {
-                // Leaving an orphaned, uniquely-named PulseTest_* database behind is preferable to failing
-                // the test run on teardown; it can be dropped manually if it ever matters.
-            }
+            // The container (and every database on it) goes away with the last fixture's release.
+            await SharedSqlContainer.ReleaseAsync();
+            return;
+        }
+
+        foreach (var database in _extraDatabases.Append(_ownDatabaseName).OfType<string>())
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    /// <summary>
+    /// A fresh, fully-migrated database on the SAME server as this fixture, owned by the caller's test alone — for a test
+    /// that must commit to tables the rest of the suite shares (#858: <c>OrgAdminSeedIdentityTests</c> writes the
+    /// well-known DEFAULT organization's org admin). Returned as a non-owning fixture view, so the existing test kits take
+    /// it unchanged. Dropped with this fixture (local path) or with the shared container.
+    /// </summary>
+    /// <param name="readCommittedSnapshot">Whether the new database runs with READ_COMMITTED_SNAPSHOT ON.</param>
+    /// <returns>A fixture view over the new database.</returns>
+    public async Task<MsSqlContainerFixture> CreateIsolatedDatabaseAsync(bool readCommittedSnapshot = false)
+    {
+        if (_masterConnectionString is null)
+        {
+            throw new InvalidOperationException("CreateIsolatedDatabaseAsync() called before the fixture was initialized.");
+        }
+
+        var name = $"PulseTest_{Guid.NewGuid():N}";
+        lock (_extraDatabases)
+        {
+            _extraDatabases.Add(name);
+        }
+
+        var view = new MsSqlContainerFixture(await CreateDatabaseAsync(name, readCommittedSnapshot));
+        await using var migrationContext = view.CreateContext();
+        await migrationContext.Database.MigrateAsync();
+        return view;
+    }
+
+    /// <summary>Creates <paramref name="name"/> on this fixture's server and returns its connection string.</summary>
+    private async Task<string> CreateDatabaseAsync(string name, bool readCommittedSnapshot)
+    {
+        await ExecuteNonQueryAsync(_masterConnectionString!, $"CREATE DATABASE [{name}];");
+        if (readCommittedSnapshot)
+        {
+            await ExecuteNonQueryAsync(
+                _masterConnectionString!,
+                $"ALTER DATABASE [{name}] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;");
+        }
+
+        return new SqlConnectionStringBuilder(_masterConnectionString!) { InitialCatalog = name }.ConnectionString;
+    }
+
+    /// <summary>
+    /// Force-drops <paramref name="name"/> (local path). Best-effort: a uniquely-named leftover is preferable to failing
+    /// the run on teardown.
+    /// </summary>
+    private async Task DropDatabaseAsync(string name)
+    {
+        try
+        {
+            // Release pooled connections, then SINGLE_USER WITH ROLLBACK IMMEDIATE evicts any lingering session.
+            SqlConnection.ClearAllPools();
+            await ExecuteNonQueryAsync(
+                _masterConnectionString!,
+                $"IF DB_ID('{name}') IS NOT NULL " +
+                $"BEGIN ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
+                $"DROP DATABASE [{name}]; END");
+        }
+        catch (SqlException)
+        {
+            // Leaving an orphaned, uniquely-named PulseTest_* database behind is preferable to failing the run.
         }
     }
 
@@ -219,17 +290,6 @@ public sealed class MsSqlContainerFixture : IAsyncLifetime
     public PulseDbContext CreateContextForOrganization(Guid organizationId) =>
         CreateContext(exerciseContext: null, new OrganizationContext { CurrentOrganizationId = organizationId });
 
-    /// <summary>Turns READ_COMMITTED_SNAPSHOT on for <paramref name="databaseName"/> when this fixture asks for it.</summary>
-    private async Task EnableReadCommittedSnapshotAsync(string masterConnectionString, string databaseName)
-    {
-        if (_readCommittedSnapshot)
-        {
-            await ExecuteNonQueryAsync(
-                masterConnectionString,
-                $"ALTER DATABASE [{databaseName}] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;");
-        }
-    }
-
     /// <summary>Opens a connection and runs a single non-query statement (DDL for the ephemeral test DB).</summary>
     private static async Task ExecuteNonQueryAsync(string connectionString, string sql)
     {
@@ -238,6 +298,61 @@ public sealed class MsSqlContainerFixture : IAsyncLifetime
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
+    }
+}
+
+/// <summary>
+/// #858 review S-1: the ONE SQL Server container a test process starts, shared by every
+/// <see cref="MsSqlContainerFixture"/> (the default collection's and the RCSI one's) and reference-counted, so it starts
+/// with the first fixture and is disposed with the last. Each fixture then works in its own database on it.
+/// </summary>
+internal static class SharedSqlContainer
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static MsSqlContainer? _container;
+    private static int _references;
+
+    /// <summary>Starts the container if needed, takes a reference, and returns its connection string.</summary>
+    /// <returns>The container's connection string (its default database).</returns>
+    public static async Task<string> AcquireAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            if (_container is null)
+            {
+                var container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
+                await container.StartAsync();
+                _container = container;
+            }
+
+            _references++;
+            return _container.GetConnectionString();
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Drops a reference; the last one disposes the container.</summary>
+    /// <returns>A task.</returns>
+    public static async Task ReleaseAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            _references--;
+            if (_references == 0 && _container is not null)
+            {
+                await _container.DisposeAsync();
+                _container = null;
+            }
+        }
+        finally
+        {
+            Gate.Release();
+        }
     }
 }
 

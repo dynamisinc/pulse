@@ -27,11 +27,10 @@ using Xunit;
 /// <para>
 /// <b>These tests exercise the seeder's OTHER tenant path</b> — the well-known DEFAULT organization it falls
 /// back to when the staff human does not exist yet, which is the path that actually creates the
-/// <see cref="StaffUser"/>. That tenant is shared by most of the test suite, so each test runs inside an
-/// EXPLICIT transaction that is never committed: the seeder sees a real, migrated database and writes real
-/// rows, and the shared database is left byte-for-byte as it was. Everything (the arranged exercise, the
-/// seeder, the login, and the verification reads) therefore runs on ONE context so it all sits inside that
-/// transaction.
+/// <see cref="StaffUser"/>. That tenant is shared by most of the test suite, so each test runs in a DATABASE OF ITS
+/// OWN (<see cref="MsSqlContainerFixture.CreateIsolatedDatabaseAsync"/>), freshly migrated on the same server: the
+/// seeder and the real login commit exactly as they do in production (#858: a never-committed wrapping transaction
+/// made the login's own transaction a nested one), and nothing reaches the shared database.
 /// </para>
 /// <para>
 /// <b>No credential value from any real environment appears here.</b> The allowlist secret is a test-local
@@ -39,15 +38,8 @@ using Xunit;
 /// by design (NFR-004), and the seeder never reads the secret's value — only whether it is present.
 /// </para>
 /// <para>
-/// <b>Every test here CLEARS the default tenant's existing org admins first, and that step is load-bearing.</b>
-/// <c>WebApplicationFactory&lt;Program&gt;</c> boots the real <c>Program</c> host in the <c>Development</c>
-/// environment (that is its default, not something this assembly sets), and the many suites that point such a
-/// host at this shared database therefore run the seeder for real. Since the seeder became zero-config, those
-/// boots have a credential — so any one of them that happens to run while the default tenant owns an exercise
-/// legitimately COMMITS an orgAdmin into it. Without this precondition step, the three tests below would then
-/// observe <c>AlreadyProvisioned</c> and fail for a reason that has nothing to do with what they assert, purely
-/// on suite ordering. The deletion happens INSIDE the never-committed transaction, so it is invisible to every
-/// other test.
+/// <b>Every test here still CLEARS the default tenant's existing org admins first.</b> In a fresh database there are
+/// none, so the step is a cheap guard that keeps the precondition explicit should a migration ever seed one.
 /// </para>
 /// </remarks>
 [Collection(MsSqlCollection.Name)]
@@ -65,8 +57,9 @@ public sealed class OrgAdminSeedIdentityTests
         var externalSubject = $"idp|{Guid.NewGuid():N}";
         const string displayName = "Seeded Org Admin";
 
-        await using var context = _fixture.CreateContext();
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        // #858: a database of this test's own, so the seed, the sign-in and the reads COMMIT like production does.
+        var database = await _fixture.CreateIsolatedDatabaseAsync();
+        await using var context = database.CreateContext();
 
         await ClearExistingOrgAdminsInTheDefaultOrganizationAsync(context);
         var exercise = ArrangeExerciseInTheDefaultOrganization(context);
@@ -104,8 +97,6 @@ public sealed class OrgAdminSeedIdentityTests
                 "identity-auth-roles/16: the seeded in-exercise access is a planner enrollment; orgAdmin is Person.OrgRole");
         (await context.People.AsNoTracking().SingleAsync(p => p.Id == staffUser.Id)).OrgRole
             .Should().Be(ExerciseAdminRoles.OrgAdmin);
-
-        await transaction.RollbackAsync();
     }
 
     [RequiresDockerFact]
@@ -114,8 +105,9 @@ public sealed class OrgAdminSeedIdentityTests
         var externalSubject = $"idp|{Guid.NewGuid():N}";
         var allowlist = OrgAdminSeedTestKit.AllowlistFor(externalSubject, PlaceholderSecret);
 
-        await using var context = _fixture.CreateContext();
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        // #858: a database of this test's own, so the seed, the sign-in and the reads COMMIT like production does.
+        var database = await _fixture.CreateIsolatedDatabaseAsync();
+        await using var context = database.CreateContext();
 
         await ClearExistingOrgAdminsInTheDefaultOrganizationAsync(context);
         var exercise = ArrangeExerciseInTheDefaultOrganization(context);
@@ -155,8 +147,6 @@ public sealed class OrgAdminSeedIdentityTests
 
         (await context.StaffUsers.AsNoTracking().CountAsync(u => u.ExternalSubject == externalSubject))
             .Should().Be(1, "the login reused the seeded human rather than provisioning a parallel identity");
-
-        await transaction.RollbackAsync();
     }
 
     /// <summary>
@@ -175,8 +165,7 @@ public sealed class OrgAdminSeedIdentityTests
     /// </para>
     /// <para>
     /// The default account's <c>ExternalSubject</c> is a FIXED value (it has to be — the seeded row is keyed on
-    /// it), so this test writes inside the same never-committed transaction as its neighbours and leaves the
-    /// shared database untouched.
+    /// it), so this test writes only to its own database and leaves the shared database untouched.
     /// </para>
     /// </remarks>
     [RequiresDockerFact]
@@ -185,8 +174,9 @@ public sealed class OrgAdminSeedIdentityTests
         using var registration = OrgAdminSeedTestKit.BuildRegisteredProvider();
         var allowlist = OrgAdminSeedTestKit.RegisteredAllowlist(registration);
 
-        await using var context = _fixture.CreateContext();
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        // #858: a database of this test's own, so the seed, the sign-in and the reads COMMIT like production does.
+        var database = await _fixture.CreateIsolatedDatabaseAsync();
+        await using var context = database.CreateContext();
 
         await ClearExistingOrgAdminsInTheDefaultOrganizationAsync(context);
         var exercise = ArrangeExerciseInTheDefaultOrganization(context);
@@ -227,14 +217,11 @@ public sealed class OrgAdminSeedIdentityTests
                 1,
                 "the login bound to the SEEDED human rather than auto-provisioning a second one — which is what "
                 + "would happen if the injected subject and the seeded subject ever drifted apart");
-
-        await transaction.RollbackAsync();
     }
 
     /// <summary>
     /// Stages one exercise in the well-known DEFAULT organization — the tenant the seeder falls back to for a
-    /// staff human it has never seen. Staged on the caller's context so it lives (and dies) with the caller's
-    /// transaction.
+    /// staff human it has never seen. Staged on the caller's context (the test's own database).
     /// </summary>
     private static Exercise ArrangeExerciseInTheDefaultOrganization(PulseDbContext context)
     {
@@ -245,8 +232,8 @@ public sealed class OrgAdminSeedIdentityTests
 
     /// <summary>
     /// Establishes the one precondition these tests are ABOUT — the default tenant has no org admin yet — by
-    /// removing any that a real-host boot elsewhere in the suite committed (see the class remarks). Runs on the
-    /// caller's context, inside the caller's never-committed transaction.
+    /// removing any that might exist (see the class remarks). Runs on the caller's context, in the test's own
+    /// database.
     /// </summary>
     private static async Task ClearExistingOrgAdminsInTheDefaultOrganizationAsync(PulseDbContext context)
     {
