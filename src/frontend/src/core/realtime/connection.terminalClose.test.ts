@@ -375,6 +375,27 @@ describe('beginExerciseSwitch() (#856)', () => {
   })
 })
 
+describe('endExerciseSwitch() with a consumer that starts during the announcement', () => {
+  it('builds exactly one connection', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    transport.connection.onStateChange((_state, reason) => {
+      // A re-attaching consumer (the feed, a channel stream) starts on the deliberate stop.
+      if (reason === 'stopped') void transport.connection.start().catch(() => {})
+    })
+    void transport.connection.beginExerciseSwitch()
+    await flush()
+    expect(transport.fakes).toHaveLength(1)
+
+    transport.connection.endExerciseSwitch() // the announcement AND the connection's own start
+    await flush()
+
+    expect(transport.fakes).toHaveLength(2) // shared memoised start: one connection, not two
+    expect(transport.connection.state).toBe(HubConnectionState.Connected)
+  })
+})
+
 describe('the stable timer', () => {
   it('a reconnecting episode cancels the stable timer, so it cannot refill the budget meanwhile', async () => {
     const transport = createFakeTransport()

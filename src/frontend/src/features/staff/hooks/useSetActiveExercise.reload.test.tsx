@@ -222,8 +222,8 @@ describe('useSetActiveExercise - a switch reloads the console (#856)', () => {
   })
 })
 
-describe('useSetActiveExercise - a reload that never happens', () => {
-  it('after the fallback delay it clears the latch and the guard and rejects with the reload error', async () => {
+describe('useSetActiveExercise - a reload that is slow or never happens', () => {
+  it('after the fallback delay it only surfaces the error: latch and guard stay on', async () => {
     mockSwitch.mockImplementation(id => {
       log.push(`post:${id}`)
       return Promise.resolve(enrollment)
@@ -234,7 +234,7 @@ describe('useSetActiveExercise - a reload that never happens', () => {
     try {
       const state = startSwitch(hook, 'ex-b')
       await settleMicrotasks()
-      // `assign` was called but the page did not unload: still pending, guard still on.
+      // `assign` was called but the page has not unloaded: still pending.
       expect(log).toEqual(['begin', 'post:ex-b', `reload:${STAFF_ROOT_PATH}`])
       expect(state.settled).toBe(false)
 
@@ -242,15 +242,17 @@ describe('useSetActiveExercise - a reload that never happens', () => {
         await vi.advanceTimersByTimeAsync(RELOAD_FALLBACK_MS + 1)
       })
 
-      expect(log).toEqual(['begin', 'post:ex-b', `reload:${STAFF_ROOT_PATH}`, 'end'])
+      // The pending state ended with the message ...
       expect(state.settled).toBe(true)
       expect(state.outcome).toBeInstanceOf(StaffAssignmentError)
       expect((state.outcome as StaffAssignmentError).serverMessage).toBe(RELOAD_FAILED_MESSAGE)
-
-      // The latch is cleared: the user can switch again.
-      startSwitch(hook, 'ex-c')
+      // ... but the guard was NOT lifted (no 'end'), so the hub stays down ...
+      expect(log).toEqual(['begin', 'post:ex-b', `reload:${STAFF_ROOT_PATH}`])
+      // ... and the latch is still set: a next switch does not POST and never settles.
+      const next = startSwitch(hook, 'ex-c')
       await settleMicrotasks()
-      expect(mockSwitch).toHaveBeenCalledTimes(2)
+      expect(mockSwitch).toHaveBeenCalledTimes(1)
+      expect(next.settled).toBe(false)
     } finally {
       vi.useRealTimers()
     }

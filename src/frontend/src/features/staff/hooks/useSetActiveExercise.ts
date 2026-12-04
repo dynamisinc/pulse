@@ -42,13 +42,16 @@
  *
  * ### Once a reload has started, nothing settles
  * After `reloadIntoStaffRoot()` (success AND ambiguous paths) the mutation returns a promise that
- * NEVER settles - unless the page is still alive after `RELOAD_FALLBACK_MS` (the navigation did
- * not unload it), in which case the latch and the connection's guard are cleared and it REJECTS
- * with `RELOAD_FAILED_MESSAGE` so the console is not stuck. Otherwise it NEVER settles, and a
- * module-level `reloading` flag turns any later `mutationFn` into the same
- * no-op. A settled mutation would release the scope queue and let a queued second switch POST
- * from the dying page (the in-page form of #866). The callers' `onSuccess` therefore never runs;
- * the switcher just stays in its pending state until the page is gone.
+ * NEVER settles - unless the page is still alive after `RELOAD_FALLBACK_MS` (20 s: the navigation
+ * may just be slow, e.g. a cold start), in which case it only SURFACES the error: it REJECTS with
+ * `RELOAD_FAILED_MESSAGE` ("Reload the page to finish switching") so the pending state ends. The
+ * `reloading` latch and the connection's switch guard stay ON: the navigation may still be in
+ * flight, so further switches stay no-ops and the hub stays down until the user reloads (clearing
+ * them would restart the hub on the old exercise and let a second POST leave the dying page, the
+ * #866 hazard). A module-level `reloading` flag turns any later `mutationFn` into a no-op.
+ * Settling EARLY would release the scope queue and let a queued second switch POST from the
+ * dying page (the in-page form of #866). The callers' `onSuccess` therefore never runs; the
+ * switcher stays in its pending state until the page is gone (or the 20 s message appears).
  *
  * ### A hung POST blocks later switches (accepted)
  * There is no client timeout, so a POST that hangs blocks every later switch (they queue behind
@@ -164,7 +167,7 @@ export function consumeSwitchUnconfirmedFlag(now: number = Date.now()): boolean 
 }
 
 /** If the page is still alive this long after `location.assign`, the reload did not happen. */
-export const RELOAD_FALLBACK_MS = 10_000
+export const RELOAD_FALLBACK_MS = 20_000
 
 /** The error copy when the reload did not happen. */
 export const RELOAD_FAILED_MESSAGE =
@@ -172,9 +175,10 @@ export const RELOAD_FAILED_MESSAGE =
 
 /**
  * Reloads the page into the staff root and returns a promise that never settles - unless the
- * page is STILL here after `RELOAD_FALLBACK_MS` (the navigation did not unload it). Then the
- * reload latch and the connection's switch guard are cleared and the promise REJECTS with
- * `RELOAD_FAILED_MESSAGE`, so the mutation's pending state ends and the console is not stuck.
+ * page is STILL here after `RELOAD_FALLBACK_MS`. Then it only SURFACES the error: the promise
+ * REJECTS with `RELOAD_FAILED_MESSAGE`, so the mutation's pending state ends and the copy shows.
+ * It deliberately leaves the `reloading` latch set and the connection's switch guard on (a slow
+ * but successful navigation may still be in flight; the user is told to reload anyway).
  * When the page does unload, the timer dies with it. Kept as its own function so a test can
  * observe it by stubbing `window.location`.
  *
@@ -186,8 +190,6 @@ export function reloadIntoStaffRoot(): Promise<never> {
   window.location.assign(STAFF_ROOT_PATH)
   return new Promise<never>((_resolve, reject) => {
     setTimeout(() => {
-      reloading = false
-      realtimeConnection.endExerciseSwitch()
       reject(
         new StaffAssignmentError(RELOAD_FAILED_MESSAGE, {
           status: 0,
