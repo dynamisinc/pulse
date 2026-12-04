@@ -177,9 +177,10 @@ public sealed partial class OrgInviteService
     /// <c>null</c>, so the email route cannot be used to bypass it.
     /// </para>
     /// <para>
-    /// <b>Locks (#862 S-004 / W-003).</b> The caller is re-checked under a lock (the #840 rule), then the target row is
-    /// locked: caller first, then target, as every org-directory change. A peer-admin target is refused by a plain read
-    /// before any lock, and a deadlock is retried once, then answered <c>409 invite-conflict</c>.
+    /// <b>Locks (#862 S-004 / W-003).</b> The caller (re-checked under a lock, the #840 rule) and the target row are
+    /// locked one statement each in the global order <see cref="PersonSessionLock.InLockOrder"/>, as every org-directory
+    /// change. A peer-admin target is refused by a plain read before any lock, and a deadlock is retried once, then
+    /// answered <c>409 invite-conflict</c>.
     /// </para>
     /// </remarks>
     /// <param name="request">The request body (may be <c>null</c>).</param>
@@ -233,26 +234,36 @@ public sealed partial class OrgInviteService
             {
                 await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-                // S-004: the #840 locked re-check of the caller (see LockCallerAsync).
-                if (!await LockCallerAsync(tenant, caller.StaffUserId, cancellationToken))
+                // The target is addressed by email, so its id is read first (a plain read; null for a new address). Then the
+                // caller (S-004, the #840 conditional re-check) and the target are locked one statement each in the global
+                // order (LockCallerAndTargetAsync). The target lock serializes concurrent invites of the same existing person
+                // (cold review #8): a second invite waits, and its void then sees (and voids) the first one's committed token.
+                // A new address locks only the caller; the unique index arbitrates that race.
+                var targetId = await _dbContext.People
+                    .AsNoTracking()
+                    .InOrganization(tenant)
+                    .Where(p => p.Email == email)
+                    .Select(p => (Guid?)p.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (!await LockCallerAndTargetAsync(tenant, caller.StaffUserId, targetId, cancellationToken))
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return OrgInviteResult.Forbidden();
                 }
-
-                // Serialize concurrent invites of the same existing person (cold review #8): the target row lock, so a second
-                // invite waits here and its void statement then sees (and voids) the first one's committed token — never two
-                // live invites. Zero rows (a new address) locks nothing; the unique index arbitrates that race.
-                await _dbContext.People
-                    .InOrganization(tenant)
-                    .Where(p => p.Email == email)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.PasswordHash, p => p.PasswordHash), cancellationToken);
 
                 // Bounded by the caller's own tenant: the same address in another customer is a different person. Read AFTER
                 // the lock, so the password / disabled / admin state checked below is the committed one.
                 var person = await _dbContext.People
                     .InOrganization(tenant)
                     .FirstOrDefaultAsync(p => p.Email == email, cancellationToken);
+
+                // The address moved between the id read and the lock (a concurrent invite created that person): the row
+                // found is not the one locked, so nothing is staged on it. Retryable, like the unique-index race below.
+                if (person is not null && person.Id != targetId)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return OrgInviteResult.Conflict(InviteConflictError);
+                }
 
                 bool created;
                 if (person is not null)
@@ -340,8 +351,9 @@ public sealed partial class OrgInviteService
     /// planner guide and OPERATE.md.
     /// </para>
     /// <para>
-    /// <b>Locks (#862 W-003).</b> Peer-admin refusal by a plain read before any lock; the caller's locked re-check (#840);
-    /// then the target's <see cref="PersonSessionLock"/>; a deadlock is retried once, then <c>409 invite-conflict</c>.
+    /// <b>Locks (#862 W-003).</b> Peer-admin refusal by a plain read before any lock; then the caller's locked re-check
+    /// (#840) and the target's row, one statement each in the global order <see cref="PersonSessionLock.InLockOrder"/>; a
+    /// deadlock is retried once, then <c>409 invite-conflict</c>.
     /// </para>
     /// </remarks>
     /// <param name="personId">The route's person id.</param>
@@ -392,17 +404,14 @@ public sealed partial class OrgInviteService
             {
                 await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-                // #862 S-002 (the #840 rule), then the target: caller first, then target (PersonSessionLock remarks).
-                if (!await LockCallerAsync(tenant, caller.StaffUserId, cancellationToken))
+                // #862 S-002 (the #840 conditional re-check of the caller) and the target's row (S-001: a second invite
+                // waits on it, and its void then sees the first one's committed token), one statement each in the global
+                // lock order. A foreign or missing id locks nothing, and the read below answers the bare 404.
+                if (!await LockCallerAndTargetAsync(tenant, caller.StaffUserId, personId, cancellationToken))
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return OrgInviteResult.Forbidden();
                 }
-
-                // Serialize concurrent invites of this person with the one person-row lock idiom (#862 S-001): a second
-                // invite waits here and its void statement then sees the first one's committed token. Zero rows for a
-                // foreign or missing id: nothing is locked, and the read below answers the bare 404.
-                await PersonSessionLock.LockAsync(_dbContext, personId, tenant, cancellationToken);
 
                 // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
                 var person = await _dbContext.People
@@ -520,15 +529,38 @@ public sealed partial class OrgInviteService
             .AnyAsync(p => p.Id != callerId && p.OrgRole == Person.OrgAdminRole, cancellationToken);
 
     /// <summary>
-    /// The #840 rule (#862 S-002 / S-004): the caller was authorized before the transaction opened, so re-check, as a
-    /// locking no-op update of their own row, that they are STILL an enabled org admin. A demotion or disable that
-    /// committed meanwhile matches nothing (false: 403); one still in flight waits behind this transaction.
+    /// Locks the caller and the target, one statement each, in the global lock order
+    /// (<see cref="PersonSessionLock.InLockOrder"/>, the #858 documented order). The caller's lock is the #840 conditional
+    /// re-check (#862 S-002 / S-004, <see cref="PersonSessionLock.LockIfAuthorizedAsync"/>): the caller was authorized
+    /// before the transaction opened, so their row is locked only while they are STILL an enabled org admin. A demotion
+    /// or disable that committed meanwhile matches nothing (false: 403); one still in flight waits behind this lock. The
+    /// target's lock is the plain <see cref="PersonSessionLock.LockAsync"/> (zero rows for a missing id).
     /// </summary>
-    private async Task<bool> LockCallerAsync(Guid tenant, Guid callerId, CancellationToken cancellationToken) =>
-        await _dbContext.People
-            .InOrganization(tenant)
-            .Where(p => p.Id == callerId && p.OrgRole == Person.OrgAdminRole && p.DisabledAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.OrgRole, p => p.OrgRole), cancellationToken) == 1;
+    /// <param name="tenant">The caller's organization.</param>
+    /// <param name="callerId">The calling admin.</param>
+    /// <param name="targetId">The target, or <c>null</c> when there is none yet (a new address).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>false</c> when the caller is no longer an enabled org admin.</returns>
+    private async Task<bool> LockCallerAndTargetAsync(Guid tenant, Guid callerId, Guid? targetId, CancellationToken cancellationToken)
+    {
+        var ids = targetId is { } target ? PersonSessionLock.InLockOrder(callerId, target) : [callerId];
+        foreach (var lockedId in ids)
+        {
+            if (lockedId == callerId)
+            {
+                if (!await PersonSessionLock.LockIfAuthorizedAsync(_dbContext, lockedId, tenant, requireOrgAdmin: true, cancellationToken))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                await PersonSessionLock.LockAsync(_dbContext, lockedId, tenant, cancellationToken);
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Runs one invite transaction, retrying it ONCE when SQL Server picks it as a deadlock victim (rolled back whole, so
