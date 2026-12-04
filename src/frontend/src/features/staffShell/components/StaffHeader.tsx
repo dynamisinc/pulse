@@ -112,6 +112,7 @@ import { useStaffPresence, useStaffRoleCell } from '../staffHeaderMocks'
 import { STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
 import { SurfaceLauncher } from './SurfaceLauncher'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
+import { useSwitchUnconfirmedNotice } from '@/features/staff/hooks/useSwitchUnconfirmedNotice'
 
 /**
  * Classification marking shown in every staff header (SHELL-CONTRACT §1
@@ -233,6 +234,8 @@ export function StaffHeader({
   currentPath,
 }: StaffHeaderProps) {
   const { timeZone, status } = useExerciseContext()
+  // After an ambiguous exercise-switch failure + reload (#856): tell the human once.
+  useSwitchUnconfirmedNotice()
   // NOTE: this `role`/`cell` pair is the identity-badge's display seam (e.g.
   // "CONTROLLER" / "SIMCELL-1", derived from the controller identity's call sign —
   // see staffHeaderMocks.ts) — a different thing from the launcher's
