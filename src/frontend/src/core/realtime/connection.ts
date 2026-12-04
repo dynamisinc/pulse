@@ -166,7 +166,9 @@ export interface ManagedRealtimeConnection extends RealtimeConnection {
    * The switch was refused (or the session ended): `start()` works again, and - if a switch was
    * in progress - `Disconnected` is announced with reason `'stopped'` (asynchronously, like
    * `stop()`'s, so a sign-out has cleared its tokens first), so every consumer re-attaches
-   * through its own path. No consumer starts without a session token.
+   * through its own path - and, when something is subscribed and a session token exists, starts
+   * the connection itself (consumers that only start once at attach would otherwise be left
+   * without a hub). The consumers' own starts share that one start.
    */
   endExerciseSwitch(): void
 }
@@ -404,6 +406,15 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
     // clear that follows it), like stop()'s: consumers re-attach for the world as it will be.
     void Promise.resolve().then(() => {
       this.emitState(HubConnectionState.Disconnected, 'stopped')
+      // Not every consumer re-attaches on a deliberate stop: some (the review queue, noise,
+      // overlay, clock sync) call start() once at attach and then only listen for `Connected`,
+      // and the first two have no polling fallback. So restart here too, when someone is
+      // subscribed and a session token exists. Consumer start()s made by the announcement above
+      // share this memoised start, so exactly one connection is built; a failure is left to
+      // the consumers' own recovery.
+      if (this.subscriptions.size > 0 && getAccessToken() !== null) {
+        this.start().catch(() => {})
+      }
     })
   }
 

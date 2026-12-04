@@ -335,7 +335,7 @@ describe('beginExerciseSwitch() (#856)', () => {
     expect(transport.connection.state).toBe(HubConnectionState.Connected)
   })
 
-  it('endExerciseSwitch() announces a deliberate stop once; a second call is silent', async () => {
+  it('endExerciseSwitch() announces a deliberate stop once and restarts the hub itself', async () => {
     const transport = createFakeTransport()
     transport.connection.subscribe('X', () => {})
     await transport.connection.start()
@@ -347,7 +347,13 @@ describe('beginExerciseSwitch() (#856)', () => {
     transport.connection.endExerciseSwitch()
     await flush()
 
-    expect(seen).toEqual([{ state: HubConnectionState.Disconnected, reason: 'stopped' }])
+    // One deliberate-stop announcement (the second call is silent), then the connection's own
+    // restart (something is subscribed and a token exists) connects.
+    expect(seen).toEqual([
+      { state: HubConnectionState.Disconnected, reason: 'stopped' },
+      { state: HubConnectionState.Connected, reason: undefined },
+    ])
+    expect(transport.fakes).toHaveLength(2)
   })
 
   it('the session reset lifts the guard before stopping, so a sign-out then sign-in starts the hub', async () => {

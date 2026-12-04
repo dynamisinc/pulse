@@ -30,6 +30,8 @@ import { STAFF_ROOT_PATH } from '@/features/app-shell/staffRouting'
 import { setActiveExercise, StaffAssignmentError } from '../services/staffAssignmentsService'
 import {
   consumeSwitchUnconfirmedFlag,
+  RELOAD_FAILED_MESSAGE,
+  RELOAD_FALLBACK_MS,
   resetSetActiveExerciseForTests,
   SWITCH_UNCONFIRMED_FLAG,
   useSetActiveExercise,
@@ -217,6 +219,41 @@ describe('useSetActiveExercise - a switch reloads the console (#856)', () => {
 
   it('the shared axios client has no default timeout either', () => {
     expect(api.defaults.timeout ?? 0).toBe(0)
+  })
+})
+
+describe('useSetActiveExercise - a reload that never happens', () => {
+  it('after the fallback delay it clears the latch and the guard and rejects with the reload error', async () => {
+    mockSwitch.mockImplementation(id => {
+      log.push(`post:${id}`)
+      return Promise.resolve(enrollment)
+    })
+    const hook = renderHook(() => useSetActiveExercise(), { wrapper })
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const state = startSwitch(hook, 'ex-b')
+      await settleMicrotasks()
+      // `assign` was called but the page did not unload: still pending, guard still on.
+      expect(log).toEqual(['begin', 'post:ex-b', `reload:${STAFF_ROOT_PATH}`])
+      expect(state.settled).toBe(false)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RELOAD_FALLBACK_MS + 1)
+      })
+
+      expect(log).toEqual(['begin', 'post:ex-b', `reload:${STAFF_ROOT_PATH}`, 'end'])
+      expect(state.settled).toBe(true)
+      expect(state.outcome).toBeInstanceOf(StaffAssignmentError)
+      expect((state.outcome as StaffAssignmentError).serverMessage).toBe(RELOAD_FAILED_MESSAGE)
+
+      // The latch is cleared: the user can switch again.
+      startSwitch(hook, 'ex-c')
+      await settleMicrotasks()
+      expect(mockSwitch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

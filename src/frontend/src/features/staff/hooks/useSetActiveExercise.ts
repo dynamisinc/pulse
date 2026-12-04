@@ -42,7 +42,10 @@
  *
  * ### Once a reload has started, nothing settles
  * After `reloadIntoStaffRoot()` (success AND ambiguous paths) the mutation returns a promise that
- * NEVER settles, and a module-level `reloading` flag turns any later `mutationFn` into the same
+ * NEVER settles - unless the page is still alive after `RELOAD_FALLBACK_MS` (the navigation did
+ * not unload it), in which case the latch and the connection's guard are cleared and it REJECTS
+ * with `RELOAD_FAILED_MESSAGE` so the console is not stuck. Otherwise it NEVER settles, and a
+ * module-level `reloading` flag turns any later `mutationFn` into the same
  * no-op. A settled mutation would release the scope queue and let a queued second switch POST
  * from the dying page (the in-page form of #866). The callers' `onSuccess` therefore never runs;
  * the switcher just stays in its pending state until the page is gone.
@@ -160,13 +163,39 @@ export function consumeSwitchUnconfirmedFlag(now: number = Date.now()): boolean 
   }
 }
 
+/** If the page is still alive this long after `location.assign`, the reload did not happen. */
+export const RELOAD_FALLBACK_MS = 10_000
+
+/** The error copy when the reload did not happen. */
+export const RELOAD_FAILED_MESSAGE =
+  "Couldn't reload the console. Reload the page to finish switching."
+
 /**
- * Reloads the page into the staff root. Kept as its own function so a test can observe it by
- * stubbing `window.location`.
+ * Reloads the page into the staff root and returns a promise that never settles - unless the
+ * page is STILL here after `RELOAD_FALLBACK_MS` (the navigation did not unload it). Then the
+ * reload latch and the connection's switch guard are cleared and the promise REJECTS with
+ * `RELOAD_FAILED_MESSAGE`, so the mutation's pending state ends and the console is not stuck.
+ * When the page does unload, the timer dies with it. Kept as its own function so a test can
+ * observe it by stubbing `window.location`.
+ *
+ * The error carries status 0 and a `serverMessage` so the switcher shows this copy (an error
+ * with no status would be rendered as "Could not reach the server").
  */
-export function reloadIntoStaffRoot(): void {
+export function reloadIntoStaffRoot(): Promise<never> {
   reloading = true
   window.location.assign(STAFF_ROOT_PATH)
+  return new Promise<never>((_resolve, reject) => {
+    setTimeout(() => {
+      reloading = false
+      realtimeConnection.endExerciseSwitch()
+      reject(
+        new StaffAssignmentError(RELOAD_FAILED_MESSAGE, {
+          status: 0,
+          serverMessage: RELOAD_FAILED_MESSAGE,
+        }),
+      )
+    }, RELOAD_FALLBACK_MS)
+  })
 }
 
 /** A promise that never settles: what a mutation returns once the page is reloading. */
@@ -214,16 +243,14 @@ export function useSetActiveExercise(): UseMutationResult<
         // 5. The switch may have landed: let the server's truth be re-read at boot, and tell the
         // human once that we could not confirm it. Never settle: the page is going away.
         flagUnconfirmedSwitch()
-        reloadIntoStaffRoot()
-        return neverSettles()
+        return reloadIntoStaffRoot()
       }
 
       // The session ended mid-switch: the switch belongs to the previous identity. No reload.
       if (epoch !== sessionEpoch) return enrollment
 
       // 3. Boot re-resolves the scope from the server and builds everything fresh. Never settle.
-      reloadIntoStaffRoot()
-      return neverSettles()
+      return reloadIntoStaffRoot()
     },
   })
 }
