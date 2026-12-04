@@ -32,6 +32,7 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { realtimeConnection } from '@/core/realtime/connection'
 import type { ExerciseScope } from '@/core/exerciseContext'
 import { ExerciseSwitcher } from './ExerciseSwitcher'
+import { resetSetActiveExerciseForTests } from '../hooks/useSetActiveExercise'
 import {
   StaffAssignmentError,
   getStaffAssignments,
@@ -115,6 +116,7 @@ function restoreSwitchSideEffects(): void {
 }
 
 beforeEach(() => {
+  resetSetActiveExerciseForTests() // the reload latch is module state: a stubbed reload would leak
   stubSwitchSideEffects()
   mockScope()
   mockGetAssignments.mockReset()
@@ -233,7 +235,9 @@ describe('ExerciseSwitcher — switching calls the mutation with the chosen exer
     const stillActive = screen.getByTestId('exercise-switcher-row-ex-alpha')
     expect(stillActive).toHaveAttribute('aria-current', 'true')
     expect(within(stillActive).getByText('ACTIVE')).toBeInTheDocument()
-    expect(screen.getByTestId('exercise-switcher-switch-success')).toHaveTextContent('Bravo Exercise')
+    // The mutation never settles once the reload has started: still "switching", never "switched".
+    expect(screen.getByTestId('exercise-switcher-switching')).toBeInTheDocument()
+    expect(screen.queryByTestId('exercise-switcher-switch-success')).not.toBeInTheDocument()
   })
 
   it('is keyboard-operable: reachable by Tab and activatable with Enter', async () => {

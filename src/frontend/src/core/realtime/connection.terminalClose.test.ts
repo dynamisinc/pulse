@@ -18,7 +18,12 @@
  * An exercise switch is NOT handled here: the console reloads the page instead.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HubConnectionState, STABLE_CONNECTION_MS } from './connection'
+import {
+  HubConnectionState,
+  resetConnectionForSession,
+  STABLE_CONNECTION_MS,
+  SWITCHING,
+} from './connection'
 import type { RealtimeStateReason } from './connection'
 import { clearTokens, setTokens } from '@/core/auth/tokenStore'
 import { createFakeTransport } from '@/test/fakeHubConnection'
@@ -312,21 +317,54 @@ describe('stop() after a terminal close', () => {
 })
 
 describe('beginExerciseSwitch() (#856)', () => {
-  it('stops the hub and makes start() a quiet no-op until endExerciseSwitch()', async () => {
+  it('stops the hub and makes start() reject quietly until endExerciseSwitch()', async () => {
     const transport = createFakeTransport()
     transport.connection.subscribe('X', () => {})
     await transport.connection.start()
 
     void transport.connection.beginExerciseSwitch()
     await flush()
-    await expect(transport.connection.start()).resolves.toBeUndefined()
-    await expect(transport.connection.start()).resolves.toBeUndefined()
+    await expect(transport.connection.start()).rejects.toThrow(SWITCHING)
+    await expect(transport.connection.start()).rejects.toThrow(SWITCHING)
     expect(transport.fakes).toHaveLength(1) // nothing was built
     expect(transport.connection.state).toBe(HubConnectionState.Disconnected)
 
     transport.connection.endExerciseSwitch()
     await transport.connection.start()
     expect(transport.fakes).toHaveLength(2)
+    expect(transport.connection.state).toBe(HubConnectionState.Connected)
+  })
+
+  it('endExerciseSwitch() announces a deliberate stop once; a second call is silent', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    void transport.connection.beginExerciseSwitch()
+    await flush()
+    const seen = observe(transport)
+
+    transport.connection.endExerciseSwitch()
+    transport.connection.endExerciseSwitch()
+    await flush()
+
+    expect(seen).toEqual([{ state: HubConnectionState.Disconnected, reason: 'stopped' }])
+  })
+
+  it('the session reset lifts the guard before stopping, so a sign-out then sign-in starts the hub', async () => {
+    const transport = createFakeTransport()
+    transport.connection.subscribe('X', () => {})
+    await transport.connection.start()
+    void transport.connection.beginExerciseSwitch()
+    await flush()
+    await expect(transport.connection.start()).rejects.toThrow(SWITCHING)
+
+    resetConnectionForSession(transport.connection) // sign-out in the middle of the switch
+    setTokens({ token: 'token-next-identity' }) // sign-in
+    await flush()
+    await transport.connection.start() // the next identity's consumer
+
+    expect(transport.fakes).toHaveLength(2)
+    expect(transport.latest().startedWithToken).toBe('token-next-identity')
     expect(transport.connection.state).toBe(HubConnectionState.Connected)
   })
 })

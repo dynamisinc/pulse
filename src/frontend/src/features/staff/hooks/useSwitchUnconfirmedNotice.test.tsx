@@ -25,13 +25,22 @@ afterEach(() => {
 
 describe('useSwitchUnconfirmedNotice', () => {
   it('shows the toast once and clears the flag, even under StrictMode and a second mount', () => {
-    window.sessionStorage.setItem(SWITCH_UNCONFIRMED_FLAG, '1')
+    window.sessionStorage.setItem(SWITCH_UNCONFIRMED_FLAG, String(Date.now()))
 
     renderHook(() => useSwitchUnconfirmedNotice(), { wrapper: StrictMode })
     renderHook(() => useSwitchUnconfirmedNotice())
 
     expect(toast.warn).toHaveBeenCalledTimes(1)
     expect(toast.warn).toHaveBeenCalledWith(SWITCH_UNCONFIRMED_MESSAGE)
+    expect(window.sessionStorage.getItem(SWITCH_UNCONFIRMED_FLAG)).toBeNull()
+  })
+
+  it('ignores (and clears) a stale flag left by an earlier session', () => {
+    window.sessionStorage.setItem(SWITCH_UNCONFIRMED_FLAG, String(Date.now() - 10 * 60 * 1000))
+
+    renderHook(() => useSwitchUnconfirmedNotice())
+
+    expect(toast.warn).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem(SWITCH_UNCONFIRMED_FLAG)).toBeNull()
   })
 

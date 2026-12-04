@@ -20,6 +20,7 @@ import { cobraTheme } from '@/theme/cobraTheme'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { realtimeConnection } from '@/core/realtime/connection'
 import { ExerciseSwitcher } from './ExerciseSwitcher'
+import { resetSetActiveExerciseForTests } from '../hooks/useSetActiveExercise'
 
 // A switch stops the hub and, on success, reloads the page (#856): spy the connection and
 // stub `window.location.assign` so no real navigation or negotiate happens.
@@ -27,6 +28,7 @@ const originalLocation = window.location
 let assignSpy: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
+  resetSetActiveExerciseForTests() // the reload latch is module state: a stubbed reload would leak
   vi.spyOn(realtimeConnection, 'beginExerciseSwitch').mockResolvedValue()
   vi.spyOn(realtimeConnection, 'endExerciseSwitch').mockImplementation(() => {})
   vi.spyOn(realtimeConnection, 'stop').mockResolvedValue()
@@ -84,9 +86,8 @@ describe('ExerciseSwitcher — shipped default (real ExerciseContextProvider + r
     // ExerciseSwitcher header).
     await waitFor(() => expect(assignSpy).toHaveBeenCalledWith('/staff'))
     expect(realtimeConnection.beginExerciseSwitch).toHaveBeenCalledTimes(1)
-    expect(screen.getByTestId('exercise-switcher-switch-success')).toHaveTextContent(
-      'Ridgeline Wildfire TTX',
-    )
+    expect(screen.getByTestId('exercise-switcher-switching')).toBeInTheDocument()
+    expect(screen.queryByTestId('exercise-switcher-switch-success')).not.toBeInTheDocument()
     expect(screen.getByTestId('exercise-switcher-row-ex-mock-0001')).toHaveAttribute(
       'aria-current',
       'true',

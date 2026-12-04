@@ -63,9 +63,12 @@
  * A staff EXERCISE SWITCH does not keep this connection alive across the switch: the console
  * reloads the page (`features/staff/hooks/useSetActiveExercise`), so boot re-resolves the scope
  * from the server and builds every store and this connection fresh. While the switch request is
- * in flight `beginExerciseSwitch()` stops the hub and turns `start()` into a quiet no-op, so a
- * consumer that re-attaches on `'stopped'` cannot reopen it on the old principal; only a REFUSED
- * switch (`endExerciseSwitch()`) lets it start again.
+ * in flight `beginExerciseSwitch()` stops the hub and makes `start()` REJECT quietly
+ * (`SWITCHING`), so a consumer that re-attaches on `'stopped'` cannot reopen it on the old
+ * principal AND does not believe it is live (it stays degraded or polling). A REFUSED switch
+ * (`endExerciseSwitch()`) lifts the guard and announces `Disconnected('stopped')`, so every
+ * consumer re-attaches through its own path (and falls back to polling if the hub is down); the
+ * session reset lifts the guard too, so a sign-out mid-switch cannot strand the next identity.
  *
  * TESTABILITY. `createRealtimeConnection({ hubUrl, buildConnection })` lets a
  * test point the connection at a fake transport (or override the hub URL)
@@ -149,18 +152,27 @@ export interface RealtimeConnection {
  */
 export interface ManagedRealtimeConnection extends RealtimeConnection {
   /**
-   * An exercise switch is starting (#856): stops the connection and makes `start()` a QUIET NO-OP
-   * (resolves, builds nothing) until {@link ManagedRealtimeConnection.endExerciseSwitch}, so a
-   * consumer that re-attaches on `'stopped'` (the feed, a channel stream) cannot reopen the hub
-   * on the old principal while the switch request is in flight. One-way by design: a successful
-   * (or ambiguous) switch reloads the page, which discards this state; only a REFUSED switch
-   * ends it. Never rejects.
+   * An exercise switch is starting (#856): stops the connection and makes `start()` REJECT quietly
+   * with {@link SWITCHING} (it builds nothing) until
+   * {@link ManagedRealtimeConnection.endExerciseSwitch}, so a consumer that re-attaches on
+   * `'stopped'` (the feed, a channel stream) cannot reopen the hub on the old principal while the
+   * switch request is in flight, and does not mistake a refused start for a live connection.
+   * One-way by design: a successful (or ambiguous) switch reloads the page, which discards this
+   * state; only a REFUSED switch (or the session reset) ends it. Never rejects.
    */
   beginExerciseSwitch(): Promise<void>
 
-  /** The switch was refused: `start()` works again. Call `start()` afterwards to reconnect. */
+  /**
+   * The switch was refused (or the session ended): `start()` works again, and - if a switch was
+   * in progress - `Disconnected` is announced with reason `'stopped'` (asynchronously, like
+   * `stop()`'s, so a sign-out has cleared its tokens first), so every consumer re-attaches
+   * through its own path. No consumer starts without a session token.
+   */
   endExerciseSwitch(): void
 }
+
+/** Why `start()` refused while an exercise switch is in flight. */
+export const SWITCHING = 'The realtime connection is stopped while the exercise is being switched.'
 
 /**
  * How long a rebuilt connection must stay `Connected` before the terminal-close rebuild budget
@@ -349,9 +361,10 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   }
 
   start(): Promise<void> {
-    // An exercise switch is in flight: the page is about to reload. Quiet no-op (see
-    // beginExerciseSwitch), so a consumer re-attach cannot reopen the hub on the old principal.
-    if (this.exerciseSwitching) return Promise.resolve()
+    // An exercise switch is in flight: the page is about to reload. Refuse quietly (see
+    // beginExerciseSwitch): a consumer re-attach cannot reopen the hub on the old principal, and
+    // a rejection (not a resolve) keeps the consumer degraded instead of believing it is live.
+    if (this.exerciseSwitching) return Promise.reject(new Error(SWITCHING))
     const connection = this.ensureConnection()
     if (connection.state === HubConnectionState.Connected) return Promise.resolve()
     if (this.startPromise !== null) return this.startPromise
@@ -385,7 +398,13 @@ class SharedRealtimeConnection implements ManagedRealtimeConnection {
   }
 
   endExerciseSwitch(): void {
+    if (!this.exerciseSwitching) return
     this.exerciseSwitching = false
+    // Announced AFTER the rest of a synchronous reset pass (and, on sign-out, after the token
+    // clear that follows it), like stop()'s: consumers re-attach for the world as it will be.
+    void Promise.resolve().then(() => {
+      this.emitState(HubConnectionState.Disconnected, 'stopped')
+    })
   }
 
   stop(): Promise<void> {
@@ -541,8 +560,18 @@ export const realtimeConnection: ManagedRealtimeConnection = createRealtimeConne
 // session - sign-out and every sign-in, both through `resetClientSession()` - stops it. Done
 // through the registry, not a direct import, so `core/auth` stays free of `core/realtime`.
 // `stop()` never rejects, so ignoring the promise is safe.
+/**
+ * What the session reset does to the shared connection: lift a switch guard (a sign-out in the
+ * middle of a switch must not strand the next identity's hub), then stop. Exported so a test can
+ * drive it against a fake transport.
+ */
+export function resetConnectionForSession(connection: ManagedRealtimeConnection): void {
+  connection.endExerciseSwitch()
+  void connection.stop()
+}
+
 registerSessionReset(() => {
-  void realtimeConnection.stop()
+  resetConnectionForSession(realtimeConnection)
 }, import.meta.hot)
 
 /**
