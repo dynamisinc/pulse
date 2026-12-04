@@ -39,11 +39,19 @@ using Pulse.WebApi.Features.Realtime;
 /// <para>
 /// <b>Grant-revoke rule (§1.1).</b> Revoking the grant revokes the person's org-scope sessions; disabling revokes ALL of
 /// their sessions (any exercise and org scope) — both in the same transaction, access and refresh — and the matching
-/// live hub connections are cut after the commit.
+/// live hub connections are cut after the commit. Granting the grant, and enabling, ALSO revoke any still-live session in
+/// that same scope (W-001), so a session that somehow outlived the earlier revoke can never come back to life. The
+/// target's person row is locked before every sweep, serializing it against a concurrent sign-in (#839,
+/// <see cref="PersonSessionLock"/>).
 /// </para>
 /// <para>
 /// <b>Promotion voids credential links.</b> Granting the org-admin grant voids every outstanding credential token
 /// (invite and reset) of the person in the same transaction (#665 review W5).
+/// </para>
+/// <para>
+/// <b>The caller's own authority is re-checked under the lock (#840).</b> The caller is authorized before the write
+/// transaction opens; inside it, their own row is re-read with a locking no-op update that matches only an enabled org
+/// admin of the organization. An admin demoted or disabled while their own PATCH is in flight is refused with 403.
 /// </para>
 /// <para>
 /// <b>Audit.</b> Each change writes one <see cref="OrgAuditEvent"/> (no XC-004 <c>TelemetryEvent</c>: the change touches
@@ -71,6 +79,9 @@ public sealed partial class OrgPeopleService
     /// <summary>400: the PATCH body must carry exactly one of <c>isOrgAdmin</c> / <c>disabled</c>.</summary>
     public const string InvalidRequestError = "invalid-request";
 
+    /// <summary>409: the change lost a deadlock twice to a concurrent change; nothing changed, retry.</summary>
+    public const string ConcurrentChangeError = "concurrent-change";
+
     /// <summary>400: <c>page</c> / <c>pageSize</c> out of range.</summary>
     public const string InvalidPagingError = "invalid-paging";
 
@@ -94,6 +105,10 @@ public sealed partial class OrgPeopleService
     private readonly ISessionConnectionRevoker _connectionRevoker;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OrgPeopleService> _logger;
+
+    // #858 review: set the moment a change commits. A deadlock surfacing AFTER that (a post-commit read or record) must
+    // never re-run the committed change, so the retry only ever replays work that was rolled back.
+    private bool _changeCommitted;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The request-scoped persistence context (one unit of work).</param>
@@ -192,6 +207,27 @@ public sealed partial class OrgPeopleService
     /// <returns>The outcome the endpoint maps to a status.</returns>
     public async Task<OrgPeopleResult> UpdateAsync(Guid personId, UpdateOrgPersonRequest? request, CancellationToken cancellationToken = default)
     {
+        // Sonnet L6: the change locks several person rows, so two concurrent changes can deadlock. SQL Server rolls the
+        // victim back whole (nothing changed); it is retried ONCE from the top, then answered with a clean 409.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await UpdateOnceAsync(personId, request, cancellationToken);
+            }
+            catch (Exception exception) when (SqlDeadlock.IsDeadlock(exception) && !_changeCommitted)
+            {
+                _dbContext.ChangeTracker.Clear();
+                if (attempt >= 2)
+                {
+                    return OrgPeopleResult.Conflict(ConcurrentChangeError);
+                }
+            }
+        }
+    }
+
+    private async Task<OrgPeopleResult> UpdateOnceAsync(Guid personId, UpdateOrgPersonRequest? request, CancellationToken cancellationToken)
+    {
         var (caller, refusal) = await AuthorizeAsync(cancellationToken);
         if (refusal is not null)
         {
@@ -221,6 +257,29 @@ public sealed partial class OrgPeopleService
                     .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.OrgRole, p => p.OrgRole), cancellationToken)
                 : 0;
 
+            // Then the caller and the target, one statement each, in the global lock order (PersonSessionLock.InLockOrder)
+            // — sessions only after:
+            // - #840: the caller was authorized before this transaction opened. Their row is re-read here as a locking
+            //   no-op only while still an ENABLED org admin of this organization: a demotion or disable of the caller that
+            //   committed meanwhile matches nothing and is refused with 403; one not committed yet waits behind this.
+            // - #839: the target's row, BEFORE its sessions are swept (and before it is read), serializing this change
+            //   against a concurrent sign-in mint for the same person.
+            foreach (var lockedId in PersonSessionLock.InLockOrder(caller.StaffUserId, personId))
+            {
+                if (lockedId == caller.StaffUserId)
+                {
+                    if (!await PersonSessionLock.LockIfAuthorizedAsync(_dbContext, lockedId, tenant, requireOrgAdmin: true, cancellationToken))
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return OrgPeopleResult.Forbidden();
+                    }
+                }
+                else
+                {
+                    await PersonSessionLock.LockAsync(_dbContext, lockedId, tenant, cancellationToken);
+                }
+            }
+
             // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
             var person = await _dbContext.People
                 .InOrganization(tenant)
@@ -247,8 +306,13 @@ public sealed partial class OrgPeopleService
                     // credential). Every outstanding token of both purposes is voided in this transaction.
                     var voided = await CredentialTokenService.StageCredentialChangeInvalidationAsync(
                         _dbContext, CredentialSubject.ForPerson(person.Id), tenant, now, cancellationToken);
+
+                    // W-001: an org-scope session that outlived an earlier revoke of the grant must not come back to life
+                    // with it. Any still-live org-scope session of the person is revoked; they sign in again.
+                    revokedSessionIds = await PersonSessionRevoker.StageRevokeAsync(
+                        _dbContext, person.Id, PersonSessionScope.OrgScopeOnly, now, cancellationToken);
                     auditKind = OrgRoleGrantedKind;
-                    payload = Payload(caller.Role, revoked: 0, tokensVoided: voided);
+                    payload = Payload(caller.Role, revokedSessionIds.Count, tokensVoided: voided);
                 }
                 else if (!grant && Person.IsOrgAdmin(person.OrgRole))
                 {
@@ -298,8 +362,13 @@ public sealed partial class OrgPeopleService
             else if (person.DisabledAt is not null)
             {
                 person.DisabledAt = null;
+
+                // W-001: a session that outlived the disable must not come back to life with the enable. Every still-live
+                // session of the person is revoked; they sign in again.
+                revokedSessionIds = await PersonSessionRevoker.StageRevokeAsync(
+                    _dbContext, person.Id, PersonSessionScope.All, now, cancellationToken);
                 auditKind = EnabledKind;
-                payload = Payload(caller.Role, revoked: 0);
+                payload = Payload(caller.Role, revokedSessionIds.Count);
             }
 
             if (auditKind is null)
@@ -312,6 +381,7 @@ public sealed partial class OrgPeopleService
                 StaffChangeRecorder.Stage(_dbContext, tenant, actor, person.Id, auditKind, payload!, now);
                 await _dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                _changeCommitted = true;
             }
         }
 
