@@ -66,6 +66,7 @@ import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
 import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
 import { ParticipantAdminSurface } from '@/features/participantAdmin'
 import { PlannerWorkspaceRoute } from '@/features/planner'
+import { USE_MOCK_DATA } from '@/core/config/mockData'
 
 /**
  * The declared staff surfaces, in launcher/registry order.
@@ -97,7 +98,8 @@ const REGISTRY_TABLE = [
     element: <ControllerConsoleRoute />,
     // Seam S-3 (demo-feedback DF-14): evaluators may open the console READ-ONLY. Story 11's
     // `useCanControl()` removes every write control for them; the console is still nobody's
-    // home page but the controller's (the evaluator keeps `/staff/evaluate`). The API lets an
+    // home page for the controller AND the evaluator: the read-only console is the evaluator's
+    // real tool (the mock Evaluator Dashboard is dev/mock-only). The API lets an
     // evaluator read every console endpoint; the server enforces every write through the
     // role-matrix filters (`Features/Identity/RoleMatrix/*`, `LeadControllerRaiseFilter`,
     // write-time lead checks), and the UI gates only mirror it.
@@ -105,18 +107,19 @@ const REGISTRY_TABLE = [
     // post/pin in build; every controller-only and lead-only control is gated by `can()` and fails
     // closed, and the server role matrix refuses those routes for planners.
     allowedRoles: ['controller', 'evaluator', 'planner'],
-    isDefaultFor: ['controller'],
+    isDefaultFor: ['controller', 'evaluator'],
     group: 'conduct',
     description: 'Drive the simulated world: personas, injects, steering and the review queue.',
   },
   {
+    // MOCK-ONLY (see MOCK_ONLY_ROUTE_IDS): canned data, notes lost on reload. Nobody's home page;
+    // the evaluator lands on the read-only console. Absent from non-mock builds.
     id: 'evaluator-dashboard',
     path: '/staff/evaluate',
     label: 'Evaluator Dashboard',
     icon: faClipboardCheck,
     element: <EvaluatorDashboardRoute />,
     allowedRoles: ['evaluator'],
-    isDefaultFor: ['evaluator'],
     group: 'evaluate',
     description: 'Observe and score the exercise: annotations, expected actions and AAR export.',
   },
@@ -201,5 +204,22 @@ const REGISTRY_TABLE = [
 /** The literal ids in the registry — usable as a telemetry/launcher key type. */
 export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
 
-/** The registry as consumers see it: the widened contract type. */
-export const STAFF_ROUTE_REGISTRY: StaffRouteRegistry = REGISTRY_TABLE
+/**
+ * Surfaces that run on canned data only. They are declared above like any other entry but are
+ * left out of a real (non-mock) build, so the launcher never offers them and a typed URL falls
+ * through to the unknown-path redirect to the role's default surface.
+ */
+const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
+
+/** The registry for a build: every entry in mock mode, minus the mock-only ones otherwise. */
+export function buildStaffRouteRegistry(useMockData: boolean): StaffRouteRegistry {
+  return useMockData
+    ? REGISTRY_TABLE
+    : REGISTRY_TABLE.filter(entry => !MOCK_ONLY_ROUTE_IDS.includes(entry.id))
+}
+
+/**
+ * The registry as consumers see it: the widened contract type. BUILD-DEPENDENT: it is
+ * `buildStaffRouteRegistry(USE_MOCK_DATA)`, so mock-only surfaces exist in mock/dev builds only.
+ */
+export const STAFF_ROUTE_REGISTRY: StaffRouteRegistry = buildStaffRouteRegistry(USE_MOCK_DATA)

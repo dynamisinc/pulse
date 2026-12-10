@@ -231,7 +231,7 @@ describe('the surface mirrors the server gate: planner yes, controller/evaluator
       'You need the planner, org admin or controller role to open Exercise Management.',
     )).toBeInTheDocument()
     expect(screen.queryByTestId('exercise-management-page')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('stub-evaluator-dashboard')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('stub-controller-console')).not.toBeInTheDocument()
     // Story 22: a read-only evaluator sees no row actions at all: no table, so no
     // Rename, Archive or Duplicate control anywhere on the page.
     expect(screen.queryByTestId('org-exercise-table')).not.toBeInTheDocument()
@@ -240,10 +240,10 @@ describe('the surface mirrors the server gate: planner yes, controller/evaluator
     expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/exercises')
 
     // The one button goes to the evaluator's OWN default page.
-    await user.click(screen.getByRole('button', { name: 'Go to Evaluator Dashboard' }))
-    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Go to Controller Console' }))
+    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/evaluate')
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/console')
     })
     expect(screen.queryByTestId('staff-not-allowed-page')).not.toBeInTheDocument()
   })
@@ -252,9 +252,9 @@ describe('the surface mirrors the server gate: planner yes, controller/evaluator
     primeSession('evaluator')
     renderAt('/staff/nope')
 
-    expect(await screen.findByTestId('stub-evaluator-dashboard')).toBeInTheDocument()
+    expect(await screen.findByTestId('stub-controller-console')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/evaluate')
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/staff/console')
     })
     expect(screen.queryByTestId('staff-not-allowed-page')).not.toBeInTheDocument()
   })

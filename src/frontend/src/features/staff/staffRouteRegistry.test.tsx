@@ -22,7 +22,7 @@ import {
   resolveDefaultStaffRoute,
   staffRoutesForRole,
 } from '@/features/app-shell'
-import { STAFF_ROUTE_REGISTRY } from './staffRouteRegistry'
+import { STAFF_ROUTE_REGISTRY, buildStaffRouteRegistry } from './staffRouteRegistry'
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 
@@ -83,6 +83,13 @@ describe('STAFF_ROUTE_REGISTRY — default surface per role', () => {
     // Zero → that role fails closed to /login on every entry (the WR-003 bug
     // class). Two → the home page depends on registry order.
     expect(defaults).toHaveLength(1)
+  })
+
+  it.each([true, false])('holds for every role when useMockData=%s', useMock => {
+    const registry = buildStaffRouteRegistry(useMock)
+    for (const role of STAFF_SURFACE_ROLES) {
+      expect(registry.filter(e => e.isDefaultFor?.includes(role) === true)).toHaveLength(1)
+    }
   })
 
   it.each([...STAFF_SURFACE_ROLES])('resolves a default surface for %s', role => {
@@ -204,14 +211,25 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
 
   it('admits the evaluator read-only and the planner (story 17), but stays the controller’s home page only', () => {
     expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
-    expect(entry?.isDefaultFor).toEqual(['controller'])
+    expect(entry?.isDefaultFor).toEqual(['controller', 'evaluator'])
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id)
-      .toBe('evaluator-dashboard')
+      .toBe('controller-console')
   })
 
-  it('lists the console and the exercise report in the evaluator’s launcher', () => {
-    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'evaluator').map(e => e.id))
-      .toEqual(['controller-console', 'evaluator-dashboard', 'exercise-report'])
+  it.each([true, false])('lands the evaluator on the console when useMockData=%s', useMock => {
+    const registry = buildStaffRouteRegistry(useMock)
+    expect(resolveDefaultStaffRoute(registry, 'evaluator')?.path).toBe('/staff/console')
+    expect(resolveDefaultStaffRoute(registry, 'controller')?.path).toBe('/staff/console')
+    expect(resolveDefaultStaffRoute(registry, 'planner')?.path).toBe('/staff/plan')
+    expect(resolveDefaultStaffRoute(registry, 'orgAdmin')?.path).toBe('/staff/exercises')
+  })
+
+  it('offers the mock dashboard in a mock build only', () => {
+    const ids = (useMock: boolean) =>
+      staffRoutesForRole(buildStaffRouteRegistry(useMock), 'evaluator').map(e => e.id)
+    expect(ids(true)).toEqual(['controller-console', 'evaluator-dashboard', 'exercise-report'])
+    expect(ids(false)).toEqual(['controller-console', 'exercise-report'])
+    expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
   })
 })
 
