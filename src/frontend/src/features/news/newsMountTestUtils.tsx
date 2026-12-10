@@ -11,6 +11,7 @@
 
 import type { ReactNode } from 'react'
 import { render } from '@testing-library/react'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
@@ -84,6 +85,12 @@ export interface World {
   gate?: Promise<void>
   /** When set, only the content LIST read waits for it. */
   listGate?: Promise<void>
+  /** A second page per outlet: the first page's `nextCursor` is `'c1'`, then these rows. */
+  olderRows?: Record<string, readonly ChannelContentSummaryDto[]>
+  /** When set, only a permalink read waits for it. */
+  itemGate?: Promise<void>
+  /** When set, only the OLDER page read waits for it. */
+  olderGate?: Promise<void>
 }
 
 export function world(over: Partial<World> = {}): World {
@@ -104,15 +111,22 @@ export function installWorld(w: World) {
     }
     const list = /^\/channels\/news\/content$/.exec(url)
     if (list !== null) {
+      const params = config?.params as { outlet?: string; cursor?: string } | undefined
+      const slug = params?.outlet ?? ''
+      const older = w.olderRows?.[slug]
+      if (params?.cursor === 'c1' && older !== undefined) {
+        await w.olderGate
+        return ok({ items: older, nextCursor: null })
+      }
       await w.listGate
-      const slug = (config?.params as { outlet?: string } | undefined)?.outlet ?? ''
       const rows = w.lists[slug]
       if (rows === undefined) throw axiosError(404)
       if (rows === 'error') throw axiosError(500)
-      return ok({ items: rows, nextCursor: null })
+      return ok({ items: rows, nextCursor: older === undefined ? null : 'c1' })
     }
     const item = /^\/channels\/news\/content\/([^/]+)\/([^/]+)$/.exec(url)
     if (item !== null) {
+      await w.itemGate
       const key = `${decodeURIComponent(item[1] ?? '')}/${decodeURIComponent(item[2] ?? '')}`
       const found = w.items[key]
       if (found === undefined) throw axiosError(404)
@@ -139,13 +153,24 @@ export function newStream() {
 
 export interface RenderNewsOptions {
   options?: NewsChannelProps['options']
+  /** Reuse a query client (a warm-cache arrival). */
+  client?: QueryClient
   /** Extra shell content rendered OUTSIDE the channel element (nav stand-ins). */
   shell?: ReactNode
 }
 
 /** A stand-in shell (exercise brand variable) around `NewsChannel` in a memory router. */
-export function renderNews(path: string, { options, shell }: RenderNewsOptions = {}) {
-  const { Wrapper, client } = makeWrapper()
+export function renderNews(
+  path: string,
+  { options, shell, client: shared }: RenderNewsOptions = {},
+) {
+  const made = makeWrapper()
+  const client = shared ?? made.client
+  const Wrapper = shared === undefined
+    ? made.Wrapper
+    : ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={shared}>{children}</QueryClientProvider>
+    )
   // Never open a real realtime connection from a test: default to an inert fake.
   const channelOptions = { ...newStream().options, ...options }
   const view = render(

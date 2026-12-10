@@ -22,13 +22,12 @@ import { Link, Navigate } from 'react-router-dom'
 import { ChannelNotFound, OutletSkinScope, useOutlets } from '@/features/channels'
 import { newsHomePath } from '../masthead'
 import { NewsError, NewsLoading } from './NewsStates'
-import { useFocusOnSettle, useNewsPageTitle } from './newsPageContext'
+import { NewsPageTitle } from './NewsPageTitle'
+import { useFocusOnSettle } from './newsPageContext'
 import styles from './containers.module.css'
 
 export function OutletIndexContainer() {
   const { status, outlets, refetch } = useOutlets('news')
-  const showing = status === 'ready'
-  useNewsPageTitle(showing ? 'News' : null)
   useFocusOnSettle(status !== 'loading')
 
   if (status === 'loading') return <NewsLoading />
@@ -43,6 +42,7 @@ export function OutletIndexContainer() {
 
   return (
     <main className={styles.page} data-testid="outlet-index">
+      <NewsPageTitle title="News" />
       <h1 className={styles.title}>News</h1>
       {outlets.length === 0
         ? (

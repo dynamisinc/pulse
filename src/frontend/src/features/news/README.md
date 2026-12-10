@@ -48,6 +48,35 @@ import exists the channel is simply not registered (`/news` is the participant n
   stable `pending`, idempotent `onMergePending`, `onLoadMore` returns the fetch promise, no
   fake `isBreaking`.
 
+## Loading is neutral until a read settles (trade-off)
+
+Every route shows the exercise-brand `NewsLoading` until its outlet AND its read settle, then
+either the outlet-skinned page or the one not-found. An unknown article in a known outlet is
+therefore indistinguishable from an unknown outlet while it resolves (no outlet skin first).
+Cost: a found article no longer swaps in over `ArticleSkeleton`'s reserved head height, and the
+page changes from the exercise brand to the outlet skin when it lands (one layout change the
+skeleton was designed to avoid). `ArticlePage`'s skeleton is unused by this mount. Spec owner: say
+if the skinned skeleton should return for known outlets (it would re-open the not-found tell).
+
+## Live arrivals
+
+`useHomeArrivals` holds back stories that arrive after the first read (baseline taken even when
+that list is empty). At scroll top `OutletHome` merges them in place; away from it they wait
+behind "N new stories". Known ids are exactly the shown rows. See the hook's header.
+
+## Follow-ups for the orchestrator (shell is out of bounds for this story)
+
+- `NewsChannel.tsx` deep-imports `useChannelSwitchFocus` from
+  `@/features/participant-shell/channelRouter/useChannelSwitchFocus` because
+  `channelRouter/index.ts` does not export it. Export `useChannelSwitchFocus` (file
+  `features/participant-shell/channelRouter/useChannelSwitchFocus.ts`) from a shared module, then
+  switch this import.
+
+## Questions for the spec owner
+
+- Screen readers may speak the page title twice on a route change: once from focus landing on the
+  `h1`, once from the polite title region in `NewsChannel`. Keep both, or drop the region?
+
 ## Not built here (slots left unset)
 
 Section pages (16), breaking slot (07), correction and tombstone (08), share and discussion

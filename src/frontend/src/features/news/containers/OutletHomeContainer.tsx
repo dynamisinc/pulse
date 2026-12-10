@@ -8,10 +8,12 @@
  *
  * What renders, and where:
  *  - outlet unknown / `news` disabled / the list's own 404: `ChannelNotFound`, OUTSIDE the
- *    outlet scope (it keeps the exercise brand and reads the same for every case);
- *  - outlets loading or failed: the exercise-brand `NewsLoading` / `NewsError` (retry);
- *  - outlet known: `OutletSkinScope` around ONLY this subtree; loading and failure render under
- *    the outlet's masthead (`OutletStatus`), never an empty home that says "no stories yet".
+ *    outlet scope (it keeps the exercise brand and reads the same for every case; the
+ *    container sets no title then, so it is `ChannelNotFound`'s own);
+ *  - outlets or stories loading: the exercise-brand `NewsLoading` (no outlet skin before the
+ *    stories settle, like every not-found path); outlets failed: `NewsError` (retry);
+ *  - outlet known: `OutletSkinScope` around ONLY this subtree; a stories failure renders under
+ *    the outlet's masthead (`OutletError`), never an empty home that says "no stories yet".
  *
  * OutletHome hand-off (its header comment): `pending` is stable and `onMergePending` idempotent
  * (`useHomeArrivals`); `onLoadMore` returns the fetch's promise; `renderBreaking` is NOT set:
@@ -33,8 +35,9 @@ import {
   type UseContentItemOptions,
 } from '@/features/channels'
 import { OutletHome } from '../home'
-import { NewsError, NewsLoading, OutletStatus } from './NewsStates'
-import { useFocusOnSettle, useNewsPageTitle } from './newsPageContext'
+import { NewsError, NewsLoading, OutletError } from './NewsStates'
+import { NewsPageTitle } from './NewsPageTitle'
+import { useFocusOnSettle } from './newsPageContext'
 import { useHomeArrivals } from './useHomeArrivals'
 import { useOutletLookup } from './useOutletLookup'
 
@@ -47,35 +50,36 @@ export interface OutletHomeContainerProps {
 export function OutletHomeContainer({ outletSlug, stream }: OutletHomeContainerProps) {
   const lookup = useOutletLookup(outletSlug)
   const list = useContentList({ channelId: 'news', outletSlug }, { stream })
-  const ready = lookup.kind === 'ready' && list.status === 'ready'
   const arrivals = useHomeArrivals(list.items, list.status === 'ready', list.stream.clearNewItems)
 
   const notFound = lookup.kind === 'not-found' || list.status === 'not-found'
   const settled = notFound || lookup.kind === 'error' || (lookup.kind === 'ready' && list.status !== 'loading')
-  useNewsPageTitle(ready ? lookup.outlet.name : null)
   useFocusOnSettle(settled)
 
   if (notFound) return <ChannelNotFound />
-  if (lookup.kind === 'loading') return <NewsLoading />
+  // Neutral loading until the outlet AND its list settle (same look as every not-found path).
+  if (lookup.kind === 'loading' || list.status === 'loading') return <NewsLoading />
   if (lookup.kind === 'error') return <NewsError onRetry={lookup.retry} />
 
   const { outlet } = lookup
   return (
     <OutletSkinScope outlet={outlet}>
-      {list.status === 'loading' && <OutletStatus outlet={outlet} kind="loading" />}
       {list.status === 'error' && (
-        <OutletStatus outlet={outlet} kind="error" onRetry={() => void list.refetch()} />
+        <OutletError outlet={outlet} onRetry={() => void list.refetch()} />
       )}
       {list.status === 'ready' && (
-        <OutletHome
-          outlet={outlet}
-          items={arrivals.shown}
-          pending={arrivals.pending}
-          onMergePending={arrivals.mergePending}
-          hasMore={list.hasNextPage}
-          loadingMore={list.isFetchingNextPage}
-          onLoadMore={list.fetchNextPage}
-        />
+        <>
+          <NewsPageTitle title={outlet.name} />
+          <OutletHome
+            outlet={outlet}
+            items={arrivals.shown}
+            pending={arrivals.pending}
+            onMergePending={arrivals.mergePending}
+            hasMore={list.hasNextPage}
+            loadingMore={list.isFetchingNextPage}
+            onLoadMore={list.fetchNextPage}
+          />
+        </>
       )}
     </OutletSkinScope>
   )

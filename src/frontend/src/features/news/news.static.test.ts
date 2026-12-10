@@ -21,6 +21,46 @@ function code(source: string): string {
 const MODULES = String.raw`(?:@\/theme(?:\/[^'"]*)?|@mui\/(?:material|icons-material|system|joy)[^'"]*)`
 const BANNED = new RegExp(String.raw`(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]${MODULES}['"]`)
 
+/**
+ * Any import specifier that RESOLVES into `src/theme`: the alias, or a relative path that climbs
+ * out of `features/news/<...>` and into `theme/` (`../../theme/x`, `../../../theme/x`).
+ * `file` is the glob key (`./a/b.ts`); the relative specifier is resolved against its folder.
+ */
+function resolvesIntoTheme(file: string, source: string): boolean {
+  const specifiers = [...code(source).matchAll(
+    /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g,
+  )].map(match => match[1] ?? '')
+  // `./a/b.ts` under features/news -> segments below `src`: ['features', 'news', 'a']
+  const here = ['features', 'news', ...file.split('/').slice(1, -1)]
+  return specifiers.some(specifier => {
+    if (/^@\/theme(\/|$)/.test(specifier)) return true
+    if (!specifier.startsWith('.')) return false
+    const stack = [...here]
+    for (const part of specifier.split('/')) {
+      if (part === '..') stack.pop()
+      else if (part !== '.' && part !== '') stack.push(part)
+    }
+    return stack[0] === 'theme'
+  })
+}
+
+describe('relative imports into src/theme are caught too (L5)', () => {
+  it.each([
+    ['./containers/x.ts', "import { t } from '../../../theme/cobraTheme'", true],
+    ['./a.ts', "import { t } from '../../theme/styledComponents'", true],
+    ['./a/b/c.ts', "import('../../../../theme/x')", true],
+    ['./a.ts', "import { t } from '@/theme/x'", true],
+    ['./a.ts', "import { t } from '../channels/x'", false],
+    ['./containers/x.ts', "import { t } from '../masthead'", false],
+  ])('%s: %s', (file, line, expected) => {
+    expect(resolvesIntoTheme(file, line)).toBe(expected)
+  })
+
+  it.each(Object.entries(SOURCES))('%s: no import resolves into src/theme', (path, source) => {
+    expect(resolvesIntoTheme(path, source)).toBe(false)
+  })
+})
+
 describe('features/news is participant-world only (no COBRA, no MUI components)', () => {
   it.each([
     "import { CobraPrimaryButton } from '@/theme/styledComponents'",

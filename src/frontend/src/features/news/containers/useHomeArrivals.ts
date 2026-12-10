@@ -3,24 +3,37 @@
  * ---------------------------------------------------------------------------
  * Splits the live list into what the reader is SHOWN and what is PENDING (news-network 02;
  * NFR-002; OutletHome's hand-off). `useContentList` merges a published story into `items` at
- * once, but a story must not jump the list under a reader who has scrolled; so the container
- * holds a set of KNOWN ids (everything on screen) and anything else that sorts ABOVE the last
- * known row is a live arrival: it waits in `pending` until `onMergePending`.
+ * once, but a story must not jump the list under a reader who has scrolled; so the hook keeps
+ * a set of KNOWN ids and holds back anything else that arrives.
  *
- * What counts as an arrival. An unknown row BELOW the last known row is an older page that
- * "Load more" just fetched, which the reader asked for, so it is shown. An unknown row above
- * it is a story that arrived live. (A backdated arrival that sorts below the last known row is
- * shown at once: it cannot displace anything the reader is looking at.) Before the first
- * read settles nothing is pending, and the first settled list is all "known".
+ * KNOWN = exactly the rows currently shown (it is re-derived after every change, so it is
+ * bounded by the list length and a retracted row leaves it). The baseline is taken when the
+ * first read settles, EVEN IF THAT LIST IS EMPTY (an exercise starts with empty outlets, and the
+ * first burst must be held back too).
  *
- * OutletHome contract (its header): `pending` is STABLE (the same array while its ids do not
- * change, and one shared empty array otherwise); `onMergePending` is IDEMPOTENT and clears
- * `pending` synchronously (a ref is emptied at once, state follows).
+ * What counts as an arrival, for an unknown row:
+ *   - with an ANCHOR (some known row is still in the list): a row BELOW the last known row is an
+ *     older page that "Load more" fetched, which the reader asked for, so it is shown (and so
+ *     becomes known); a row above it arrived live, so it is PENDING;
+ *   - with NO anchor (empty list, or every shown row was retracted): PENDING.
+ * (A backdated arrival that sorts below the last known row is shown at once: it cannot displace
+ * anything the reader is looking at.)
+ *
+ * AT THE TOP, with an empty list or not, `OutletHome` merges pending stories in place (nothing
+ * is under the reader), so an empty home fills at once while the reader is at scroll top and
+ * holds the burst behind "N new stories" once they have scrolled.
+ *
+ * OutletHome contract (its header): `pending` is STABLE (the same array while neither the ids
+ * nor their versions change; a revised held story gets the current objects) and `onMergePending`
+ * is IDEMPOTENT and clears `pending` at once. The merge callback must see the CURRENT pending
+ * set whatever the effect order: `pendingRef` is written in a LAYOUT effect, and every layout
+ * effect of a commit runs before any passive effect (OutletHome's merge-at-top effect is
+ * passive), so no parent/child passive-effect order is relied on.
  *
  * World: participant. No UI.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { HomeItem } from '../home'
 
 const NONE: readonly HomeItem[] = []
@@ -31,8 +44,13 @@ export interface HomeArrivals {
   readonly mergePending: () => void
 }
 
-function sameIds(a: readonly HomeItem[], b: readonly HomeItem[]): boolean {
-  return a.length === b.length && a.every((item, index) => item.id === b[index]?.id)
+/** Same rows AND same versions: a revised held story must replace the stale object. */
+function sameRows(a: readonly HomeItem[], b: readonly HomeItem[]): boolean {
+  return a.length === b.length && a.every((item, index) => {
+    const other = b[index]
+    return other !== undefined && item.id === other.id && item.headline === other.headline
+      && item.updatedScenarioTime === other.updatedScenarioTime
+  })
 }
 
 /** The pure split (exported for tests). */
@@ -48,10 +66,13 @@ export function splitArrivals(
   const shown: HomeItem[] = []
   const pending: HomeItem[] = []
   items.forEach((item, index) => {
-    if (known.has(item.id) || index > lastKnown) shown.push(item)
+    if (known.has(item.id) || (lastKnown >= 0 && index > lastKnown)) shown.push(item)
     else pending.push(item)
   })
-  return { shown, pending: pending.length === 0 ? NONE : pending }
+  return {
+    shown: shown.length === 0 ? NONE : shown,
+    pending: pending.length === 0 ? NONE : pending,
+  }
 }
 
 /** `ready`: the first read has settled (the baseline is taken then). `onMerged`: after a merge. */
@@ -67,13 +88,23 @@ export function useHomeArrivals(
 
   // A stable identity while the pending ids are unchanged.
   const [pending, setPending] = useState<readonly HomeItem[]>(split.pending)
-  const stable = sameIds(pending, split.pending) ? pending : split.pending
+  const stable = sameRows(pending, split.pending) ? pending : split.pending
   if (stable !== pending) setPending(stable)
 
+  // Layout effect (not passive): OutletHome's merge-at-top effect is passive and runs after
+  // every layout effect of this commit, so the callback below always sees the current set.
   const pendingRef = useRef<readonly HomeItem[]>(stable)
-  useEffect(() => {
+  useLayoutEffect(() => {
     pendingRef.current = stable
   }, [stable])
+
+  // Every row actually shown becomes known; a row that left the list stops being known.
+  useLayoutEffect(() => {
+    if (known === null) return
+    const shownIds = split.shown.map(item => item.id)
+    if (shownIds.length === known.size && shownIds.every(id => known.has(id))) return
+    setKnown(new Set(shownIds))
+  }, [known, split.shown])
 
   const onMergedRef = useRef(onMerged)
   useEffect(() => {

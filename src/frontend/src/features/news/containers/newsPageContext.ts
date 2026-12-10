@@ -6,15 +6,14 @@
  *  - the focus scope (`scopeRef`), so a container can follow focus to the page heading once its
  *    data has settled (`useFocusOnSettle`);
  *  - the polite announcer (`announce`), so a container can say the page title once it knows it
- *    (`useNewsPageTitle`: it sets `document.title` through the foundation `useChannelTitle` AND
+ *    (`NewsPageTitle`: it sets `document.title` through the foundation `useChannelTitle` AND
  *    announces it; foundation 12 already moves focus on a path change, this covers a title that
  *    only exists after the read lands).
  *
  * World: participant. No UI.
  */
 
-import { createContext, useContext, useLayoutEffect, useRef, useEffect, type RefObject } from 'react'
-import { useChannelTitle } from '@/features/channels/routing'
+import { createContext, useContext, useLayoutEffect, useRef, type RefObject } from 'react'
 
 export interface NewsPageContextValue {
   readonly scopeRef: RefObject<HTMLElement | null>
@@ -29,20 +28,6 @@ function visibleHeading(root: HTMLElement): HTMLElement | null {
     if (heading.closest('[hidden]') === null) return heading
   }
   return null
-}
-
-/**
- * Sets the document title while mounted and announces it politely when it becomes known.
- * Pass `null` while the title is not known yet (a loading state): the title stays a neutral
- * "Loading" and nothing is announced. In-fiction words only.
- */
-export function useNewsPageTitle(title: string | null): void {
-  useChannelTitle(title ?? 'Loading')
-  const context = useContext(NewsPageContext)
-  const announce = context?.announce
-  useEffect(() => {
-    if (title !== null) announce?.(title)
-  }, [title, announce])
 }
 
 /**

@@ -252,15 +252,15 @@ describe('loading and error states: never blank, always a retry', () => {
     expect(await screen.findByRole('link', { name: A.headline })).toBeInTheDocument()
   })
 
-  it('a home loading state is the outlet masthead plus a status, not "no stories yet"', async () => {
+  it('a home loading state is the neutral loading state, never "no stories yet"', async () => {
     const gate = deferred<void>()
     installWorld(world({ listGate: gate.promise, lists: { 'newsline-7': [summaryOf(A)] } }))
     renderNews('/news/newsline-7')
-    expect(await screen.findByTestId('outlet-loading')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Newsline 7' })).toBeInTheDocument()
+    expect(await screen.findByTestId('news-loading')).toBeInTheDocument()
+    expect(document.querySelector('[data-skin-scope]')).toBeNull()
     expect(screen.queryByTestId('home-empty')).toBeNull()
     gate.resolve()
-    expect(await screen.findByRole('link', { name: A.headline })).toBeInTheDocument()
+    expect(await screen.findAllByRole('link', { name: A.headline })).not.toHaveLength(0)
   })
 })
 
@@ -279,8 +279,8 @@ describe('container obligations (article README)', () => {
     const seenBefore = viewed.length
 
     await userEvent.click(screen.getByRole('button', { name: 'go b' }))
-    // B is in flight: the skeleton, one h1, nothing of A, no new view.
-    await waitFor(() => expect(container.querySelector('[data-article-state="loading"]')).not.toBeNull())
+    // B is in flight: the neutral loading state, one h1, nothing of A, no new view.
+    await waitFor(() => expect(screen.getByTestId('news-loading')).toBeInTheDocument())
     expect(screen.queryByText(A.headline)).toBeNull()
     expect(container.querySelectorAll('h1')).toHaveLength(1)
     expect(viewed).toHaveLength(seenBefore)
@@ -360,7 +360,7 @@ describe('AC Focus, time, a11y', () => {
     })
     await screen.findByRole('heading', { level: 1, name: A.headline })
     await userEvent.click(screen.getByRole('button', { name: 'go b' }))
-    await waitFor(() => expect(document.querySelector('[data-article-state="loading"]')).not.toBeNull())
+    await waitFor(() => expect(screen.getByTestId('news-loading')).toBeInTheDocument())
     const elsewhere = screen.getByRole('button', { name: 'elsewhere' })
     elsewhere.focus()
     await act(async () => { slowB.resolve(B) })

@@ -15,6 +15,10 @@ const fresh = summary({ id: 'fresh' })
 const fresher = summary({ id: 'fresher' })
 
 describe('splitArrivals', () => {
+  it('with no anchor (empty known set) every unknown row is pending', () => {
+    expect(splitArrivals([fresh, a], new Set()).pending.map(item => item.id)).toEqual(['fresh', 'a'])
+  })
+
   it('before the baseline nothing is pending', () => {
     expect(splitArrivals([fresh, a], null)).toEqual({ shown: [fresh, a], pending: [] })
   })
@@ -87,5 +91,76 @@ describe('useHomeArrivals', () => {
     rerender({ items: [a, b], ready: true })
     expect(result.current.pending).toHaveLength(0)
     expect(result.current.shown).toHaveLength(2)
+  })
+
+  it('a revised held story carries the CURRENT object; unchanged rows keep the same array', () => {
+    const { result, rerender } = renderHook(
+      ({ items }) => useHomeArrivals(items, true),
+      { initialProps: { items: [a] } },
+    )
+    rerender({ items: [fresh, a] })
+    const first = result.current.pending
+    rerender({ items: [{ ...fresh }, a] })
+    expect(result.current.pending).toBe(first)
+    rerender({ items: [{ ...fresh, headline: 'Rewritten' }, a] })
+    expect(result.current.pending).not.toBe(first)
+    expect(result.current.pending[0]?.headline).toBe('Rewritten')
+  })
+
+  it('an EMPTY first load still takes a baseline: later rows are held, not shown', () => {
+    const { result, rerender } = renderHook(
+      ({ items, ready }) => useHomeArrivals(items, ready),
+      { initialProps: { items: [] as typeof a[], ready: true } },
+    )
+    rerender({ items: [fresh], ready: true })
+    expect(result.current.shown).toHaveLength(0)
+    expect(result.current.pending.map(item => item.id)).toEqual(['fresh'])
+    act(() => result.current.mergePending())
+    expect(result.current.shown.map(item => item.id)).toEqual(['fresh'])
+    expect(result.current.pending).toHaveLength(0)
+  })
+
+  it('every baseline row retracted, then a publish: held', () => {
+    const { result, rerender } = renderHook(
+      ({ items }) => useHomeArrivals(items, true),
+      { initialProps: { items: [a, b] } },
+    )
+    rerender({ items: [] })
+    rerender({ items: [fresh] })
+    expect(result.current.shown).toHaveLength(0)
+    expect(result.current.pending.map(item => item.id)).toEqual(['fresh'])
+  })
+
+  it('rows shown through the older-page path become known and are never counted as arrivals', () => {
+    const { result, rerender } = renderHook(
+      ({ items }) => useHomeArrivals(items, true),
+      { initialProps: { items: [a, b] } },
+    )
+    rerender({ items: [a, b, c] }) // an older page
+    expect(result.current.pending).toHaveLength(0)
+    // The anchors a and b are retracted; c alone is now the anchor, and a new row is an arrival.
+    rerender({ items: [fresh, c] })
+    expect(result.current.pending.map(item => item.id)).toEqual(['fresh'])
+    expect(result.current.shown.map(item => item.id)).toEqual(['c'])
+  })
+
+  it('a 120-row burst from an empty start: shown never changes, no story lost or duplicated', () => {
+    const burst = Array.from({ length: 120 }, (_, i) => summary({ id: `burst-${i}` }))
+    const { result, rerender } = renderHook(
+      ({ items }) => useHomeArrivals(items, true),
+      { initialProps: { items: [] as typeof burst } },
+    )
+    let items: typeof burst = []
+    for (const story of burst) {
+      items = [story, ...items]
+      rerender({ items })
+      expect(result.current.shown).toHaveLength(0)
+    }
+    expect(result.current.pending).toHaveLength(120)
+    act(() => result.current.mergePending())
+    const ids = result.current.shown.map(item => item.id)
+    expect(ids).toHaveLength(120)
+    expect(new Set(ids).size).toBe(120)
+    expect(result.current.pending).toHaveLength(0)
   })
 })
