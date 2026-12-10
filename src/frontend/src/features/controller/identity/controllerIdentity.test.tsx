@@ -78,6 +78,7 @@ describe('staffRoleLabel', () => {
     expect(staffRoleLabel('controller', true)).toBe('Lead controller')
     expect(staffRoleLabel('planner', false)).toBe('Planner')
     expect(staffRoleLabel('evaluator', false)).toBe('Evaluator')
+    expect(staffRoleLabel('orgAdmin', false)).toBe('Org admin')
   })
 
   it('never calls a non-controller the lead', () => {
@@ -120,11 +121,21 @@ describe('useControllerIdentity: mock fallback', () => {
 })
 
 describe('useControllerIdentity: real staff session', () => {
+  it('an org-scope org admin (no exercise bound) gets its own label, id and no call sign', () => {
+    setStubSession({ role: 'orgAdmin', isLead: false })
+    const { result } = renderHook(() => useControllerIdentity())
+    expect(result.current.callSign).toBe('')
+    expect(result.current.roleLabel).toBe('Org admin')
+    expect(result.current.actingHumanId).toBe('human-orgAdmin')
+    expect(result.current.actingHumanId).not.toMatch(/^human-controller-/)
+  })
+
   it.each([
     ['controller', false, 'Controller'],
     ['controller', true, 'Lead controller'],
     ['planner', false, 'Planner'],
     ['evaluator', false, 'Evaluator'],
+    ['orgAdmin', false, 'Org admin'],
   ] as const)('%s (lead=%s) reads as "%s", from the session', (role, isLead, label) => {
     setStubSession({ role, isLead })
     const { result } = renderHook(() => useControllerIdentity())
@@ -137,7 +148,7 @@ describe('useControllerIdentity: real staff session', () => {
   })
 
   it('never shows SIMCELL-1 when a real session is present', () => {
-    for (const role of ['controller', 'planner', 'evaluator'] as const) {
+    for (const role of ['controller', 'planner', 'evaluator', 'orgAdmin'] as const) {
       setStubSession({ role, isLead: false })
       const { result } = renderHook(() => useControllerIdentity())
       expect(JSON.stringify(result.current)).not.toMatch(/SIMCELL/)

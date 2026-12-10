@@ -13,13 +13,13 @@
  * passed in as props at integration; they never import this module.
  *
  * ## Two sources, one signature
- *  - REAL SESSION (a staff-role session is bound -- controller, evaluator or
- *    planner): the role comes from `Session.role`, the lead flag from
+ *  - REAL SESSION (any staff-world session: controller, evaluator, planner, or
+ *    an org admin at org scope): the role comes from `Session.role`, the lead flag from
  *    `Session.isLead` (so "Lead controller" is shown only to the lead), and
  *    `actingHumanId` from `Session.actingHumanId`. The header can therefore
  *    never name a role the person does not hold.
- *  - MOCK FALLBACK (no session, or a non-staff session such as the local
- *    mock's participant): the fixed Phase-1 mock (`SIMCELL-1`, controller), so
+ *  - MOCK FALLBACK (no session, or the participant-world session the local
+ *    dev mock mints): the fixed Phase-1 mock (`SIMCELL-1`, controller), so
  *    `npm run dev` and the existing suites keep a console to render.
  *
  * ## There is no person NAME yet
@@ -51,8 +51,10 @@
 import { useMemo } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
 // Deep imports (not the `@/core/auth` barrel): suites that mock the barrel narrowly stay valid.
-import { isStaffRole } from '@/core/auth/roles'
-import type { ExerciseRole } from '@/core/auth/roles'
+import { isParticipantRole } from '@/core/auth/roles'
+import type { SessionRole } from '@/core/auth/roles'
+// The staff chrome's existing wording for a role ("org admin"); reused, not re-spelled.
+import { STAFF_ROLE_WORDS } from '@/features/app-shell/staffRoleWords'
 import { useOptionalSession } from '@/core/auth/session'
 import type { Session } from '@/core/auth/sessionResolver'
 
@@ -73,8 +75,8 @@ export interface ControllerIdentity {
    * person's name once the session carries one; EMPTY until then.
    */
   readonly callSign: string
-  /** The operator's role: the session's, or `'controller'` for the mock. */
-  readonly role: ExerciseRole
+  /** The operator's role: the session's (incl. `orgAdmin`), or `'controller'` for the mock. */
+  readonly role: SessionRole
   /**
    * Human label for the role: Controller / Lead controller / Planner / Evaluator. Always set by
    * this module; OPTIONAL in the type only so hand-built test doubles that predate it still
@@ -88,11 +90,18 @@ export interface ControllerIdentity {
   readonly operatorLabel?: string
 }
 
-/** The wording the staff chrome uses for a staff role (lead controller is its own label). */
-export function staffRoleLabel(role: ExerciseRole, isLead: boolean): string {
+/**
+ * The wording the staff chrome uses for a role. Lead controller is its own label; org admin reuses
+ * `STAFF_ROLE_WORDS` (capitalised), the same words the "not allowed" page and the People badge use.
+ */
+export function staffRoleLabel(role: SessionRole, isLead: boolean): string {
   if (role === 'controller') return isLead ? 'Lead controller' : 'Controller'
   if (role === 'planner') return 'Planner'
   if (role === 'evaluator') return 'Evaluator'
+  if (role === 'orgAdmin') {
+    const words = STAFF_ROLE_WORDS.orgAdmin
+    return words.charAt(0).toUpperCase() + words.slice(1)
+  }
   return role
 }
 
@@ -111,7 +120,7 @@ const MOCK_CALL_SIGN = 'SIMCELL-1'
 function buildIdentity(
   actingHumanId: string,
   callSign: string,
-  role: ExerciseRole,
+  role: SessionRole,
   isLead: boolean,
 ): ControllerIdentity {
   const roleLabel = staffRoleLabel(role, isLead)
@@ -139,13 +148,20 @@ export function resolveMockControllerIdentity(exerciseId: string): ControllerIde
 }
 
 /**
- * The identity of a real staff session, or `null` when the session is absent or
- * is not a staff-role exercise session (the caller then uses the mock).
+ * The identity of a real STAFF-WORLD session, or `null` when there is none (no session, or the
+ * participant-world session the local dev mock mints), in which case the caller uses the mock.
+ *
+ * Every staff-world session shape gets a session-derived identity, never the mock:
+ *  - exercise scope, controller / planner / evaluator: that role (Lead controller when `isLead`);
+ *  - org scope, `orgAdmin` (People, Exercise Management, Participant Admin pages): "Org admin".
+ * The test is the ROLE (participant / pio => mock), not `world`: session validation (`normalizeBody`)
+ * derives world from role, so they agree for every real session. It admits no other staff-world shape: a staff account with no
+ * assignment gets no session at all, so there is nothing else to label.
  */
 export function resolveSessionControllerIdentity(
   session: Session | undefined,
 ): ControllerIdentity | null {
-  if (session === undefined || session.scope !== 'exercise' || !isStaffRole(session.role)) {
+  if (session === undefined || isParticipantRole(session.role)) {
     return null
   }
   return buildIdentity(session.actingHumanId, '', session.role, session.isLead === true)

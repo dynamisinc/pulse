@@ -54,12 +54,21 @@ describe('StaffHeader identity badge reads the signed-in session', () => {
     ['controller', true, 'LEAD CONTROLLER'],
     ['planner', false, 'PLANNER'],
     ['evaluator', false, 'EVALUATOR'],
+    ['orgAdmin', false, 'ORG ADMIN'],
   ] as const)('%s (lead=%s) shows "%s" and never SIMCELL-1', (role, isLead, text) => {
     setStubSession({ role, isLead })
     renderHeader()
     const badge = screen.getByTestId('staff-header-identity-badge')
     expect(within(badge).getByText(text)).toBeInTheDocument()
     expect(screen.getByTestId('staff-header').textContent).not.toMatch(/SIMCELL/)
+  })
+
+  it('keeps the mock identity for the dev participant-world session', () => {
+    setStubSession({ role: 'participant', isLead: false })
+    renderHeader()
+    expect(
+      within(screen.getByTestId('staff-header-identity-badge')).getByText('CONTROLLER · SIMCELL-1'),
+    ).toBeInTheDocument()
   })
 
   it('keeps the mock identity when there is no session (local mock development)', () => {
