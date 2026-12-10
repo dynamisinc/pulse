@@ -60,7 +60,7 @@ have people sign in a few at a time, and ask support to raise the sign-in limit 
 
 ### The exercise is not open to players
 
-Players can sign in while the exercise is **Staged**, **Live** or **Paused**. Check the state on
+Players can sign in while the exercise is **Staged** or **Live**. Check the state on
 **Exercise Management** or in the staff header. In **Build**, nobody can get in yet: a planner stages
 the exercise under **Exercise Settings > Readiness** (see
 [Staging the exercise](planner-guide.md#staging-the-exercise)). After **EndEx** (**Completed**),
@@ -86,12 +86,10 @@ your staff session. Test player links in a different browser or a private window
 ## A player is stuck on the holding page
 
 The holding page reads **"We'll be right back"** (in fiction) or **"EXERCISE PAUSED"** (out of
-fiction). It appears on every player screen while the world is frozen or the exercise is paused, and
-after a Freeze it clears by itself when the controller resumes. Players cannot dismiss it. If the
-exercise was **paused** (header **PAUSED**) rather than frozen, resuming is not pushed to open tabs
-yet, so ask players to reload.
+fiction). It appears on every player screen while the world is frozen, and it clears by itself when
+the controller resumes. Players cannot dismiss it.
 
-1. **Look at the staff header.** If it shows **WORLD FROZEN** or **PAUSED**, the holding page is
+1. **Look at the staff header.** If it shows **WORLD FROZEN**, the holding page is
    correct. A controller resumes the world from the pause control in the Controller Console. See the
    [Controller guide](controller-guide.md).
 2. **If the header shows LIVE but a player still sees the holding page**, ask the player to reload
@@ -265,6 +263,10 @@ The demo environment has two maintenance scripts in the Pulse repository under `
   removes the demo's posts. Run it with `-WhatIf` first to see the plan without changing anything.
   **It does not change the exercise state:** a demo exercise that someone has ended stays ended, and
   the reset cannot bring it back. Nobody should select **End exercise** in the shared demo.
+  **After a reset the console's Pause pill reads ENGINE PAUSED** and white noise is **Off**, so that
+  the engine does not react to the opening posts. A controller selects the **Pause** pill and then
+  **Resume** to let the engine run. The demo is already **Live**, so there is no **Start exercise**
+  button.
 - **Test-DemoReady** is a read-only pre-flight check. It reports PASS, WARN or FAIL for health, the
   pause tier, the review queue, the AI provider (it expects the Fake provider), white noise, pins, the
   run sheet, media and the scenario clock. It changes nothing.
