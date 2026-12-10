@@ -22,6 +22,7 @@ export { WatermarkSlot, WATERMARK_TEXT } from './watermark/WatermarkSlot'
 export type { WatermarkSlotProps } from './watermark/WatermarkSlot'
 
 export { ContentMedia } from './media/ContentMedia'
+export { contentMediaAlt, toPlayerMedia } from './media/contentMediaModel'
 export type { ContentMediaProps } from './media/ContentMedia'
 
 export { SanitizedBody } from './body/SanitizedBody'
