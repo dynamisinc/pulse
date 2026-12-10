@@ -18,12 +18,24 @@
  *     re-mounts, re-renders and StrictMode double-effects do not re-emit; a
  *     session reset (sign-out / identity change) clears it. List scans never
  *     reach this hook, so they emit nothing.
- *   - `content_dwell`, once per mount, at the FIRST of unmount / tab hidden /
- *     page hide: `payload.seconds` is the VISIBLE time only (a hidden tab does
- *     not accrue), measured on the monotonic `performance.now()` (never the
- *     wall clock), rounded, clamped to `CONTENT_DWELL_MAX_SECONDS`. A sub-second
- *     stay is noise and is not sent (so StrictMode's simulated unmount sends
- *     nothing). Best-effort: if it cannot be sent, nothing happens.
+ *   - `content_dwell`: ONE event per mount (and per bfcache restore) carrying
+ *     the TOTAL visible time. The clock runs while the page is visible and is
+ *     paused by every hide and resumed by every show, accumulating across any
+ *     number of hide/show cycles; the event is sent at the first of unmount or
+ *     `pagehide`. `payload.seconds` is rounded, clamped to
+ *     `CONTENT_DWELL_MAX_SECONDS`, and measured on the monotonic
+ *     `performance.now()` (never the wall clock). A sub-second total is noise
+ *     and is not sent (so StrictMode's simulated unmount sends nothing). If the
+ *     page is restored from the bfcache after a `pagehide` emit
+ *     (`pageshow` with `persisted`), a fresh accumulation starts. Best-effort:
+ *     a tab that is hard-closed without `pagehide`/unmount loses its dwell, and
+ *     that loss is accepted.
+ *
+ * KNOWN GAPS. (L-7) The close-time dwell is sent through the normal telemetry
+ * sink with no `keepalive`, so the browser may cancel it on a hard close. (L-8)
+ * There is no "shared session" signal today other than the read-only session
+ * (`isReadOnly`, the shared credential); a personal session on a shared screen
+ * cannot be recognised, so `sessionLevel` is only ever set for read-only.
  *
  * ENVELOPE. `channel` = the item's channel; `target` = `{ entityType:
  * 'content_item', entityId }`; scenario time from `scenarioNow()` and wall time
@@ -33,18 +45,20 @@
  * caller passes is dropped, so a channel cannot widen the payload).
  *
  * ATTRIBUTION (NWS-030, COR-015). A view is session-level evidence, not proof of
- * a person (PIO teams share screens). The actor is the bound account (a
- * participant event requires a `participantId`); on a read-only (shared
- * credential) session the same id also fills `sessionId`, and EVERY event on
- * such a session carries `payload.sessionLevel: true` so evaluation never reads
- * it as a person. The session has no other "shared" signal today.
+ * a person (PIO teams share screens). On a personal session the actor is the
+ * bound account (`kind: 'participant'` + `participantId`). On a read-only
+ * (shared credential) session NO `participantId` is sent: the actor is
+ * `{ kind: 'system', sessionId }` (what the server's envelope authority makes
+ * of it anyway, and enough for the client schema's COR-015 reach rule), and
+ * EVERY event carries `payload.sessionLevel: true` so evaluation never reads it
+ * as a person. The server restamps `sessionId` / `participantId` regardless.
  *
  * INVISIBLE. No UI, no attribute, no toast, no console output of its own (the
  * sink's console line is DEV-only, in `core/telemetry`). Outside a session or
  * an exercise context it silently does nothing: telemetry never breaks a page.
  */
 
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { useOptionalSession } from '@/core/auth/session'
 import { scenarioNow } from '@/core/clock'
@@ -112,13 +126,18 @@ function emit(
       eventType,
       channel: ctx.channel,
       actor: ctx.isReadOnly
-        ? { kind: 'participant', participantId: ctx.accountId, sessionId: ctx.accountId }
+        ? { kind: 'system', sessionId: ctx.accountId }
         : { kind: 'participant', participantId: ctx.accountId },
       wallClockTime: wallClockNowIso(),
       scenarioTime: scenarioNow().toISOString(),
       timeZone: ctx.timeZone,
       target: { entityType: 'content_item', entityId: itemId },
-      payload: { kind: ctx.kind, ...ctx.extra, ...(ctx.isReadOnly ? { sessionLevel: true } : {}), ...payload },
+      payload: {
+        kind: ctx.kind,
+        ...ctx.extra,
+        ...(ctx.isReadOnly ? { sessionLevel: true } : {}),
+        ...payload,
+      },
     })
   } catch {
     // Best-effort: telemetry never surfaces to the reader.
@@ -134,35 +153,41 @@ export function useContentViewTelemetry(
   const itemId = item?.state === 'published' ? item.id : undefined
   const enabled = (options.enabled ?? true) && itemId !== undefined
 
-  // The newest values, read by the long-lived effect without re-running it.
-  const contextRef = useRef<TelemetryContext | null>(null)
-  useLayoutEffect(() => {
-    contextRef.current =
-      session && exercise && item
+  const accountId = session?.accountId
+  const isReadOnly = session?.isReadOnly === true
+  const exerciseId = exercise?.exerciseId
+  const timeZone = exercise?.timeZone
+  const channel = item?.channelId
+  const kind = item?.kind
+  const productType = options.extraPayload?.productType
+
+  // Rebuilt only when something it carries changes. It is `null` outside a session or an
+  // exercise context; when the context ARRIVES later the effect below re-runs and the view fires.
+  const ctx = useMemo<TelemetryContext | null>(
+    () =>
+      accountId !== undefined && exerciseId !== undefined && timeZone !== undefined
+        && channel !== undefined && kind !== undefined
         ? {
-          exerciseId: exercise.exerciseId,
-          timeZone: exercise.timeZone,
-          accountId: session.accountId,
-          isReadOnly: session.isReadOnly,
-          channel: item.channelId,
-          kind: item.kind,
-          extra: allowedExtra(options.extraPayload),
+          exerciseId,
+          timeZone,
+          accountId,
+          isReadOnly,
+          channel,
+          kind,
+          extra: allowedExtra({ productType }),
         }
-        : null
-  })
+        : null,
+    [accountId, isReadOnly, exerciseId, timeZone, channel, kind, productType],
+  )
 
   useEffect(() => {
-    if (!enabled || itemId === undefined) return undefined
+    if (!enabled || itemId === undefined || ctx === null) return undefined
 
-    let viewed = false
     let dwellSent = false
     let visibleSince: number | null = null
     let visibleMs = 0
 
     const sendView = (): void => {
-      const ctx = contextRef.current
-      if (viewed || !ctx) return
-      viewed = true
       const key = `${ctx.exerciseId}|${ctx.accountId}|${itemId}`
       if (viewedKeys.has(key)) return
       viewedKeys.add(key)
@@ -181,10 +206,10 @@ export function useContentViewTelemetry(
       }
     }
 
+    // Sends the ONE dwell with the total visible time (unmount / pagehide only).
     const flushDwell = (): void => {
       hiding()
-      const ctx = contextRef.current
-      if (dwellSent || !ctx) return
+      if (dwellSent) return
       const seconds = Math.min(Math.round(visibleMs / 1000), CONTENT_DWELL_MAX_SECONDS)
       if (seconds < 1) return
       dwellSent = true
@@ -192,18 +217,29 @@ export function useContentViewTelemetry(
     }
 
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') flushDwell()
-      else if (!dwellSent) showing()
+      if (document.visibilityState === 'hidden') hiding()
+      else showing()
+    }
+
+    // Restored from the bfcache after a pagehide emit: a fresh accumulation.
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (!event.persisted || !dwellSent) return
+      dwellSent = false
+      visibleMs = 0
+      visibleSince = null
+      if (document.visibilityState !== 'hidden') showing()
     }
 
     if (document.visibilityState !== 'hidden') showing()
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('pagehide', flushDwell)
+    window.addEventListener('pageshow', onPageShow)
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('pagehide', flushDwell)
+      window.removeEventListener('pageshow', onPageShow)
       flushDwell()
     }
-  }, [enabled, itemId])
+  }, [enabled, itemId, ctx])
 }

@@ -17,8 +17,6 @@
 import type { ChannelId } from '../contract'
 import type { ContentListFilters } from './contentApi'
 
-export const channelsRootKey = (exerciseId: string) => ['channels', exerciseId] as const
-
 export const outletsKey = (exerciseId: string, channelId: ChannelId) =>
   ['channels', exerciseId, channelId, 'outlets'] as const
 
@@ -35,8 +33,11 @@ export function normalizeFilters(filters: ContentListFilters): ContentListFilter
   }
 }
 
-export const contentListKey = (exerciseId: string, channelId: ChannelId, filters: ContentListFilters) =>
-  [...channelContentKey(exerciseId, channelId), 'list', normalizeFilters(filters)] as const
+export const contentListKey = (
+  exerciseId: string,
+  channelId: ChannelId,
+  filters: ContentListFilters,
+) => [...channelContentKey(exerciseId, channelId), 'list', normalizeFilters(filters)] as const
 
 export const contentItemKey = (
   exerciseId: string,

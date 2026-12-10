@@ -7,12 +7,16 @@ import {
   applyRevised,
   insertPublished,
   matchesFilters,
+  publishAction,
   removeRetracted,
   retractContent,
   type ContentListData,
 } from './streamMerge'
 
-function data(pages: ReturnType<typeof summary>[][], lastCursor: string | null = null): ContentListData {
+function data(
+  pages: ReturnType<typeof summary>[][],
+  lastCursor: string | null = null,
+): ContentListData {
   return {
     pageParams: pages.map((_, i) => (i === 0 ? null : `c${i}`)),
     pages: pages.map((items, i) => ({
@@ -46,7 +50,6 @@ describe('insertPublished', () => {
   it('ignores items outside the list filters', () => {
     const d = data([[newer({ category: 'Local' })]])
     expect(insertPublished(d, newer({ category: 'Sports' }), { category: 'Local' })).toBe(d)
-    expect(insertPublished(d, newer({ featured: false }), { featured: true })).toBe(d)
     expect(insertPublished(d, newer(), { outletSlug: 'other' })).toBe(d)
   })
 
@@ -57,10 +60,32 @@ describe('insertPublished', () => {
     expect(insertPublished(last, older(), {}).pages[0]?.items).toHaveLength(2)
   })
 
-  it('puts a featured item on top of a featured list', () => {
-    const a = newer({ featured: true })
-    const added = older({ featured: true })
-    expect(insertPublished(data([[a]]), added, { featured: true }).pages[0]?.items[0]?.id).toBe(added.id)
+  it('never merges into a featured list (an ordering the client cannot reproduce)', () => {
+    const d = data([[newer({ featured: true })]])
+    expect(insertPublished(d, older({ featured: true }), { featured: true })).toBe(d)
+    expect(insertPublished(d, older({ featured: false }), { featured: true })).toBe(d)
+  })
+})
+
+describe('publishAction', () => {
+  it('inserts into an unfiltered list and into the filtered outlet\'s own list', () => {
+    expect(publishAction(newer(), {})).toBe('insert')
+    expect(publishAction(newer(), { outletSlug: 'newsline-7' })).toBe('insert')
+  })
+
+  it('invalidates on a featured list, featured item or not (featured is an ordering)', () => {
+    expect(publishAction(newer({ featured: false }), { featured: true })).toBe('invalidate')
+    expect(publishAction(newer({ featured: true }), { featured: true })).toBe('invalidate')
+  })
+
+  it('invalidates an item from another outlet on an outlet-filtered list (could be a child)', () => {
+    expect(publishAction(newer(), { outletSlug: 'wire-room' })).toBe('invalidate')
+  })
+
+  it('ignores a category mismatch, comparing trimmed and case-insensitively', () => {
+    expect(publishAction(newer({ category: 'Sports' }), { category: 'Local' })).toBe('ignore')
+    expect(publishAction(newer({ category: ' local ' }), { category: 'Local' })).toBe('insert')
+    expect(publishAction(newer({ category: null }), { category: 'Local' })).toBe('ignore')
   })
 })
 

@@ -5,12 +5,23 @@
  * read-only session, never visible to the reader and never throwing into the page.
  */
 
-import { renderHook } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { runSessionResets } from '@/core/auth/sessionReset'
 import { useOptionalSession } from '@/core/auth/session'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
-import { getEmittedTelemetryEvents, resetTelemetryBuffer, type TelemetryEventV0 } from '@/core/telemetry'
-import { MOCK_PUBLISHED_ARTICLE, MOCK_RETRACTED_RELEASE, MOCK_REVISED_WEATHER_PRODUCT } from '../mocks'
+import {
+  buildAndEmit,
+  getEmittedTelemetryEvents,
+  resetTelemetryBuffer,
+  type TelemetryEventV0,
+} from '@/core/telemetry'
+import {
+  MOCK_PUBLISHED_ARTICLE,
+  MOCK_RETRACTED_RELEASE,
+  MOCK_REVISED_WEATHER_PRODUCT,
+} from '../mocks'
 import {
   CONTENT_DWELL_MAX_SECONDS,
   resetContentViewTelemetry,
@@ -27,6 +38,11 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
   return { ...actual, useOptionalExerciseContext: vi.fn() }
 })
 
+vi.mock('@/core/telemetry', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/core/telemetry')>()
+  return { ...actual, buildAndEmit: vi.fn(actual.buildAndEmit) }
+})
+
 let now = 0
 let visibility: 'visible' | 'hidden' = 'visible'
 
@@ -35,8 +51,12 @@ function setVisibility(next: 'visible' | 'hidden'): void {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 
-function setSession(isReadOnly: boolean): void {
-  ;(useOptionalSession as Mock).mockReturnValue({ accountId: 'acct-1', isReadOnly })
+function setSession(isReadOnly: boolean, accountId = 'acct-1'): void {
+  ;(useOptionalSession as Mock).mockReturnValue({ accountId, isReadOnly })
+}
+
+function setExercise(exerciseId = 'ex-1'): void {
+  ;(useOptionalExerciseContext as Mock).mockReturnValue({ exerciseId, timeZone: 'America/Chicago' })
 }
 
 const events = (type: string) => getEmittedTelemetryEvents().filter(e => e.eventType === type)
@@ -53,10 +73,7 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
   setSession(false)
-  ;(useOptionalExerciseContext as Mock).mockReturnValue({
-    exerciseId: 'ex-1',
-    timeZone: 'America/Chicago',
-  })
+  setExercise()
   resetTelemetryBuffer()
   resetContentViewTelemetry()
 })
@@ -123,6 +140,102 @@ describe('article_view', () => {
   })
 })
 
+describe('once per session and item (M-7)', () => {
+  it('emits exactly one view under StrictMode', () => {
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE), { wrapper: StrictMode })
+    expect(events('article_view')).toHaveLength(1)
+  })
+
+  it('emits again after the REAL session reset entry point runs', () => {
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    runSessionResets()
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    expect(events('article_view')).toHaveLength(2)
+  })
+
+  it('emits again for a different account and for a different exercise', () => {
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    setSession(false, 'acct-2')
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    setExercise('ex-2')
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    expect(events('article_view')).toHaveLength(3)
+  })
+
+  it('emits nothing without an exercise context', () => {
+    ;(useOptionalExerciseContext as Mock).mockReturnValue(undefined)
+    renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    expect(getEmittedTelemetryEvents()).toHaveLength(0)
+  })
+
+  it('emits the view when the session arrives after the page is already visible (L-1)', () => {
+    ;(useOptionalSession as Mock).mockReturnValue(undefined)
+    const { rerender } = renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    expect(events('article_view')).toHaveLength(0)
+    setSession(false)
+    rerender()
+    expect(events('article_view')).toHaveLength(1)
+  })
+})
+
+describe('content_dwell accumulation (M-4)', () => {
+  it('totals visible time across hide / show / hide and sends ONE event at unmount', () => {
+    const { unmount } = renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    now += 4000
+    setVisibility('hidden')
+    now += 90_000
+    expect(events('content_dwell')).toHaveLength(0)
+    setVisibility('visible')
+    now += 6000
+    setVisibility('hidden')
+    now += 30_000
+    unmount()
+    expect(events('content_dwell')).toHaveLength(1)
+    expect(first('content_dwell').payload).toMatchObject({ seconds: 10 })
+  })
+
+  it('sends the total on pagehide, once, and nothing more at unmount', () => {
+    const { unmount } = renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    now += 7000
+    window.dispatchEvent(new Event('pagehide'))
+    expect(first('content_dwell').payload).toMatchObject({ seconds: 7 })
+    now += 5000
+    unmount()
+    expect(events('content_dwell')).toHaveLength(1)
+  })
+
+  it('starts a fresh accumulation when restored from the bfcache', () => {
+    const { unmount } = renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+    now += 7000
+    window.dispatchEvent(new Event('pagehide'))
+    const restore = new Event('pageshow') as PageTransitionEvent
+    Object.defineProperty(restore, 'persisted', { value: true })
+    act(() => {
+      window.dispatchEvent(restore)
+    })
+    now += 3000
+    unmount()
+    const seconds = events('content_dwell').map(e => (e.payload as { seconds: number }).seconds)
+    expect(seconds).toEqual([7, 3])
+    expect(events('article_view')).toHaveLength(1)
+  })
+
+  it('never surfaces an emitter failure to the page', () => {
+    ;(buildAndEmit as Mock).mockImplementation(() => {
+      throw new Error('sink exploded')
+    })
+    try {
+      expect(() => {
+        const { unmount } = renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
+        now += 5000
+        unmount()
+      }).not.toThrow()
+    } finally {
+      ;(buildAndEmit as Mock).mockReset()
+    }
+  })
+})
+
 describe('content_dwell', () => {
   it('emits visible seconds on unmount', () => {
     const { unmount } = renderHook(() => useContentViewTelemetry(MOCK_PUBLISHED_ARTICLE))
@@ -170,7 +283,9 @@ describe('shared screens and invisibility', () => {
     expect(all.map(e => e.eventType)).toEqual(['article_view', 'content_dwell'])
     for (const event of all) {
       expect(event.payload).toMatchObject({ sessionLevel: true })
-      expect(event.actor).toMatchObject({ participantId: 'acct-1', sessionId: 'acct-1' })
+      // M-5: no participantId on a shared session; a session-level actor the schema accepts.
+      expect(event.actor).toEqual({ kind: 'system', sessionId: 'acct-1' })
+      expect(event.actor).not.toHaveProperty('participantId')
     }
   })
 

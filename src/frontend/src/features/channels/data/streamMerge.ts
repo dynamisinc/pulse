@@ -9,16 +9,21 @@
  * the re-render (a burst of unrelated frames costs nothing, NFR-002).
  *
  * LIST RULES
- *   - published: inserted into the FIRST page at its `publishedScenarioTime`
- *     position (newest first; a `featured` list puts it on top), unless the
- *     item does not match the list's filters, is already in a page (dedupe by
- *     id: a frame can race the page's own read), or is older than everything
- *     on a first page that has a later page (it belongs to that later page).
- *   - revised: headline / dek / Updated stamp overwritten in place. The frame
- *     has no body; lists show none.
- *   - retracted: the row is REMOVED. A list is published-only (the server never
- *     returns a retracted row), so the "tombstone" of a list is its absence; an
- *     open article gets the real tombstone (see `toTombstone`).
+ *   - published: `publishAction` decides. `insert` puts the item into the FIRST
+ *     page at its `publishedScenarioTime` position (newest first), unless it is
+ *     already in a page (dedupe by id: a frame can race the page's own read) or
+ *     is older than everything on a first page that has a later page (it
+ *     belongs to that later page). `invalidate` means the client cannot know
+ *     where (or whether) the item belongs, so the caller refetches: a `featured`
+ *     list (featured is an ORDERING, not a filter: rows by rank, then every other
+ *     row by recency) and an outlet-filtered list receiving an item from another
+ *     outlet (the server's `?outlet=` returns the outlet AND its child outlets,
+ *     which the client cannot tell apart). `ignore` is a category mismatch.
+ *   - revised / retracted: applied BY ID, wherever the row is, whatever outlet
+ *     it came from (a child outlet's row sits in its parent's list). A frame for
+ *     an id not in the list is a no-op. Revised overwrites headline / dek /
+ *     Updated stamp (lists show no body). Retracted REMOVES the row: a list is
+ *     published-only, so the "tombstone" of a list is its absence.
  *
  * ITEM RULES
  *   - retracted: the cached published item is swapped, in place, for the
@@ -40,14 +45,40 @@ import type {
 } from '../contract'
 import type { ContentListFilters } from './contentApi'
 
-export type ContentListData = InfiniteData<ChannelContentListDto, string | null>
+/** A list page; `notFound` marks the page a 404 (unknown / disabled channel or outlet) became. */
+export type ContentListPage = ChannelContentListDto & { readonly notFound?: true }
 
-/** Whether a published item belongs in a list with these filters. */
-export function matchesFilters(item: ChannelContentSummaryDto, filters: ContentListFilters): boolean {
+export type ContentListData = InfiniteData<ContentListPage, string | null>
+
+/** What a pushed `ContentPublished` means for a list. */
+export type PublishAction = 'insert' | 'ignore' | 'invalidate'
+
+const sameCategory = (a: string | null | undefined, b: string): boolean =>
+  (a ?? '').trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * Whether a published item could belong in a list with these filters: the category matches
+ * (trimmed, case-insensitive, as the server's equality under its collation) and, when the list
+ * is outlet-filtered, the item's own outlet IS that outlet. `featured` is NOT a filter.
+ */
+export function matchesFilters(
+  item: ChannelContentSummaryDto,
+  filters: ContentListFilters,
+): boolean {
   if (filters.outletSlug !== undefined && item.outlet.slug !== filters.outletSlug) return false
-  if (filters.category !== undefined && item.category !== filters.category) return false
-  if (filters.featured === true && !item.featured) return false
+  if (filters.category !== undefined && !sameCategory(item.category, filters.category)) return false
   return true
+}
+
+/** See the module header: merge it, drop it, or refetch because the client cannot know. */
+export function publishAction(
+  item: ChannelContentSummaryDto,
+  filters: ContentListFilters,
+): PublishAction {
+  if (filters.category !== undefined && !sameCategory(item.category, filters.category)) return 'ignore'
+  if (filters.featured === true) return 'invalidate'
+  if (filters.outletSlug !== undefined && item.outlet.slug !== filters.outletSlug) return 'invalidate'
+  return 'insert'
 }
 
 function mapPages(
@@ -70,15 +101,19 @@ export function insertPublished(
   item: ChannelContentSummaryDto,
   filters: ContentListFilters,
 ): ContentListData {
-  if (!matchesFilters(item, filters)) return data
+  if (publishAction(item, filters) !== 'insert') return data
   const present = data.pages.some(page => page.items.some(row => row.id === item.id))
-  if (present) return mapPages(data, items => (items.some(row => row.id === item.id) ? items.map(row => (row.id === item.id ? item : row)) : items))
+  if (present) {
+    return mapPages(data, items =>
+      items.some(row => row.id === item.id)
+        ? items.map(row => (row.id === item.id ? item : row))
+        : items,
+    )
+  }
   const first = data.pages[0]
   if (!first) return data
   const publishedAt = Date.parse(item.publishedScenarioTime)
-  let index = filters.featured === true
-    ? 0
-    : first.items.findIndex(row => Date.parse(row.publishedScenarioTime) < publishedAt)
+  let index = first.items.findIndex(row => Date.parse(row.publishedScenarioTime) < publishedAt)
   if (index === -1) {
     // Older than every row on the first page: it belongs to a later page when there is one.
     if (first.nextCursor !== null) return data
@@ -94,7 +129,12 @@ export function applyRevised(data: ContentListData, frame: ContentRevisedDto): C
     items.some(row => row.id === frame.id)
       ? items.map(row =>
         row.id === frame.id
-          ? { ...row, headline: frame.headline, dek: frame.dek, updatedScenarioTime: frame.updatedScenarioTime }
+          ? {
+            ...row,
+            headline: frame.headline,
+            dek: frame.dek,
+            updatedScenarioTime: frame.updatedScenarioTime,
+          }
           : row,
       )
       : items,
@@ -103,11 +143,16 @@ export function applyRevised(data: ContentListData, frame: ContentRevisedDto): C
 
 /** Removes the retracted row. */
 export function removeRetracted(data: ContentListData, id: string): ContentListData {
-  return mapPages(data, items => (items.some(row => row.id === id) ? items.filter(row => row.id !== id) : items))
+  return mapPages(data, items =>
+    items.some(row => row.id === id) ? items.filter(row => row.id !== id) : items,
+  )
 }
 
 /** The tombstone for a published item and a retraction frame (no headline, no body: XC-010). */
-export function toTombstone(item: ChannelContentDto, frame: ContentRetractedDto): ChannelContentTombstoneDto {
+export function toTombstone(
+  item: ChannelContentDto,
+  frame: ContentRetractedDto,
+): ChannelContentTombstoneDto {
   return {
     id: item.id,
     channelId: item.channelId,

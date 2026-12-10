@@ -1,7 +1,7 @@
 /**
  * features/channels/data — FC-8 `data/` barrel (channels-foundation stories 09
  * and 15): the one channel-stream subscription, the content read hooks and the
- * reader telemetry hook.
+ * reader telemetry hook. (`resetContentViewTelemetry` is deliberately NOT exported here.)
  */
 
 export {
@@ -9,7 +9,7 @@ export {
   type UseChannelStreamOptions,
   type UseChannelStreamResult,
 } from './useChannelStream'
-export { useOutlets } from './useOutlets'
+export { useOutlets, type UseOutletsResult } from './useOutlets'
 export {
   useContentList,
   type UseContentListOptions,
@@ -24,9 +24,14 @@ export {
 } from './useContentItem'
 export {
   CONTENT_DWELL_MAX_SECONDS,
-  resetContentViewTelemetry,
   useContentViewTelemetry,
   type ContentViewExtraPayload,
   type ContentViewTelemetryOptions,
 } from './useContentViewTelemetry'
-export type { ContentListFilters, ContentReadResult } from './contentApi'
+export type {
+  ChannelReadStatus,
+  ContentListFilters,
+  ContentReadResult,
+  OutletsReadResult,
+} from './contentApi'
+export type { ContentListData, ContentListPage } from './streamMerge'

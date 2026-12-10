@@ -19,13 +19,15 @@
  *
  * STREAM (FC-5), scoped to this permalink:
  *   - `ContentRevised`: the frame has no body, so the item is REFETCHED.
- *   - `ContentRetracted`: the cached item is swapped for its tombstone IN
- *     PLACE (no refetch, no flash of the article).
+ *   - `ContentRetracted`: any in-flight read is cancelled, the cached item is
+ *     swapped for its tombstone IN PLACE (no flash of the article), then the
+ *     item is revalidated so a stale read can never bring the article back.
  *   - `ContentPublished` for this permalink (a restore, or a draft that just
  *     went live under a cached 404): refetched.
  *   - a reconnect after a gap (`onResync`): refetched.
  */
 
+import { useMemo } from 'react'
 import {
   useQuery,
   useQueryClient,
@@ -39,6 +41,7 @@ import type {
 } from '../contract'
 import { fetchContentItem, type ContentReadResult } from './contentApi'
 import { contentItemKey } from './queryKeys'
+import { writeCache } from './cacheWrite'
 import { retractContent } from './streamMerge'
 import {
   useChannelStream,
@@ -63,9 +66,9 @@ export interface UseContentItemResult {
 }
 
 function statusOf(query: UseQueryResult<ContentReadResult>): ContentItemStatus {
-  if (query.isError) return 'error'
   const data = query.data
-  if (data === undefined) return 'loading'
+  // A failed background refetch keeps what is on screen: error only when there is nothing to show.
+  if (data === undefined) return query.isError ? 'error' : 'loading'
   if (data.status === 'not-found') return 'not-found'
   return data.content.state === 'published' ? 'found' : 'tombstone'
 }
@@ -105,20 +108,34 @@ export function useContentItem(
     },
     onRetracted: frame => {
       if (frame.permalink !== permalink) return
-      queryClient.setQueryData<ContentReadResult>(queryKey, data =>
-        data?.status === 'found'
-          ? { status: 'found', content: retractContent(data.content, frame) }
-          : data,
+      // Cancel an in-flight read first (it would overwrite the tombstone with the stale body),
+      // set the tombstone in place, then let the server's truth land.
+      void writeCache<ContentReadResult>(
+        queryClient,
+        queryKey,
+        data => {
+          if (data.status !== 'found') return data
+          const content = retractContent(data.content, frame)
+          return content === data.content ? data : { status: 'found', content }
+        },
+        { refetchAfter: true },
       )
     },
     onResync: refetch,
   })
 
-  const content = query.data?.status === 'found' ? query.data.content : undefined
-  return {
-    status: statusOf(query),
-    item: content?.state === 'published' ? content : undefined,
-    tombstone: content?.state === 'retracted' ? content : undefined,
-    query,
-  }
+  const { data, isError, isFetching, error } = query
+  // `query` is a fresh tracking wrapper on every render, so it is NOT a dependency: the memo
+  // refreshes it whenever any of the state a caller reads through it changes.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  return useMemo(() => {
+    const content = query.data?.status === 'found' ? query.data.content : undefined
+    return {
+      status: statusOf(query),
+      item: content?.state === 'published' ? content : undefined,
+      tombstone: content?.state === 'retracted' ? content : undefined,
+      query,
+    }
+  }, [data, isError, isFetching, error])
+  /* eslint-enable react-hooks/exhaustive-deps */
 }

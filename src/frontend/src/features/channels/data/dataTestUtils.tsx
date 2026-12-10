@@ -7,6 +7,7 @@
  */
 
 import type { ReactNode } from 'react'
+import { AxiosError } from 'axios'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HubConnectionState } from '@/core/realtime/connection'
 import type {
@@ -83,16 +84,39 @@ export function manualFrames(): ManualFrames {
 }
 
 export function makeWrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+  })
   function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>
   }
   return { client, Wrapper }
 }
 
+export function axiosError(status: number): AxiosError {
+  return new AxiosError('failed', String(status), undefined, undefined, {
+    status,
+    data: null,
+    statusText: '',
+    headers: {},
+    config: {} as never,
+  })
+}
+
+/** A promise settled by hand, to hold a request in flight. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(r => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
 let seq = 0
 
-export function summary(overrides: Partial<ChannelContentSummaryDto> = {}): ChannelContentSummaryDto {
+export function summary(
+  overrides: Partial<ChannelContentSummaryDto> = {},
+): ChannelContentSummaryDto {
   seq += 1
   const channelId = overrides.channelId ?? 'news'
   const outletSlug = overrides.outlet?.slug ?? 'newsline-7'

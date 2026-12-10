@@ -12,7 +12,8 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { HubConnectionState } from '@/core/realtime/connection'
 import { api } from '@/core/services/api'
 import { MOCK_PUBLISHED_ARTICLE, MOCK_RETRACTED_RELEASE, MOCK_REVISED_WEATHER_PRODUCT } from '../mocks'
-import { FakeConnection, makeWrapper, manualFrames, retractedFrame, revisedFrame, summary } from './dataTestUtils'
+import { FakeConnection, axiosError, makeWrapper, manualFrames, retractedFrame, revisedFrame, summary } from './dataTestUtils'
+import { toTombstone } from './streamMerge'
 import { channelContentKey, contentItemKey, contentListKey, outletsKey } from './queryKeys'
 import { useContentItem } from './useContentItem'
 import { useContentList } from './useContentList'
@@ -53,15 +54,23 @@ describe('useOutlets', () => {
   it('reads the channel\'s outlets through the shared client, guarded', async () => {
     const { Wrapper } = makeWrapper()
     const { result } = renderHook(() => useOutlets('news'), { wrapper: Wrapper })
-    await waitFor(() => expect(result.current.data).toBeDefined())
-    expect(result.current.data?.map(o => o.slug)).toEqual(['newsline-7'])
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.outlets?.map(o => o.slug)).toEqual(['newsline-7'])
   })
 
   it('fails closed on a malformed body', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: [{ nope: true }] } as AxiosResponse)
     const { Wrapper } = makeWrapper()
     const { result } = renderHook(() => useOutlets('news'), { wrapper: Wrapper })
-    await waitFor(() => expect(result.current.isError).toBe(true))
+    await waitFor(() => expect(result.current.status).toBe('error'))
+  })
+
+  it('reports a 404 as not-found status, not an error', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(axiosError(404))
+    const { Wrapper } = makeWrapper()
+    const { result } = renderHook(() => useOutlets('news'), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.status).toBe('not-found'))
+    expect(result.current.query.isError).toBe(false)
   })
 })
 
@@ -76,7 +85,7 @@ describe('useContentList', () => {
       () => useContentList({ channelId: 'news', outletSlug: 'newsline-7', category: 'Weather' }, stable()),
       { wrapper: Wrapper },
     )
-    await waitFor(() => expect(none.result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(none.result.current.status).toBe('ready'))
     expect(none.result.current.items).toEqual([])
 
     const featured = renderHook(
@@ -132,7 +141,9 @@ describe('useContentList', () => {
       connection.emit('ContentPublished', added)
       frames.tick()
     })
-    await waitFor(() => expect(result.current.items.map(i => i.id)).toEqual([added.id, existing.id]))
+    await waitFor(() =>
+      expect(result.current.items.map(i => i.id)).toEqual([added.id, existing.id]),
+    )
     expect(result.current.stream.newItemCount).toBe(1)
 
     act(() => {
@@ -166,7 +177,7 @@ describe('useContentList', () => {
     const { connection, options } = streamOptions()
     const { Wrapper } = makeWrapper()
     const { result } = renderHook(() => useContentList({ channelId: 'news' }, options), { wrapper: Wrapper })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(get).toHaveBeenCalledTimes(1)
     act(() => connection.setState(HubConnectionState.Reconnecting))
     act(() => connection.setState(HubConnectionState.Connected))
@@ -227,8 +238,15 @@ describe('useContentItem', () => {
     await waitFor(() => expect(result.current.status).toBe('error'))
   })
 
-  it('swaps an open article to its tombstone in place on ContentRetracted', async () => {
-    const get = vi.spyOn(api, 'get')
+  it('swaps an open article to its tombstone in place on ContentRetracted, then revalidates', async () => {
+    const frame = retractedFrame(MOCK_PUBLISHED_ARTICLE)
+    const tombstone = toTombstone(MOCK_PUBLISHED_ARTICLE, frame)
+    let calls = 0
+    const get = vi.spyOn(api, 'get').mockImplementation(() => {
+      calls += 1
+      const data = calls === 1 ? MOCK_PUBLISHED_ARTICLE : tombstone
+      return Promise.resolve({ data } as AxiosResponse)
+    })
     const { connection, frames, options } = streamOptions()
     const { Wrapper } = makeWrapper()
     const { result } = renderHook(
@@ -243,7 +261,8 @@ describe('useContentItem', () => {
     })
     await waitFor(() => expect(result.current.status).toBe('tombstone'))
     expect(result.current.tombstone?.retractedScenarioTime).toBe('2026-12-02T16:00:00Z')
-    expect(get.mock.calls.length).toBe(reads)
+    await waitFor(() => expect(get.mock.calls.length).toBe(reads + 1))
+    expect(result.current.status).toBe('tombstone')
   })
 
   it('refetches the body on ContentRevised', async () => {
@@ -309,11 +328,11 @@ describe('exercise-scoped keys', () => {
   it('keeps one exercise\'s cache out of another\'s hook', async () => {
     const { Wrapper } = makeWrapper()
     const { result, rerender } = renderHook(() => useOutlets('news'), { wrapper: Wrapper })
-    await waitFor(() => expect(result.current.data).toBeDefined())
+    await waitFor(() => expect(result.current.outlets).toBeDefined())
     const get = vi.spyOn(api, 'get')
     ;(useExerciseContext as Mock).mockReturnValue({ exerciseId: 'ex-2', timeZone: 'America/Chicago' })
     rerender()
-    expect(result.current.data).toBeUndefined()
+    expect(result.current.outlets).toBeUndefined()
     await waitFor(() => expect(get).toHaveBeenCalled())
   })
 })
