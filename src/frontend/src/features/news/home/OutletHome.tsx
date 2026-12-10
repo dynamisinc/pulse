@@ -23,9 +23,21 @@
  * `list-lead` -> a headline list, no hero; `clutter` -> honored only for the tabloid skin key
  * and only when a `clutterSlot` is injected (story 14), else `text-lead`.
  *
+ * TYPES (handoff to the story-02 container): `items` / `featured` / `pending` are `HomeItem[]`,
+ * the wire summary plus an optional `payload`. The summary alone has no `payload`, so BREAKING
+ * on the lead only works if the container passes rows that include `payload.breaking`.
+ *
+ * DE-DUPLICATION: see `homeModel.ts` (lead items never repeat; Latest is everything else; the rail
+ * shows only what no category block shows).
+ *
+ * LAYOUT: `<main>` (lead, blocks, Latest) and the rail `<aside>` are SIBLINGS in a grid, so the
+ * aside is a top-level landmark; the rail follows main in the DOM, which folds it below on mobile.
+ *
  * LIVE (NFR-002). New stories never jump the list under the reader: they wait in `pending`, a
  * fixed (out-of-flow) "N new stories" button merges them on activation, and the polite
- * `LiveRegionAnnouncer` says so at most once per 5 s. At scroll top they merge in place. "Latest"
+ * `LiveRegionAnnouncer` says so at most once per 5 s. The button comes BEFORE the stories in DOM
+ * order (still position:fixed), so keyboard users reach it first; activating it scrolls to the top
+ * and focuses the lead (or Latest) heading. At scroll top they merge in place. "Latest"
  * draws at most a page of rows at a time ("Load more" reveals the next page, then asks the
  * container for the next cursor), and rows are memoized, so a burst of publishes stays cheap.
  *
@@ -35,13 +47,8 @@
  * World: participant. CSS modules over skin variables; no COBRA, no default MUI look.
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import {
-  LiveRegionAnnouncer,
-  useSkin,
-  type ChannelContentSummaryDto,
-  type OutletDto,
-} from '@/features/channels'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { LiveRegionAnnouncer, useSkin, type OutletDto } from '@/features/channels'
 import { OutletMasthead } from '../masthead/OutletMasthead'
 import { LeadStory } from './LeadStory'
 import { CategoryBlock } from './CategoryBlock'
@@ -63,12 +70,12 @@ const SCROLL_TOP_PX = 8
 export interface OutletHomeProps {
   /** The outlet (F03 registry): name, tagline, logo, categories, slug. */
   readonly outlet: Pick<OutletDto, 'slug' | 'name' | 'tagline' | 'logo' | 'categories'>
-  /** The published stories (any order; sorted newest-first here). */
-  readonly items: readonly ChannelContentSummaryDto[]
+  /** The published stories (any order; sorted newest-first here). Add `payload` for breaking. */
+  readonly items: readonly HomeItem[]
   /** The `featured=true` result, top-ranked first (PRT-004). Omitted: first featured in `items`. */
-  readonly featured?: readonly ChannelContentSummaryDto[]
+  readonly featured?: readonly HomeItem[]
   /** Live arrivals not yet merged into `items`. */
-  readonly pending?: readonly ChannelContentSummaryDto[]
+  readonly pending?: readonly HomeItem[]
   /** Merge `pending` into `items` (called on activation, and in place at scroll top). */
   readonly onMergePending?: () => void
   /** The list has a next cursor. */
@@ -124,12 +131,16 @@ export function OutletHome({
   const canLoadMore = moreLocal || hasMore
 
   const loadMore = () => {
-    if (moreLocal) setVisible(v => v + LATEST_PAGE_SIZE)
-    else onLoadMore?.()
+    // Always open another page of room, so rows the container appends in response show at once.
+    setVisible(v => v + LATEST_PAGE_SIZE)
+    if (!moreLocal) onLoadMore?.()
   }
 
   // --- live arrivals (no jump under the reader) -------------------------------------------
   const mainRef = useRef<HTMLElement>(null)
+  const leadHeadingRef = useRef<HTMLHeadingElement>(null)
+  const listHeadingRef = useRef<HTMLHeadingElement>(null)
+  const latestHeadingRef = useRef<HTMLHeadingElement>(null)
   const [atTop, setAtTop] = useState(() => window.scrollY <= SCROLL_TOP_PX)
   useEffect(() => {
     const onScroll = () => setAtTop(window.scrollY <= SCROLL_TOP_PX)
@@ -147,34 +158,46 @@ export function OutletHome({
     if (atTop && pendingCount > 0) mergeRef.current?.()
   }, [atTop, pendingCount])
 
-  const activateMerge = useCallback(() => {
+  const activateMerge = () => {
     onMergePending?.()
-    mainRef.current?.focus()
-  }, [onMergePending])
+    // Take the reader to the stories they asked for: top of the page, then a named heading.
+    window.scrollTo({ top: 0 })
+    const target = leadHeadingRef.current ?? listHeadingRef.current ?? latestHeadingRef.current
+      ?? mainRef.current
+    target?.focus({ preventScroll: true })
+  }
 
   const latestHeadingId = useId()
   const leadHeadingId = useId()
   const empty = content.all.length === 0
-  const railItems = useMemo(
-    () => content.all.filter(item => item.id !== lead?.id),
-    [content.all, lead],
-  )
+  const showRail = rail && content.rail.length > 0
+  const breaking = lead !== null && isBreaking(lead) ? renderBreaking?.(lead) : null
 
   return (
     <>
       <OutletMasthead outlet={outlet} nameAs="h1" current={{ kind: 'home' }} />
-      <main
-        ref={mainRef}
-        tabIndex={-1}
-        className={styles.page}
-        data-testid="outlet-home"
-        data-lead-mode={mode}
-        data-rail={rail ? 'true' : 'false'}
-      >
-        <div className={styles.layout}>
-          <div className={styles.primary}>
+      <LiveRegionAnnouncer arrivals={pendingCount} />
+      {pendingCount > 0 && !atTop && (
+        <button
+          type="button"
+          className={styles.newStories}
+          onClick={activateMerge}
+          data-testid="new-stories"
+        >
+          {`${pendingCount} new ${pendingCount === 1 ? 'story' : 'stories'}`}
+        </button>
+      )}
+      <div className={styles.canvas}>
+        <div
+          className={styles.layout}
+          data-testid="outlet-home"
+          data-lead-mode={mode}
+          data-rail={showRail ? 'true' : 'false'}
+        >
+          <main ref={mainRef} tabIndex={-1} className={styles.page} data-testid="home-main">
             {empty && (
               <section className={styles.empty} data-testid="home-empty">
+                {/* Per-skin empty-state copy (the outlet's own voice per skin) is a follow-up. */}
                 <p className={styles.emptyLine}>
                   {outlet.tagline?.trim() ? outlet.tagline.trim() : `Welcome to ${outlet.name}.`}
                 </p>
@@ -186,7 +209,15 @@ export function OutletHome({
 
             {lead !== null && mode === 'list-lead' && (
               <section aria-labelledby={leadHeadingId} data-testid="lead-list">
-                <h2 id={leadHeadingId} className={styles.sectionHeading}>Top stories</h2>
+                {breaking}
+                <h2
+                  id={leadHeadingId}
+                  ref={listHeadingRef}
+                  tabIndex={-1}
+                  className={styles.sectionHeading}
+                >
+                  Top stories
+                </h2>
                 <StoryList
                   items={content.leadItems}
                   datelineFormat={datelineFormat}
@@ -203,7 +234,8 @@ export function OutletHome({
                   item={lead}
                   variant={mode === 'video-lead' ? 'video' : 'text'}
                   datelineFormat={datelineFormat}
-                  breaking={isBreaking(lead) ? renderBreaking?.(lead) : null}
+                  breaking={breaking}
+                  headingRef={leadHeadingRef}
                 />
               </div>
             )}
@@ -220,7 +252,14 @@ export function OutletHome({
 
             {content.latest.length > 0 && (
               <section aria-labelledby={latestHeadingId} data-testid="latest-section">
-                <h2 id={latestHeadingId} className={styles.sectionHeading}>Latest</h2>
+                <h2
+                  id={latestHeadingId}
+                  ref={latestHeadingRef}
+                  tabIndex={-1}
+                  className={styles.sectionHeading}
+                >
+                  Latest
+                </h2>
                 <StoryList
                   items={latestShown}
                   datelineFormat={datelineFormat}
@@ -239,22 +278,10 @@ export function OutletHome({
                 )}
               </section>
             )}
-          </div>
-          {rail && <Rail items={railItems} datelineFormat={datelineFormat} />}
+          </main>
+          {showRail && <Rail items={content.rail} datelineFormat={datelineFormat} />}
         </div>
-      </main>
-
-      <LiveRegionAnnouncer arrivals={pendingCount} />
-      {pendingCount > 0 && !atTop && (
-        <button
-          type="button"
-          className={styles.newStories}
-          onClick={activateMerge}
-          data-testid="new-stories"
-        >
-          {`${pendingCount} new ${pendingCount === 1 ? 'story' : 'stories'}`}
-        </button>
-      )}
+      </div>
     </>
   )
 }

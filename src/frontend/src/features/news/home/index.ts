@@ -1,6 +1,9 @@
 /**
  * features/news/home — the outlet home page (news story 15). `StoryList`, `StoryRow` and
  * `LeadStory` are exported for the section pages (story 16).
+ *
+ * HANDOFF (story 02 container): pass `HomeItem[]` (the wire summary + optional `payload`). The
+ * summary has no `payload`, so a breaking lead needs rows that carry `payload.breaking`.
  */
 
 export { OutletHome } from './OutletHome'

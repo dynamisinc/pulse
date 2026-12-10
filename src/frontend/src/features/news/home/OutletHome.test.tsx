@@ -1,15 +1,19 @@
 /**
  * Story 15 (#732): the outlet home page. One describe per Acceptance Criterion.
  *
+ * PROVISIONAL "four skins" claim: only 2 of the 4 skins are real; the AC is not fully proven until
+ * news 12 (National Wire) and 13 (The Scoop) land and these fakes are swapped for them.
  * "All four skins": the two REAL registered skins (Newsline 7: video-lead + rail; Courier-Ledger:
  * text-lead + rail) plus FAKE token files for the other layout enums (list-lead; clutter under
  * the tabloid key and under another key), because National Wire and The Scoop token files are
  * not built yet (news 12, 13). Swap the fakes for the real skins when those land.
  */
+import axe from 'axe-core'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readSrcFile } from '@/test/readSource'
 import {
   NEUTRAL_SKIN_TOKENS,
   SkinScope,
@@ -26,8 +30,21 @@ import {
 } from '@/features/channels/primitives/primitivesTestUtils'
 import { tokens as NEWSLINE7_TOKENS, NEWSLINE7_SKIN_KEY } from '../skins/newsline7'
 import { tokens as LEDGER_TOKENS, COURIER_LEDGER_SKIN_KEY } from '../skins/courier-ledger'
-import { OutletHome, type OutletHomeProps } from '.'
+import { LeadStory, OutletHome, StoryRow, type OutletHomeProps } from '.'
 import { LATEST_PAGE_SIZE } from './homeModel'
+
+// Counts ScenarioDateline renders per instant: a memoized StoryRow that does not re-render leaves
+// its dateline's count unchanged (L-1).
+const datelineRenders = vi.hoisted(() => new Map<string, number>())
+vi.mock('@/features/channels', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/channels')>()
+  const Real = actual.ScenarioDateline
+  function CountingDateline(props: React.ComponentProps<typeof Real>) {
+    datelineRenders.set(props.scenarioTime, (datelineRenders.get(props.scenarioTime) ?? 0) + 1)
+    return <Real {...props} />
+  }
+  return { ...actual, ScenarioDateline: CountingDateline }
+})
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -341,13 +358,19 @@ describe('live and burst legibility (NFR-002)', () => {
     expect(screen.queryByText('Headline 2')).toBeNull()
   })
 
-  it('merges on activation and moves focus to the page, not to a removed button', async () => {
+  it('merges on activation, scrolls to top and focuses the lead heading', async () => {
     setScroll(600)
     const onMergePending = vi.fn()
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     renderHome({ items: [story(1)], pending: [story(2)], onMergePending })
     await userEvent.click(screen.getByRole('button', { name: '1 new story' }))
     expect(onMergePending).toHaveBeenCalledTimes(1)
-    expect(screen.getByTestId('outlet-home')).toHaveFocus()
+    // M-4: scrolled to the top, focus on the named lead heading (a focus target, not <main>).
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
+    const heading = within(screen.getByTestId('lead-story')).getByRole('heading', { level: 2 })
+    expect(heading).toHaveFocus()
+    expect(heading).toHaveAttribute('tabindex', '-1')
+    expect(readSrcFile('features/news/home/LeadStory.module.css')).toMatch(/\.headline:focus\s*\{[^}]*outline/)
   })
 
   it('at scroll top, pending stories merge in place with no control', () => {
@@ -403,11 +426,14 @@ describe('live and burst legibility (NFR-002)', () => {
     const view = renderHome({ items: base })
     const rowsBefore = screen.getAllByTestId('story-row').length
     const started = performance.now()
-    let merged = base
+    const burst: ChannelContentSummaryDto[] = []
     for (let i = 0; i < 30; i++) {
-      merged = [story(200 + i, { category: 'Local' }), ...merged]
-      view.update({ items: merged })
+      burst.push(story(200 + i, { category: 'Local' }))
+      view.update({ items: base, pending: [...burst] })
     }
+    // The page never moved under the reader while the burst arrived; then one merge.
+    expect(screen.getByRole('button', { name: '30 new stories' })).toBeInTheDocument()
+    view.update({ items: [...burst, ...base], pending: [] })
     const elapsed = performance.now() - started
     const latest = within(screen.getByTestId('latest-section')).getAllByTestId('story-row')
     expect(latest).toHaveLength(LATEST_PAGE_SIZE)
@@ -427,6 +453,21 @@ describe('live and burst legibility (NFR-002)', () => {
     expect(onLoadMore).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
     expect(onLoadMore).toHaveBeenCalledTimes(1)
+  })
+
+  it('H-1: rows the container appends after Load more show at once, with no second click', async () => {
+    setScroll(600)
+    const onLoadMore = vi.fn()
+    const items = Array.from({ length: LATEST_PAGE_SIZE + 1 }, (_, i) => story(i + 1))
+    const view = renderHome({ items, hasMore: true, onLoadMore })
+    const latest = () => within(screen.getByTestId('latest-section')).getAllByTestId('story-row')
+    expect(latest()).toHaveLength(LATEST_PAGE_SIZE)
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(onLoadMore).toHaveBeenCalledTimes(1)
+    const older = Array.from({ length: 8 }, (_, i) =>
+      story(100 + i, { publishedScenarioTime: `2026-12-01T0${i}:00:00Z` }))
+    view.update({ items: [...items, ...older], hasMore: false, onLoadMore })
+    expect(latest()).toHaveLength(LATEST_PAGE_SIZE + 8)
   })
 
   it('no Load more when everything is showing and there is no cursor', () => {
@@ -478,5 +519,179 @@ describe('scenario time, isolation and a11y', () => {
     const { container } = renderHome({ items: [] })
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(await seriousAxeViolations(container)).toEqual([])
+  })
+})
+
+describe('de-duplication contract (M-1)', () => {
+  const t = (h: number) => `2026-12-02T${String(h).padStart(2, '0')}:00:00Z`
+  // Newest first: 20 lead(Local), 19..14 Local x6, 13..10 uncategorised.
+  const items = [
+    story(20, { category: 'Local', publishedScenarioTime: t(20) }),
+    ...[19, 18, 17, 16, 15, 14].map(n => story(n, { category: 'Local', publishedScenarioTime: t(n) })),
+    ...[13, 12, 11, 10].map(n => story(n, { publishedScenarioTime: t(n) })),
+  ]
+  const count = (name: string) => screen.queryAllByText(name).length
+  const railNames = () =>
+    within(screen.getByTestId('home-rail')).getAllByTestId('story-row').map(r => r.textContent ?? '')
+
+  it('lead is excluded everywhere else; Latest is everything else; rail holds only unblocked stories', () => {
+    renderHome({ items })
+    expect(count('Headline 20')).toBe(1)
+    // Local block shows 19..16 (cap 4); Latest also lists 19..; the rail has 15..10 only.
+    const block = within(screen.getByTestId('category-block')).getAllByTestId('story-row')
+    expect(block.map(r => r.textContent)).toEqual(
+      ['19', '18', '17', '16'].map(n => expect.stringContaining(`Headline ${n}`)),
+    )
+    const latest = within(screen.getByTestId('latest-section')).getAllByTestId('story-row')
+    expect(latest[0]?.textContent).toContain('Headline 19')
+    expect(railNames().map(x => /Headline (\d+)/.exec(x)?.[1])).toEqual(
+      ['15', '14', '13', '12', '11', '10'],
+    )
+    // Never more than twice (block + Latest, or Latest + rail).
+    for (let n = 10; n <= 20; n++) expect(count(`Headline ${n}`)).toBeLessThanOrEqual(2)
+    expect(count('Headline 19')).toBe(2)
+  })
+
+  it('the rail is omitted when every story is in a block or the lead', () => {
+    renderHome({ items: items.slice(0, 5) })
+    expect(screen.queryByTestId('home-rail')).toBeNull()
+    expect(screen.getByTestId('outlet-home')).toHaveAttribute('data-rail', 'false')
+  })
+
+  it('list-lead: the whole headline list is excluded from blocks, Latest and the rail', () => {
+    renderHome({ items }, { tokens: skinTokens('list-lead'), key: 'fake-wire' })
+    const top = within(screen.getByTestId('lead-list')).getAllByTestId('story-row')
+    expect(top).toHaveLength(6) // 20..15
+    for (const n of [20, 19, 18, 17, 16, 15]) expect(count(`Headline ${n}`)).toBe(1)
+    expect(within(screen.getByTestId('category-block')).getAllByTestId('story-row')
+      .map(r => r.textContent)).toEqual([expect.stringContaining('Headline 14')])
+  })
+
+  it('L-5: duplicate category names render one block', () => {
+    renderHome({
+      items: [story(1, { category: 'Local' }), story(2, { category: 'Local' })],
+      outlet: { ...OUTLET, categories: ['Local', 'Local', 'Weather'] },
+    })
+    expect(screen.getAllByTestId('category-block')).toHaveLength(1)
+  })
+})
+
+describe('breaking on list-lead (M-2)', () => {
+  it('renders the injected banner above the Top stories list for a breaking lead', () => {
+    const lead = { ...story(1, { featured: true }), payload: { breaking: true } }
+    renderHome(
+      { items: [lead, story(2)], renderBreaking: () => <p data-testid="banner">BREAKING</p> },
+      { tokens: skinTokens('list-lead'), key: 'fake-wire' },
+    )
+    const banner = screen.getByTestId('banner')
+    const heading = screen.getByRole('heading', { name: 'Top stories' })
+    expect(banner.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  it('renders nothing when the list-lead lead is not breaking', () => {
+    renderHome(
+      { items: [story(1), story(2)], renderBreaking: () => <p data-testid="banner" /> },
+      { tokens: skinTokens('list-lead'), key: 'fake-wire' },
+    )
+    expect(screen.queryByTestId('banner')).toBeNull()
+  })
+})
+
+describe('keyboard order, landmarks and CSS floors (M-5, M-6)', () => {
+  afterEach(() => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+  })
+
+  it('the "N new stories" button comes before the story links in tab order', () => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 600 })
+    fireEvent.scroll(window)
+    renderHome({ items: [story(1), story(2)], pending: [story(3)] })
+    const button = screen.getByTestId('new-stories')
+    const firstStory = document.querySelector('a[href^="/news/metro-desk-9/story-"]')
+    expect(firstStory).not.toBeNull()
+    expect(button.compareDocumentPosition(firstStory as Element) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy()
+  })
+
+  it('the rail aside is a sibling of main, after it, never inside it', () => {
+    renderHome({ items: Array.from({ length: 9 }, (_, i) => story(i + 1)) })
+    const main = screen.getByRole('main')
+    const aside = screen.getByRole('complementary')
+    expect(main.contains(aside)).toBe(false)
+    expect(aside.parentElement).toBe(main.parentElement)
+    expect(main.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it.each(SKINS)('$name: landmark and heading-order rules pass at ANY impact', async ({ tokens, key }) => {
+    const items = Array.from({ length: 9 }, (_, i) =>
+      story(i + 1, { category: i % 2 ? 'Local' : null, hero: i === 8 ? VIDEO : null, featured: i === 8 }))
+    const { container } = renderHome({ items, clutterSlot: <p>chips</p> }, { tokens, key })
+    const results = await axe.run(container, {
+      runOnly: {
+        type: 'rule',
+        values: [
+          'landmark-complementary-is-top-level',
+          'landmark-one-main',
+          'landmark-no-duplicate-main',
+          'landmark-unique',
+          'heading-order',
+          'page-has-heading-one',
+        ],
+      },
+    })
+    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([])
+  })
+
+  it('CSS: 44px coarse-pointer targets and the 1024px / 340px rail breakpoint', () => {
+    for (const file of ['StoryRow', 'LeadStory', 'CategoryBlock']) {
+      const css = readSrcFile(`features/news/home/${file}.module.css`)
+      expect(css, file).toMatch(/@media \(pointer: coarse\)[^}]*\{[^}]*min-height: 44px/s)
+    }
+    const page = readSrcFile('features/news/home/OutletHome.module.css')
+    expect(page).toMatch(/\.loadMore,\s*\.newStories\s*\{[^}]*min-height: 44px/s)
+    const breakpoint = /@media \(min-width: 1024px\)[^}]*\{[^}]*grid-template-columns:[^;]*340px/s
+    expect(page).toMatch(breakpoint)
+  })
+})
+
+describe('memoized rows (L-1)', () => {
+  it('prepending a story does not re-render the rows that were already there', () => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 600 })
+    fireEvent.scroll(window)
+    const old = Array.from({ length: 6 }, (_, i) => story(i + 1))
+    const view = renderHome({ items: old })
+    const before = new Map(datelineRenders)
+    view.update({ items: [story(30), ...old] })
+    // Stories 1..4 are plain rows in both before and after: untouched.
+    for (const n of [1, 2, 3, 4]) {
+      const at = old[n - 1]?.publishedScenarioTime ?? ''
+      expect(datelineRenders.get(at), `story ${n}`).toBe(before.get(at))
+    }
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+  })
+})
+
+describe('permalink safety (L-3)', () => {
+  it.each(['https://evil.example/x', '//evil.example/x', '/\\evil.example', 'javascript:alert(1)', 'story-1'])(
+    'the home drops a story whose permalink is "%s"',
+    permalink => {
+      renderHome({ items: [story(1), story(2, { permalink })] })
+      expect(screen.queryByText('Headline 2')).toBeNull()
+      expect(screen.getAllByText('Headline 1').length).toBeGreaterThan(0)
+    },
+  )
+
+  it('StoryRow and LeadStory draw an unsafe permalink as plain text, never a link', () => {
+    const bad = story(5, { permalink: '//evil.example/x', featured: true })
+    render(
+      <MemoryRouter>
+        <SkinScope scopeId="s" tokens={LEDGER_TOKENS} skinKey={COURIER_LEDGER_SKIN_KEY}>
+          <StoryRow item={bad} />
+          <LeadStory item={bad} />
+        </SkinScope>
+      </MemoryRouter>,
+    )
+    expect(screen.queryAllByRole('link')).toHaveLength(0)
+    expect(screen.getAllByText('Headline 5')).toHaveLength(2)
   })
 })

@@ -8,6 +8,17 @@
  *  - `selectHomeContent`  published-only, de-duplicated, newest-first by
  *                         `publishedScenarioTime`; picks the lead; fills one block per
  *                         outlet category (hidden when empty); the rest is "Latest".
+ *
+ * DE-DUPLICATION CONTRACT (no headline appears more than twice on the page):
+ *   (a) every LEAD item (the lead, or the whole `list-lead` headline list) is excluded from the
+ *       category blocks, Latest and the rail;
+ *   (b) Latest is the full newest-first list of everything else, so a story may appear in its
+ *       category block AND in Latest;
+ *   (c) the rail shows only stories NOT shown in any category block (uncategorised ones, and
+ *       those past a block's cap), newest first, capped at `RAIL_LIMIT`; it is omitted when that
+ *       set is empty.
+ * Category names are de-duplicated (first occurrence wins) before blocks are built. A story whose
+ * permalink is not host-relative (`/...`, never `//host`, `\\`, or a scheme) is dropped.
  *  - `resolveLeadMode`    the skin's `layout.homeLead` made safe: `video-lead` needs a
  *                         video hero, `clutter` needs the tabloid skin key AND an injected
  *                         clutter slot (story 14); anything else falls back to `text-lead`.
@@ -24,8 +35,9 @@ import type {
 import { TABLOID_SKIN_KEY } from '@/features/channels'
 
 /**
- * A home item. Normally the wire summary; the optional `payload` is present when the
- * container passes full `ChannelContentDto` rows (the summary shape does not carry it).
+ * A home item. The wire summary plus an optional `payload`. HANDOFF (story 02 container): the
+ * summary shape carries no `payload`, so a lead can only be drawn as BREAKING when the container
+ * passes rows that include `payload.breaking` (full `ChannelContentDto` rows, or a wire change).
  */
 export type HomeItem = ChannelContentSummaryDto & { readonly payload?: JsonObject }
 
@@ -50,8 +62,19 @@ export interface HomeContent {
   readonly categories: readonly CategoryGroup[]
   /** Every other published story, newest first (not yet capped; the list caps its render). */
   readonly latest: readonly HomeItem[]
+  /** Stories not shown in any category block or the lead, newest first, capped; empty = no rail. */
+  readonly rail: readonly HomeItem[]
   /** Published stories, newest first, lead included. */
   readonly all: readonly HomeItem[]
+}
+
+/** True for a host-relative path: one leading `/`, not `//host` or `/\\host`, no control chars. */
+export function isHostRelativePermalink(permalink: string): boolean {
+  if (!permalink.startsWith('/')) return false
+  const second = permalink.charAt(1)
+  if (second === '/' || second === '\\') return false
+  // eslint-disable-next-line no-control-regex
+  return !/[\u0000-\u001f\\]/.test(permalink)
 }
 
 function time(item: ChannelContentSummaryDto): number {
@@ -61,13 +84,14 @@ function time(item: ChannelContentSummaryDto): number {
 
 /** Published-only (never draft / scheduled / retracted), de-duplicated by id, newest first. */
 export function publishedNewestFirst(
-  items: readonly ChannelContentSummaryDto[],
+  items: readonly HomeItem[],
 ): readonly HomeItem[] {
   const seen = new Set<string>()
   const kept: HomeItem[] = []
   for (const item of items) {
     // The type says `published`; a stray tombstone or staged row from a bad merge must not render.
     if ((item.state as string) !== 'published' || seen.has(item.id)) continue
+    if (!isHostRelativePermalink(item.permalink)) continue
     seen.add(item.id)
     kept.push(item)
   }
@@ -81,42 +105,54 @@ export interface SelectOptions {
    * The `featured=true` result in the foundation's PRT-004 order (top-ranked first). Optional:
    * without it the lead is the first `featured` item in `items`, else the most recent.
    */
-  readonly featured?: readonly ChannelContentSummaryDto[]
+  readonly featured?: readonly HomeItem[]
   /** How many stories the lead presentation consumes (`list-lead` shows a list). */
   readonly leadCount: number
 }
 
+const EMPTY: Omit<HomeContent, 'all'> = {
+  lead: null,
+  leadItems: [],
+  categories: [],
+  latest: [],
+  rail: [],
+}
+
 export function selectHomeContent(
-  items: readonly ChannelContentSummaryDto[],
+  items: readonly HomeItem[],
   { categories, featured, leadCount }: SelectOptions,
 ): HomeContent {
   const all = publishedNewestFirst(items)
-  if (all.length === 0) return { lead: null, leadItems: [], categories: [], latest: [], all }
 
   const byId = new Map(all.map(item => [item.id, item]))
   const featuredFirst = (featured ?? [])
     .map(f => byId.get(f.id))
     .find((f): f is HomeItem => f !== undefined)
   const lead = featuredFirst ?? all.find(item => item.featured) ?? all[0] ?? null
-  if (lead === null) return { lead: null, leadItems: [], categories: [], latest: [], all }
+  if (lead === null) return { ...EMPTY, all }
 
   const others = all.filter(item => item.id !== lead.id)
   const leadItems = [lead, ...others].slice(0, Math.max(1, leadCount))
-  const shown = new Set(leadItems.map(item => item.id))
+  const inLead = new Set(leadItems.map(item => item.id))
+  const candidates = all.filter(item => !inLead.has(item.id))
 
   const groups: CategoryGroup[] = []
-  for (const category of categories) {
-    const inCategory = all
-      .filter(item => item.category === category && item.id !== lead.id)
+  const inBlock = new Set<string>()
+  for (const category of new Set(categories)) {
+    const inCategory = candidates
+      .filter(item => item.category === category)
       .slice(0, CATEGORY_BLOCK_LIMIT)
-    if (inCategory.length > 0) groups.push({ category, items: inCategory })
+    if (inCategory.length === 0) continue
+    groups.push({ category, items: inCategory })
+    for (const item of inCategory) inBlock.add(item.id)
   }
 
   return {
     lead,
     leadItems,
     categories: groups,
-    latest: all.filter(item => !shown.has(item.id)),
+    latest: candidates,
+    rail: candidates.filter(item => !inBlock.has(item.id)).slice(0, RAIL_LIMIT),
     all,
   }
 }

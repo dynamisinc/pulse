@@ -17,12 +17,13 @@
  * World: participant. CSS module over skin variables; FontAwesome icon.
  */
 
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlay } from '@fortawesome/free-solid-svg-icons'
 import { resolveSafeMediaUrl } from '@/core/media/player'
 import { ScenarioDateline, type ChannelContentSummaryDto } from '@/features/channels'
+import { isHostRelativePermalink } from './homeModel'
 import styles from './LeadStory.module.css'
 
 export interface LeadStoryProps {
@@ -32,6 +33,8 @@ export interface LeadStoryProps {
   readonly datelineFormat?: string | null
   /** The injected breaking banner, drawn above the lead. */
   readonly breaking?: ReactNode
+  /** The headline element, so the page can move focus to it (after a new-stories merge). */
+  readonly headingRef?: Ref<HTMLHeadingElement>
 }
 
 function formatDuration(seconds: number): string {
@@ -41,7 +44,8 @@ function formatDuration(seconds: number): string {
   return `${m}:${s}`
 }
 
-export function LeadStory({ item, variant = 'text', datelineFormat, breaking }: LeadStoryProps) {
+export function LeadStory({ item, variant = 'text', datelineFormat, breaking, headingRef }: LeadStoryProps) {
+  const linkable = isHostRelativePermalink(item.permalink)
   const hero = item.hero
   const isVideo = variant === 'video' && hero !== null && hero.kind === 'video'
   const imageUrl = !isVideo && hero !== null && hero.kind === 'image'
@@ -52,7 +56,7 @@ export function LeadStory({ item, variant = 'text', datelineFormat, breaking }: 
   return (
     <article className={styles.lead} data-testid="lead-story" data-lead-variant={isVideo ? 'video' : 'text'}>
       {breaking}
-      {isVideo && hero !== null && (
+      {isVideo && hero !== null && linkable && (
         <Link
           to={item.permalink}
           className={styles.thumb}
@@ -73,11 +77,15 @@ export function LeadStory({ item, variant = 'text', datelineFormat, breaking }: 
         <img className={styles.image} src={imageUrl} alt={hero.alt} />
       )}
       {item.kicker !== null && item.kicker.trim() !== '' && <p className={styles.kicker}>{item.kicker}</p>}
-      <h2 className={styles.headline}>
-        <Link to={item.permalink} className={styles.link}>
-          {isVideo && <><span className={styles.srOnly}>Video:</span>{' '}</>}
-          {item.headline}
-        </Link>
+      <h2 ref={headingRef} tabIndex={-1} className={styles.headline}>
+        {linkable
+          ? (
+            <Link to={item.permalink} className={styles.link}>
+              {isVideo && <><span className={styles.srOnly}>Video:</span>{' '}</>}
+              {item.headline}
+            </Link>
+          )
+          : <span className={styles.link}>{item.headline}</span>}
       </h2>
       {item.dek !== null && item.dek.trim() !== '' && <p className={styles.dek}>{item.dek}</p>}
       <p className={styles.meta}>

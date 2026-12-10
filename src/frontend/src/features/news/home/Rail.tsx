@@ -12,7 +12,6 @@
 
 import { useId } from 'react'
 import type { ChannelContentSummaryDto } from '@/features/channels'
-import { RAIL_LIMIT } from './homeModel'
 import { StoryList } from './StoryList'
 import styles from './Rail.module.css'
 
@@ -31,7 +30,6 @@ export function Rail({ items, datelineFormat }: RailProps) {
         items={items}
         datelineFormat={datelineFormat}
         variant="headline"
-        limit={RAIL_LIMIT}
         aria-labelledby={headingId}
       />
     </aside>

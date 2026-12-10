@@ -7,10 +7,15 @@
 
 .page {
   display: block;
+  min-width: 0;
+  outline: none;
+}
+
+/* Full-bleed canvas in the skin's colours; the grid inside holds the 1140px well. */
+.canvas {
   background: var(--pulse-skin-bg, #ffffff);
   color: var(--pulse-skin-text, #1c1c1c);
   font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
-  outline: none;
 }
 
 .layout {
@@ -24,14 +29,10 @@
 }
 
 @media (min-width: 1024px) {
-  .page[data-rail='true'] .layout {
+  .layout[data-rail='true'] {
     grid-template-columns: minmax(0, 1fr) 340px;
     align-items: start;
   }
-}
-
-.primary {
-  min-width: 0;
 }
 
 .leadBlock {
@@ -99,6 +100,11 @@
   transform: translateX(-50%);
   z-index: 10;
   box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+}
+
+.sectionHeading:focus {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 4px;
 }
 
 .loadMore:focus-visible,

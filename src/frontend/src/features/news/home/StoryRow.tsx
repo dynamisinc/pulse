@@ -20,6 +20,7 @@ import { memo } from 'react'
 import { Link } from 'react-router-dom'
 import { resolveSafeMediaUrl } from '@/core/media/player'
 import { ScenarioDateline, type ChannelContentSummaryDto } from '@/features/channels'
+import { isHostRelativePermalink } from './homeModel'
 import styles from './StoryRow.module.css'
 
 export interface StoryRowProps {
@@ -44,7 +45,9 @@ function StoryRowImpl({ item, datelineFormat, variant = 'row' }: StoryRowProps) 
             <p className={styles.kicker}>{item.kicker}</p>
           )}
           <h3 className={styles.headline}>
-            <Link to={item.permalink} className={styles.link}>{item.headline}</Link>
+            {isHostRelativePermalink(item.permalink)
+              ? <Link to={item.permalink} className={styles.link}>{item.headline}</Link>
+              : <span className={styles.link}>{item.headline}</span>}
           </h3>
           {showDek && <p className={styles.dek}>{item.dek}</p>}
           <p className={styles.meta}>

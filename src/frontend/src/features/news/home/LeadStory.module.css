@@ -83,6 +83,11 @@
   overflow-wrap: anywhere;
 }
 
+.headline:focus {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 4px;
+}
+
 .link {
   color: var(--pulse-skin-text, #1c1c1c);
   text-decoration: none;
