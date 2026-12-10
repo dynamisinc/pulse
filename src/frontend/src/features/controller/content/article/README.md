@@ -91,9 +91,13 @@ and bare text or `<li>` text gets wrapped in `<p>`. The server sanitizer would s
   the explicit cold-mount tests (the crash only shows on the first mount after the chunk arrives).
 - Two boundaries, two jobs. (1) `ArticleEditor.tsx` handles ONLY a failed chunk load (offline, or a
   deploy replaced the hashed files): "Could not load the editor." and Retry, which re-creates the
-  `React.lazy` (a rejected one stays rejected) and so re-runs the import. (2) The shell's
+  `React.lazy` (a rejected one stays rejected) and so re-runs the import. Each editor instance holds its
+  OWN lazy; only a successfully loaded module is shared, so a later mount always retries a failed
+  import. A browser may remember a failed `import()` of the same URL until reload, so after a second
+  failed Retry the message adds "Reload the page" (no cache-busting hack). Focus moves to the message,
+  then to the loading status / editor region after Retry. (2) The shell's
   `ContentEditorBoundary` (`../ContentEditorBoundary.tsx`) wraps the kind-editor slot: any throw from an
-  editor shows "The editor failed. Your last saved draft is safe." with Retry (remount from the shell's
+  editor shows "The editor failed. Your changes up to that point are kept." with Retry (remount from the shell's
   draft) while status, Publish, Schedule, Retract, Restore and Back stay usable. An unmounted editor
   cannot send new edits; the error is logged once with `console.error`. Errors that are not load
   failures pass through (1) to (2).

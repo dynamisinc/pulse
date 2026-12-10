@@ -37,7 +37,7 @@
  * embed picker (needs an in-exercise staff post search that does not exist yet).
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faFilm, faImage, faXmark } from '@fortawesome/free-solid-svg-icons'
@@ -117,6 +117,7 @@ export function MediaInserter({
   // StrictMode can hand over an editor that was already destroyed; never touch one.
   const editor = givenEditor !== null && !givenEditor.isDestroyed ? givenEditor : null
   const upload = useMediaUpload()
+  const blockedId = useId()
   const lookup = useLibraryAssetLookup()
   const fileInput = useRef<HTMLInputElement | null>(null)
   const targetRef = useRef<Target>('hero')
@@ -236,8 +237,9 @@ export function MediaInserter({
 
   const setAlt = (mediaId: string, role: Target, typed: string) => {
     if (readOnly) return
-    // Keep what was typed (the server trims), but text the server sanitizes to nothing is empty.
-    const alt = effectiveAlt(typed) === '' ? '' : typed
+    // Exactly what was typed: emptiness is JUDGED with `effectiveAlt` (flag, readiness, add), but
+    // the field must never rewrite itself while someone types.
+    const alt = typed
     const exists = draft.media.some(entry => entry.mediaId === mediaId && entry.role === role)
     onChange({
       media: exists
@@ -429,6 +431,7 @@ export function MediaInserter({
               onClick={() => pick('hero')}
               disabled={pending !== null}
               title={pending !== null ? PENDING_MESSAGE : undefined}
+              describedBy={pending !== null ? blockedId : undefined}
             />
             <ContentButton
               label="Hero from library"
@@ -436,6 +439,7 @@ export function MediaInserter({
               pressed={libraryFor === 'hero'}
               disabled={pending !== null}
               title={pending !== null ? PENDING_MESSAGE : undefined}
+              describedBy={pending !== null ? blockedId : undefined}
             />
             <ContentButton
               label="Upload and insert figure"
@@ -443,6 +447,7 @@ export function MediaInserter({
               onClick={() => pick('inline')}
               disabled={editor === null || pending !== null}
               title={pending !== null ? PENDING_MESSAGE : undefined}
+              describedBy={pending !== null ? blockedId : undefined}
             />
             <ContentButton
               label="Figure from library"
@@ -450,6 +455,7 @@ export function MediaInserter({
               pressed={libraryFor === 'inline'}
               disabled={editor === null || pending !== null}
               title={pending !== null ? PENDING_MESSAGE : undefined}
+              describedBy={pending !== null ? blockedId : undefined}
             />
             <CobraSecondaryButton
               type="button"
@@ -472,7 +478,7 @@ export function MediaInserter({
           </Box>
 
           {pending !== null ? (
-            <Box data-testid="article-media-blocked" sx={{ fontSize: 12 }}>
+            <Box id={blockedId} data-testid="article-media-blocked" sx={{ fontSize: 12 }}>
               {PENDING_MESSAGE}
             </Box>
           ) : null}

@@ -5,12 +5,14 @@
  * of the real editor view (status, Retract and the other actions, back to list) stays mounted and
  * usable. Driven through the real `ContentEditorView` over the in-memory content server.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { ThemeProvider } from '@mui/material/styles'
+import { cobraTheme } from '@/theme/cobraTheme'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { resetContentMock } from './contentMock'
 import { DRAFT_ID, TestEditor, firstWithStatus, renderEditorView, serverItem } from './contentTestKit'
-import { EDITOR_FAILED_MESSAGE } from './ContentEditorBoundary'
+import { ContentEditorBoundary, EDITOR_FAILED_MESSAGE } from './ContentEditorBoundary'
 import {
   registerContentKindEditor,
   resetContentKindEditorsForTests,
@@ -111,5 +113,69 @@ describe('a healthy editor', () => {
     await renderEditorView({ item: serverItem(DRAFT_ID) })
     expect(await screen.findByTestId('test-editor')).toBeTruthy()
     expect(screen.queryByTestId('editor-failed')).toBeNull()
+  })
+})
+
+function Themed({ children }: { readonly children: ReactNode }) {
+  return <ThemeProvider theme={cobraTheme}>{children}</ThemeProvider>
+}
+
+describe('the boundary itself', () => {
+  function Child({ fail, onMount }: { readonly fail: boolean, readonly onMount?: () => void }) {
+    useEffect(() => { onMount?.() }, [onMount])
+    if (fail) throw new Error('child secret detail')
+    return <div data-testid="child">child</div>
+  }
+
+  it('never shows the error message, and its text says changes are kept', () => {
+    render(<Themed><ContentEditorBoundary resetKey="a"><Child fail /></ContentEditorBoundary></Themed>)
+    const failed = screen.getByTestId('editor-failed')
+    expect(failed.textContent).toContain('Your changes up to that point are kept.')
+    expect(failed.textContent).not.toContain('child secret detail')
+    expect(failed.textContent).not.toMatch(/last saved draft is safe/)
+  })
+
+  it('focus: the message takes focus; after Retry focus is in the slot, not <body>', () => {
+    const toggle = { fail: true }
+    function Flaky() { return <Child fail={toggle.fail} /> }
+    render(<Themed><ContentEditorBoundary resetKey="a"><Flaky /></ContentEditorBoundary></Themed>)
+    const failed = screen.getByTestId('editor-failed')
+    expect(document.activeElement).toBe(failed)
+    expect(failed.tabIndex).toBe(-1)
+    toggle.fail = false
+    fireEvent.click(screen.getByTestId('editor-retry'))
+    expect(screen.getByTestId('child')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByTestId('editor-slot'))
+  })
+
+  it('a failed state resets when the item or the draft epoch (the resetKey) changes', () => {
+    const { rerender } = render(
+      <Themed><ContentEditorBoundary resetKey="item-1:0"><Child fail /></ContentEditorBoundary></Themed>,
+    )
+    expect(screen.getByTestId('editor-failed')).toBeTruthy()
+    rerender(<Themed><ContentEditorBoundary resetKey="item-2:0"><Child fail={false} /></ContentEditorBoundary></Themed>)
+    expect(screen.getByTestId('child')).toBeTruthy()
+    expect(screen.queryByTestId('editor-failed')).toBeNull()
+
+    rerender(<Themed><ContentEditorBoundary resetKey="item-2:0"><Child fail /></ContentEditorBoundary></Themed>)
+    expect(screen.getByTestId('editor-failed')).toBeTruthy()
+    rerender(<Themed><ContentEditorBoundary resetKey="item-2:1"><Child fail={false} /></ContentEditorBoundary></Themed>)
+    expect(screen.getByTestId('child')).toBeTruthy()
+  })
+
+  it('does not remount a healthy editor when the shell re-renders or the key changes', () => {
+    const mounted = vi.fn()
+    const { rerender } = render(
+      <Themed><ContentEditorBoundary resetKey="a:0"><Child fail={false} onMount={mounted} /></ContentEditorBoundary></Themed>,
+    )
+    const node = screen.getByTestId('child')
+    rerender(
+      <Themed><ContentEditorBoundary resetKey="a:0"><Child fail={false} onMount={mounted} /></ContentEditorBoundary></Themed>,
+    )
+    rerender(
+      <Themed><ContentEditorBoundary resetKey="a:1"><Child fail={false} onMount={mounted} /></ContentEditorBoundary></Themed>,
+    )
+    expect(screen.getByTestId('child')).toBe(node)
+    expect(mounted).toHaveBeenCalledTimes(1)
   })
 })

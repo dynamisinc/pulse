@@ -284,9 +284,25 @@ describe('alt text that sanitizes to nothing is not alt text (M1)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: /Alt text for hero/ }), {
       target: { value: '<b></b>' },
     })
-    expect(heldDraft().media[0]?.alt).toBe('')
+    // Stored exactly as typed; judged empty where it matters (flag, readiness).
+    expect(heldDraft().media[0]?.alt).toBe('<b></b>')
     expect(screen.getByRole('textbox', { name: /Alt text for hero/ }).getAttribute('aria-invalid'))
       .toBe('true')
+    expect(articleReadiness(heldDraft()).ready).toBe(false)
+  })
+
+  it('typing markup then more text keeps every keystroke (the field never rewrites itself)', async () => {
+    await mount('<p>Body</p>', {
+      heroMediaId: 'hero-1',
+      media: [{ mediaId: 'hero-1', role: 'hero', alt: 'x' }],
+    })
+    const field = () => screen.getByRole('textbox', { name: /Alt text for hero/ }) as HTMLInputElement
+    for (const typed of ['<', '<b', '<b>', '<b> ', '<b> a', '<b> a ', '<b> a b']) {
+      fireEvent.change(field(), { target: { value: typed } })
+      expect(field().value).toBe(typed)
+      expect(heldDraft().media[0]?.alt).toBe(typed)
+    }
+    expect(articleReadiness(heldDraft()).ready).toBe(true)
   })
 })
 
@@ -296,10 +312,12 @@ describe('one pending asset at a time (M3)', () => {
     choose(fakeFile('one.jpg', 'image/jpeg'))
     const first = uploader.byName('one.jpg').resolve()
     await screen.findByTestId('article-media-pending')
+    const blocked = screen.getByTestId('article-media-blocked')
     for (const name of ['Upload hero', 'Hero from library', 'Upload and insert figure', 'Figure from library']) {
       const button = screen.getByRole('button', { name }) as HTMLButtonElement
       expect(button.disabled).toBe(true)
       expect(button.title).toBe(PENDING_MESSAGE)
+      expect(button.getAttribute('aria-describedby')).toBe(blocked.id)
     }
     expect(screen.getByTestId('article-media-blocked').textContent).toBe(PENDING_MESSAGE)
 

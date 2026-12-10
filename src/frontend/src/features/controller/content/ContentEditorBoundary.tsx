@@ -5,21 +5,23 @@
  *
  * WHY. A kind editor is channel code the shell does not own. Before this, any throw inside one (a
  * render error, an effect, a library crash) went up to the app's root boundary, which treated it
- * as a
+ *   as a
  * failed routing decision and sent the controller to /login, costing them the page that holds
- * Retract. Now the editor slot fails alone: the message "The editor failed. Your last saved draft
- * is
- * safe." and a Retry button stand where the editor was, and the rest of the view (status, Publish /
- * Schedule / Retract / Restore, back to list) stays mounted and usable.
+ * Retract. Now the editor slot fails alone: the message "The editor failed. Your changes up to that
+ * point are kept." and a Retry button stand where the editor was, and the rest of the view (status,
+ * Publish / Schedule / Retract / Restore, back to list) stays mounted and usable.
  *
- * SAFE BY CONSTRUCTION. Edits reach the draft only through the editor's `onChange`, so an unmounted
- * editor cannot autosave anything new; a save already scheduled sends the last good draft (what
- * "safe" means). Retry REMOUNTS the editor from the shell's current draft. The error is logged with
- * `console.error` once. The view keys this component on item id + `draftEpoch`, so loading another
- * item or replacing the draft wholesale starts it fresh.
+ * WHAT "KEPT" MEANS. Edits reach the draft only through the editor's `onChange`, so an unmounted
+ * editor cannot send anything new, but what it reported before it failed is still in the shell's
+ * draft and still autosaves. Retry REMOUNTS the editor from that current draft. The error is logged
+ * with `console.error` once, and its message is never shown. `resetKey` (item id + draft epoch)
+ * clears a failed state when the shell moves to another item or replaces the draft.
+ *
+ * FOCUS. When the message appears it takes focus (`tabIndex={-1}`, `role="alert"`); after Retry
+ * focus moves to the slot wrapper, so it never drops to <body>, and is then left alone.
  */
 
-import { Component, Fragment, type ReactNode } from 'react'
+import { Component, Fragment, createRef, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faRotateRight } from '@fortawesome/free-solid-svg-icons'
@@ -41,7 +43,7 @@ interface BoundaryState {
   readonly resetKey: string
 }
 
-export const EDITOR_FAILED_MESSAGE = 'The editor failed. Your last saved draft is safe.'
+export const EDITOR_FAILED_MESSAGE = 'The editor failed. Your changes up to that point are kept.'
 
 export class ContentEditorBoundary extends Component<ContentEditorBoundaryProps, BoundaryState> {
   state: BoundaryState = { failed: false, attempt: 0, resetKey: this.props.resetKey }
@@ -63,6 +65,22 @@ export class ContentEditorBoundary extends Component<ContentEditorBoundaryProps,
       }
   }
 
+  private readonly message = createRef<HTMLDivElement>()
+  private readonly slot = createRef<HTMLDivElement>()
+
+  componentDidMount(): void {
+    // A child that throws on the very first render commits as a mount, not an update.
+    if (this.state.failed) this.message.current?.focus()
+  }
+
+  componentDidUpdate(_props: ContentEditorBoundaryProps, previous: BoundaryState): void {
+    if (!previous.failed && this.state.failed) this.message.current?.focus()
+    // Retry: the message (which had focus) is gone; keep focus in the slot, not on <body>.
+    if (previous.failed && !this.state.failed && previous.resetKey === this.state.resetKey) {
+      this.slot.current?.focus()
+    }
+  }
+
   componentDidCatch(error: unknown): void {
     console.error('The content editor failed to render.', error)
   }
@@ -71,6 +89,8 @@ export class ContentEditorBoundary extends Component<ContentEditorBoundaryProps,
     if (this.state.failed) {
       return (
         <Box
+          ref={this.message}
+          tabIndex={-1}
           role="alert"
           data-testid="editor-failed"
           sx={{
@@ -83,6 +103,7 @@ export class ContentEditorBoundary extends Component<ContentEditorBoundaryProps,
             borderRadius: '6px',
             p: 1.5,
             fontSize: 14,
+            outline: 'none',
           }}
         >
           <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
@@ -96,6 +117,10 @@ export class ContentEditorBoundary extends Component<ContentEditorBoundaryProps,
         </Box>
       )
     }
-    return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
+    return (
+      <Box ref={this.slot} tabIndex={-1} data-testid="editor-slot" sx={{ outline: 'none' }}>
+        <Fragment key={this.state.attempt}>{this.props.children}</Fragment>
+      </Box>
+    )
   }
 }
