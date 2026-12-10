@@ -25,7 +25,7 @@ const WALL_CLOCK: readonly RegExp[] = [
   /\bIntl\.DateTimeFormat\b/,
   /\bIntl\.RelativeTimeFormat\b/,
   // A bare `Date(` call: after an operator, never inside prose like "Updated Date (optional)".
-  /(?:[=(,:?]|\breturn|=>)\s*Date\s*\(/,
+  /(?:[=(,:?{[+&|!]|\breturn|=>)\s*Date\s*\(/,
   /\.to(Time|Date|UTC|GMT|ISO)String\s*\(/,
   /\.get(UTC)?(Hours|Minutes|Seconds|Day|Date|Month|FullYear)\s*\(/,
 ]
@@ -45,6 +45,12 @@ describe('wall-clock guard self-test', () => {
   it.each([
     'const a = Date()',
     'return Date()',
+    '`${Date()}`',
+    '<p>{Date()}</p>',
+    'a + Date()',
+    'a ?? Date()',
+    'a || Date()',
+    '[Date()]',
     'x.toTimeString()',
     'x.toDateString()',
     'x.toUTCString()',

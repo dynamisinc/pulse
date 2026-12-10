@@ -31,6 +31,14 @@ Participant world. Skin CSS variables only; no COBRA, no MUI components.
   `h1` stays and `main` is non-empty.
 - Every injected slot, and the telemetry hook, sits in a `SlotBoundary` keyed on the item id: a
   throw renders nothing (logged in development only) and resets when the item changes.
+- The boundary contains a throw during render or in an effect body. It does NOT contain a throw
+  in an effect CLEANUP that runs while the item is being swapped (A -> B), because the keyed
+  boundary is itself unmounting; that error goes to the nearest boundary above the page. So the
+  telemetry hook and every slot must not throw from a cleanup: wrap a dwell flush, a player
+  teardown and the like in their own try/catch. The mount story should test an A -> B swap with
+  a cleanup that throws.
+- The tombstone's "no `h1`" rule is a documented contract, not enforced: story 08 should assert
+  one `h1` on a retracted page with the real tombstone.
 
 ## Static scan
 
