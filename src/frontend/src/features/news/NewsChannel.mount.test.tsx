@@ -162,7 +162,8 @@ describe('AC Unknown / disabled / cross-exercise: one indistinguishable not-foun
     ['outlet not enabled for this exercise (list readable)', '/news/nope',
       { lists: { nope: [summaryOf(articleFor(NEWSLINE, 'story-a'))] } }],
     ['the content list 404s', '/news/newsline-7', {}],
-    ['section path (story 16 not built)', '/news/newsline-7/section/Local', {}],
+    ['a section the outlet does not configure (story 16)', '/news/newsline-7/section/Sports', {}],
+    ['a configured section whose content list 404s', '/news/newsline-7/section/Local', {}],
     ['too many segments', '/news/newsline-7/a/b/c', {}],
   ]
 

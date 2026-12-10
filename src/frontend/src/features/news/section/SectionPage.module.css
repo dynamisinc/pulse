@@ -1,0 +1,27 @@
+/*
+ * features/news/section/SectionPage.module.css
+ * News story 16. Only what the section page adds to the home's own classes
+ * (`home/OutletHome.module.css`: canvas, well, headings, buttons): the section name `h1`.
+ * Skin custom properties only (F13), neutral fallbacks; no skin key appears here.
+ */
+
+.title {
+  margin: 0 0 calc(var(--pulse-skin-space, 8px) * 2);
+  font-family: var(--pulse-skin-font-hed, Georgia, serif);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--pulse-skin-text, #1c1c1c);
+  overflow-wrap: anywhere;
+}
+
+.title:focus {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 4px;
+}
+
+@media (min-width: 768px) {
+  .title {
+    font-size: 2.25rem;
+  }
+}
