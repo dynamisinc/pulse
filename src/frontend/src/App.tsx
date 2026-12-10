@@ -72,6 +72,7 @@ import { ParticipantLandingGuard } from '@/features/participant-shell'
 import { ChannelRouter } from './features/participant-shell/channelRouter'
 // Each participant channel registers itself with the router (channels-foundation 12).
 import './features/social/registerSocialChannel'
+import './features/news'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff'
 import { createRoleAwareRoutes } from './features/app-shell'
 
