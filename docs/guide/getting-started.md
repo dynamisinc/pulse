@@ -51,10 +51,10 @@ controller in another.
 
 | Role | What they can do |
 |---|---|
-| **Planner** (exercise admin) | Open **Exercise Settings** to configure the exercise: identity, schedule, channels, theming, compliance chrome, practice mode and account import. Open **Participants** to manage the roster, personal links, cards and today's word. Open **Exercise Management** to create exercises and see the organization's exercises. Planners also add the exercise's staff, choose the lead controller, and stage the exercise when it is ready. |
+| **Planner** (exercise admin) | Open **Exercise Settings** to configure the exercise: identity, schedule, channels, theming, compliance chrome, practice mode and account import. Open **Participants** to manage the roster, personal links, cards and today's word. Open **Exercise Management** to see the organization's exercises, and to rename or archive the ones they plan. Planners cannot create an exercise: an org admin does that. Planners also add the exercise's staff, choose the lead controller, and stage the exercise when it is ready. A planner can open the **Controller Console** to edit the run sheet and personas, but cannot run the exercise from it. |
 | **Org admin** | Open **Exercise Management** to create exercises and see every exercise the organization owns. Open **People** to invite staff to the organization and give them a sign-in. Org admins do not run or configure an individual exercise. |
-| **Controller** | Open the **Controller Console** to run the exercise: start and end it, fire injects, post as personas, review AI drafts, pause or freeze the world, take down posts, export posts and open the **Exercise Report**. Controllers can also open **Participants** and **Exercise Management**. |
-| **Evaluator** | Read everything and change nothing. Evaluators work in a read-only **Controller Console** and can open the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. If the screen menu still lists an **Evaluator Dashboard**, do not use it: it shows sample data, not your exercise, and it is being removed. |
+| **Controller** | Open the **Controller Console** to run the exercise: start and end it, fire injects, post as personas, review AI drafts, pause or freeze the world, take down posts, export posts and open the **Exercise Report**. Controllers can also open **Participants** to manage the roster, links, today's word and the view-only code, and **Exercise Management** to see the organization's exercises. They cannot create, rename or archive an exercise. |
+| **Evaluator** | Read everything and change nothing. Evaluators land on a read-only **Controller Console**, marked with a **View only** chip, and can open the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
 | **Participant** | Use the exercise's social network: read, post, reply, like, repost and pin. Participants can never reach a staff screen. |
 
 Some participant accounts have the **PIO** role. For now a PIO uses the social network exactly as a
@@ -73,13 +73,16 @@ Every exercise moves through these states, in this order. The state appears as a
 | **Build** | You are preparing content. Every new exercise starts here. | Nothing. Players cannot get in. |
 | **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The exercise's social network. |
 | **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
-| **Paused** | The world is on hold. | A holding page. |
 | **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
 | **Archived** | Closed out and read-only for staff. This state is final. | Nothing. |
 
-An exercise only moves forward. The one exception is that a paused exercise can go back to Live. No
-step can be undone: a staged exercise cannot go back to Build, and an ended exercise cannot be
-reopened.
+An exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
+an ended exercise cannot be reopened.
+
+Pausing is not one of these states. A controller pauses or freezes a **Live** exercise with the pause
+control in the Controller Console, and the exercise stays **Live** throughout. The pill in the staff
+header then reads INJECTS PAUSED, ENGINE PAUSED or WORLD FROZEN. During a Freeze, players see a
+holding page.
 
 - **A planner stages the exercise** on **Exercise Settings**, under **Readiness**, with **Stage
   exercise**. Pulse refuses while any blocking readiness item is still open. See
@@ -139,7 +142,7 @@ Pulse opens your home screen:
 |---|---|
 | Planner | Exercise Settings |
 | Controller | Controller Console |
-| Evaluator | If Pulse opens the Evaluator Dashboard, open the screen menu and choose **Controller Console**. The dashboard shows sample data only and is being removed. |
+| Evaluator | Controller Console (read-only) |
 | Org admin | Exercise Management |
 
 ### Signing in to your organization
@@ -193,8 +196,8 @@ The org admin makes the link on **People**, with **Reset link** on your row. See
 ### Moving between screens
 
 The top-left corner of every staff screen shows the name of the screen you are on. Select it to open
-the screen menu. The menu is grouped into **Plan**, **Conduct**, **Evaluate** and **Administer**, and
-it lists only the screens your role can open. The screen you are on is marked **Current**.
+the screen menu. The menu is grouped under headings such as **Plan**, **Conduct** and **Administer**,
+and it lists only the screens your role can open. The screen you are on is marked **Current**.
 
 ![The Controller Console with the staff header across the top.](img/console-overview.png)
 
@@ -227,7 +230,8 @@ If sign-in fails, see [Troubleshooting](troubleshooting.md#staff-cannot-sign-in)
 
 This is the usual sequence. Each step links to the detailed instructions.
 
-1. **Create the exercise** on **Exercise Management**. It starts in Build.
+1. **Create the exercise** on **Exercise Management**. Only an org admin can do this. It starts in
+   Build, with the org admin as its first planner.
    [How to](planner-guide.md#creating-an-exercise)
 2. **Configure it** on **Exercise Settings**: names, time zone, schedule, channels, look and
    compliance markings. If this is a rehearsal, turn on practice mode. Add the exercise's staff and
