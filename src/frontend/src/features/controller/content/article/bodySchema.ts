@@ -35,7 +35,8 @@
  * shows as a placeholder block, is kept on every edit and is emitted again unchanged.
  */
 
-import { Editor, Mark, Node as TiptapNode, mergeAttributes } from '@tiptap/react'
+import { Editor, Extension, Mark, Node as TiptapNode, mergeAttributes } from '@tiptap/react'
+import { Plugin } from '@tiptap/pm/state'
 import StarterKit from '@tiptap/starter-kit'
 import Blockquote from '@tiptap/extension-blockquote'
 import Link from '@tiptap/extension-link'
@@ -56,8 +57,20 @@ export function isAllowedHref(value: string): boolean {
   const href = value.trim()
   // Whitespace or a control character inside is how a scheme gets smuggled past a prefix test.
   // eslint-disable-next-line no-control-regex
-  if (href === '' || /[\u0000- \u007f-\u009f]/.test(href)) return false
-  return /^https?:\/\/[^/?#]+/i.test(href) || /^mailto:[^\s]+/i.test(href) || /^\/(?!\/)/.test(href)
+  if (href === '' || /[\u0000-\u0020\u007f-\u009f]/.test(href)) return false
+  return /^https?:\/\/[^/?#]+/i.test(href) || /^mailto:[^\s]+/i.test(href)
+    || isHostRelativePath(href)
+}
+
+/**
+ * A host-relative path, exactly as the server's `ChannelVocabulary.IsHostRelativePath`: starts
+ * with a
+ * single `/`, no `//` start, no `://` and no backslash anywhere, no control character.
+ */
+export function isHostRelativePath(href: string): boolean {
+  if (!href.startsWith('/') || href.startsWith('//') || href.includes('://')) return false
+  // eslint-disable-next-line no-control-regex
+  return !href.includes('\\') && !/[\u0000-\u001f\u007f-\u009f]/.test(href)
 }
 
 /** The `<a>`: `href` only. A pasted target / rel / class / title is dropped. */
@@ -99,7 +112,8 @@ const PullQuote = Blockquote.extend({
 const Cite = TiptapNode.create({
   name: 'cite',
   content: 'inline*',
-  marks: '',
+  // The profile's allowlist is flat, so bold, italic and links are fine here too.
+  marks: 'bold italic link',
   defining: true,
   // `context` keeps an orphan cite / figcaption from being wrapped into a node it does not belong
   // to.
@@ -110,7 +124,7 @@ const Cite = TiptapNode.create({
 const Figcaption = TiptapNode.create({
   name: 'figcaption',
   content: 'inline*',
-  marks: '',
+  marks: 'bold italic link',
   defining: true,
   parseHTML: () => [{ tag: 'figcaption', context: 'figure/' }],
   renderHTML: () => ['figcaption', 0],
@@ -165,7 +179,23 @@ const PulsePost = TiptapNode.create({
   renderHTML: ({ HTMLAttributes }) => ['pulse-post', mergeAttributes(HTMLAttributes)],
 })
 
-/** The full extension list. A fresh array each call (an editor owns its extension instances). */
+/**
+ * Refuses every document-changing transaction while the editor is not editable. ProseMirror's
+ * `editable` flag only stops USER input; a Tiptap command (`insertContent`, `setContent`, ...)
+ * still
+ * mutates a read-only editor. The shell's rule is that the text on screen is the text that
+ * publishes (a dialog is open, a conflict is unresolved), so nothing may change it meanwhile.
+ */
+const ReadOnlyGuard = Extension.create({
+  name: 'readOnlyGuard',
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      filterTransaction: transaction => !transaction.docChanged || this.editor.isEditable,
+    })]
+  },
+})
+
+/** The full extension list. A fresh array each call; callers keep one per editor. */
 export function articleExtensions() {
   return [
     StarterKit.configure({
@@ -185,15 +215,21 @@ export function articleExtensions() {
     Figure,
     Figcaption,
     PulsePost,
+    ReadOnlyGuard,
   ]
 }
 
 /**
- * The body HTML the editor emits for a document: `''` for an empty one (never `<p></p>`), so an
- * untouched body stays the empty string the shell expects.
+ * The body HTML the editor emits for a document: `''` only for a document that is a single empty
+ * paragraph (never `<p></p>`). Tiptap's `isEmpty` is not used: it also calls a document holding
+ * only figures with empty captions empty, which would drop the figure on save.
  */
 export function emitBodyHtml(editor: Editor): string {
-  return editor.isEmpty ? '' : editor.getHTML()
+  const { doc } = editor.state
+  const first = doc.firstChild
+  const blank = doc.childCount === 1 && first !== null
+    && first.type.name === 'paragraph' && first.content.size === 0
+  return blank ? '' : editor.getHTML()
 }
 
 /**

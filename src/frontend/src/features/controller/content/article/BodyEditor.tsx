@@ -31,7 +31,7 @@
  * and serialized back out of it; it is never assigned to `innerHTML` / `dangerouslySetInnerHTML`.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -75,12 +75,12 @@ interface ToolbarItem {
 const ITEMS: readonly ToolbarItem[] = [
   { id: 'bold', label: 'Bold', icon: faBold, shortcut: 'Ctrl+B', toggle: true },
   { id: 'italic', label: 'Italic', icon: faItalic, shortcut: 'Ctrl+I', toggle: true },
-  { id: 'h2', label: 'Heading', text: 'H2', toggle: true },
-  { id: 'h3', label: 'Subheading', text: 'H3', toggle: true },
+  { id: 'h2', label: 'H2 Heading', text: 'H2', toggle: true },
+  { id: 'h3', label: 'H3 Subheading', text: 'H3', toggle: true },
   { id: 'bulletList', label: 'Bulleted list', icon: faListUl, toggle: true },
   { id: 'orderedList', label: 'Numbered list', icon: faListOl, toggle: true },
   { id: 'pullQuote', label: 'Pull quote', icon: faQuoteLeft, toggle: true },
-  { id: 'attribution', label: 'Add quote attribution', text: 'Cite', toggle: false },
+  { id: 'attribution', label: 'Cite: add quote attribution', text: 'Cite', toggle: false },
   { id: 'link', label: 'Link', icon: faLink, shortcut: 'Ctrl+K', toggle: true },
   { id: 'undo', label: 'Undo', icon: faRotateLeft, shortcut: 'Ctrl+Z', toggle: false },
   { id: 'redo', label: 'Redo', icon: faRotateRight, shortcut: 'Ctrl+Shift+Z', toggle: false },
@@ -108,6 +108,7 @@ function addAttribution(editor: Editor): boolean {
 export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: BodyEditorProps) {
   const labelId = useId()
   const linkFieldId = useId()
+  const hintId = useId()
   const changeRef = useRef(onHtmlChange)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -117,26 +118,48 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
 
   useEffect(() => { changeRef.current = onHtmlChange }, [onHtmlChange])
 
+  // Stable across renders (one set per mounted editor; a new epoch remounts this component).
+  const extensions = useMemo(() => articleExtensions(), [])
+  const editorProps = useMemo(() => ({
+    attributes: {
+      role: 'textbox',
+      'aria-multiline': 'true',
+      'aria-labelledby': labelId,
+      'data-testid': 'article-body-editable',
+    },
+  }), [labelId])
+  // The last HTML this editor reported (seeded with the loaded body in its normalized form), so an
+  // update that changes nothing is never reported: opening an article must not dirty the draft.
+  const lastEmitted = useRef<string | null>(null)
+
   const editor = useEditor({
-    extensions: articleExtensions(),
+    extensions,
     content: html,
     editable: !readOnly,
-    editorProps: {
-      attributes: {
-        role: 'textbox',
-        'aria-multiline': 'true',
-        'aria-labelledby': labelId,
-        'aria-readonly': String(readOnly),
-        'data-testid': 'article-body-editable',
-      },
+    editorProps,
+    onUpdate: ({ editor: live }) => {
+      const next = emitBodyHtml(live)
+      if (next === lastEmitted.current) return
+      lastEmitted.current = next
+      changeRef.current(next)
     },
-    onUpdate: ({ editor: live }) => changeRef.current(emitBodyHtml(live)),
   })
 
   useEffect(() => {
-    editor.setEditable(!readOnly)
+    if (lastEmitted.current === null) lastEmitted.current = emitBodyHtml(editor)
+  }, [editor])
+
+  useEffect(() => {
+    // `false`: Tiptap's `setEditable` otherwise emits an `update` event, which is not an edit.
+    editor.setEditable(!readOnly, false)
     editor.view.dom.setAttribute('aria-readonly', String(readOnly))
-  }, [editor, readOnly])
+    if (readOnly) {
+      editor.view.dom.removeAttribute('aria-describedby')
+      setLinkOpen(false)
+    } else {
+      editor.view.dom.setAttribute('aria-describedby', hintId)
+    }
+  }, [editor, readOnly, hintId])
 
   useEffect(() => {
     onEditorReady?.(editor)
@@ -278,6 +301,13 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
               </CobraSecondaryButton>
             )
           })}
+        </Box>
+      ) : null}
+
+      {!readOnly ? (
+        <Box id={hintId} data-testid="body-shortcuts" sx={{ fontSize: 12, color: 'text.secondary' }}>
+          Shortcuts: Ctrl+B bold, Ctrl+I italic, Ctrl+K link, Ctrl+Z undo, Ctrl+Shift+Z redo.
+          In the toolbar, Left and Right arrows move between buttons.
         </Box>
       ) : null}
 

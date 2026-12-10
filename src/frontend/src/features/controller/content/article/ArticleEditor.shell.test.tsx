@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderRunSheet } from '../../runSheet/runSheetTestHarness'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { ContentAuthoringShell } from '../ContentAuthoringShell'
+import { AUTOSAVE_DELAY_MS } from '../useDraftEditor'
 import { contentMock, resetContentMock } from '../contentMock'
 import { DRAFT_ID, ENGINE_ID, firstWithStatus, renderEditorView, serverItem } from '../contentTestKit'
 import { getContentKindEditor } from '../kindEditors'
@@ -66,6 +67,46 @@ describe('registration', () => {
     expect((field(/^Headline/) as HTMLInputElement).value).toBe('Shelter hours extended through the weekend')
     expect((await editorOf()).getText()).toContain('three shelters will remain open')
   })
+})
+
+describe('opening an article is not an edit (H-1)', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, AUTOSAVE_DELAY_MS + 300))
+
+  it('opening an existing draft leaves it clean: no dirty state, no PUT', async () => {
+    const update = vi.spyOn(contentMock, 'update')
+    const item = { ...serverItem(DRAFT_ID), bodyHtml: '<p>hello <b>world</b></p>' }
+    await renderEditorView({ item })
+    await editorOf()
+    await settle()
+    expect(screen.getByTestId('save-status').getAttribute('data-state')).not.toBe('dirty')
+    expect(screen.getByTestId('save-status').getAttribute('data-state')).not.toBe('saving')
+    expect(update).not.toHaveBeenCalled()
+    update.mockRestore()
+  }, 15000)
+
+  it('opening a published article shows no held-changes notice and arms nothing', async () => {
+    const published = firstWithStatus('published')
+    await renderEditorView({ item: { ...published, bodyHtml: '<p>hello <b>world</b></p>' } })
+    await editorOf()
+    await settle()
+    expect(screen.getByTestId('save-status').textContent).not.toMatch(/held/i)
+    expect(screen.getByTestId('save-status').getAttribute('data-state')).not.toBe('dirty')
+  }, 15000)
+
+  it('opening then closing the Publish dialog does not dirty the draft', async () => {
+    const update = vi.spyOn(contentMock, 'update')
+    await renderEditorView({ item: serverItem(DRAFT_ID) })
+    await editorOf()
+    click('action-publish')
+    expect(await screen.findByTestId('publish-dialog')).toBeTruthy()
+    const cancel = screen.getByRole('button', { name: /^Cancel/ })
+    fireEvent.click(cancel)
+    await waitFor(() => expect(screen.queryByTestId('publish-dialog')).toBeNull())
+    await settle()
+    expect(screen.getByTestId('save-status').getAttribute('data-state')).not.toBe('dirty')
+    expect(update).not.toHaveBeenCalled()
+    update.mockRestore()
+  }, 15000)
 })
 
 describe('saving through the shell', () => {

@@ -74,3 +74,32 @@ describe('body probes', () => {
       .toEqual(['a', 'b'])
   })
 })
+
+describe('plainText strips exactly what the server refuses (ArticlePayloadReader.IsInvisibleOrControl)', () => {
+  // Built from the server's own list: IsControl, 00AD, 061C, 2028, 2029, FEFF, 200B-200F,
+  // 2060-2064, 202A-202E, 2066-2069.
+  const refused: number[] = []
+  const add = (from: number, to: number = from) => {
+    for (let c = from; c <= to; c += 1) refused.push(c)
+  }
+  add(0x00, 0x1f); add(0x7f, 0x9f)
+  add(0x00ad); add(0x061c); add(0x2028); add(0x2029); add(0xfeff)
+  add(0x200b, 0x200f); add(0x2060, 0x2064); add(0x202a, 0x202e); add(0x2066, 0x2069)
+  const kept = [
+    0x20, 0x41, 0xa0, 0xac, 0xae, 0x200a, 0x2010, 0x2065, 0x206a, 0x202f, 0x205f, 0xff00,
+  ]
+
+  it.each(refused.map(code => [code.toString(16).padStart(4, '0'), code] as const))(
+    'removes U+%s',
+    (_hex, code) => {
+      expect(plainText(`a${String.fromCharCode(code)}b`, 10)).toBe('ab')
+    },
+  )
+
+  it.each(kept.map(code => [code.toString(16).padStart(4, '0'), code] as const))(
+    'keeps U+%s',
+    (_hex, code) => {
+      expect(plainText(`a${String.fromCharCode(code)}b`, 10)).toBe(`a${String.fromCharCode(code)}b`)
+    },
+  )
+})

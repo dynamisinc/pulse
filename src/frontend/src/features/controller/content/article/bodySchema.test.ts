@@ -70,20 +70,26 @@ describe('normalizeBodyHtml (the schema as the client gate)', () => {
   })
 })
 
-describe('isAllowedHref', () => {
+describe('isAllowedHref (mirrors ChannelVocabulary.IsHostRelativePath for paths)', () => {
   it.each([
     ['https://example.com/x', true],
     ['http://example.com', true],
     ['mailto:a@b.co', true],
     ['/news/story', true],
+    ['/a?next=/b', true],
     ['//evil.example', false],
+    ['/redirect?to=https://evil.example', false],
+    ['/a\\b', false],
+    ['/\\evil.example', false],
+    ['/a\u0001b', false],
+    ['/a\u0085b', false],
     ['javascript:alert(1)', false],
     [' JaVaScRiPt:alert(1)', false],
     ['java\tscript:alert(1)', false],
     ['data:text/html,x', false],
     ['example.com', false],
     ['', false],
-  ])('%s -> %s', (href, allowed) => {
+  ])('%j -> %s', (href, allowed) => {
     expect(isAllowedHref(href)).toBe(allowed)
   })
 })

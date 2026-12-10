@@ -46,13 +46,18 @@ export interface ArticleHostProps {
   readonly validation?: readonly string[]
   readonly item?: ContentKindEditorProps['item']
   readonly replacement?: ContentWriteRequest
+  /** Called with every patch the editor reports (the shell's `change`). */
+  readonly onChangeSpy?: (patch: Partial<ContentEditableFields>) => void
 }
 
 export function ArticleHost(props: ArticleHostProps) {
   const [draft, setDraft] = useState(props.initial)
   const [epoch, setEpoch] = useState(0)
-  const patch = (change: Partial<ContentEditableFields>) =>
+  const [locked, setLocked] = useState(props.readOnly ?? false)
+  const patch = (change: Partial<ContentEditableFields>) => {
+    props.onChangeSpy?.(change)
     setDraft(current => ({ ...current, ...change }))
+  }
   return (
     <div>
       <ArticleEditor
@@ -67,7 +72,7 @@ export function ArticleHost(props: ArticleHostProps) {
         onSave={() => Promise.resolve()}
         saveState="idle"
         validation={{ messages: props.validation ?? [] }}
-        readOnly={props.readOnly ?? false}
+        readOnly={locked}
         ownsDeliveryOptions={false}
       />
       <button
@@ -86,6 +91,9 @@ export function ArticleHost(props: ArticleHostProps) {
         onClick={() => patch({ bodyHtml: '<p>Changed behind the editor</p>' })}
       >
         quiet body change
+      </button>
+      <button type="button" data-testid="host-lock" onClick={() => setLocked(value => !value)}>
+        lock
       </button>
       <pre data-testid="host-draft">{JSON.stringify(draft)}</pre>
     </div>

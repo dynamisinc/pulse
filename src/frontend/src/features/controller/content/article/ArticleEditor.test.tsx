@@ -25,6 +25,7 @@ import {
   newsOutlet,
 } from './articleTestKit'
 import { LINK_ERROR } from './BodyEditor'
+import { REVISE_CHOICES } from '../contentVocabulary'
 
 vi.mock('@/features/controller/access/useCanControl', () => ({
   useCanControl: () => true,
@@ -43,6 +44,7 @@ interface MountOptions {
   readonly readOnly?: boolean
   readonly mode?: 'create' | 'edit' | 'revise'
   readonly validation?: readonly string[]
+  readonly onChangeSpy?: (patch: unknown) => void
 }
 
 async function mount(options: MountOptions = {}) {
@@ -57,6 +59,7 @@ async function mount(options: MountOptions = {}) {
       readOnly={options.readOnly}
       mode={options.mode}
       validation={options.validation}
+      onChangeSpy={options.onChangeSpy}
     />,
   )
   await screen.findByTestId('article-editor')
@@ -244,11 +247,20 @@ describe('read-only', () => {
       .toBe(true)
   })
 
-  it('a typed change does nothing while read-only', async () => {
-    await mount({ readOnly: true, draft: () => ({ bodyHtml: '<p>Body</p>' }) })
-    const before = heldDraft()
-    fireEvent.input(screen.getByTestId('article-body-editable'), { target: { textContent: 'x' } })
-    expect(heldDraft().bodyHtml).toBe(before.bodyHtml)
+  it('a real Tiptap command or transaction while read-only changes nothing and reports nothing', async () => {
+    const spy = vi.fn()
+    const { editor } = await mount({
+      readOnly: true,
+      draft: () => ({ bodyHtml: '<p>Body</p>' }),
+      onChangeSpy: spy,
+    })
+    inEditor(() => { editor.commands.insertContentAt(1, 'INSERTED') })
+    inEditor(() => { editor.commands.setContent('<p>Replaced</p>') })
+    inEditor(() => { editor.view.pasteHTML('<p>pasted</p>') })
+    inEditor(() => { editor.view.dispatch(editor.state.tr.insertText('RAW', 1)) })
+    expect(editor.getHTML()).toBe('<p>Body</p>')
+    expect(spy).not.toHaveBeenCalled()
+    expect(heldDraft().bodyHtml).toBe('<p>Body</p>')
   })
 
   it('shows the toolbar and editing when not read-only', async () => {
@@ -385,13 +397,13 @@ describe('body toolbar', () => {
   it('makes a heading and a pull quote with its attribution', async () => {
     const { editor } = await mount({ draft: () => ({ bodyHtml: '<p>Quote me</p>' }) })
     inEditor(() => { editor.commands.setTextSelection(2) })
-    fireEvent.click(screen.getByRole('button', { name: 'Heading' }))
+    fireEvent.click(screen.getByRole('button', { name: 'H2 Heading' }))
     expect(heldDraft().bodyHtml).toBe('<h2>Quote me</h2>')
-    fireEvent.click(screen.getByRole('button', { name: 'Heading' }))
+    fireEvent.click(screen.getByRole('button', { name: 'H2 Heading' }))
     expect(heldDraft().bodyHtml).toBe('<p>Quote me</p>')
     fireEvent.click(screen.getByRole('button', { name: 'Pull quote' }))
     expect(heldDraft().bodyHtml).toBe('<blockquote class="pull-quote"><p>Quote me</p></blockquote>')
-    fireEvent.click(screen.getByRole('button', { name: 'Add quote attribution' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cite: add quote attribution' }))
     inEditor(() => { editor.commands.insertContent('Dana') })
     expect(heldDraft().bodyHtml)
       .toBe('<blockquote class="pull-quote"><p>Quote me</p><cite>Dana</cite></blockquote>')
@@ -430,20 +442,120 @@ describe('body links', () => {
 })
 
 describe('revision help (D3-P4)', () => {
-  it('explains the three choices in participant terms on a published article only', async () => {
+  it('uses the Revise dialog\'s own labels, each with what participants see, on a published article only', async () => {
     const published = firstWithStatus('published')
     const outlet = await newsOutlet()
     const { unmount } = renderRunSheet(
       <ArticleHost outlet={outlet} initial={articleDraft(outlet)} mode="revise" item={published} />,
     )
     const help = await screen.findByTestId('article-revision-help')
-    expect(help.textContent).toMatch(/Visible correction \(editor's note\)/)
-    expect(help.textContent).toMatch(/Quiet rewrite \(only "Updated" changes\)/)
-    expect(help.textContent).toMatch(/Update/)
+    for (const choice of REVISE_CHOICES) {
+      expect(help.textContent).toContain(`${choice.label}: ${choice.effect}`)
+    }
     expect(help.textContent).toMatch(/credibility/)
     unmount()
     await mount()
     expect(screen.queryByTestId('article-revision-help')).toBeNull()
+  })
+})
+
+describe('opening an article is not an edit (the shell treats every onChange as one)', () => {
+  it.each([
+    ['an already-normalized body', '<h2>Title</h2><p>hello <strong>world</strong></p>'],
+    ['a body not in normalized form', '<p>hello <b>world</b></p><ul><li>bare</li></ul>'],
+    ['an empty body', ''],
+    ['a figure-only body', '<figure data-media-id="m1"><figcaption></figcaption></figure>'],
+  ])('mounting %s reports no change', async (_name, bodyHtml) => {
+    const spy = vi.fn()
+    await mount({ draft: () => ({ bodyHtml }), onChangeSpy: spy })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(spy).not.toHaveBeenCalled()
+    expect(heldDraft().bodyHtml).toBe(bodyHtml)
+  })
+
+  it('a read-only flip true, false, true reports nothing and loses no content', async () => {
+    const spy = vi.fn()
+    const { editor } = await mount({
+      draft: () => ({ bodyHtml: '<p>hello <b>world</b></p>' }),
+      onChangeSpy: spy,
+    })
+    fireEvent.click(screen.getByTestId('host-lock'))
+    expect(editor.isEditable).toBe(false)
+    fireEvent.click(screen.getByTestId('host-lock'))
+    expect(editor.isEditable).toBe(true)
+    fireEvent.click(screen.getByTestId('host-lock'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(spy).not.toHaveBeenCalled()
+    expect(editor.getText()).toBe('hello world')
+  })
+
+  it('the first real edit of a non-normalized body emits the whole normalized body', async () => {
+    const { editor } = await mount({ draft: () => ({ bodyHtml: '<p>hello <b>world</b></p>' }) })
+    inEditor(() => { editor.commands.insertContentAt(editor.state.doc.content.size, '<p>more</p>') })
+    expect(heldDraft().bodyHtml).toBe('<p>hello <strong>world</strong></p><p>more</p>')
+  })
+
+  it('an edit that leaves the document as it was reports nothing more', async () => {
+    const spy = vi.fn()
+    const { editor } = await mount({ draft: () => ({ bodyHtml: '<p>x</p>' }), onChangeSpy: spy })
+    inEditor(() => { editor.commands.insertContentAt(2, 'y') })
+    expect(spy).toHaveBeenCalledTimes(1)
+    inEditor(() => { editor.commands.setTextSelection(1) })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('body: a figure-only body is a body (M-1)', () => {
+  it('a document of only an empty-caption figure emits the figure, not the empty string', async () => {
+    const { editor } = await mount()
+    inEditor(() => { editor.commands.setContent('', { emitUpdate: false }) })
+    inEditor(() => {
+      editor.commands.insertContent({
+        type: 'figure',
+        attrs: { mediaId: 'm9' },
+        content: [{ type: 'figcaption' }],
+      })
+    })
+    expect(heldDraft().bodyHtml).toContain('<figure data-media-id="m9"><figcaption></figcaption></figure>')
+  })
+})
+
+describe('captions and attributions keep bold, italic and links', () => {
+  it('survives a round trip (the server allowlist is flat)', async () => {
+    const body = '<figure data-media-id="m1"><figcaption>A <strong>bold</strong> '
+      + '<a href="https://example.com">link</a></figcaption></figure>'
+      + '<blockquote class="pull-quote"><p>Q</p><cite><em>Dana</em></cite></blockquote>'
+    const { editor } = await mount({ draft: () => ({ bodyHtml: body }) })
+    inEditor(() => { editor.commands.insertContentAt(editor.state.doc.content.size, '<p>e</p>') })
+    expect(heldDraft().bodyHtml).toBe(`${body}<p>e</p>`)
+  })
+})
+
+describe('toolbar names and shortcut hints (L-5)', () => {
+  it('every button\'s accessible name contains its visible text', async () => {
+    await mount()
+    for (const button of screen.getByRole('toolbar').querySelectorAll('button')) {
+      const visible = (button.textContent ?? '').trim()
+      if (visible !== '') expect(button.getAttribute('aria-label')).toContain(visible)
+    }
+  })
+
+  it('shows the shortcuts as text and ties them to the body field', async () => {
+    await mount()
+    const hint = screen.getByTestId('body-shortcuts')
+    expect(hint.textContent).toMatch(/Ctrl\+B.*Ctrl\+K/)
+    expect(screen.getByTestId('article-body-editable').getAttribute('aria-describedby')).toBe(hint.id)
+  })
+
+  it('closes the link panel when the editor turns read-only', async () => {
+    const { editor } = await mount({ draft: () => ({ bodyHtml: '<p>Hello</p>' }) })
+    inEditor(() => { editor.commands.selectAll() })
+    fireEvent.click(screen.getByRole('button', { name: 'Link' }))
+    expect(screen.getByTestId('body-link-panel')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('host-lock'))
+    expect(screen.queryByTestId('body-link-panel')).toBeNull()
+    fireEvent.click(screen.getByTestId('host-lock'))
+    expect(screen.queryByTestId('body-link-panel')).toBeNull()
   })
 })
 

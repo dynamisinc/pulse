@@ -30,10 +30,12 @@ export const SLUG_CODE_MAX = 48
 /** The plain-text rule shown as helper text next to every payload field. */
 export const PLAIN_TEXT_HINT = 'Plain text only; < and > are not allowed.'
 
-// Control characters, line and paragraph separators, zero-width characters and bidi marks and
-// overrides: the set the server refuses in a payload string.
+// Mirrors the server's `ArticlePayloadReader.IsInvisibleOrControl` EXACTLY (plus `<` and `>`):
+// controls (U+0000-001F, U+007F-009F), U+00AD, U+061C, U+2028, U+2029, U+FEFF, U+200B-200F,
+// U+2060-2064, U+202A-202E, U+2066-2069. The server refuses (never repairs) a string with any of
+// them.
 // eslint-disable-next-line no-control-regex, @stylistic/max-len
-const FORBIDDEN = /[<>\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\u061c\ufeff]/g
+export const FORBIDDEN = /[<>\u0000-\u001f\u007f-\u009f\u00ad\u061c\u2028\u2029\ufeff\u200b-\u200f\u2060-\u2064\u202a-\u202e\u2066-\u2069]/g
 
 /** `value` with every forbidden character removed, cut to `max` code points. Not trimmed. */
 export function plainText(value: string, max: number): string {
@@ -128,7 +130,10 @@ export function articleProblems(draft: ContentWriteRequest): string[] {
   const needsAlt = draft.media.some(
     entry => (entry.role === 'hero' || entry.role === 'inline') && (entry.alt ?? '').trim() === '',
   )
-  if (needsAlt) problems.push(MESSAGES.alt)
+  const heroUnlisted = draft.heroMediaId !== null && !draft.media.some(
+    entry => entry.role === 'hero' && entry.mediaId === draft.heroMediaId,
+  )
+  if (needsAlt || heroUnlisted) problems.push(MESSAGES.alt)
   return problems
 }
 
