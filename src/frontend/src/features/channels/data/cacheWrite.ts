@@ -16,9 +16,9 @@
  *     `cancelRefetch: false`.
  *  3. THROTTLE THE FOLLOW-UP REFETCH (and skip it while the tab is hidden).
  *     `createRefetchScheduler` is a per-hook trailing-edge throttle: the first
- *     request in a window refetches immediately, later ones collapse into ONE trailing refetch when the
- *     window closes, so a burst of N frames costs at most one refetch cycle per
- *     `STREAM_REFETCH_WINDOW_MS`.
+ *     request in a window refetches immediately, later ones collapse into ONE
+ *     trailing refetch when the window closes, so a burst of N frames costs at
+ *     most one refetch cycle per `STREAM_REFETCH_WINDOW_MS`.
  *
  * THE RACE (a write while a fetch is in flight). The fetch resolves later with
  * a body read BEFORE the frame and overwrites the write. The fetch is NOT
