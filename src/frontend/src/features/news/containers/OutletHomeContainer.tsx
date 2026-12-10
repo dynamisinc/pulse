@@ -58,8 +58,11 @@ export function OutletHomeContainer({ outletSlug, stream }: OutletHomeContainerP
 
   if (notFound) return <ChannelNotFound />
   // Neutral loading until the outlet AND its list settle (same look as every not-found path).
-  if (lookup.kind === 'loading' || list.status === 'loading') return <NewsLoading />
+  // The lookup's error is checked BEFORE the list's loading state (as `ArticleContainer` does):
+  // otherwise a failed outlet list with a slow stories read shows loading, then swaps focus away.
+  if (lookup.kind === 'loading') return <NewsLoading />
   if (lookup.kind === 'error') return <NewsError onRetry={lookup.retry} />
+  if (list.status === 'loading') return <NewsLoading />
 
   const { outlet } = lookup
   return (

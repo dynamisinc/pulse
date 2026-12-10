@@ -25,8 +25,9 @@ import {
   world,
 } from './newsMountTestUtils'
 
+const exercise = vi.hoisted(() => ({ id: 'ex-1' }))
 vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
+  useExerciseContext: () => ({ exerciseId: exercise.id, timeZone: 'America/New_York' }),
 }))
 
 installScenarioClock()
@@ -40,9 +41,12 @@ function scrollTo(y: number) {
   fireEvent.scroll(window)
 }
 function fresh(n: number) {
+  // Distinct, increasing times (n minutes after 16:00, newer than the fixtures): a total order.
+  const minutes = String(n % 60).padStart(2, '0')
+  const hour = String(16 + Math.floor(n / 60)).padStart(2, '0')
   return articleFor(NEWSLINE, `fresh-${n}`, {
     headline: `Fresh ${n}`,
-    publishedScenarioTime: '2026-12-02T16:00:00Z',
+    publishedScenarioTime: `2026-12-02T${hour}:${minutes}:00Z`,
   })
 }
 type Stream = ReturnType<typeof newStream>
@@ -54,6 +58,7 @@ function publish(stream: Stream, ...items: ReturnType<typeof fresh>[]) {
 }
 
 beforeEach(() => {
+  exercise.id = 'ex-1'
   vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
   scrollTo(0)
 })
@@ -161,10 +166,18 @@ describe('H2: the hold-back works from an empty start', () => {
     expect(await screen.findByTestId('new-stories')).toHaveTextContent('120 new stories')
     expect(container.querySelector('[data-testid="home-main"]')?.innerHTML).toBe(before)
     await userEvent.click(screen.getByTestId('new-stories'))
-    await screen.findAllByRole('link', { name: /^Fresh 1\d\d$/ })
-    const hrefs = screen.getAllByRole('link').map(link => link.getAttribute('href'))
-      .filter(href => href?.includes('fresh-'))
-    expect(new Set(hrefs).size).toBeGreaterThan(0)
+    await screen.findAllByRole('link', { name: /^Fresh \d+$/ })
+    // The home reveals a page at a time; open every page, then read ALL rows in DOM order.
+    for (let guard = 0; guard < 40; guard += 1) {
+      const more = screen.queryByRole('button', { name: 'Load more' })
+      if (more === null) break
+      await userEvent.click(more)
+    }
+    const hrefs = screen.getAllByRole('link').map(link => link.getAttribute('href') ?? '')
+      .filter(href => href.includes('/fresh-'))
+    const ordered = hrefs.filter((href, index) => hrefs.indexOf(href) === index)
+    const expected = Array.from({ length: 120 }, (_, i) => `/news/newsline-7/fresh-${219 - i}`)
+    expect(ordered).toEqual(expected) // all 120, newest first, none duplicated or lost
     expect(screen.queryByTestId('new-stories')).toBeNull()
   })
 })
@@ -274,5 +287,89 @@ describe('L2: every not-found path looks the same before it resolves', () => {
     gate.resolve()
     await screen.findByRole('heading', { level: 1, name: A.headline })
     expect(document.querySelector('[data-skin-scope]')).not.toBeNull()
+  })
+})
+
+describe('M: an exercise switch resets the home baseline', () => {
+  it('the new exercise\'s first list is shown, never counted as arrivals', async () => {
+    const w = world({
+      lists: { 'newsline-7': [summaryOf(A), summaryOf(B), summaryOf(articleFor(NEWSLINE, 'story-c'))] },
+    })
+    installWorld(w)
+    renderNews('/news/newsline-7', {
+      options: quiet,
+      shell: <Go to="/news/newsline-7?switch=1" label="refresh" />,
+    })
+    await screen.findAllByRole('link', { name: A.headline })
+    scrollTo(600)
+    exercise.id = 'ex-2'
+    w.lists['newsline-7'] = [
+      summaryOf(articleFor(NEWSLINE, 'x-1', { headline: 'Other one' })),
+      summaryOf(articleFor(NEWSLINE, 'x-2', { headline: 'Other two' })),
+    ]
+    await userEvent.click(screen.getByRole('button', { name: 'refresh' }))
+    expect((await screen.findAllByRole('link', { name: 'Other one' })).length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('new-stories')).toBeNull()
+    expect(screen.queryByTestId('home-empty')).toBeNull()
+  })
+})
+
+describe('L: a failed outlet list is not hidden behind a slow stories read', () => {
+  it('shows the error view with focus on its heading while the list is still loading', async () => {
+    installWorld(world({ outlets: 'error', listGate: new Promise<void>(() => undefined) }))
+    renderNews('/news/newsline-7')
+    const error = await screen.findByTestId('news-error')
+    const h1 = error.querySelector('h1') as HTMLElement
+    expect(screen.queryByTestId('news-loading')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(h1))
+  })
+})
+
+describe('title sequence and focus after the neutral loading state', () => {
+  it('A -> B -> not-found -> back: the title follows every step', async () => {
+    installWorld(world({
+      items: { 'newsline-7/story-a': A, 'newsline-7/story-b': B },
+    }))
+    renderNews('/news/newsline-7/story-a', {
+      options: quiet,
+      shell: (
+        <>
+          <Go to="/news/newsline-7/story-a" label="to a" />
+          <Go to="/news/newsline-7/story-b" label="to b" />
+          <Go to="/news/newsline-7/missing" label="to missing" />
+        </>
+      ),
+    })
+    await waitFor(() => expect(document.title).toBe(A.headline))
+    await userEvent.click(screen.getByRole('button', { name: 'to b' }))
+    await waitFor(() => expect(document.title).toBe(B.headline))
+    await userEvent.click(screen.getByRole('button', { name: 'to missing' }))
+    await waitFor(() => expect(document.title).toBe('Page not found'))
+    await userEvent.click(screen.getByRole('button', { name: 'to a' }))
+    await waitFor(() => expect(document.title).toBe(A.headline))
+    await userEvent.click(screen.getByRole('button', { name: 'to missing' }))
+    await waitFor(() => expect(document.title).toBe('Page not found'))
+  })
+
+  it.each([
+    ['found', 'story-c', 'Headline of story-c'],
+    ['not-found', 'missing', 'Page not found'],
+  ])('focus lands on the page h1 once the neutral loading resolves (%s)', async (_n, slug, name) => {
+    const w = world({
+      items: { 'newsline-7/story-a': A, 'newsline-7/story-c': articleFor(NEWSLINE, 'story-c') },
+    })
+    installWorld(w)
+    renderNews('/news/newsline-7/story-a', {
+      options: quiet,
+      shell: <Go to={`/news/newsline-7/${slug}`} label="go" />,
+    })
+    await screen.findByRole('heading', { level: 1, name: A.headline })
+    const gate = deferred<void>()
+    w.itemGate = gate.promise
+    await userEvent.click(screen.getByRole('button', { name: 'go' }))
+    await screen.findByTestId('news-loading')
+    await act(async () => { gate.resolve() })
+    const h1 = await screen.findByRole('heading', { level: 1, name })
+    await waitFor(() => expect(document.activeElement).toBe(h1))
   })
 })

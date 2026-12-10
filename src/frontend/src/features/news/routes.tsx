@@ -28,6 +28,7 @@
  * World: participant. No COBRA, no MUI.
  */
 
+import { useExerciseContext } from '@/core/exerciseContext'
 import { ChannelNotFound } from '@/features/channels'
 import {
   ArticleContainer,
@@ -47,17 +48,20 @@ export interface NewsRouteViewProps {
 /** The view for `pathname`. Each container is keyed by its own params: no state crosses routes. */
 export function NewsRouteView({ pathname, stream, useViewTelemetry }: NewsRouteViewProps) {
   const match = matchNewsRoute(pathname)
+  // The exercise id is a React KEY only (never a URL): an exercise switch remounts the home, so
+  // its "already shown" baseline can never carry over to the new exercise's list.
+  const { exerciseId } = useExerciseContext()
   switch (match.kind) {
     case 'index':
       return <OutletIndexContainer />
     case 'home':
       return (
-        <OutletHomeContainer key={match.outletSlug} outletSlug={match.outletSlug} stream={stream} />
+        <OutletHomeContainer key={`${exerciseId}/${match.outletSlug}`} outletSlug={match.outletSlug} stream={stream} />
       )
     case 'article':
       return (
         <ArticleContainer
-          key={`${match.outletSlug}/${match.contentSlug}`}
+          key={`${exerciseId}/${match.outletSlug}/${match.contentSlug}`}
           outletSlug={match.outletSlug}
           contentSlug={match.contentSlug}
           stream={stream}

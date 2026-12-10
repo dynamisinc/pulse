@@ -163,4 +163,49 @@ describe('useHomeArrivals', () => {
     expect(new Set(ids).size).toBe(120)
     expect(result.current.pending).toHaveLength(0)
   })
+
+  it('a wholesale roll (no known row remains) re-baselines: never an empty page at any render', () => {
+    const o1 = summary({ id: 'o1' })
+    const o2 = summary({ id: 'o2' })
+    const n1 = summary({ id: 'n1' })
+    const n2 = summary({ id: 'n2' })
+    const n3 = summary({ id: 'n3' })
+    const log: { shown: string[]; pending: string[] }[] = []
+    const { result, rerender } = renderHook(
+      ({ items }) => {
+        const r = useHomeArrivals(items, true)
+        log.push({ shown: r.shown.map(i => i.id), pending: r.pending.map(i => i.id) })
+        return r
+      },
+      { initialProps: { items: [o1, o2] } },
+    )
+    rerender({ items: [n1, n2, n3] })
+    expect(result.current.shown.map(item => item.id)).toEqual(['n1', 'n2', 'n3'])
+    expect(result.current.pending).toHaveLength(0)
+    expect(log.every(entry => entry.shown.length > 0)).toBe(true)
+    expect(log.every(entry => entry.pending.length === 0)).toBe(true)
+    // Afterwards the new rows are the anchors: an arrival above them is held again.
+    rerender({ items: [fresh, n1, n2, n3] })
+    expect(result.current.pending.map(item => item.id)).toEqual(['fresh'])
+  })
+
+  it('a partial roll keeps the anchor logic (the remaining known row anchors)', () => {
+    const { result, rerender } = renderHook(
+      ({ items }) => useHomeArrivals(items, true),
+      { initialProps: { items: [a, b] } },
+    )
+    rerender({ items: [fresh, b, c] })
+    expect(result.current.pending.map(item => item.id)).toEqual(['fresh'])
+    expect(result.current.shown.map(item => item.id)).toEqual(['b', 'c'])
+  })
+
+  it('a known row retracted while new rows arrive: the survivor still anchors', () => {
+    const { result, rerender } = renderHook(
+      ({ items }) => useHomeArrivals(items, true),
+      { initialProps: { items: [a, b] } },
+    )
+    rerender({ items: [fresh, b] }) // a retracted, fresh arrived
+    expect(result.current.shown.map(item => item.id)).toEqual(['b'])
+    expect(result.current.pending.map(item => item.id)).toEqual(['fresh'])
+  })
 })

@@ -72,6 +72,15 @@ behind "N new stories". Known ids are exactly the shown rows. See the hook's hea
   `features/participant-shell/channelRouter/useChannelSwitchFocus.ts`) from a shared module, then
   switch this import.
 
+- (a) `features/channels/skin/SkinScope.tsx` nests an MUI `ThemeProvider` with a FUNCTION theme
+  while the participant world has no outer MUI theme, which logs four "no outer theme is present"
+  console errors on every news page load in a dev build. Foundation-owned; no visible effect.
+- (b) `news` is disabled by default in the mock channel-nav config
+  (`participant-shell/channelNavConfig.ts`), so a developer must enable it there to view `/news`
+  locally.
+- The article page's skip link is hidden with the clip pattern (not an offset) so it cannot draw
+  over the shell's nav; it was found in a real-browser check through the shell.
+
 ## Questions for the spec owner
 
 - Screen readers may speak the page title twice on a route change: once from focus landing on the

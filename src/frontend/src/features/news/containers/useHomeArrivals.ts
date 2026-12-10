@@ -19,6 +19,16 @@
  * (A backdated arrival that sorts below the last known row is shown at once: it cannot displace
  * anything the reader is looking at.)
  *
+ * THREE "no anchor" cases, told apart by `known` and `items` (see `splitArrivals`):
+ *   1. `known` is EMPTY (an empty first load, or every shown row was retracted and `items`
+ *      went empty, which re-derives `known` to empty): unknown rows are PENDING (held);
+ *   2. `known` is non-empty and `items` is EMPTY (the rows were retracted): nothing shown, and
+ *      the next publish is case 1;
+ *   3. `known` is non-empty, `items` is non-empty, and NONE of the known rows is in it (a
+ *      resync or refetch replaced the pages wholesale: the window rolled): re-baseline, show
+ *      all, nothing pending. Retracting every known row in the SAME update that brings new rows
+ *      is indistinguishable from this and also shows them (accepted).
+ *
  * AT THE TOP, with an empty list or not, `OutletHome` merges pending stories in place (nothing
  * is under the reader), so an empty home fills at once while the reader is at scroll top and
  * holds the burst behind "N new stories" once they have scrolled.
@@ -63,6 +73,11 @@ export function splitArrivals(
   items.forEach((item, index) => {
     if (known.has(item.id)) lastKnown = index
   })
+  // THE WINDOW ROLLED: the reader had rows, the list now has rows, and none is the same. A
+  // resync or a throttled refetch replaced the pages wholesale. Re-baseline: show them all, hold
+  // nothing (a jump here is accepted; an empty page is not). The old rows are NOT kept from a
+  // ref: one missing from `items` may have been retracted and must never linger.
+  if (known.size > 0 && items.length > 0 && lastKnown === -1) return { shown: items, pending: NONE }
   const shown: HomeItem[] = []
   const pending: HomeItem[] = []
   items.forEach((item, index) => {

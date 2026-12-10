@@ -148,3 +148,36 @@ describe('rail label', () => {
     expect(noRail.container.querySelector('footer')?.dataset.rail).toBe('false')
   })
 })
+
+describe('skip link hiding (browser finding: it was drawn over the shell nav)', () => {
+  const rules = pageCss.match(/\.skip\s*\{[^}]*\}/g) ?? []
+  const unfocused = rules[0] ?? ''
+  const focused = pageCss.match(/\.skip:focus[^{]*\{[^}]*\}/)?.[0] ?? ''
+
+  it('the unfocused rule hides with the clip pattern and has no offset-based hiding', () => {
+    expect(unfocused).not.toBe('')
+    expect(unfocused).not.toMatch(/\b(top|left|right|bottom)\s*:\s*-/)
+    expect(unfocused).not.toMatch(/\b(top|left)\s*:/)
+    expect(unfocused).toMatch(/clip-path:\s*inset\(50%\)/)
+    expect(unfocused).toMatch(/width:\s*1px/)
+  })
+
+  it('focused, it is a static in-page block with a 44px target and an outline', () => {
+    expect(focused).toMatch(/position:\s*static/)
+    expect(focused).toMatch(/min-height:\s*44px/)
+    expect(focused).toMatch(/outline:\s*3px/)
+    expect(focused).not.toMatch(/\b(top|left):/)
+  })
+
+  it('no other news stylesheet hides anything with a negative top/left offset', () => {
+    for (const file of [
+      'features/news/home/OutletHome.module.css',
+      'features/news/containers/containers.module.css',
+      'features/news/article/states/states.module.css',
+      'features/news/masthead/OutletMasthead.module.css',
+      'features/news/masthead/SectionNav.module.css',
+    ]) {
+      expect(readSrcFile(file)).not.toMatch(/\b(top|left)\s*:\s*-\d/)
+    }
+  })
+})
