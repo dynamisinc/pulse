@@ -15,7 +15,8 @@
   overflow-wrap: anywhere;
 }
 
-.title:focus {
+/* Focus lands here on every route change: ring it for keyboard users, not after a mouse click. */
+.title:focus-visible {
   outline: 3px solid var(--pulse-skin-text, #1c1c1c);
   outline-offset: 4px;
 }
