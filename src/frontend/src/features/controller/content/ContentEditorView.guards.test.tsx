@@ -40,7 +40,14 @@ vi.mock('@/features/controller/access/useCanControl', () => ({
   useCanStaffPin: () => true,
 }))
 
+const auth = vi.hoisted(() => ({ session: { role: 'controller' } as object | undefined }))
+vi.mock('@/core/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth')>()),
+  useOptionalSession: () => auth.session,
+}))
+
 beforeEach(() => {
+  auth.session = { role: 'controller' }
   resetContentMock()
   resetContentKindEditorsForTests()
 })
@@ -177,6 +184,18 @@ describe('leaving with unsaved text (M2)', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('never blocks, and never tries to save, once the session is gone (signed out)', async () => {
+    registerContentKindEditor('article', TestEditor)
+    const update = vi.spyOn(contentMock, 'update')
+    await mountInRouter()
+    auth.session = undefined
+    typeHeadline('typed, then the session expired') // the re-render sees no session
+    click('go-away')
+    expect(await screen.findByTestId('away')).toBeTruthy()
+    expect(screen.queryByTestId('leave-dialog')).toBeNull()
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('does not block when nothing is at risk', async () => {
     registerContentKindEditor('article', TestEditor)
     await mountInRouter()
@@ -275,6 +294,23 @@ describe('re-reading the item when a dialog opens (M6)', () => {
 })
 
 describe('Overwrite says what really happens (L1)', () => {
+  it('when the other person retracted: nothing is overwritten, edits kept until restored', async () => {
+    registerContentKindEditor('article', TestEditor)
+    const published = firstWithStatus('published')
+    await renderEditorView({ item: published })
+    typeHeadline('Held edit')
+    await contentMock.retract(published.id) // another controller
+    click('action-revise')
+    fireEvent.click(await screen.findByTestId('revise-kind-silent_rewrite'))
+    fireEvent.click(await screen.findByTestId('revise-dialog-confirm'))
+    await screen.findByTestId('conflict-banner')
+    click('conflict-overwrite')
+    const dialog = await screen.findByTestId('overwrite-dialog')
+    expect(dialog.textContent).toMatch(/Someone else retracted/)
+    expect(dialog.textContent).toMatch(/Nothing is overwritten/)
+    expect(dialog.textContent).toMatch(/cannot be saved until it is restored/)
+  })
+
   it('when the other person published: nothing is overwritten, the edits are kept for a revise', async () => {
     registerContentKindEditor('article', TestEditor)
     const update = vi.spyOn(contentMock, 'update')

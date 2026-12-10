@@ -38,7 +38,13 @@
  * button, so it is reachable without the chord.
  */
 
-import { useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -67,6 +73,7 @@ import type {
   JsonObject,
 } from '@/features/channels/contract'
 import { AttachToInjectDialog } from './AttachToInjectDialog'
+import { useOptionalSession } from '@/core/auth'
 import { NavigationGuard } from './NavigationGuard'
 import { useInDataRouter, useLeaveWarning } from './useLeaveGuards'
 import { ContentButton } from './ContentButton'
@@ -149,7 +156,12 @@ interface FreshCheck {
   readonly changed: boolean
   /** The action the dialog performs still applies to the item's current status. */
   readonly applicable: boolean
+  /** The re-read failed or timed out: the dialog opens anyway with a "could not re-check" note. */
+  readonly failed: boolean
 }
+
+/** How long Publish / Schedule wait for the re-read before opening without it. */
+const REREAD_TIMEOUT_MS = 4000
 
 const APPLICABLE: Readonly<Record<RereadType, (allowed: StatusActions) => boolean>> = {
   publish: allowed => allowed.canPublish,
@@ -192,7 +204,10 @@ export function ContentEditorView({
   // True from the click on Publish / Schedule until its dialog opens (saving, re-reading).
   const [opening, setOpening] = useState(false)
   // What the last re-read found when a dialog opened (see `reread`).
+  const hasSession = useOptionalSession() !== undefined
   const [fresh, setFresh] = useState<FreshCheck | null>(null)
+  // The dialog the user currently has open (a late re-read result applies only to this one).
+  const liveDialog = useRef<DialogState>(null)
   // While a publish / schedule / attach dialog is open (or opening) the text on screen is the text
   // that publishes: autosave is held and the editor and shell fields are read-only (review M1).
   const publishing = opening
@@ -256,40 +271,65 @@ export function ContentEditorView({
    * Saves any pending draft first (publishing / scheduling act on the SAVED item). `save()` joins
    * the serialized chain and sends nothing when there is nothing new. It then LOOPS, bounded, until
    * no change is pending, so an edit made while the save was in flight is saved too and the
-   * dialog never opens on older text (review M1).
+   * dialog never opens on older text (review M1). Giving up says so instead of staying silent.
    */
   const ensureSaved = async (): Promise<boolean> => {
     for (let attempt = 0; attempt < MAX_SAVE_PASSES; attempt += 1) {
       if (!(await editor.save())) return false
       if (!editor.hasPendingChanges()) return true
     }
-    return !editor.hasPendingChanges()
+    if (!editor.hasPendingChanges()) return true
+    setActionErrors(['Still saving. Try again.'])
+    return false
   }
 
   /**
-   * Re-reads the item before a dialog that acts on the server's CURRENT item (publish, schedule,
-   * retract, restore). When its version or status differs from what this view holds, the dialog
-   * shows a notice, and the fresh item is adopted into the view unless local edits are pending
-   * (review M6). `null` means the read failed (the error is shown and the dialog does not open).
+   * Re-reads the item for a dialog that acts on the server's CURRENT item (publish, schedule,
+   * retract, restore) and reports whether its version or status differs from this view's. It never
+   * throws: a failed read is `failed: true` (the server's transition rules stay the real gate and
+   * its refusal is shown in the dialog). It changes no state; the caller applies the result only if
+   * the dialog it was for is still the live one (review M6 and the re-read safety rule).
    */
-  const reread = async (type: RereadType): Promise<FreshCheck | null> => {
+  const fetchFresh = async (type: RereadType): Promise<FreshCheck> => {
     const known = editor.itemNow()
-    if (known === null) return { item: null, changed: false, applicable: true }
+    if (known === null) return { item: null, changed: false, applicable: true, failed: false }
     try {
       const current = await actions.get(known.id)
       const changed = current.version !== known.version || current.status !== known.status
-      if (changed && !editor.hasPendingChanges()) editor.adopt(current)
-      return { item: current, changed, applicable: APPLICABLE[type](actionsFor(current.status)) }
-    } catch (error) {
-      setActionErrors(errorMessages(error))
-      return null
+      return {
+        item: current,
+        changed,
+        applicable: APPLICABLE[type](actionsFor(current.status)),
+        failed: false,
+      }
+    } catch {
+      return { item: null, changed: false, applicable: true, failed: true }
     }
+  }
+
+  /** Applies a re-read result: adopt a changed item when no local edits would be lost. */
+  const applyFresh = (check: FreshCheck): void => {
+    const adoptable = check.changed && check.item !== null && !editor.hasPendingChanges()
+    if (adoptable && check.item !== null) editor.adopt(check.item)
+    setFresh(check)
   }
 
   const open = async (next: NonNullable<DialogState>): Promise<void> => {
     setActionErrors([])
     setFresh(null)
     const publishLike = next.type === 'publish' || next.type === 'schedule'
+    if (next.type === 'retract' || next.type === 'restore') {
+      // Safety controls open AT ONCE; the re-read runs behind the open dialog and is ignored if
+      // the dialog was closed or replaced, or the item view changed, by the time it returns.
+      const itemId = editor.itemNow()?.id
+      liveDialog.current = next
+      setDialog(next)
+      void fetchFresh(next.type).then(check => {
+        if (liveDialog.current !== next || editor.itemNow()?.id !== itemId) return
+        applyFresh(check)
+      })
+      return
+    }
     if (publishLike || next.type === 'attach') setOpening(true)
     try {
       if (publishLike || next.type === 'attach') {
@@ -301,13 +341,16 @@ export function ContentEditorView({
           setActionErrors([readiness.message ?? 'This item is not ready to publish.'])
           return
         }
+        const timedOut: FreshCheck = { item: null, changed: false, applicable: true, failed: true }
+        const check = await Promise.race([
+          fetchFresh(next.type as RereadType),
+          new Promise<FreshCheck>(resolve => {
+            setTimeout(() => resolve(timedOut), REREAD_TIMEOUT_MS)
+          }),
+        ])
+        applyFresh(check)
       }
-      if (next.type === 'publish' || next.type === 'schedule'
-        || next.type === 'retract' || next.type === 'restore') {
-        const check = await reread(next.type)
-        if (check === null) return
-        setFresh(check)
-      }
+      liveDialog.current = next
       setDialog(next)
     } finally {
       setOpening(false)
@@ -332,11 +375,14 @@ export function ContentEditorView({
     else setDialog({ type: 'discard', why: 'Your changes could not be saved.' })
   }
 
-  const close = (): void => setDialog(null)
+  const close = (): void => {
+    liveDialog.current = null
+    setDialog(null)
+  }
 
   const afterPublish = (result: ContentPublishResponse): void => {
     editor.adopt(result.item)
-    setDialog(null)
+    close()
     onNotice(result.sideEffectWarnings.length > 0
       ? `Published. ${result.sideEffectWarnings.join(' ')}`
       : 'Published.')
@@ -373,6 +419,13 @@ export function ContentEditorView({
   const staleBlocked = fresh !== null && !fresh.applicable
   /** What to show inside a re-read dialog when the item changed or the action no longer applies. */
   const staleNotice = (type: RereadType): ReactNode => {
+    if (fresh?.failed) {
+      return (
+        <Box data-testid="stale-item-notice" sx={{ fontSize: 13, fontWeight: 600 }}>
+          Could not re-check this item. The server will refuse if it has changed.
+        </Box>
+      )
+    }
     if (fresh === null || fresh.item === null || (!fresh.changed && fresh.applicable)) return null
     const now = `"${fresh.item.headline}", ${STATUS_TONES[fresh.item.status].label.toLowerCase()}`
     return (
@@ -388,7 +441,8 @@ export function ContentEditorView({
 
   // Leaving the page (tab close, in-app navigation) must not lose text: warn while changes are
   // pending, held (revise), refused or in conflict (review M2). Dialog states never count.
-  const atRisk = canEditFields
+  // With no session (expired, signed out) never block: the app is redirecting to sign-in.
+  const atRisk = hasSession && canEditFields
     && (saveState === 'dirty' || saveState === 'saving' || saveState === 'error' || conflict !== null)
   useLeaveWarning(atRisk)
   const guardWhy = conflict !== null
@@ -671,7 +725,7 @@ export function ContentEditorView({
                 <ContentButton
                   kind="primary"
                   icon={faBolt}
-                  label="Publish now"
+                  label={opening ? 'Checking…' : 'Publish now'}
                   testId="action-publish"
                   disabled={frozen || blockedByRank}
                   onClick={() => void open({ type: 'publish' })}
@@ -778,7 +832,7 @@ export function ContentEditorView({
           onClose={close}
           onDone={scheduled => {
             editor.adopt(scheduled)
-            setDialog(null)
+            close()
             onNotice('Scheduled. It publishes at the scenario time you chose.')
           }}
         />
@@ -791,11 +845,11 @@ export function ContentEditorView({
           onClose={close}
           onDone={revised => {
             editor.adopt(revised)
-            setDialog(null)
+            close()
             onNotice('Revision published.')
           }}
           onConflict={(current, messages) => {
-            setDialog(null)
+            close()
             editor.reportConflict(current, messages)
           }}
         />
@@ -808,7 +862,7 @@ export function ContentEditorView({
           onClose={close}
           onDone={retractedItem => {
             editor.adopt(retractedItem)
-            setDialog(null)
+            close()
             onNotice('Retracted. Participants now see a notice that it was retracted.')
           }}
         />
@@ -824,7 +878,7 @@ export function ContentEditorView({
           onClose={close}
           onConfirm={async () => {
             editor.adopt(await actions.restore(dialogItem.id))
-            setDialog(null)
+            close()
             onNotice('Restored. It is live for participants again.')
           }}
         >
@@ -842,6 +896,7 @@ export function ContentEditorView({
           onClose={close}
           onConfirm={async () => {
             await actions.remove(item.id)
+            editor.discardPending() // the item is gone: nothing may be flushed on unmount
             onNotice(`Deleted "${item.headline}".`)
             onBack()
           }}
@@ -859,7 +914,7 @@ export function ContentEditorView({
           onClose={close}
           onConfirm={async () => {
             editor.adopt(await actions.unschedule(item.id))
-            setDialog(null)
+            close()
             onNotice('Unscheduled. It is a draft again.')
           }}
         >
@@ -879,7 +934,7 @@ export function ContentEditorView({
           onClose={close}
           onConfirm={async () => {
             await editor.overwrite()
-            setDialog(null)
+            close()
           }}
         >
           {overwriteText(item.headline, conflict?.current?.status ?? null)}
@@ -903,7 +958,7 @@ export function ContentEditorView({
           onClose={close}
           onConfirm={async () => {
             editor.discardPending()
-            setDialog(null)
+            close()
             onBack()
           }}
         >
@@ -916,7 +971,7 @@ export function ContentEditorView({
           attach={attach}
           onClose={close}
           onDone={() => {
-            setDialog(null)
+            close()
             onNotice('Added to the inject queue.')
           }}
         />
