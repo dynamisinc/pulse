@@ -57,7 +57,13 @@ const OUTLETS: StaffOutletDto[] = MOCK_OUTLETS.map((outlet, index) => ({
 }))
 
 function refOf(outlet: StaffOutletDto): MutableItem['outlet'] {
-  return { id: outlet.id, channelId: outlet.channelId, slug: outlet.slug, name: outlet.name, skinKey: outlet.skinKey }
+  return {
+    id: outlet.id,
+    channelId: outlet.channelId,
+    slug: outlet.slug,
+    name: outlet.name,
+    skinKey: outlet.skinKey,
+  }
 }
 
 function slugOf(headline: string): string {
@@ -196,11 +202,17 @@ function applyFields(item: MutableItem, body: ContentWriteRequest, outlet: Staff
   }
 }
 
-function stampRevision(item: MutableItem, kind: 'edit' | 'update' | 'correction' | 'silent_rewrite', note: string | null): void {
+type RevisionKind = 'edit' | 'update' | 'correction' | 'silent_rewrite'
+
+function stampRevision(item: MutableItem, kind: RevisionKind, note: string | null): void {
   item.revisionCount += 1
-  item.revisionLog = [...item.revisionLog, { number: item.revisionCount, kind, scenarioTime: nowIso(), note }]
+  const entry = { number: item.revisionCount, kind, scenarioTime: nowIso(), note }
+  item.revisionLog = [...item.revisionLog, entry]
   if (kind === 'update' || kind === 'correction') {
-    item.revisions = [...item.revisions, { number: item.revisionCount, kind, scenarioTime: nowIso(), note }]
+    item.revisions = [
+      ...item.revisions,
+      { number: item.revisionCount, kind, scenarioTime: nowIso(), note },
+    ]
   }
 }
 
@@ -394,7 +406,9 @@ export const contentMockControls = {
   failNext(error: ContentApiError): void {
     pendingFailure = error
   },
-  /** Applies a change as if another controller made it: bumps the version under the caller's feet. */
+  /**
+   * Applies a change as if another controller made it: bumps the version under the caller's feet.
+   */
   touchBehindBack(id: string): void {
     const item = items.find(candidate => candidate.id === id)
     if (item) item.version += 1

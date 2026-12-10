@@ -4,15 +4,19 @@
  * The "Channel content" list (story 17 AC "List"; ENGINE DRAFTS AC). STAFF world: COBRA fields and
  * buttons, FontAwesome, MUI 9 `sx`-only; presentational (the shell owns the data and the polling).
  *
- *  - FILTERS: channel, outlet, status, kind and "Mine" (client-side; the API has no such filter).
+ *  - FILTERS: channel, outlet, status, kind and "Last changed by me" (client-side; the API has no
+ *    such filter, and the staff DTO carries the LAST ACTOR, not the author, so the label says so).
  *  - ROWS: status as ICON + TEXT + colour (`ContentStatusChip`, never colour alone), an "Engine
  *    draft" flag for `origin: engine` drafts (published only by a controller action, NWS-022), the
  *    kind, headline, channel / outlet, a scenario / wall time pair where there is one, and
  *    "Featured #n" / "Background" tags (staff only, XC-002).
  *  - ACTIONS: Preview for everyone. A controller also gets Edit (draft / scheduled), Revise
- *    (published) or Open (retracted); a kind with no registered editor shows a DISABLED "No editor
- *    for this kind" instead, never a crash. Read-only roles get NO mutating control: absent, not
- *    disabled (COR-015 parity).
+ *    (published) or Open (retracted) on EVERY row. A kind with no registered editor says "No editor
+ *    for this kind" on the row and opens as "Manage": the item view still offers Publish, Schedule,
+ *    Unschedule, Retract, Restore, Delete and Feature (review H-1), only editing needs an editor.
+ *    Read-only roles get NO mutating control: absent, not disabled (COR-015 parity).
+ *  - TRUNCATION (review M-5): the service asks for `limit` rows; when exactly that many come back a
+ *    note says so ("Showing the newest N. Filter to narrow.").
  *  - A polite status line announces the row count when it changes, so the live list is not silent
  *    to a screen reader and does not thrash on every poll.
  */
@@ -58,6 +62,8 @@ export interface ContentListProps {
   readonly onPreview: (item: ChannelContentStaffDto) => void
   readonly loading: boolean
   readonly failed: boolean
+  /** The page size requested from the API; reaching it means the list may be cut off. */
+  readonly limit?: number
 }
 
 export function ContentList({
@@ -73,9 +79,13 @@ export function ContentList({
   onPreview,
   loading,
   failed,
+  limit,
 }: ContentListProps) {
-  const set = (patch: Partial<ContentListFilters>): void => onFiltersChange({ ...filters, ...patch })
-  const visible = filters.mine && me !== undefined ? items.filter(item => item.actingHumanId === me) : items
+  const set = (patch: Partial<ContentListFilters>): void =>
+    onFiltersChange({ ...filters, ...patch })
+  const visible = filters.mine && me !== undefined
+    ? items.filter(item => item.actingHumanId === me)
+    : items
   const outletChoices = outlets.filter(outlet => filters.channel === '' || outlet.channelId === filters.channel)
 
   return (
@@ -108,7 +118,9 @@ export function ContentList({
           slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'filter-outlet' } }}
         >
           <option value="">All outlets</option>
-          {outletChoices.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}
+          {outletChoices.map(outlet => (
+            <option key={outlet.id} value={outlet.id}>{outlet.name}</option>
+          ))}
         </CobraTextField>
         <CobraTextField
           select
@@ -119,7 +131,9 @@ export function ContentList({
           slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'filter-status' } }}
         >
           <option value="">All statuses</option>
-          {CONTENT_STATUSES.map(status => <option key={status} value={status}>{STATUS_TONES[status].label}</option>)}
+          {CONTENT_STATUSES.map(status => (
+            <option key={status} value={status}>{STATUS_TONES[status].label}</option>
+          ))}
         </CobraTextField>
         <CobraTextField
           select
@@ -139,13 +153,18 @@ export function ContentList({
             onChange={event => set({ mine: event.target.checked })}
             data-testid="filter-mine"
           />
-          Mine
+          Last changed by me
         </Box>
       </Box>
 
       <Box role="status" aria-live="polite" data-testid="content-count" sx={{ fontSize: 12, color: 'text.secondary' }}>
         {loading ? 'Loading content…' : `${visible.length} ${visible.length === 1 ? 'item' : 'items'}`}
       </Box>
+      {limit !== undefined && items.length >= limit ? (
+        <Box data-testid="content-truncated" sx={{ fontSize: 12, color: 'text.secondary' }}>
+          {`Showing the newest ${limit}. Filter to narrow.`}
+        </Box>
+      ) : null}
       {failed ? (
         <Box role="alert" data-testid="content-list-error" sx={{ fontSize: 13 }}>
           The content list could not be refreshed. Showing the last rows; trying again.
@@ -162,7 +181,9 @@ export function ContentList({
             const engine = isEngineDraft(item)
             const editorExists = hasEditor(item.kind)
             const owner = nameOf(item.actingHumanId)
-            const openLabel = item.status === 'published' ? 'Revise' : item.status === 'retracted' ? 'Open' : 'Edit'
+            const openLabel = !editorExists
+              ? 'Manage'
+              : item.status === 'published' ? 'Revise' : item.status === 'retracted' ? 'Open' : 'Edit'
             return (
               <Box
                 component="li"
@@ -230,13 +251,14 @@ export function ContentList({
                     </Box>
                   ) : null}
                   <span data-testid="content-owner">
-                    {owner ? `By ${owner}${item.actingHumanId === me ? ' (you)' : ''}` : item.origin === 'controller' ? '' : `Origin: ${item.origin}`}
+                    {owner ? `Last changed by ${owner}${item.actingHumanId === me ? ' (you)' : ''}` : item.origin === 'controller' ? '' : `Origin: ${item.origin}`}
                   </span>
                 </Box>
 
                 {engine ? (
                   <Box sx={{ fontSize: 12, color: 'text.secondary' }} data-testid="engine-draft-note">
-                    Only a controller can publish this. The engine review queue is the primary place to review it.
+                    Only a controller can publish this. The engine review queue is the primary place
+                    to review it.
                   </Box>
                 ) : null}
 
@@ -249,24 +271,18 @@ export function ContentList({
                     onClick={() => onPreview(item)}
                   />
                   {canControl ? (
-                    editorExists ? (
-                      <ContentButton
-                        icon={item.status === 'published' ? faPenToSquare : faPen}
-                        label={openLabel}
-                        ariaLabel={`${openLabel} ${item.headline}`}
-                        testId="row-open"
-                        onClick={() => onOpen(item)}
-                      />
-                    ) : (
-                      <ContentButton
-                        icon={faPen}
-                        label="No editor for this kind"
-                        ariaLabel={`No editor for this kind: ${item.headline}`}
-                        disabled
-                        testId="row-no-editor"
-                        onClick={() => undefined}
-                      />
-                    )
+                    <ContentButton
+                      icon={item.status === 'published' ? faPenToSquare : faPen}
+                      label={openLabel}
+                      ariaLabel={`${openLabel} ${item.headline}`}
+                      testId="row-open"
+                      onClick={() => onOpen(item)}
+                    />
+                  ) : null}
+                  {canControl && !editorExists ? (
+                    <Box component="span" data-testid="row-no-editor" sx={{ fontSize: 12, color: 'text.secondary' }}>
+                      No editor for this kind
+                    </Box>
                   ) : null}
                 </Box>
               </Box>

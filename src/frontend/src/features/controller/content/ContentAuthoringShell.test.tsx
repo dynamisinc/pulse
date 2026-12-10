@@ -7,16 +7,21 @@
  *
  *   - List: rows with status as TEXT + ICON, the "Engine draft" flag, filters (status);
  *   - Editor slot: a registered kind opens its editor (new and edit); a kind with no editor shows a
- *     disabled "No editor for this kind" button and a row without Edit, never a crash;
+ *     disabled "No editor for this kind" New button, and its rows still OPEN (as "Manage") into the
+ *     item view with the placeholder where the editor would be, never a crash (review H-1);
+ *   - list truncation note at the page limit, "Last changed by" wording, a 401 in words;
  *   - registration rules: a second different component for a kind throws; the same one is a no-op;
- *   - Save draft persists through the mock and never publishes; a stale save is a 409 -> reload prompt;
+ *   - Save draft persists through the mock and never publishes; a stale save is a 409 -> reload
+ *   prompt;
  *   - Read-only (COR-015 parity): no New group, no Edit, no editor, a "View only" note.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { ContentAuthoringShell } from './ContentAuthoringShell'
-import { contentMockControls, resetContentMock } from './contentMock'
+import type { ChannelContentStaffDto } from '@/features/channels/contract'
+import { contentMock, contentMockControls, resetContentMock } from './contentMock'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import {
   registerContentKindEditor,
   resetContentKindEditorsForTests,
@@ -58,6 +63,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetContentKindEditorsForTests()
 })
 
@@ -77,7 +83,8 @@ describe('ContentAuthoringShell: list', () => {
     const rows = await screen.findAllByTestId('content-row')
     expect(rows.length).toBeGreaterThan(3)
     expect(screen.getAllByTestId('engine-draft-flag').length).toBeGreaterThanOrEqual(1)
-    expect(within(rows[0] as HTMLElement).getByText(/Draft|Scheduled|Published|Retracted/)).toBeTruthy()
+    const firstRow = within(rows[0] as HTMLElement)
+    expect(firstRow.getByText(/Draft|Scheduled|Published|Retracted/)).toBeTruthy()
 
     fireEvent.change(screen.getByTestId('filter-status'), { target: { value: 'scheduled' } })
     await waitFor(() => {
@@ -87,14 +94,48 @@ describe('ContentAuthoringShell: list', () => {
     })
   })
 
-  it('shows a disabled "No editor for this kind" button, and no crash, when no editor is registered', async () => {
+  it('shows a disabled New button, and rows that still open as "Manage", when no editor is registered', async () => {
     renderRunSheet(<ContentAuthoringShell />)
     await screen.findAllByTestId('content-row')
     const article = screen.getByTestId('new-kind-article') as HTMLButtonElement
     expect(article.disabled).toBe(true)
     expect(article.textContent).toMatch(/No editor for this kind/)
     expect(screen.getAllByTestId('row-no-editor').length).toBeGreaterThan(0)
-    expect(screen.queryByTestId('row-open')).toBeNull()
+    const row = screen.getAllByTestId('content-row').find(r => r.textContent?.includes('Shelter hours extended'))
+    const open = within(row as HTMLElement).getByTestId('row-open')
+    expect(open.textContent).toBe('Manage')
+    fireEvent.click(open)
+    expect(await screen.findByTestId('no-editor-row')).toBeTruthy()
+    expect(screen.getByTestId('action-publish')).toBeTruthy()
+    expect(screen.getByTestId('action-delete')).toBeTruthy()
+  })
+
+  it('words the owner as "Last changed by" and the filter to match', async () => {
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+    expect(screen.getByText('Last changed by me')).toBeTruthy()
+    expect(screen.queryByText(/^Mine$/)).toBeNull()
+  })
+})
+
+describe('ContentAuthoringShell: list limit (M-5)', () => {
+  it('asks the server for 200 rows and notes a full page', async () => {
+    const list = vi.spyOn(contentMock, 'list')
+    const many = contentMockControls.snapshot()
+    list.mockResolvedValue(Array.from({ length: 200 }, (_, index) => ({
+      ...(many[index % many.length] as ChannelContentStaffDto),
+      id: `bulk-${index}`,
+    })))
+    renderRunSheet(<ContentAuthoringShell />)
+    expect((await screen.findByTestId('content-truncated')).textContent)
+      .toBe('Showing the newest 200. Filter to narrow.')
+    list.mockRestore()
+  })
+
+  it('shows no note below the limit', async () => {
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+    expect(screen.queryByTestId('content-truncated')).toBeNull()
   })
 })
 
@@ -150,5 +191,14 @@ describe('ContentAuthoringShell: read-only console (COR-015 parity)', () => {
     expect(screen.queryByTestId('row-open')).toBeNull()
     expect(screen.queryByTestId('test-editor')).toBeNull()
     expect(screen.getAllByTestId('row-preview').length).toBeGreaterThan(0)
+  })
+})
+
+describe('ContentAuthoringShell: accessibility', () => {
+  it('has no serious axe violation in the list view', async () => {
+    registerContentKindEditor('article', TestArticleEditor)
+    const { container } = renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+    expect(await seriousAxeViolations(container)).toEqual([])
   })
 })

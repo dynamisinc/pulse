@@ -60,7 +60,8 @@ export function RetractDialog({ item, onClose, onDone }: RetractDialogProps) {
       onCancel={onClose}
     >
       <Box sx={{ fontSize: 14 }}>
-        <strong>{item.headline}</strong> is live. Retracting removes it for participants right away; they will
+        <strong>{item.headline}</strong> is live. Retracting removes it for participants right away;
+        they will
         see only a notice that it was retracted. You can restore it afterwards.
       </Box>
       <CobraTextField

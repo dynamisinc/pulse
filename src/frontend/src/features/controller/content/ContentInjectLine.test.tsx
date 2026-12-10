@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------------
  * Story 17 AC "Attach to inject": the run-sheet row for a `content` inject shows channel, outlet,
  * headline and a Preview link (`?preview={id}`), rendered by `RunSheetRow`. Story 16 does not
- * exist yet, so `contentItemIdOf` must stay inert for every inject kind that is not a content inject
+ * exist yet, so `contentItemIdOf` must stay inert for every inject kind that is not a content
+ * inject
  * carrying a `contentItemId`, and the "Add to inject queue" control must be absent until story 16
  * registers its handler.
  */
@@ -49,15 +50,20 @@ describe('RunSheetRow content line', () => {
     isMine: false,
   }
 
+  const renderRow = (item: unknown): void => {
+    const props = { ...rowProps, item, onSelect: noop } as unknown as RowProps
+    renderRunSheet(<ul><RunSheetRow {...props} /></ul>)
+  }
+
   it('renders nothing extra for an ordinary inject', async () => {
-    renderRunSheet(<ul><RunSheetRow {...({ ...rowProps, item: makeItem(), onSelect: noop } as unknown as RowProps)} /></ul>)
+    renderRow(makeItem())
     expect(await screen.findByTestId('row-title')).toBeTruthy()
     expect(screen.queryByTestId('row-content-line')).toBeNull()
   })
 
   it('shows channel, outlet, headline and a Preview link for a content inject', async () => {
     const item = { ...makeItem(), kind: 'content', contentItemId: ITEM_ID }
-    renderRunSheet(<ul><RunSheetRow {...({ ...rowProps, item, onSelect: noop } as unknown as RowProps)} /></ul>)
+    renderRow(item)
     expect(await screen.findByTestId('row-content-headline')).toHaveProperty(
       'textContent',
       'Shelter hours extended through the weekend',

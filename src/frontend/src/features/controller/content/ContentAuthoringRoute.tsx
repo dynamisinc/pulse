@@ -9,6 +9,9 @@
  * is hoisted in `features/app-shell/routes.tsx`, and a nested one would miss an exercise switch);
  * a test that mounts this directly supplies the provider, a query client and a router.
  *
+ * `./editors` is imported for its side effects: it is the one place kind editors register, so they
+ * are loaded whenever this route is.
+ *
  * `?preview={contentItemId}` (the run sheet's Preview link for a `content` inject) opens that
  * item's participant preview on arrival.
  */
@@ -18,6 +21,7 @@ import { StaffShellFrame } from '@/features/staffShell/StaffShellFrame'
 import { StaffHeader } from '@/features/staffShell/components/StaffHeader'
 import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
 import { ToolstripProvider } from '@/features/staffShell/toolRegistry'
+import './editors'
 import { ContentAuthoringShell } from './ContentAuthoringShell'
 import { CONTENT_AUTHORING_ROUTE } from './routeMeta'
 

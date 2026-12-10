@@ -3,8 +3,10 @@
  * ---------------------------------------------------------------------------
  * "Schedule" (story 17, "Publish controls" + "Publish options", FC-7a). STAFF world.
  *
- * The controller picks a SCENARIO time (a `datetime-local` read in the EXERCISE time zone, since the
- * input carries no zone) and the dialog shows it back as a scenario / wall PAIR, so nobody has to do
+ * The controller picks a SCENARIO time (a `datetime-local` read in the EXERCISE time zone, since
+ * the
+ * input carries no zone) and the dialog shows it back as a scenario / wall PAIR, so nobody has to
+ * do
  * the arithmetic. A time already past in scenario time is refused here and by the server. The
  * delivery options chosen here are PERSISTED with the schedule and replayed when the scheduler
  * publishes (FC-7a); a kind that owns its delivery options sends none and keeps what is persisted.
@@ -37,6 +39,7 @@ export interface ScheduleDialogProps {
   readonly ownsDeliveryOptions: boolean
   readonly suggestedSeverity: AlertSeverity | null
   readonly outletHandle: string | null
+  readonly outletHandleLoading?: boolean
   readonly onClose: () => void
   readonly onDone: (item: ChannelContentStaffDto) => void
 }
@@ -52,6 +55,7 @@ export function ScheduleDialog({
   ownsDeliveryOptions,
   suggestedSeverity,
   outletHandle,
+  outletHandleLoading = false,
   onClose,
   onDone,
 }: ScheduleDialogProps) {
@@ -101,7 +105,8 @@ export function ScheduleDialog({
       onCancel={onClose}
     >
       <Box sx={{ fontSize: 14 }}>
-        <strong>{item.headline}</strong> will publish by itself at the scenario time you choose. Nothing goes out
+        <strong>{item.headline}</strong> will publish by itself at the scenario time you choose.
+        Nothing goes out
         now.
       </Box>
       <CobraTextField
@@ -121,7 +126,8 @@ export function ScheduleDialog({
       ) : null}
       {ownsDeliveryOptions ? (
         <Box sx={{ fontSize: 12, color: 'text.secondary' }} data-testid="schedule-owns-delivery">
-          This kind sets its own alert and post delivery in the editor, so there are no extra options here.
+          This kind sets its own alert and post delivery in the editor, so there are no extra
+          options here.
         </Box>
       ) : (
         <PublishOptionsFields
@@ -131,6 +137,7 @@ export function ScheduleDialog({
           outletName={item.outlet.name}
           permalink={item.permalink}
           outletHandle={outletHandle}
+          outletHandleLoading={outletHandleLoading}
           severitySuggested={suggestedSeverity !== null}
           error={optionError}
         />

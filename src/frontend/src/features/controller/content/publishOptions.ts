@@ -11,17 +11,29 @@
  *  - "Post from @{handle}" is UNCHECKED by default (D4-004). Its text is editable and starts as the
  *    headline; the live link-card preview shows the item's title and outlet.
  *  - A kind that `ownsDeliveryOptions` (weather) never gets this block: `toPublishOptions` returns
- *    `null` for it, so the call carries no options and the server resolves them from the payload
- *    `delivery` block (FC-7a). Two sets of controls cannot conflict.
+ *    `null` for it, so the call carries no options. The server (`PublishOptionsResolver`, first
+ *    non-null wins) then uses the options PERSISTED on the item at schedule time if there are any,
+ *    and only otherwise the kind descriptor's reading of the payload `delivery` block (FC-7a).
+ *    Persisted options therefore take precedence over the payload block. Two sets of controls
+ *    cannot conflict in the UI, but a persisted set can outrank a later payload edit.
+ *  - Publishing a SCHEDULED item defaults to KEEPING the options chosen at schedule time
+ *    (`null` on the call = the server falls back to the persisted ones); the controller must
+ *    choose "Replace them" to send explicit options, which replace the persisted set entirely.
  */
 
-import type {
-  ChannelContentStaffDto,
-  PublishAlertOptions,
-  PublishOptions,
+import {
+  ALERT_SEVERITIES,
+  type ChannelContentStaffDto,
+  type PublishAlertOptions,
+  type PublishOptions,
 } from '@/features/channels/contract'
 
 export type AlertSeverity = PublishAlertOptions['severity']
+
+/** Narrows a form value to an alert severity (no cast). */
+export function isAlertSeverity(value: string): value is AlertSeverity {
+  return (ALERT_SEVERITIES as readonly string[]).includes(value)
+}
 
 export interface PublishOptionsState {
   readonly raiseAlert: boolean
@@ -32,7 +44,10 @@ export interface PublishOptionsState {
   readonly postText: string
 }
 
-/** Longest alert headline / post text the form accepts (the shell's alert bar and a post stay short). */
+/**
+ * Longest alert headline / post text the form accepts (the shell's alert bar and a post stay
+ * short).
+ */
 export const ALERT_HEADLINE_MAX = 200
 export const POST_TEXT_MAX = 280
 
@@ -51,9 +66,11 @@ export function defaultPublishOptionsState(
 }
 
 /**
- * The wire options for the state, or `null` for a kind that owns its delivery options. With the
- * generic block shown the options are ALWAYS explicit (both halves null when nothing is checked),
- * so what the dialog shows is what the server does.
+ * The wire options for the state, or `null` for a kind that owns its delivery options (the call
+ * then carries none and the server resolves persisted-then-descriptor options). With the generic
+ * block shown the options are ALWAYS explicit (both halves null when nothing is checked), so what
+ * the dialog shows is what the server does. A caller that wants the server's persisted options
+ * (publishing a scheduled item and keeping them) simply sends `null` instead of calling this.
  */
 export function toPublishOptions(
   state: PublishOptionsState,
@@ -67,7 +84,8 @@ export function toPublishOptions(
     alert: state.raiseAlert
       ? {
         severity: state.alertSeverity,
-        // Verbatim content headline unless the controller edited it (null = the funnel uses the item's).
+        // Verbatim content headline unless the controller edited it (null = the funnel uses the
+        // item's).
         headline: headline === '' || headline === item.headline ? null : headline,
         expiresScenarioTime: null,
       }

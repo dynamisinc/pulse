@@ -68,7 +68,8 @@ export function AttachToInjectDialog({ item, attach, onClose, onDone }: AttachTo
       maxWidth="xs"
     >
       <div>
-        <strong>{item.headline}</strong> joins the run sheet as a content inject. It publishes when the inject
+        <strong>{item.headline}</strong> joins the run sheet as a content inject. It publishes when
+        the inject
         fires, not now.
       </div>
       <CobraTextField

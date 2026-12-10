@@ -36,7 +36,8 @@ export function ScenarioWallPair({ scenarioTime, wall, testId = 'scenario-wall-p
       sx={{ display: 'inline-flex', gap: 1, flexWrap: 'wrap', fontSize: 12, color: 'text.secondary' }}
     >
       <span>
-        <strong>Scenario</strong> <time dateTime={scenarioTime}>{formatScenarioTime(instant, timeZone)}</time>
+        <strong>Scenario</strong>
+        <time dateTime={scenarioTime}>{formatScenarioTime(instant, timeZone)}</time>
       </span>
       <span aria-hidden="true">·</span>
       <span>

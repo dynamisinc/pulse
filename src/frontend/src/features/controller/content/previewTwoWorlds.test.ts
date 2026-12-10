@@ -3,8 +3,10 @@
  * ---------------------------------------------------------------------------
  * Two-worlds scan for "Preview as participant" (story 17, COR-041). Reads the REAL source of the
  * participant-world preview (Vite `?raw`) and fails if it imports the COBRA theme, staff styled
- * components, staff tokens, MUI, or the staff folders around it; and checks it styles through its own CSS Module
- * (the module's `--pulse-skin-*` variables are owned by the skin system's tests). The mirror rule (the staff folder
+ * components, staff tokens, MUI, or the staff folders around it; and checks it styles through its
+ * own CSS Module
+ * (the module's `--pulse-skin-*` variables are owned by the skin system's tests). The mirror rule
+ * (the staff folder
  * must not carry participant skins) is the staff pane's, whose source must not import skins itself.
  */
 import { describe, expect, it } from 'vitest'

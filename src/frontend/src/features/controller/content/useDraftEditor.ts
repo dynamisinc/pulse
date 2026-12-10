@@ -18,25 +18,49 @@
  * SAVE STATE (shown ambiently by the shell): idle -> dirty -> saving -> saved | error | conflict.
  *  - error     the server refused (a 400): `validation.messages` carries its words; the draft stays
  *              dirty and autosave pauses until the next edit.
- *  - conflict  a 409 (a stale version, or the item moved on): autosave STOPS. `conflict` carries the
- *              server's message and the item as it is now; `reload()` adopts it, discarding local edits.
+ *  - conflict  a 409 (a stale version, or the item moved on): autosave STOPS. `conflict` carries
+ *  the
+ *              server's message and the item as it is now; `reload()` adopts it, discarding local
+ *              edits.
  *
  * Edits made while a save is in flight are never lost: the draft keeps them, the version advances,
  * and the state returns to dirty so the next autosave sends them.
+ *
+ * SYNCHRONOUS REFS (story 17 review H-2). `draftRef` / `itemRef` are the source of truth and are
+ * written the moment something changes (in `change`, `adopt`, a save result), never after a render.
+ * So an editor that calls `onChange(patch)` and then `onSave()` in the SAME handler saves the
+ * patched
+ * body, and Publish then publishes it.
+ *
+ * SAVES ARE SERIALIZED (review M-1). Every `save()` joins ONE promise chain; each link reads the
+ * refs when it RUNS, so a save queued behind an in-flight one uses the version the previous one
+ * returned (and sends nothing at all when the previous one already covered the change). No two PUTs
+ * ever carry the same version.
+ *
+ * LEAVING (review M-2). `hasPendingChanges()` + `save()` let the shell flush before "Back to list";
+ * unmounting also flushes a pending create / edit draft (a revise draft is only held locally, so
+ * the shell confirms before discarding it).
+ *
+ * `draftEpoch` (editor contract) changes ONLY when the draft is replaced wholesale (`adopt`,
+ * `reload`, `overwrite`), never for an ordinary change or a save's version advance, so a rich-text
+ * editor can tell an external reset from the echo of its own change.
+ *
+ * CONFLICT (review M-6). `overwrite()` keeps what the controller typed and re-sends it on top of
+ * the
+ * server's current version (the 409 body's item), after the shell's confirmation.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ChannelContentStaffDto,
   ContentKind,
   ContentWriteRequest,
 } from '@/features/channels/contract'
-import type { ContentSaveState, ContentValidation } from './kindEditors'
+import type { ContentEditorMode, ContentSaveState, ContentValidation } from './kindEditors'
 import { errorMessages } from './contentErrors'
 import { blankDraft, isCreatable, toWriteRequest } from './draftModel'
 import { useContentActions } from './useContentData'
 import { ContentApiError } from './types'
-import type { ContentEditorMode } from './kindEditors'
 
 /** How long the draft must sit still before it autosaves. */
 export const AUTOSAVE_DELAY_MS = 1200
@@ -62,6 +86,8 @@ export interface UseDraftEditorResult {
   readonly saveState: ContentSaveState
   readonly validation: ContentValidation
   readonly conflict: DraftConflict | null
+  /** Changes only when the draft is replaced wholesale (adopt, reload, overwrite). */
+  readonly draftEpoch: number
   /** Merges a change into the draft (any field, including the shell-owned ones). */
   readonly change: (patch: Partial<Omit<ContentWriteRequest, 'kind' | 'version'>>) => void
   /**
@@ -69,12 +95,29 @@ export interface UseDraftEditorResult {
    * nothing to save), `false` when the save was refused or hit a conflict.
    */
   readonly save: () => Promise<boolean>
+  /**
+   * The working copy right now (the ref, so it is current inside the handler that just changed it).
+   */
+  readonly draftNow: () => ContentWriteRequest
+  /** Whether something was changed since the last save / adopt (read at call time). */
+  readonly hasPendingChanges: () => boolean
+  /** Marks everything as discarded so leaving does not flush it (the shell's "Discard changes"). */
+  readonly discardPending: () => void
   /** Adopts the server's current item and drops local edits (the 409 reload prompt). */
   readonly reload: () => Promise<void>
+  /**
+   * Keeps what was typed and re-sends it over the server's current version (the 409 body's item,
+   * or a fresh read). For a published item no PUT is made: the version advances and the held
+   * changes stay for the next revise. Resolves `true` when the conflict is cleared.
+   */
+  readonly overwrite: () => Promise<boolean>
   /** Adopts an item the shell obtained elsewhere (after a revise, a feature, a publish ...). */
   readonly adopt: (item: ChannelContentStaffDto) => void
   /** Surfaces a 409 raised outside this hook (the Revise dialog). */
-  readonly reportConflict: (current: ChannelContentStaffDto | null, messages: readonly string[]) => void
+  readonly reportConflict: (
+    current: ChannelContentStaffDto | null,
+    messages: readonly string[],
+  ) => void
 }
 
 const NO_MESSAGES: ContentValidation = { messages: [] }
@@ -90,41 +133,50 @@ export function useDraftEditor({
     initialItem ? toWriteRequest(initialItem) : blankDraft(kind, defaultOutletId))
   const [saveState, setSaveState] = useState<ContentSaveState>('idle')
   const [validation, setValidation] = useState<ContentValidation>(NO_MESSAGES)
-  const [conflict, setConflict] = useState<DraftConflict | null>(null)
+  const [conflict, setConflictState] = useState<DraftConflict | null>(null)
+  const [draftEpoch, setDraftEpoch] = useState(0)
 
   const mode: ContentEditorMode = item === null ? 'create' : item.status === 'published' ? 'revise' : 'edit'
 
-  // Refs so the debounced save and an in-flight save always see the latest values.
+  // Refs are the source of truth: written synchronously wherever the value changes.
   const draftRef = useRef(draft)
   const itemRef = useRef(item)
+  const conflictRef = useRef<DraftConflict | null>(null)
   const changeCount = useRef(0)
-  const inflight = useRef<Promise<boolean> | null>(null)
   const lastSaved = useRef(0)
+  const chain = useRef<Promise<boolean>>(Promise.resolve(true))
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Keep the refs current AFTER each render (never write a ref during render).
-  useLayoutEffect(() => {
-    draftRef.current = draft
-    itemRef.current = item
-  })
 
   const clearTimer = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = null
   }, [])
 
-  useEffect(() => clearTimer, [clearTimer])
+  const writeDraft = useCallback((next: ContentWriteRequest): void => {
+    draftRef.current = next
+    setDraft(next)
+  }, [])
+
+  const writeItem = useCallback((next: ChannelContentStaffDto | null): void => {
+    itemRef.current = next
+    setItem(next)
+  }, [])
+
+  const writeConflict = useCallback((next: DraftConflict | null): void => {
+    conflictRef.current = next
+    setConflictState(next)
+  }, [])
 
   // A new draft takes the default outlet as soon as outlets load (it is '' until then).
   useEffect(() => {
     if (itemRef.current === null && draftRef.current.outletId === '' && defaultOutletId !== '') {
-      setDraft(current => (current.outletId === '' ? { ...current, outletId: defaultOutletId } : current))
+      writeDraft({ ...draftRef.current, outletId: defaultOutletId })
     }
-  }, [defaultOutletId])
+  }, [defaultOutletId, writeDraft])
 
-  const save = useCallback(async (): Promise<boolean> => {
-    clearTimer()
-    // A save already in flight (an autosave): wait for it, then save only what changed since.
-    if (inflight.current) await inflight.current
+  /** One save, run when its turn comes on the chain. Never throws. */
+  const runSave = useCallback(async (): Promise<boolean> => {
+    if (conflictRef.current !== null) return false
     const current = itemRef.current
     // Only a draft or scheduled item is saved in place. A published item changes through the Revise
     // dialog, a retracted one only by restore: neither has anything to save here.
@@ -136,42 +188,39 @@ export function useDraftEditor({
     }
     // Nothing new since the last successful save: no empty revision (the server logs every edit).
     if (current !== null && changeCount.current === lastSaved.current) return true
-    const run = async (): Promise<boolean> => {
-      setSaveState('saving')
-      setValidation(NO_MESSAGES)
-      const startedAt = changeCount.current
-      const body = draftRef.current
-      try {
-        const saved = current === null
-          ? await actions.create(body)
-          : await actions.update(current.id, { ...body, version: current.version })
-        setItem(saved)
-        itemRef.current = saved
-        // Keep whatever was typed meanwhile; only the concurrency token advances.
-        setDraft(latest => ({ ...latest, version: saved.version }))
-        draftRef.current = { ...draftRef.current, version: saved.version }
-        lastSaved.current = startedAt
-        setSaveState(changeCount.current === startedAt ? 'saved' : 'dirty')
-        return true
-      } catch (error) {
-        if (error instanceof ContentApiError && error.kind === 'conflict') {
-          setConflict({ messages: errorMessages(error), current: error.current })
-          setSaveState('conflict')
-        } else {
-          setValidation({ messages: errorMessages(error) })
-          setSaveState('error')
-        }
-        return false
-      }
-    }
-    const pending = run()
-    inflight.current = pending
+    setSaveState('saving')
+    setValidation(NO_MESSAGES)
+    // Snapshot the body and the counter TOGETHER (both are refs, current at this instant).
+    const startedAt = changeCount.current
+    const body = draftRef.current
     try {
-      return await pending
-    } finally {
-      inflight.current = null
+      const saved = current === null
+        ? await actions.create(body)
+        : await actions.update(current.id, { ...body, version: current.version })
+      writeItem(saved)
+      // Keep whatever was typed meanwhile; only the concurrency token advances.
+      writeDraft({ ...draftRef.current, version: saved.version })
+      lastSaved.current = startedAt
+      setSaveState(changeCount.current === startedAt ? 'saved' : 'dirty')
+      return true
+    } catch (error) {
+      if (error instanceof ContentApiError && error.kind === 'conflict') {
+        writeConflict({ messages: errorMessages(error), current: error.current })
+        setSaveState('conflict')
+      } else {
+        setValidation({ messages: errorMessages(error) })
+        setSaveState('error')
+      }
+      return false
     }
-  }, [actions, clearTimer])
+  }, [actions, writeConflict, writeDraft, writeItem])
+
+  const save = useCallback((): Promise<boolean> => {
+    clearTimer()
+    const next = chain.current.then(runSave, runSave)
+    chain.current = next
+    return next
+  }, [clearTimer, runSave])
 
   // Autosave: debounce after the last change, only while dirty, never in conflict, never in revise.
   useEffect(() => {
@@ -183,28 +232,42 @@ export function useDraftEditor({
     return clearTimer
   }, [draft, saveState, mode, save, clearTimer])
 
+  // Leaving the editor must not drop a pending create / edit draft (a revise draft is held locally
+  // and the shell asks before discarding it).
+  const flushOnUnmount = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    flushOnUnmount.current = () => {
+      const current = itemRef.current
+      const pending = changeCount.current !== lastSaved.current
+      const savable = current === null ? isCreatable(draftRef.current) : current.status !== 'published'
+      if (pending && savable && conflictRef.current === null) void save()
+    }
+  }, [save])
+  useEffect(() => () => {
+    clearTimer()
+    flushOnUnmount.current()
+  }, [clearTimer])
+
   const change = useCallback((patch: Partial<Omit<ContentWriteRequest, 'kind' | 'version'>>): void => {
     changeCount.current += 1
-    setDraft(currentDraft => ({ ...currentDraft, ...patch }))
+    writeDraft({ ...draftRef.current, ...patch })
     setSaveState(state => (state === 'conflict' ? state : 'dirty'))
-  }, [])
+  }, [writeDraft])
 
   const adopt = useCallback((next: ChannelContentStaffDto): void => {
     clearTimer()
-    setItem(next)
-    itemRef.current = next
-    const fresh = toWriteRequest(next)
-    setDraft(fresh)
-    draftRef.current = fresh
+    writeItem(next)
+    writeDraft(toWriteRequest(next))
     changeCount.current += 1
     lastSaved.current = changeCount.current
-    setConflict(null)
+    writeConflict(null)
     setValidation(NO_MESSAGES)
     setSaveState('saved')
-  }, [clearTimer])
+    setDraftEpoch(epoch => epoch + 1)
+  }, [clearTimer, writeConflict, writeDraft, writeItem])
 
   const reload = useCallback(async (): Promise<void> => {
-    const known = conflict?.current ?? null
+    const known = conflictRef.current?.current ?? null
     if (known !== null) {
       adopt(known)
       return
@@ -216,15 +279,75 @@ export function useDraftEditor({
     } catch (error) {
       setValidation({ messages: errorMessages(error) })
     }
-  }, [actions, adopt, conflict?.current])
+  }, [actions, adopt])
 
-  const reportConflict = useCallback((current: ChannelContentStaffDto | null, messages: readonly string[]): void => {
-    setConflict({ messages, current })
+  const overwrite = useCallback(async (): Promise<boolean> => {
+    const id = itemRef.current?.id
+    if (id === undefined) return false
+    clearTimer()
+    try {
+      const latest = conflictRef.current?.current ?? await actions.get(id)
+      const mine = { ...draftRef.current, version: latest.version }
+      setSaveState('saving')
+      setValidation(NO_MESSAGES)
+      if (latest.status === 'draft' || latest.status === 'scheduled') {
+        const saved = await actions.update(id, mine)
+        writeItem(saved)
+        writeDraft({ ...mine, version: saved.version })
+        changeCount.current += 1
+        lastSaved.current = changeCount.current
+        setSaveState('saved')
+      } else {
+        // Published (revised through the dialog) or retracted: no PUT. The held changes stay and
+        // ride the next revise on top of the server's current version.
+        writeItem(latest)
+        writeDraft(mine)
+        setSaveState('dirty')
+      }
+      writeConflict(null)
+      setDraftEpoch(epoch => epoch + 1)
+      return true
+    } catch (error) {
+      if (error instanceof ContentApiError && error.kind === 'conflict') {
+        writeConflict({ messages: errorMessages(error), current: error.current })
+        setSaveState('conflict')
+      } else {
+        setValidation({ messages: errorMessages(error) })
+        setSaveState('conflict')
+      }
+      return false
+    }
+  }, [actions, clearTimer, writeConflict, writeDraft, writeItem])
+
+  const reportConflict = useCallback((
+    current: ChannelContentStaffDto | null,
+    messages: readonly string[],
+  ): void => {
+    writeConflict({ messages, current })
     setSaveState('conflict')
-  }, [])
+  }, [writeConflict])
+
+  const draftNow = useCallback((): ContentWriteRequest => draftRef.current, [])
+  const hasPendingChanges = useCallback(
+    (): boolean => changeCount.current !== lastSaved.current,
+    [],
+  )
+
+  const discardPending = useCallback((): void => {
+    clearTimer()
+    lastSaved.current = changeCount.current
+  }, [clearTimer])
 
   return useMemo(
-    () => ({ mode, draft, item, saveState, validation, conflict, change, save, reload, adopt, reportConflict }),
-    [mode, draft, item, saveState, validation, conflict, change, save, reload, adopt, reportConflict],
+    () => ({
+      mode, draft, item, saveState, validation, conflict, draftEpoch,
+      change, save, draftNow, hasPendingChanges, discardPending, reload, overwrite, adopt,
+      reportConflict,
+    }),
+    [
+      mode, draft, item, saveState, validation, conflict, draftEpoch,
+      change, save, draftNow, hasPendingChanges, discardPending, reload, overwrite, adopt,
+      reportConflict,
+    ],
   )
 }

@@ -22,7 +22,7 @@ Kind-specific editors plug in; this folder owns everything around them.
 ```tsx
 import { registerContentKindEditor, type ContentKindEditorProps } from '@/features/controller/content'
 
-function ArticleEditor({ draft, onChange, onPayloadChange, readOnly, validation }: ContentKindEditorProps) {
+function ArticleEditor({ draft, onChange, onPayloadChange, readOnly, validation, draftEpoch }: ContentKindEditorProps) {
   // Controlled: render from `draft`, report edits with `onChange` / `onPayloadChange`.
   // Staff chrome only (COBRA + FontAwesome). Omit mutating controls when `readOnly` (absent, not disabled).
 }
@@ -31,14 +31,49 @@ registerContentKindEditor('article', ArticleEditor)                       // onc
 registerContentKindEditor('weather_product', WeatherEditor, { ownsDeliveryOptions: true })
 ```
 
+**Where the import goes.** Kind editors load on `/staff/content` through ONE file,
+`editors.ts` in this folder (imported by `ContentAuthoringRoute`). Each channel story adds its own
+`import '.../registerXEditor'` line there; nothing else in this folder names a channel.
+
+### The editor props (`ContentKindEditorProps`)
+
+| Prop | Meaning |
+|---|---|
+| `kind`, `mode` | The kind; `'create'` (not yet saved), `'edit'` (draft / scheduled, autosaved), `'revise'` (published: edits are held locally and sent only by the Revise dialog). |
+| `draft` | The working copy, a COMPLETE write body (controlled). Always carries the current `version`. |
+| `item` | The item as last read from the server, `null` while a new draft was never saved. |
+| `outlet` | The draft's `StaffOutletDto` (name, handle, skin), `null` until outlets load. `useContentOutlets` is exported from the barrel. |
+| `draftEpoch` | Changes ONLY when the shell replaces the draft wholesale (reload, adopt after publish / revise / feature, conflict overwrite), never for an ordinary change or a save's version advance. A rich-text editor re-initialises when it changes and treats every other `draft` change as the echo of its own edit. |
+| `onChange(patch)`, `onPayloadChange(payload)` | Merge a change; marks the draft dirty and schedules the autosave. Calling `onChange(...)` then `onSave()` in one handler saves the new text. |
+| `onSave()` | Saves now (joins the serialized save chain); never publishes. |
+| `saveState` | `idle` / `dirty` / `saving` / `saved` / `error` / `conflict`. |
+| `validation` | `{ messages }`: the server's refusal as a FLAT list of readable messages. **There are no field keys**: show them together near the top of the form; do not try to attach one to an input. |
+| `readOnly` | True for a retracted item, a role without write access, and WHILE A VERSION CONFLICT IS OPEN. Render fields read-only and omit your own mutating controls. |
+| `ownsDeliveryOptions` | Whether this kind registered `ownsDeliveryOptions`. |
+
+### Registration options (`RegisterContentKindEditorOptions`)
+
+- `ownsDeliveryOptions?: boolean`: hides the generic "Raise alert / Post from @outlet" block and sends
+  no `PublishOptions` on the call. The server then applies `PublishOptionsResolver` (first non-null
+  wins): the call's options, else the options PERSISTED at schedule time, else the kind descriptor's
+  reading of the payload `delivery` block. So **persisted schedule-time options outrank a payload
+  edited later** (a note for the story-16 and weather owners).
+- `suggestAlert?: (item) => { severity } | null`: pre-fills the alert severity as a suggestion only.
+- `isReadyToPublish?: (draft) => { ready: boolean, message?: string }`: checked on the saved working
+  copy before Publish or Schedule opens; when not ready the dialog does not open and `message` is shown.
+
+### Rules
+
 - One editor per kind; a different component for the same kind throws, the same one is a no-op.
 - The shell owns outlet, featured rank, background tag, autosave, version conflicts, validation
-  display, publish / schedule / revise / retract and the participant preview. The editor owns the
-  kind's own fields only.
-- `ownsDeliveryOptions: true` hides the generic "Raise alert / Post from @outlet" block; the kind's
-  own `delivery` payload is used (FC-7a).
-- A kind with no editor shows a disabled "No editor for this kind" row, never a crash.
-- A published item is never autosaved: edits are held locally and sent by the Revise dialog (`mode: 'revise'`).
+  display, publish / schedule / revise / retract, the participant preview and leaving safely. The
+  editor owns the kind's own fields only.
+- A kind with NO editor still opens ("Manage"): the placeholder stands where the editor would be and
+  Publish, Schedule, Unschedule, Retract, Restore, Delete and Feature all work. Only editing (Save,
+  Revise, the draft fields) needs an editor.
+- A published item is never autosaved: edits are held and sent by the Revise dialog. A revise that
+  changes only staff-only fields (background tag, payload) defaults to NOT moving the "Updated" time.
+- Publishing a SCHEDULED item defaults to keeping the options chosen at schedule time.
 
 ## Story 16 (content injects)
 
@@ -51,5 +86,17 @@ inject carrying a `contentItemId`.
 - Read-only roles (`useCanControl()` false) get the list and preview and no mutating control.
 - Scenario time with a wall-clock pair in the staff UI; participants see scenario time only.
 - The preview is participant world: `previewTwoWorlds.test.ts` scans it for COBRA / MUI imports.
-- Tests: `ContentAuthoringShell.test.tsx` (includes a test-only editor proving the slot),
-  `ContentInjectLine.test.tsx`, `previewTwoWorlds.test.ts`.
+- Tests: `ContentAuthoringShell.test.tsx` and `ContentEditorView.test.tsx` (a test-only editor proves the
+  slot and the props contract), `useDraftEditor.test.tsx`, `ContentDialogs.test.tsx`,
+  `ParticipantContentPreview.test.tsx`, `previewTwoWorlds.test.ts`, `ContentInjectLine.test.tsx`, and
+  pure units for `publishOptions`, `zonedTime` (DST gap and ambiguous hour), `draftModel`, `contentService`.
+
+## Known limits
+
+- The list polls every 4 s (no push) and asks for the newest 200 rows; a full page shows a note.
+- The wall time beside a scheduled scenario time is an ESTIMATE ("about"): a pause or time jump moves it.
+- Unschedule does not clear the delivery options persisted at schedule time on the server; the staff
+  DTO does not expose them, so the dialogs say so and a draft publish always sends explicit options.
+- Validation messages carry no field keys (the API returns a flat list).
+- The in-memory mock does not simulate sanitization (the preview sanitizes regardless) or persisted options.
+- Gate 1 review Lows 9, 10 and 11 were deliberately left as they are (see the review thread for their text).

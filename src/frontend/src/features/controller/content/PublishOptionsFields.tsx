@@ -8,7 +8,8 @@
  *  - RAISE ALERT (unchecked): severity + headline. The headline starts as the content headline
  *    VERBATIM (D4-010) and the severity as the kind's suggestion; both are suggestions, and nothing
  *    is raised unless the box is checked.
- *  - POST FROM @{handle} (unchecked, D4-004): editable text and a LIVE link-card preview of what the
+ *  - POST FROM @{handle} (unchecked, D4-004): editable text and a LIVE link-card preview of what
+ *  the
  *    post will carry (the item's title and the outlet's name). Without a paired account the option
  *    is shown disabled with the reason.
  *
@@ -26,6 +27,7 @@ import { ALERT_SEVERITIES } from '@/features/channels/contract'
 import {
   ALERT_HEADLINE_MAX,
   POST_TEXT_MAX,
+  isAlertSeverity,
   type AlertSeverity,
   type PublishOptionsState,
 } from './publishOptions'
@@ -39,6 +41,8 @@ export interface PublishOptionsFieldsProps {
   readonly permalink: string
   /** The outlet's paired persona handle (no leading "@"), or `null` when it has none. */
   readonly outletHandle: string | null
+  /** True while the personas that could supply that handle are still loading. */
+  readonly outletHandleLoading?: boolean
   /** True when the severity came from the kind's `DefaultAlertMapping` suggestion. */
   readonly severitySuggested: boolean
   readonly error: string | null
@@ -57,6 +61,7 @@ export function PublishOptionsFields({
   outletName,
   permalink,
   outletHandle,
+  outletHandleLoading = false,
   severitySuggested,
   error,
 }: PublishOptionsFieldsProps) {
@@ -92,7 +97,10 @@ export function PublishOptionsFields({
               size="small"
               label="Severity"
               value={state.alertSeverity}
-              onChange={event => set({ alertSeverity: event.target.value as AlertSeverity })}
+              onChange={event => {
+                const value = event.target.value
+                if (isAlertSeverity(value)) set({ alertSeverity: value })
+              }}
               helperText={severitySuggested
                 ? 'Suggested by this kind. It is only a suggestion; nothing is raised unless this box is checked.'
                 : undefined}
@@ -131,8 +139,10 @@ export function PublishOptionsFields({
           {handleLabel}
         </Box>
         {!outletHandle ? (
-          <Box id={`${id}-nohandle`} sx={{ pl: 3, fontSize: 12, color: 'text.secondary' }}>
-            This outlet has no paired Social account, so there is nothing to post from.
+          <Box id={`${id}-nohandle`} data-testid="option-no-handle" sx={{ pl: 3, fontSize: 12, color: 'text.secondary' }}>
+            {outletHandleLoading
+              ? 'Checking this outlet\'s paired Social account…'
+              : 'This outlet has no paired Social account, so there is nothing to post from.'}
           </Box>
         ) : null}
         {state.postFromOutlet && outletHandle ? (

@@ -36,16 +36,31 @@ function partsOffsetMs(instant: Date, timeZone: string): number {
   return asUtc - Math.floor(instant.getTime() / 1000) * 1000
 }
 
-/** The instant a zone-local wall reading ("yyyy-MM-ddTHH:mm") denotes, or `null` when unparseable. */
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The instant a zone-local wall reading ("yyyy-MM-ddTHH:mm") denotes, or `null` when unparseable.
+ *
+ * DST edges follow the "compatible" rule (what `Temporal` and most calendars do):
+ *  - an AMBIGUOUS reading (the hour that happens twice when clocks go back) takes the EARLIER
+ *    instant (the first pass, still on daylight time);
+ *  - a reading in the GAP (the hour that never happens when clocks go forward) is moved FORWARD by
+ *    the gap, i.e. read with the offset in force just before it (02:30 becomes 03:30).
+ */
 export function zonedLocalToInstant(local: string, timeZone: string): Date | null {
   const match = LOCAL_PATTERN.exec(local.trim())
   if (!match) return null
   const [, year, month, day, hour, minute] = match.map(Number)
   const guess = Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1, hour ?? 0, minute ?? 0)
-  const first = guess - partsOffsetMs(new Date(guess), timeZone)
-  // One refinement handles a zone whose offset differs between the guess and the answer (DST edges).
-  const second = guess - partsOffsetMs(new Date(first), timeZone)
-  const result = new Date(second)
+  if (Number.isNaN(guess)) return null
+  const wanted = local.trim()
+  const before = guess - partsOffsetMs(new Date(guess - DAY_MS), timeZone)
+  const after = guess - partsOffsetMs(new Date(guess + DAY_MS), timeZone)
+  const real = [before, after]
+    .filter(candidate => instantToZonedLocal(new Date(candidate), timeZone) === wanted)
+    .sort((left, right) => left - right)
+  const chosen = real[0] ?? before
+  const result = new Date(chosen)
   return Number.isNaN(result.getTime()) ? null : result
 }
 
@@ -55,14 +70,26 @@ export function instantToZonedLocal(instant: Date, timeZone: string): string {
   return shifted.toISOString().slice(0, 16)
 }
 
-/** The wall-clock instant a scenario instant will occur at, assuming the clock keeps running 1:1. */
+/**
+ * The wall-clock instant a scenario instant will occur at, assuming the clock keeps running 1:1.
+ */
 export function wallEquivalent(scenarioInstant: Date): Date {
   return new Date(Date.now() + (scenarioInstant.getTime() - scenarioNow().getTime()))
 }
 
-const wallFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const wallFormat = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+})
 
-/** A wall-clock instant for staff ("Dec 2, 2026, 3:30 PM" in the viewer's locale and zone). */
+/**
+ * A wall-clock instant for staff in the VIEWER's locale and zone, with the zone named
+ * ("Dec 2, 2026, 3:30 PM EST"), so it is never mistaken for the exercise zone.
+ */
 export function formatWall(instant: Date | string): string {
   const date = typeof instant === 'string' ? new Date(instant) : instant
   return Number.isNaN(date.getTime()) ? '' : wallFormat.format(date)

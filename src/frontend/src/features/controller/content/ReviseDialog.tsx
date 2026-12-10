@@ -12,6 +12,14 @@
  * A note is required for Update and Correction (the server refuses without one). The body sent is
  * the editor's draft as `fields`, whose `version` is the version being revised (a stale one is a
  * 409 the shell turns into the reload prompt).
+ *
+ * UPDATED TIME (review M-4). "Show an Updated time to participants" is checked by default and sent
+ * as `touchUpdatedStamp: false` only when unchecked. The shell unchecks it up front when the only
+ * changes are staff-only (the background tag, the payload), because then nothing a participant
+ * reads
+ * changed. The server honours the flag for every revise kind: unchecked, `UpdatedScenarioTime` does
+ * not move, and an update / correction also adds NO participant-visible revision entry (so the note
+ * is not shown either): the text below says so.
  */
 
 import { useId, useState } from 'react'
@@ -29,17 +37,27 @@ export interface ReviseDialogProps {
   readonly item: ChannelContentStaffDto
   /** The editor's working copy; its `version` is the version being revised. */
   readonly draft: ContentWriteRequest
+  /** Whether "show an Updated time" starts checked (false when only staff-only fields changed). */
+  readonly defaultTouchStamp?: boolean
   readonly onClose: () => void
   /** Called with the server's revised item; a 409 is thrown to the shell through `onConflict`. */
   readonly onDone: (item: ChannelContentStaffDto) => void
   readonly onConflict: (current: ChannelContentStaffDto | null, messages: readonly string[]) => void
 }
 
-export function ReviseDialog({ item, draft, onClose, onDone, onConflict }: ReviseDialogProps) {
+export function ReviseDialog({
+  item,
+  draft,
+  defaultTouchStamp = true,
+  onClose,
+  onDone,
+  onConflict,
+}: ReviseDialogProps) {
   const actions = useContentActions()
   const name = useId()
   const [kind, setKind] = useState<ReviseKind>('update')
   const [note, setNote] = useState('')
+  const [touchStamp, setTouchStamp] = useState(defaultTouchStamp)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<readonly string[]>([])
   const choice = REVISE_CHOICES.find(entry => entry.kind === kind)
@@ -55,6 +73,7 @@ export function ReviseDialog({ item, draft, onClose, onDone, onConflict }: Revis
         kind,
         ...(needsNote ? { note: note.trim() } : {}),
         fields: draft,
+        ...(touchStamp ? {} : { touchUpdatedStamp: false }),
       })
       onDone(revised)
     } catch (error) {
@@ -82,7 +101,8 @@ export function ReviseDialog({ item, draft, onClose, onDone, onConflict }: Revis
       onCancel={onClose}
     >
       <Box sx={{ fontSize: 14 }}>
-        Your changes to <strong>{item.headline}</strong> go live as soon as you confirm. Choose what participants
+        Your changes to <strong>{item.headline}</strong> go live as soon as you confirm. Choose what
+        participants
         will see.
       </Box>
       <Box component="fieldset" sx={{ border: 0, m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
@@ -110,6 +130,23 @@ export function ReviseDialog({ item, draft, onClose, onDone, onConflict }: Revis
             </span>
           </Box>
         ))}
+      </Box>
+      <Box component="label" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', fontSize: 14 }}>
+        <input
+          type="checkbox"
+          checked={touchStamp}
+          onChange={event => setTouchStamp(event.target.checked)}
+          data-testid="revise-touch-stamp"
+          style={{ marginTop: 4 }}
+        />
+        <span>
+          <strong>Show an &quot;Updated&quot; time to participants</strong>
+          <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }} data-testid="revise-touch-note">
+            {touchStamp
+              ? 'The "Updated" time moves to now.'
+              : 'Participants see no "Updated" time and no revision entry for this change (staff-only changes, such as the background tag, do not need one).'}
+          </Box>
+        </span>
       </Box>
       {needsNote ? (
         <CobraTextField

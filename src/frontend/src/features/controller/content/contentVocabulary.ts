@@ -31,7 +31,8 @@ export interface StatusTone {
 }
 
 /**
- * The tone colours are the COBRA light-theme palette values (`text.muted`, an amber, `success.main`,
+ * The tone colours are the COBRA light-theme palette values (`text.muted`, an amber,
+ * `success.main`,
  * `error.main`), each >= 3:1 against white as a non-text mark; the WORD stays in `text.primary`.
  */
 export const STATUS_TONES: Readonly<Record<ContentStatus, StatusTone>> = {
@@ -110,7 +111,8 @@ export function actionsFor(status: ContentStatus): StatusActions {
     canRestore: status === 'retracted',
     canRevise: status === 'published',
     canFeature: status === 'published',
-    // Delete is a soft delete; a PUBLISHED item is retracted first (never deleted out from under readers).
+    // Delete is a soft delete; a PUBLISHED item is retracted first (never deleted out from under
+    // readers).
     canDelete: status !== 'published',
     canAttachToInject: status === 'draft' || status === 'scheduled',
   }

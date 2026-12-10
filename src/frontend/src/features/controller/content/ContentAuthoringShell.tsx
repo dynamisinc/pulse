@@ -39,6 +39,7 @@ import {
   hasContentKindEditor,
   subscribeContentKindEditors,
 } from './kindEditors'
+import { CONTENT_LIST_LIMIT } from './contentService'
 import { useContentList, useContentOutlets } from './useContentData'
 import { CONTENT_KINDS, type ChannelContentStaffDto, type ContentKind } from '@/features/channels/contract'
 import { EMPTY_FILTERS, type ContentListFilters } from './types'
@@ -69,7 +70,11 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
   const { me, nameOf } = useInjectAssignees()
 
   // Re-render when a channel registers its editor after the shell mounted.
-  useSyncExternalStore(subscribeContentKindEditors, contentKindEditorsVersion, contentKindEditorsVersion)
+  useSyncExternalStore(
+    subscribeContentKindEditors,
+    contentKindEditorsVersion,
+    contentKindEditorsVersion,
+  )
 
   const items = list.data ?? []
   const previewItem = previewId === null ? undefined : items.find(item => item.id === previewId)
@@ -195,6 +200,7 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
             onPreview={item => setPreviewId(item.id)}
             loading={list.isPending}
             failed={list.isError}
+            limit={CONTENT_LIST_LIMIT}
           />
         </>
       )}

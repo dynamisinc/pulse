@@ -14,11 +14,14 @@
  *
  * ROUTES (staff only; every mutation also needs the `controller` role, enforced by the server):
  *
- *   GET    /content-items?channel&status&outlet(id)&kind&limit  -> ChannelContentStaffDto[]  (a plain array)
+ *   GET    /content-items?channel&status&outlet(id)&kind&limit  -> ChannelContentStaffDto[]  (a
+ *   plain array)
  *   GET    /content-items/{id}                                  -> ChannelContentStaffDto
- *   GET    /content-items/{id}/preview                          -> ChannelContentDto | tombstone (participant view)
+ *   GET    /content-items/{id}/preview                          -> ChannelContentDto | tombstone
+ *   (participant view)
  *   POST   /content-items                                       -> 201 ChannelContentStaffDto
- *   PUT    /content-items/{id}                                  -> ChannelContentStaffDto (body carries `version`)
+ *   PUT    /content-items/{id}                                  -> ChannelContentStaffDto (body
+ *   carries `version`)
  *   DELETE /content-items/{id}                                  -> 204
  *   POST   /content-items/{id}/publish      body PublishOptions? -> { item, sideEffectWarnings }
  *   POST   /content-items/{id}/schedule     body { scenarioTime, options? }
@@ -60,6 +63,12 @@ import {
 } from './types'
 
 const ITEMS = '/content-items'
+
+/**
+ * The page size the list asks for: the server's maximum (its default is 50, which silently
+ * truncated).
+ */
+export const CONTENT_LIST_LIMIT = 200
 const itemPath = (id: string): string => `${ITEMS}/${encodeURIComponent(id)}`
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,14 +119,18 @@ function expectItem(data: unknown, route: string): ChannelContentStaffDto {
 
 /** The live implementation. Stateless; safe to create more than once. */
 export function createLiveContentService(): ContentService {
-  const post = async (id: string, action: string, body?: unknown): Promise<ChannelContentStaffDto> => {
+  const post = async (
+    id: string,
+    action: string,
+    body?: unknown,
+  ): Promise<ChannelContentStaffDto> => {
     const route = `${itemPath(id)}/${action}`
     return expectItem(await call(() => api.post<unknown>(route, body)), `POST /api${route}`)
   }
 
   return {
     async list(filters) {
-      const params: Record<string, string> = {}
+      const params: Record<string, string | number> = { limit: CONTENT_LIST_LIMIT }
       if (filters.channel) params.channel = filters.channel
       if (filters.status) params.status = filters.status
       if (filters.outletId) params.outlet = filters.outletId

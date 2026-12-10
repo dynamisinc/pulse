@@ -12,12 +12,27 @@
  *   validation     the server's messages, in an alert, also handed to the editor;
  *   shell fields   outlet, FEATURED RANK (PRT-004) and BACKGROUND tag (PRT-031): staff-only, never
  *                  visible to participants (XC-002);
- *   the editor     `<Editor draft onChange ... />`, or the disabled "No editor for this kind" row;
- *   actions        per status: Save draft · Publish now · Schedule · Unschedule · Revise · Retract ·
- *                  Restore · Delete · Add to inject queue (only once story 16 registers its handler);
+ *   the editor     `<Editor draft onChange ... />`, or the "No editor for this kind" placeholder;
+ *   actions        per status: Save draft · Publish now · Schedule · Unschedule · Revise · Retract
+ *   ·
+ *                  Restore · Delete · Add to inject queue (only once story 16 registers its
+ *                  handler);
  *   preview        "Preview as participant" beside the editor (`ContentPreviewPane`).
  *
- * NOTHING PUBLISHES ON A SAVE: autosave and "Save draft" only create / update a draft. Publishing is
+ * NO EDITOR REGISTERED (review H-1). The view still opens and every LIFECYCLE action works
+ * (Publish, Schedule, Unschedule, Retract, Restore, Delete, Feature); only editing needs an editor,
+ * so Save, Revise and the draft-edit shell fields are absent and the placeholder stands where the
+ * editor would be. An engine draft is therefore publishable before any channel ships an editor.
+ *
+ * CONFLICT (review M-6). On a 409 the editor goes read-only and the banner offers "Reload latest
+ * version" (discards local edits) or "Overwrite with my version" (one confirmation, then re-sends
+ * what was typed over the server's current version).
+ *
+ * LEAVING (review M-2). "Back to list" flushes a pending create / edit save first; a held revise
+ * draft, a failed save or an unresolved conflict asks before discarding.
+ *
+ * NOTHING PUBLISHES ON A SAVE: autosave and "Save draft" only create / update a draft. Publishing
+ * is
  * its own dialog (`PublishDialog`), each destructive action its own single confirmation.
  *
  * KEYBOARD. Ctrl/Cmd+S saves the draft (hint shown next to the button). Every action is a real
@@ -74,6 +89,7 @@ import { SimpleConfirmDialog } from './SimpleConfirmDialog'
 import { useContentActions } from './useContentData'
 import { useDraftEditor } from './useDraftEditor'
 import type { ContentPublishResponse, StaffOutletDto } from './types'
+import { RANK_MESSAGE, isStaffOnlyChange, parseRank } from './draftModel'
 
 export interface ContentEditorViewProps {
   readonly kind: ContentKind
@@ -106,6 +122,9 @@ type DialogState =
   | { readonly type: 'restore' }
   | { readonly type: 'delete' }
   | { readonly type: 'attach' }
+  | { readonly type: 'unschedule' }
+  | { readonly type: 'overwrite' }
+  | { readonly type: 'discard', readonly why: string }
   | null
 
 export function ContentEditorView({
@@ -123,15 +142,25 @@ export function ContentEditorView({
   const actions = useContentActions()
   const attach = useContentInjectAttach()
   const { chord } = usePlatformModifier()
-  const { personas } = useStaffPersonas()
+  const { personas, loading: personasLoading } = useStaffPersonas()
   const [dialog, setDialog] = useState<DialogState>(null)
   const [previewOpen, setPreviewOpen] = useState(startWithPreview)
   const [busyAction, setBusyAction] = useState(false)
   const [actionErrors, setActionErrors] = useState<readonly string[]>([])
   const [rankText, setRankText] = useState(() => (initialItem?.featuredRank ?? '').toString())
+  const [rankEpoch, setRankEpoch] = useState(0)
+  // Re-sync the rank box whenever the draft is replaced wholesale (a reload, a feature, a publish).
+  if (rankEpoch !== editor.draftEpoch) {
+    setRankEpoch(editor.draftEpoch)
+    setRankText(draft.featuredRank === null ? '' : String(draft.featuredRank))
+  }
 
   // Re-render when a channel registers its editor after this view mounted.
-  useSyncExternalStore(subscribeContentKindEditors, contentKindEditorsVersion, contentKindEditorsVersion)
+  useSyncExternalStore(
+    subscribeContentKindEditors,
+    contentKindEditorsVersion,
+    contentKindEditorsVersion,
+  )
   const registered = getContentKindEditor(kind)
   const Editor = registered?.component
   const ownsDelivery = registered?.ownsDeliveryOptions === true
@@ -141,6 +170,10 @@ export function ContentEditorView({
   const published = status === 'published'
   const retracted = status === 'retracted'
   const readOnly = !canControl || retracted
+  /** The editor and the shell-owned fields are read-only while a conflict is unresolved. */
+  const frozen = readOnly || conflict !== null
+  /** Editing (Save, Revise, the draft fields) needs a registered editor. */
+  const canEditFields = canControl && !retracted && Editor !== undefined
   const outlet = outlets.find(candidate => candidate.id === (item?.outlet.id ?? draft.outletId))
   const outletHandle = outlet?.pairedPersonaId
     ? personas.find(persona => persona.id === outlet.pairedPersonaId)?.handle ?? null
@@ -150,18 +183,44 @@ export function ContentEditorView({
 
   const patch = (change: Partial<ContentEditableFields>): void => editor.change(change)
 
-  /** Saves any pending draft first (publishing / scheduling act on the SAVED item). */
-  const ensureSaved = async (): Promise<boolean> => {
-    if (item !== null && (saveState === 'saved' || saveState === 'idle')) return true
-    return editor.save()
-  }
+  /**
+   * Saves any pending draft first (publishing / scheduling act on the SAVED item). `save()` joins
+   * the
+   * serialized chain and sends nothing when there is nothing new, so this is always safe to call.
+   */
+  const ensureSaved = (): Promise<boolean> => editor.save()
 
   const open = async (next: NonNullable<DialogState>): Promise<void> => {
     setActionErrors([])
     if (next.type === 'publish' || next.type === 'schedule' || next.type === 'attach') {
       if (!(await ensureSaved())) return
     }
+    if (next.type === 'publish' || next.type === 'schedule') {
+      const readiness = registered?.isReadyToPublish?.(editor.draftNow())
+      if (readiness && !readiness.ready) {
+        setActionErrors([readiness.message ?? 'This item is not ready to publish.'])
+        return
+      }
+    }
     setDialog(next)
+  }
+
+  /** Back to the list without losing work: flush a pending save, confirm before discarding. */
+  const leave = async (): Promise<void> => {
+    if (!editor.hasPendingChanges()) {
+      onBack()
+      return
+    }
+    if (conflict !== null) {
+      setDialog({ type: 'discard', why: 'This item changed elsewhere and your changes were not saved.' })
+      return
+    }
+    if (mode === 'revise') {
+      setDialog({ type: 'discard', why: 'Your changes are held until you publish a revision.' })
+      return
+    }
+    if (await editor.save()) onBack()
+    else setDialog({ type: 'discard', why: 'Your changes could not be saved.' })
   }
 
   const close = (): void => setDialog(null)
@@ -174,7 +233,10 @@ export function ContentEditorView({
       : 'Published.')
   }
 
-  const run = async (work: () => Promise<ChannelContentStaffDto>, notice: string): Promise<void> => {
+  const run = async (
+    work: () => Promise<ChannelContentStaffDto>,
+    notice: string,
+  ): Promise<void> => {
     setBusyAction(true)
     setActionErrors([])
     try {
@@ -196,12 +258,20 @@ export function ContentEditorView({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault()
-      if (!readOnly && mode !== 'revise') void editor.save()
+      if (canEditFields && !frozen && mode !== 'revise') void editor.save()
     }
   }
 
-  const rankNumber = rankText.trim() === '' ? null : Number(rankText)
-  const rankInvalid = rankNumber !== null && (!Number.isInteger(rankNumber) || rankNumber < 1)
+  const parsedRank = parseRank(rankText)
+  const rankNumber = parsedRank.rank
+  const rankInvalid = !parsedRank.valid
+  /**
+   * A rank typed into the DRAFT box that is not a positive whole number blocks save and publish.
+   */
+  const blockedByRank = rankInvalid && !published
+  const selectableOutlets = channelOutlets.filter(
+    candidate => candidate.enabled || candidate.id === draft.outletId,
+  )
 
   return (
     <Box
@@ -212,7 +282,7 @@ export function ContentEditorView({
     >
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <ContentButton icon={faArrowLeft} label="Back to list" testId="editor-back" onClick={onBack} />
+        <ContentButton icon={faArrowLeft} label="Back to list" testId="editor-back" onClick={() => void leave()} />
         <Box component="h2" sx={{ m: 0, fontSize: 18, fontWeight: 800 }} data-testid="editor-title">
           {item === null ? `New ${KIND_LABELS[kind].toLowerCase()}` : mode === 'revise' ? 'Revise' : retracted ? 'Retracted item' : 'Edit'}
         </Box>
@@ -224,7 +294,7 @@ export function ContentEditorView({
           </Box>
         ) : null}
         <Box sx={{ flex: 1 }} />
-        {!readOnly ? (
+        {canEditFields ? (
           <Box
             role="status"
             aria-live="polite"
@@ -252,7 +322,8 @@ export function ContentEditorView({
         >
           <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
           <Box sx={{ flex: '1 1 240px', fontSize: 13 }}>
-            {conflict.messages.join(' ')} Reloading shows the latest version and discards your unsaved changes.
+            {conflict.messages.join(' ')} Reloading shows the latest version and discards your unsaved
+            changes; overwriting keeps what you typed and replaces the latest version with it.
           </Box>
           <ContentButton
             kind="primary"
@@ -261,6 +332,15 @@ export function ContentEditorView({
             testId="conflict-reload"
             onClick={() => void editor.reload()}
           />
+          {canControl && !retracted ? (
+            <ContentButton
+              kind="danger"
+              icon={faFloppyDisk}
+              label="Overwrite with my version"
+              testId="conflict-overwrite"
+              onClick={() => setDialog({ type: 'overwrite' })}
+            />
+          ) : null}
         </Box>
       ) : null}
 
@@ -290,36 +370,45 @@ export function ContentEditorView({
             data-testid="shell-fields"
             sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}
           >
-            {item === null || allowed.canEdit ? (
+            {canEditFields && (item === null || allowed.canEdit) ? (
               <CobraTextField
                 select
                 size="small"
                 label="Outlet"
                 value={draft.outletId}
-                disabled={readOnly}
+                disabled={frozen}
                 onChange={event => editor.change({ outletId: event.target.value })}
                 slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'shell-outlet' } }}
               >
                 <option value="">Choose an outlet</option>
-                {channelOutlets.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                {selectableOutlets.map(candidate => (
+                  <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
+                ))}
               </CobraTextField>
             ) : (
               <Box sx={{ fontSize: 13 }} data-testid="shell-outlet-text">
-                <strong>Outlet</strong> {item.outlet.name}
+                <strong>Outlet</strong> {item?.outlet.name ?? outlet?.name ?? ''}
               </Box>
             )}
 
-            {!retracted && !readOnly && !published ? (
+            {canEditFields && !published ? (
               <CobraTextField
                 size="small"
                 type="number"
                 label="Featured rank"
-                value={draft.featuredRank === null ? '' : String(draft.featuredRank)}
+                value={rankText}
+                disabled={frozen}
                 onChange={event => {
                   const text = event.target.value
-                  editor.change({ featuredRank: text.trim() === '' ? null : Number(text) })
+                  setRankText(text)
+                  const parsed = parseRank(text)
+                  // Only a valid rank reaches the draft; an invalid one is shown, not saved.
+                  if (parsed.valid) editor.change({ featuredRank: parsed.rank })
                 }}
-                helperText="Staff only. Featured items sort first (1 is first). Applies when it goes live."
+                error={rankInvalid}
+                helperText={rankInvalid
+                  ? `${RANK_MESSAGE} Not applied.`
+                  : 'Staff only. Featured items sort first (1 is first). Applies when it goes live.'}
                 slotProps={{ htmlInput: { min: 1, 'data-testid': 'shell-featured-rank' } }}
               />
             ) : null}
@@ -333,7 +422,7 @@ export function ContentEditorView({
                   value={rankText}
                   onChange={event => setRankText(event.target.value)}
                   error={rankInvalid}
-                  helperText={rankInvalid ? 'Rank must be a whole number, 1 or more.' : 'Staff only. 1 is first.'}
+                  helperText={rankInvalid ? RANK_MESSAGE : 'Staff only. 1 is first.'}
                   slotProps={{ htmlInput: { min: 1, 'data-testid': 'shell-featured-rank' } }}
                 />
                 <ContentButton
@@ -354,12 +443,20 @@ export function ContentEditorView({
               </Box>
             ) : null}
 
-            {!retracted && canControl ? (
+            {!canEditFields && item !== null ? (
+              <Box sx={{ fontSize: 12, color: 'text.secondary' }} data-testid="shell-placement-text">
+                {item.featuredRank !== null ? `Featured #${item.featuredRank}. ` : ''}
+                {item.background ? 'Background content.' : ''}
+              </Box>
+            ) : null}
+
+            {canEditFields ? (
               <Box>
                 <Box component="label" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: 14 }}>
                   <input
                     type="checkbox"
                     checked={draft.background}
+                    disabled={frozen}
                     onChange={event => editor.change({ background: event.target.checked })}
                     data-testid="shell-background"
                   />
@@ -380,12 +477,14 @@ export function ContentEditorView({
               mode={mode}
               draft={draft}
               item={item}
+              outlet={outlet ?? null}
+              draftEpoch={editor.draftEpoch}
               onChange={patch}
               onPayloadChange={(payload: JsonObject) => patch({ payload })}
               onSave={async () => { await editor.save() }}
               saveState={saveState}
               validation={validation}
-              readOnly={readOnly}
+              readOnly={frozen}
               ownsDeliveryOptions={ownsDelivery}
             />
           ) : (
@@ -395,6 +494,7 @@ export function ContentEditorView({
               sx={{ border: '1px dashed', borderColor: 'divider', borderRadius: '6px', p: 1.5, fontSize: 14, color: 'text.secondary' }}
             >
               No editor for this kind
+              {item !== null ? '. You can still publish, schedule, retract, restore, delete or feature it.' : ''}
             </Box>
           )}
 
@@ -406,16 +506,17 @@ export function ContentEditorView({
               data-testid="editor-actions"
               sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}
             >
-              {!retracted && !published ? (
+              {canEditFields && !published ? (
                 <ContentButton
                   icon={faFloppyDisk}
                   label="Save draft"
                   ariaLabel="Save draft"
                   testId="action-save"
+                  disabled={frozen || blockedByRank}
                   onClick={() => void editor.save()}
                 />
               ) : null}
-              {!retracted && !published ? (
+              {canEditFields && !published ? (
                 <Box component="kbd" data-testid="save-shortcut" sx={{ fontSize: 11, border: '1px solid', borderColor: 'divider', borderRadius: '4px', px: 0.75 }}>
                   {chord('S')}
                 </Box>
@@ -436,7 +537,7 @@ export function ContentEditorView({
                   icon={faBolt}
                   label="Publish now"
                   testId="action-publish"
-                  disabled={!Editor}
+                  disabled={frozen || blockedByRank}
                   onClick={() => void open({ type: 'publish' })}
                 />
               ) : null}
@@ -445,7 +546,7 @@ export function ContentEditorView({
                   icon={faCalendarCheck}
                   label="Schedule"
                   testId="action-schedule"
-                  disabled={!Editor}
+                  disabled={frozen || blockedByRank}
                   onClick={() => void open({ type: 'schedule' })}
                 />
               ) : null}
@@ -455,10 +556,10 @@ export function ContentEditorView({
                   label="Unschedule"
                   testId="action-unschedule"
                   disabled={busyAction}
-                  onClick={() => void run(() => actions.unschedule(item.id), 'Unscheduled. It is a draft again.')}
+                  onClick={() => void open({ type: 'unschedule' })}
                 />
               ) : null}
-              {allowed.canRevise ? (
+              {allowed.canRevise && canEditFields ? (
                 <ContentButton
                   kind="primary"
                   icon={faPenToSquare}
@@ -508,7 +609,11 @@ export function ContentEditorView({
         </Box>
 
         {previewOpen && item ? (
-          <ContentPreviewPane itemId={item.id} version={item.version} onClose={() => setPreviewOpen(false)} />
+          <ContentPreviewPane
+            itemId={item.id}
+            version={item.version}
+            onClose={() => setPreviewOpen(false)}
+          />
         ) : null}
       </Box>
 
@@ -518,6 +623,7 @@ export function ContentEditorView({
           ownsDeliveryOptions={ownsDelivery}
           suggestedSeverity={suggestedSeverity}
           outletHandle={outletHandle}
+          outletHandleLoading={personasLoading}
           onClose={close}
           onDone={afterPublish}
         />
@@ -528,6 +634,7 @@ export function ContentEditorView({
           ownsDeliveryOptions={ownsDelivery}
           suggestedSeverity={suggestedSeverity}
           outletHandle={outletHandle}
+          outletHandleLoading={personasLoading}
           onClose={close}
           onDone={scheduled => {
             editor.adopt(scheduled)
@@ -540,6 +647,7 @@ export function ContentEditorView({
         <ReviseDialog
           item={item}
           draft={{ ...draft, version: item.version }}
+          defaultTouchStamp={!isStaffOnlyChange(item, draft)}
           onClose={close}
           onDone={revised => {
             editor.adopt(revised)
@@ -576,7 +684,8 @@ export function ContentEditorView({
             onNotice('Restored. It is live for participants again.')
           }}
         >
-          <strong>{item.headline}</strong> goes back in front of participants as soon as you confirm.
+          <strong>{item.headline}</strong> goes back in front of participants as soon as you
+          confirm.
         </SimpleConfirmDialog>
       ) : null}
       {dialog?.type === 'delete' && item ? (
@@ -593,7 +702,63 @@ export function ContentEditorView({
             onBack()
           }}
         >
-          Delete <strong>{item.headline}</strong>? It leaves the list and is never shown to participants.
+          Delete <strong>{item.headline}</strong>? It leaves the list and is never shown to
+          participants.
+        </SimpleConfirmDialog>
+      ) : null}
+      {dialog?.type === 'unschedule' && item ? (
+        <SimpleConfirmDialog
+          testId="unschedule-dialog"
+          title="Unschedule"
+          icon={faCalendarXmark}
+          confirmLabel="Unschedule"
+          onClose={close}
+          onConfirm={async () => {
+            editor.adopt(await actions.unschedule(item.id))
+            setDialog(null)
+            onNotice('Unscheduled. It is a draft again.')
+          }}
+        >
+          <strong>{item.headline}</strong> stops being scheduled and goes back to a draft; it will
+          not publish by
+          itself. The server keeps the delivery options chosen at schedule time but this view does
+          not show
+          them, so choose the options you want again when you publish or schedule it.
+        </SimpleConfirmDialog>
+      ) : null}
+      {dialog?.type === 'overwrite' && item ? (
+        <SimpleConfirmDialog
+          testId="overwrite-dialog"
+          title="Overwrite with my version"
+          icon={faFloppyDisk}
+          confirmLabel="Overwrite"
+          destructive
+          onClose={close}
+          onConfirm={async () => {
+            await editor.overwrite()
+            setDialog(null)
+          }}
+        >
+          Someone else changed <strong>{item.headline}</strong>. Overwriting keeps what you typed
+          and replaces
+          their latest version with it. Their changes are lost.
+        </SimpleConfirmDialog>
+      ) : null}
+      {dialog?.type === 'discard' ? (
+        <SimpleConfirmDialog
+          testId="discard-dialog"
+          title="Leave without saving?"
+          icon={faTrash}
+          confirmLabel="Discard changes"
+          destructive
+          onClose={close}
+          onConfirm={async () => {
+            editor.discardPending()
+            setDialog(null)
+            onBack()
+          }}
+        >
+          {dialog.why} Leaving now discards them.
         </SimpleConfirmDialog>
       ) : null}
       {dialog?.type === 'attach' && item && attach ? (

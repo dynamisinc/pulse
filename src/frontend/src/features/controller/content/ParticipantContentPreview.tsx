@@ -9,9 +9,11 @@
  *
  * ## Two worlds (D0 §2)
  * World: PARTICIPANT. This file imports NO COBRA (`@/theme/*`, `styledComponents`), NO staff
- * tokens and NO MUI: `previewTwoWorlds.test.ts` scans its source for exactly that. Its CSS Module is
+ * tokens and NO MUI: `previewTwoWorlds.test.ts` scans its source for exactly that. Its CSS Module
+ * is
  * styled only by `--pulse-skin-*` variables with neutral fallbacks, and the stage sets its own
- * fonts, colours and background, so nothing leaks IN from the staff chrome. The skin scope publishes
+ * fonts, colours and background, so nothing leaks IN from the staff chrome. The skin scope
+ * publishes
  * its variables on its own subtree, so nothing leaks OUT either (`SkinScope` tests own that).
  * The staff label strip around this component lives in `ContentPreviewPane.tsx`.
  *
@@ -76,20 +78,28 @@ function Tombstone({ tombstone }: { readonly tombstone: ChannelContentTombstoneD
       <div className={styles.masthead}>{tombstone.outlet.name}</div>
       <div className={styles.tombstone}>
         <p className={styles.dek}>This item is no longer available.</p>
-        <ScenarioDateline scenarioTime={tombstone.retractedScenarioTime} format={tokens.dateline.format} />
+        <ScenarioDateline
+          scenarioTime={tombstone.retractedScenarioTime}
+          format={tokens.dateline.format}
+        />
       </div>
     </div>
   )
 }
 
-export function ParticipantContentPreview({ preview, skinOverrides = null }: ParticipantContentPreviewProps) {
+export function ParticipantContentPreview({
+  preview,
+  skinOverrides = null,
+}: ParticipantContentPreviewProps) {
   // Links in a preview never leave it: the staff page must not navigate (COR-041).
   const stopLinks = (event: MouseEvent<HTMLDivElement>): void => {
     if (event.target instanceof Element && event.target.closest('a') !== null) event.preventDefault()
   }
   return (
     <div onClickCapture={stopLinks} data-testid="participant-preview-root">
-      <OutletSkinScope outlet={{ slug: preview.outlet.slug, skinKey: preview.outlet.skinKey, skinOverrides }}>
+      <OutletSkinScope
+        outlet={{ slug: preview.outlet.slug, skinKey: preview.outlet.skinKey, skinOverrides }}
+      >
         {isTombstone(preview) ? <Tombstone tombstone={preview} /> : <Article content={preview} />}
       </OutletSkinScope>
     </div>

@@ -6,7 +6,8 @@
  * one touch for the `content` kind, when `contentItemIdOf(item)` finds an id.
  *
  * The inject kind `content` and its `contentItemId` come from story 16, which is not built yet, so
- * `contentItemIdOf` reads them defensively off the row WITHOUT widening the frozen inject wire type:
+ * `contentItemIdOf` reads them defensively off the row WITHOUT widening the frozen inject wire
+ * type:
  * today it never finds one and the line never renders; the moment story 16's server sends a
  * `content` inject, the line appears with no further change here.
  *
