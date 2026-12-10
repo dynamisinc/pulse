@@ -102,7 +102,7 @@ function BadgeText({ exerciseName, role, cell }: BadgeTextProps) {
           whiteSpace: 'nowrap',
         }}
       >
-        {role} · {cell}
+        {cell ? `${role} · ${cell}` : role}
       </Typography>
     </>
   )
@@ -182,7 +182,7 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Switch exercise — current: ${displayName ? `${displayName}, ` : ''}${role} ${cell}`}
+        aria-label={`Switch exercise — current: ${displayName ? `${displayName}, ` : ''}${cell ? `${role} ${cell}` : role}`}
         onClick={event => handleOpen(event.currentTarget)}
         sx={{
           ...badgeFrameSx,
