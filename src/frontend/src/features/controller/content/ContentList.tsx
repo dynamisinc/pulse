@@ -66,6 +66,13 @@ export interface ContentListProps {
   readonly limit?: number
 }
 
+/**
+ * The filter selects always show a value ("All channels"...), so their label must stay shrunk above
+ * the outline. MUI does not shrink a native select whose value is the empty string by itself, and
+ * the label would be drawn on top of the selected text.
+ */
+const FILTER_LABEL = { shrink: true } as const
+
 export function ContentList({
   items,
   outlets,
@@ -104,7 +111,11 @@ export function ContentList({
             const value = event.target.value
             set({ channel: isContentChannelId(value) ? value : '', outletId: '' })
           }}
-          slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'filter-channel' } }}
+          slotProps={{
+            select: { native: true },
+            htmlInput: { 'data-testid': 'filter-channel' },
+            inputLabel: FILTER_LABEL,
+          }}
         >
           <option value="">All channels</option>
           {CONTENT_CHANNEL_IDS.map(id => <option key={id} value={id}>{CHANNEL_LABELS[id]}</option>)}
@@ -115,7 +126,11 @@ export function ContentList({
           label="Outlet"
           value={filters.outletId}
           onChange={event => set({ outletId: event.target.value })}
-          slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'filter-outlet' } }}
+          slotProps={{
+            select: { native: true },
+            htmlInput: { 'data-testid': 'filter-outlet' },
+            inputLabel: FILTER_LABEL,
+          }}
         >
           <option value="">All outlets</option>
           {outletChoices.map(outlet => (
@@ -128,7 +143,11 @@ export function ContentList({
           label="Status"
           value={filters.status}
           onChange={event => set({ status: isContentStatus(event.target.value) ? event.target.value : '' })}
-          slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'filter-status' } }}
+          slotProps={{
+            select: { native: true },
+            htmlInput: { 'data-testid': 'filter-status' },
+            inputLabel: FILTER_LABEL,
+          }}
         >
           <option value="">All statuses</option>
           {CONTENT_STATUSES.map(status => (
@@ -141,7 +160,11 @@ export function ContentList({
           label="Kind"
           value={filters.kind}
           onChange={event => set({ kind: isContentKind(event.target.value) ? event.target.value : '' })}
-          slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'filter-kind' } }}
+          slotProps={{
+            select: { native: true },
+            htmlInput: { 'data-testid': 'filter-kind' },
+            inputLabel: FILTER_LABEL,
+          }}
         >
           <option value="">All kinds</option>
           {CONTENT_KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}

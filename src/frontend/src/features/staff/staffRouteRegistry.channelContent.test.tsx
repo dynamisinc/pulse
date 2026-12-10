@@ -69,8 +69,12 @@ describe('/staff/content on the real registry', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/staff/content?preview=abc-123')
   })
 
-  it('does not serve the page to an org admin', () => {
+  it('shows an org admin the not-allowed page instead', () => {
     renderAt('orgAdmin', false, '/staff/content')
     expect(screen.queryByTestId('stub-channel-content')).not.toBeInTheDocument()
+    // Refused, not silently redirected: the COBRA not-allowed page, still at the typed URL.
+    expect(screen.getByTestId('staff-not-allowed-page')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/staff\/content$/)
+    expect(screen.queryByTestId('login-sentinel')).not.toBeInTheDocument()
   })
 })
