@@ -440,6 +440,15 @@ describe('outlets and personas', () => {
     expect(options).toContain(first.name)
     expect(options).not.toContain('Retired Gazette')
   })
+
+  it('keeps the Outlet label above the select when there is no outlet to default to', async () => {
+    registerContentKindEditor('article', TestEditor)
+    await renderEditorView({ item: null, kind: 'article', outlets: [] })
+    const select = screen.getByTestId('shell-outlet')
+    expect(select).toHaveValue('')
+    expect(document.querySelector(`label[for="${select.id}"]`))
+      .toHaveAttribute('data-shrink', 'true')
+  })
 })
 
 describe('"Add to inject queue" (story 16 seam)', () => {
@@ -449,6 +458,17 @@ describe('"Add to inject queue" (story 16 seam)', () => {
     expect(screen.queryByTestId('action-attach')).toBeNull()
     registerContentInjectAttach(async () => undefined)
     expect(await screen.findByTestId('action-attach')).toBeTruthy()
+  })
+
+  it('keeps the Assignee label above the select while it reads "Unassigned"', async () => {
+    registerContentKindEditor('article', TestEditor)
+    registerContentInjectAttach(async () => undefined)
+    await renderEditorView({ item: serverItem(DRAFT_ID) })
+    fireEvent.click(await screen.findByTestId('action-attach'))
+    const select = await screen.findByTestId('attach-assignee')
+    expect(select).toHaveValue('')
+    expect(document.querySelector(`label[for="${select.id}"]`))
+      .toHaveAttribute('data-shrink', 'true')
   })
 })
 

@@ -88,7 +88,12 @@ export function AttachToInjectDialog({ item, attach, onClose, onDone }: AttachTo
         label="Assignee (optional)"
         value={assignee}
         onChange={event => setAssignee(event.target.value)}
-        slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'attach-assignee' } }}
+        slotProps={{
+          select: { native: true },
+          htmlInput: { 'data-testid': 'attach-assignee' },
+          // The empty choice has text, so the label must stay shrunk.
+          inputLabel: { shrink: true },
+        }}
       >
         <option value="">Unassigned</option>
         {assignees.map(person => (

@@ -157,9 +157,14 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
 
   it('gives the controller more than one surface, so the launcher shows', () => {
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
-    // printable report.
-    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id))
-      .toEqual(['controller-console', 'exercise-management', 'participant-admin', 'exercise-report'])
+    // printable report; 'channel-content' (channels-foundation 17) is content authoring.
+    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)).toEqual([
+      'controller-console',
+      'exercise-management',
+      'participant-admin',
+      'exercise-report',
+      'channel-content',
+    ])
   })
 })
 
@@ -227,8 +232,9 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
   it('offers the mock dashboard in a mock build only', () => {
     const ids = (useMock: boolean) =>
       staffRoutesForRole(buildStaffRouteRegistry(useMock), 'evaluator').map(e => e.id)
-    expect(ids(true)).toEqual(['controller-console', 'evaluator-dashboard', 'exercise-report'])
-    expect(ids(false)).toEqual(['controller-console', 'exercise-report'])
+    expect(ids(true))
+      .toEqual(['controller-console', 'evaluator-dashboard', 'exercise-report', 'channel-content'])
+    expect(ids(false)).toEqual(['controller-console', 'exercise-report', 'channel-content'])
     expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
   })
 })
@@ -245,5 +251,35 @@ describe('STAFF_ROUTE_REGISTRY — a planner may enter /staff/console (story 17,
   it('never admits a participant-world role (participant, pio, readonly)', () => {
     const allowed = (entry?.allowedRoles ?? []) as readonly string[]
     for (const role of ['participant', 'pio', 'readonly']) expect(allowed).not.toContain(role)
+  })
+})
+
+describe('STAFF_ROUTE_REGISTRY — the channel-content entry (channels-foundation 17)', () => {
+  const entry = STAFF_ROUTE_REGISTRY.find(candidate => candidate.id === 'channel-content')
+
+  it('exists at /staff/content under Conduct, in both builds', () => {
+    expect(entry?.path).toBe('/staff/content')
+    expect(entry?.label).toBe('Channel content')
+    expect(entry?.group).toBe('conduct')
+    for (const useMock of [true, false]) {
+      expect(buildStaffRouteRegistry(useMock).some(e => e.id === 'channel-content')).toBe(true)
+    }
+  })
+
+  it('mirrors the server READ gate: controller, evaluator and planner, nobody else', () => {
+    expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
+  })
+
+  it('is invisible to the org admin, who is not assigned to an exercise', () => {
+    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'orgAdmin').map(e => e.id))
+      .not.toContain('channel-content')
+  })
+
+  it('is nobody\'s home page, so it moves no role\'s default', () => {
+    expect(entry?.isDefaultFor).toBeUndefined()
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'controller')?.id).toBe('controller-console')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id).toBe('controller-console')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'planner')?.id).toBe('planner-workspace')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'orgAdmin')?.id).toBe('exercise-management')
   })
 })
