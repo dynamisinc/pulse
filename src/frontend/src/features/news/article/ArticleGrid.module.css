@@ -1,0 +1,104 @@
+/*
+ * features/news/article/ArticleGrid.module.css
+ * Story 04. The article well. Mobile-first: one column, the rail after the body in the DOM
+ * and visually. Grid values are custom properties (--news-well / --news-body / --news-rail).
+ * `min-width: 0` on every item and `minmax(0, ...)` tracks keep a long word or a wide figure
+ * from forcing horizontal scroll at 320px. No skin key appears here.
+ */
+
+.grid {
+  --news-well: 1140px;
+  --news-body: 680px;
+  --news-rail: 340px;
+  --news-gap: 48px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: var(--news-well);
+  margin: 0 auto;
+  padding: 0 16px calc(var(--pulse-skin-space, 8px) * 4);
+  box-sizing: border-box;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+.grid > * {
+  min-width: 0;
+}
+
+.head,
+.hero,
+.body,
+.correction,
+.rail {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.hero {
+  margin-top: calc(var(--pulse-skin-space, 8px) * 2);
+}
+
+.body {
+  margin-top: calc(var(--pulse-skin-space, 8px) * 2);
+}
+
+.correction {
+  margin-top: calc(var(--pulse-skin-space, 8px) * 2);
+}
+
+.rail {
+  margin-top: calc(var(--pulse-skin-space, 8px) * 4);
+  padding-top: calc(var(--pulse-skin-space, 8px) * 2);
+  border-top: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+}
+
+/* Tablet: one column, the body column centred at its measure. */
+@media (min-width: 768px) {
+  .grid {
+    grid-template-columns: minmax(0, var(--news-body));
+    justify-content: center;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+/* Desktop: with a rail the body column and the 340px track sit side by side. */
+@media (min-width: 1024px) {
+  .grid[data-rail='true'] {
+    grid-template-columns: minmax(0, var(--news-body)) minmax(0, var(--news-rail));
+    column-gap: var(--news-gap);
+    justify-content: space-between;
+    grid-template-areas:
+      'head .'
+      'hero hero'
+      'body rail'
+      'correction rail';
+    align-content: start;
+  }
+
+  .grid[data-rail='true'] .head {
+    grid-area: head;
+  }
+
+  .grid[data-rail='true'] .hero {
+    grid-area: hero;
+  }
+
+  .grid[data-rail='true'] .body {
+    grid-area: body;
+  }
+
+  .grid[data-rail='true'] .correction {
+    grid-area: correction;
+  }
+
+  .grid[data-rail='true'] .rail {
+    grid-area: rail;
+    margin-top: calc(var(--pulse-skin-space, 8px) * 2);
+    padding-top: 0;
+    border-top: 0;
+    align-self: start;
+  }
+}
