@@ -9,6 +9,7 @@
  * not built yet (news 12, 13). Swap the fakes for the real skins when those land.
  */
 import axe from 'axe-core'
+import { useState } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -672,7 +673,7 @@ describe('memoized rows (L-1)', () => {
 })
 
 describe('permalink safety (L-3)', () => {
-  it.each(['https://evil.example/x', '//evil.example/x', '/\\evil.example', 'javascript:alert(1)', 'story-1'])(
+  it.each(['https://evil.example/x', '//evil.example/x', '/x://evil.example', '/\\evil.example', 'javascript:alert(1)', 'story-1'])(
     'the home drops a story whose permalink is "%s"',
     permalink => {
       renderHome({ items: [story(1), story(2, { permalink })] })
@@ -693,5 +694,127 @@ describe('permalink safety (L-3)', () => {
     )
     expect(screen.queryAllByRole('link')).toHaveLength(0)
     expect(screen.getAllByText('Headline 5')).toHaveLength(2)
+  })
+})
+
+describe('review follow-ups', () => {
+  function setScroll(y: number) {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: y })
+    fireEvent.scroll(window)
+  }
+  afterEach(() => setScroll(0))
+
+  it('at scroll top, a merge plus a new arrival in one batch (same pending length) still merges', () => {
+    setScroll(0)
+    const a = story(2)
+    const b = story(3)
+    interface Batch {
+      items: ChannelContentSummaryDto[]
+      pending: ChannelContentSummaryDto[]
+    }
+    function Harness() {
+      const [state, setState] = useState<Batch>({
+        items: [story(1)],
+        pending: [a],
+      })
+      return (
+        <OutletHome
+          outlet={OUTLET}
+          items={state.items}
+          pending={state.pending}
+          onMergePending={() => setState(cur => ({
+            items: [...cur.items, ...cur.pending],
+            // b arrives in the same batch: pending is replaced by an array of the SAME length.
+            pending: cur.pending.includes(a) ? [b] : [],
+          }))}
+        />
+      )
+    }
+    render(
+      <MemoryRouter>
+        <SkinScope scopeId="s" tokens={LEDGER_TOKENS} skinKey={COURIER_LEDGER_SKIN_KEY}>
+          <Harness />
+        </SkinScope>
+      </MemoryRouter>,
+    )
+    expect(screen.getAllByText('Headline 2').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Headline 3').length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('new-stories')).toBeNull()
+  })
+
+  it('a reused component resets the Load more page count when the outlet changes', async () => {
+    setScroll(600)
+    const items = Array.from({ length: LATEST_PAGE_SIZE + 8 }, (_, i) => story(i + 1))
+    const wrap = (slug: string) => (
+      <MemoryRouter>
+        <SkinScope scopeId="s" tokens={LEDGER_TOKENS} skinKey={COURIER_LEDGER_SKIN_KEY}>
+          <OutletHome outlet={{ ...OUTLET, slug }} items={items} />
+        </SkinScope>
+      </MemoryRouter>
+    )
+    const view = render(wrap('metro-desk-9'))
+    const latest = () => within(screen.getByTestId('latest-section')).getAllByTestId('story-row')
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(latest()).toHaveLength(LATEST_PAGE_SIZE + 7)
+    view.rerender(wrap('harbor-gazette'))
+    expect(latest()).toHaveLength(LATEST_PAGE_SIZE)
+  })
+
+  it('Load more moves focus to the first newly revealed row, even when the button unmounts', async () => {
+    setScroll(600)
+    const items = Array.from({ length: LATEST_PAGE_SIZE + 6 }, (_, i) => story(i + 1))
+    renderHome({ items, hasMore: false })
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    // Lead is story 18; Latest is 17..1; the 13th row (index 12) is story 5.
+    const link = within(screen.getByTestId('latest-section')).getByRole('link', { name: 'Headline 5' })
+    expect(link).toHaveFocus()
+  })
+
+  it('two quick clicks request one fetch until the items change', () => {
+    setScroll(600)
+    const onLoadMore = vi.fn()
+    const items = Array.from({ length: LATEST_PAGE_SIZE }, (_, i) => story(i + 1))
+    const view = renderHome({ items, hasMore: true, onLoadMore })
+    const button = screen.getByRole('button', { name: 'Load more' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(onLoadMore).toHaveBeenCalledTimes(1)
+    view.update({
+      items: [...items, story(50, { publishedScenarioTime: '2026-12-01T01:00:00Z' })],
+      hasMore: true,
+      onLoadMore,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(onLoadMore).toHaveBeenCalledTimes(2)
+  })
+
+  it('a string "false" in payload.breaking is not breaking', () => {
+    const lead = { ...story(1, { featured: true }), payload: { breaking: 'false' } }
+    renderHome({ items: [lead, story(2)], renderBreaking: () => <p data-testid="banner" /> })
+    expect(screen.queryByTestId('banner')).toBeNull()
+  })
+
+  it('a retracted LEAD (featured list still names it) hands the lead to the next story', () => {
+    const a = story(1, { featured: true, publishedScenarioTime: '2026-12-02T12:00:00Z' })
+    const b = story(2, { featured: true, publishedScenarioTime: '2026-12-02T11:00:00Z' })
+    const c = story(3, { publishedScenarioTime: '2026-12-02T10:00:00Z' })
+    const view = renderHome({ items: [a, b, c], featured: [a, b] })
+    expect(screen.getByTestId('lead-story')).toHaveTextContent('Headline 1')
+    view.update({ items: [b, c], featured: [a, b] })
+    expect(screen.queryByText('Headline 1')).toBeNull()
+    expect(screen.getByTestId('lead-story')).toHaveTextContent('Headline 2')
+  })
+
+  it('Latest shrinking below the revealed count drops the rows and the Load more button', async () => {
+    setScroll(600)
+    const items = Array.from({ length: LATEST_PAGE_SIZE + 8 }, (_, i) => story(i + 1))
+    const view = renderHome({ items })
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    const latest = () => within(screen.getByTestId('latest-section')).getAllByTestId('story-row')
+    expect(latest()).toHaveLength(LATEST_PAGE_SIZE + 7)
+    view.update({ items: items.slice(0, 5) })
+    expect(latest()).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 })

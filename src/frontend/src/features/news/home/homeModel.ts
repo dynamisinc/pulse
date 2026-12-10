@@ -18,7 +18,7 @@
  *       those past a block's cap), newest first, capped at `RAIL_LIMIT`; it is omitted when that
  *       set is empty.
  * Category names are de-duplicated (first occurrence wins) before blocks are built. A story whose
- * permalink is not host-relative (`/...`, never `//host`, `\\`, or a scheme) is dropped.
+ * permalink fails the shared contract guard `isHostRelativePath` is dropped.
  *  - `resolveLeadMode`    the skin's `layout.homeLead` made safe: `video-lead` needs a
  *                         video hero, `clutter` needs the tabloid skin key AND an injected
  *                         clutter slot (story 14); anything else falls back to `text-lead`.
@@ -32,7 +32,7 @@ import type {
   HomeLead,
   JsonObject,
 } from '@/features/channels'
-import { TABLOID_SKIN_KEY } from '@/features/channels'
+import { TABLOID_SKIN_KEY, isHostRelativePath } from '@/features/channels'
 
 /**
  * A home item. The wire summary plus an optional `payload`. HANDOFF (story 02 container): the
@@ -68,15 +68,6 @@ export interface HomeContent {
   readonly all: readonly HomeItem[]
 }
 
-/** True for a host-relative path: one leading `/`, not `//host` or `/\\host`, no control chars. */
-export function isHostRelativePermalink(permalink: string): boolean {
-  if (!permalink.startsWith('/')) return false
-  const second = permalink.charAt(1)
-  if (second === '/' || second === '\\') return false
-  // eslint-disable-next-line no-control-regex
-  return !/[\u0000-\u001f\\]/.test(permalink)
-}
-
 function time(item: ChannelContentSummaryDto): number {
   const t = Date.parse(item.publishedScenarioTime)
   return Number.isNaN(t) ? 0 : t
@@ -91,7 +82,7 @@ export function publishedNewestFirst(
   for (const item of items) {
     // The type says `published`; a stray tombstone or staged row from a bad merge must not render.
     if ((item.state as string) !== 'published' || seen.has(item.id)) continue
-    if (!isHostRelativePermalink(item.permalink)) continue
+    if (!isHostRelativePath(item.permalink)) continue
     seen.add(item.id)
     kept.push(item)
   }
@@ -186,7 +177,7 @@ export function resolveLeadMode(args: {
   }
 }
 
-/** True when a lead row carries a truthy `payload.breaking` (the injected banner then renders). */
+/** True when a lead row carries `payload.breaking === true` (the injected banner then renders). */
 export function isBreaking(item: HomeItem | null): boolean {
-  return Boolean(item?.payload?.breaking)
+  return item?.payload?.breaking === true
 }

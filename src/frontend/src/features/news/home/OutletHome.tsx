@@ -27,6 +27,9 @@
  * the wire summary plus an optional `payload`. The summary alone has no `payload`, so BREAKING
  * on the lead only works if the container passes rows that include `payload.breaking`.
  *
+ * HANDOFF (story 02): the home resets its "Load more" page count when `outlet.slug` changes; still
+ * remount (`key={outlet.slug}`) if the container wants the scroll and focus state reset too.
+ *
  * DE-DUPLICATION: see `homeModel.ts` (lead items never repeat; Latest is everything else; the rail
  * shows only what no category block shows).
  *
@@ -64,6 +67,8 @@ import {
 } from './homeModel'
 import styles from './OutletHome.module.css'
 
+const NO_PENDING: readonly HomeItem[] = []
+
 /** Scrolled this close to the top counts as "at scroll top". */
 const SCROLL_TOP_PX = 8
 
@@ -93,7 +98,7 @@ export function OutletHome({
   outlet,
   items,
   featured,
-  pending = [],
+  pending = NO_PENDING,
   onMergePending,
   hasMore = false,
   loadingMore = false,
@@ -126,15 +131,44 @@ export function OutletHome({
   const { lead } = content
 
   const [visible, setVisible] = useState(LATEST_PAGE_SIZE)
+  // A reused component (route change between outlets) starts the new outlet at one page.
+  const [shownSlug, setShownSlug] = useState(outlet.slug)
+  if (shownSlug !== outlet.slug) {
+    setShownSlug(outlet.slug)
+    setVisible(LATEST_PAGE_SIZE)
+  }
   const latestShown = content.latest.slice(0, visible)
   const moreLocal = content.latest.length > visible
   const canLoadMore = moreLocal || hasMore
 
+  const latestRef = useRef<HTMLElement>(null)
+  // Index of the first row a Load more is about to reveal; focus lands there once it exists.
+  const focusRowRef = useRef<number | null>(null)
+  // One fetch per click until the items / cursor / loading flag change.
+  const fetchRequestedRef = useRef(false)
+  useEffect(() => {
+    fetchRequestedRef.current = false
+  }, [items, hasMore, loadingMore])
+
   const loadMore = () => {
+    if (fetchRequestedRef.current) return
+    focusRowRef.current = latestShown.length
     // Always open another page of room, so rows the container appends in response show at once.
     setVisible(v => v + LATEST_PAGE_SIZE)
-    if (!moreLocal) onLoadMore?.()
+    if (!moreLocal) {
+      fetchRequestedRef.current = true
+      onLoadMore?.()
+    }
   }
+
+  const shownCount = latestShown.length
+  useEffect(() => {
+    const index = focusRowRef.current
+    if (index === null || shownCount <= index) return
+    focusRowRef.current = null
+    // The Load more button may have unmounted while focused: land on the first new row instead.
+    latestRef.current?.querySelectorAll<HTMLElement>('ul > li h3 a')[index]?.focus()
+  }, [shownCount])
 
   // --- live arrivals (no jump under the reader) -------------------------------------------
   const mainRef = useRef<HTMLElement>(null)
@@ -155,8 +189,9 @@ export function OutletHome({
   const pendingCount = pending.length
   useEffect(() => {
     // At scroll top nothing is under the reader, so merge in place.
-    if (atTop && pendingCount > 0) mergeRef.current?.()
-  }, [atTop, pendingCount])
+    if (atTop && pending.length > 0) mergeRef.current?.()
+    // Identity, not length: a merge plus a new arrival in one batch keeps the same length.
+  }, [atTop, pending])
 
   const activateMerge = () => {
     onMergePending?.()
@@ -251,7 +286,11 @@ export function OutletHome({
             ))}
 
             {content.latest.length > 0 && (
-              <section aria-labelledby={latestHeadingId} data-testid="latest-section">
+              <section
+                ref={latestRef}
+                aria-labelledby={latestHeadingId}
+                data-testid="latest-section"
+              >
                 <h2
                   id={latestHeadingId}
                   ref={latestHeadingRef}

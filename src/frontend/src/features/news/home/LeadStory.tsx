@@ -22,8 +22,11 @@ import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlay } from '@fortawesome/free-solid-svg-icons'
 import { resolveSafeMediaUrl } from '@/core/media/player'
-import { ScenarioDateline, type ChannelContentSummaryDto } from '@/features/channels'
-import { isHostRelativePermalink } from './homeModel'
+import {
+  ScenarioDateline,
+  isHostRelativePath,
+  type ChannelContentSummaryDto,
+} from '@/features/channels'
 import styles from './LeadStory.module.css'
 
 export interface LeadStoryProps {
@@ -45,7 +48,7 @@ function formatDuration(seconds: number): string {
 }
 
 export function LeadStory({ item, variant = 'text', datelineFormat, breaking, headingRef }: LeadStoryProps) {
-  const linkable = isHostRelativePermalink(item.permalink)
+  const linkable = isHostRelativePath(item.permalink)
   const hero = item.hero
   const isVideo = variant === 'video' && hero !== null && hero.kind === 'video'
   const imageUrl = !isVideo && hero !== null && hero.kind === 'image'
