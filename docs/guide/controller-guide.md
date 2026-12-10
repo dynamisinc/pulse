@@ -170,7 +170,7 @@ That is all Start does: it records that the exercise is now live. From then on *
 >   **Stopped: the clock is not running** when you set a level. Ask Dynamis support to set up the engine before
 >   exercise day.
 >
-> **In the shared demo exercise (Fairhaven)** the demo reset sets up the engine, so the scenario clock is already
+> **In the shared demo exercise** the demo reset sets up the engine, so the scenario clock is already
 > running when you open the console. The reset does not change the exercise state and Start cannot be undone, so
 > once the demo has been started it stays **LIVE**: you see **End exercise** and no **Start exercise** button.
 > Do not press **End exercise** there (see [Ending the exercise](#ending-the-exercise-endex)).
