@@ -7,6 +7,7 @@ export { ARTICLE_MAIN_ID, ArticlePage } from './ArticlePage'
 export type { ArticlePageProps } from './ArticlePage'
 export { ArticleGrid } from './ArticleGrid'
 export type { ArticleGridProps } from './ArticleGrid'
+export { SlotBoundary } from './SlotBoundary'
 export { HeadBlock } from './HeadBlock'
 export type { HeadBlockProps } from './HeadBlock'
 export type {

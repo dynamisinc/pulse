@@ -4,9 +4,20 @@
  * (National Wire, The Scoop, a fifth outlet), since the other real token files are not on main.
  */
 import { screen } from '@testing-library/react'
+import { useEffect, useRef } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
+import { NEUTRAL_SKIN_TOKENS, SkinScope } from '@/features/channels'
 import { installScenarioClock } from './articleTestSetup'
-import { ALL_SLOTS, FULL_ARTICLE, SKINS, renderArticle } from './articleTestUtils'
+import { ArticlePage } from '.'
+import {
+  ALL_SLOTS,
+  FULL_ARTICLE,
+  MOCK_RETRACTED_RELEASE,
+  OUTLET,
+  SKINS,
+  renderArticle,
+} from './articleTestUtils'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -113,17 +124,63 @@ describe('slot order is fixed (every skin)', () => {
 })
 
 describe('invisible telemetry (NWS-030)', () => {
-  it('mounts the injected view hook once, with the item', () => {
+  it('mounts the injected view hook exactly once for a published item', () => {
     const hook = vi.fn()
     renderArticle({ useViewTelemetry: hook })
+    expect(hook).toHaveBeenCalledTimes(1)
     expect(hook).toHaveBeenCalledWith(FULL_ARTICLE)
-    expect(hook.mock.calls.length).toBeGreaterThan(0)
   })
 
-  it('does not mount the hook for a retraction or while loading', () => {
+  it.each([
+    ['loading', { item: undefined, isLoading: true }],
+    ['error', { item: undefined, isError: true }],
+    ['retracted', { item: MOCK_RETRACTED_RELEASE }],
+  ] as const)('does not mount the hook while %s', (_name, props) => {
     const hook = vi.fn()
-    renderArticle({ useViewTelemetry: hook, isLoading: true })
+    renderArticle({ ...props, useViewTelemetry: hook })
     expect(hook).not.toHaveBeenCalled()
+  })
+
+  it('swapping item A for item B remounts it: B fires, A\'s cleanup runs', () => {
+    const events: string[] = []
+    function useTrack(item: { id: string }) {
+      // Mount-only, like a real view / dwell hook: only a remount can fire it for B.
+      const id = useRef(item.id).current
+      useEffect(() => {
+        events.push(`view:${id}`)
+        return () => { events.push(`cleanup:${id}`) }
+      }, [id])
+    }
+    const other = { ...FULL_ARTICLE, id: 'other-article-id', slug: 'other' }
+    const view = renderArticle({ item: FULL_ARTICLE, useViewTelemetry: useTrack })
+    expect(events).toEqual([`view:${FULL_ARTICLE.id}`])
+    view.rerender(
+      <MemoryRouter>
+        <SkinScope scopeId="outlet-newsline-7" tokens={NEUTRAL_SKIN_TOKENS}>
+          <ArticlePage outlet={OUTLET} item={other} useViewTelemetry={useTrack} />
+        </SkinScope>
+      </MemoryRouter>,
+    )
+    expect(events).toEqual([
+      `view:${FULL_ARTICLE.id}`,
+      `cleanup:${FULL_ARTICLE.id}`,
+      'view:other-article-id',
+    ])
+  })
+
+  it('a changed hook identity on the same item does not change the hook list', () => {
+    const first = vi.fn()
+    const second = vi.fn(() => { useEffect(() => undefined, []) })
+    const view = renderArticle({ useViewTelemetry: first })
+    view.rerender(
+      <MemoryRouter>
+        <SkinScope scopeId="outlet-newsline-7" tokens={NEUTRAL_SKIN_TOKENS}>
+          <ArticlePage outlet={OUTLET} item={FULL_ARTICLE} useViewTelemetry={second} />
+        </SkinScope>
+      </MemoryRouter>,
+    )
+    expect(second).not.toHaveBeenCalled()
+    expect(first).toHaveBeenCalledTimes(2)
   })
 
   it.each(SKINS)('%s: no view count, dwell, trending or reader indicator', (_name, tokens) => {
@@ -135,4 +192,24 @@ describe('invisible telemetry (NWS-030)', () => {
     expect(container.querySelector('[data-views], [data-trending], [data-readers]')).toBeNull()
     expect(screen.queryByRole('status')).toBeNull()
   })
+})
+
+describe('a throwing slot (review L3)', () => {
+  it.each(['breaking', 'hero', 'correction', 'rail', 'footer', 'share'] as const)(
+    'a throwing %s slot renders nothing and the article stays up',
+    slot => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      try {
+        const Boom = () => { throw new Error('slot failed') }
+        const { container } = renderArticle({ ...ALL_SLOTS, [slot]: Boom }, SKINS[0]?.[1])
+        expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
+        expect(container.querySelector('[data-testid="sanitized-body"]')).not.toBeNull()
+        if (slot !== 'share') {
+          expect(container.querySelector(`[data-testid="slot-${slot}"]`)).toBeNull()
+        }
+      } finally {
+        spy.mockRestore()
+      }
+    },
+  )
 })

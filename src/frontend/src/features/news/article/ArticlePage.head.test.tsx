@@ -56,6 +56,11 @@ describe('head block', () => {
     expect(formatByline({ name: 'A', personaId: null }, '')).toBe('A')
   })
 
+  it('treats $-sequences in a byline name literally (no replacement patterns)', () => {
+    expect(formatByline({ name: 'Cash $& Co $1', personaId: null }, 'By {name}, Staff'))
+      .toBe('By Cash $& Co $1, Staff')
+  })
+
   it('takes the wire dateline place from payload.dateline', () => {
     renderArticle()
     expect(screen.getByText(/FAIRHAVEN, Fulton County \(NW\)/)).toBeInTheDocument()

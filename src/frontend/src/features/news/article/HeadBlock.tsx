@@ -22,6 +22,7 @@ import type { ChannelContentDto, OutletSkinTokens } from '@/features/channels'
 import { ScenarioDateline } from '@/features/channels'
 import type { ArticleSlotComponent } from './articleTypes'
 import { datelinePlace, formatByline, kickerCase } from './headModel'
+import { SlotBoundary } from './SlotBoundary'
 import styles from './HeadBlock.module.css'
 
 export interface HeadBlockProps {
@@ -66,7 +67,7 @@ export function HeadBlock({ item, skin, share: Share }: HeadBlockProps) {
         </p>
         {Share !== undefined && (
           <div className={styles.share} data-article-share>
-            <Share item={item} skin={skin} />
+            <SlotBoundary slot="share"><Share item={item} skin={skin} /></SlotBoundary>
           </div>
         )}
       </div>

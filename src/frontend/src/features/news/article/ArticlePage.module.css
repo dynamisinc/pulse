@@ -59,3 +59,18 @@
     padding-right: 24px;
   }
 }
+
+.footerInner {
+  min-width: 0;
+}
+
+/* With a rail the footer shares the body's column: the 680px measure at the well's left edge. */
+@media (min-width: 1116px) {
+  .footer[data-rail='true'] {
+    max-width: 1140px;
+  }
+
+  .footer[data-rail='true'] .footerInner {
+    max-width: 680px;
+  }
+}

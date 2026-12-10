@@ -20,6 +20,10 @@ const WALL_CLOCK: readonly RegExp[] = [
   /\.toLocale\w*\(/,
   /\bperformance\.now\b/,
   /\bIntl\.DateTimeFormat\b/,
+  /\bIntl\.RelativeTimeFormat\b/,
+  /(?<![.\w])Date\s*\(/,
+  /\.to(Time|Date|UTC|GMT|ISO)String\s*\(/,
+  /\.get(UTC)?(Hours|Minutes|Seconds|Day|Date|Month|FullYear)\s*\(/,
 ]
 
 describe('features/news scenario time (COR-053)', () => {
@@ -30,6 +34,20 @@ describe('features/news scenario time (COR-053)', () => {
   it.each(Object.entries(NEWS_SOURCES))('%s: no wall-clock or locale-time API', (_path, source) => {
     const body = code(source)
     for (const pattern of WALL_CLOCK) expect(body).not.toMatch(pattern)
+  })
+})
+
+describe('wall-clock guard self-test', () => {
+  it.each([
+    'const a = Date()',
+    'x.toTimeString()',
+    'x.toDateString()',
+    'x.toUTCString()',
+    'x.getHours()',
+    'x.getUTCMinutes()',
+    'new Intl.RelativeTimeFormat()',
+  ])('rejects %s', snippet => {
+    expect(WALL_CLOCK.some(pattern => pattern.test(snippet))).toBe(true)
   })
 })
 

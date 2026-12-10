@@ -6,7 +6,6 @@
  * 340px rail (`--news-rail`).
  *
  *   < 768px      one column; the rail folds BELOW the body
- *   768 - 1023   one column, the body column centred (rail still below)
  *   >= 1024      with a rail: body column + rail track side by side; without: body centred
  *
  * DOM ORDER IS FIXED HERE, never by a skin: head, hero, body, correction, rail. (The
@@ -34,11 +33,21 @@ export interface ArticleGridProps {
   readonly correction: ReactNode
   /** The rail content, or `null`. */
   readonly rail: ReactNode
+  /** The rail's accessible name (outlet voice, supplied by the page). */
+  readonly railLabel: string
   /** Whether the rail track exists (`skin.layout.rail` and `rail` supplied). */
   readonly hasRail: boolean
 }
 
-export function ArticleGrid({ head, hero, body, correction, rail, hasRail }: ArticleGridProps) {
+export function ArticleGrid({
+  head,
+  hero,
+  body,
+  correction,
+  rail,
+  railLabel,
+  hasRail,
+}: ArticleGridProps) {
   return (
     <article className={styles.grid} data-article-grid data-rail={hasRail ? 'true' : 'false'}>
       <div className={styles.head}>{head}</div>
@@ -48,7 +57,7 @@ export function ArticleGrid({ head, hero, body, correction, rail, hasRail }: Art
         <div className={styles.correction} data-article-slot="correction">{correction}</div>
       )}
       {hasRail && rail !== null && (
-        <aside className={styles.rail} data-article-slot="rail" aria-label="More from this outlet">
+        <aside className={styles.rail} data-article-slot="rail" aria-label={railLabel}>
           {rail}
         </aside>
       )}

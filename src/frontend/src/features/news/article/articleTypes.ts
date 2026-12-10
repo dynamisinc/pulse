@@ -8,6 +8,10 @@
  * merges) supplies them; `ArticlePage` fixes WHERE each one sits, so no slot,
  * skin or caller can reorder the page.
  *
+ * SLOT RULES: a slot is presentational content inside the page. It renders no `h1` (the head
+ * block owns the page's one), no `main` or other page landmark, and no portals. Each slot is
+ * wrapped in a `SlotBoundary`: a slot that throws renders nothing and the article stays up.
+ *
  * `skin` is the FINALIZED token set of the enclosing outlet scope (`useSkin().tokens`,
  * F13); the epic's "OutletSkin" is that type, `OutletSkinTokens`.
  *

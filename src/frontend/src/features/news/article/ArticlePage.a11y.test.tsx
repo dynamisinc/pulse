@@ -1,12 +1,13 @@
 /**
  * Story 04 AC "No enterprise look + accessibility": landmarks, skip link, focus order, axe per
- * skin at 360px and 1280px. jsdom does no layout, so the width only sets `innerWidth`; the
- * responsive CSS is pinned in the grid test.
+ * skin. jsdom does no layout or painting, so no viewport width is claimed here; the responsive
+ * CSS text is pinned in the grid test and real widths are manual checks (README).
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { installScenarioClock } from './articleTestSetup'
-import { ALL_SLOTS, SKINS, renderArticle } from './articleTestUtils'
+import { ALL_SLOTS, MOCK_RETRACTED_RELEASE, SKINS, renderArticle } from './articleTestUtils'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -14,12 +15,16 @@ vi.mock('@/core/exerciseContext', () => ({
 
 installScenarioClock()
 
-const original = window.innerWidth
-afterEach(() => {
-  window.innerWidth = original
-})
-
 describe('landmarks and skip link', () => {
+  it('the skip link moves focus to main without touching the hash or history', async () => {
+    window.location.hash = ''
+    const { container } = renderArticle(ALL_SLOTS, SKINS[0]?.[1])
+    const link = container.querySelector('a[href="#article-main"]') as HTMLElement
+    await userEvent.click(link)
+    expect(document.activeElement).toBe(container.querySelector('main'))
+    expect(window.location.hash).toBe('')
+  })
+
   it('has one header, one main, one article, one footer, and the nav', () => {
     const { container } = renderArticle(ALL_SLOTS, SKINS[0]?.[1])
     expect(container.querySelectorAll('header')).toHaveLength(1)
@@ -45,12 +50,8 @@ describe('landmarks and skip link', () => {
   })
 })
 
-describe('axe: no serious or critical findings', () => {
-  const cases = SKINS.flatMap(([name, tokens]) =>
-    [360, 1280].map(width => [name, width, tokens] as const))
-
-  it.each(cases)('%s at %ipx', async (_name, width, tokens) => {
-    window.innerWidth = width
+describe('axe: no serious or critical findings (jsdom: no layout, no contrast)', () => {
+  it.each(SKINS)('%s', async (_name, tokens) => {
     const { container } = renderArticle(ALL_SLOTS, tokens)
     expect(await seriousAxeViolations(container)).toEqual([])
   })
@@ -61,5 +62,11 @@ describe('axe: no serious or critical findings', () => {
     loading.unmount()
     const error = renderArticle({ item: undefined, isError: true, onRetry: () => undefined })
     expect(await seriousAxeViolations(error.container)).toEqual([])
+    error.unmount()
+    const unavailable = renderArticle({ item: MOCK_RETRACTED_RELEASE })
+    expect(await seriousAxeViolations(unavailable.container)).toEqual([])
+    unavailable.unmount()
+    const empty = renderArticle({ item: undefined })
+    expect(await seriousAxeViolations(empty.container)).toEqual([])
   })
 })

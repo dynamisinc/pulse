@@ -26,10 +26,12 @@
  * nothing. The container (story 02) or the slot stories supply them. Nothing here knows how
  * they draw.
  *
- * STATES. `isLoading` -> skin-styled skeleton; `isError` -> retry in the outlet's voice;
- * a `retracted` read -> the injected `tombstone` slot (08) or a minimal "no longer
- * available" with nothing else. Not-found is the container's (`ChannelNotFound`). Drafts and
- * scheduled items never reach this component (the participant DTO has no such state).
+ * STATES. An `item` in hand always wins (a failed background refetch never replaces an
+ * article). With no item: `isLoading` -> skin-styled skeleton; `isError` -> retry in the
+ * outlet's voice; neither -> the minimal unavailable state. Every state has exactly one `h1`
+ * and a non-empty `main`. A `retracted` read -> the injected `tombstone` slot (08) or a
+ * minimal "no longer available" with nothing else. Not-found is the container's
+ * (`ChannelNotFound`). Drafts and scheduled items never reach this component (the participant DTO has no such state).
  *
  * TELEMETRY (NWS-030). `useViewTelemetry` is an injected hook (foundation 15's
  * `useContentViewTelemetry`, wired by story 02), mounted once per published item by an
@@ -44,7 +46,7 @@
  * World: participant. Skin variables only: no COBRA, no MUI.
  */
 
-import type { ReactNode } from 'react'
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   useSkin,
   type ChannelContentDto,
@@ -59,6 +61,7 @@ import type {
 } from './articleTypes'
 import { ArticleGrid } from './ArticleGrid'
 import { HeadBlock } from './HeadBlock'
+import { SlotBoundary } from './SlotBoundary'
 import { ArticleError, ArticleSkeleton, ArticleUnavailable } from './states'
 import styles from './ArticlePage.module.css'
 
@@ -86,6 +89,8 @@ export interface ArticlePageProps {
   readonly footer?: ArticleSlotComponent
   /** The rail content, used only when the skin has `layout.rail`. */
   readonly rail?: ArticleSlotComponent
+  /** The rail's accessible name. Defaults to "More from {outlet name}". */
+  readonly railLabel?: string
   /** The retraction tombstone (story 08). Without it a minimal "no longer available" shows. */
   readonly tombstone?: TombstoneSlotComponent
   /** Foundation 15's `useContentViewTelemetry`, supplied by the container. */
@@ -94,7 +99,12 @@ export interface ArticlePageProps {
   readonly onEmbedOpen?: (postId: string) => void
 }
 
-/** Calls the injected hook once per published item; renders nothing. */
+/**
+ * Calls the injected hook for one published item; renders nothing. The page KEYS it on the
+ * item id, so moving from item A to item B remounts it (A's cleanup, e.g. a dwell flush, runs
+ * and B's view fires), and the hook identity is pinned for the life of that keyed instance so
+ * a changed prop identity can never change the hook list.
+ */
 function ViewTelemetry({
   item,
   useViewTelemetry,
@@ -102,7 +112,8 @@ function ViewTelemetry({
   readonly item: ChannelContentDto
   readonly useViewTelemetry: ArticleViewTelemetryHook
 }) {
-  useViewTelemetry(item)
+  const [pinnedHook] = useState(() => useViewTelemetry)
+  pinnedHook(item)
   return null
 }
 
@@ -122,21 +133,28 @@ export function ArticlePage({
   correction: Correction,
   footer: Footer,
   rail: Rail,
+  railLabel,
   tombstone: Tombstone,
   useViewTelemetry,
   onEmbedOpen,
 }: ArticlePageProps) {
   const { tokens: skin } = useSkin()
 
-  let main: ReactNode = null
+  const mainRef = useRef<HTMLElement>(null)
+  const handleSkip = (event: MouseEvent<HTMLAnchorElement>) => {
+    // A real hash navigation would push `#article-main` onto history; move focus instead
+    // (the Social channel's pattern).
+    event.preventDefault()
+    mainRef.current?.focus()
+  }
+
+  // An item already in hand always wins: a failed or running BACKGROUND refetch must not
+  // replace an article mid-read. Loading / error show only when there is no item.
+  let main: ReactNode
   let published: ChannelContentDto | null = null
-  if (isLoading) {
-    main = <ArticleSkeleton />
-  } else if (isError) {
-    main = <ArticleError outletName={outlet.name} onRetry={onRetry} />
-  } else if (item !== undefined && !isPublished(item)) {
+  if (item !== undefined && !isPublished(item)) {
     main = Tombstone !== undefined
-      ? <Tombstone item={item} skin={skin} />
+      ? <SlotBoundary slot="tombstone"><Tombstone item={item} skin={skin} /></SlotBoundary>
       : <ArticleUnavailable />
   } else if (item !== undefined) {
     published = item
@@ -144,32 +162,56 @@ export function ArticlePage({
     main = (
       <ArticleGrid
         hasRail={hasRail}
+        railLabel={railLabel ?? `More from ${outlet.name}`}
         head={<HeadBlock item={item} skin={skin} share={share} />}
-        hero={Hero !== undefined ? <Hero item={item} skin={skin} /> : null}
+        hero={Hero !== undefined
+          ? <SlotBoundary slot="hero"><Hero item={item} skin={skin} /></SlotBoundary>
+          : null}
         body={<ArticleBody item={item} onEmbedOpen={onEmbedOpen} />}
-        correction={Correction !== undefined ? <Correction item={item} skin={skin} /> : null}
-        rail={Rail !== undefined ? <Rail item={item} skin={skin} /> : null}
+        correction={Correction !== undefined
+          ? <SlotBoundary slot="correction"><Correction item={item} skin={skin} /></SlotBoundary>
+          : null}
+        rail={Rail !== undefined
+          ? <SlotBoundary slot="rail"><Rail item={item} skin={skin} /></SlotBoundary>
+          : null}
       />
     )
+  } else if (isLoading) {
+    main = <ArticleSkeleton />
+  } else if (isError) {
+    main = <ArticleError outletName={outlet.name} onRetry={onRetry} />
+  } else {
+    // No item and neither loading nor error: never an empty `main`, always one `h1`.
+    main = <ArticleUnavailable />
   }
 
   return (
     <div className={styles.page} data-article-page>
-      <a className={styles.skip} href={`#${ARTICLE_MAIN_ID}`}>Skip to content</a>
+      <a className={styles.skip} href={`#${ARTICLE_MAIN_ID}`} onClick={handleSkip}>
+        Skip to content
+      </a>
       <header>
         <OutletMasthead outlet={outlet} />
       </header>
-      {published !== null && Breaking !== undefined && <Breaking item={published} skin={skin} />}
-      <main id={ARTICLE_MAIN_ID} tabIndex={-1} className={styles.main}>
+      {published !== null && Breaking !== undefined && (
+        <SlotBoundary slot="breaking"><Breaking item={published} skin={skin} /></SlotBoundary>
+      )}
+      <main id={ARTICLE_MAIN_ID} ref={mainRef} tabIndex={-1} className={styles.main}>
         {main}
       </main>
       {published !== null && Footer !== undefined && (
-        <footer className={styles.footer} data-article-slot="footer">
-          <Footer item={published} skin={skin} />
+        <footer
+          className={styles.footer}
+          data-article-slot="footer"
+          data-rail={skin.layout.rail && Rail !== undefined ? 'true' : 'false'}
+        >
+          <div className={styles.footerInner}>
+            <SlotBoundary slot="footer"><Footer item={published} skin={skin} /></SlotBoundary>
+          </div>
         </footer>
       )}
       {published !== null && useViewTelemetry !== undefined && (
-        <ViewTelemetry item={published} useViewTelemetry={useViewTelemetry} />
+        <ViewTelemetry key={published.id} item={published} useViewTelemetry={useViewTelemetry} />
       )}
     </div>
   )

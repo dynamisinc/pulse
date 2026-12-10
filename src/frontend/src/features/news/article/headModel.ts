@@ -18,7 +18,7 @@ export function formatByline(
 ): string | null {
   const name = byline?.name.trim() ?? ''
   if (name === '') return null
-  const text = (format.includes('{name}') ? format.replaceAll('{name}', name) : name).trim()
+  const text = (format.includes('{name}') ? format.replaceAll('{name}', () => name) : name).trim()
   return text === '' ? null : text
 }
 

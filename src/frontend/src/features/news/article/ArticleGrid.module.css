@@ -64,8 +64,12 @@
   }
 }
 
-/* Desktop: with a rail the body column and the 340px track sit side by side. */
-@media (min-width: 1024px) {
+/*
+ * Wide desktop: with a rail the body column and the 340px track sit side by side. 1116px =
+ * 680 body + 340 rail + 48 gap + 2 x 24 padding, so the body never drops under 680px (review M4;
+ * the AC says 1024px, the rail stays folded below the body from 1024 to 1115).
+ */
+@media (min-width: 1116px) {
   .grid[data-rail='true'] {
     grid-template-columns: minmax(0, var(--news-body)) minmax(0, var(--news-rail));
     column-gap: var(--news-gap);
