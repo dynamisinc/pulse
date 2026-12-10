@@ -21,8 +21,9 @@
  * - staff (controller/evaluator/planner) → a NESTED staff route tree over
  *   `STAFF_ROUTE_REGISTRY` (`@/features/staff`), mounted inside the COBRA
  *   hand-off next to the cross-exercise `ExerciseSwitcher` (exercise-isolation/05).
- *   Staff surfaces are real deep links (`/staff/plan`, `/staff/console`,
- *   `/staff/evaluate`); an unknown or role-unauthorized staff path redirects to
+ *   Staff surfaces are real deep links (`/staff/plan`, `/staff/console`; the
+ *   evaluator's home is the read-only console); an unknown or
+ *   role-unauthorized staff path redirects to
  *   that role's DEFAULT surface (not to `/login` — a signed-in controller who
  *   mistypes should land on their console). A staff role the registry has
  *   nothing for still fails closed.

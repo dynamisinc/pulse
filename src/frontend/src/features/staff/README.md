@@ -25,8 +25,8 @@ and the COR-004 guarantee that keeps participants off these URLs entirely.
 | `isDefaultFor?` | Roles that land here for a bare `/staff`, an unknown path, or a path they may not open. Must be ⊆ `allowedRoles`; exactly one entry per role. |
 | `description?` | One line of launcher copy. No routing meaning. |
 
-Shipped paths: `/staff/plan` (planner), `/staff/console` (controller), `/staff/evaluate`
-(evaluator). **Adding surface #4** = build its route composition in its own feature,
+Shipped paths: `/staff/plan` (planner), `/staff/console` (controller and evaluator, read-only for the evaluator). `/staff/evaluate`
+(mock Evaluator Dashboard) exists in mock/dev builds only. **Adding surface #4** = build its route composition in its own feature,
 export it, add one entry. No routing-glue edit — `staffRouteRegistry.test.tsx` asserts the
 table's invariants and `features/app-shell/registryIsTheOnlySeam.test.ts` asserts the glue
 never names a surface.

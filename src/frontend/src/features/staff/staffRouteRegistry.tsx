@@ -218,5 +218,8 @@ export function buildStaffRouteRegistry(useMockData: boolean): StaffRouteRegistr
     : REGISTRY_TABLE.filter(entry => !MOCK_ONLY_ROUTE_IDS.includes(entry.id))
 }
 
-/** The registry as consumers see it: the widened contract type. */
+/**
+ * The registry as consumers see it: the widened contract type. BUILD-DEPENDENT: it is
+ * `buildStaffRouteRegistry(USE_MOCK_DATA)`, so mock-only surfaces exist in mock/dev builds only.
+ */
 export const STAFF_ROUTE_REGISTRY: StaffRouteRegistry = buildStaffRouteRegistry(USE_MOCK_DATA)
