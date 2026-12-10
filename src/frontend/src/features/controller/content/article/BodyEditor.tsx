@@ -128,28 +128,45 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
       'data-testid': 'article-body-editable',
     },
   }), [labelId])
-  // The last HTML this editor reported (seeded with the loaded body in its normalized form), so an
-  // update that changes nothing is never reported: opening an article must not dirty the draft.
-  const lastEmitted = useRef<string | null>(null)
+  // The last HTML this editor reported, per editor INSTANCE (seeded with the loaded body in its
+  // normalized form), so an update that changes nothing is never reported: opening an article must
+  // not dirty the draft. Keyed to the instance because StrictMode (and Tiptap's deferred destroy)
+  // can hand this component a second editor.
+  const lastEmitted = useRef<{ readonly editor: Editor, readonly html: string } | null>(null)
 
   const editor = useEditor({
     extensions,
     content: html,
     editable: !readOnly,
     editorProps,
+    // Client-only app: create the editor on the first render (Tiptap's default, stated here).
+    // Tiptap
+    // destroys it on a deferred timer, so StrictMode's simulated unmount does not leave a dead one.
+    immediatelyRender: true,
+    // A change of selection or marks re-renders through `useEditorState`, not on every transaction.
+    shouldRerenderOnTransaction: false,
     onUpdate: ({ editor: live }) => {
+      if (live.isDestroyed) return
       const next = emitBodyHtml(live)
-      if (next === lastEmitted.current) return
-      lastEmitted.current = next
+      const last = lastEmitted.current
+      if (last !== null && last.editor === live && last.html === next) return
+      lastEmitted.current = { editor: live, html: next }
       changeRef.current(next)
     },
   })
 
+  // Every effect below can run against an editor that React or Tiptap has already destroyed (the
+  // double effect run of StrictMode). Touching one throws, so each is guarded and re-runs for the
+  // live instance when `editor` changes.
   useEffect(() => {
-    if (lastEmitted.current === null) lastEmitted.current = emitBodyHtml(editor)
+    if (editor.isDestroyed) return
+    if (lastEmitted.current?.editor !== editor) {
+      lastEmitted.current = { editor, html: emitBodyHtml(editor) }
+    }
   }, [editor])
 
   useEffect(() => {
+    if (editor.isDestroyed) return
     // `false`: Tiptap's `setEditable` otherwise emits an `update` event, which is not an edit.
     editor.setEditable(!readOnly, false)
     editor.view.dom.setAttribute('aria-readonly', String(readOnly))
@@ -162,6 +179,7 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
   }, [editor, readOnly, hintId])
 
   useEffect(() => {
+    if (editor.isDestroyed) return undefined
     onEditorReady?.(editor)
     return () => onEditorReady?.(null)
   }, [editor, onEditorReady])

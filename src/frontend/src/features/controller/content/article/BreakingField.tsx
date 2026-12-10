@@ -27,7 +27,7 @@ export function BreakingField({ value, readOnly, onChange }: BreakingFieldProps)
       label="Breaking banner text"
       value={value}
       onChange={event => onChange(event.target.value)}
-      helperText={`${PLAIN_TEXT_HINT} Leave empty for no banner. A banner only suggests an advisory when you publish; it never raises an alert by itself. ${value.length}/${BREAKING_MAX}`}
+      helperText={`${PLAIN_TEXT_HINT} Leave empty for no banner. A banner only suggests an advisory when you publish; it never raises an alert by itself. ${Array.from(value).length}/${BREAKING_MAX}`}
       slotProps={{
         htmlInput: { maxLength: BREAKING_MAX, readOnly, 'data-testid': 'article-breaking' },
       }}

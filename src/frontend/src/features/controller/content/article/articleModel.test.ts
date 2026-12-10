@@ -44,6 +44,21 @@ describe('articleReadiness', () => {
   })
 })
 
+describe('alt text is judged as the server judges it (sanitized, then trimmed)', () => {
+  it.each([
+    ['<b></b>', false],
+    ['<b> </b>', false],
+    ['   ', false],
+    ['', false],
+    [null, false],
+    ['A flooded road', true],
+    ['A <b>flooded</b> road', true],
+  ])('%j -> ready %s', (alt, isReady) => {
+    const draft = { ...ready, media: [{ mediaId: 'm', role: 'inline' as const, alt }] }
+    expect(articleReadiness(draft).ready).toBe(isReady)
+  })
+})
+
 describe('payload helpers', () => {
   it('reads what the server wrote and shows anything unreadable as empty', () => {
     expect(readPayload({ breaking: { text: 'b' }, dateline: { place: 'p', agency: 'a' }, slugCode: 's' }))
@@ -70,6 +85,10 @@ describe('body probes', () => {
     expect(bodyHasContent('')).toBe(false)
     expect(bodyHasContent('<p></p>')).toBe(false)
     expect(bodyHasContent('<p>x</p>')).toBe(true)
+    // Invisible characters and script / style text are not content.
+    expect(bodyHasContent('<p>\u200b\u00ad\u2060</p>')).toBe(false)
+    expect(bodyHasContent('<p> <script>alert(1)</script><style>p{}</style></p>')).toBe(false)
+    expect(bodyHasContent('<p>\u200bx</p>')).toBe(true)
     expect(figureMediaIds('<figure data-media-id="a"></figure><p>x</p><figure data-media-id="b"></figure>'))
       .toEqual(['a', 'b'])
   })

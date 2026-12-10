@@ -9,7 +9,8 @@ this folder is the import in `../editors.ts`.
 | File | Role |
 |---|---|
 | `registerArticleEditor.ts` | `registerContentKindEditor('article', ArticleEditor, { isReadyToPublish, suggestAlert })` |
-| `ArticleEditor.tsx` | The REGISTERED component: a tiny `React.lazy` + `Suspense` stub ('Loading editor' status). Imports no Tiptap. |
+| `ArticleEditor.tsx`, `articleFormLoader.ts` | The REGISTERED component: a tiny `React.lazy` + `Suspense` stub ('Loading editor' status) inside a load-failure boundary. Imports no Tiptap. |
+| `figureInsert.ts` | Where a body figure goes: always a block boundary, never through a paragraph or caption. |
 | `ArticleForm.tsx` | The form (lazy chunk). Mounted with `key={draftEpoch}`, so a wholesale draft replacement re-initialises everything it holds. |
 | `BodyEditor.tsx` | Tiptap body editor + labelled `role="toolbar"` (roving focus) + link panel. |
 | `bodySchema.ts` | The Tiptap schema restricted to the server's `article-rich` allowlist; the client gate. |
@@ -77,3 +78,24 @@ and bare text or `<li>` text gets wrapped in `<p>`. The server sanitizer would s
   media section with a one-click fix; Undo of a Remove can bring a figure back without its entry.
 - Pending media (uploaded, no alt yet) is local to the inserter and is lost on reload by design: the
   server refuses every save while any entry lacks alt.
+
+## StrictMode, destroyed editors and error containment
+
+- `main.tsx` mounts the app in `<StrictMode>`: every effect runs twice and Tiptap destroys and
+  re-creates its editor on a deferred timer. On a cold first open, an effect once ran against an
+  already-destroyed editor (`reading 'cached'`) and the uncontained throw sent the controller to
+  /login. Every effect in `BodyEditor` (seed, `setEditable`, `onEditorReady`) now returns early on
+  `editor.isDestroyed` and re-runs for the live instance; `MediaInserter` and `figureInsert` refuse a
+  destroyed editor; the last-emitted record is per editor instance. All article tests render under
+  `<StrictMode>` (`renderArticle` in `articleTestKit.tsx`); `ArticleEditor.strictmode.test.tsx` holds
+  the explicit cold-mount tests (the crash only shows on the first mount after the chunk arrives).
+- Two boundaries, two jobs. (1) `ArticleEditor.tsx` handles ONLY a failed chunk load (offline, or a
+  deploy replaced the hashed files): "Could not load the editor." and Retry, which re-creates the
+  `React.lazy` (a rejected one stays rejected) and so re-runs the import. (2) The shell's
+  `ContentEditorBoundary` (`../ContentEditorBoundary.tsx`) wraps the kind-editor slot: any throw from an
+  editor shows "The editor failed. Your last saved draft is safe." with Retry (remount from the shell's
+  draft) while status, Publish, Schedule, Retract, Restore and Back stay usable. An unmounted editor
+  cannot send new edits; the error is logged once with `console.error`. Errors that are not load
+  failures pass through (1) to (2).
+- Media: an asset waits as PENDING (alt required) and only one may wait; alt is judged by the shell's
+  `effectiveAlt` (sanitized then trimmed), so `<b></b>` is empty.

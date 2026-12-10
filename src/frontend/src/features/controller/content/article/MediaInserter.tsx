@@ -54,10 +54,12 @@ import {
   MediaLibraryPicker,
   useLibraryAssetLookup,
   ALT_MAX_LENGTH,
+  effectiveAlt,
 } from '@/features/controller/media'
 import { safeImageUrl } from '@/features/social/utils/safeImageUrl'
 import { ContentButton } from '../ContentButton'
 import { figureMediaIds } from './articleModel'
+import { insertFigure } from './figureInsert'
 
 type Target = 'hero' | 'inline'
 
@@ -65,6 +67,8 @@ export const LOCKED_UPLOAD_MESSAGE = 'Upload cancelled: the article was locked.'
 export const DUPLICATE_MESSAGE =
   'That image or video is already attached to this article (as hero or inline). '
   + 'Each can be attached once.'
+export const PENDING_MESSAGE =
+  'Finish the media that is waiting for alt text first: press Add, or Discard it.'
 export const ALT_WARNING =
   'Will not save: alt text is required. Saving is refused while any image or video has none.'
 
@@ -103,13 +107,22 @@ function removeFigures(editor: Editor, mediaId: string): void {
   editor.view.dispatch(tr)
 }
 
-export function MediaInserter({ draft, item, editor, readOnly, onChange }: MediaInserterProps) {
+export function MediaInserter({
+  draft,
+  item,
+  editor: givenEditor,
+  readOnly,
+  onChange,
+}: MediaInserterProps) {
+  // StrictMode can hand over an editor that was already destroyed; never touch one.
+  const editor = givenEditor !== null && !givenEditor.isDestroyed ? givenEditor : null
   const upload = useMediaUpload()
   const lookup = useLibraryAssetLookup()
   const fileInput = useRef<HTMLInputElement | null>(null)
   const targetRef = useRef<Target>('hero')
   const draftRef = useRef(draft)
   const readOnlyRef = useRef(readOnly)
+  const pendingRef = useRef<Pending | null>(null)
   const [known, setKnown] = useState<Readonly<Record<string, MediaAssetView>>>({})
   const [libraryFor, setLibraryFor] = useState<Target | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -118,6 +131,7 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
 
   useEffect(() => { draftRef.current = draft }, [draft])
   useEffect(() => { readOnlyRef.current = readOnly }, [readOnly])
+  useEffect(() => { pendingRef.current = pending }, [pending])
 
   // Locked mid-upload: cancel it and say so. A late result is also ignored in `stage`.
   const { state: uploadState, cancel: cancelUpload } = upload
@@ -172,15 +186,19 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
       return
     }
     onChange({ media: [...current.media, { mediaId: asset.id, role: 'inline', alt }] })
-    editor?.chain().focus().insertContent({
-      type: 'figure',
-      attrs: { mediaId: asset.id },
-      content: [{ type: 'figcaption' }],
-    }).run()
+    if (editor !== null) {
+      insertFigure(editor, asset.id)
+      editor.commands.focus()
+    }
   }
 
   const stage = (asset: MediaAssetView, target: Target) => {
     if (readOnlyRef.current) return
+    // One at a time: a second asset must not silently replace the one waiting for alt text.
+    if (pendingRef.current !== null) {
+      setNotice(PENDING_MESSAGE)
+      return
+    }
     if (draftRef.current.media.some(entry => entry.mediaId === asset.id)) {
       setNotice(DUPLICATE_MESSAGE)
       return
@@ -193,7 +211,8 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
 
   const commitPending = () => {
     if (pending === null) return
-    const alt = pending.alt.trim()
+    // What the server will see: sanitized and trimmed (`<b></b>` is empty to it).
+    const alt = effectiveAlt(pending.alt)
     if (alt === '') {
       setPendingError(true)
       return
@@ -215,8 +234,10 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
     upload.start(file).then(asset => stage(asset, target)).catch(() => undefined)
   }
 
-  const setAlt = (mediaId: string, role: Target, alt: string) => {
+  const setAlt = (mediaId: string, role: Target, typed: string) => {
     if (readOnly) return
+    // Keep what was typed (the server trims), but text the server sanitizes to nothing is empty.
+    const alt = effectiveAlt(typed) === '' ? '' : typed
     const exists = draft.media.some(entry => entry.mediaId === mediaId && entry.role === role)
     onChange({
       media: exists
@@ -282,7 +303,7 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
     const shown = describe(entry.mediaId)
     const roleLabel = role === 'hero' ? 'hero' : 'inline'
     const label = `Alt text for ${roleLabel} ${shown.kind ?? 'media'} ${shown.name}`
-    const missing = (entry.alt ?? '').trim() === ''
+    const missing = effectiveAlt(entry.alt ?? '') === ''
     return (
       <Box
         key={`${role}-${entry.mediaId}`}
@@ -402,23 +423,33 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
             }}
           />
           <Box role="group" aria-label="Add media" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <ContentButton label="Upload hero" icon={faImage} onClick={() => pick('hero')} />
+            <ContentButton
+              label="Upload hero"
+              icon={faImage}
+              onClick={() => pick('hero')}
+              disabled={pending !== null}
+              title={pending !== null ? PENDING_MESSAGE : undefined}
+            />
             <ContentButton
               label="Hero from library"
               onClick={() => setLibraryFor(libraryFor === 'hero' ? null : 'hero')}
               pressed={libraryFor === 'hero'}
+              disabled={pending !== null}
+              title={pending !== null ? PENDING_MESSAGE : undefined}
             />
             <ContentButton
               label="Upload and insert figure"
               icon={faImage}
               onClick={() => pick('inline')}
-              disabled={editor === null}
+              disabled={editor === null || pending !== null}
+              title={pending !== null ? PENDING_MESSAGE : undefined}
             />
             <ContentButton
               label="Figure from library"
               onClick={() => setLibraryFor(libraryFor === 'inline' ? null : 'inline')}
               pressed={libraryFor === 'inline'}
-              disabled={editor === null}
+              disabled={editor === null || pending !== null}
+              title={pending !== null ? PENDING_MESSAGE : undefined}
             />
             <CobraSecondaryButton
               type="button"
@@ -439,6 +470,12 @@ export function MediaInserter({ draft, item, editor, readOnly, onChange }: Media
               Embed a Pulse post (not available yet)
             </CobraSecondaryButton>
           </Box>
+
+          {pending !== null ? (
+            <Box data-testid="article-media-blocked" sx={{ fontSize: 12 }}>
+              {PENDING_MESSAGE}
+            </Box>
+          ) : null}
 
           {upload.state === 'uploading' ? (
             <Box><ContentButton label="Cancel upload" onClick={upload.cancel} /></Box>

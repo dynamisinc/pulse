@@ -12,8 +12,9 @@
  */
 
 /* eslint-disable react-refresh/only-export-components -- test-only helper, never fast-refreshed. */
-import { useState } from 'react'
+import { StrictMode, useState, type ReactElement } from 'react'
 import { act, screen } from '@testing-library/react'
+import { renderRunSheet } from '../../runSheet/runSheetTestHarness'
 import type { Editor } from '@tiptap/react'
 import type { ContentWriteRequest } from '@/features/channels/contract'
 import { blankDraft } from '../draftModel'
@@ -24,6 +25,15 @@ import { ArticleEditor } from './ArticleEditor'
 import { installProseMirrorPolyfills } from './articleTestSetup'
 
 installProseMirrorPolyfills()
+
+/**
+ * Mounts `ui` under the console's provider stack AND `<StrictMode>`, as `main.tsx` does: StrictMode
+ * runs every effect twice and Tiptap destroys and re-creates its editor, which once crashed the
+ * editor on open. Every article test renders through here so that class of bug cannot hide.
+ */
+export function renderArticle(ui: ReactElement) {
+  return renderRunSheet(<StrictMode>{ui}</StrictMode>)
+}
 
 export function articleDraft(
   outlet: StaffOutletDto,

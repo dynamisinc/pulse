@@ -20,6 +20,7 @@
  */
 
 import type { ContentWriteRequest, JsonObject } from '@/features/channels/contract'
+import { effectiveAlt } from '@/features/controller/media/attachmentRules'
 
 /** Server limits, in code points (`ArticlePayload.Max*`). */
 export const BREAKING_MAX = 120
@@ -35,7 +36,10 @@ export const PLAIN_TEXT_HINT = 'Plain text only; < and > are not allowed.'
 // U+2060-2064, U+202A-202E, U+2066-2069. The server refuses (never repairs) a string with any of
 // them.
 // eslint-disable-next-line no-control-regex, @stylistic/max-len
-export const FORBIDDEN = /[<>\u0000-\u001f\u007f-\u009f\u00ad\u061c\u2028\u2029\ufeff\u200b-\u200f\u2060-\u2064\u202a-\u202e\u2066-\u2069]/g
+export const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u2028\u2029\ufeff\u200b-\u200f\u2060-\u2064\u202a-\u202e\u2066-\u2069]/g
+
+/** `INVISIBLE` plus `<` and `>`: what a payload string may not contain. */
+export const FORBIDDEN = new RegExp(`[<>]|${INVISIBLE.source}`, 'g')
 
 /** `value` with every forbidden character removed, cut to `max` code points. Not trimmed. */
 export function plainText(value: string, max: number): string {
@@ -97,7 +101,10 @@ export function bodyHasContent(html: string): boolean {
   if (html.trim() === '') return false
   const probe = document.createElement('template')
   probe.innerHTML = html
-  if ((probe.content.textContent ?? '').trim() !== '') return true
+  // Script and style text is never shown; invisible characters are not content either.
+  probe.content.querySelectorAll('script, style').forEach(node => node.remove())
+  const text = (probe.content.textContent ?? '').replace(INVISIBLE, '').trim()
+  if (text !== '') return true
   return probe.content.querySelector('figure[data-media-id], pulse-post[data-id]') !== null
 }
 
@@ -128,7 +135,8 @@ export function articleProblems(draft: ContentWriteRequest): string[] {
   if (draft.outletId === '') problems.push(MESSAGES.outlet)
   if (!bodyHasContent(draft.bodyHtml)) problems.push(MESSAGES.body)
   const needsAlt = draft.media.some(
-    entry => (entry.role === 'hero' || entry.role === 'inline') && (entry.alt ?? '').trim() === '',
+    entry => (entry.role === 'hero' || entry.role === 'inline')
+      && effectiveAlt(entry.alt ?? '') === '',
   )
   const heroUnlisted = draft.heroMediaId !== null && !draft.media.some(
     entry => entry.role === 'hero' && entry.mediaId === draft.heroMediaId,

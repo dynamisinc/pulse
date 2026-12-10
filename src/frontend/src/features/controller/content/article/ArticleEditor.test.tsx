@@ -10,8 +10,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { Editor } from '@tiptap/react'
 import type { ContentWriteRequest } from '@/features/channels/contract'
-import { renderRunSheet } from '../../runSheet/runSheetTestHarness'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { firstWithStatus } from '../contentTestKit'
 import { resetContentMock } from '../contentMock'
@@ -23,7 +23,7 @@ import {
   heldDraft,
   inEditor,
   newsOutlet,
-} from './articleTestKit'
+  renderArticle } from './articleTestKit'
 import { LINK_ERROR } from './BodyEditor'
 import { REVISE_CHOICES } from '../contentVocabulary'
 
@@ -49,7 +49,7 @@ interface MountOptions {
 
 async function mount(options: MountOptions = {}) {
   const outlet = await newsOutlet()
-  const view = renderRunSheet(
+  const view = renderArticle(
     <ArticleHost
       outlet={outlet}
       initial={articleDraft(outlet, options.draft?.(outlet))}
@@ -445,7 +445,7 @@ describe('revision help (D3-P4)', () => {
   it('uses the Revise dialog\'s own labels, each with what participants see, on a published article only', async () => {
     const published = firstWithStatus('published')
     const outlet = await newsOutlet()
-    const { unmount } = renderRunSheet(
+    const { unmount } = renderArticle(
       <ArticleHost outlet={outlet} initial={articleDraft(outlet)} mode="revise" item={published} />,
     )
     const help = await screen.findByTestId('article-revision-help')
@@ -586,5 +586,51 @@ describe('accessibility', () => {
       .filter(el => !(el as HTMLInputElement).labels?.length && !el.getAttribute('aria-label'))
     expect(unlabeled).toEqual([])
     expect(screen.getByRole('textbox', { name: 'Body' })).toBeTruthy()
+  })
+})
+
+describe('StrictMode (main.tsx mounts the app in it)', () => {
+  it('a read-only flip under StrictMode touches only the live editor', async () => {
+    await mount({ draft: () => ({ bodyHtml: '<p>x</p>' }) })
+    fireEvent.click(screen.getByTestId('host-lock'))
+    fireEvent.click(screen.getByTestId('host-lock'))
+    expect((await editorOf()).isEditable).toBe(true)
+  })
+})
+
+describe('no spurious change reports: the two mechanisms (M4)', () => {
+  /**
+   * Tiptap's `setEditable` announces an `update` although nothing changed (the cause of H-1). It is
+   * the one way to produce an update event whose HTML equals what was last reported.
+   */
+  const announceUpdate = (editor: Editor): void => { editor.setEditable(editor.isEditable, true) }
+
+  it('GUARD: an update whose HTML equals the last one reported is not reported again', async () => {
+    const spy = vi.fn()
+    const { editor } = await mount({ draft: () => ({ bodyHtml: '<p>hello</p>' }), onChangeSpy: spy })
+    inEditor(() => { editor.commands.insertContentAt(editor.state.doc.content.size, '<p>a</p>') })
+    expect(spy).toHaveBeenCalledTimes(1)
+    inEditor(() => { announceUpdate(editor) })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it('SEED: before any edit, an update equal to the loaded body (normalized) is not reported', async () => {
+    const spy = vi.fn()
+    const { editor } = await mount({
+      draft: () => ({ bodyHtml: '<p>hello <b>world</b></p>' }),
+      onChangeSpy: spy,
+    })
+    inEditor(() => { announceUpdate(editor) })
+    expect(spy).not.toHaveBeenCalled()
+    // A genuinely different document is still reported, once.
+    inEditor(() => { editor.commands.insertContentAt(editor.state.doc.content.size, '<p>b</p>') })
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('breaking banner counter counts code points like the cap', () => {
+  it('shows 2/120 for two emoji', async () => {
+    await mount({ draft: () => ({ payload: { breaking: { text: '\u{1F600}\u{1F600}' } } }) })
+    expect(screen.getByText(/\b2\/120/)).toBeTruthy()
   })
 })

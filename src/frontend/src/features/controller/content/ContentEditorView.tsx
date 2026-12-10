@@ -87,6 +87,7 @@ import {
   isEngineDraft,
   type StatusActions,
 } from './contentVocabulary'
+import { ContentEditorBoundary } from './ContentEditorBoundary'
 import { errorMessages } from './contentErrors'
 import { useContentInjectAttach } from './contentInjectSeam'
 import {
@@ -667,21 +668,23 @@ export function ContentEditorView({
 
           {/* The registered kind editor, or the disabled "No editor" row. */}
           {Editor ? (
-            <Editor
-              kind={kind}
-              mode={mode}
-              draft={draft}
-              item={item}
-              outlet={outlet ?? null}
-              draftEpoch={editor.draftEpoch}
-              onChange={patch}
-              onPayloadChange={(payload: JsonObject) => patch({ payload })}
-              onSave={async () => { await editor.save() }}
-              saveState={saveState}
-              validation={validation}
-              readOnly={frozen}
-              ownsDeliveryOptions={ownsDelivery}
-            />
+            <ContentEditorBoundary resetKey={`${item?.id ?? 'new'}:${editor.draftEpoch}`}>
+              <Editor
+                kind={kind}
+                mode={mode}
+                draft={draft}
+                item={item}
+                outlet={outlet ?? null}
+                draftEpoch={editor.draftEpoch}
+                onChange={patch}
+                onPayloadChange={(payload: JsonObject) => patch({ payload })}
+                onSave={async () => { await editor.save() }}
+                saveState={saveState}
+                validation={validation}
+                readOnly={frozen}
+                ownsDeliveryOptions={ownsDelivery}
+              />
+            </ContentEditorBoundary>
           ) : (
             <Box
               data-testid="no-editor-row"

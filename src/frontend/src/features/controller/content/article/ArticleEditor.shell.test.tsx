@@ -16,7 +16,13 @@ import { seriousAxeViolations } from '@/features/channels/primitives/primitivesT
 import { ContentAuthoringShell } from '../ContentAuthoringShell'
 import { AUTOSAVE_DELAY_MS } from '../useDraftEditor'
 import { contentMock, resetContentMock } from '../contentMock'
-import { DRAFT_ID, ENGINE_ID, firstWithStatus, renderEditorView, serverItem } from '../contentTestKit'
+import {
+  DRAFT_ID,
+  ENGINE_ID,
+  firstWithStatus,
+  renderEditorView,
+  serverItem,
+} from '../contentTestKit'
 import { getContentKindEditor } from '../kindEditors'
 import { ArticleEditor } from './ArticleEditor'
 import { articleReadiness, MESSAGES } from './articleModel'

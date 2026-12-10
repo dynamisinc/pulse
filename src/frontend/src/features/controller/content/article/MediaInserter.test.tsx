@@ -10,14 +10,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { renderRunSheet } from '../../runSheet/runSheetTestHarness'
 import { fakeFile, installFakeUploader } from '@/test/fakeMediaUploader'
 import { resetMockMediaRegistry } from '@/core/media/mockMediaRegistry'
 import { uploadPickedMedia } from '@/core/media/uploadMedia'
 import { resetContentMock } from '../contentMock'
 import { articleReadiness } from './articleModel'
-import { ArticleHost, articleDraft, editorOf, heldDraft, inEditor, newsOutlet } from './articleTestKit'
-import { DUPLICATE_MESSAGE, LOCKED_UPLOAD_MESSAGE } from './MediaInserter'
+import { ArticleHost, articleDraft, editorOf, heldDraft, inEditor, newsOutlet, renderArticle } from './articleTestKit'
+import { DUPLICATE_MESSAGE, LOCKED_UPLOAD_MESSAGE, PENDING_MESSAGE } from './MediaInserter'
 import type { ContentWriteRequest } from '@/features/channels/contract'
 
 vi.mock('@/core/media/uploadMedia', async importOriginal => {
@@ -45,7 +44,7 @@ async function mount(
   onChangeSpy?: (patch: unknown) => void,
 ) {
   const outlet = await newsOutlet()
-  const view = renderRunSheet(
+  const view = renderArticle(
     <ArticleHost
       outlet={outlet}
       initial={articleDraft(outlet, { bodyHtml, ...more })}
@@ -265,6 +264,67 @@ describe('inline figures', () => {
     })
     expect(heldDraft().bodyHtml).toContain('<figure')
     expect(screen.getByTestId('article-orphan-figure')).toBeTruthy()
+  })
+})
+
+describe('alt text that sanitizes to nothing is not alt text (M1)', () => {
+  it('refuses markup-only alt for a new asset, and empties it on an existing entry', async () => {
+    const spy = vi.fn()
+    await mount('<p>Body</p>', {
+      heroMediaId: 'hero-1',
+      media: [{ mediaId: 'hero-1', role: 'hero', alt: 'A flooded road' }],
+    }, spy)
+    choose(fakeFile('road.jpg', 'image/jpeg'), 'Upload and insert figure')
+    uploader.byName('road.jpg').resolve()
+    await screen.findByTestId('article-media-pending')
+    addWithAlt('<b></b>')
+    expect(spy).not.toHaveBeenCalled()
+    expect(screen.getByText(/Alt text is required before it can be added/)).toBeTruthy()
+
+    fireEvent.change(screen.getByRole('textbox', { name: /Alt text for hero/ }), {
+      target: { value: '<b></b>' },
+    })
+    expect(heldDraft().media[0]?.alt).toBe('')
+    expect(screen.getByRole('textbox', { name: /Alt text for hero/ }).getAttribute('aria-invalid'))
+      .toBe('true')
+  })
+})
+
+describe('one pending asset at a time (M3)', () => {
+  it('refuses a second asset while one waits for alt text, says why, and disables the pickers', async () => {
+    await mount()
+    choose(fakeFile('one.jpg', 'image/jpeg'))
+    const first = uploader.byName('one.jpg').resolve()
+    await screen.findByTestId('article-media-pending')
+    for (const name of ['Upload hero', 'Hero from library', 'Upload and insert figure', 'Figure from library']) {
+      const button = screen.getByRole('button', { name }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      expect(button.title).toBe(PENDING_MESSAGE)
+    }
+    expect(screen.getByTestId('article-media-blocked').textContent).toBe(PENDING_MESSAGE)
+
+    // A second upload that was already in flight finishes now: it must not replace the first.
+    const slow = fakeFile('two.jpg', 'image/jpeg')
+    fireEvent.change(screen.getByTestId('article-media-file'), { target: { files: [slow] } })
+    uploader.byName('two.jpg').resolve()
+    await waitFor(() => expect(screen.getByTestId('article-media-status').textContent)
+      .toBe(PENDING_MESSAGE))
+    expect(screen.getByTestId('article-media-pending').textContent).toContain(first.id)
+  })
+})
+
+describe('inline figure placement (M2)', () => {
+  it('goes after the block the cursor is in, not through it', async () => {
+    const { editor } = await mount('<p>hello world</p>')
+    inEditor(() => { editor.commands.setTextSelection(6) })
+    choose(fakeFile('road.jpg', 'image/jpeg'), 'Upload and insert figure')
+    const asset = uploader.byName('road.jpg').resolve()
+    await screen.findByTestId('article-media-pending')
+    addWithAlt('A road')
+    await waitFor(() => expect(heldDraft().media).toHaveLength(1))
+    expect(heldDraft().bodyHtml).toBe(
+      `<p>hello world</p><figure data-media-id="${asset.id}"><figcaption></figcaption></figure>`,
+    )
   })
 })
 
