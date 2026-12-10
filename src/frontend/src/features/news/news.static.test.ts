@@ -44,14 +44,26 @@ function resolvesIntoTheme(file: string, source: string): boolean {
   })
 }
 
+/*
+ * Fixture lines are BUILT, never written out as import statements: the repo-wide two-worlds
+ * gate (`features/staffShell/twoWorldsSeparation.test.ts`) reads every file under
+ * `features/news/**` as text, tests included, and a literal COBRA import in a fixture string
+ * here would fail it.
+ */
+const QUOTE = String.fromCharCode(39)
+const fromLine = (names: string, specifier: string): string =>
+  ['import', names, 'from', `${QUOTE}${specifier}${QUOTE}`].join(' ')
+const dynamicLine = (specifier: string): string =>
+  ['import', `(${QUOTE}${specifier}${QUOTE})`].join('')
+
 describe('relative imports into src/theme are caught too (L5)', () => {
   it.each([
-    ['./containers/x.ts', "import { t } from '../../../theme/cobraTheme'", true],
-    ['./a.ts', "import { t } from '../../theme/styledComponents'", true],
-    ['./a/b/c.ts', "import('../../../../theme/x')", true],
-    ['./a.ts', "import { t } from '@/theme/x'", true],
-    ['./a.ts', "import { t } from '../channels/x'", false],
-    ['./containers/x.ts', "import { t } from '../masthead'", false],
+    ['./containers/x.ts', fromLine('{ t }', '../../../theme/cobraTheme'), true],
+    ['./a.ts', fromLine('{ t }', '../../theme/styledComponents'), true],
+    ['./a/b/c.ts', dynamicLine('../../../../theme/x'), true],
+    ['./a.ts', fromLine('{ t }', '@/theme/x'), true],
+    ['./a.ts', fromLine('{ t }', '../channels/x'), false],
+    ['./containers/x.ts', fromLine('{ t }', '../masthead'), false],
   ])('%s: %s', (file, line, expected) => {
     expect(resolvesIntoTheme(file, line)).toBe(expected)
   })
@@ -63,11 +75,11 @@ describe('relative imports into src/theme are caught too (L5)', () => {
 
 describe('features/news is participant-world only (no COBRA, no MUI components)', () => {
   it.each([
-    "import { CobraPrimaryButton } from '@/theme/styledComponents'",
-    "import { cobraTheme } from '@/theme/cobraTheme'",
-    "import { Button } from '@mui/material'",
-    "import Icon from '@mui/icons-material/Add'",
-    "const x = await import('@/theme/cobraTheme')",
+    fromLine('{ CobraPrimaryButton }', '@/theme/styledComponents'),
+    fromLine('{ cobraTheme }', '@/theme/cobraTheme'),
+    fromLine('{ Button }', '@mui/material'),
+    fromLine('Icon', '@mui/icons-material/Add'),
+    `const x = await ${dynamicLine('@/theme/cobraTheme')}`,
   ])('the scan catches: %s', line => {
     expect(code(line)).toMatch(BANNED)
   })
