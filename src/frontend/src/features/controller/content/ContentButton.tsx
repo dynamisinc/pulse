@@ -28,6 +28,8 @@ export interface ContentButtonProps {
   readonly title?: string
   readonly testId?: string
   readonly pressed?: boolean
+  /** Id of the element that describes this button (forwarded as `aria-describedby`). */
+  readonly describedBy?: string
 }
 
 const dense = { px: 1.5, py: 0.25, fontSize: 13, fontWeight: 600, ...COARSE_TARGET_SX } as const
@@ -42,6 +44,7 @@ export function ContentButton({
   title,
   testId,
   pressed,
+  describedBy,
 }: ContentButtonProps) {
   const common = {
     type: 'button' as const,
@@ -51,6 +54,7 @@ export function ContentButton({
     onClick,
     'aria-label': ariaLabel ?? label,
     'aria-pressed': pressed,
+    'aria-describedby': describedBy,
     'data-testid': testId,
     startIcon: icon ? <FontAwesomeIcon icon={icon} aria-hidden="true" /> : undefined,
     sx: dense,
