@@ -617,8 +617,8 @@ Participants see the holding page at once, without refreshing, and it stays if t
 > **Note: a Freeze holds participants, not staff.** While the world is frozen, Pulse refuses on the server every
 > participant post, reply, like, repost, follow, photo or video upload and post edit, including one sent from a tab
 > that has not yet shown the holding page. The one thing a participant can still change is their own personal pin,
-> which is a private bookmark. On the run sheet, **Fire** and **Retry** are refused as well as disabled: Pulse
-> answers "The world is frozen. Resume the exercise before firing."
+> which is a private bookmark. On the run sheet, **Fire** and **Retry** are not only disabled on screen: Pulse
+> refuses them too, so nothing can be fired until you resume.
 >
 > Your own **post as persona** panel is **not** locked during a Freeze. A post you send as a persona is published
 > into the frozen world and is in the feed when you resume. Do not post as a persona until you resume, unless you
