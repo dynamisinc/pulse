@@ -32,7 +32,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { VideoPlayer } from '@/core/media/player'
 import type { PlayerControlsApi } from '@/core/media/player'
-import { WatermarkSlot } from '@/features/channels'
+import { WatermarkSlot, contentMediaAlt, toPlayerMedia } from '@/features/channels'
 import type { ContentMediaDto } from '@/features/channels'
 import { createProgressTracker } from './heroModel'
 import type { PlayProgressEvent, ProgressTracker } from './heroModel'
@@ -60,25 +60,18 @@ export function BroadcastPlayer({
   // unmounts while a failed URL is re-minted, and a retry must not report again.
   // (HeroSlot keys this component by media id, so a new item starts fresh.)
   const [tracker] = useState(createProgressTracker)
+  // Mirrors the shared player's fullscreen state so the chip is forced with the bands.
+  const [fullscreen, setFullscreen] = useState(false)
   return (
     <div className={styles.root} data-testid="broadcast-player">
       <VideoPlayer
-        media={{
-          id: media.id,
-          kind: 'video',
-          url: media.url,
-          alt: media.alt,
-          posterUrl: media.posterUrl ?? undefined,
-          width: media.width ?? undefined,
-          height: media.height ?? undefined,
-          durationSec: media.durationSec ?? undefined,
-        }}
+        media={{ ...toPlayerMedia(media, contentMediaAlt(media)), id: media.id }}
         className={styles.frame}
         describedBy={describedBy}
         onRequestModal={onRequestModal}
         overlay={
           <div className={styles.chipBox} data-testid="broadcast-chip-box">
-            <WatermarkSlot />
+            <WatermarkSlot force={fullscreen} />
           </div>
         }
         renderControls={api => (
@@ -86,6 +79,7 @@ export function BroadcastPlayer({
             api={api}
             tracker={tracker}
             onPlayProgress={onPlayProgress}
+            onFullscreenChange={setFullscreen}
           />
         )}
       />
@@ -97,16 +91,21 @@ function ProgressReportingControls({
   api,
   tracker,
   onPlayProgress,
+  onFullscreenChange,
 }: {
   readonly api: PlayerControlsApi
   readonly tracker: ProgressTracker
   readonly onPlayProgress: ((event: PlayProgressEvent) => void) | undefined
+  readonly onFullscreenChange: (fullscreen: boolean) => void
 }) {
   const latestCallback = useRef(onPlayProgress)
   useEffect(() => {
     latestCallback.current = onPlayProgress
   }, [onPlayProgress])
-  const { playing, currentTime, duration } = api
+  const { playing, currentTime, duration, fullscreen } = api
+  useEffect(() => {
+    onFullscreenChange(fullscreen)
+  }, [onFullscreenChange, fullscreen])
   useEffect(() => {
     for (const event of tracker.observe(playing, currentTime, duration)) {
       latestCallback.current?.(event)

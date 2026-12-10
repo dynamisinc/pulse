@@ -24,6 +24,25 @@ describe('createProgressTracker', () => {
     expect(tracker.observe(true, 0, 90)).toEqual([])
     expect(tracker.observe(true, 90, 90)).toEqual([{ type: 'progress', pct: 100 }])
   })
+
+  it('a scrub while paused never advances a milestone (no overstated watch time)', () => {
+    const tracker = createProgressTracker()
+    expect(tracker.observe(true, 1, 90)).toEqual([{ type: 'play' }])
+    // Paused at 1 s (the pause observation itself), then the thumb is dragged to the end.
+    expect(tracker.observe(false, 1, 90)).toEqual([])
+    expect(tracker.observe(false, 90, 90)).toEqual([])
+    // Resuming from there is real playback again.
+    expect(tracker.observe(true, 90, 90)).toEqual([{ type: 'progress', pct: 50 }, { type: 'progress', pct: 100 }])
+  })
+
+  it('the natural end (playing flips false with the final time) still reports 100%', () => {
+    const tracker = createProgressTracker()
+    tracker.observe(true, 1, 90)
+    expect(tracker.observe(false, 90, 90)).toEqual([
+      { type: 'progress', pct: 50 },
+      { type: 'progress', pct: 100 },
+    ])
+  })
 })
 import { heroImage } from './heroTestUtils'
 

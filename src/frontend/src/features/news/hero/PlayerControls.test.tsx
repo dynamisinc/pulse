@@ -17,6 +17,7 @@ function api(overrides: Partial<PlayerControlsApi> = {}): PlayerControlsApi {
     currentTime: 12,
     duration: 90,
     fullscreen: false,
+    fullscreenAvailable: true,
     captionsAvailable: false,
     captionsOn: false,
     togglePlay: vi.fn(),
@@ -55,6 +56,16 @@ describe('PlayerControls', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).not.toHaveAttribute('aria-pressed')
     expect(screen.getByRole('button', { name: 'Mute' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Captions' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('the Full screen button is not drawn when fullscreen cannot happen (iPhone, no modal)', () => {
+    const { rerender } = render(<PlayerControls api={api({ fullscreenAvailable: false })} />)
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull()
+    rerender(<PlayerControls api={api({ fullscreenAvailable: true })} />)
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()
+    // Already fullscreen: the exit button is always reachable.
+    rerender(<PlayerControls api={api({ fullscreenAvailable: false, fullscreen: true })} />)
+    expect(screen.getByRole('button', { name: 'Exit full screen' })).toBeInTheDocument()
   })
 
   it('the captions toggle shows only when the media has a captions track', () => {

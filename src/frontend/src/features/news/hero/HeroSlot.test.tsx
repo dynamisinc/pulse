@@ -4,9 +4,9 @@
  * `useChromeConfig` is mocked at the module boundary (`isWatermarkRequired` stays real),
  * and `useOverlayState` likewise, as in the shared player's own suite.
  */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChromeConfig } from '@/features/participant-shell/mountContract'
 import {
   NEUTRAL_SKIN_TOKENS,
@@ -44,10 +44,24 @@ vi.mock('@/features/participant-shell/components/OverlayLayer/overlayState', () 
 
 let play: ReturnType<typeof vi.fn>
 
+let hadRequestFullscreen: PropertyDescriptor | undefined
+
 beforeEach(() => {
+  // A desktop browser can fullscreen an element (jsdom cannot, which is the iPhone case).
+  hadRequestFullscreen = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'requestFullscreen')
+  Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+    configurable: true, writable: true, value: vi.fn(() => Promise.resolve()),
+  })
   chrome.enabled = true
   chrome.watermark = true
   play = installMediaStubs().play
+})
+
+afterEach(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen')
+  if (hadRequestFullscreen) {
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', hadRequestFullscreen)
+  }
 })
 
 function skin(media: Partial<OutletSkinTokens['media']> = {}): OutletSkinTokens {
@@ -171,6 +185,20 @@ describe('Hero slot: broadcast player (NWS-014)', () => {
     // The old Social top row / centre button are not drawn.
     expect(screen.queryByTestId('video-play-toggle')).toBeNull()
     expect(screen.queryByTestId('video-expand')).toBeNull()
+  })
+
+  it('no Full screen button on a browser that cannot fullscreen an element and has no modal (iPhone)', () => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen')
+    renderHero(heroVideo())
+    expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument()
+  })
+
+  it('an empty alt falls back to the channels wording, not the Social phrase', () => {
+    renderHero(heroVideo({ alt: '' }))
+    const wrapper = screen.getByTestId('video-player')
+    expect(wrapper).toHaveAttribute('aria-label', 'Video')
+    expect(wrapper.getAttribute('aria-label')).not.toMatch(/attached to this post/)
   })
 
   it('the controls live inside the wrapper that fullscreens (overlays survive)', () => {
@@ -307,6 +335,20 @@ describe('Hero slot: video watermark (NWS-032 / NFR-008)', () => {
     chrome.watermark = false
     renderHero(heroVideo())
     expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'false')
+  })
+
+  it('forces the chip in fullscreen, like the bands, even when not required', () => {
+    chrome.watermark = false
+    renderHero(heroVideo())
+    const wrapper = screen.getByTestId('video-player')
+    expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'false')
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => wrapper })
+    try {
+      act(() => { document.dispatchEvent(new Event('fullscreenchange')) })
+      expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'true')
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+    }
   })
 })
 

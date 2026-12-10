@@ -80,19 +80,25 @@ export interface ProgressTracker {
 
 /**
  * The once-per-item play / 50% / 100% bookkeeping. Nothing is due before the first real
- * play (a poster render, metadata load or a scrub while paused reports nothing).
+ * play (a poster render, metadata load or a scrub while paused reports nothing); milestones
+ * advance only while playing, so a drag to the end while paused never claims watch time.
  */
 export function createProgressTracker(): ProgressTracker {
   let played = false
+  let wasPlaying = false
   const reported = new Set<number>()
   return {
     observe(playing, currentTime, duration) {
       const due: PlayProgressEvent[] = []
+      // The observation that carries the natural end (playing flips false with the final
+      // time) still counts; a scrub while paused (or after the pause) does not.
+      const counts = playing || wasPlaying
+      wasPlaying = playing
       if (playing && !played) {
         played = true
         due.push({ type: 'play' })
       }
-      if (!played) return due
+      if (!played || !counts) return due
       for (const pct of reachedMilestones(currentTime, duration, reported)) {
         reported.add(pct)
         due.push({ type: 'progress', pct })

@@ -160,15 +160,18 @@ export function PlayerControls({ api }: PlayerControlsProps) {
         </button>
       )}
 
-      <button
-        type="button"
-        className={styles.button}
-        aria-label={api.fullscreen ? 'Exit full screen' : 'Full screen'}
-        data-testid="broadcast-fullscreen"
-        onClick={api.toggleFullscreen}
-      >
-        <FontAwesomeIcon icon={api.fullscreen ? faCompress : faExpand} aria-hidden="true" />
-      </button>
+      {/* Not drawn when fullscreen cannot happen (iPhone Safari, no modal fallback). */}
+      {(api.fullscreenAvailable || api.fullscreen) && (
+        <button
+          type="button"
+          className={styles.button}
+          aria-label={api.fullscreen ? 'Exit full screen' : 'Full screen'}
+          data-testid="broadcast-fullscreen"
+          onClick={api.toggleFullscreen}
+        >
+          <FontAwesomeIcon icon={api.fullscreen ? faCompress : faExpand} aria-hidden="true" />
+        </button>
+      )}
     </div>
   )
 }

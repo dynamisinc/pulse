@@ -40,6 +40,12 @@ export interface PlayerControlsApi {
   readonly toggleMute: () => void
   /** Jumps to `seconds` (clamped to the video). */
   readonly seekTo: (seconds: number) => void
+  /**
+   * Fullscreen can actually happen: the browser fullscreens elements, or the owner gave the
+   * player a modal fallback (`onRequestModal`). When false, a host should not draw a
+   * Full screen button (iPhone Safari with no modal handler: it would do nothing).
+   */
+  readonly fullscreenAvailable: boolean
   readonly toggleFullscreen: () => void
   readonly toggleCaptions: () => void
 }

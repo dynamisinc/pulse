@@ -169,6 +169,59 @@ describe('VideoPlayer renderControls', () => {
     expect(video.currentTime).toBe(10)
   })
 
+  it('fullscreenAvailable: element fullscreen, or a modal fallback, else false (iPhone)', () => {
+    const had = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'requestFullscreen')
+    Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen')
+    try {
+      const noSupport = renderHost()
+      expect(latest?.fullscreenAvailable).toBe(false)
+      noSupport.unmount()
+
+      const withModal = render(
+        <VideoPlayer
+          media={MEDIA}
+          onRequestModal={vi.fn()}
+          renderControls={api => {
+            latest = api
+            return null
+          }}
+        />,
+      )
+      expect(latest?.fullscreenAvailable).toBe(true)
+      withModal.unmount()
+
+      Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+        configurable: true, writable: true, value: vi.fn(() => Promise.resolve()),
+      })
+      renderHost()
+      expect(latest?.fullscreenAvailable).toBe(true)
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen')
+      if (had) Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', had)
+    }
+  })
+
+  it('a failed URL resets the host row position (no stale time until the next timeupdate)', () => {
+    const ui = (url: string) => (
+      <VideoPlayer
+        media={{ ...MEDIA, url }}
+        renderControls={api => {
+          latest = api
+          return <input type="range" aria-label="Seek" />
+        }}
+      />
+    )
+    const { rerender } = render(ui('/mock-media/video/a.mp4?sig=one'))
+    const video = screen.getByTestId('video-player').querySelector('video') as HTMLVideoElement
+    video.currentTime = 42
+    fireEvent.timeUpdate(video)
+    expect(latest?.currentTime).toBe(42)
+    fireEvent.error(video)
+    // The URL is re-minted: the row is back with the new source, before any timeupdate.
+    rerender(ui('/mock-media/video/a.mp4?sig=two'))
+    expect(latest?.currentTime).toBe(0)
+  })
+
   it('captions: available only with a captions / subtitles track, and toggles it', () => {
     const { unmount } = renderHost()
     expect(latest?.captionsAvailable).toBe(false)

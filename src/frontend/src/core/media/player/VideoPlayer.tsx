@@ -106,6 +106,7 @@ import {
   exitFullscreen,
   exitVideoFullscreenIOS,
   getFullscreenElement,
+  isElementFullscreenSupported,
   requestElementFullscreen,
 } from './fullscreen'
 import { MediaFallbackTile } from './MediaFallbackTile'
@@ -492,6 +493,9 @@ export function VideoPlayer({
           onClick={customControls ? togglePlay : undefined}
           onError={() => {
             setPlaying(false)
+            // The host row's position must not outlive the failed URL (host-controls only:
+            // no other caller reads `currentTime`).
+            setCurrentTime(0)
             setFailedSrc(src)
           }}
         />
@@ -514,6 +518,8 @@ export function VideoPlayer({
           currentTime,
           duration: knownDuration,
           fullscreen,
+          fullscreenAvailable: isElementFullscreenSupported()
+            || (variant === 'inline' && onRequestModal !== undefined),
           captionsAvailable,
           captionsOn,
           togglePlay,
