@@ -259,10 +259,10 @@ back on **End exercise**.
 ### Who can start and end
 
 Only **controllers** see **Start exercise** and **End exercise**. Evaluators and planners can open the console
-but do not see them, and Pulse refuses those actions from any other role. Staging the exercise and archiving it are planner tasks; a planner
-stages it from **Exercise Settings**, under **Readiness** (see the
-[Planner guide](planner-guide.md#staging-the-exercise)). Treat StartEx and
-EndEx as a controller call made on the exercise director's word, exactly as you would in Cadence.
+but do not see them, and Pulse refuses those actions from any other role. Staging the exercise and archiving it
+are planner tasks; a planner stages it from **Exercise Settings**, under **Readiness** (see the
+[Planner guide](planner-guide.md#staging-the-exercise)). Treat StartEx and EndEx as a controller call made on the
+exercise director's word, exactly as you would in Cadence.
 
 ## 4. Posting as a persona
 
