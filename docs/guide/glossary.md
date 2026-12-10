@@ -119,9 +119,11 @@ screen. See the [Participant guide](participant-guide.md).
 
 **Pause tiers.** The three levels of hold in the Controller Console:
 **Pause injects** (the world keeps living), **Pause engine** (no new AI content) and **Freeze world**
-(injects, white noise and the engine stop, the scenario clock stops, and players see the holding page).
-During a Freeze, Pulse refuses anything a player tries to post. A controller's **post as persona** is
-not held; see the [Controller guide](controller-guide.md#9-pausing-and-freezing). The staff header shows
+(injects and white noise stop, the engine writes no new drafts, the scenario clock stops, and players
+see the holding page). During a Freeze, Pulse refuses anything a player tries to post. Staff are not
+held: in every tier a controller's **post as persona** still publishes, and so does approving a draft
+that is already in the review queue. See the
+[Controller guide](controller-guide.md#9-pausing-and-freezing). The staff header shows
 INJECTS PAUSED, ENGINE PAUSED or WORLD FROZEN.
 
 **Paused.** Not a separate exercise state. A controller holds a **Live** exercise with the *pause
