@@ -179,7 +179,7 @@ describe('/staff/participant-admin — refused exactly as the registry gates oth
     expect(
       screen.getByText('You need the planner or controller role to open Participants.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Go to Evaluator Dashboard' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to Controller Console' })).toBeInTheDocument()
     expect(screen.getByTestId('pathname')).toHaveTextContent(PATH)
     expect(screen.queryByTestId('roster-table')).not.toBeInTheDocument()
     expect(screen.queryByTestId('day-word-panel')).not.toBeInTheDocument()
