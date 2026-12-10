@@ -54,12 +54,9 @@ and resetting a demo exercise does not bring it back. EndEx closes the exercise 
 a read-only view. It does not stop the scenario clock, injects or the AI engine, so controllers
 close out by hand; see the [Controller guide](controller-guide.md#ending-the-exercise-endex).
 
-**Evaluator Dashboard.** A screen that shows sample data only, not your exercise. It is being
-removed. Evaluators use the read-only **Controller Console** and the **Exercise Report** instead, and
-keep their notes outside Pulse.
-
-**Exercise Management.** The screen where planners, org admins and controllers create exercises and
-see all of the organization's exercises.
+**Exercise Management.** The screen that lists all of the organization's exercises. Planners, org
+admins and controllers can open it. Only an org admin can create an exercise there; org admins and
+planners can rename and archive.
 
 **Exercise report.** A printable record of the exercise: the scenario window, an at-a-glance summary,
 activity charts, responses to injects, lookalike-account activity and every post. All times in it
@@ -69,7 +66,7 @@ Save as PDF**.
 **Exercise Settings.** The planner's screen for configuring one exercise. The page is headed
 **Exercise configuration**.
 
-**Exercise state.** Where an exercise is in its life: Build, Staged, Live, Paused, Completed or
+**Exercise state.** Where an exercise is in its life: Build, Staged, Live, Completed or
 Archived. See [Exercise states](getting-started.md#exercise-states).
 
 **Export posts.** A Controller Console button that downloads a spreadsheet of every post.
@@ -79,10 +76,9 @@ practice content and uses no live AI service. It is used for demonstrations and 
 
 **Freeze.** See *Pause tiers*.
 
-**Holding page.** The page that replaces the feed on every player screen while the world is frozen
-or the exercise is paused. In fiction it reads "We'll be right back". Out of fiction it reads
-"EXERCISE PAUSED". After a Freeze it clears by itself when the controller resumes. If the exercise
-was paused rather than frozen, an open tab may need a reload after it resumes.
+**Holding page.** The page that replaces the feed on every player screen while the world is frozen.
+In fiction it reads "We'll be right back". Out of fiction it reads "EXERCISE PAUSED". It clears by
+itself when the controller resumes.
 
 **Hostname.** The web address an exercise answers on. Each hostname is unique across Pulse.
 
@@ -128,7 +124,8 @@ During a Freeze, Pulse refuses anything a player tries to post. A controller's *
 not held; see the [Controller guide](controller-guide.md#9-pausing-and-freezing). The staff header shows
 INJECTS PAUSED, ENGINE PAUSED or WORLD FROZEN.
 
-**Paused.** The exercise state in which the world is held and players see the holding page.
+**Paused.** Not a separate exercise state. A controller holds a **Live** exercise with the *pause
+tiers*, and the exercise stays Live. Players see the holding page only during a Freeze.
 
 **Persona.** A fictional account in the exercise world, such as a resident, an agency, a reporter or a
 lookalike. Controllers post as personas from the Controller Console. Each player posts as their own
