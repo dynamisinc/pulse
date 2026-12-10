@@ -1,0 +1,108 @@
+/*
+ * features/news/home/OutletHome.module.css
+ * News story 15. Mobile-first single column; the rail (340px) sits beside the main column from
+ * 1024px and folds BELOW it on mobile (it is later in the DOM). Skin custom properties only
+ * (F13), neutral fallbacks; no skin key appears here.
+ */
+
+.page {
+  display: block;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  outline: none;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--pulse-skin-space, 8px) * 3);
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: calc(var(--pulse-skin-space, 8px) * 2) 16px calc(var(--pulse-skin-space, 8px) * 4);
+  box-sizing: border-box;
+}
+
+@media (min-width: 1024px) {
+  .page[data-rail='true'] .layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+  }
+}
+
+.primary {
+  min-width: 0;
+}
+
+.leadBlock {
+  min-width: 0;
+}
+
+.sectionHeading {
+  margin: 0 0 var(--pulse-skin-space, 8px);
+  padding-bottom: 4px;
+  border-bottom: calc(var(--pulse-skin-rule-weight, 1px) + 1px) solid var(--pulse-skin-accent, #c8102e);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.empty {
+  padding: calc(var(--pulse-skin-space, 8px) * 4) 0;
+}
+
+.emptyLine {
+  margin: 0 0 var(--pulse-skin-space, 8px);
+  font-family: var(--pulse-skin-font-hed, Georgia, serif);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.emptyNote {
+  margin: 0;
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: 1.0625rem;
+}
+
+.loadMore,
+.newStories {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-accent, #c8102e);
+  color: var(--pulse-skin-on-accent, #ffffff);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.loadMore {
+  display: block;
+  width: 100%;
+  margin-top: calc(var(--pulse-skin-space, 8px) * 2);
+}
+
+.loadMore:disabled {
+  cursor: progress;
+}
+
+/* Out of flow, so showing it never moves the stories under the reader. */
+.newStories {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 10;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+}
+
+.loadMore:focus-visible,
+.newStories:focus-visible {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 3px;
+}
