@@ -12,8 +12,8 @@
  * (see `README.md`). Nothing else in this folder names a channel, which keeps the seam one-way:
  * channels depend on this folder's barrel; this folder depends on no channel.
  *
- * Empty for now: every kind shows "No editor for this kind" until its channel story lands, and the
+ * A kind with no import here shows "No editor for this kind" until its channel story lands, and the
  * lifecycle actions (publish, schedule, retract, restore, delete, feature) work without one.
  */
 
-export {}
+import './article/registerArticleEditor'
