@@ -11,6 +11,8 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.ExerciseConfiguration.PracticeMode;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
+using Pulse.WebApi.Features.Identity.Credentials;    // #576
+using Pulse.WebApi.Features.Org.PeopleDirectory;             // #574
 using Pulse.WebApi.Features.Identity.DayWord;        // easy-login 05
 using Pulse.WebApi.Features.Identity.EasyLogin;      // easy-login 01
 using Pulse.WebApi.Features.Identity.Enrollments;    // identity-auth-roles/16
@@ -27,11 +29,15 @@ using Pulse.WebApi.Features.Exports;                // demo-feedback 02
 using Pulse.WebApi.Features.Social.Pins;            // demo-feedback 04
 using Pulse.WebApi.Features.WhiteNoise;             // demo-feedback 05
 using Pulse.WebApi.Features.Channels;               // channels-foundation 01
+using Pulse.WebApi.Features.Press;                  // press-room 01
 using Pulse.WebApi.Features.Weather;                // weather-source 01
+using Pulse.WebApi.Features.Portal.Resources;       // exercise-portal 04
+using Pulse.WebApi.Features.News;                   // news-network 01
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Media; // demo-polish BM
 using Pulse.WebApi.Features.Ops.Build;            // #617
 using Pulse.WebApi.Features.Ops.Bootstrap;
+using Pulse.WebApi.Features.Ops.Organizations; // #575b
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Ops.OrgAdminSeed;
 using Pulse.WebApi.Features.OrganizationResolution;
@@ -184,6 +190,8 @@ builder.Services.AddLinkEmail();
 // rather than a hard order) and reads the tenant off the IOrganizationContext that AddExerciseScoping
 // registers. Its pipeline half — app.UseOrganizationResolution(), below — IS order-critical.
 builder.Services.AddExerciseLifecycleAdmin();
+builder.Services.AddCredentials();   // #576 CredentialToken lifecycle, password policy, no-op IPulseMailer, password reset
+builder.Services.AddOrgPeople();     // #574 org directory: people list, org-admin grant/revoke, disable/enable
 
 // UAT bootstrap seam (feature login/05, #308/#310) — the secret-gated, idempotent seed endpoint that
 // creates the FIRST Exercise/StaffAssignment/SharedCredential/Account in an empty database (no other
@@ -193,6 +201,7 @@ builder.Services.AddExerciseLifecycleAdmin();
 // Authentication:Bootstrap:Secret is configured. No middleware/ordering constraint: the header secret is
 // the only gate, reusing the single app.UseRateLimiter() below.
 builder.Services.AddOpsBootstrap(builder.Configuration);
+builder.Services.AddOpsOrganizations(builder.Configuration); // #575b POST /api/ops/organizations (secret-gated org provisioning)
 
 // NON-PRODUCTION orgAdmin startup seeder — the missing half of the org tier. orgAdmin shipped as a real
 // server-side role with its own authorization filter and endpoints (Features/ExerciseLifecycleAdmin), but
@@ -300,6 +309,9 @@ builder.Services.AddWhiteNoise();               // demo-feedback 05 noise pool +
 // schema rides AddPulsePersistence's PulseDbContext); later foundation stories fill AddChannels() without editing here.
 builder.Services.AddChannels();
 builder.Services.AddWeather();                  // weather-source (E6): kind descriptors (01), zones (02); read, delivery follow
+builder.Services.AddPortalResources();          // exercise-portal 04: Resources shelf service + sanitizer profile
+builder.Services.AddPress();                    // press-room (E5): release kind, seam defaults, org newsrooms (01)
+builder.Services.AddNewsChannel();              // news-network (E4): article kind descriptor + article-rich body profile (01)
 
 // CORS: allow exactly the configured frontend origin (Authentication__FrontendBaseUrl — the same app
 // setting infrastructure/modules/webapp.bicep provisions for the Static Web App's URL). Fail closed
@@ -348,8 +360,11 @@ app.UseCors(FrontendCorsPolicy);
 // (/health) is deliberately DB-independent — a DB hang must never delay the liveness 200 into an
 // instance recycle. (Middleware-vs-endpoint order is not governed by map order, so excluding the
 // path here is what actually keeps liveness DB-free.)
+// Also scoped OFF the bare root "/": nothing is mapped there (the default-deny fallback answers it), and App Service AlwaysOn pings
+// it every few minutes — resolving the exercise for each ping was a database query that alone kept
+// the serverless database from ever auto-pausing.
 app.UseWhen(
-    context => !context.Request.Path.StartsWithSegments("/health"),
+    context => !IsExerciseResolutionExempt(context.Request.Path),
     branch => branch.UseExerciseResolution());
 
 // Session authentication (identity-auth-roles/03) — MUST run AFTER UseExerciseResolution so an
@@ -503,6 +518,8 @@ app.MapExerciseContextEndpoints();  // #51 GET /api/exercise-context (frozen Exe
 app.MapSessionEndpoints();          // #60 GET /api/session, POST /api/auth/refresh, POST /api/auth/logout
 app.MapStaffAuthEndpoints();        // #62 POST /api/auth/staff/login, GET /api/staff/assignments, POST /api/staff/active-exercise
 app.MapEnrollmentEndpoints();       // identity-auth-roles/16 PUT /api/staff/enrollments/{id}/lead
+app.MapCredentialEndpoints();       // #576 POST /api/auth/password/reset (pre-auth), POST /api/org/people/{personId}/password-reset (org admin)
+app.MapOrgPeopleEndpoints();        // #574 GET /api/org/people, GET+PATCH /api/org/people/{personId} (org admin)
 app.MapSharedReadOnlyEndpoints();          // #63 POST /api/auth/shared (view-only session + ephemeral identity)
 app.MapAccountEndpoints();                 // #59 POST /api/auth/login, POST /api/staff/accounts[/import]
 app.MapSharedCredentialLifecycleEndpoints(); // #64 POST /api/staff/shared-credential/{rotate,revoke}
@@ -511,6 +528,7 @@ app.MapDayWordEndpoints();                 // easy-login 05 POST /api/auth/word 
 app.MapRosterEndpoints();                  // easy-login 02 GET/POST /api/staff/roster, POST /api/staff/roster/import
 app.MapLinkCardEndpoints();                // easy-login 04 POST /api/staff/roster/cards
 app.MapLinkEmailEndpoints();               // easy-login 13 POST /api/staff/roster/email-links (503 until email is configured)
+app.MapOpsOrganizationEndpoints();        // #575b POST /api/ops/organizations (secret-gated org + first-admin invite; 404 when unconfigured)
 app.MapBootstrapEndpoints();               // #308 POST /api/ops/bootstrap-exercise (secret-gated seed; 404 when unconfigured)
 app.MapEngineContentSeedEndpoints();       // #327 POST /api/ops/seed-engine-content (secret-gated engine drive path; 404 when unconfigured)
 
@@ -546,6 +564,7 @@ app.MapPauseTierSteering();   // #350 pause tier (Freeze reaches the real clock)
 app.MapRuntimeStateReset();   // demo-feedback/18 POST /api/steering/runtime-state/reset (S-5; controller only)
 app.MapStorylineSteering();   // #352 storyline actual/target read + target set
 app.MapInjects();             // #452 /api/injects* (staff gate; mutations controller-only)
+app.MapPortalResources();     // exercise-portal 04: /api/portal/resources*
 app.MapChannels();             // channels-foundation 03+ (/api/outlets*, 10: /api/alerts*; later stories add routes inside MapChannels)
 app.MapWeather();              // weather-source 02+ (/api/weather/zones*; later weather stories add routes inside MapWeather)
 
@@ -562,4 +581,15 @@ app.MapWhiteNoise();          // demo-feedback 05 GET /api/staff/noise (any staf
 app.Run();
 
 // Reachable by WebApplicationFactory<Program> in Pulse.WebApi.Tests.
-public partial class Program { }
+public partial class Program
+{
+    /// <summary>
+    /// The paths that skip host-based exercise resolution (a database lookup): the liveness and readiness probes
+    /// under <c>/health</c>, which must stay database-independent, and the bare root <c>/</c>, which maps no endpoint and is
+    /// what App Service AlwaysOn pings every few minutes (resolving it kept the serverless database awake).
+    /// </summary>
+    /// <param name="path">The request path.</param>
+    /// <returns><c>true</c> when the request must not trigger exercise resolution.</returns>
+    public static bool IsExerciseResolutionExempt(PathString path) =>
+        path.StartsWithSegments("/health") || path.Value is null or "" or "/";
+}

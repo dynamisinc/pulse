@@ -8,7 +8,8 @@
  *  - the menu lists every exercise (name + role) and marks the active one with
  *    the TEXT "Active" (plus a check icon; never color alone);
  *  - choosing another exercise calls the existing switch path (the
- *    `setActiveExercise` service via `useSetActiveExercise`) and closes the menu;
+ *    `setActiveExercise` service via `useSetActiveExercise`), which RELOADS the console into the
+ *    staff root (#856); the mutation never settles after that, so the menu stays pending;
  *  - a failed switch shows its error inside the menu and keeps it open;
  *  - Escape closes the menu and returns focus to the trigger;
  *  - Enter opens it from the keyboard.
@@ -19,7 +20,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ExerciseScope } from '@/core/exerciseContext'
@@ -30,6 +31,7 @@ import {
 } from '@/features/staff/services/staffAssignmentsService'
 import type { Enrollment } from '@/features/staff/types'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
+import { resetSetActiveExerciseForTests } from '@/features/staff/hooks/useSetActiveExercise'
 
 const mockRefreshExerciseScope = vi.fn()
 
@@ -83,6 +85,14 @@ function renderBadge() {
   }
   return render(<ExerciseIdentityBadge role="CONTROLLER" cell="SIMCELL-1" />, { wrapper: Wrapper })
 }
+
+const originalLocation = window.location
+
+afterEach(() => {
+  resetSetActiveExerciseForTests() // the reload latch is module state: a stubbed reload would leak
+  // Some tests stub `window.location.assign` (a switch reloads the page, #856).
+  Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+})
 
 beforeEach(() => {
   vi.mocked(useExerciseContext).mockReturnValue(SCOPE)
@@ -188,8 +198,13 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
   })
 
-  it('choosing another exercise calls the existing switch path and closes the menu', async () => {
+  it('choosing another exercise calls the existing switch path and reloads (the mutation stays pending)', async () => {
     mockSetActiveExercise.mockResolvedValue(BRAVO)
+    const assign = vi.fn()
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, assign },
+    })
     const user = userEvent.setup()
     renderBadge()
 
@@ -198,8 +213,10 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
 
     await waitFor(() => expect(mockSetActiveExercise).toHaveBeenCalledTimes(1))
     expect(mockSetActiveExercise.mock.calls[0]?.[0]).toBe('ex-bravo')
-    await waitFor(() => expect(mockRefreshExerciseScope).toHaveBeenCalled())
-    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/staff'))
+    // The mutation never settles once the reload has started, so the menu stays in its pending
+    // state until the page is gone (nothing settles, so nothing queued can fire).
+    expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
   it('choosing the already-active exercise just closes the menu (no switch call)', async () => {
@@ -283,27 +300,5 @@ describe('ExerciseIdentityBadge — switcher with two or more assignments', () =
     )
     expect(mockSetActiveExercise).toHaveBeenCalledTimes(1)
     release(BRAVO)
-  })
-
-  it('keeps focus on the badge button after a successful switch with a delayed refetch', async () => {
-    mockSetActiveExercise.mockResolvedValue(BRAVO)
-    const user = userEvent.setup()
-    renderBadge()
-
-    const trigger = await screen.findByRole('button', { name: /switch exercise/i })
-    await user.click(trigger)
-    await screen.findByRole('menu')
-
-    // From now on the assignments refetch is slow (resetQueries clears + refetches).
-    mockGetAssignments.mockImplementation(
-      () => new Promise<Enrollment[]>(resolve => setTimeout(() => resolve(TWO), 150)),
-    )
-    await user.click(screen.getByTestId('staff-header-exercise-item-ex-bravo'))
-
-    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
-    await new Promise(resolve => setTimeout(resolve, 300))
-    const after = screen.getByRole('button', { name: /switch exercise/i })
-    expect(after).toBe(trigger)
-    expect(after).toHaveFocus()
   })
 })

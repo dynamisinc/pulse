@@ -116,7 +116,7 @@ public sealed class RoleMatrixTests
 
                 var token = await world.TokenForAsync(role);
                 using var client = world.Client(host, token);
-                using var request = new HttpRequestMessage(new HttpMethod(method), Path(pattern, world))
+                using var request = new HttpRequestMessage(new HttpMethod(method), Path(method, pattern, world))
                 {
                     Content = row.Body == Multipart
                         ? CsvUpload()
@@ -151,11 +151,14 @@ public sealed class RoleMatrixTests
         }
     }
 
-    private static string Path(string pattern, RoleMatrixWorld world)
+    private static string Path(string method, string pattern, RoleMatrixWorld world)
     {
+        // story 20: DELETE /api/staff/enrollments/{id} would really REVOKE the evaluator for an allowed role (and break
+        // every later probe that needs the evaluator), so it targets a fresh id instead — allowed is then the bare 404.
+        var enrollmentTarget = method == "DELETE" ? Guid.NewGuid() : world.EvaluatorEnrollmentId;
         var path = pattern
             .Replace("{exerciseId:guid}", world.ExerciseId.ToString(), StringComparison.Ordinal)
-            .Replace("/api/staff/enrollments/{id:guid}", $"/api/staff/enrollments/{world.EvaluatorEnrollmentId}", StringComparison.Ordinal)
+            .Replace("/api/staff/enrollments/{id:guid}", $"/api/staff/enrollments/{enrollmentTarget}", StringComparison.Ordinal)
             .Replace("{kind}", "like", StringComparison.Ordinal);
 
         path = Regex.Replace(path, @"\{[^}:]+:guid\}", _ => Guid.NewGuid().ToString());
@@ -194,6 +197,7 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/login");
         PreAuth("POST /api/auth/staff/login");
         PreAuth("POST /api/auth/staff/login/choose"); // identity-auth-roles/15: org sign-in org choice (choice token)
+        PreAuth("POST /api/auth/password/reset");     // identity-auth-roles/21: set a password from a single-use link
         PreAuth("POST /api/auth/shared");
         PreAuth("POST /api/auth/join");
         PreAuth("POST /api/auth/word");
@@ -202,6 +206,8 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/ops/bootstrap-exercise");
         PreAuth("POST /api/ops/seed-engine-content");
         PreAuth("POST /api/ops/bind-participant-persona");
+        PreAuth("POST /api/ops/organizations");       // #575b: secret-gated org provisioning + first-admin invite
+        PreAuth("POST /api/ops/organizations/{slug}/admin-invite"); // #847: secret-gated first-admin invite re-issue
 
         // ---- Self-service, staff world only (evaluators and org admins included). ----
         Probe("POST /api/staff/active-exercise", StaffWorld);
@@ -214,12 +220,22 @@ public sealed class RoleMatrixTests
         Probe("POST /api/org/exercises", OrgAdminOnly);
         Probe("PATCH /api/org/exercises/{exerciseId:guid}", OrgAdminOrPlanner);
         Probe("POST /api/org/exercises/{exerciseId:guid}/archive", OrgAdminOrPlanner);
+        Probe("POST /api/org/people/{personId:guid}/password-reset", OrgAdminOnly); // identity-auth-roles/21 (§3.3 admin reset)
+        Probe("PATCH /api/org/people/{personId:guid}", OrgAdminOnly); // identity-auth-roles/19 (org directory: grant / disable)
+        Probe("POST /api/org/people/invite", OrgAdminOnly); // #575b staff invite ({} is a 400 invalid-email: writes nothing)
+        Probe("POST /api/org/people/{personId:guid}/invite", OrgAdminOnly); // #849 invite by id ({} is a 400 invalid-email: writes nothing)
 
         // ---- Configuration: planner only. Lead assignment: planner only. ----
         Probe("PUT /api/staff/exercise-settings", PlannerOnly);
         Probe("PUT /api/staff/chrome-settings", PlannerOnly);
         Probe("PUT /api/staff/practice-mode", PlannerOnly);
         Probe("PUT /api/staff/enrollments/{id:guid}/lead", PlannerOnly);
+
+        // ---- Staff assignment (story 20, #575a): planner on THIS exercise, or an org admin (org scope, own org). The
+        //      probes write nothing: {} is a 400 (role checked after the gate) and DELETE targets a fresh id (bare 404). ----
+        Probe("POST /api/org/exercises/{exerciseId:guid}/enrollments", OrgAdminOrPlanner);
+        Probe("PATCH /api/staff/enrollments/{id:guid}", OrgAdminOrPlanner);
+        Probe("DELETE /api/staff/enrollments/{id:guid}", OrgAdminOrPlanner);
 
         // ---- Lifecycle: per transition (live → paused is the controller's; LifecycleTransitionRoleTests has the rest). ----
         Probe("POST /api/staff/exercise-lifecycle/transition", ControllerOnly, "{\"to\":\"paused\"}");
@@ -266,10 +282,29 @@ public sealed class RoleMatrixTests
         Probe("POST /api/outlets/reorder", ControllerOnly);
         Probe("POST /api/outlets/defaults", ControllerOnly);
 
+        // exercise-portal 04 (#770): Resources shelf authoring is planner + controller (story AC "Staff CRUD").
+        Probe("POST /api/portal/resources", PlannerOrController);
+        Probe("PUT /api/portal/resources/{id:guid}", PlannerOrController);
+        Probe("DELETE /api/portal/resources/{id:guid}", PlannerOrController);
+        Probe("POST /api/portal/resources/reorder", PlannerOrController);
+
         // weather-source 02 (#753): weather zone writes are controller-only (story AC "Staff CRUD").
         Probe("POST /api/weather/zones", ControllerOnly);
         Probe("PUT /api/weather/zones/{id:guid}", ControllerOnly);
         Probe("DELETE /api/weather/zones/{id:guid}", ControllerOnly);
+
+        // channels-foundation 07 (#703): the staff content API's writes are controller-only (story AC "Staff-only").
+        Probe("POST /api/content-items", ControllerOnly);
+        Probe("PUT /api/content-items/{id:guid}", ControllerOnly);
+        Probe("DELETE /api/content-items/{id:guid}", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/publish", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/schedule", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/unschedule", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/retract", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/restore", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/revise", ControllerOnly);
+        Probe("POST /api/content-items/{id:guid}/feature", ControllerOnly);
+        Probe("POST /api/content-items/feature/reorder", ControllerOnly);
         Probe("DELETE /api/staff/posts/{postId:guid}", ControllerOnly);
         Probe("PUT /api/staff/noise", ControllerOnly);
         Probe("PUT /api/staff/noise/pool", ControllerOnly);

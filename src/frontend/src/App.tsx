@@ -50,13 +50,13 @@
  * staff route compositions used to mount their own as well ("a benign re-resolve
  * of the same host/auth-resolved scope"); they no longer do. Once the scope
  * became re-resolvable at runtime (`useExerciseScopeRefresh`,
- * staff-navigation/04) that nesting was actively harmful: the cross-exercise
- * switcher is a SIBLING of the staff route tree, so it refreshes the HOISTED
- * provider, and because that refresh commits atomically without a remount, an
- * inner provider would go on serving the pre-switch exercise name over
- * post-switch data. The participant surface is likewise passed
- * provider-stripped, so exactly one Session/ExerciseContext resolves on either
- * path.
+ * staff-navigation/04) that nesting was actively harmful: a refresh caller (today the
+ * exercise lifecycle actions; the cross-exercise switcher used to be one, but it now
+ * reloads the page - #856) is a SIBLING of the staff route tree, so it refreshes the
+ * HOISTED provider, and because that refresh commits atomically without a remount, an
+ * inner provider would go on serving the pre-refresh exercise name over fresh data. The
+ * participant surface is likewise passed provider-stripped, so exactly one
+ * Session/ExerciseContext resolves on either path.
  */
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'

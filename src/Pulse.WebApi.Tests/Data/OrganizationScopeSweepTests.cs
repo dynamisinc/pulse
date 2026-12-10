@@ -92,6 +92,11 @@ public sealed class OrganizationScopeSweepTests
         @"//.*\borg-scope-exempt\(\s*(?<reason>\w+)\s*\)\s*:\s*(?<justification>\S.*)$",
         RegexOptions.CultureInvariant);
 
+    /// <summary>Matches a <c>namespace</c> or <c>using</c> directive line (not a <c>using var</c> / <c>using (</c> statement).</summary>
+    private static readonly Regex NamespaceDirective = new(
+        @"^\s*(?:global\s+)?(?:namespace\s+[\w.]+\s*[;{]?|using\s+(?:static\s+)?(?:\w+\s*=\s*)?[\w.]+\s*;)\s*$",
+        RegexOptions.CultureInvariant);
+
     /// <summary>Matches a line that is nothing but a <c>//</c> comment (leading whitespace allowed).</summary>
     private static readonly Regex CommentOnlyLine = new(@"^\s*//", RegexOptions.CultureInvariant);
 
@@ -141,6 +146,9 @@ public sealed class OrganizationScopeSweepTests
         // the same read the overlay GET performs, never a client-supplied id.
         // exercise-build-golive/03: +1 for ExerciseReadinessService.GetAsync — the checklist's one read of the exercise
         // row (status, schedule, time zone, chrome switches) by the IExerciseContext id.
+        // idle-db-autopause: +1 for WhiteNoisePacer's sweep — the noise level is checked (ids only) for exercises that
+        // have pool rows, so the pacer can sleep while none is making noise; the same shape as the rehydrator's
+        // existence check, each id then worked in its own resolved scope.
         // channels-foundation/04: +1 for ContentPublishService.ClockAsync — the funnel's scenario-time fallback and time
         // zone read of the IExerciseContext exercise (the FollowService pattern), never a request field.
         // channels-foundation/09: +1 for ExerciseChannelEnabledReader — the realtime disabled-channel gate's read of
@@ -150,7 +158,7 @@ public sealed class OrganizationScopeSweepTests
         // own per-exercise scope).
         // channels-foundation 08 (#704): +1 for ChannelEnablement.IsEnabledAsync — the enablement gate's read of the
         // resolved exercise's EnabledChannels by the IExerciseContext id.
-        ["ResolvedScope"] = 34,
+        ["ResolvedScope"] = 35,
 
         // orgAdmin startup seeder: +1 for OrgAdminSeedService, which resolves the seeded staff human by their
         // configured IdP ExternalSubject — the SAME resolve-by-subject read StaffLoginService and
@@ -165,24 +173,41 @@ public sealed class OrganizationScopeSweepTests
         // identity-auth-roles/15: +4 for OrgStaffLoginService — the email-first candidate read (People by email across
         // orgs, capped at 5, disclosed only after the password verifies), the slug → organization resolution, the names
         // of ONLY the organizations whose password verified (the org choice), and the IdP subject → staff human read.
-        ["ResolutionRoot"] = 13,
+        // identity-auth-roles/21: +1 for CredentialTokenService.FindRedeemableAsync — redeeming an invite/reset link IS the
+        // resolution of whose credential it is (by the SHA-256 of a 256-bit token, pre-auth); the person it names is then
+        // read only .InOrganization(token.OrganizationId).
+        // #847: +1 for OpsOrganizationService.ReissueAdminInviteAsync — the route slug → organization resolution (one row
+        // by its unique slug, behind the bootstrap secret), exactly the org sign-in's slug read; the admin it then reads is
+        // bounded .InOrganization(that organization), and the organization id never reaches the wire.
+        ["ResolutionRoot"] = 15,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their
         // server-issued session carries on the principal) in order to DISCOVER their tenant — the one read
         // that cannot be tenant-bound without a chicken-and-egg deadlock, and the same provenance the two
         // StaffAssignmentService sites already claim.
-        ["OwnIdentity"] = 3,
+        // #839: +1 for SessionHolderQueries.WithHolderStanding — the person named by the server-issued session row
+        // itself (PersonId, or the shared-key StaffUserId), read in the same statement as the session so every
+        // authenticated request re-checks that person's disabled / org-admin / password-changed state.
+        ["OwnIdentity"] = 4,
 
         // identity-auth-roles/15: -1 — StaffAssignmentService's switch now reads the target exercise .InOrganization(...).
-        ["TenantChecked"] = 1,
+        // #858 review S-001: +1 for PersonSessionLock.TryLockForMintAsync — an existence probe for the minting id in
+        // ANOTHER organization (explicit OrganizationId comparison), whose only effect is to REFUSE the mint.
+        ["TenantChecked"] = 2,
 
         // exercise-lifecycle-admin (review finding WR-008): the tenant ROOT table joined the swept set, so
         // its one existing reader — BootstrapService.ResolveDefaultOrganizationAsync, a lookup by the FIXED
         // Organization.DefaultOrganizationId — now needs a marker. A count going above 1 means somebody
         // added a second unbounded read of the customer roster: check that it is still a by-known-id lookup
         // and not an enumeration before bumping this.
-        ["TenantRoot"] = 1,
+        // identity-auth-roles/21: +1 for PasswordResetService — a by-id read of the person's OWN organization's name
+        // (token.OrganizationId, stamped by the server at issue) for the password policy's context words. Still a
+        // by-known-id lookup, never an enumeration.
+        // #602 L-5: +1 for OrganizationSlugAllocator.IsTakenAsync (moved out of BootstrapService by #575b and shared with
+        // POST /api/ops/organizations; still one site) — an EXISTENCE probe (AnyAsync, no row returned) by the unique
+        // slug, so a re-created default organization takes the backfill's -2/-3 suffix instead of tripping the index.
+        ["TenantRoot"] = 3,
     };
 
     [Fact]
@@ -308,10 +333,11 @@ public sealed class OrganizationScopeSweepTests
         // If somebody drops IOrganizationOwned off Exercise, every other assertion in this file would sweep
         // an empty set and pass. This is the assertion that notices.
         swept.Should().BeEquivalentTo(
-            ["Exercise", "Organization", "Person", "StaffUser"],
+            ["CredentialToken", "Exercise", "Organization", "Person", "StaffUser"],
             "these are exactly the tables a tenant filter does NOT cover, and therefore exactly the ones "
             + "whose bound is opt-in and forgettable: the two org-owned RESOLUTION ROOTS (Exercise, "
-            + "StaffUser) plus the TENANT ROOT itself (Organization — review finding WR-008). A new name "
+            + "StaffUser, and identity-auth-roles/21's CredentialToken, looked up by token hash) plus the TENANT ROOT "
+            + "itself (Organization — review finding WR-008). A new name "
             + "here needs its reads swept too; a MISSING name means an entity lost IOrganizationOwned (now "
             + "unownable by any customer) or gained IOrganizationScoped (now centrally filtered) — either "
             + "way this guard's coverage just changed and must be re-reasoned, not re-baselined.");
@@ -355,7 +381,18 @@ public sealed class OrganizationScopeSweepTests
         // already tenant-resolved exercise" check (1).
         // identity-auth-roles/17 Gate-1 WR-005: ExerciseListService's canManage EXISTS — the caller's own planner
         // enrollment, correlated to the InOrganization-bounded exercise rows of the same query (1).
-        ["TenantChecked"] = 12,
+        // identity-auth-roles/21 (adversarial review W1 on #665): +1 — EnrollmentService.SetLeadAsync re-reads its own
+        // caller-reachable target inside the lead transaction to confirm it really became the live lead.
+        // story 20 (#575a): +3 in EnrollmentService — the last-planner guard's lock statement and its under-lock re-read
+        // (both confined to the target's exercise, just resolved by FindReachableAsync inside the caller's own scope /
+        // InOrganization exercise), and the Staff tab list read (the exercise just resolved by FindReachableExerciseAsync).
+        // identity-auth-roles/19 (#574): OrgPeopleService's enrollments summary — the listed people's enrollments, inner-
+        // joined to the caller's InOrganization-bounded exercises (1).
+        // #575b: PasswordResetService.HasStaffGrantAsync — does the person whose invite was just redeemed hold an active
+        // staff enrollment (own-only, inner-joined to exercises of the token's own organization) (1).
+        // W-002 (#840): EnrollmentService.LockCallerPlannerAsync — the caller's OWN planner enrollment on the exercise just
+        // resolved inside their scope and organization, locked in the grant / set-lead transaction (1).
+        ["TenantChecked"] = 19,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         ["ResolvedScope"] = 1,
@@ -469,6 +506,14 @@ public sealed class OrganizationScopeSweepTests
             for (var i = 0; i < lines.Length; i++)
             {
                 var code = StripLineComment(lines[i]);
+
+                // A namespace or using directive names a NAMESPACE, never a DbSet (#575b: the
+                // Pulse.WebApi.Features.Ops.Organizations slice would otherwise read as an `.Organizations` access).
+                if (NamespaceDirective.IsMatch(code))
+                {
+                    continue;
+                }
+
                 foreach (Match match in pattern.Matches(code))
                 {
                     var chain = ReadExpressionChain(lines, i, match.Index + match.Length);

@@ -46,7 +46,7 @@ of their assigned exercises their staff session is scoped to.
 |------|------|
 | `components/ExerciseSwitcher.tsx` | The COBRA switcher: lists assignments, highlights the active one (icon + text + color, never color alone), lets the caller pick a different exercise. |
 | `hooks/useStaffAssignments.ts` | React Query 5 query wrapping the assignment-list read. |
-| `hooks/useSetActiveExercise.ts` | React Query 5 mutation wrapping the switch; invalidates the query cache on success. |
+| `hooks/useSetActiveExercise.ts` | React Query 5 mutation wrapping the switch: stops the hub, POSTs with no client timeout, then reloads the console into `/staff` (a refused switch restarts the hub instead). One switch at a time across hook instances (`scope`). |
 | `services/staffAssignmentsService.ts` | The data seam. Routes through the shared axios client with a mock adapter behind `USE_MOCK_DATA` (one env-guarded flip point); validates response bodies fail-closed; throws a transport-agnostic `StaffAssignmentError`. |
 | `types.ts` | The `Enrollment` client contract (mirrors the backend `StaffAssignmentDto`). |
 

@@ -18,6 +18,7 @@ refuses it and nothing changes.
 | Task | Org admin | Planner | Controller | Evaluator |
 |---|---|---|---|---|
 | Create an exercise | Yes | No | No | No |
+| Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
@@ -72,11 +73,15 @@ state](getting-started.md#exercise-states)), **Hostname** and **Created** date.
 Only an organization administrator sees the create form. Planners and controllers do not see it, because Pulse
 would refuse the request. Ask your organization administrator to create the exercise for you.
 
-1. Open **Exercise Management**.
+1. Sign in on the Staff sign-in page with your email and password (on your organization's address, or
+   select **Sign in with email instead** on an exercise's address). An organization administrator
+   lands on **Exercise Management** straight away, even before the organization has any exercises.
+   (See [Signing in to your organization](getting-started.md#signing-in-to-your-organization).)
+   If you are an org admin on a shared exercise address, the page opens on Username and Secret: choose
+   **Sign in with email instead**.
 2. In **Exercise name**, enter the name your team will use, for example "Harbor Freeze Tabletop".
-   **Players can see this name**: it appears on the player sign-in page, on printed sign-in cards and
-   in link emails. Use a name that is safe for players to read, with no internal codes or notes. The
-   *world name*, which you set later, does not hide it.
+   This is an internal name: **players never see it**. What players see is the *participant-facing
+   name*, which you set later in **Exercise Settings > Identity & schedule**.
 3. Leave **Hostname (optional)** blank unless Dynamis support has given you a specific web address
    for this exercise. When it is blank, Pulse allocates a hostname for you. A hostname must be
    unique across the whole platform. If yours is taken, Pulse says so under the field and keeps
@@ -111,6 +116,87 @@ reopened. It stays in the list, labelled **Archived**, below the others.
 
 > **Not yet available:** duplicating an exercise, and deleting an exercise.
 
+## People directory
+
+Org admins open **People** (under Administer) to see everyone in the organization. Only org admins
+can open it.
+
+- Search by name or email, and page through the list (25 a page).
+- Each row shows the person's status as an icon plus a word: **Org admin**, **Disabled**,
+  **Locked out**. It also lists their exercises with their role; a star and "(lead)" marks a lead
+  controller.
+- **Make admin / Remove admin**, **Disable / Enable** and **Reset link** each ask you to confirm first.
+  Removing the last enabled admin, or disabling yourself, is refused with a message. So is making
+  someone an admin before they have set a password (see below).
+- **Reset link** shows a one-time link once, with a Copy button. Give it to the person directly. You
+  cannot make a link for another org admin.
+
+### Inviting a new person
+
+To add someone who is not in Pulse yet, select **Invite person**, enter their email and name, and
+select **Invite**.
+
+1. Pulse adds them to the directory and shows a one-time **invite link**, with a Copy button. Pulse
+   does not email it yet, so send it to the person yourself. The link works once, for 7 days.
+2. The person opens the link and chooses a password (at least 12 characters).
+3. If they already have a role, Pulse signs them straight in. If not, they see **Your account is
+   ready**: assign them to an exercise (see [Staff assignment](#staff-assignment)) or make them an
+   org admin, and they can then sign in with their email and password.
+
+Inviting the same email again, before the person has set a password, makes a new link and the old
+link stops working. Someone who already has a password needs a **Reset link** instead. You cannot
+invite a disabled person or another org admin.
+
+A link is only as good as the admin who made it. If the org admin who made an invite link or a
+**Reset link** is removed as admin or disabled before the person uses it, the link stops working and
+says it is invalid. Another org admin must make a new one.
+
+> **Adding another org admin:** invite them first and select **Make admin** after they have set their
+> password. Until they have, Pulse refuses **Make admin** with "This person has not set a password yet"
+> and changes nothing, so their invite link keeps working. Once they have opened the link and chosen a
+> password, select **Make admin** again.
+
+### Inviting someone already in the directory
+
+Some people are in the directory with **No email**, for example staff who were added before invites
+existed. For a person with no email and no password, the row shows an **Invite** button. It does not
+appear for a disabled person or an org admin.
+
+1. Select **Invite** on their row.
+2. Enter their email and select **Create invite link**. Check the address carefully: it becomes the
+   person's sign-in email. Pulse saves the email on that person and shows a one-time invite link, with
+   a Copy button. The link works once, for 7 days.
+3. The person opens the link and chooses a password. From then on they sign in with that email and
+   password.
+
+They keep their exercises and roles; Pulse does not add a second person. Pulse refuses the invite if
+another person in your organization already has that email.
+
+Use **Invite** for these people, not **Invite person**. **Invite person** looks people up by email,
+so for someone with no email on file it would add a second, empty person.
+
+> **If that already happened:** if an earlier **Invite person** created a second person with the
+> same address, **Invite** on the original person is refused because the address is taken. There is
+> no fix for this in the directory yet (#863); raise it with engineering.
+
+**Send invite.** Someone with an email on file who has not set a Pulse password gets a **Send invite**
+button on their row. That covers a person whose invite link was lost or has expired, and a staff
+member who signs in another way and was never invited. It makes a new invite for the email on file,
+and any earlier link stops working.
+
+> **While Pulse does not send email** (today), the invite link is shown to you, the admin who made it.
+> Anyone holding that link can set the person's password, including you. This is accepted while email
+> is off: give the link only to the person, over a private channel.
+>
+> **Once Pulse emails invites**, the link goes straight to the person's address and is not shown to
+> you for **Invite**, **Send invite**, and **Invite person** when that person is already in the
+> directory. **Invite person** for someone new still shows you the link, and also emails it.
+>
+> **The address you enter is trusted.** For someone with no email on file, you choose the address
+> that **Invite** saves and sends to. An org admin can therefore set a person's email to an address
+> they control and receive the link, even once Pulse emails invites. This is accepted: org admins
+> already manage everyone in their organization. Check the address carefully.
+
 ---
 
 ## Exercise settings
@@ -140,8 +226,13 @@ button. You can move between the three sections before you save and nothing is l
 the form with unsaved changes, the section list shows a notice.
 
 1. Select **Identity & schedule** and fill in:
-   - **Exercise name**: what your planning team calls the exercise. **Players can see it** (sign-in
-     page, cards and emails), and the world name does not replace it. Keep it player-safe.
+   - **Exercise name**: what your planning team calls the exercise. It is internal. **Players never
+     see it**, so internal codes and notes are fine here.
+   - **Participant-facing name**: the name players see for this exercise, on the sign-in page, on
+     printed sign-in cards, in link emails and next to the brand in the exercise. Up to 80
+     characters. Keep it player-safe. It is **required before you can stage**: the Readiness
+     section shows a blocking item, with a link here, until it is set. If you leave it blank, players
+     see no exercise name at all. Pulse never shows them the internal name instead.
    - **World name**: the place players think they are in, for example "Metro Atlanta".
    - **Locale**: how dates and numbers are written for players, for example `en-US`.
    - **Time zone**: one zone for the whole exercise, written like `America/New_York`. Every date and
@@ -211,8 +302,36 @@ Players never see whether an exercise is in practice mode.
 When you create an exercise, Pulse assigns you to it. Your role on the new exercise is the role you
 had when you created it.
 
-> **Not yet available:** adding other staff to an exercise, or changing someone's role, from a
-> screen. Ask Dynamis support to set up staff accounts and assignments.
+### Staff
+
+Open **Exercise Settings** and choose **Staff** in the left-hand list. Only planners see it. The
+table shows everyone who has a staff role on this exercise, with their email and role. The lead
+controller is marked with a star and the word **Lead**.
+
+- **Add staff.** Under **Add staff**, pick a person from your organisation, pick a role (planner,
+  controller or evaluator) and select **Add staff**. Only people who do not yet have a role on
+  this exercise are listed. If the list is empty, everyone already has a role.
+- **Change a role.** Use the role menu on the person's row and confirm. The person is signed out
+  of this exercise so they pick up the new role when they sign back in.
+- **Remove someone.** Select **Remove** on their row and confirm. They lose their role on this
+  exercise and are signed out of it. They can be added again later.
+- **Make a controller the lead.** Select **Make lead** on a controller's row and confirm. Only
+  controllers can be the lead. **Changing the lead turns swamped mode off.**
+- **Removing or changing the lead.** If you remove the lead controller or change their role, Pulse
+  warns you first: the exercise is left with no lead, and swamped mode turns off.
+- **Your own row.** If you remove yourself, Pulse warns you first: you will lose your staff role on
+  this exercise and be signed out of it. If you change your own role away from planner, you keep a
+  staff role in the new role, but you lose planner access and are signed out straight away.
+
+**Last planner rule.** An exercise must keep at least one planner. Pulse refuses to remove the
+only planner or change their role. Add or promote a second planner first.
+
+After each change, Pulse confirms it in a short message under the description, such as "Sam Ortiz
+is now an Evaluator."
+
+If two people edit the staff at once you may see "The lead changed while you were working. Refresh
+and try again." or "That person or role no longer exists here." The list refreshes itself; check
+it and try again.
 
 ---
 
@@ -482,8 +601,8 @@ on colour.
 - **Blocking** items must be done before the exercise can be staged. For example: at least one
   controller is enrolled, participants can get in (an account or the view-only code), every
   participant account has a persona, the time zone and start time are set, and the compliance
-  chrome and watermark are valid. Staging is refused while any blocking item needs attention
-  (see [Staging the exercise](#staging-the-exercise)).
+  chrome and watermark are valid, and the participant-facing name is set. Staging is refused while any blocking
+  item needs attention (see [Staging the exercise](#staging-the-exercise)).
 - **Warnings** are worth a look but never stop you. For example: the run sheet is empty, there is no
   opening feed, the noise pool is empty, some personas have no avatar, no evaluator is enrolled, or
   no lead controller is set. Without a lead controller, swamped mode and autonomy raises are
@@ -495,7 +614,7 @@ Each row shows one of three states:
 |---|---|
 | **Done** | This item is in place. |
 | **Needs attention** | This item is not in place yet. Where there is a screen that fixes it, the row has a link to it. |
-| **Not checked yet** | Pulse cannot check this item yet, so it does not block. The participant-facing exercise name and the participant sign-in methods arrive in a later release. |
+| **Not checked yet** | Pulse cannot check this item yet, so it does not block. The participant sign-in methods arrive in a later release. |
 
 The list updates after you save settings, compliance chrome, practice mode or an account import. It
 also refreshes when you return to the browser tab. Select **Refresh** to check again at any time.
@@ -533,8 +652,8 @@ Work through this list the day before the exercise and again on the morning.
 
 **Exercise setup**
 
-- [ ] **Exercise Settings > Identity & schedule**: the world name and time zone are right, and the
-  exercise name is safe for players to see.
+- [ ] **Exercise Settings > Identity & schedule**: the participant-facing name is set and safe for
+  players to read, and the world name and time zone are right.
 - [ ] **Theming & outlets**: the brand name and colours look right to players.
 - [ ] **Compliance chrome**: the banners or the watermark (or both) are on, with the right wording.
 - [ ] **Practice / sandbox** matches the event: on for a rehearsal, off for the real exercise.

@@ -53,8 +53,14 @@ public class IdempotentMigrationScriptTests
     /// <summary>The last migration before identity-auth-roles/16 (A1) — the shape UAT holds when the A1 cut deploys.</summary>
     private const string BeforeAdminIdentity = "20261017011709_DemoFeedbackNamedLookalikePairs";
 
+    /// <summary>The last migration before exercise-build-golive/09 (A3) — the shape UAT holds when PR-4 deploys.</summary>
+    private const string BeforeA3 = "20261029174012_Channels_M1_ContentFoundation";
+
     /// <summary>The last migration before channels-foundation/01 (M1) — the shape UAT holds when the December channels cut deploys.</summary>
     private const string BeforeChannelsM1 = "20261017120000_AdminIdentityFoundation";
+
+    /// <summary>The last migration before identity-auth-roles/21 (A2) — the shape UAT holds when the A2 cut deploys.</summary>
+    private const string BeforeA2Credentials = "20261030173000_A3SetupContentParticipantName";
 
     private readonly MsSqlContainerFixture _fixture;
 
@@ -260,6 +266,56 @@ public class IdempotentMigrationScriptTests
             .Should().Be(1, "an existing inject survives untouched with no content reference");
     }
 
+    [RequiresDockerFact]
+    public async Task TheDeployScript_BringsUpA2Credentials_OverA1Rows_AndReplaysAsANoOp()
+    {
+        // identity-auth-roles/21 (lesson #413): the UAT shape on A2 deploy day — an A1 world (people, staff and participant
+        // enrollments with a lead, an account, a media asset) — taken forward by the SCRIPT, batch by batch, as sqlcmd -b
+        // runs it. A2CredentialFoundation's CHECKs and filtered indexes name columns its own ALTERs add.
+        await using var database = await ScriptDatabase.CreateAsync(_fixture);
+        await database.MigrateToAsync(BeforeA2Credentials);
+
+        var (rows, seedSql) = A2CredentialFoundationMigrationTests.A1Seed();
+        await database.ExecuteAsync(seedSql);
+        var script = database.GenerateIdempotentScript();
+
+        await database.ApplyScriptAsync(script);
+
+        (await database.AppliedMigrationsAsync()).Should().BeEquivalentTo(
+            database.AllMigrations(),
+            "the A2CredentialFoundation batch must compile and run in the script, not just under Migrate()");
+        await AssertA2OverA1RowsAsync(database, rows);
+
+        // The deploy re-applies the same script on every merge: a second apply must be a no-op.
+        await database.ApplyScriptAsync(script);
+
+        (await database.AppliedMigrationsAsync()).Should().BeEquivalentTo(database.AllMigrations());
+        await AssertA2OverA1RowsAsync(database, rows);
+    }
+
+    private static async Task AssertA2OverA1RowsAsync(ScriptDatabase database, A2CredentialFoundationMigrationTests.A1Rows rows)
+    {
+        (await database.ScalarAsync<int>($"SELECT [SignInMethods] FROM [Exercises] WHERE [Id] = '{rows.Exercise}'"))
+            .Should().Be(7, "an existing exercise defaults to every sign-in method");
+        (await database.ScalarAsync<int>($"SELECT COUNT(*) FROM [Enrollments] WHERE [ExerciseId] = '{rows.Exercise}' AND [DeletedAt] IS NULL"))
+            .Should().Be(3, "every existing enrollment stays live");
+        (await database.ScalarAsync<int>($"SELECT COUNT(*) FROM [Enrollments] WHERE [Id] = '{rows.LeadEnrollment}' AND [IsLead] = 1"))
+            .Should().Be(1);
+        (await database.ScalarAsync<int>("""
+            SELECT COUNT(*) FROM sys.check_constraints
+            WHERE [name] IN ('CK_Enrollments_DeletedAt_StaffOnly', 'CK_Enrollments_DeletedAt_NotLead', 'CK_Exercises_SignInMethods')
+              AND [is_not_trusted] = 0
+            """)).Should().Be(3, "the hand-written CHECKs are created, and validated, by the script");
+        (await database.ScalarAsync<int>("""
+            SELECT COUNT(*) FROM sys.indexes
+            WHERE [name] IN ('IX_Enrollments_ExerciseId_PersonId', 'IX_Enrollments_ExerciseId_Lead')
+              AND [filter_definition] LIKE '%DeletedAt%'
+            """)).Should().Be(2, "both filtered unique indexes ignore a revoked row");
+        (await database.ScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE [name] = 'CredentialTokens'")).Should().Be(1);
+        (await database.ScalarAsync<int>($"SELECT COUNT(*) FROM [MediaAssets] WHERE [Id] = '{rows.MediaAsset}' AND [UploadedByAccountId] IS NULL"))
+            .Should().Be(1, "an existing asset survives untouched");
+    }
+
     private static async Task AssertAdminIdentityOverLegacyRowsAsync(ScriptDatabase database, LegacyIdentityRows seed)
     {
         async Task<int> Count(string sql) => await database.ScalarAsync<int>(sql);
@@ -285,6 +341,17 @@ public class IdempotentMigrationScriptTests
             SELECT COUNT(*) FROM [Accounts] a JOIN [Enrollments] e ON e.[Id] = a.[EnrollmentId]
             WHERE a.[Id] = '{seed.PioAccount}' AND e.[Role] = 'pio' AND e.[PersonaId] IS NULL
             """)).Should().Be(1, "the pio account's role moves to its enrollment");
+        (await Count($"""
+            SELECT COUNT(*) FROM [Accounts] a JOIN [Enrollments] e ON e.[Id] = a.[EnrollmentId]
+            WHERE a.[Id] = '{seed.StaffRoleAccount}' AND e.[Id] = a.[Id] AND e.[Role] = 'controller'
+              AND e.[PersonaId] IS NULL AND e.[PersonId] IS NULL AND e.[IsLead] = 0 AND e.[ExerciseId] = '{seed.Exercise}'
+            """)).Should().Be(
+                1,
+                "#602 Low-2: a legacy STAFF-role account carrying a persona takes the backfill's CASE ... ELSE NULL branch — "
+                + "its role is lower-cased onto its same-id enrollment and the persona is dropped (the enrollment check "
+                + "constraint refuses one on a staff role); an account-backed controller is never the lead");
+        (await Count($"SELECT COUNT(*) FROM [Enrollments] WHERE [ExerciseId] = '{seed.Exercise}' AND [IsLead] = 1"))
+            .Should().Be(1, "the exercise still has exactly one lead — the person-backed controller");
         (await Count("SELECT COUNT(*) FROM sys.columns WHERE [object_id] = OBJECT_ID('Accounts') AND [name] IN ('Role', 'PersonaId')"))
             .Should().Be(0, "the old homes are dropped once the data has moved");
 
@@ -309,6 +376,68 @@ public class IdempotentMigrationScriptTests
             .Should().Be(1, "existing telemetry survives untouched");
     }
 
+    [RequiresDockerFact]
+    public async Task TheDeployScript_BringsUpA3_OverExistingPostsFollowsAndExercises_AndReplaysAsANoOp()
+    {
+        // exercise-build-golive/09: A3's backfills name the columns its own ALTERs add (ParticipantName, IsSetupContent),
+        // the exact shape that only fails in the script — so the script, batch by batch, must bring them up.
+        await using var database = await ScriptDatabase.CreateAsync(_fixture);
+        await database.MigrateToAsync(BeforeA3);
+
+        var exercise = Guid.NewGuid();
+        var setupPost = Guid.NewGuid();
+        var conductPost = Guid.NewGuid();
+        var setupFollow = Guid.NewGuid();
+        var leftBuildAt = new DateTimeOffset(2026, 9, 1, 12, 0, 0, TimeSpan.Zero);
+        const string payload = """{"from":"build","to":"staged"}""";
+        await database.ExecuteAsync($"""
+            INSERT INTO [Exercises] ([Id], [Name], [TimeZone], [Status], [ComplianceChromeEnabled], [WatermarkEnabled],
+                                     [IsPracticeMode], [OrganizationId], [WorldName])
+            VALUES ('{exercise}', N'INTERNAL-{exercise:N}', N'UTC', N'live', 1, 1, 0, '{Organization.DefaultOrganizationId}',
+                    N'Metro Atlanta');
+            INSERT INTO [TelemetryEvents] ([EventId], [SchemaVersion], [ExerciseId], [EventType], [Channel], [Actor_Kind],
+                                           [WallClockTime], [ScenarioTime], [TimeZone], [Payload], [EmittedAt])
+            VALUES (N'{Guid.NewGuid()}', N'v0', '{exercise}', N'exercise.lifecycle.transitioned', N'system', N'system',
+                    '{leftBuildAt:O}', '{leftBuildAt:O}', N'UTC', N'{payload}', '{leftBuildAt:O}');
+            INSERT INTO [Posts] ([Id], [ExerciseId], [AuthorPersonaId], [Body], [CreatedScenarioTime], [Origin],
+                                 [ActingHumanId], [CreatedWallClock])
+            VALUES ('{setupPost}', '{exercise}', '{Guid.NewGuid()}', N'Opening feed', '2033-09-04T13:00:00+00:00',
+                    N'engine', N'human-1', '{leftBuildAt.AddHours(-1):O}'),
+                   ('{conductPost}', '{exercise}', '{Guid.NewGuid()}', N'Conduct', '2033-09-04T14:00:00+00:00',
+                    N'engine', N'human-1', '{leftBuildAt.AddHours(1):O}');
+            INSERT INTO [Follows] ([Id], [ExerciseId], [FollowerPersonaId], [FolloweePersonaId], [CreatedScenarioTime],
+                                   [CreatedWallClock])
+            VALUES ('{setupFollow}', '{exercise}', '{Guid.NewGuid()}', '{Guid.NewGuid()}', '2033-09-04T13:00:00+00:00',
+                    '{leftBuildAt.AddHours(-1):O}');
+            """);
+
+        var script = database.GenerateIdempotentScript();
+        await database.ApplyScriptAsync(script);
+
+        (await database.AppliedMigrationsAsync()).Should().BeEquivalentTo(
+            database.AllMigrations(), "the A3 batch must compile and run in the script, not just under Migrate()");
+        await AssertA3BackfillAsync(database, exercise, setupPost, conductPost, setupFollow);
+
+        // The deploy re-applies the same script on every merge: a second apply must be a no-op.
+        await database.ApplyScriptAsync(script);
+
+        (await database.AppliedMigrationsAsync()).Should().BeEquivalentTo(database.AllMigrations());
+        await AssertA3BackfillAsync(database, exercise, setupPost, conductPost, setupFollow);
+    }
+
+    private static async Task AssertA3BackfillAsync(
+        ScriptDatabase database, Guid exercise, Guid setupPost, Guid conductPost, Guid setupFollow)
+    {
+        (await database.ScalarAsync<string>($"SELECT [ParticipantName] FROM [Exercises] WHERE [Id] = '{exercise}'"))
+            .Should().Be("Metro Atlanta", "ParticipantName is backfilled from WorldName, never the internal Name");
+        (await database.ScalarAsync<bool>($"SELECT [IsSetupContent] FROM [Posts] WHERE [Id] = '{setupPost}'"))
+            .Should().BeTrue("a post written before the exercise first left build is setup");
+        (await database.ScalarAsync<bool>($"SELECT [IsSetupContent] FROM [Posts] WHERE [Id] = '{conductPost}'"))
+            .Should().BeFalse("a post written after it left build is conduct");
+        (await database.ScalarAsync<bool>($"SELECT [IsSetupContent] FROM [Follows] WHERE [Id] = '{setupFollow}'"))
+            .Should().BeTrue("a follow created before the exercise first left build is setup");
+    }
+
     /// <summary>The legacy (pre-A1) rows seeded for the A1 deploy-script test, by raw SQL in the pre-A1 schema.</summary>
     private sealed record LegacyIdentityRows(
         Guid Exercise,
@@ -319,6 +448,7 @@ public class IdempotentMigrationScriptTests
         Guid PersonaId,
         Guid ParticipantAccount,
         Guid PioAccount,
+        Guid StaffRoleAccount,
         Guid ControllerSession,
         Guid AdminSession,
         Guid ParticipantSession,
@@ -336,6 +466,7 @@ public class IdempotentMigrationScriptTests
             var personaId = Guid.NewGuid();
             var participantAccount = Guid.NewGuid();
             var pioAccount = Guid.NewGuid();
+            var staffRoleAccount = Guid.NewGuid();
             var controllerSession = Guid.NewGuid();
             var adminSession = Guid.NewGuid();
             var participantSession = Guid.NewGuid();
@@ -352,7 +483,8 @@ public class IdempotentMigrationScriptTests
                     ('{adminAssignment}', '{admin}', '{exercise}', N'orgAdmin', SYSDATETIMEOFFSET());
                 INSERT INTO [Accounts] ([Id], [ExerciseId], [Username], [DisplayName], [Role], [PersonaId], [CreatedAt], [FailedLoginCount]) VALUES
                     ('{participantAccount}', '{exercise}', N'user_{participantAccount:N}', N'Legacy Participant', N'participant', '{personaId}', SYSDATETIMEOFFSET(), 0),
-                    ('{pioAccount}', '{exercise}', N'user_{pioAccount:N}', N'Legacy PIO', N'pio', NULL, SYSDATETIMEOFFSET(), 0);
+                    ('{pioAccount}', '{exercise}', N'user_{pioAccount:N}', N'Legacy PIO', N'pio', NULL, SYSDATETIMEOFFSET(), 0),
+                    ('{staffRoleAccount}', '{exercise}', N'user_{staffRoleAccount:N}', N'Legacy Staff-Role Account', N'Controller', '{personaId}', SYSDATETIMEOFFSET(), 0);
                 INSERT INTO [Sessions] ([Id], [TokenHash], [Kind], [ExerciseId], [PrincipalId], [StaffUserId], [AccountId], [PersonaId],
                                         [Role], [ActingHumanId], [IsReadOnly], [IssuedAt], [ExpiresAt], [RefreshExpiresAt]) VALUES
                     ('{controllerSession}', N'hash-{controllerSession:N}', N'staff', '{exercise}', N'{controller}', '{controller}', NULL, NULL,
@@ -371,7 +503,7 @@ public class IdempotentMigrationScriptTests
 
             return new LegacyIdentityRows(
                 exercise, controller, admin, controllerAssignment, adminAssignment, personaId, participantAccount, pioAccount,
-                controllerSession, adminSession, participantSession, post, wentLiveAt);
+                staffRoleAccount, controllerSession, adminSession, participantSession, post, wentLiveAt);
         }
     }
 

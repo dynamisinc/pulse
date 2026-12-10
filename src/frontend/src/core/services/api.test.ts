@@ -72,6 +72,7 @@ import axios, {
 } from 'axios'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { api, endRefreshCooldown } from './api'
+import { onWriteRefused } from './writeRefusal'
 import {
   setTokens,
   rotateTokens,
@@ -598,7 +599,7 @@ describe('the refresh call carries a ~20 s timeout (that call only)', () => {
 })
 
 describe('excluded paths never trigger a refresh', () => {
-  it.each(['/auth/join', '/auth/word'])(
+  it.each(['/auth/join', '/auth/word', '/auth/password/reset', '/auth/staff/login/choose'])(
     'a 401 from %s is a rejected link/word, not an expired session',
     async path => {
       setTokens({ token: 'x', refreshToken: 'y' }, { persist: true })
@@ -618,6 +619,19 @@ describe('excluded paths never trigger a refresh', () => {
       expect(getRefreshToken()).toBe('y')
     },
   )
+})
+
+describe('password reset is pre-auth (#576)', () => {
+  it('does not attach a stored bearer when the caller opts out', async () => {
+    setTokens({ token: 'x', refreshToken: 'y' }, { persist: true })
+    let auth: unknown = 'unset'
+    const adapter: AxiosAdapter = config => {
+      auth = config.headers.get('Authorization')
+      return Promise.resolve(respond(config, 204, undefined))
+    }
+    await api.post('/auth/password/reset', {}, { adapter, _pulseSkipAuthAttach: true } as never)
+    expect(auth).toBeFalsy()
+  })
 })
 
 describe('a late 401 adopts a pair that was already rotated', () => {
@@ -1592,5 +1606,37 @@ describe('mock-mode no-op', () => {
 
     expect(response.data).toEqual({ canned: true })
     expect(getAccessToken()).toBeNull()
+  })
+})
+
+describe('response interceptor — refused writes are reported (ended review F-4)', () => {
+  it('reports a 403 on a write to the listeners, and still rejects with it', async () => {
+    const listener = vi.fn()
+    const remove = onWriteRefused(listener)
+    const adapter: AxiosAdapter = config => rejectStatus(config, 403)
+
+    try {
+      await expect(api.post('/posts', { text: 'x' }, { adapter })).rejects.toMatchObject({
+        response: { status: 403 },
+      })
+      expect(listener).toHaveBeenCalledTimes(1)
+    } finally {
+      remove()
+    }
+  })
+
+  it('does not report a 403 on a read, or a non-403 write failure', async () => {
+    const listener = vi.fn()
+    const remove = onWriteRefused(listener)
+
+    try {
+      await expect(api.get('/feed', { adapter: config => rejectStatus(config, 403) })).rejects.toBeTruthy()
+      await expect(
+        api.post('/posts', {}, { adapter: config => rejectStatus(config, 500) }),
+      ).rejects.toBeTruthy()
+      expect(listener).not.toHaveBeenCalled()
+    } finally {
+      remove()
+    }
   })
 })

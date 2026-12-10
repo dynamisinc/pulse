@@ -63,6 +63,66 @@ frontend second** — the exact opposite of promotion.
 Left unmanaged the failure is **transient and self-healing** — both workflows complete, so UAT blanks
 only for the window between them — but a tab holding the old bundle stays blank until a hard reload.
 
+#### A3 — participant-facing name + setup-content columns (exercise-build-golive/09, #670)
+
+**#670 is order-independent.** Either workflow may finish first; there is no cancel and re-dispatch race.
+
+- A frontend that ships **before** the backend tolerates an old backend: the settings response guard accepts
+  an absent `participantName` and reads it as `null`. The `participant-name` readiness item renders whatever
+  the server sends. In that window a planner's saved participant name is ignored by the old backend and the
+  field comes back empty; re-enter it after the backend deploys (fails safe).
+- A backend that ships **before** the frontend is tolerated by the old (post-#669) bundle: the resolver and
+  the card-sheet guard accept `exerciseName: null`.
+
+1. **Precondition: #669 is deployed to UAT.** It is merged to `main`; verify its *Deploy Frontend* run is
+   green. Without it the serving bundle's guard rejects a null `exerciseName`, which blanks the participant
+   world and staff shell once the new backend emits one.
+2. **The NavRail participant-name rendering ships separately as PR-4c.** Merge it **only after #670's
+   *Deploy Backend* run is green**, including the *Smoke test — the NEW build is serving (commit matches)*
+   step (`/api/build` commit equals the run's SHA) and the *Smoke test — an exercise-scoped read works*
+   step (`/api/exercise-context`). Reason: against an old backend `exerciseName` is the internal `Name`, which
+   the NavRail would show to participants (#376 leak). The participant-guide sentence about the name in the
+   side menu moves to PR-4c with it.
+3. **Re-scaffold the migration against `main` before merging** (2026-10-30: Tom ordered A3 to land before #655 and #665, so
+   its id moved to `20261030173000`, after `20261029174012_Channels_M1_ContentFoundation`; #655 and #665 re-timestamp after it).
+   `ef migrations add` cannot set the id, so:
+   0. Install the CI-pinned tool: `dotnet tool install --global dotnet-ef --version 10.0.10` (the repo has no
+      local tool manifest; `deploy-backend.yml` pins 10.0.10).
+   1. Merge `main` into the branch; let `ModelSnapshot` merge textually.
+   2. From the repo root: `dotnet ef migrations add TmpA3Model --project src/Pulse.WebApi/Pulse.WebApi.csproj`.
+   3. Copy the body of `BuildTargetModel` from the generated `*_TmpA3Model.Designer.cs` into
+      `20261030173000_A3SetupContentParticipantName.Designer.cs` (keep that file's class/attribute header).
+   4. **Check that the generated `*_TmpA3Model.cs` has EMPTY `Up()` and `Down()`.** If it does not, the merged
+      snapshot or the A3 migration is missing schema: stop and fix that; do not paper over it. Then delete the
+      `*_TmpA3Model` `.cs` and `.Designer.cs`, and keep the snapshot exactly as the textual merge left it
+      (revert anything the Tmp run wrote to it).
+   5. `dotnet ef migrations has-pending-model-changes --project src/Pulse.WebApi/Pulse.WebApi.csproj` must report none.
+   6. Run `A3SetupContentParticipantNameMigrationTests` and `IdempotentMigrationScriptTests`. The test
+      constants `MigrationUnderTest`, `PreviousMigration` (A3 tests) and `BeforeA3` (script tests) pin the
+      migration ids; update both predecessor constants if the predecessor on `main` changed, or A3's `Down`
+      test also rolls back the migrations between them.
+4. **Rollback: no workflow runs a `Down`.** *Deploy Backend* has no ref input (its only input is the
+   environment), so roll back the backend with a **revert PR**. Reverting the code without a `Down` is
+   safe: the new columns are additive (a nullable column, and `bit NOT NULL DEFAULT 0`) and the old
+   model ignores them. A schema `Down` is optional and manual. It drops the three columns, and the
+   planner-entered participant names and the setup/conduct split are lost (a replayed Up re-derives
+   them from `WorldName` and the lifecycle telemetry). Generate the script **from a checkout that still contains
+   the A3 migration** (the #670 merge commit, before the revert; on post-revert `main` it reports
+   "migration not found") and apply it to `sqldb-pulse-uat` by hand:
+   `dotnet ef migrations script 20261030173000_A3SetupContentParticipantName 20261029174012_Channels_M1_ContentFoundation --project src/Pulse.WebApi/Pulse.WebApi.csproj`
+   (adjust the "to" migration to whichever migration precedes A3 on `main` at that time). If PR-4c has
+   shipped, revert it first so nothing renders the name.
+5. **After deploy, reload open staff consoles.** The settings PUT is a full replace. An old tab's PUT omits
+   `participantName` and clears it. That fails safe (no name shows, and the `participant-name` readiness item
+   blocks staging again), but the planner must re-enter the name.
+6. **Backfill cost and locks.** The column adds are metadata-only (a nullable column, and a `bit NOT NULL
+   DEFAULT 0`). The `IsSetupContent` backfill aggregates the lifecycle events **once per exercise**: one scan
+   of `TelemetryEvents` (there is no `EventType` index, so this is the largest read), then one join against
+   `Posts` and one against `Follows`. At UAT size this takes seconds. The deploy script runs in one
+   transaction, so the schema locks on `Exercises`, `Posts` and `Follows` are held until it commits. Reads and
+   writes to those tables wait for that time; expect a short stall in the window, not errors. Run it in the
+   agreed UAT window, not during an exercise.
+
 ## Easy login (participant sign-in)
 
 Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
@@ -78,16 +138,94 @@ Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
 - **Shared devices: tap Sign out.** A participant session ends at midnight in the exercise time zone.
   A **View-only code** session also persists, but is not day-capped (accepted for the demo).
 
-## Test staff accounts (role smoke)
+## Adding staff (invite, #575b)
 
-UAT has one staff login (`controller1`, the lead). To add a non-lead controller, a planner or an evaluator:
+Staff are added **in the app**, not through secrets. An org admin opens **People → Invite person**, enters the email
+and name, and hands the one-time invite link to the person (email is off until ACS is deployed, so the link is
+copied). The person sets a password at `/staff/invite`; a planner or org admin then assigns them on the exercise's
+**Staff** tab (or before they redeem — then the invite signs them straight in). No secret edit, infra deploy or
+`bootstrap-exercise` call is needed.
 
-1. Replace the `STAFF_IDENTITY_ACCOUNTS_JSON` secret with the full array, keeping `controller1` unchanged.
-2. Re-run **Deploy Infrastructure**.
-3. Enroll each login by re-running `bootstrap-exercise` with only the `staff` sub-request.
+**`STAFF_IDENTITY_ACCOUNTS_JSON` is break-glass only** (ADMIN-IDENTITY-MODEL §1.3). Keep `controller1`'s entry as it
+is; do not add new people to it. A person who has a Pulse password is never signed in by the allowlist.
+The old secret-based steps remain in
+[login/06 → Adding test staff accounts](features/login/06-uat-goLive-config-runbook.md#adding-test-staff-accounts-role-smoke)
+for break-glass use only.
 
-Steps and caveats:
-[login/06 → Adding test staff accounts](features/login/06-uat-goLive-config-runbook.md#adding-test-staff-accounts-role-smoke).
+## Provisioning a customer organization (`POST /api/ops/organizations`, #575b)
+
+The one platform action Dynamis performs for a new customer (§7.6). Gated by the same `X-Bootstrap-Secret` as the other
+ops routes (`Authentication__Bootstrap__Secret`); a wrong or unconfigured secret is a bare `404`. Needs
+`Authentication__FrontendBaseUrl` (else `503 invite-link-unavailable`).
+
+```bash
+curl -sS -X POST "$API/api/ops/organizations" \
+  -H "X-Bootstrap-Secret: $BOOTSTRAP_SECRET" -H "Content-Type: application/json" \
+  -d '{"name":"Lantern County OEM","adminEmail":"admin@lantern.example","adminDisplayName":"Avery Admin"}'
+```
+
+`201 { name, slug, adminPersonId, inviteUrl, emailed }` (no organization id: the tenant id never reaches the wire).
+`inviteUrl` is returned **only while email is off**; once a mailer is configured it is `null` and the invite goes to the
+admin's address by email only (CR-001, accepted by Tom 2026-11-20) — **even if the send fails**: with a mailer
+configured, `emailed: false` means the org and admin exist (the name is now taken) but the invite was not confirmed as sent (it may not have
+gone out) and the link is not returned; re-issue it (below). It creates the organization (slug from the
+name, `-2`, `-3`… on a collision), its first org admin (with the staff facet) and a 7-day invite. **The `inviteUrl` is
+shown once** and is a bearer credential: send it to the admin over a private channel, never paste it in a ticket or
+chat log. The admin sets a password and is signed in to the (empty) organization. Until the org sign-in page ships
+(story 27 / #835, `/o/{slug}`) that automatic sign-in is their only UI way in while the organization has no exercise. `409 organization-exists` when the
+name is taken. Re-running the call for an organization that already exists is always that `409`; to replace an
+expired or undelivered first-admin invite, re-issue it.
+
+### Re-issuing the first admin's invite (`POST /api/ops/organizations/{slug}/admin-invite`, #847)
+
+Use this when the first admin's invite **expired unused** or was **never delivered** (with a mailer configured, the
+provisioning answered `emailed: false`). Same `X-Bootstrap-Secret` gate, rate limit and no-store as the provisioning
+call; needs `Authentication__FrontendBaseUrl` (else `503 invite-link-unavailable`). The organization is addressed by
+its **slug** (from the provisioning's 201), and `adminEmail` names its org admin.
+
+```bash
+curl -sS -X POST "$API/api/ops/organizations/lantern-county-oem/admin-invite" \
+  -H "X-Bootstrap-Secret: $BOOTSTRAP_SECRET" -H "Content-Type: application/json" \
+  -d '{"adminEmail":"admin@lantern.example"}'
+```
+
+`200 { slug, adminPersonId, inviteUrl, emailed }` (no organization id). It issues a new 7-day invite and **voids the
+earlier one**, so an old link stops working. The CR-001 rule is unchanged: `inviteUrl` is returned **only while email is
+off**; with a mailer configured it is `null` and the invite goes to the admin's address by email only (if `emailed` is
+`false`, the send was not confirmed: try again). Treat a returned `inviteUrl` exactly like the provisioning's: shown
+once, a bearer credential, private channel only.
+
+- **`404`** (bare, no body): a wrong or unconfigured secret, an unknown slug, or an email that is not an org admin of
+  that organization. These three are identical on the wire, so without the secret nobody can tell a real slug from a
+  made-up one. With a valid secret, the `409`s below do tell an existing admin apart from an unknown one; only a
+  secret holder can see that.
+- **`409 already-active`**: that admin is already active: they have set a Pulse password, or they sign in through the
+  Dynamis allowlist. They do not need an invite (they can sign in, or reset their own password), and the re-issue
+  never lets the secret holder set the password of a live account.
+- **`409 person-disabled`**: that admin is disabled. A link would not work.
+- **`400 invalid-admin-email`**: `adminEmail` is missing or not an email address.
+
+### Accepted risk while email is off: whoever holds an invite link can redeem it (#862)
+
+Until a mailer is configured, every invite link is handed to a person rather than emailed: the ops caller for the
+first admin (above), and the org admin for **Invite person** and the directory's **Invite** / **Send invite** row
+actions (`POST /api/org/people/{id}/invite`). Whoever holds the link can set that person's password, including the
+admin or operator who made it. Tom accepted this on 2026-11-20 for the email-off period, and the planner guide tells
+org admins.
+
+Once `IPulseMailer.IsConfigured` is true, the link is emailed to the person's address only and `inviteUrl` is `null`
+(CR-001) on:
+- the ops routes;
+- the by-id invite;
+- **Invite person** (`POST /api/org/people/invite`) when it re-invites a person already in the directory
+  (`created: false`).
+
+**Invite person** for a brand-new person still returns its link, and emails it too.
+
+**Residual risk, accepted (#862 F2).** For a person with no email on file, the by-id invite saves and sends to the
+address the org admin types. **An org admin can set a legacy person's email to any address they control** and receive
+the link, even with a mailer configured. Org admins already control everyone in their organization (Tom's principle on
+#849), so this is accepted. The planner guide tells admins to check the address.
 
 ## Timeout auto-send (swamped mode): single instance only
 
@@ -173,11 +311,12 @@ script is idempotent-forward only and is never auto-reversed. A schema rollback 
 directly):
 
 ```bash
-dotnet ef migrations script <target-migration> <migration-to-undo> --idempotent --project src/Pulse.WebApi
+dotnet ef migrations script <migration-to-undo> <target-migration> --idempotent --project src/Pulse.WebApi
 ```
 
-where `<target-migration>` is the one you want to land back on — i.e. the arguments are from-then-to,
-so undoing the newest migration means naming the one **before** it first.
+where `<target-migration>` is the one you want to land back on. The arguments are **from, then to**: a down script
+goes *from* the migration being undone *to* the one before it, so name the **newest** migration first. (Naming
+the older one first generates an *up* script instead.)
 
 Note that a `Down` is not guaranteed loss-free: where a migration widens a vocabulary, `Down` maps the
 new values back onto the narrower legacy set, so distinctions collapse (and a `Down` **then** re-`Up` is
@@ -234,6 +373,44 @@ job. That is the point-in-time-restore (PITR) target if a rollback is needed.
      org-admin access only on per-exercise rows. Re-grant it by hand after `Down` if needed.
    - Everything that exists only from A1 on is dropped: people's emails and passwords, org audit events, login
      choices, organization slugs, `FirstLiveAt`.
+
+### A2CredentialFoundation (#576): pre-check, deploy order and rollback
+
+This migration adds the `CredentialTokens` table (invite and reset links, stored as SHA-256 hashes only), three
+schema-only columns (`People.AvatarBlobName`, `Exercises.SignInMethods` defaulting to 7 = all three participant sign-in
+methods, `MediaAssets.UploadedByAccountId`), and `Enrollments.DeletedAt`: removing a staff member from an exercise now
+keeps the row as history instead of deleting it. No existing row changes meaning, and nothing is backfilled.
+
+**Pre-check (read-only, run against the target database before the deploy).** Each query must return what its comment
+says; anything else means the database is not at the expected post-A3 shape, so stop and investigate:
+
+```sql
+SELECT TOP 1 [MigrationId] FROM [__EFMigrationsHistory] ORDER BY [MigrationId] DESC;
+-- expect 20261030173000_A3SetupContentParticipantName (A3, #670, is applied first)
+SELECT OBJECT_ID('CredentialTokens') AS CredentialTokens,
+       COL_LENGTH('Enrollments', 'DeletedAt') AS DeletedAt,
+       COL_LENGTH('Exercises', 'SignInMethods') AS SignInMethods;
+-- expect NULL, NULL, NULL
+SELECT [ExerciseId], [PersonId], COUNT(*) FROM [Enrollments] WHERE [PersonId] IS NOT NULL
+GROUP BY [ExerciseId], [PersonId] HAVING COUNT(*) > 1;
+-- expect no rows (already enforced by the A1 unique index; the A2 index only loosens it)
+SELECT [ExerciseId], COUNT(*) FROM [Enrollments] WHERE [IsLead] = 1 GROUP BY [ExerciseId] HAVING COUNT(*) > 1;
+-- expect no rows
+```
+
+**Deploy order: after A3 (#670) is applied, in a quiet window; backend and frontend from the same merge.** A2's migration
+sorts after A3's (`20261030173000_A3SetupContentParticipantName`); deploy it only once A3 is on UAT. Existing routes keep
+their wire shapes, but the admin reset link points at the new `/staff/reset` page, so the frontend must be serving
+before any org admin issues a link (a backend-only deploy hands out links that land on the SPA fallback). The
+migration takes brief schema locks on `Enrollments`, `Exercises`, `People` and `MediaAssets`. The new routes are
+`POST /api/auth/password/reset` (pre-auth) and `POST /api/org/people/{personId}/password-reset` (org admin). Email is
+not sent anywhere yet: the admin reset returns the link once, for the admin to hand over.
+
+**Rollback.** Forward-fix is preferred. The migration's `Down` is reversible but **not loss-free**: every issued invite
+and reset link stops working (the table is dropped), staff avatar names and upload attribution are dropped, and every
+removed (soft-deleted) enrollment row is hard-deleted first, which is what removal did before A2. EF generates a
+rollback script when the FROM migration is newer than the TO migration:
+`dotnet ef migrations script 20261106153923_A2CredentialFoundation 20261030173000_A3SetupContentParticipantName --project src/Pulse.WebApi`.
 
 ## Incident log
 

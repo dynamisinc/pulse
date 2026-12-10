@@ -38,7 +38,7 @@
  *
  * Both hooks are nonetheless KEYED client-side by the active exercise id
  * (demo-feedback 24): not to scope the request (the server still does that), but
- * so an in-place exercise switch in the console discards the previous
+ * so an in-place scope change in the console discards the previous
  * exercise's list and re-reads, instead of serving it until a reload. (On a
  * participant path the scope never changes, so the key is a no-op there.)
  *
@@ -362,9 +362,9 @@ export function invalidatePersonas(): void {
  * The active exercise id, or `undefined` when no `<ExerciseContextProvider>` is
  * mounted above the caller.
  *
- * WHY. The staff console does NOT remount when the controller switches exercise:
- * the switcher re-resolves the scope IN PLACE (`useSetActiveExercise` ->
- * `useExerciseScopeRefresh`). A persona hook keyed on nothing kept serving the
+ * WHY. The scope can change under a mounted console without a remount: the exercise
+ * lifecycle actions re-resolve it IN PLACE (`useExerciseScopeRefresh`); the staff switcher
+ * itself now reloads the page (#856). A persona hook keyed on nothing kept serving the
  * exercise the controller had just left until a reload, so the ⌘K picker listed
  * the old cast, `ControllerConsole.openComposer` (whose `findExercisePersona`
  * rejects a persona of another exercise) fell back to the palette for every

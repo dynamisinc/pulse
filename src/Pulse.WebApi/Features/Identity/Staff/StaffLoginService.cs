@@ -31,9 +31,23 @@ using Pulse.WebApi.Features.Identity.Sessions;
 /// unset). A rejected credential yields no session and a failure event that carries NO session identity. The
 /// <see cref="IIdentityProvider"/> never logs the secret (NFR-009).
 /// </para>
+/// <para>
+/// <b>Fixed slow-hash work (#602 M-2).</b> Every attempt that reaches credential checking (a valid body naming a real
+/// exercise) performs EXACTLY <see cref="SlowVerificationsPerAttempt"/> PBKDF2 verification — the provider's real one for
+/// a person with a Pulse password, otherwise a dummy (<see cref="StaffPasswordVerifier.PadTo"/>) — so an unknown handle,
+/// an allowlist-only staffer, a locked-out person and a Pulse-password person cost the same KDF work. Every such attempt,
+/// success included, then waits out <see cref="StaffSignInTiming.ExerciseBoundSignInFloor"/> (#602 W1), so the non-KDF
+/// differences (the failure <c>UPDATE</c>, the telemetry write, session issuance) remain only above that floor.
+/// </para>
 /// </remarks>
 public sealed class StaffLoginService
 {
+    /// <summary>
+    /// The fixed number of slow (PBKDF2) verifications every exercise-bound attempt performs (#602 M-2): at most one
+    /// person — the handle's Pulse-password person in the exercise's organization — can ever be verified.
+    /// </summary>
+    public const int SlowVerificationsPerAttempt = 1;
+
     private const string StaffSessionKind = "staff";
     private const string SystemActorKind = "system";
     private const string SystemChannel = "system";
@@ -43,23 +57,36 @@ public sealed class StaffLoginService
 
     private readonly PulseDbContext _dbContext;
     private readonly IIdentityProvider _identityProvider;
+    private readonly StaffPasswordVerifier _passwordVerifier;
+    private readonly StaffSignInTiming _signInTiming;
     private readonly ISessionIssuer _sessionIssuer;
 
     /// <summary>Creates the staff-login funnel over its collaborators.</summary>
     /// <param name="dbContext">The persistence context the StaffUser mutation and telemetry event are written through.</param>
     /// <param name="identityProvider">The provider-agnostic staff authentication seam (Phase-1 Dynamis impl).</param>
+    /// <param name="passwordVerifier">
+    /// The request's counted slow-hash seam — the SAME instance the provider verifies through — used to pad every attempt
+    /// to <see cref="SlowVerificationsPerAttempt"/>.
+    /// </param>
+    /// <param name="signInTiming">The wall-clock floor every attempt past validation ends at (#602 W1).</param>
     /// <param name="sessionIssuer">The story-03 session-issuance seam this login calls to mint the session.</param>
     public StaffLoginService(
         PulseDbContext dbContext,
         IIdentityProvider identityProvider,
+        StaffPasswordVerifier passwordVerifier,
+        StaffSignInTiming signInTiming,
         ISessionIssuer sessionIssuer)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(identityProvider);
+        ArgumentNullException.ThrowIfNull(passwordVerifier);
+        ArgumentNullException.ThrowIfNull(signInTiming);
         ArgumentNullException.ThrowIfNull(sessionIssuer);
 
         _dbContext = dbContext;
         _identityProvider = identityProvider;
+        _passwordVerifier = passwordVerifier;
+        _signInTiming = signInTiming;
         _sessionIssuer = sessionIssuer;
     }
 
@@ -75,6 +102,25 @@ public sealed class StaffLoginService
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // #602 M-2: an attempt that reaches credential checking ends having performed exactly SlowVerificationsPerAttempt
+        // PBKDF2 verifications (the provider's real one, or a dummy). Body / exercise validation (400) precedes any
+        // credential or person lookup, so it needs none.
+        var attemptStart = _signInTiming.Start();
+        var slowVerificationsTarget = _passwordVerifier.SlowVerifications + SlowVerificationsPerAttempt;
+        var result = await AuthenticateAndIssueAsync(request, cancellationToken);
+        if (result.Outcome != StaffLoginOutcome.Invalid)
+        {
+            _passwordVerifier.PadTo(slowVerificationsTarget, request.Secret!);
+
+            // #602 W1: then the wall-clock floor on every outcome past validation (success included).
+            await _signInTiming.WaitForFloorAsync(attemptStart, _signInTiming.ExerciseBoundSignInFloor, cancellationToken);
+        }
+
+        return result;
+    }
+
+    private async Task<StaffLoginResult> AuthenticateAndIssueAsync(StaffLoginRequest request, CancellationToken cancellationToken)
+    {
         // 1. Validate the request shape (400). Nullable scalars → a missing field is a validation concern.
         var username = request.Username?.Trim();
         if (string.IsNullOrEmpty(username) || username.Length > 256)
@@ -113,10 +159,12 @@ public sealed class StaffLoginService
         var now = DateTimeOffset.UtcNow;
         var scenarioTime = exercise.CurrentScenarioTime ?? now;
 
-        // 3. identity-auth-roles/15 (Gate-1 M-3): a person with a PULSE password gets the same per-person lockout and
-        //    disable as the org sign-in. A locked-out or disabled person is refused with the uniform failure WITHOUT
-        //    verifying. Allowlist-only staff (no Pulse password) are not matched here, so their legacy behaviour is
-        //    unchanged.
+        // 3. identity-auth-roles/15 (Gate-1 M-3): a person with a PULSE password gets the same per-person
+        //    lockout and disable as the org sign-in. A locked-out or disabled person is refused with the
+        //    uniform failure WITHOUT a real verification (the attempt's padding still spends its fixed PBKDF2
+        //    work, #602 M-5). Allowlist-only staff (no Pulse password) are not matched here and get no lockout; but
+        //    since #839 a DISABLED allowlist-only staffer is refused too, by the mint's person lock below (it
+        //    requires DisabledAt IS NULL).
         var passwordPerson = await PulsePasswordIdentityProvider.FindPasswordPersonAsync(
             _dbContext, username, exercise.OrganizationId, cancellationToken);
         if (passwordPerson is not null && StaffSignInLockout.IsBlocked(passwordPerson, now))
@@ -140,8 +188,9 @@ public sealed class StaffLoginService
         {
             if (passwordPerson is not null)
             {
-                // A failed Pulse-password verification counts toward the person's lockout (saved with the event below).
-                StaffSignInLockout.RecordFailure(passwordPerson, now);
+                // A failed Pulse-password verification counts toward the person's lockout: one atomic UPDATE executed
+                // NOW, in its own statement (#602 L-4), not staged with the failure event saved below.
+                await StaffSignInLockout.RecordFailureAsync(_dbContext, passwordPerson, now, cancellationToken);
             }
 
             // Fail closed: rejected credentials get NO session and a failure event with no session identity.
@@ -151,12 +200,6 @@ public sealed class StaffLoginService
             await _dbContext.SaveChangesAsync(cancellationToken);
 
             return StaffLoginResult.Rejected();
-        }
-
-        if (passwordPerson is not null)
-        {
-            // The Pulse password verified: clear the counter, as the org sign-in does (saved with whichever event follows).
-            StaffSignInLockout.RecordSuccess(passwordPerson);
         }
 
         var identity = authentication.Identity;
@@ -219,6 +262,37 @@ public sealed class StaffLoginService
             return StaffLoginResult.NotAssigned();
         }
 
+        // #839: from here the mint is serialized against every change that sweeps this person's sessions (a disable, a
+        // credential change, an enrollment removal or role change). ONE transaction takes the person-row lock first —
+        // conditioned on the password hash that verified (none, for an allowlist sign-in) and on not being disabled —
+        // and only then reads the enrollment and inserts the session. A change that locked first has committed, so a
+        // changed person is refused here and a removed enrollment is not found below; a change that locks after this
+        // waits for the commit and its sweep sees this session. See PersonSessionLock.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var verifiedPasswordHash = passwordPerson is not null && passwordPerson.Id == staffUser.Id ? passwordPerson.PasswordHash : null;
+        if (!await PersonSessionLock.TryLockForMintAsync(
+                _dbContext, staffUser.Id, exercise.OrganizationId, verifiedPasswordHash, requireOrgAdmin: false, cancellationToken))
+        {
+            // S-003: nothing staged on the strength of the replaced person (the display-name refresh, anything tracked)
+            // lands, and the lockout counter was never cleared for a password that has since been replaced — only the
+            // failure telemetry is written.
+            await transaction.RollbackAsync(cancellationToken);
+            _dbContext.ChangeTracker.Clear();
+            _dbContext.TelemetryEvents.Add(BuildLoginTelemetry(
+                exerciseId, role: null, actingHumanId: null, outcome: FailureOutcomePayload,
+                now: now, scenarioTime: scenarioTime, timeZone: exercise.TimeZone, targetStaffUserId: null));
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            return StaffLoginResult.Rejected();
+        }
+
+        if (passwordPerson is not null)
+        {
+            // The Pulse password verified AND is still the person's password (the lock above): clear the counter, as the
+            // org sign-in does. Saved with whichever event follows, in this transaction.
+            await StaffSignInLockout.RecordSuccessAsync(_dbContext, passwordPerson, cancellationToken);
+        }
+
         // 6. Authorization: the staff user must hold a STAFF enrollment in the selected exercise (identity-auth-roles/16:
         //    Enrollment replaces StaffAssignment; StaffUser.Id == Person.Id). Login runs before any exercise scope
         //    exists, so the central exercise filter would match nothing — it is bypassed and the exercise is named
@@ -228,6 +302,7 @@ public sealed class StaffLoginService
         // own enrollment in an exercise of the caller's own organization.
         var assignment = await _dbContext.Enrollments
             .IgnoreQueryFilters()
+            .Active()
             .AsNoTracking()
             .Where(EnrollmentRoles.IsStaffEnrollment)
             .FirstOrDefaultAsync(a => a.PersonId == staffUser.Id && a.ExerciseId == exerciseId, cancellationToken);
@@ -240,6 +315,7 @@ public sealed class StaffLoginService
                 exerciseId, role: null, actingHumanId: staffUser.Id.ToString(), outcome: FailureOutcomePayload,
                 now: now, scenarioTime: scenarioTime, timeZone: exercise.TimeZone, targetStaffUserId: staffUser.Id));
             await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             return StaffLoginResult.NotAssigned();
         }
@@ -274,6 +350,8 @@ public sealed class StaffLoginService
                 PersonId = staffUser.Id,
             },
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await _sessionIssuer.CutDeferredConnectionsAsync(issued, cancellationToken);
 
         // isLead is read LIVE from the enrollment (never stored on the session) — here, the one just authorized.
         return StaffLoginResult.Authenticated(issued, assignment.IsLead);

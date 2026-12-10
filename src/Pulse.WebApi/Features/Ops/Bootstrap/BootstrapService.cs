@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.SharedAccess;
+using Pulse.WebApi.Features.Ops.Organizations;
 
 /// <summary>
 /// The guarded, idempotent UAT bootstrap service behind <c>POST /api/ops/bootstrap-exercise</c> (story login/05).
@@ -361,7 +362,7 @@ public sealed class BootstrapService
         {
             Id = Organization.DefaultOrganizationId,
             Name = Organization.DefaultOrganizationName,
-            Slug = OrganizationSlug.FromName(Organization.DefaultOrganizationName),
+            Slug = await OrganizationSlugAllocator.UniqueAsync(_dbContext, Organization.DefaultOrganizationName, cancellationToken),
             CreatedAt = now,
         });
 
@@ -535,6 +536,7 @@ public sealed class BootstrapService
         // by host, and staffUser.Id the human it just resolved — no request value can point this at another tenant.
         var assignment = await _dbContext.Enrollments
             .IgnoreQueryFilters()
+            .Active()
             .FirstOrDefaultAsync(a => a.PersonId == staffUser.Id && a.ExerciseId == exerciseId, cancellationToken);
         var assignmentCreated = assignment is null;
 

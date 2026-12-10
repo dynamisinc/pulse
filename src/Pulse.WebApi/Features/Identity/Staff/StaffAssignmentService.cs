@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
@@ -125,7 +126,7 @@ public sealed class StaffAssignmentService
         var rows = await (
             // org-scope-exempt(TenantChecked): own-only (PersonId == the caller's session-carried id) and every row
             // must inner-join an Exercise of the caller's OWN organization, so no other customer's exercise is listed.
-            from a in _dbContext.Enrollments.IgnoreQueryFilters().AsNoTracking().Where(EnrollmentRoles.IsStaffEnrollment)
+            from a in _dbContext.Enrollments.IgnoreQueryFilters().Active().AsNoTracking().Where(EnrollmentRoles.IsStaffEnrollment)
             where a.PersonId == current.StaffUserId
             join e in _dbContext.Exercises.AsNoTracking().InOrganization(callerOrganizationId) on a.ExerciseId equals e.Id
             orderby e.Name
@@ -198,6 +199,13 @@ public sealed class StaffAssignmentService
             return SetActiveExerciseResult.NotFound();
         }
 
+        // #839: the switch re-binds a session to an enrollment, so it is serialized against an enrollment removal or role
+        // change exactly like a sign-in mint: the caller's person row is locked FIRST, then the enrollment is read under
+        // it. A change that locked first has committed (its enrollment is gone or changed by the read below); one that
+        // locks after waits for this commit and its sweep sees the re-bound session. See PersonSessionLock.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await PersonSessionLock.LockAsync(_dbContext, current.StaffUserId, exercise.OrganizationId, cancellationToken);
+
         // Authorization: the caller must hold a STAFF enrollment in the target exercise (never one with an account,
         // so a staff session can never cross into the participant world). Rejecting an unassigned exercise is the
         // crux of this endpoint (COR-005) — it fails closed. The read is cross-exercise (the target is not the
@@ -206,6 +214,7 @@ public sealed class StaffAssignmentService
         // exercise was just resolved INSIDE the caller's own organization, so this never reaches another customer.
         var assignment = await _dbContext.Enrollments
             .IgnoreQueryFilters()
+            .Active()
             .AsNoTracking()
             .Where(EnrollmentRoles.IsStaffEnrollment)
             .FirstOrDefaultAsync(a => a.PersonId == current.StaffUserId && a.ExerciseId == exerciseId, cancellationToken);
@@ -232,6 +241,18 @@ public sealed class StaffAssignmentService
         // a session id that is not the caller's own staff session — never mutate someone else's / a non-staff row.
         if (session.StaffUserId != current.StaffUserId ||
             !string.Equals(session.Kind, StaffSessionKind, StringComparison.Ordinal))
+        {
+            return SetActiveExerciseResult.Unauthenticated();
+        }
+
+        // S-002 (#858): re-checked UNDER the person lock. A sweep that committed while this request was in flight (a
+        // disable, a credential change) has revoked this session or disabled its person; re-binding it then would hand
+        // a dead session a fresh grant. Fail closed, as for any session that no longer authenticates.
+        var callerDisabled = await _dbContext.People
+            .AsNoTracking()
+            .InOrganization(exercise.OrganizationId)
+            .AnyAsync(p => p.Id == current.StaffUserId && p.DisabledAt != null, cancellationToken);
+        if (session.RevokedAt is not null || callerDisabled)
         {
             return SetActiveExerciseResult.Unauthenticated();
         }
@@ -270,6 +291,7 @@ public sealed class StaffAssignmentService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         // identity-auth-roles/15 (ADMIN-IDENTITY-MODEL §1.2, realtime scope): the switch MOVES the session's live hub
         // connections — out of the old exercise's groups now (no further old-exercise push reaches them), and closed so
