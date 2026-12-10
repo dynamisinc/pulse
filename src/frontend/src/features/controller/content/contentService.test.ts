@@ -1,8 +1,8 @@
 /**
  * features/controller/content/contentService.test.ts
  * ---------------------------------------------------------------------------
- * The LIVE content service against a stubbed axios `api`: the list asks for the server's maximum
- * page
+ * The LIVE content service against a stubbed axios `api`: the list asks for
+ * the server's maximum page
  * (`limit=200`, because the default of 50 silently truncated, review M-5) plus the filters, and a
  * failed call is translated into a typed `ContentApiError` (401 -> `unauthorized`, 409 with the
  * item -> `conflict` carrying it) whose words the UI shows.

@@ -4,11 +4,11 @@
  * "Preview as participant" for one content item (story 17, COR-041): the STAFF-world frame around
  * `ParticipantContentPreview`. A labelled strip ("PREVIEW AS PARTICIPANT, READ-ONLY") in COBRA
  * chrome, then a neutral mat holding the participant render. The staff chrome never restyles the
- * render (it is a participant skin scope with its own explicit fonts and colours) and the skin
- * never
+ * render (it is a participant skin scope with its own explicit fonts and colours)
+ * and the skin never
  * leaks out (its variables live on its own subtree). The render comes from the server's `/preview`
- * (the participant DTO: no origin, no wall clock, no staff fields), keyed by the item's `version`
- * so
+ * (the participant DTO: no origin, no wall clock, no staff fields), keyed by
+ * the item's `version` so
  * a save refreshes it. A load failure shows a calm message in the pane, never a crash.
  */
 

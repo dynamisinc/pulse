@@ -1,10 +1,11 @@
 /**
  * features/controller/content/SimpleConfirmDialog.tsx
  * ---------------------------------------------------------------------------
- * The single explicit confirmation for the two remaining actions that need one: RESTORE (puts a
- * retracted item back in front of participants at once) and DELETE (a soft delete of a draft,
- * scheduled or retracted item: it leaves the list; participants never saw a draft). STAFF world.
- * Unschedule needs none (it is reversible and publishes nothing), so it has no dialog.
+ * The generic one-question confirmation: RESTORE (puts a retracted item back in front of
+ * participants at once), DELETE (a soft delete of a draft, scheduled or retracted item: it leaves
+ * the list; participants never saw a draft), UNSCHEDULE (says what happens to the delivery
+ * options), OVERWRITE after a version conflict, and "Leave without saving?". STAFF world.
+ * `notice` / `blocked` carry the "this item changed since you opened it" re-read result.
  */
 
 import { useState } from 'react'
@@ -21,6 +22,10 @@ export interface SimpleConfirmDialogProps {
   readonly confirmLabel: string
   readonly destructive?: boolean
   readonly children: ReactNode
+  /** A re-read notice shown above the question (the item changed since it was opened). */
+  readonly notice?: ReactNode
+  /** Disables the confirm (the action no longer applies to the item's current status). */
+  readonly blocked?: boolean
   /** Performs the action; a rejection is shown inline and the dialog stays open. */
   readonly onConfirm: () => Promise<void>
   readonly onClose: () => void
@@ -33,6 +38,8 @@ export function SimpleConfirmDialog({
   confirmLabel,
   destructive = false,
   children,
+  notice,
+  blocked = false,
   onConfirm,
   onClose,
 }: SimpleConfirmDialogProps) {
@@ -58,12 +65,14 @@ export function SimpleConfirmDialog({
       confirmLabel={confirmLabel}
       confirmIcon={icon}
       destructive={destructive}
+      confirmDisabled={blocked}
       busy={busy}
       errors={errors}
       onConfirm={() => void confirm()}
       onCancel={onClose}
       maxWidth="xs"
     >
+      {notice}
       <Box sx={{ fontSize: 14 }}>{children}</Box>
     </ContentDialog>
   )

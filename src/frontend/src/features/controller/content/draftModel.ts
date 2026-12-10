@@ -109,13 +109,15 @@ export function changedFields(
 }
 
 /**
- * True when the ONLY differences are staff-only fields (the background tag and / or the payload):
- * nothing a participant reads changed, so the revise should not move the "Updated" stamp (M-4).
+ * True when the change is EXACTLY the background tag: the one field only staff ever see, so the
+ * revise need not move the "Updated" stamp. The `payload` is NOT staff-only: it can be
+ * participant-visible (a breaking banner, weather product data), so a payload change keeps the
+ * stamp unless the controller unchecks it on purpose.
  */
-export function isStaffOnlyChange(
+export function isBackgroundOnlyChange(
   item: ChannelContentStaffDto,
   draft: ContentWriteRequest,
 ): boolean {
   const changed = changedFields(item, draft)
-  return changed.length > 0 && changed.every(key => key === 'background' || key === 'payload')
+  return changed.length === 1 && changed[0] === 'background'
 }

@@ -16,14 +16,14 @@
  *     carries NO options and the server uses the persisted ones (review M-3). Choosing "Replace
  *     them" reveals the options block and sends explicit ones, which replace the persisted set;
  *     sending explicit empty options here would silently wipe a schedule-time alert or post;
- *   - a kind with `ownsDeliveryOptions` carries none (see `kindEditors.ts` for what the server then
- *   does).
+ *   - a kind with `ownsDeliveryOptions` carries none (see `kindEditors.ts` for what
+ *   the server then does).
  *
  * The result (including any side effect that failed without blocking the publish) goes back to
  * the shell through `onDone`.
  */
 
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { faBolt, faPaperPlane } from '@fortawesome/free-solid-svg-icons'
 import type { ChannelContentStaffDto } from '@/features/channels/contract'
@@ -46,6 +46,10 @@ export interface PublishDialogProps {
   readonly suggestedSeverity: AlertSeverity | null
   readonly outletHandle: string | null
   readonly outletHandleLoading?: boolean
+  /** A re-read notice (the item changed since it was opened). */
+  readonly notice?: ReactNode
+  /** The publish no longer applies to the item's current status. */
+  readonly blocked?: boolean
   readonly onClose: () => void
   readonly onDone: (result: ContentPublishResponse) => void
 }
@@ -56,6 +60,8 @@ export function PublishDialog({
   suggestedSeverity,
   outletHandle,
   outletHandleLoading = false,
+  notice,
+  blocked = false,
   onClose,
   onDone,
 }: PublishDialogProps) {
@@ -94,12 +100,13 @@ export function PublishDialog({
       icon={faBolt}
       confirmLabel="Publish now"
       confirmIcon={faPaperPlane}
-      confirmDisabled={optionError !== null}
+      confirmDisabled={optionError !== null || blocked}
       busy={busy}
       errors={errors}
       onConfirm={() => void confirm()}
       onCancel={onClose}
     >
+      {notice}
       <Box sx={{ fontSize: 14 }}>
         <strong>{item.headline}</strong> goes live for participants as soon as you confirm. The only
         way back
@@ -121,7 +128,11 @@ export function PublishDialog({
               onChange={() => setReplace(false)}
               data-testid="publish-keep-options"
             />
-            Keep the options chosen when it was scheduled
+            Keep what was chosen when this was scheduled
+          </Box>
+          <Box sx={{ fontSize: 12, color: 'text.secondary', pl: 3 }} data-testid="publish-keep-warning">
+            This may raise an alert or post from the outlet&apos;s account; this screen cannot show
+            which. Choose &quot;Replace them&quot; to be certain of what goes out.
           </Box>
           <Box component="label" sx={{ display: 'flex', gap: 1, fontSize: 14 }}>
             <input

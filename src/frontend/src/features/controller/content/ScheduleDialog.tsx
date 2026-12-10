@@ -3,10 +3,10 @@
  * ---------------------------------------------------------------------------
  * "Schedule" (story 17, "Publish controls" + "Publish options", FC-7a). STAFF world.
  *
- * The controller picks a SCENARIO time (a `datetime-local` read in the EXERCISE time zone, since
- * the
- * input carries no zone) and the dialog shows it back as a scenario / wall PAIR, so nobody has to
- * do
+ * The controller picks a SCENARIO time (a `datetime-local` read in the EXERCISE
+ * time zone, since the
+ * input carries no zone) and the dialog shows it back as a scenario / wall PAIR, so
+ * nobody has to do
  * the arithmetic. A time already past in scenario time is refused here and by the server. The
  * delivery options chosen here are PERSISTED with the schedule and replayed when the scheduler
  * publishes (FC-7a); a kind that owns its delivery options sends none and keeps what is persisted.
@@ -14,7 +14,7 @@
  * This dialog IS the single explicit confirmation. Scheduling publishes nothing now.
  */
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { faCalendarCheck } from '@fortawesome/free-solid-svg-icons'
 import { scenarioNow } from '@/core/clock'
@@ -40,6 +40,10 @@ export interface ScheduleDialogProps {
   readonly suggestedSeverity: AlertSeverity | null
   readonly outletHandle: string | null
   readonly outletHandleLoading?: boolean
+  /** A re-read notice (the item changed since it was opened). */
+  readonly notice?: ReactNode
+  /** The schedule no longer applies to the item's current status. */
+  readonly blocked?: boolean
   readonly onClose: () => void
   readonly onDone: (item: ChannelContentStaffDto) => void
 }
@@ -56,6 +60,8 @@ export function ScheduleDialog({
   suggestedSeverity,
   outletHandle,
   outletHandleLoading = false,
+  notice,
+  blocked = false,
   onClose,
   onDone,
 }: ScheduleDialogProps) {
@@ -98,12 +104,13 @@ export function ScheduleDialog({
       icon={faCalendarCheck}
       confirmLabel="Schedule"
       confirmIcon={faCalendarCheck}
-      confirmDisabled={timeError !== null || optionError !== null}
+      confirmDisabled={timeError !== null || optionError !== null || blocked}
       busy={busy}
       errors={errors}
       onConfirm={() => void confirm()}
       onCancel={onClose}
     >
+      {notice}
       <Box sx={{ fontSize: 14 }}>
         <strong>{item.headline}</strong> will publish by itself at the scenario time you choose.
         Nothing goes out

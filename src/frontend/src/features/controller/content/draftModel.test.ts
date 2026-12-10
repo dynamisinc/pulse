@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * Pure unit tests of the editor's working-copy helpers: the blank draft, the item -> write-body
  * round trip, "is it worth auto-creating", the ONE featured-rank rule (draft and published path),
- * and the staff-only-change test that decides whether a revise moves the Updated stamp (M-4).
+ * and the background-only test that decides whether a revise moves the Updated stamp (M-4).
  */
 import { describe, expect, it } from 'vitest'
 import { contentMockControls, resetContentMock } from './contentMock'
@@ -12,7 +12,7 @@ import {
   blankDraft,
   changedFields,
   isCreatable,
-  isStaffOnlyChange,
+  isBackgroundOnlyChange,
   parseRank,
   toWriteRequest,
 } from './draftModel'
@@ -83,17 +83,21 @@ describe('changedFields / isStaffOnlyChange', () => {
     expect(changedFields(item, { ...same, headline: 'New', background: true })).toEqual(['headline', 'background'])
   })
 
-  it('is a staff-only change for background and/or payload alone', () => {
-    expect(isStaffOnlyChange(item, { ...same, background: !item.background })).toBe(true)
-    expect(isStaffOnlyChange(item, { ...same, payload: { x: 1 } })).toBe(true)
+  it('is a background-only change only when the background tag is the one thing that differs', () => {
+    expect(isBackgroundOnlyChange(item, { ...same, background: !item.background })).toBe(true)
+  })
+
+  it('a payload change is NOT staff-only (a payload can be participant-visible)', () => {
+    expect(isBackgroundOnlyChange(item, { ...same, payload: { x: 1 } })).toBe(false)
     const both = { ...same, payload: { x: 1 }, background: !item.background }
-    expect(isStaffOnlyChange(item, both)).toBe(true)
+    expect(isBackgroundOnlyChange(item, both)).toBe(false)
   })
 
   it('is not one when anything participant-visible changed, or when nothing changed', () => {
-    expect(isStaffOnlyChange(item, { ...same, headline: 'New', background: !item.background })).toBe(false)
-    expect(isStaffOnlyChange(item, { ...same, bodyHtml: '<p>New</p>' })).toBe(false)
-    expect(isStaffOnlyChange(item, same)).toBe(false)
+    const headlineToo = { ...same, headline: 'New', background: !item.background }
+    expect(isBackgroundOnlyChange(item, headlineToo)).toBe(false)
+    expect(isBackgroundOnlyChange(item, { ...same, bodyHtml: '<p>New</p>' })).toBe(false)
+    expect(isBackgroundOnlyChange(item, same)).toBe(false)
   })
 
   it('never reads the server snapshot as mutated by the comparison', () => {

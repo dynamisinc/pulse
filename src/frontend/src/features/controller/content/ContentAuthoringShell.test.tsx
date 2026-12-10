@@ -11,8 +11,8 @@
  *     item view with the placeholder where the editor would be, never a crash (review H-1);
  *   - list truncation note at the page limit, "Last changed by" wording, a 401 in words;
  *   - registration rules: a second different component for a kind throws; the same one is a no-op;
- *   - Save draft persists through the mock and never publishes; a stale save is a 409 -> reload
- *   prompt;
+ *   - Save draft persists through the mock and never publishes; a stale save is a
+ *   409 -> reload prompt;
  *   - Read-only (COR-015 parity): no New group, no Edit, no editor, a "View only" note.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

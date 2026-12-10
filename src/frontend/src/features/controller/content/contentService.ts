@@ -14,14 +14,11 @@
  *
  * ROUTES (staff only; every mutation also needs the `controller` role, enforced by the server):
  *
- *   GET    /content-items?channel&status&outlet(id)&kind&limit  -> ChannelContentStaffDto[]  (a
- *   plain array)
+ *   GET    /content-items?channel&status&outlet(id)&kind&limit  -> ChannelContentStaffDto[] (array)
  *   GET    /content-items/{id}                                  -> ChannelContentStaffDto
- *   GET    /content-items/{id}/preview                          -> ChannelContentDto | tombstone
- *   (participant view)
+ *   GET    /content-items/{id}/preview            -> ChannelContentDto | tombstone (participant)
  *   POST   /content-items                                       -> 201 ChannelContentStaffDto
- *   PUT    /content-items/{id}                                  -> ChannelContentStaffDto (body
- *   carries `version`)
+ *   PUT    /content-items/{id}                    -> ChannelContentStaffDto (body has `version`)
  *   DELETE /content-items/{id}                                  -> 204
  *   POST   /content-items/{id}/publish      body PublishOptions? -> { item, sideEffectWarnings }
  *   POST   /content-items/{id}/schedule     body { scenarioTime, options? }
@@ -65,8 +62,8 @@ import {
 const ITEMS = '/content-items'
 
 /**
- * The page size the list asks for: the server's maximum (its default is 50, which silently
- * truncated).
+ * The page size the list asks for: the server's maximum (its default is
+ * 50, which silently truncated).
  */
 export const CONTENT_LIST_LIMIT = 200
 const itemPath = (id: string): string => `${ITEMS}/${encodeURIComponent(id)}`

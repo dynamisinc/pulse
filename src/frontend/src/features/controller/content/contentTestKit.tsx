@@ -72,6 +72,13 @@ export function TestEditor(props: ContentKindEditorProps) {
       >
         change and save
       </button>
+      <button
+        type="button"
+        data-testid="ed-late"
+        onClick={() => onChange({ headline: 'three' })}
+      >
+        late edit
+      </button>
       <button type="button" data-testid="ed-payload" onClick={() => onPayloadChange({ editedBy: 'test' })}>
         payload
       </button>

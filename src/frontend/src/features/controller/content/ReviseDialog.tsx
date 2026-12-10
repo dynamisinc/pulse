@@ -14,12 +14,12 @@
  * 409 the shell turns into the reload prompt).
  *
  * UPDATED TIME (review M-4). "Show an Updated time to participants" is checked by default and sent
- * as `touchUpdatedStamp: false` only when unchecked. The shell unchecks it up front when the only
- * changes are staff-only (the background tag, the payload), because then nothing a participant
- * reads
- * changed. The server honours the flag for every revise kind: unchecked, `UpdatedScenarioTime` does
- * not move, and an update / correction also adds NO participant-visible revision entry (so the note
- * is not shown either): the text below says so.
+ * as `touchUpdatedStamp: false` only when unchecked. The shell unchecks it up front ONLY when the
+ * change is exactly the background tag (the one field participants never see). A payload change
+ * starts checked, because a payload can be participant-visible (a breaking banner, weather product
+ * data); the controller may still uncheck it on purpose. The server honours the flag for every
+ * revise kind: unchecked, `UpdatedScenarioTime` does not move, and an update / correction also adds
+ * NO participant-visible revision entry (so the note is not shown either): the text below says so.
  */
 
 import { useId, useState } from 'react'
@@ -102,8 +102,7 @@ export function ReviseDialog({
     >
       <Box sx={{ fontSize: 14 }}>
         Your changes to <strong>{item.headline}</strong> go live as soon as you confirm. Choose what
-        participants
-        will see.
+        participants will see.
       </Box>
       <Box component="fieldset" sx={{ border: 0, m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Box component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>Kind of revision</Box>
@@ -144,7 +143,9 @@ export function ReviseDialog({
           <Box component="span" sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }} data-testid="revise-touch-note">
             {touchStamp
               ? 'The "Updated" time moves to now.'
-              : 'Participants see no "Updated" time and no revision entry for this change (staff-only changes, such as the background tag, do not need one).'}
+              : 'Participants see no "Updated" time and no revision entry for this change. Do this '
+                + 'only for a staff-only change such as the background tag; a change to text or '
+                + 'data participants can see should normally show one.'}
           </Box>
         </span>
       </Box>

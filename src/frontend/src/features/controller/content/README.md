@@ -71,9 +71,21 @@ registerContentKindEditor('weather_product', WeatherEditor, { ownsDeliveryOption
 - A kind with NO editor still opens ("Manage"): the placeholder stands where the editor would be and
   Publish, Schedule, Unschedule, Retract, Restore, Delete and Feature all work. Only editing (Save,
   Revise, the draft fields) needs an editor.
-- A published item is never autosaved: edits are held and sent by the Revise dialog. A revise that
-  changes only staff-only fields (background tag, payload) defaults to NOT moving the "Updated" time.
-- Publishing a SCHEDULED item defaults to keeping the options chosen at schedule time.
+- A published item is never autosaved: edits are held and sent by the Revise dialog. A revise whose
+  only change is the background tag defaults to NOT moving the "Updated" time; a payload change does
+  not (a payload can be participant-visible), though the controller may uncheck it on purpose.
+- Publishing a SCHEDULED item defaults to keeping the options chosen at schedule time. The staff DTO
+  does not expose them, so the label says it may raise an alert or post and that the screen cannot
+  show which; "Replace them" is the way to be certain. **Server follow-up for the story owners: the
+  staff DTO should expose the saved publish options.**
+- While a publish / schedule / attach dialog is open the editor and shell fields are read-only and
+  autosave is held, so the text on screen is the text that publishes. Publish, Schedule, Retract and
+  Restore re-read the item first and say so when it changed or the action no longer applies.
+- Leaving with unsaved or held text is blocked: `NavigationGuard.tsx` (a router blocker, only under a
+  data router) plus a `beforeunload` warning. A blocked navigation saves first, else asks "Leave
+  without saving?". The unmount flush is skipped with no session and reports a refusal through the
+  notice callback.
+- Feature / unfeature keep any held revise edit (they update only the item's rank and version).
 
 ## Story 16 (content injects)
 
@@ -99,4 +111,9 @@ inject carrying a `contentItemId`.
   DTO does not expose them, so the dialogs say so and a draft publish always sends explicit options.
 - Validation messages carry no field keys (the API returns a flat list).
 - The in-memory mock does not simulate sanitization (the preview sanitizes regardless) or persisted options.
-- Gate 1 review Lows 9, 10 and 11 were deliberately left as they are (see the review thread for their text).
+- The preview ignores `payload`, so a weather product previews as a near-empty article and there is
+  no per-kind preview slot; in revise mode it shows the server state, not the pending revision.
+- `AttachToInjectDialog` is built ahead of story 16: unreachable until `registerContentInjectAttach`
+  is called, and not tested end to end.
+- The dev mock store is not exercise-scoped and does not model saved publish options or the held
+  state (mock builds only).

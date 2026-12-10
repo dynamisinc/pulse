@@ -10,16 +10,16 @@
  * editor-only. See `README.md` in this folder for the full contract and an example.
  *
  * STAFF world, no UI here. An editor is staff chrome: COBRA components + FontAwesome only. Its
- * preview of what participants will see is the shell's job (the "Preview as participant" pane),
- * never the editor's.
+ * preview of what participants will see is the shell's job (the "Preview as participant"
+ * pane), never the editor's.
  *
  * REGISTRATION RULES
  *  - One editor per kind. A second, DIFFERENT component for the same kind throws (a dev-time
  *    error, like `registerSkinTokens`); re-registering the SAME component is a no-op, so HMR and
  *    a module imported twice are harmless.
  *  - A kind with no registered editor shows a disabled "No editor for this kind" row in the
- *    shell's New menu and on its list rows: never a crash (`getContentKindEditor` returns
- *    `undefined`).
+ *    shell's New menu and on its list rows: never a
+ *    crash (`getContentKindEditor` returns `undefined`).
  *  - `ownsDeliveryOptions: true` (weather): the editor carries its own `delivery` block in the
  *    payload (FC-7a), so the shell HIDES the generic "Raise alert / Post from @outlet" block in the
  *    publish and schedule dialogs and sends NO `PublishOptions` on the call. What the server then
@@ -27,8 +27,8 @@
  *    (2) the options PERSISTED on the item at an earlier schedule, (3) the kind descriptor's
  *    `ResolvePublishOptions(item)` (which reads the payload `delivery` block), (4) none. So the
  *    payload block applies only while nothing is persisted: a persisted schedule-time option set
- *    wins over a payload edited later. (Note for the story-16 and weather owners; the server is
- *    unchanged here.)
+ *    wins over a payload edited later. (Note for the story-16 and weather owners; the
+ *    server is unchanged here.)
  *  - `isReadyToPublish` lets a kind veto Publish / Schedule with a message BEFORE the dialog opens.
  *  - VALIDATION MESSAGES CARRY NO FIELD KEYS. The staff API answers a refused save with a flat list
  *    of readable messages; `ContentValidation.messages` is exactly that list. An editor shows them
@@ -187,8 +187,8 @@ export function registerContentKindEditor(
 }
 
 /**
- * The registered editor for `kind`, or `undefined` (the shell then shows "No editor for this
- * kind").
+ * The registered editor for `kind`, or `undefined` (the shell then shows "No
+ * editor for this kind").
  */
 export function getContentKindEditor(kind: ContentKind): RegisteredContentKindEditor | undefined {
   return registry.get(kind)

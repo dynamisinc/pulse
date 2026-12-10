@@ -13,10 +13,9 @@
  *   shell fields   outlet, FEATURED RANK (PRT-004) and BACKGROUND tag (PRT-031): staff-only, never
  *                  visible to participants (XC-002);
  *   the editor     `<Editor draft onChange ... />`, or the "No editor for this kind" placeholder;
- *   actions        per status: Save draft · Publish now · Schedule · Unschedule · Revise · Retract
- *   ·
- *                  Restore · Delete · Add to inject queue (only once story 16 registers its
- *                  handler);
+ *   actions        per status: Save draft · Publish now · Schedule · Unschedule · Revise ·
+ *                  Retract · Restore · Delete · Add to inject queue (only once story 16
+ *                  registers its handler);
  *   preview        "Preview as participant" beside the editor (`ContentPreviewPane`).
  *
  * NO EDITOR REGISTERED (review H-1). The view still opens and every LIFECYCLE action works
@@ -31,15 +30,15 @@
  * LEAVING (review M-2). "Back to list" flushes a pending create / edit save first; a held revise
  * draft, a failed save or an unresolved conflict asks before discarding.
  *
- * NOTHING PUBLISHES ON A SAVE: autosave and "Save draft" only create / update a draft. Publishing
- * is
+ * NOTHING PUBLISHES ON A SAVE: autosave and "Save draft" only create / update
+ * a draft. Publishing is
  * its own dialog (`PublishDialog`), each destructive action its own single confirmation.
  *
  * KEYBOARD. Ctrl/Cmd+S saves the draft (hint shown next to the button). Every action is a real
  * button, so it is reachable without the chord.
  */
 
-import { useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -68,10 +67,19 @@ import type {
   JsonObject,
 } from '@/features/channels/contract'
 import { AttachToInjectDialog } from './AttachToInjectDialog'
+import { NavigationGuard } from './NavigationGuard'
+import { useInDataRouter, useLeaveWarning } from './useLeaveGuards'
 import { ContentButton } from './ContentButton'
 import { ContentPreviewPane } from './ContentPreviewPane'
 import { ContentStatusChip } from './ContentStatusChip'
-import { KIND_CHANNEL, KIND_LABELS, actionsFor, isEngineDraft } from './contentVocabulary'
+import {
+  KIND_CHANNEL,
+  KIND_LABELS,
+  STATUS_TONES,
+  actionsFor,
+  isEngineDraft,
+  type StatusActions,
+} from './contentVocabulary'
 import { errorMessages } from './contentErrors'
 import { useContentInjectAttach } from './contentInjectSeam'
 import {
@@ -89,7 +97,7 @@ import { SimpleConfirmDialog } from './SimpleConfirmDialog'
 import { useContentActions } from './useContentData'
 import { useDraftEditor } from './useDraftEditor'
 import type { ContentPublishResponse, StaffOutletDto } from './types'
-import { RANK_MESSAGE, isStaffOnlyChange, parseRank } from './draftModel'
+import { RANK_MESSAGE, isBackgroundOnlyChange, parseRank } from './draftModel'
 
 export interface ContentEditorViewProps {
   readonly kind: ContentKind
@@ -112,6 +120,49 @@ const SAVE_TEXT: Readonly<Record<ContentSaveState, string>> = {
   saved: 'All changes saved',
   error: 'Not saved: see the messages above',
   conflict: 'Not saved: this item changed elsewhere',
+}
+
+/** Most save passes `ensureSaved` makes before giving up (each saves what was typed meanwhile). */
+const MAX_SAVE_PASSES = 5
+
+/** What "Overwrite with my version" will actually do, by the status of the other person's item. */
+function overwriteText(headline: string, theirs: ChannelContentStaffDto['status'] | null): string {
+  if (theirs === 'published') {
+    return `Someone else published "${headline}". Nothing is overwritten: your changes are kept `
+      + 'here as a pending revision, and you can publish them with Revise.'
+  }
+  if (theirs === 'retracted') {
+    return `Someone else retracted "${headline}". Nothing is overwritten: your changes are kept `
+      + 'here but cannot be saved until it is restored.'
+  }
+  return `Someone else changed "${headline}". Overwriting keeps what you typed and replaces their `
+    + 'latest version with it. Their changes are lost.'
+}
+
+type RereadType = 'publish' | 'schedule' | 'retract' | 'restore'
+
+/** What re-reading the item found when a dialog opened. */
+interface FreshCheck {
+  /** The server's current item (`null` for a draft that was never saved). */
+  readonly item: ChannelContentStaffDto | null
+  /** Its version or status differs from what this view held. */
+  readonly changed: boolean
+  /** The action the dialog performs still applies to the item's current status. */
+  readonly applicable: boolean
+}
+
+const APPLICABLE: Readonly<Record<RereadType, (allowed: StatusActions) => boolean>> = {
+  publish: allowed => allowed.canPublish,
+  schedule: allowed => allowed.canSchedule,
+  retract: allowed => allowed.canRetract,
+  restore: allowed => allowed.canRestore,
+}
+
+const ACTION_WORDS: Readonly<Record<RereadType, string>> = {
+  publish: 'Publish',
+  schedule: 'Schedule',
+  retract: 'Retract',
+  restore: 'Restore',
 }
 
 type DialogState =
@@ -137,13 +188,28 @@ export function ContentEditorView({
   onNotice,
 }: ContentEditorViewProps) {
   const channelOutlets = outlets.filter(outlet => outlet.channelId === KIND_CHANNEL[kind])
-  const editor = useDraftEditor({ kind, initialItem, defaultOutletId: channelOutlets[0]?.id ?? '' })
+  const [dialog, setDialog] = useState<DialogState>(null)
+  // True from the click on Publish / Schedule until its dialog opens (saving, re-reading).
+  const [opening, setOpening] = useState(false)
+  // What the last re-read found when a dialog opened (see `reread`).
+  const [fresh, setFresh] = useState<FreshCheck | null>(null)
+  // While a publish / schedule / attach dialog is open (or opening) the text on screen is the text
+  // that publishes: autosave is held and the editor and shell fields are read-only (review M1).
+  const publishing = opening
+    || dialog?.type === 'publish' || dialog?.type === 'schedule' || dialog?.type === 'attach'
+  const editor = useDraftEditor({
+    kind,
+    initialItem,
+    defaultOutletId: channelOutlets[0]?.id ?? '',
+    hold: publishing,
+    onFlushFailed: messages => onNotice(`Not saved: ${messages.join(' ')}`),
+  })
   const { mode, draft, item, saveState, validation, conflict } = editor
   const actions = useContentActions()
   const attach = useContentInjectAttach()
   const { chord } = usePlatformModifier()
   const { personas, loading: personasLoading } = useStaffPersonas()
-  const [dialog, setDialog] = useState<DialogState>(null)
+  const inDataRouter = useInDataRouter()
   const [previewOpen, setPreviewOpen] = useState(startWithPreview)
   const [busyAction, setBusyAction] = useState(false)
   const [actionErrors, setActionErrors] = useState<readonly string[]>([])
@@ -170,8 +236,11 @@ export function ContentEditorView({
   const published = status === 'published'
   const retracted = status === 'retracted'
   const readOnly = !canControl || retracted
-  /** The editor and the shell-owned fields are read-only while a conflict is unresolved. */
-  const frozen = readOnly || conflict !== null
+  /**
+   * The editor and the shell-owned fields are read-only while a conflict is unresolved and while a
+   * publish / schedule dialog is open or opening.
+   */
+  const frozen = readOnly || conflict !== null || publishing
   /** Editing (Save, Revise, the draft fields) needs a registered editor. */
   const canEditFields = canControl && !retracted && Editor !== undefined
   const outlet = outlets.find(candidate => candidate.id === (item?.outlet.id ?? draft.outletId))
@@ -185,24 +254,64 @@ export function ContentEditorView({
 
   /**
    * Saves any pending draft first (publishing / scheduling act on the SAVED item). `save()` joins
-   * the
-   * serialized chain and sends nothing when there is nothing new, so this is always safe to call.
+   * the serialized chain and sends nothing when there is nothing new. It then LOOPS, bounded, until
+   * no change is pending, so an edit made while the save was in flight is saved too and the
+   * dialog never opens on older text (review M1).
    */
-  const ensureSaved = (): Promise<boolean> => editor.save()
+  const ensureSaved = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < MAX_SAVE_PASSES; attempt += 1) {
+      if (!(await editor.save())) return false
+      if (!editor.hasPendingChanges()) return true
+    }
+    return !editor.hasPendingChanges()
+  }
+
+  /**
+   * Re-reads the item before a dialog that acts on the server's CURRENT item (publish, schedule,
+   * retract, restore). When its version or status differs from what this view holds, the dialog
+   * shows a notice, and the fresh item is adopted into the view unless local edits are pending
+   * (review M6). `null` means the read failed (the error is shown and the dialog does not open).
+   */
+  const reread = async (type: RereadType): Promise<FreshCheck | null> => {
+    const known = editor.itemNow()
+    if (known === null) return { item: null, changed: false, applicable: true }
+    try {
+      const current = await actions.get(known.id)
+      const changed = current.version !== known.version || current.status !== known.status
+      if (changed && !editor.hasPendingChanges()) editor.adopt(current)
+      return { item: current, changed, applicable: APPLICABLE[type](actionsFor(current.status)) }
+    } catch (error) {
+      setActionErrors(errorMessages(error))
+      return null
+    }
+  }
 
   const open = async (next: NonNullable<DialogState>): Promise<void> => {
     setActionErrors([])
-    if (next.type === 'publish' || next.type === 'schedule' || next.type === 'attach') {
-      if (!(await ensureSaved())) return
-    }
-    if (next.type === 'publish' || next.type === 'schedule') {
-      const readiness = registered?.isReadyToPublish?.(editor.draftNow())
-      if (readiness && !readiness.ready) {
-        setActionErrors([readiness.message ?? 'This item is not ready to publish.'])
-        return
+    setFresh(null)
+    const publishLike = next.type === 'publish' || next.type === 'schedule'
+    if (publishLike || next.type === 'attach') setOpening(true)
+    try {
+      if (publishLike || next.type === 'attach') {
+        if (!(await ensureSaved())) return
       }
+      if (publishLike) {
+        const readiness = registered?.isReadyToPublish?.(editor.draftNow())
+        if (readiness && !readiness.ready) {
+          setActionErrors([readiness.message ?? 'This item is not ready to publish.'])
+          return
+        }
+      }
+      if (next.type === 'publish' || next.type === 'schedule'
+        || next.type === 'retract' || next.type === 'restore') {
+        const check = await reread(next.type)
+        if (check === null) return
+        setFresh(check)
+      }
+      setDialog(next)
+    } finally {
+      setOpening(false)
     }
-    setDialog(next)
   }
 
   /** Back to the list without losing work: flush a pending save, confirm before discarding. */
@@ -233,26 +342,24 @@ export function ContentEditorView({
       : 'Published.')
   }
 
-  const run = async (
-    work: () => Promise<ChannelContentStaffDto>,
-    notice: string,
-  ): Promise<void> => {
+  /**
+   * Feature / unfeature: only the item and its featured rank change. The working draft is KEPT, so
+   * edits held for a revise survive, and `draftEpoch` does not move (review M3).
+   */
+  const setRank = async (rank: number | null): Promise<void> => {
+    if (item === null) return
     setBusyAction(true)
     setActionErrors([])
     try {
-      editor.adopt(await work())
-      onNotice(notice)
+      const featured = await actions.feature(item.id, rank)
+      editor.adoptFeatured(featured)
+      setRankText(featured.featuredRank === null ? '' : String(featured.featuredRank))
+      onNotice(rank === null ? 'Removed from featured.' : `Featured at rank ${rank}.`)
     } catch (error) {
       setActionErrors(errorMessages(error))
     } finally {
       setBusyAction(false)
     }
-  }
-
-  const setRank = async (rank: number | null): Promise<void> => {
-    if (item === null) return
-    await run(() => actions.feature(item.id, rank), rank === null ? 'Removed from featured.' : `Featured at rank ${rank}.`)
-    if (rank === null) setRankText('')
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -261,6 +368,35 @@ export function ContentEditorView({
       if (canEditFields && !frozen && mode !== 'revise') void editor.save()
     }
   }
+
+  const dialogItem = fresh?.item ?? item
+  const staleBlocked = fresh !== null && !fresh.applicable
+  /** What to show inside a re-read dialog when the item changed or the action no longer applies. */
+  const staleNotice = (type: RereadType): ReactNode => {
+    if (fresh === null || fresh.item === null || (!fresh.changed && fresh.applicable)) return null
+    const now = `"${fresh.item.headline}", ${STATUS_TONES[fresh.item.status].label.toLowerCase()}`
+    return (
+      <Box role="alert" data-testid="stale-item-notice" sx={{ fontSize: 13, fontWeight: 600 }}>
+        {fresh.changed ? `This item changed since you opened it. It is now ${now}. ` : ''}
+        {fresh.applicable
+          ? ''
+          : `${ACTION_WORDS[type]} is no longer available for an item that is ${
+            STATUS_TONES[fresh.item.status].label.toLowerCase()}.`}
+      </Box>
+    )
+  }
+
+  // Leaving the page (tab close, in-app navigation) must not lose text: warn while changes are
+  // pending, held (revise), refused or in conflict (review M2). Dialog states never count.
+  const atRisk = canEditFields
+    && (saveState === 'dirty' || saveState === 'saving' || saveState === 'error' || conflict !== null)
+  useLeaveWarning(atRisk)
+  const guardWhy = conflict !== null
+    ? 'This item changed elsewhere and your changes were not saved.'
+    : mode === 'revise'
+      ? 'Your changes are held until you publish a revision.'
+      : 'Your changes could not be saved.'
+  const guardFlush = conflict === null && mode !== 'revise' ? editor.save : null
 
   const parsedRank = parseRank(rankText)
   const rankNumber = parsedRank.rank
@@ -617,9 +753,11 @@ export function ContentEditorView({
         ) : null}
       </Box>
 
-      {dialog?.type === 'publish' && item ? (
+      {dialog?.type === 'publish' && dialogItem ? (
         <PublishDialog
-          item={item}
+          item={dialogItem}
+          notice={staleNotice('publish')}
+          blocked={staleBlocked}
           ownsDeliveryOptions={ownsDelivery}
           suggestedSeverity={suggestedSeverity}
           outletHandle={outletHandle}
@@ -628,9 +766,11 @@ export function ContentEditorView({
           onDone={afterPublish}
         />
       ) : null}
-      {dialog?.type === 'schedule' && item ? (
+      {dialog?.type === 'schedule' && dialogItem ? (
         <ScheduleDialog
-          item={item}
+          item={dialogItem}
+          notice={staleNotice('schedule')}
+          blocked={staleBlocked}
           ownsDeliveryOptions={ownsDelivery}
           suggestedSeverity={suggestedSeverity}
           outletHandle={outletHandle}
@@ -647,7 +787,7 @@ export function ContentEditorView({
         <ReviseDialog
           item={item}
           draft={{ ...draft, version: item.version }}
-          defaultTouchStamp={!isStaffOnlyChange(item, draft)}
+          defaultTouchStamp={!isBackgroundOnlyChange(item, draft)}
           onClose={close}
           onDone={revised => {
             editor.adopt(revised)
@@ -660,9 +800,11 @@ export function ContentEditorView({
           }}
         />
       ) : null}
-      {dialog?.type === 'retract' && item ? (
+      {dialog?.type === 'retract' && dialogItem ? (
         <RetractDialog
-          item={item}
+          item={dialogItem}
+          notice={staleNotice('retract')}
+          blocked={staleBlocked}
           onClose={close}
           onDone={retractedItem => {
             editor.adopt(retractedItem)
@@ -671,20 +813,22 @@ export function ContentEditorView({
           }}
         />
       ) : null}
-      {dialog?.type === 'restore' && item ? (
+      {dialog?.type === 'restore' && dialogItem ? (
         <SimpleConfirmDialog
           testId="restore-dialog"
+          notice={staleNotice('restore')}
+          blocked={staleBlocked}
           title="Restore retracted item"
           icon={faRotateLeft}
           confirmLabel="Restore"
           onClose={close}
           onConfirm={async () => {
-            editor.adopt(await actions.restore(item.id))
+            editor.adopt(await actions.restore(dialogItem.id))
             setDialog(null)
             onNotice('Restored. It is live for participants again.')
           }}
         >
-          <strong>{item.headline}</strong> goes back in front of participants as soon as you
+          <strong>{dialogItem.headline}</strong> goes back in front of participants as soon as you
           confirm.
         </SimpleConfirmDialog>
       ) : null}
@@ -720,10 +864,9 @@ export function ContentEditorView({
           }}
         >
           <strong>{item.headline}</strong> stops being scheduled and goes back to a draft; it will
-          not publish by
-          itself. The server keeps the delivery options chosen at schedule time but this view does
-          not show
-          them, so choose the options you want again when you publish or schedule it.
+          not publish by itself. The server keeps the delivery options chosen at schedule time but
+          this view does not show them, so choose the options you want again when you publish or
+          schedule it.
         </SimpleConfirmDialog>
       ) : null}
       {dialog?.type === 'overwrite' && item ? (
@@ -739,10 +882,16 @@ export function ContentEditorView({
             setDialog(null)
           }}
         >
-          Someone else changed <strong>{item.headline}</strong>. Overwriting keeps what you typed
-          and replaces
-          their latest version with it. Their changes are lost.
+          {overwriteText(item.headline, conflict?.current?.status ?? null)}
         </SimpleConfirmDialog>
+      ) : null}
+      {inDataRouter ? (
+        <NavigationGuard
+          active={atRisk}
+          flush={guardFlush}
+          why={guardWhy}
+          onDiscard={editor.discardPending}
+        />
       ) : null}
       {dialog?.type === 'discard' ? (
         <SimpleConfirmDialog

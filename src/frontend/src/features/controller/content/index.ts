@@ -8,8 +8,8 @@
  */
 
 // ORDER MATTERS: the editor registry is evaluated BEFORE the route, because the route imports
-// `./editors`, which imports channel editor modules that call `registerContentKindEditor` (from
-// this
+// `./editors`, which imports channel editor modules that
+// call `registerContentKindEditor` (from this
 // barrel) at their top level. Re-exports evaluate in this order, so the registry must come first.
 export { registerContentKindEditor } from './kindEditors'
 export type {

@@ -10,7 +10,7 @@
  *   M-2  Back flushes a pending save; a held revise draft / failed save asks before discarding;
  *   M-3  publishing a scheduled item KEEPS its schedule-time options by default (sends none);
  *        Replace sends explicit ones; Unschedule asks and says what is kept;
- *   M-4  a revise whose only changes are staff-only does not move the Updated stamp;
+ *   M-4  a background-tag-only revise does not move the Updated stamp (a payload change does);
  *   M-6  a conflict makes the editor read-only; Overwrite asks, then re-sends what was typed;
  *   editor contract: `draftEpoch`, `outlet`, `isReadyToPublish`, `readOnly`;
  *   Low 2/3/4: draft rank validation, rank re-sync on adopt, no disabled outlets offered;
@@ -241,9 +241,15 @@ describe('revise and the Updated stamp (M-4)', () => {
     expect(serverItem(published.id).updatedScenarioTime).toBe(published.updatedScenarioTime)
   })
 
-  it('a payload-only revise defaults to not moving it either', async () => {
-    await openRevise(() => click('ed-payload'))
-    expect((screen.getByTestId('revise-touch-stamp') as HTMLInputElement).checked).toBe(false)
+  it('a payload change starts CHECKED (a payload can be participant-visible) but may be unchecked', async () => {
+    const { revise } = await openRevise(() => click('ed-payload'))
+    const box = screen.getByTestId('revise-touch-stamp') as HTMLInputElement
+    expect(box.checked).toBe(true)
+    fireEvent.click(box)
+    expect(screen.getByTestId('revise-touch-note').textContent).toMatch(/staff-only change/)
+    fireEvent.click(screen.getByTestId('revise-kind-silent_rewrite'))
+    fireEvent.click(screen.getByTestId('revise-dialog-confirm'))
+    await waitFor(() => expect(revise.mock.calls[0]?.[1].touchUpdatedStamp).toBe(false))
   })
 
   it('a text change keeps the stamp and sends no flag; the choice can be flipped by hand', async () => {

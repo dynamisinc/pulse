@@ -10,10 +10,9 @@
  *  - `useContentPreview(id, v)`  the participant view of an item; `v` (the item's `version`)
  *                                is part of the key, so a save re-fetches the preview.
  *  - `useContentOutlets()`       the staff outlet list (for the outlet filter and select).
- *  - `useContentActions()`       the write calls. Each resolves with the server's answer (or throws
- *  a
- *                                `ContentApiError`) and invalidates the list and the item, so the
- *                                rows converge without waiting for the next poll.
+ *  - `useContentActions()`       the write calls. Each resolves with the server's answer (or
+ *                                throws a `ContentApiError`) and invalidates the list and the item,
+ *                                so the rows converge without waiting for the next poll.
  *
  * Every key carries the active `exerciseId` as a CACHE KEY ONLY (never sent, COR-001), so an
  * in-place exercise switch cannot show the previous exercise's rows.

@@ -19,17 +19,16 @@
  *  - error     the server refused (a 400): `validation.messages` carries its words; the draft stays
  *              dirty and autosave pauses until the next edit.
  *  - conflict  a 409 (a stale version, or the item moved on): autosave STOPS. `conflict` carries
- *  the
- *              server's message and the item as it is now; `reload()` adopts it, discarding local
- *              edits.
+ *              the server's message and the item as it is now; `reload()` adopts it, discarding
+ *              local edits.
  *
  * Edits made while a save is in flight are never lost: the draft keeps them, the version advances,
  * and the state returns to dirty so the next autosave sends them.
  *
  * SYNCHRONOUS REFS (story 17 review H-2). `draftRef` / `itemRef` are the source of truth and are
  * written the moment something changes (in `change`, `adopt`, a save result), never after a render.
- * So an editor that calls `onChange(patch)` and then `onSave()` in the SAME handler saves the
- * patched
+ * So an editor that calls `onChange(patch)` and then `onSave()` in the SAME
+ * handler saves the patched
  * body, and Publish then publishes it.
  *
  * SAVES ARE SERIALIZED (review M-1). Every `save()` joins ONE promise chain; each link reads the
@@ -45,8 +44,8 @@
  * `reload`, `overwrite`), never for an ordinary change or a save's version advance, so a rich-text
  * editor can tell an external reset from the echo of its own change.
  *
- * CONFLICT (review M-6). `overwrite()` keeps what the controller typed and re-sends it on top of
- * the
+ * CONFLICT (review M-6). `overwrite()` keeps what the controller typed and re-sends it
+ * on top of the
  * server's current version (the 409 body's item), after the shell's confirmation.
  */
 
@@ -56,6 +55,7 @@ import type {
   ContentKind,
   ContentWriteRequest,
 } from '@/features/channels/contract'
+import { useOptionalSession } from '@/core/auth'
 import type { ContentEditorMode, ContentSaveState, ContentValidation } from './kindEditors'
 import { errorMessages } from './contentErrors'
 import { blankDraft, isCreatable, toWriteRequest } from './draftModel'
@@ -77,6 +77,14 @@ export interface UseDraftEditorOptions {
   readonly initialItem: ChannelContentStaffDto | null
   /** The outlet a new draft starts with (may be '' until outlets load). */
   readonly defaultOutletId: string
+  /**
+   * Holds the autosave (no timer fires) while true: set while a publish / schedule
+   * dialog is open, so
+   * the text on screen is the text that goes live and no PUT trails the publish.
+   */
+  readonly hold?: boolean
+  /** Called with the server's words when the flush on unmount fails (the text would be lost). */
+  readonly onFlushFailed?: (messages: readonly string[]) => void
 }
 
 export interface UseDraftEditorResult {
@@ -99,6 +107,14 @@ export interface UseDraftEditorResult {
    * The working copy right now (the ref, so it is current inside the handler that just changed it).
    */
   readonly draftNow: () => ContentWriteRequest
+  /** The item as last read from the server, current inside the handler that just saved it. */
+  readonly itemNow: () => ChannelContentStaffDto | null
+  /**
+   * Takes the server's answer to a feature / unfeature: only the item and the draft's featured rank
+   * and version change. The working draft is kept (held revise edits survive) and
+   * `draftEpoch` does not move.
+   */
+  readonly adoptFeatured: (next: ChannelContentStaffDto) => void
   /** Whether something was changed since the last save / adopt (read at call time). */
   readonly hasPendingChanges: () => boolean
   /** Marks everything as discarded so leaving does not flush it (the shell's "Discard changes"). */
@@ -126,8 +142,15 @@ export function useDraftEditor({
   kind,
   initialItem,
   defaultOutletId,
+  hold = false,
+  onFlushFailed,
 }: UseDraftEditorOptions): UseDraftEditorResult {
   const actions = useContentActions()
+  // Whether there is a signed-in session (read at unmount from a ref, so a sign-out that unmounts
+  // this view is seen as "no session" and no PUT is attempted with dead credentials).
+  const hasSession = useOptionalSession() !== undefined
+  const hasSessionRef = useRef(hasSession)
+  const onFlushFailedRef = useRef(onFlushFailed)
   const [item, setItem] = useState<ChannelContentStaffDto | null>(initialItem)
   const [draft, setDraft] = useState<ContentWriteRequest>(() =>
     initialItem ? toWriteRequest(initialItem) : blankDraft(kind, defaultOutletId))
@@ -146,6 +169,8 @@ export function useDraftEditor({
   const lastSaved = useRef(0)
   const chain = useRef<Promise<boolean>>(Promise.resolve(true))
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** The words of the last refused save, for the flush-on-unmount report. */
+  const lastFailure = useRef<readonly string[]>([])
 
   const clearTimer = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current)
@@ -204,11 +229,12 @@ export function useDraftEditor({
       setSaveState(changeCount.current === startedAt ? 'saved' : 'dirty')
       return true
     } catch (error) {
+      lastFailure.current = errorMessages(error)
       if (error instanceof ContentApiError && error.kind === 'conflict') {
-        writeConflict({ messages: errorMessages(error), current: error.current })
+        writeConflict({ messages: lastFailure.current, current: error.current })
         setSaveState('conflict')
       } else {
-        setValidation({ messages: errorMessages(error) })
+        setValidation({ messages: lastFailure.current })
         setSaveState('error')
       }
       return false
@@ -224,23 +250,35 @@ export function useDraftEditor({
 
   // Autosave: debounce after the last change, only while dirty, never in conflict, never in revise.
   useEffect(() => {
-    if (saveState !== 'dirty') return undefined
+    if (saveState !== 'dirty' || hold) return undefined
     if (mode === 'revise') return undefined
     if (mode === 'create' && !isCreatable(draft)) return undefined
     clearTimer()
     timer.current = setTimeout(() => { void save() }, AUTOSAVE_DELAY_MS)
     return clearTimer
-  }, [draft, saveState, mode, save, clearTimer])
+  }, [draft, saveState, mode, hold, save, clearTimer])
 
   // Leaving the editor must not drop a pending create / edit draft (a revise draft is held locally
   // and the shell asks before discarding it).
   const flushOnUnmount = useRef<() => void>(() => undefined)
   useEffect(() => {
+    hasSessionRef.current = hasSession
+    onFlushFailedRef.current = onFlushFailed
+  }, [hasSession, onFlushFailed])
+  useEffect(() => {
     flushOnUnmount.current = () => {
+      if (!hasSessionRef.current) return
       const current = itemRef.current
       const pending = changeCount.current !== lastSaved.current
       const savable = current === null ? isCreatable(draftRef.current) : current.status !== 'published'
-      if (pending && savable && conflictRef.current === null) void save()
+      if (!pending || !savable || conflictRef.current !== null) return
+      // Fire and forget, but never silently: a refusal is reported through the notice callback.
+      void save().then(ok => {
+        if (ok) return
+        onFlushFailedRef.current?.(
+          lastFailure.current.length > 0 ? lastFailure.current : ['Your last changes could not be saved.'],
+        )
+      })
     }
   }, [save])
   useEffect(() => () => {
@@ -265,6 +303,11 @@ export function useDraftEditor({
     setSaveState('saved')
     setDraftEpoch(epoch => epoch + 1)
   }, [clearTimer, writeConflict, writeDraft, writeItem])
+
+  const adoptFeatured = useCallback((next: ChannelContentStaffDto): void => {
+    writeItem(next)
+    writeDraft({ ...draftRef.current, featuredRank: next.featuredRank, version: next.version })
+  }, [writeDraft, writeItem])
 
   const reload = useCallback(async (): Promise<void> => {
     const known = conflictRef.current?.current ?? null
@@ -327,6 +370,7 @@ export function useDraftEditor({
     setSaveState('conflict')
   }, [writeConflict])
 
+  const itemNow = useCallback((): ChannelContentStaffDto | null => itemRef.current, [])
   const draftNow = useCallback((): ContentWriteRequest => draftRef.current, [])
   const hasPendingChanges = useCallback(
     (): boolean => changeCount.current !== lastSaved.current,
@@ -341,13 +385,13 @@ export function useDraftEditor({
   return useMemo(
     () => ({
       mode, draft, item, saveState, validation, conflict, draftEpoch,
-      change, save, draftNow, hasPendingChanges, discardPending, reload, overwrite, adopt,
-      reportConflict,
+      change, save, draftNow, itemNow, adoptFeatured, hasPendingChanges, discardPending,
+      reload, overwrite, adopt, reportConflict,
     }),
     [
       mode, draft, item, saveState, validation, conflict, draftEpoch,
-      change, save, draftNow, hasPendingChanges, discardPending, reload, overwrite, adopt,
-      reportConflict,
+      change, save, draftNow, itemNow, adoptFeatured, hasPendingChanges, discardPending,
+      reload, overwrite, adopt, reportConflict,
     ],
   )
 }

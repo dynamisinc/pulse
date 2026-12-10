@@ -8,8 +8,8 @@
  *           synchronously, not after a render);
  *   - M-1   saves are serialized: autosave in flight + a second save + a third never PUT the same
  *           version twice and never conflict with themselves;
- *   - edit during a save is kept and autosaved next; autosave waits the debounce and restarts on a
- *           new edit;
+ *   - edit during a save is kept and autosaved next; autosave waits the debounce and restarts
+ *           on a new edit;
  *   - M-2   unmounting flushes a pending create / edit draft; `discardPending` suppresses it;
  *   - M-6   a 409 stops saving, `reload` adopts the server's item, `overwrite` re-sends what was
  *           typed over the server's version;
@@ -31,6 +31,13 @@ const actions = vi.hoisted(() => ({
 }))
 vi.mock('./useContentData', () => ({ useContentActions: () => actions }))
 
+// Whether a staff session exists (the unmount flush is skipped without one).
+const auth = vi.hoisted(() => ({ session: { role: 'controller' } as object | undefined }))
+vi.mock('@/core/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth')>()),
+  useOptionalSession: () => auth.session,
+}))
+
 let draftItem: ChannelContentStaffDto
 let server: { version: number }
 
@@ -48,12 +55,21 @@ function installServer(): void {
   })
 }
 
-function mount(item: ChannelContentStaffDto | null = draftItem) {
-  return renderHook(() => useDraftEditor({ kind: 'article', initialItem: item, defaultOutletId: '' }))
+function mount(
+  item: ChannelContentStaffDto | null = draftItem,
+  extra: { hold?: boolean, onFlushFailed?: (messages: readonly string[]) => void } = {},
+) {
+  return renderHook(() => useDraftEditor({
+    kind: 'article',
+    initialItem: item,
+    defaultOutletId: '',
+    ...extra,
+  }))
 }
 
 beforeEach(() => {
   vi.useFakeTimers()
+  auth.session = { role: 'controller' }
   resetContentMock()
   draftItem = serverItem(DRAFT_ID)
   actions.create.mockReset()
@@ -173,6 +189,42 @@ describe('autosave', () => {
   })
 })
 
+describe('hold', () => {
+  it('holds the autosave while true and resumes when released', async () => {
+    let hold = true
+    const { result, rerender } = renderHook(() => useDraftEditor({
+      kind: 'article', initialItem: draftItem, defaultOutletId: '', hold,
+    }))
+    act(() => { result.current.change({ headline: 'held back' }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS * 2) })
+    expect(actions.update).not.toHaveBeenCalled()
+    hold = false
+    rerender()
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS) })
+    expect(actions.update).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('adoptFeatured (M3)', () => {
+  it('takes the server rank and version but keeps the working draft and the epoch', () => {
+    const published = contentMockControls.snapshot().find(item => item.status === 'published')
+    const { result } = mount(published ?? null)
+    const epoch = result.current.draftEpoch
+    act(() => { result.current.change({ headline: 'held revise edit' }) })
+    act(() => {
+      result.current.adoptFeatured({
+        ...(published as ChannelContentStaffDto), featuredRank: 5, version: 77,
+      })
+    })
+    expect(result.current.draft.headline).toBe('held revise edit')
+    expect(result.current.draft.featuredRank).toBe(5)
+    expect(result.current.draft.version).toBe(77)
+    expect(result.current.item?.featuredRank).toBe(5)
+    expect(result.current.draftEpoch).toBe(epoch)
+    expect(result.current.hasPendingChanges()).toBe(true)
+  })
+})
+
 describe('leaving (M-2)', () => {
   it('flushes a pending draft on unmount', async () => {
     const { result, unmount } = mount()
@@ -190,6 +242,23 @@ describe('leaving (M-2)', () => {
     expect(result.current.hasPendingChanges()).toBe(false)
     await act(async () => { unmount(); await Promise.resolve() })
     expect(actions.update).not.toHaveBeenCalled()
+  })
+
+  it('skips the flush when there is no session (sign-out), instead of PUTting with dead credentials', async () => {
+    auth.session = undefined
+    const { result, unmount } = mount()
+    act(() => { result.current.change({ headline: 'typed, then signed out' }) })
+    await act(async () => { unmount(); await Promise.resolve() })
+    expect(actions.update).not.toHaveBeenCalled()
+  })
+
+  it('reports a refused flush through onFlushFailed with the server\'s words', async () => {
+    actions.update.mockRejectedValueOnce(new ContentApiError('invalid', 400, ['Headline is too long.']))
+    const onFlushFailed = vi.fn()
+    const { result, unmount } = mount(draftItem, { onFlushFailed })
+    act(() => { result.current.change({ headline: 'refused on the way out' }) })
+    await act(async () => { unmount(); await Promise.resolve(); await Promise.resolve() })
+    expect(onFlushFailed).toHaveBeenCalledWith(['Headline is too long.'])
   })
 
   it('never flushes a held revise draft (a published item is not autosaved)', async () => {

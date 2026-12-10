@@ -45,8 +45,8 @@ export interface PublishOptionsState {
 }
 
 /**
- * Longest alert headline / post text the form accepts (the shell's alert bar and a post stay
- * short).
+ * Longest alert headline / post text the form accepts (the shell's alert bar and
+ * a post stay short).
  */
 export const ALERT_HEADLINE_MAX = 200
 export const POST_TEXT_MAX = 280
@@ -84,8 +84,8 @@ export function toPublishOptions(
     alert: state.raiseAlert
       ? {
         severity: state.alertSeverity,
-        // Verbatim content headline unless the controller edited it (null = the funnel uses the
-        // item's).
+        // Verbatim content headline unless the controller edited it (null = the
+        // funnel uses the item's).
         headline: headline === '' || headline === item.headline ? null : headline,
         expiresScenarioTime: null,
       }

@@ -3,8 +3,8 @@
  * ---------------------------------------------------------------------------
  * Pure unit tests of the publish / schedule options (FC-7, FC-7a): the defaults (nothing checked,
  * the headline carried verbatim, severity only a suggestion), the wire shape for every combination,
- * the owns-delivery-options rule (no options on the call), the length guards and the severity
- * guard.
+ * the owns-delivery-options rule (no options on the call), the length guards
+ * and the severity guard.
  */
 import { describe, expect, it } from 'vitest'
 import {

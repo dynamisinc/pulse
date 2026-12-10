@@ -9,11 +9,11 @@
  *
  * ## Two worlds (D0 §2)
  * World: PARTICIPANT. This file imports NO COBRA (`@/theme/*`, `styledComponents`), NO staff
- * tokens and NO MUI: `previewTwoWorlds.test.ts` scans its source for exactly that. Its CSS Module
- * is
+ * tokens and NO MUI: `previewTwoWorlds.test.ts` scans its source for exactly that.
+ * Its CSS Module is
  * styled only by `--pulse-skin-*` variables with neutral fallbacks, and the stage sets its own
- * fonts, colours and background, so nothing leaks IN from the staff chrome. The skin scope
- * publishes
+ * fonts, colours and background, so nothing leaks IN from the staff chrome.
+ * The skin scope publishes
  * its variables on its own subtree, so nothing leaks OUT either (`SkinScope` tests own that).
  * The staff label strip around this component lives in `ContentPreviewPane.tsx`.
  *

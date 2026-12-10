@@ -8,14 +8,14 @@
  *  - RAISE ALERT (unchecked): severity + headline. The headline starts as the content headline
  *    VERBATIM (D4-010) and the severity as the kind's suggestion; both are suggestions, and nothing
  *    is raised unless the box is checked.
- *  - POST FROM @{handle} (unchecked, D4-004): editable text and a LIVE link-card preview of what
- *  the
+ *  - POST FROM @{handle} (unchecked, D4-004): editable text and a LIVE link-card
+ *  preview of what the
  *    post will carry (the item's title and the outlet's name). Without a paired account the option
  *    is shown disabled with the reason.
  *
  * A kind that owns its delivery options never mounts this (the dialogs decide), so two sets of
- * controls cannot conflict. The preview card is staff chrome (a labelled sketch), not the
- * participant link card.
+ * controls cannot conflict. The preview card is staff chrome (a labelled sketch), not
+ * the participant link card.
  */
 
 import { useId } from 'react'

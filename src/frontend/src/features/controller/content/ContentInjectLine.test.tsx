@@ -3,10 +3,10 @@
  * ---------------------------------------------------------------------------
  * Story 17 AC "Attach to inject": the run-sheet row for a `content` inject shows channel, outlet,
  * headline and a Preview link (`?preview={id}`), rendered by `RunSheetRow`. Story 16 does not
- * exist yet, so `contentItemIdOf` must stay inert for every inject kind that is not a content
- * inject
- * carrying a `contentItemId`, and the "Add to inject queue" control must be absent until story 16
- * registers its handler.
+ * exist yet, so `contentItemIdOf` must stay inert for every inject kind that is
+ * not a content inject
+ * carrying a `contentItemId`, and the "Add to inject queue" control must be absent until story
+ * 16 registers its handler.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen } from '@testing-library/react'

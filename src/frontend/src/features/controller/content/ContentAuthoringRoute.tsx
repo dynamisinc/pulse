@@ -16,7 +16,7 @@
  * item's participant preview on arrival.
  */
 
-import { useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router-dom'
 import { StaffShellFrame } from '@/features/staffShell/StaffShellFrame'
 import { StaffHeader } from '@/features/staffShell/components/StaffHeader'
 import { Toolstrip } from '@/features/staffShell/components/Toolstrip'
