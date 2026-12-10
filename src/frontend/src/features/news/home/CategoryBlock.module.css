@@ -1,0 +1,40 @@
+/* features/news/home/CategoryBlock.module.css — skin custom properties only (F13). */
+.block {
+  margin: 0 0 calc(var(--pulse-skin-space, 8px) * 3);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0 0 var(--pulse-skin-space, 8px);
+  padding-bottom: 4px;
+  border-bottom: calc(var(--pulse-skin-rule-weight, 1px) + 1px) solid var(--pulse-skin-accent, #c8102e);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.link {
+  display: inline-block;
+  padding: 2px 0;
+  color: var(--pulse-skin-text, #1c1c1c);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .link {
+    min-height: 44px;
+    padding: 10px 0;
+    box-sizing: border-box;
+  }
+}
