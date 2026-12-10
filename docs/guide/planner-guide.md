@@ -8,7 +8,7 @@ into it, and closing it out. Many of these tasks are also open to other roles:
 | **Exercise Management** | Planners, org admins and controllers |
 | **Exercise Settings** | Planners |
 | **Participants** | Planners and controllers |
-| **Controller Console** (where the run sheet and MSEL import are) | Controllers. Evaluators get a read-only view. |
+| **Controller Console** (where the run sheet and MSEL import are) | Controllers. Planners get a content-only view: they can edit the run sheet and personas but cannot run the exercise. Evaluators get a read-only view. |
 
 ### Who can do what
 
@@ -30,7 +30,8 @@ refuses it and nothing changes.
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
 | Turn Swamped mode on, raise engine autonomy, restore after the engine switch | No | No | Lead controller only | No |
 | Turn Swamped mode off, lower autonomy, use the engine switch | No | No | Yes | No |
-| Read the console, feeds and report | Only through an enrollment | Yes | Yes | Yes |
+| Read the console and feeds | Only through an enrollment | Yes | Yes | Yes |
+| Open the **Exercise Report** screen | Only through a controller or evaluator enrollment | No | Yes | Yes |
 
 Pulse hides the controls your role cannot use, or shows them disabled with the reason in words. For
 example, a controller who is not the lead sees a raise control greyed out with "Only the lead controller can
@@ -60,8 +61,8 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 
 ## Exercise Management
 
-**Exercise Management** lists every exercise your organization owns and is where you create new
-ones. You only ever see your own organization's exercises.
+**Exercise Management** lists every exercise your organization owns and is where an organization
+administrator creates new ones. You only ever see your own organization's exercises.
 
 ![Exercise Management, with the create form above a table of the organization's exercises.](img/exercise-management.png)
 
@@ -177,7 +178,7 @@ so for someone with no email on file it would add a second, empty person.
 
 > **If that already happened:** if an earlier **Invite person** created a second person with the
 > same address, **Invite** on the original person is refused because the address is taken. There is
-> no fix for this in the directory yet (#863); raise it with engineering.
+> no fix for this in the directory yet; contact Dynamis support.
 
 **Send invite.** Someone with an email on file who has not set a Pulse password gets a **Send invite**
 button on their row. That covers a person whose invite link was lost or has expired, and a staff
@@ -307,9 +308,9 @@ list, ask an org admin to invite them first (see [Inviting a new person](#inviti
 
 | Role | What it gives the person on this exercise |
 |---|---|
-| **Planner** | **Exercise Settings**, including this **Staff** section, staging, and the roster. |
+| **Planner** | **Exercise Settings**, including this **Staff** section, staging, and the roster. Also a content-only **Controller Console**, for editing the run sheet and personas. |
 | **Controller** | The **Controller Console**: start and end the exercise, fire injects, post as personas, pause and freeze. |
-| **Evaluator** | A read-only **Controller Console** and the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
+| **Evaluator** | A read-only **Controller Console**, which is where evaluators land when they sign in, and the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
 
 ### Staff
 
@@ -665,10 +666,10 @@ Directly under the checklist, while the exercise is still being built, you will 
 - After staging, the page reads "Exercise staged." and the button is replaced by "This exercise is staged. A
   controller starts it from the console." Only a controller can start the exercise.
 
-> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build (unstaging arrives
-> later, story 07). Once staged, participants can sign in and see the ambient
-> world, and planners can no longer post as personas (controllers still can), so finish your setup first.
-> A full content lock at go-live is a later change (story 05).
+> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build. Once staged,
+> participants can sign in and see the ambient world, and planners can no longer post as personas
+> (controllers still can), so finish your setup first. Staging does not lock your content: you can still
+> edit the run sheet and personas afterwards.
 >
 > **Known gap:** the confirmation's line about the clock is not accurate today. The scenario clock is driven by
 > the AI engine, not by staging or by **Start exercise**. It runs from the moment Dynamis operations set the
@@ -726,10 +727,11 @@ Work through this list the day before the exercise and again on the morning.
    posted. EndEx does not stop injects or the AI engine, so the controller stops the engine and stops
    firing first. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 2. **Print the exercise report.** In the Controller Console, select **Exercise report**. The report
-   opens in a new tab and shows the scenario window, an at-a-glance summary, activity charts, how
+   opens in the same tab and shows the scenario window, an at-a-glance summary, activity charts, how
    players responded to injects, any lookalike-account activity, and the full post record. All times
    in it are scenario time. Tick **Include background noise** if you want white-noise posts included.
-   Then select **Print / Save as PDF**. Controllers and evaluators can open the report.
+   Then select **Print / Save as PDF**. Controllers and evaluators can open the report; a planner
+   cannot, so ask a controller or evaluator to print it.
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
    of every post for your after-action review.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
