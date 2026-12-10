@@ -120,7 +120,8 @@ From top to bottom, left to right:
 
 **The role label.** The line under the exercise name in the header shows the role you hold on this exercise:
 **CONTROLLER**, **LEAD CONTROLLER**, **PLANNER** or **EVALUATOR**. The title row, and **OPERATOR** in the composer,
-show the same role. Pulse shows your role here, not your name.
+show the same role in ordinary case, for example "Controller" or "Lead controller". Pulse shows your role here, not
+your name.
 
 **Evaluators** land on this same console, in a read-only form, when they sign in. They see a **View only** chip, and
 every control that changes the exercise is absent. They can still export posts and open the **Exercise Report**
@@ -131,7 +132,8 @@ evaluators keep their notes outside Pulse.
 controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
 the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
 hold or skip injects, take down posts, set white noise, pause or freeze, or act on the review queue. The
-**Exercise Report** screen is for controllers and evaluators.
+**Exercise Report** screen is for controllers and evaluators. A planner still sees the **Exercise report** button
+in the console, but selecting it opens a **Not allowed** page. **Export posts** does work for a planner.
 
 ## 3. Before StartEx, starting and ending
 
@@ -176,14 +178,16 @@ Start, ambient chatter does not publish and Pulse refuses a Freeze.
 >   **Stopped: the clock is not running** when you set a level. Ask Dynamis support to set up the engine before
 >   exercise day.
 >
-> **In the shared demo exercise** you will not see a **Start exercise** button. The demo is already **LIVE**, and
-> a reset does not change that: Start cannot be undone, so the button never comes back. What you see after a reset:
+> **The shared demo exercise** is normally already **LIVE**, so you will usually see no **Start exercise** button.
+> A reset does not change the exercise's state. If the header shows **STAGED**, select **Start exercise** once.
+> What you see after a reset:
 >
 > - The scenario clock is already running, because the reset sets up the engine.
-> - The **Pause** pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so
->   that it does not react to the opening posts. To let the engine run, select the **Pause** pill, then
->   **Resume**, and check that the engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set
->   a white noise level if you want background chatter.
+> - The pause pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so that
+>   it does not react to the opening posts. To let the engine run, open the pause pill (it reads **ENGINE
+>   PAUSED**) and select **Resume**. Do not select **Pause**: that applies a pause tier again. Then check that the
+>   engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set a white noise level if you want
+>   background chatter.
 > - **End exercise** is on screen. Do not press it (see [Ending the exercise](#ending-the-exercise-endex)).
 
 Next to **Start exercise** a short line shows the planner's readiness check, for example "Readiness: all

@@ -731,9 +731,10 @@ Work through this list the day before the exercise and again on the morning.
    players responded to injects, any lookalike-account activity, and the full post record. All times
    in it are scenario time. Tick **Include background noise** if you want white-noise posts included.
    Then select **Print / Save as PDF**. Controllers and evaluators can open the report; a planner
-   cannot, so ask a controller or evaluator to print it.
+   cannot, so ask a controller or evaluator to print it. (A planner still sees the **Exercise report**
+   button in the console, but it opens a **Not allowed** page.)
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
-   of every post for your after-action review.
+   of every post for your after-action review. Planners can do this too.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
 

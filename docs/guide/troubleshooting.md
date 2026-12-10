@@ -263,10 +263,11 @@ The demo environment has two maintenance scripts in the Pulse repository under `
   removes the demo's posts. Run it with `-WhatIf` first to see the plan without changing anything.
   **It does not change the exercise state:** a demo exercise that someone has ended stays ended, and
   the reset cannot bring it back. Nobody should select **End exercise** in the shared demo.
-  **After a reset the console's Pause pill reads ENGINE PAUSED** and white noise is **Off**, so that
-  the engine does not react to the opening posts. A controller selects the **Pause** pill and then
-  **Resume** to let the engine run. The demo is already **Live**, so there is no **Start exercise**
-  button.
+  **After a reset the console's pause pill reads ENGINE PAUSED** and white noise is **Off**, so that
+  the engine does not react to the opening posts. To let the engine run, a controller opens the pause
+  pill (it reads **ENGINE PAUSED**) and selects **Resume**, not **Pause**. The demo is normally
+  already **LIVE**, so there is usually no **Start exercise** button. If the header shows **STAGED**,
+  a controller selects **Start exercise** once.
 - **Test-DemoReady** is a read-only pre-flight check. It reports PASS, WARN or FAIL for health, the
   pause tier, the review queue, the AI provider (it expects the Fake provider), white noise, pins, the
   run sheet, media and the scenario clock. It changes nothing.
