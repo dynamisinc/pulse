@@ -1,0 +1,71 @@
+/**
+ * features/news/routes.tsx
+ * ---------------------------------------------------------------------------
+ * The news route table (news-network 02; NWS-011, NWS-015, NWS-003): the four paths under the
+ * channel's `/news` prefix, and the view each one renders.
+ *
+ *   /news                                  outlet index
+ *   /news/:outletSlug                      outlet home            (story 15)
+ *   /news/:outletSlug/section/:category    section page           (story 16: NOT BUILT)
+ *   /news/:outletSlug/:contentSlug         article permalink      (story 04)
+ *
+ * MATCHING IS BY SEGMENT COUNT. Three segments after `/news` is an article, four is a section
+ * (and only when the middle one is `section`); no slug is reserved, so an article slugged
+ * `section` is `/news/:outletSlug/section`, three segments, and resolves as an article.
+ *
+ * It is matched with `matchRoutes` against the router's location rather than a nested
+ * `<Routes>`: the channel element is mounted by the shell's channel router inside a catch-all
+ * route, and this keeps the table independent of what route context it is mounted under.
+ * Params come back decoded; matching is case-insensitive, like the router's.
+ *
+ * SECTION ROUTE. Story 16 does not exist, so the path is REGISTERED (so segment counting is
+ * right and `/section/x` never falls into the article route) but renders the participant
+ * `ChannelNotFound`. The masthead's section nav and each home category block link to it, so
+ * those links currently lead to a not-found (listed in the story report).
+ *
+ * Anything else (five or more segments, a bad path) is the same `ChannelNotFound`.
+ *
+ * World: participant. No COBRA, no MUI.
+ */
+
+import { ChannelNotFound } from '@/features/channels'
+import {
+  ArticleContainer,
+  OutletHomeContainer,
+  OutletIndexContainer,
+  type ArticleContainerProps,
+} from './containers'
+import { matchNewsRoute } from './routeTable'
+
+export interface NewsRouteViewProps {
+  readonly pathname: string
+  /** Test seams, passed to the containers. */
+  readonly stream?: ArticleContainerProps['stream']
+  readonly useViewTelemetry?: ArticleContainerProps['useViewTelemetry']
+}
+
+/** The view for `pathname`. Each container is keyed by its own params: no state crosses routes. */
+export function NewsRouteView({ pathname, stream, useViewTelemetry }: NewsRouteViewProps) {
+  const match = matchNewsRoute(pathname)
+  switch (match.kind) {
+    case 'index':
+      return <OutletIndexContainer />
+    case 'home':
+      return (
+        <OutletHomeContainer key={match.outletSlug} outletSlug={match.outletSlug} stream={stream} />
+      )
+    case 'article':
+      return (
+        <ArticleContainer
+          key={`${match.outletSlug}/${match.contentSlug}`}
+          outletSlug={match.outletSlug}
+          contentSlug={match.contentSlug}
+          stream={stream}
+          useViewTelemetry={useViewTelemetry}
+        />
+      )
+    case 'section':
+    case 'unknown':
+      return <ChannelNotFound />
+  }
+}

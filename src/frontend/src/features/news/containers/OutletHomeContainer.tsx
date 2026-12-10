@@ -1,0 +1,82 @@
+/**
+ * features/news/containers/OutletHomeContainer.tsx
+ * ---------------------------------------------------------------------------
+ * `/news/:outletSlug`: feeds `OutletHome` (story 15) from the foundation hooks (news-network 02;
+ * NWS-003, NWS-015, XC-001/002, NFR-002). The outlet comes from the exercise's enabled outlets
+ * (`useOutletLookup`); the stories from `useContentList({ channelId: 'news', outletSlug })`,
+ * which already merges retractions, revisions and live publishes.
+ *
+ * What renders, and where:
+ *  - outlet unknown / `news` disabled / the list's own 404: `ChannelNotFound`, OUTSIDE the
+ *    outlet scope (it keeps the exercise brand and reads the same for every case);
+ *  - outlets loading or failed: the exercise-brand `NewsLoading` / `NewsError` (retry);
+ *  - outlet known: `OutletSkinScope` around ONLY this subtree; loading and failure render under
+ *    the outlet's masthead (`OutletStatus`), never an empty home that says "no stories yet".
+ *
+ * OutletHome hand-off (its header comment): `pending` is stable and `onMergePending` idempotent
+ * (`useHomeArrivals`); `onLoadMore` returns the fetch's promise; `renderBreaking` is NOT set:
+ * the list summary has no `payload`, so `isBreaking` cannot fire from list data (do not fake it;
+ * the breaking slot is story 07). `featured` is not passed: OutletHome falls back to the first
+ * featured row in `items` (a second `featured=true` list would be a second stream subscription).
+ * `clutterSlot` is story 14's.
+ *
+ * The component is keyed by outlet slug by its caller, so one outlet's "known" set and focus
+ * state never carry to another.
+ *
+ * World: participant. No COBRA, no MUI.
+ */
+
+import {
+  ChannelNotFound,
+  OutletSkinScope,
+  useContentList,
+  type UseContentItemOptions,
+} from '@/features/channels'
+import { OutletHome } from '../home'
+import { NewsError, NewsLoading, OutletStatus } from './NewsStates'
+import { useFocusOnSettle, useNewsPageTitle } from './newsPageContext'
+import { useHomeArrivals } from './useHomeArrivals'
+import { useOutletLookup } from './useOutletLookup'
+
+export interface OutletHomeContainerProps {
+  readonly outletSlug: string
+  /** Test seam: an injected stream connection (stable identity). */
+  readonly stream?: UseContentItemOptions['stream']
+}
+
+export function OutletHomeContainer({ outletSlug, stream }: OutletHomeContainerProps) {
+  const lookup = useOutletLookup(outletSlug)
+  const list = useContentList({ channelId: 'news', outletSlug }, { stream })
+  const ready = lookup.kind === 'ready' && list.status === 'ready'
+  const arrivals = useHomeArrivals(list.items, list.status === 'ready', list.stream.clearNewItems)
+
+  const notFound = lookup.kind === 'not-found' || list.status === 'not-found'
+  const settled = notFound || lookup.kind === 'error' || (lookup.kind === 'ready' && list.status !== 'loading')
+  useNewsPageTitle(ready ? lookup.outlet.name : null)
+  useFocusOnSettle(settled)
+
+  if (notFound) return <ChannelNotFound />
+  if (lookup.kind === 'loading') return <NewsLoading />
+  if (lookup.kind === 'error') return <NewsError onRetry={lookup.retry} />
+
+  const { outlet } = lookup
+  return (
+    <OutletSkinScope outlet={outlet}>
+      {list.status === 'loading' && <OutletStatus outlet={outlet} kind="loading" />}
+      {list.status === 'error' && (
+        <OutletStatus outlet={outlet} kind="error" onRetry={() => void list.refetch()} />
+      )}
+      {list.status === 'ready' && (
+        <OutletHome
+          outlet={outlet}
+          items={arrivals.shown}
+          pending={arrivals.pending}
+          onMergePending={arrivals.mergePending}
+          hasMore={list.hasNextPage}
+          loadingMore={list.isFetchingNextPage}
+          onLoadMore={list.fetchNextPage}
+        />
+      )}
+    </OutletSkinScope>
+  )
+}
