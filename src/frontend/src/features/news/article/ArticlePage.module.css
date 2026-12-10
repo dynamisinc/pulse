@@ -1,0 +1,76 @@
+/*
+ * features/news/article/ArticlePage.module.css
+ * Story 04. The page frame: skip link, main and discussion footer. Skin variables only.
+ * No `overflow-x` clipping is used to hide overflow; the grid's `minmax(0, ...)` tracks
+ * are what prevent horizontal scroll at 320px.
+ */
+
+.page {
+  min-width: 0;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+}
+
+/* Off-screen until focused, then a visible, AA-contrast link at the top-left. */
+.skip {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 1000;
+  padding: 12px 16px;
+  min-height: 44px;
+  box-sizing: border-box;
+  background: var(--pulse-skin-text, #1c1c1c);
+  color: var(--pulse-skin-bg, #ffffff);
+  font-weight: 700;
+}
+
+.skip:focus,
+.skip:focus-visible {
+  top: 8px;
+  outline: 3px solid var(--pulse-skin-accent, #1f4e79);
+  outline-offset: 2px;
+}
+
+.main {
+  display: block;
+  min-width: 0;
+}
+
+.main:focus {
+  outline: none;
+}
+
+.footer {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 16px calc(var(--pulse-skin-space, 8px) * 4);
+  box-sizing: border-box;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+@media (min-width: 768px) {
+  .footer {
+    max-width: calc(680px + 48px);
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+.footerInner {
+  min-width: 0;
+}
+
+/* With a rail the footer shares the body's column: the 680px measure at the well's left edge. */
+@media (min-width: 1116px) {
+  .footer[data-rail='true'] {
+    max-width: 1140px;
+  }
+
+  .footer[data-rail='true'] .footerInner {
+    max-width: 680px;
+  }
+}

@@ -1,0 +1,111 @@
+/*
+ * features/news/article/states/states.module.css
+ * Story 04 page states: skeleton (head block height reserved), error with retry, and the
+ * "no longer available" fallback. Skin variables only, neutral fallbacks.
+ */
+
+.state {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: calc(var(--pulse-skin-space, 8px) * 3) 16px calc(var(--pulse-skin-space, 8px) * 6);
+  box-sizing: border-box;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  font-size: var(--pulse-skin-body-size, max(1rem, 16px));
+}
+
+.title {
+  margin: 0 0 calc(var(--pulse-skin-space, 8px) * 1.5);
+  font-family: var(--pulse-skin-font-hed, system-ui, sans-serif);
+  font-size: clamp(1.5rem, 1.2rem + 1.5vw, 2.25rem);
+  line-height: 1.15;
+  text-transform: var(--pulse-skin-hed-transform, none);
+  font-variant-caps: var(--pulse-skin-hed-caps, normal);
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0 0 calc(var(--pulse-skin-space, 8px) * 2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.retry {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 calc(var(--pulse-skin-space, 8px) * 2.5);
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-accent, #1f4e79);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-accent, #1f4e79);
+  color: var(--pulse-skin-on-accent, #ffffff);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 2px;
+}
+
+/* Skeleton: the head block's footprint is reserved so content swaps in without a shift. */
+.skeleton {
+  /* Roughly a kicker, a two-line headline, a dek and the byline row. */
+  min-height: 15rem;
+}
+
+.bar {
+  display: block;
+  height: 1rem;
+  margin-bottom: calc(var(--pulse-skin-space, 8px) * 1.5);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-rule, #c9ced4);
+}
+
+.barKicker {
+  width: 30%;
+}
+
+.barHeadline {
+  height: 2.25rem;
+  width: 100%;
+}
+
+.barHeadlineShort {
+  height: 2.25rem;
+  width: 70%;
+}
+
+.barDek {
+  width: 90%;
+}
+
+.barMeta {
+  width: 50%;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
+}

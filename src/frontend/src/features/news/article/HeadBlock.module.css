@@ -1,0 +1,85 @@
+/*
+ * features/news/article/HeadBlock.module.css
+ * Story 04. Kicker, headline, dek and the byline / dateline / share row. Mobile-first; every
+ * face, colour and space is a skin custom property (F13) with a neutral fallback. No skin key
+ * appears here.
+ */
+
+.head {
+  min-width: 0;
+  padding-top: calc(var(--pulse-skin-space, 8px) * 2);
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+.kicker {
+  margin: 0 0 calc(var(--pulse-skin-space, 8px) * 0.75);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  color: var(--pulse-skin-text, #1c1c1c);
+  overflow-wrap: anywhere;
+}
+
+.kicker[data-kicker-case='uppercase'] {
+  text-transform: uppercase;
+}
+
+.kicker[data-kicker-case='small-caps'] {
+  font-variant-caps: small-caps;
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--pulse-skin-font-hed, system-ui, sans-serif);
+  font-size: clamp(1.75rem, 1.35rem + 2vw, 2.75rem);
+  font-weight: 700;
+  line-height: 1.12;
+  text-transform: var(--pulse-skin-hed-transform, none);
+  font-variant-caps: var(--pulse-skin-hed-caps, normal);
+  color: var(--pulse-skin-text, #1c1c1c);
+  overflow-wrap: anywhere;
+}
+
+.dek {
+  margin: calc(var(--pulse-skin-space, 8px) * 1.25) 0 0;
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: clamp(1.125rem, 1.05rem + 0.5vw, 1.375rem);
+  line-height: 1.35;
+  color: var(--pulse-skin-text, #1c1c1c);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pulse-skin-space, 8px) * 0.5) calc(var(--pulse-skin-space, 8px) * 1.5);
+  margin-top: calc(var(--pulse-skin-space, 8px) * 1.5);
+  padding: var(--pulse-skin-space, 8px) 0;
+  border-top: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  font-size: 0.875rem;
+  color: var(--pulse-skin-ext-news-meta-color, var(--pulse-skin-text, #1c1c1c));
+}
+
+.byline,
+.stamp {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.byline {
+  font-weight: 700;
+}
+
+.place {
+  font-weight: 700;
+}
+
+.share {
+  margin-left: auto;
+}
