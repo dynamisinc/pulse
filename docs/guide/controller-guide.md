@@ -31,8 +31,8 @@ Pulse has two visual worlds, and they are designed so you can never mistake one 
 What this means for you:
 
 - **Participants never see who is behind a post.** A post you write as @FairhavenWater looks to them exactly like
-  any other @FairhavenWater post. The origin line (**SIMCELL · MANUAL** on a post a controller wrote) and the
-  operator label appear only in the console.
+  any other @FairhavenWater post. The origin line (**SIMCELL · MANUAL** on a post a controller wrote) and your
+  role label appear only in the console.
 - **Never show the console to participants.** If you need to see what they see, use **Preview as participant**
   (below), or keep a separate participant device signed in.
 - **The console header has a classification line** (`UNCLASSIFIED // FOUO`) and the words **Controller Console**.
@@ -47,8 +47,8 @@ while the world is frozen. Pressing **Start exercise** does not start it; see
 The console shows both, Cadence-style:
 
 - The staff header shows a **SCENARIO** clock and a **LOCAL** wall clock side by side.
-- When you compose a post, the panel shows **SCENARIO**, **WALL·UTC** and **OPERATOR** (the operator label). Only
-  the scenario time is stamped on the post.
+- When you compose a post, the panel shows **SCENARIO**, **WALL·UTC** and **OPERATOR** (your role). Only the
+  scenario time is stamped on the post.
 - The run sheet and Live world show scenario times (Live world names the time zone: **SCENARIO TIME · …**).
 
 > **Tip:** When you brief a time to players or evaluators, use the scenario clock in the header, never your
@@ -108,9 +108,9 @@ From top to bottom, left to right:
 
 | Area | What it is |
 |---|---|
-| **Staff header** (navy bar) | Surface menu, exercise name with a role label beside it, **SCENARIO** and **LOCAL** clocks, the exercise **state pill**, **Preview as participant**, **Sign out** |
+| **Staff header** (navy bar) | Surface menu, exercise name with your role beneath it (for example **CONTROLLER**), **SCENARIO** and **LOCAL** clocks, the exercise **state pill**, **Preview as participant**, **Sign out** |
 | **Engine bar** | The always-visible engine switch (**ENGINE · LIVE** / **ENGINE · SUGGEST-ONLY** / **ENGINE · STOPPED**), the demand meter, the "need review" count and **Swamped mode** (see [section 10](#10-the-ai-engine)) |
-| **Title row** | **CONTROLLER CONSOLE**, **Start exercise** / **End exercise**, **Export posts**, **Exercise report**, the operator label |
+| **Title row** | **CONTROLLER CONSOLE**, **Start exercise** / **End exercise**, **Export posts**, **Exercise report**, your role |
 | **Shortcut strip** | A reminder: <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> **Post as a persona** |
 | **Steering row** | The **Pause** pill, the **White noise** control, and the storyline escalation dial |
 | **LIVE WORLD** (left column) | Every post in the exercise, newest first, with **Reply as…**, **Pin for everyone** and **Take down** |
@@ -118,15 +118,20 @@ From top to bottom, left to right:
 | **REVIEW QUEUE** (far right) | Drafts from the AI engine waiting for your decision |
 | **Toolstrip** (right edge) | **PERSONAS** (opens the persona search), **ENGINE** (engine settings), **USAGE** (AI usage), **ADMIN** (participant login triage) |
 
-> **Rolling out:** the role label beside the exercise name is changing to show the signed-in person's own role
-> and name. Until that reaches your server it reads the same for every staff member, so do not use it to check who
-> is signed in or which role you hold.
+**The role label.** The line under the exercise name in the header shows the role you hold on this exercise:
+**CONTROLLER**, **LEAD CONTROLLER**, **PLANNER** or **EVALUATOR**. The title row, and **OPERATOR** in the composer,
+show the same role. Pulse shows your role here, not your name.
 
-**Evaluators** can open the same console in a read-only form. They see a **View only** chip, and every control that
-changes the exercise is absent. They can still export posts and open the exercise report. This read-only console
-and the **Exercise Report** ([section 12](#12-after-the-exercise-export-and-report)) are the evaluator's working
-screens. If the screen menu still lists an **Evaluator Dashboard**, do not use it: it shows sample data, not your
-exercise. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse.
+**Evaluators** land on this same console, in a read-only form, when they sign in. They see a **View only** chip, and
+every control that changes the exercise is absent. They can still export posts and open the **Exercise Report**
+([section 12](#12-after-the-exercise-export-and-report)). Pulse has nowhere to record evaluator notes, so
+evaluators keep their notes outside Pulse.
+
+**Planners** can open the console too. They see a chip reading **Planner: content only. Conduct is
+controller-only**. A planner can add, edit, delete, reorder and import run sheet items and edit personas, and while
+the exercise is still in **Build** can post as a persona and pin. A planner cannot start or end the exercise, fire,
+hold or skip injects, take down posts, set white noise, pause or freeze, or act on the review queue. The
+**Exercise Report** screen is for controllers and evaluators.
 
 ## 3. Before StartEx, starting and ending
 
@@ -155,8 +160,9 @@ Walk this list before every StartEx. It takes about ten minutes.
 1. In the title row, select **Start exercise**. The button is offered only while the exercise is **STAGED**.
 2. The button reads **Starting…** for a moment, then the header state pill changes from **STAGED** to **LIVE**.
 
-That is all Start does: it records that the exercise is now live. From then on **Freeze world** works
-([section 9](#9-pausing-and-freezing)); before Start, Pulse refuses a Freeze.
+Start moves the exercise to **Live**. That does two things: ambient chatter can now publish
+([section 10](#ambient-chatter)), and **Freeze world** now works ([section 9](#9-pausing-and-freezing)). Before
+Start, ambient chatter does not publish and Pulse refuses a Freeze.
 
 > **Important: Start exercise does not start the scenario clock, and it fires nothing.** Nothing on the run sheet
 > goes out until you fire it ([section 5](#5-the-run-sheet)).
@@ -170,10 +176,15 @@ That is all Start does: it records that the exercise is now live. From then on *
 >   **Stopped: the clock is not running** when you set a level. Ask Dynamis support to set up the engine before
 >   exercise day.
 >
-> **In the shared demo exercise** the demo reset sets up the engine, so the scenario clock is already
-> running when you open the console. The reset does not change the exercise state and Start cannot be undone, so
-> once the demo has been started it stays **LIVE**: you see **End exercise** and no **Start exercise** button.
-> Do not press **End exercise** there (see [Ending the exercise](#ending-the-exercise-endex)).
+> **In the shared demo exercise** you will not see a **Start exercise** button. The demo is already **LIVE**, and
+> a reset does not change that: Start cannot be undone, so the button never comes back. What you see after a reset:
+>
+> - The scenario clock is already running, because the reset sets up the engine.
+> - The **Pause** pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so
+>   that it does not react to the opening posts. To let the engine run, select the **Pause** pill, then
+>   **Resume**, and check that the engine switch reads the mode you want ([section 10](#10-the-ai-engine)). Set
+>   a white noise level if you want background chatter.
+> - **End exercise** is on screen. Do not press it (see [Ending the exercise](#ending-the-exercise-endex)).
 
 Next to **Start exercise** a short line shows the planner's readiness check, for example "Readiness: all
 blocking items done" or "Readiness: 2 blocking items open — starting is still allowed". It is information
@@ -247,8 +258,8 @@ back on **End exercise**.
 
 ### Who can start and end
 
-Only **controllers** see **Start exercise** and **End exercise**. Evaluators and planners do not see them, and Pulse
-refuses those actions from any other role. Staging the exercise and archiving it are planner tasks; a planner
+Only **controllers** see **Start exercise** and **End exercise**. Evaluators and planners can open the console
+but do not see them, and Pulse refuses those actions from any other role. Staging the exercise and archiving it are planner tasks; a planner
 stages it from **Exercise Settings**, under **Readiness** (see the
 [Planner guide](planner-guide.md#staging-the-exercise)). Treat StartEx and
 EndEx as a controller call made on the exercise director's word, exactly as you would in Cadence.
@@ -585,8 +596,8 @@ The **Pause** pill in the steering row shows the current state in words: **RUNNI
 | Tier | What stops | Scenario clock | What participants see |
 |---|---|---|---|
 | **Pause injects** ("World keeps living") | Bursts in progress are suspended. Manual **Fire** still works. White noise and the AI engine carry on | Keeps running | Nothing changes. They can still post |
-| **Pause engine** ("No new AI content") | The AI engine starts no new drafts, and ambient chatter does not publish. Firing and white noise carry on | Keeps running | Nothing changes. They can still post |
-| **Freeze world** ("Participants notice — guarded") | Firing, bursts, white noise and the engine. Pulse refuses participants' posts on the server (see the note below) | **Stops** | A holding page |
+| **Pause engine** ("No new AI content") | The AI engine starts no new drafts, and ambient chatter does not publish. Drafts already in the review queue can still be approved. Firing and white noise carry on | Keeps running | Nothing changes. They can still post |
+| **Freeze world** ("Participants notice — guarded") | Firing, bursts and white noise. The AI engine starts no new drafts, and ambient chatter does not publish. Drafts already in the review queue can still be approved. Pulse refuses participants' posts on the server (see the notes below) | **Stops** | A holding page |
 
 ### To pause injects or the engine
 
@@ -625,6 +636,21 @@ Participants see the holding page at once, without refreshing, and it stays if t
 > mean it to be there.
 >
 > **Pause injects** and **Pause engine** refuse nothing from participants or from **post as persona**.
+
+> **Note: no pause tier stops you approving a draft.** "The engine stops" means that the engine writes no new
+> drafts and ambient chatter does not publish. It does not lock the review queue. In every tier, **WORLD FROZEN**
+> included, **Approve**, **Edit** with **Send in-character**, and **Batch approve** still publish the draft at
+> once. A draft approved during a Freeze goes into the frozen world, stamped with the minute the clock froze at,
+> and is in the feed when you resume. Leave the review queue alone until you resume, unless you mean the post to
+> be there.
+>
+> Countdowns behave differently in the two tiers:
+>
+> - **Freeze world:** a **Delayed-auto** countdown runs on the scenario clock, so it stops with the clock. Nothing
+>   is auto-sent during a Freeze, even with **Swamped mode** on. The countdown carries on when you resume.
+> - **Pause engine:** the scenario clock keeps running, so countdowns keep running. Choosing **Pause engine**
+>   also sets the engine switch to **ENGINE · STOPPED**. While it reads that, a countdown that runs out is held for
+>   you and not posted, even with **Swamped mode** on.
 
 #### On a tablet
 
@@ -764,8 +790,8 @@ keep the current mode. The confirmation also appears when Autonomous is already 
 Autonomous, or widening it, needs the lead controller: Pulse refuses it from anyone else. Lowering stays open to any
 controller.
 
-**Autonomous may be unavailable.** Autonomous ambient posting needs separate sign-off for each environment
-(PROVIDER-GOVERNANCE §8 amendment 2, not yet signed). Until it is signed, the **Autonomous** option is greyed out with a
+**Autonomous may be unavailable.** Autonomous ambient posting needs separate sign-off for each environment, and
+that sign-off has not been given yet. Until it is, the **Autonomous** option is greyed out with a
 note explaining why; **Review** is still available. Autonomous is also refused while the kill switch is in either mode,
 the engine is degraded, or the exercise is cut to Fake. Saving then shows the reason and the mode stays as it was.
 
@@ -916,7 +942,8 @@ shape, and what you can do stays the same.
   shows the current storyline target and noise level in a line; tap it to open the controls.
 - **More.** **Export posts** and **Exercise report** are under the **...** button in the title row.
 
-An evaluator sees the same read-only console on a tablet as on a desktop. A planner cannot open the console.
+An evaluator sees the same read-only console on a tablet as on a desktop, and a planner the same content-only
+console.
 
 ![The console on an iPad in landscape at 1180 pixels wide: the command band with the engine switch, Running and End exercise, then Live world, Run sheet and the docked Review queue side by side, with the toolstrip on the right](img/console-overview-tablet.png)
 
@@ -930,7 +957,8 @@ queue is docked below them.*
 
 ### The header, toolstrip and flyouts on a tablet
 
-- **Always visible in the header:** the exercise name and its role label, the **SCENARIO** clock, the state
+- **Always visible in the header:** the exercise name and your role (for example **CONTROLLER**), the
+  **SCENARIO** clock, the state
   pill (**LIVE**, **INJECTS PAUSED**, **ENGINE PAUSED**, **WORLD FROZEN**; it always has a dot and
   words, never colour alone) and `UNCLASSIFIED // FOUO`. On a narrow portrait screen the state pill
   and the marking stack in one cell.
