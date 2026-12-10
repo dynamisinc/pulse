@@ -67,7 +67,7 @@ export function HeadBlock({ item, skin, share: Share }: HeadBlockProps) {
         </p>
         {Share !== undefined && (
           <div className={styles.share} data-article-share>
-            <SlotBoundary slot="share"><Share item={item} skin={skin} /></SlotBoundary>
+            <SlotBoundary slot="share" key={item.id}><Share item={item} skin={skin} /></SlotBoundary>
           </div>
         )}
       </div>

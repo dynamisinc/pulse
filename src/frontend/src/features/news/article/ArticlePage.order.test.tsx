@@ -3,7 +3,7 @@
  * Rendered under two REAL skins (Newsline 7, Courier-Ledger) and three FAKE token files
  * (National Wire, The Scoop, a fifth outlet), since the other real token files are not on main.
  */
-import { screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { useEffect, useRef } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -212,4 +212,76 @@ describe('a throwing slot (review L3)', () => {
       }
     },
   )
+})
+
+describe('slot failure isolation (review M1, M2)', () => {
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+  it('a slot that threw on article A renders again for article B (reset per item)', () => {
+    const spy = quiet()
+    try {
+      const B = { ...FULL_ARTICLE, id: 'article-b', slug: 'b' }
+      function Flaky({ item }: { item: { id: string } }) {
+        if (item.id === FULL_ARTICLE.id) throw new Error('A fails')
+        return <div data-testid="flaky">ok</div>
+      }
+      const view = renderArticle({ item: FULL_ARTICLE, hero: Flaky })
+      expect(screen.queryByTestId('flaky')).toBeNull()
+      view.rerender(
+        <MemoryRouter>
+          <SkinScope scopeId="outlet-newsline-7" tokens={NEUTRAL_SKIN_TOKENS}>
+            <ArticlePage outlet={OUTLET} item={B} hero={Flaky} />
+          </SkinScope>
+        </MemoryRouter>,
+      )
+      expect(screen.getByTestId('flaky')).toBeInTheDocument()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('a throwing telemetry hook leaves the article standing', () => {
+    const spy = quiet()
+    try {
+      const boom = () => { throw new Error('analytics down') }
+      const { container } = renderArticle({ ...ALL_SLOTS, useViewTelemetry: boom })
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
+      expect(container.querySelector('[data-testid="sanitized-body"]')).not.toBeNull()
+      expect(container.querySelector('[data-testid="slot-footer"]')).not.toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('logs a slot failure in development only', async () => {
+    const { SlotBoundary } = await import('./SlotBoundary')
+    const spy = quiet()
+    try {
+      const Boom = () => { throw new Error('x') }
+      vi.stubEnv('DEV', false)
+      const prod = render(<SlotBoundary slot="s"><Boom /></SlotBoundary>)
+      prod.unmount()
+      const prodLogs = spy.mock.calls.filter(call => String(call[0]).includes('"s" slot')).length
+      vi.stubEnv('DEV', true)
+      render(<SlotBoundary slot="s"><Boom /></SlotBoundary>)
+      const devLogs = spy.mock.calls.filter(call => String(call[0]).includes('"s" slot')).length
+      expect(prodLogs).toBe(0)
+      expect(devLogs).toBe(1)
+    } finally {
+      vi.unstubAllEnvs()
+      spy.mockRestore()
+    }
+  })
+
+  it('SlotBoundary renders its fallback when given one', async () => {
+    const { SlotBoundary } = await import('./SlotBoundary')
+    const spy = quiet()
+    try {
+      const Boom = () => { throw new Error('x') }
+      render(<SlotBoundary slot="s" fallback={<p>fallback</p>}><Boom /></SlotBoundary>)
+      expect(screen.getByText('fallback')).toBeInTheDocument()
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

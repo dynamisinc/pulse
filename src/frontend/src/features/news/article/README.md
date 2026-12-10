@@ -19,6 +19,24 @@ Participant world. Skin CSS variables only; no COBRA, no MUI components.
 - An `item` in hand always wins over `isLoading` / `isError` (a failed background refetch never
   replaces an article).
 
+## Container obligations (story 02 mount, test it there)
+
+- The container must NEVER pass a previous item while a different permalink is loading: no
+  `placeholderData` / `keepPreviousData` across slugs. Because an `item` in hand beats
+  `isLoading` / `isError`, article A would otherwise show under URL B and the view would be
+  attributed to A. Key the page on the slug, or clear the item when the slug changes.
+  The mount story must include a test for this (navigate A -> B: no A content, no A view).
+- A retracted read renders the page's own `h1` ("This story is no longer available"); the
+  injected tombstone (08) renders beneath it and must not render an `h1`. If it throws, the
+  `h1` stays and `main` is non-empty.
+- Every injected slot, and the telemetry hook, sits in a `SlotBoundary` keyed on the item id: a
+  throw renders nothing (logged in development only) and resets when the item changes.
+
+## Static scan
+
+`article.static.test.ts` bans wall-clock spellings in `features/news/**`. It is a tripwire, not a
+proof: it does not catch aliasing such as `const D = Date`.
+
 ## Grid deviation (M4)
 
 The rail sits beside the body from 1116px, not the AC's literal 1024px: 680 + 340 + 48 gap +

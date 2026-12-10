@@ -2,6 +2,9 @@
  * Static rules over `features/news/**` for story 04: scenario time only (COR-053), no
  * wall-clock APIs; and the article folder stays participant-world with no reader-visible
  * telemetry vocabulary. Read off disk, so it covers every news story's files.
+ *
+ * The wall-clock scan is a TRIPWIRE, not a proof: it catches the direct spellings but not
+ * aliasing (`const D = Date`) or computed access.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -21,7 +24,8 @@ const WALL_CLOCK: readonly RegExp[] = [
   /\bperformance\.now\b/,
   /\bIntl\.DateTimeFormat\b/,
   /\bIntl\.RelativeTimeFormat\b/,
-  /(?<![.\w])Date\s*\(/,
+  // A bare `Date(` call: after an operator, never inside prose like "Updated Date (optional)".
+  /(?:[=(,:?]|\breturn|=>)\s*Date\s*\(/,
   /\.to(Time|Date|UTC|GMT|ISO)String\s*\(/,
   /\.get(UTC)?(Hours|Minutes|Seconds|Day|Date|Month|FullYear)\s*\(/,
 ]
@@ -40,6 +44,7 @@ describe('features/news scenario time (COR-053)', () => {
 describe('wall-clock guard self-test', () => {
   it.each([
     'const a = Date()',
+    'return Date()',
     'x.toTimeString()',
     'x.toDateString()',
     'x.toUTCString()',
@@ -48,6 +53,12 @@ describe('wall-clock guard self-test', () => {
     'new Intl.RelativeTimeFormat()',
   ])('rejects %s', snippet => {
     expect(WALL_CLOCK.some(pattern => pattern.test(snippet))).toBe(true)
+  })
+})
+
+describe('wall-clock guard text-safety', () => {
+  it('does not trip on ordinary text', () => {
+    expect(WALL_CLOCK.some(pattern => pattern.test('<label>Updated Date (optional)</label>'))).toBe(false)
   })
 })
 

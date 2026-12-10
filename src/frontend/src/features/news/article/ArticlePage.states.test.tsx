@@ -106,3 +106,34 @@ describe('no item, not loading, not an error (review L4)', () => {
     expect(container.querySelector('main')?.textContent).not.toBe('')
   })
 })
+
+describe('retracted with a real tombstone slot (review H1)', () => {
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+  it('the page owns the h1; a tombstone without an h1 renders beneath it', () => {
+    const { container } = renderArticle({ item: MOCK_RETRACTED_RELEASE, tombstone: tombstoneStub })
+    expect(container.querySelectorAll('h1')).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('no longer available')
+    const h1 = container.querySelector('h1') as Element
+    const slot = screen.getByTestId('tombstone')
+    expect(h1.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a throwing tombstone leaves exactly one h1, a non-empty main and no article content', () => {
+    const spy = quiet()
+    try {
+      const Boom = () => { throw new Error('tombstone failed') }
+      const { container } = renderArticle({
+        ...ALL_SLOTS,
+        item: MOCK_RETRACTED_RELEASE,
+        tombstone: Boom,
+      })
+      expect(container.querySelectorAll('h1')).toHaveLength(1)
+      expect(container.querySelector('main')?.textContent).toBe('This story is no longer available')
+      expect(container.querySelector('[data-testid="sanitized-body"]')).toBeNull()
+      expect(container.querySelector('[data-testid^="slot-"]')).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})

@@ -31,7 +31,9 @@
  * outlet's voice; neither -> the minimal unavailable state. Every state has exactly one `h1`
  * and a non-empty `main`. A `retracted` read -> the injected `tombstone` slot (08) or a
  * minimal "no longer available" with nothing else. Not-found is the container's
- * (`ChannelNotFound`). Drafts and scheduled items never reach this component (the participant DTO has no such state).
+ * (`ChannelNotFound`). Drafts and scheduled items never reach this component (the participant
+ * DTO has no such state). A retracted read: the PAGE renders the `h1`; the injected `tombstone`
+ * (08) renders beneath it.
  *
  * TELEMETRY (NWS-030). `useViewTelemetry` is an injected hook (foundation 15's
  * `useContentViewTelemetry`, wired by story 02), mounted once per published item by an
@@ -153,9 +155,17 @@ export function ArticlePage({
   let main: ReactNode
   let published: ChannelContentDto | null = null
   if (item !== undefined && !isPublished(item)) {
-    main = Tombstone !== undefined
-      ? <SlotBoundary slot="tombstone"><Tombstone item={item} skin={skin} /></SlotBoundary>
-      : <ArticleUnavailable />
+    // The PAGE always owns the retracted state's `h1` and a non-empty body; the injected
+    // tombstone (08) renders beneath it as extra content, and a throwing one leaves just this.
+    main = (
+      <ArticleUnavailable>
+        {Tombstone !== undefined && (
+          <SlotBoundary slot="tombstone" key={item.id} fallback={null}>
+            <Tombstone item={item} skin={skin} />
+          </SlotBoundary>
+        )}
+      </ArticleUnavailable>
+    )
   } else if (item !== undefined) {
     published = item
     const hasRail = skin.layout.rail && Rail !== undefined
@@ -165,14 +175,14 @@ export function ArticlePage({
         railLabel={railLabel ?? `More from ${outlet.name}`}
         head={<HeadBlock item={item} skin={skin} share={share} />}
         hero={Hero !== undefined
-          ? <SlotBoundary slot="hero"><Hero item={item} skin={skin} /></SlotBoundary>
+          ? <SlotBoundary slot="hero" key={item.id}><Hero item={item} skin={skin} /></SlotBoundary>
           : null}
         body={<ArticleBody item={item} onEmbedOpen={onEmbedOpen} />}
         correction={Correction !== undefined
-          ? <SlotBoundary slot="correction"><Correction item={item} skin={skin} /></SlotBoundary>
+          ? <SlotBoundary slot="correction" key={item.id}><Correction item={item} skin={skin} /></SlotBoundary>
           : null}
         rail={Rail !== undefined
-          ? <SlotBoundary slot="rail"><Rail item={item} skin={skin} /></SlotBoundary>
+          ? <SlotBoundary slot="rail" key={item.id}><Rail item={item} skin={skin} /></SlotBoundary>
           : null}
       />
     )
@@ -194,7 +204,7 @@ export function ArticlePage({
         <OutletMasthead outlet={outlet} />
       </header>
       {published !== null && Breaking !== undefined && (
-        <SlotBoundary slot="breaking"><Breaking item={published} skin={skin} /></SlotBoundary>
+        <SlotBoundary slot="breaking" key={published.id}><Breaking item={published} skin={skin} /></SlotBoundary>
       )}
       <main id={ARTICLE_MAIN_ID} ref={mainRef} tabIndex={-1} className={styles.main}>
         {main}
@@ -206,12 +216,16 @@ export function ArticlePage({
           data-rail={skin.layout.rail && Rail !== undefined ? 'true' : 'false'}
         >
           <div className={styles.footerInner}>
-            <SlotBoundary slot="footer"><Footer item={published} skin={skin} /></SlotBoundary>
+            <SlotBoundary slot="footer" key={published.id}><Footer item={published} skin={skin} /></SlotBoundary>
           </div>
         </footer>
       )}
       {published !== null && useViewTelemetry !== undefined && (
-        <ViewTelemetry key={published.id} item={published} useViewTelemetry={useViewTelemetry} />
+        // Keyed per item (remount on a swap) and inside a boundary: a throwing analytics hook
+        // must never take the article down.
+        <SlotBoundary slot="telemetry" key={published.id}>
+          <ViewTelemetry item={published} useViewTelemetry={useViewTelemetry} />
+        </SlotBoundary>
       )}
     </div>
   )
