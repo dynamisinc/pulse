@@ -18,35 +18,45 @@
  * A 404 is data (`fetchContentItem`), so it never reaches an error boundary.
  *
  * STREAM (FC-5), scoped to this permalink:
- *   - `ContentRevised`: the frame has no body, so the item is REFETCHED.
- *   - `ContentRetracted`: any in-flight read is cancelled, the cached item is
- *     swapped for its tombstone IN PLACE (no flash of the article), then the
- *     item is revalidated so a stale read can never bring the article back.
+ *   - `ContentRevised`: the frame has no body, so the item is REFETCHED (through
+ *     the per-hook throttle, `cacheWrite.ts`; a running read is never cancelled).
+ *   - `ContentRetracted`: the cached item is swapped for its tombstone AT ONCE
+ *     (no flash of the article) and the retraction is remembered locally, so a
+ *     read that was already in flight (and resolves with the stale body) can
+ *     never bring the article back; one follow-up revalidation lands after it.
  *   - `ContentPublished` for this permalink (a restore, or a draft that just
- *     went live under a cached 404): refetched.
+ *     went live under a cached 404): refetched, and the local retraction is
+ *     forgotten.
  *   - a reconnect after a gap (`onResync`): refetched.
+ *   - frames are bound to the exercise (a frame received before a switch is
+ *     dropped) and `refetchOnMount: 'always'`: a re-opened article shows its
+ *     cached copy but always revalidates (a retraction missed while closed
+ *     must not survive in the cache).
+ * Result: `{ status, item, tombstone, isFetching, error, refetch }`, memoized
+ * with correct dependencies.
  */
 
-import { useMemo } from 'react'
-import {
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type {
   ChannelContentDto,
   ChannelContentTombstoneDto,
   ChannelId,
+  ContentRetractedDto,
 } from '../contract'
+import {
+  applyToCache,
+  createRefetchScheduler,
+  isFetchingKey,
+  reportMergeError,
+  type RefetchScheduler,
+} from './cacheWrite'
 import { fetchContentItem, type ContentReadResult } from './contentApi'
 import { contentItemKey } from './queryKeys'
-import { writeCache } from './cacheWrite'
-import { retractContent } from './streamMerge'
-import {
-  useChannelStream,
-  type UseChannelStreamOptions,
-} from './useChannelStream'
+import { retractContent, toTombstone } from './streamMerge'
+import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
+import { useExerciseBoundFrames } from './useExerciseBoundFrames'
 
 export type ContentItemStatus = 'loading' | 'found' | 'tombstone' | 'not-found' | 'error'
 
@@ -61,16 +71,9 @@ export interface UseContentItemResult {
   readonly item: ChannelContentDto | undefined
   /** Set when `status` is `tombstone`. */
   readonly tombstone: ChannelContentTombstoneDto | undefined
-  /** The underlying query, for `refetch` / `isFetching`. */
-  readonly query: UseQueryResult<ContentReadResult>
-}
-
-function statusOf(query: UseQueryResult<ContentReadResult>): ContentItemStatus {
-  const data = query.data
-  // A failed background refetch keeps what is on screen: error only when there is nothing to show.
-  if (data === undefined) return query.isError ? 'error' : 'loading'
-  if (data.status === 'not-found') return 'not-found'
-  return data.content.state === 'published' ? 'found' : 'tombstone'
+  readonly isFetching: boolean
+  readonly error: Error | null
+  readonly refetch: () => Promise<unknown>
 }
 
 export function useContentItem(
@@ -81,61 +84,98 @@ export function useContentItem(
 ): UseContentItemResult {
   const { exerciseId } = useExerciseContext()
   const queryClient = useQueryClient()
-  const queryKey = contentItemKey(exerciseId, channelId, outletSlug, contentSlug)
+  const queryKey = useMemo(
+    () => contentItemKey(exerciseId, channelId, outletSlug, contentSlug),
+    [exerciseId, channelId, outletSlug, contentSlug],
+  )
+  const keyId = JSON.stringify(queryKey)
   const permalink = `/${channelId}/${outletSlug}/${contentSlug}`
   const enabled = outletSlug.length > 0 && contentSlug.length > 0
 
   const query = useQuery({
     queryKey,
-    queryFn: () => fetchContentItem(channelId, outletSlug, contentSlug),
+    queryFn: ({ signal }) => fetchContentItem(channelId, outletSlug, contentSlug, signal),
     enabled,
+    refetchOnMount: 'always',
   })
 
-  const refetch = (): void => {
-    void queryClient.invalidateQueries({ queryKey })
-  }
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, queryKey])
+
+  // The retraction received while this key was mounted: a read already in flight may still
+  // resolve with the stale published body, which must not show.
+  const [retraction, setRetraction] = useState<{
+    key: string
+    frame: ContentRetractedDto | null
+  }>({ key: keyId, frame: null })
+  const retractionFrame = retraction.key === keyId ? retraction.frame : null
+
+  const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
   useChannelStream({
     channelId,
     outletSlug,
     ...options.stream,
+    scheduleFrame: frames,
     enabled: enabled && options.stream?.enabled !== false,
     onPublished: item => {
-      if (item.permalink === permalink) refetch()
+      if (item.permalink !== permalink) return
+      setRetraction({ key: keyId, frame: null })
+      schedulerRef.current?.schedule()
     },
     onRevised: frame => {
-      if (frame.permalink === permalink) refetch()
+      if (frame.permalink === permalink) schedulerRef.current?.schedule()
     },
     onRetracted: frame => {
       if (frame.permalink !== permalink) return
-      // Cancel an in-flight read first (it would overwrite the tombstone with the stale body),
-      // set the tombstone in place, then let the server's truth land.
-      void writeCache<ContentReadResult>(
-        queryClient,
-        queryKey,
-        data => {
+      setRetraction({ key: keyId, frame })
+      try {
+        applyToCache<ContentReadResult>(queryClient, queryKey, data => {
           if (data.status !== 'found') return data
           const content = retractContent(data.content, frame)
           return content === data.content ? data : { status: 'found', content }
-        },
-        { refetchAfter: true },
-      )
+        })
+      } catch (error) {
+        reportMergeError(error)
+      }
+      // One revalidation after any running read settles (or now, if none is running).
+      const scheduler = schedulerRef.current
+      if (isFetchingKey(queryClient, queryKey)) scheduler?.refetchAfterSettle()
+      else scheduler?.schedule()
     },
-    onResync: refetch,
+    onResync: () => schedulerRef.current?.schedule(),
   })
 
-  const { data, isError, isFetching, error } = query
-  // `query` is a fresh tracking wrapper on every render, so it is NOT a dependency: the memo
-  // refreshes it whenever any of the state a caller reads through it changes.
-  /* eslint-disable react-hooks/exhaustive-deps */
+  const { data, isError, isFetching, error, refetch } = query
   return useMemo(() => {
-    const content = query.data?.status === 'found' ? query.data.content : undefined
+    let content = data?.status === 'found' ? data.content : undefined
+    if (
+      retractionFrame !== null && content?.state === 'published' && content.id === retractionFrame.id
+    ) {
+      content = toTombstone(content, retractionFrame)
+    }
+    let status: ContentItemStatus = 'loading'
+    if (data === undefined) {
+      if (isError) status = 'error'
+    } else if (data.status === 'not-found') {
+      status = 'not-found'
+    } else {
+      status = content?.state === 'published' ? 'found' : 'tombstone'
+    }
     return {
-      status: statusOf(query),
+      status,
       item: content?.state === 'published' ? content : undefined,
       tombstone: content?.state === 'retracted' ? content : undefined,
-      query,
+      isFetching,
+      error,
+      refetch,
     }
-  }, [data, isError, isFetching, error])
-  /* eslint-enable react-hooks/exhaustive-deps */
+  }, [data, isError, isFetching, error, refetch, retractionFrame])
 }

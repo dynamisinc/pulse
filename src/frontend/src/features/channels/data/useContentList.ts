@@ -13,36 +13,55 @@
  *   `useChannelStream` (story 09; it owns the one connection) and never filters
  *   the stream by outlet: the server's `?outlet=` returns the outlet AND its
  *   child outlets, which the client cannot tell apart, so a child outlet's item
- *   must still reach its parent's list. Frames are written with `writeCache`
- *   (an in-flight fetch is cancelled first, then revalidated, so a stale page
- *   cannot overwrite a frame):
- *     revise / retract  applied BY ID (a non-member is a no-op);
+ *   must still reach its parent's list.
+ *     revise / retract  applied BY ID, at once (a non-member is a no-op). A
+ *                       retraction is also remembered locally, so a stale page
+ *                       arriving later can never show the row again.
  *     publish           `publishAction`: inserted when it surely belongs,
  *                       ignored on a category mismatch, and the list is
- *                       INVALIDATED (refetched) when the client cannot know:
- *                       a `featured` list (an ordering, not a filter) or an
- *                       item from another outlet on an outlet-filtered list.
- *   A reconnect after a gap (`onResync`) refetches.
+ *                       REVALIDATED when the client cannot know: a `featured`
+ *                       list (an ordering, not a filter) or an item from
+ *                       another outlet on an outlet-filtered list.
+ *     resync            a reconnect after a gap revalidates.
+ *   BURST SAFETY (HIGH-1; see `cacheWrite.ts`). Revalidations from frames go
+ *   through a per-hook trailing-edge throttle (`STREAM_REFETCH_WINDOW_MS`, about
+ *   2 s: a burst of N frames is at most one refetch cycle per window), never
+ *   cancel a running fetch (so "Load more" completes), and a write made while a
+ *   fetch is in flight triggers ONE follow-up refetch when it settles. The
+ *   frame callbacks are bound to the exercise: a frame received before an
+ *   exercise switch is dropped, never applied to the new exercise's cache.
+ * - NEW-ITEM COUNT. `stream.newItemCount` / `announcement` count only stories
+ *   this list will show or refetch for: a category mismatch is not counted. On
+ *   an outlet-filtered list an item from ANOTHER outlet IS counted, because it
+ *   may be a child outlet's story that the server's filter includes and the
+ *   client cannot rule out; so the count can overstate by those. (The raw
+ *   channel-wide count from `useChannelStream` is not exposed.)
  * - Result: `{ items, status, hasNextPage, isFetchingNextPage, fetchNextPage,
- *   stream, query }`, memoized. `items` is every loaded page flattened and
- *   de-duplicated by id (first occurrence wins; the server's featured cursor is
- *   an offset, so a publish between pages repeats a row). `status` is
- *   `loading | ready | not-found | error`: a 404 (unknown / disabled channel or
- *   outlet) is `not-found` so the page renders `ChannelNotFound`; `error` only
- *   when there is nothing to show.
+ *   isFetchNextPageError, isFetching, error, refetch, stream }`, memoized with
+ *   correct dependencies (no stale query snapshot). `items` is every loaded
+ *   page flattened and de-duplicated by id (first occurrence wins; the server's
+ *   featured cursor is an offset, so a publish between pages repeats a row).
+ *   `status` is `loading | ready | not-found | error`: the server's genuine 404
+ *   (unknown / disabled channel or outlet) is `not-found` (never with items);
+ *   `error` only when there is nothing to show.
+ * - FRESHNESS (LOW-1). `refetchOnMount: 'always'`: re-opening a list shows the
+ *   cached rows but always revalidates, because frames only reach MOUNTED hooks
+ *   and a row retracted while the list was closed must not survive in the cache.
  * - `options.stream` lets a page turn the subscription off or inject a
  *   connection (tests); it never changes what is fetched.
  */
 
-import { useMemo } from 'react'
-import {
-  useInfiniteQuery,
-  useQueryClient,
-  type UseInfiniteQueryResult,
-} from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ChannelContentSummaryDto, ChannelId } from '../contract'
-import { writeCache } from './cacheWrite'
+import {
+  applyToCache,
+  createRefetchScheduler,
+  isFetchingKey,
+  reportMergeError,
+  type RefetchScheduler,
+} from './cacheWrite'
 import { fetchContentPage, type ChannelReadStatus, type ContentListFilters } from './contentApi'
 import { contentListKey, normalizeFilters } from './queryKeys'
 import {
@@ -53,11 +72,9 @@ import {
   type ContentListData,
   type ContentListPage,
 } from './streamMerge'
-import {
-  useChannelStream,
-  type UseChannelStreamOptions,
-  type UseChannelStreamResult,
-} from './useChannelStream'
+import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
+import { useExerciseBoundFrames } from './useExerciseBoundFrames'
+import { useNewItemTracker } from './useNewItemTracker'
 
 export interface UseContentListParams extends ContentListFilters {
   readonly channelId: ChannelId
@@ -68,6 +85,14 @@ export interface UseContentListOptions {
   readonly stream?: Pick<UseChannelStreamOptions, 'enabled' | 'connection' | 'scheduleFrame'>
 }
 
+/** The live "new stories" state for THIS list (see the module header for what is counted). */
+export interface ContentListStream {
+  readonly newItemCount: number
+  readonly clearNewItems: () => void
+  readonly announcement: string
+  readonly announcementSeq: number
+}
+
 export interface UseContentListResult {
   /** Every loaded page's rows, flattened, de-duplicated by id, in server order. */
   readonly items: readonly ChannelContentSummaryDto[]
@@ -75,21 +100,32 @@ export interface UseContentListResult {
   readonly hasNextPage: boolean
   readonly isFetchingNextPage: boolean
   readonly fetchNextPage: () => Promise<unknown>
-  /** The live stream state for this list's channel (`newItemCount`, `announcement`, ...). */
-  readonly stream: UseChannelStreamResult
-  /** The underlying infinite query, for `refetch` / `isFetching` / `error`. */
-  readonly query: UseInfiniteQueryResult<ContentListData, Error>
+  /** The last "Load more" failed (the rows already loaded stay on screen). */
+  readonly isFetchNextPageError: boolean
+  readonly isFetching: boolean
+  readonly error: Error | null
+  readonly refetch: () => Promise<unknown>
+  readonly stream: ContentListStream
 }
+
+const NONE: ReadonlySet<string> = new Set()
 
 export function useContentList(
   params: UseContentListParams,
   options: UseContentListOptions = {},
 ): UseContentListResult {
-  const { channelId, ...rawFilters } = params
-  const filters = normalizeFilters(rawFilters)
+  const { channelId, outletSlug, category, featured, limit } = params
   const { exerciseId } = useExerciseContext()
   const queryClient = useQueryClient()
-  const queryKey = contentListKey(exerciseId, channelId, filters)
+  const filters = useMemo(
+    () => normalizeFilters({ outletSlug, category, featured, limit }),
+    [outletSlug, category, featured, limit],
+  )
+  const queryKey = useMemo(
+    () => contentListKey(exerciseId, channelId, filters),
+    [exerciseId, channelId, filters],
+  )
+  const keyId = JSON.stringify(queryKey)
 
   const query = useInfiniteQuery<
     ContentListPage,
@@ -99,56 +135,100 @@ export function useContentList(
     string | null
   >({
     queryKey,
-    queryFn: ({ pageParam }) => fetchContentPage(channelId, filters, pageParam),
+    queryFn: ({ pageParam, signal }) => fetchContentPage(channelId, filters, pageParam, signal),
     initialPageParam: null,
     getNextPageParam: lastPage => lastPage.nextCursor,
+    refetchOnMount: 'always',
   })
 
+  // Per hook instance and key: created in an effect (so StrictMode's simulated unmount cannot
+  // leave it disposed) and disposed on unmount / key change.
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, queryKey])
+
+  // Rows retracted while this key was mounted: a stale page must never bring one back.
+  const [retracted, setRetracted] = useState<{ key: string; ids: ReadonlySet<string> }>({
+    key: keyId,
+    ids: NONE,
+  })
+  const retractedIds = retracted.key === keyId ? retracted.ids : NONE
+
+  const tracker = useNewItemTracker(keyId)
+  const { noteNew, forget } = tracker
+
+  /** Applies a merge at once; a write during a running fetch asks for one follow-up refetch. */
   const write = (transform: (data: ContentListData) => ContentListData): void => {
-    void writeCache<ContentListData>(queryClient, queryKey, transform)
-  }
-  const invalidate = (): void => {
-    void queryClient.invalidateQueries({ queryKey, exact: true })
+    try {
+      const changed = applyToCache<ContentListData>(queryClient, queryKey, transform)
+      if (changed && isFetchingKey(queryClient, queryKey)) {
+        schedulerRef.current?.refetchAfterSettle()
+      }
+    } catch (error) {
+      reportMergeError(error)
+    }
   }
 
+  const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
+
   // NOT filtered by outlet: see the module header (child outlets).
-  const stream = useChannelStream({
+  useChannelStream({
     channelId,
     ...options.stream,
+    scheduleFrame: frames,
     onPublished: item => {
       const action = publishAction(item, filters)
+      if (action === 'ignore') return
+      noteNew(item.id)
+      setRetracted(previous =>
+        previous.key === keyId && previous.ids.has(item.id)
+          ? { key: keyId, ids: new Set([...previous.ids].filter(id => id !== item.id)) }
+          : previous,
+      )
       if (action === 'insert') write(data => insertPublished(data, item, filters))
-      else if (action === 'invalidate') invalidate()
+      else schedulerRef.current?.schedule()
     },
     onRevised: frame => write(data => applyRevised(data, frame)),
-    onRetracted: frame => write(data => removeRetracted(data, frame.id)),
-    onResync: invalidate,
+    onRetracted: frame => {
+      forget(frame.id)
+      setRetracted(previous => ({
+        key: keyId,
+        ids: new Set([...(previous.key === keyId ? previous.ids : NONE), frame.id]),
+      }))
+      write(data => removeRetracted(data, frame.id))
+    },
+    onResync: () => schedulerRef.current?.schedule(),
   })
 
   const pages = query.data?.pages
+  const notFound = pages?.[0]?.notFound === true
   const items = useMemo(() => {
+    if (pages === undefined || notFound) return []
     const seen = new Set<string>()
     const out: ChannelContentSummaryDto[] = []
-    for (const page of pages ?? []) {
+    for (const page of pages) {
       for (const row of page.items) {
-        if (seen.has(row.id)) continue
+        if (seen.has(row.id) || retractedIds.has(row.id)) continue
         seen.add(row.id)
         out.push(row)
       }
     }
     return out
-  }, [pages])
+  }, [pages, notFound, retractedIds])
 
-  const status: ChannelReadStatus =
-    pages === undefined
-      ? (query.isError ? 'error' : 'loading')
-      : pages[0]?.notFound === true ? 'not-found' : 'ready'
+  let status: ChannelReadStatus = 'loading'
+  if (pages !== undefined) status = notFound ? 'not-found' : 'ready'
+  else if (query.isError) status = 'error'
 
-  const { newItemCount, clearNewItems, announcement, announcementSeq } = stream
-  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetching, isError, error } = query
-  // `query` is a fresh tracking wrapper on every render, so it is NOT a dependency: the memo
-  // refreshes it whenever any of the state a caller reads through it changes.
-  /* eslint-disable react-hooks/exhaustive-deps */
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = query
+  const { isFetching, error, refetch } = query
+  const { newItemCount, clearNewItems, announcement, announcementSeq } = tracker
   return useMemo(
     () => ({
       items,
@@ -156,13 +236,15 @@ export function useContentList(
       hasNextPage,
       isFetchingNextPage,
       fetchNextPage,
+      isFetchNextPageError,
+      isFetching,
+      error,
+      refetch,
       stream: { newItemCount, clearNewItems, announcement, announcementSeq },
-      query,
     }),
     [
-      items, status, hasNextPage, isFetchingNextPage, fetchNextPage, isFetching, isError, error,
-      newItemCount, clearNewItems, announcement, announcementSeq,
+      items, status, hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError,
+      isFetching, error, refetch, newItemCount, clearNewItems, announcement, announcementSeq,
     ],
   )
-  /* eslint-enable react-hooks/exhaustive-deps */
 }

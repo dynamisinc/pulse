@@ -12,29 +12,28 @@
  */
 
 import { useMemo } from 'react'
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ChannelId, OutletDto } from '../contract'
-import { fetchOutlets, type ChannelReadStatus, type OutletsReadResult } from './contentApi'
+import { fetchOutlets, type ChannelReadStatus } from './contentApi'
 import { outletsKey } from './queryKeys'
 
 export interface UseOutletsResult {
   readonly status: ChannelReadStatus
   /** Set when `status` is `ready`. */
   readonly outlets: readonly OutletDto[] | undefined
-  /** The underlying query, for `refetch` / `isFetching`. */
-  readonly query: UseQueryResult<OutletsReadResult>
+  readonly isFetching: boolean
+  readonly error: Error | null
+  readonly refetch: () => Promise<unknown>
 }
 
 export function useOutlets(channelId: ChannelId): UseOutletsResult {
   const { exerciseId } = useExerciseContext()
   const query = useQuery({
     queryKey: outletsKey(exerciseId, channelId),
-    queryFn: () => fetchOutlets(channelId),
+    queryFn: ({ signal }) => fetchOutlets(channelId, signal),
   })
-  const { data, isError, isFetching, error } = query
-  // `query` is a fresh tracking wrapper on every render (see useContentList): not a dependency.
-  /* eslint-disable react-hooks/exhaustive-deps */
+  const { data, isError, isFetching, error, refetch } = query
   return useMemo(() => {
     let status: ChannelReadStatus = 'loading'
     if (data !== undefined) status = data.status === 'found' ? 'ready' : 'not-found'
@@ -42,8 +41,9 @@ export function useOutlets(channelId: ChannelId): UseOutletsResult {
     return {
       status,
       outlets: data?.status === 'found' ? data.outlets : undefined,
-      query,
+      isFetching,
+      error,
+      refetch,
     }
-  }, [data, isError, isFetching, error])
-  /* eslint-enable react-hooks/exhaustive-deps */
+  }, [data, isError, isFetching, error, refetch])
 }

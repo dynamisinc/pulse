@@ -93,10 +93,10 @@ export function makeWrapper() {
   return { client, Wrapper }
 }
 
-export function axiosError(status: number): AxiosError {
+export function axiosError(status: number, data: unknown = null): AxiosError {
   return new AxiosError('failed', String(status), undefined, undefined, {
     status,
-    data: null,
+    data,
     statusText: '',
     headers: {},
     config: {} as never,

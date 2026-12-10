@@ -66,11 +66,11 @@ describe('useOutlets', () => {
   })
 
   it('reports a 404 as not-found status, not an error', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(axiosError(404))
+    vi.spyOn(api, 'get').mockRejectedValue(axiosError(404, { status: 404, title: 'Not Found' }))
     const { Wrapper } = makeWrapper()
     const { result } = renderHook(() => useOutlets('news'), { wrapper: Wrapper })
     await waitFor(() => expect(result.current.status).toBe('not-found'))
-    expect(result.current.query.isError).toBe(false)
+    expect(result.current.error).toBeNull()
   })
 })
 
@@ -215,7 +215,7 @@ describe('useContentItem', () => {
       { wrapper: Wrapper },
     )
     await waitFor(() => expect(result.current.status).toBe('not-found'))
-    expect(result.current.query.isError).toBe(false)
+    expect(result.current.error).toBeNull()
   })
 
   it('reports other failures as error status', async () => {

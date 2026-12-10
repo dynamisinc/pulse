@@ -154,9 +154,9 @@ describe('M-1: a failed background refetch keeps the article', () => {
     await waitFor(() => expect(result.current.status).toBe('found'))
     get.mockRejectedValue(new Error('offline'))
     await act(async () => {
-      await result.current.query.refetch()
+      await result.current.refetch()
     })
-    await waitFor(() => expect(result.current.query.isError).toBe(true))
+    await waitFor(() => expect(result.current.error).not.toBeNull())
     expect(result.current.status).toBe('found')
     expect(result.current.item?.id).toBe(MOCK_PUBLISHED_ARTICLE.id)
   })
@@ -181,7 +181,7 @@ describe('M-2: a frame during an in-flight fetch is not overwritten', () => {
     await waitFor(() => expect(result.current.items).toHaveLength(1))
 
     act(() => {
-      void result.current.query.refetch()
+      void result.current.refetch()
     })
     await waitFor(() => expect(calls).toBe(2))
     await act(async () => {
@@ -279,7 +279,7 @@ describe('L-2 / L-9: list result shape and 404', () => {
     )
     await waitFor(() => expect(result.current.status).toBe('not-found'))
     expect(result.current.items).toEqual([])
-    expect(result.current.query.isError).toBe(false)
+    expect(result.current.error).toBeNull()
   })
 
   it('reports other list failures as error', async () => {

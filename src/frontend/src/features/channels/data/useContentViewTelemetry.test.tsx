@@ -220,6 +220,23 @@ describe('content_dwell accumulation (M-4)', () => {
     expect(events('article_view')).toHaveLength(1)
   })
 
+  it('sends ONE dwell per item per mount even when productType arrives late', () => {
+    const { rerender, unmount } = renderHook(
+      ({ productType }: { productType: string | undefined }) =>
+        useContentViewTelemetry(MOCK_REVISED_WEATHER_PRODUCT, {
+          extraPayload: productType ? { productType } : undefined,
+        }),
+      { initialProps: { productType: undefined as string | undefined } },
+    )
+    now += 3000
+    rerender({ productType: 'warning' })
+    now += 2000
+    unmount()
+    expect(events('content_dwell')).toHaveLength(1)
+    expect(first('content_dwell').payload).toMatchObject({ seconds: 5, productType: 'warning' })
+    expect(events('article_view')).toHaveLength(1)
+  })
+
   it('never surfaces an emitter failure to the page', () => {
     ;(buildAndEmit as Mock).mockImplementation(() => {
       throw new Error('sink exploded')

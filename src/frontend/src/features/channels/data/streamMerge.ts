@@ -81,10 +81,14 @@ export function publishAction(
   return 'insert'
 }
 
+/** A 404 page is "no such list": there is nothing to merge into, and it never holds items. */
+export const isNotFoundData = (data: ContentListData): boolean => data.pages[0]?.notFound === true
+
 function mapPages(
   data: ContentListData,
   transform: (items: readonly ChannelContentSummaryDto[]) => readonly ChannelContentSummaryDto[],
 ): ContentListData {
+  if (isNotFoundData(data)) return data
   let changed = false
   const pages = data.pages.map(page => {
     const items = transform(page.items)
@@ -101,7 +105,7 @@ export function insertPublished(
   item: ChannelContentSummaryDto,
   filters: ContentListFilters,
 ): ContentListData {
-  if (publishAction(item, filters) !== 'insert') return data
+  if (isNotFoundData(data) || publishAction(item, filters) !== 'insert') return data
   const present = data.pages.some(page => page.items.some(row => row.id === item.id))
   if (present) {
     return mapPages(data, items =>

@@ -58,7 +58,7 @@
  * an exercise context it silently does nothing: telemetry never breaks a page.
  */
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { useOptionalSession } from '@/core/auth/session'
 import { scenarioNow } from '@/core/clock'
@@ -161,10 +161,12 @@ export function useContentViewTelemetry(
   const kind = item?.kind
   const productType = options.extraPayload?.productType
 
-  // Rebuilt only when something it carries changes. It is `null` outside a session or an
-  // exercise context; when the context ARRIVES later the effect below re-runs and the view fires.
-  const ctx = useMemo<TelemetryContext | null>(
-    () =>
+  // The newest context, read at EMIT time. Keeping it in a ref (not an effect dependency) means
+  // a late-arriving `productType` or time zone never restarts the effect, so one mount still
+  // sends ONE dwell per item. `null` outside a session or an exercise context.
+  const contextRef = useRef<TelemetryContext | null>(null)
+  useLayoutEffect(() => {
+    contextRef.current =
       accountId !== undefined && exerciseId !== undefined && timeZone !== undefined
         && channel !== undefined && kind !== undefined
         ? {
@@ -176,18 +178,22 @@ export function useContentViewTelemetry(
           kind,
           extra: allowedExtra({ productType }),
         }
-        : null,
-    [accountId, isReadOnly, exerciseId, timeZone, channel, kind, productType],
-  )
+        : null
+  }, [accountId, isReadOnly, exerciseId, timeZone, channel, kind, productType])
+
+  // Lets the view fire when the identity (session / exercise) arrives AFTER the page is visible.
+  const showViewRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    if (!enabled || itemId === undefined || ctx === null) return undefined
+    if (!enabled || itemId === undefined) return undefined
 
     let dwellSent = false
     let visibleSince: number | null = null
     let visibleMs = 0
 
     const sendView = (): void => {
+      const ctx = contextRef.current
+      if (!ctx) return
       const key = `${ctx.exerciseId}|${ctx.accountId}|${itemId}`
       if (viewedKeys.has(key)) return
       viewedKeys.add(key)
@@ -209,7 +215,8 @@ export function useContentViewTelemetry(
     // Sends the ONE dwell with the total visible time (unmount / pagehide only).
     const flushDwell = (): void => {
       hiding()
-      if (dwellSent) return
+      const ctx = contextRef.current
+      if (dwellSent || !ctx) return
       const seconds = Math.min(Math.round(visibleMs / 1000), CONTENT_DWELL_MAX_SECONDS)
       if (seconds < 1) return
       dwellSent = true
@@ -230,16 +237,25 @@ export function useContentViewTelemetry(
       if (document.visibilityState !== 'hidden') showing()
     }
 
+    showViewRef.current = () => {
+      if (visibleSince !== null) sendView()
+    }
     if (document.visibilityState !== 'hidden') showing()
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('pagehide', flushDwell)
     window.addEventListener('pageshow', onPageShow)
 
     return () => {
+      showViewRef.current = null
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('pagehide', flushDwell)
       window.removeEventListener('pageshow', onPageShow)
       flushDwell()
     }
-  }, [enabled, itemId, ctx])
+  }, [enabled, itemId])
+
+  // The identity arrived (or changed) after the page was already visible: emit the view now.
+  useEffect(() => {
+    showViewRef.current?.()
+  }, [accountId, exerciseId])
 }
