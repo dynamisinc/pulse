@@ -154,9 +154,10 @@ export function resolveMockControllerIdentity(exerciseId: string): ControllerIde
  * Every staff-world session shape gets a session-derived identity, never the mock:
  *  - exercise scope, controller / planner / evaluator: that role (Lead controller when `isLead`);
  *  - org scope, `orgAdmin` (People, Exercise Management, Participant Admin pages): "Org admin".
- * The test is the ROLE (participant / pio => mock), not `world`: session validation (`normalizeBody`)
- * derives world from role, so they agree for every real session. It admits no other staff-world shape: a staff account with no
- * assignment gets no session at all, so there is nothing else to label.
+ * The test is the ROLE (participant / pio => mock), not `world`: session validation
+ * (`normalizeBody`) derives world from role, so they agree for every real session. It admits no
+ * other staff-world shape: a staff account with no assignment gets no session at all, so there is
+ * nothing else to label.
  */
 export function resolveSessionControllerIdentity(
   session: Session | undefined,
