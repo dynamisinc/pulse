@@ -8,7 +8,7 @@ into it, and closing it out. Many of these tasks are also open to other roles:
 | **Exercise Management** | Planners, org admins and controllers |
 | **Exercise Settings** | Planners |
 | **Participants** | Planners and controllers |
-| **Controller Console** (where the run sheet and MSEL import are) | Controllers. Evaluators get a read-only view. |
+| **Controller Console** (where the run sheet and MSEL import are) | Controllers. Planners get a content-only view: they can edit the run sheet and personas but cannot run the exercise. Evaluators get a read-only view. |
 
 ### Who can do what
 
@@ -30,7 +30,8 @@ refuses it and nothing changes.
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
 | Turn Swamped mode on, raise engine autonomy, restore after the engine switch | No | No | Lead controller only | No |
 | Turn Swamped mode off, lower autonomy, use the engine switch | No | No | Yes | No |
-| Read the console, feeds and report | Only through an enrollment | Yes | Yes | Yes |
+| Read the console and feeds | Only through an enrollment | Yes | Yes | Yes |
+| Open the **Exercise Report** screen | Only through a controller or evaluator enrollment | No | Yes | Yes |
 
 Pulse hides the controls your role cannot use, or shows them disabled with the reason in words. For
 example, a controller who is not the lead sees a raise control greyed out with "Only the lead controller can
@@ -60,8 +61,8 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 
 ## Exercise Management
 
-**Exercise Management** lists every exercise your organization owns and is where you create new
-ones. You only ever see your own organization's exercises.
+**Exercise Management** lists every exercise your organization owns and is where an organization
+administrator creates new ones. You only ever see your own organization's exercises.
 
 ![Exercise Management, with the create form above a table of the organization's exercises.](img/exercise-management.png)
 
@@ -133,8 +134,8 @@ can open it.
 
 ### Inviting a new person
 
-To add someone who is not in Pulse yet, select **Invite person**, enter their email and name, and
-select **Invite**.
+To add someone who is not in Pulse yet, select **Invite person**, enter their **Email** and **Display
+name**, and select **Create invite link**.
 
 1. Pulse adds them to the directory and shows a one-time **invite link**, with a Copy button. Pulse
    does not email it yet, so send it to the person yourself. The link works once, for 7 days.
@@ -177,7 +178,7 @@ so for someone with no email on file it would add a second, empty person.
 
 > **If that already happened:** if an earlier **Invite person** created a second person with the
 > same address, **Invite** on the original person is refused because the address is taken. There is
-> no fix for this in the directory yet (#863); raise it with engineering.
+> no fix for this in the directory yet; contact Dynamis support.
 
 **Send invite.** Someone with an email on file who has not set a Pulse password gets a **Send invite**
 button on their row. That covers a person whose invite link was lost or has expired, and a staff
@@ -299,8 +300,17 @@ Players never see whether an exercise is in practice mode.
 
 ## Staff assignment
 
-When you create an exercise, Pulse assigns you to it. Your role on the new exercise is the role you
-had when you created it.
+When an org admin creates an exercise, Pulse makes them a **planner** on it. That first planner adds
+everyone else.
+
+Staff must be in your organization before you can add them to an exercise. If someone is not in the
+list, ask an org admin to invite them first (see [Inviting a new person](#inviting-a-new-person)).
+
+| Role | What it gives the person on this exercise |
+|---|---|
+| **Planner** | **Exercise Settings**, including this **Staff** section, staging, and the roster. Also a content-only **Controller Console**, for editing the run sheet and personas. |
+| **Controller** | The **Controller Console**: start and end the exercise, fire injects, post as personas, pause and freeze. |
+| **Evaluator** | A read-only **Controller Console**, which is where evaluators land when they sign in, and the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
 
 ### Staff
 
@@ -308,20 +318,32 @@ Open **Exercise Settings** and choose **Staff** in the left-hand list. Only plan
 table shows everyone who has a staff role on this exercise, with their email and role. The lead
 controller is marked with a star and the word **Lead**.
 
-- **Add staff.** Under **Add staff**, pick a person from your organisation, pick a role (planner,
-  controller or evaluator) and select **Add staff**. Only people who do not yet have a role on
-  this exercise are listed. If the list is empty, everyone already has a role.
+- **Add staff.** Under **Add staff**, choose the **Person** from your organisation, choose the
+  **Role** (**Planner**, **Controller** or **Evaluator**) and select **Add staff**. Only people who
+  do not yet have a role on this exercise are listed. If the list is empty, everyone already has a
+  role.
 - **Change a role.** Use the role menu on the person's row and confirm. The person is signed out
   of this exercise so they pick up the new role when they sign back in.
 - **Remove someone.** Select **Remove** on their row and confirm. They lose their role on this
   exercise and are signed out of it. They can be added again later.
 - **Make a controller the lead.** Select **Make lead** on a controller's row and confirm. Only
-  controllers can be the lead. **Changing the lead turns swamped mode off.**
+  controllers can be the lead, and an exercise has one lead at a time: making a new lead replaces the
+  previous one. **Changing the lead turns swamped mode off.**
 - **Removing or changing the lead.** If you remove the lead controller or change their role, Pulse
-  warns you first: the exercise is left with no lead, and swamped mode turns off.
+  warns you first: the exercise is left with no lead, and swamped mode turns off. There is no
+  separate button to clear the lead. To change it, make another controller the lead.
 - **Your own row.** If you remove yourself, Pulse warns you first: you will lose your staff role on
   this exercise and be signed out of it. If you change your own role away from planner, you keep a
   staff role in the new role, but you lose planner access and are signed out straight away.
+
+**Who can set the lead.** Only a planner on this exercise can use **Make lead**. An org admin cannot
+set the lead from outside the exercise; they need a planner role on it, like anyone else.
+
+**What the lead can do.** The lead controller's only extra right is to *raise* the AI engine
+settings: turn **Swamped mode** on, raise autonomy, and restore the engine or the generation provider
+after it has been turned down. Every controller can still lower them. The lead has no other extra
+rights: any controller can start and end the exercise, fire injects, post as personas, and pause or
+freeze the world. See [The AI engine](controller-guide.md#10-the-ai-engine).
 
 **Last planner rule.** An exercise must keep at least one planner. Pulse refuses to remove the
 only planner or change their role. Add or promote a second planner first.
@@ -416,8 +438,8 @@ Players can sign in three ways:
 | **View-only code** | A shared code for observers. They can read the feed but cannot post. | Observers and visitors. |
 
 Once signed in, a player **stays signed in for the rest of the exercise day**, even if they close the
-tab or lock their phone. Their sign-in ends at midnight in the exercise time zone, when staff revoke
-their link or disable them, or at EndEx.
+tab or lock their phone. Their sign-in ends at midnight in the exercise time zone, or when staff revoke
+their link or disable them. After EndEx they can still sign in and read, but nothing new can be posted.
 
 Give every player the [Participant guide](participant-guide.md) with their card or email.
 
@@ -573,6 +595,10 @@ Pulse also reads some optional columns of its own that you can add to the file:
 Pulse ignores any other columns. Files can be `.xlsx` or `.csv`, up to 2 MB and 2,000 rows. In a
 workbook, Pulse reads the sheet named `MSEL`, or the first sheet if there is none with that name.
 
+If the header row is missing any of the four required columns, Pulse refuses the whole file and names
+the missing columns. Each **Inject #** must appear once in the file: a second row with the same
+**Inject #** fails as a duplicate.
+
 ### To import
 
 1. Open the **Controller Console**.
@@ -585,9 +611,13 @@ workbook, Pulse reads the sheet named `MSEL`, or the first sheet if there is non
 
 The new items appear on the run sheet within a few seconds, in order of their planned scenario time.
 
-**Importing the same file again is safe.** Rows that have not changed are reported as unchanged. A
-changed row updates its item if the item has not fired yet. An item that has already fired is left
-alone.
+**Imported items do not fire by themselves.** The planned scenario time only sets an item's place on
+the run sheet. Nothing fires automatically when that time comes: a controller fires each item by
+hand. See [The run sheet](controller-guide.md#5-the-run-sheet).
+
+**Importing the same file again is safe.** Pulse matches each row to the item it created before by
+its **Inject #**. Rows that have not changed are reported as unchanged. A changed row updates its
+item if the item has not fired yet. An item that has already fired is left alone.
 
 ---
 
@@ -636,13 +666,16 @@ Directly under the checklist, while the exercise is still being built, you will 
 - After staging, the page reads "Exercise staged." and the button is replaced by "This exercise is staged. A
   controller starts it from the console." Only a controller can start the exercise.
 
-> **Note:** Unstaging arrives later (story 07). Once staged, participants can sign in and see the ambient
-> world, and planners can no longer post as personas (controllers still can), so finish your setup first.
-> A full content lock at go-live is a later change (story 05).
+> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build. Once staged,
+> participants can sign in and see the ambient world, and planners can no longer post as personas
+> (controllers still can), so finish your setup first. Staging does not lock your content: you can still
+> edit the run sheet and personas afterwards.
 >
-> **Known gap:** today the scenario clock is driven by the engine, not by the lifecycle, so it can already be
-> running while the exercise is staged. Holding the clock until a controller starts the exercise is tracked
-> as an engine-runtime change.
+> **Known gap:** the confirmation's line about the clock is not accurate today. The scenario clock is driven by
+> the AI engine, not by staging or by **Start exercise**. It runs from the moment Dynamis operations set the
+> engine up for the exercise, so it can already be running while the exercise is staged, and a controller's
+> **Start exercise** does not start it. See
+> [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 
 ---
 
@@ -673,8 +706,10 @@ Work through this list the day before the exercise and again on the morning.
 
 **Readiness on the day**
 
-- [ ] The exercise is **Staged**, so that players can sign in before StartEx. (Ask Dynamis support
-      to stage it.)
+- [ ] The exercise is **Staged**, so that players can sign in before StartEx. (A planner stages it
+      under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
+- [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
+      controller is the **Lead**.
 - [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is
@@ -686,17 +721,20 @@ Work through this list the day before the exercise and again on the morning.
 ## After the exercise
 
 1. **End the exercise.** A controller selects **End exercise** in the Controller Console. The exercise
-   moves to **Completed** and nobody can sign in. EndEx does not yet stop the AI engine or update
-   tabs players already have open, so the controller stops white noise and the engine first, and
-   staff ask players to reload or close their tabs. A reload shows the end-of-exercise page. See
-   [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
+   moves to **Completed**. **This cannot be undone:** no screen reopens an ended exercise, so never
+   end a shared demo exercise. Players' open pages switch by themselves to a read-only view with a
+   banner saying the exercise has ended; they can still sign in and read, but nothing new can be
+   posted. EndEx does not stop injects or the AI engine, so the controller stops the engine and stops
+   firing first. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 2. **Print the exercise report.** In the Controller Console, select **Exercise report**. The report
-   opens in a new tab and shows the scenario window, an at-a-glance summary, activity charts, how
+   opens in the same tab and shows the scenario window, an at-a-glance summary, activity charts, how
    players responded to injects, any lookalike-account activity, and the full post record. All times
    in it are scenario time. Tick **Include background noise** if you want white-noise posts included.
-   Then select **Print / Save as PDF**. Controllers and evaluators can open the report.
+   Then select **Print / Save as PDF**. Controllers and evaluators can open the report; a planner
+   cannot, so ask a controller or evaluator to print it. (A planner still sees the **Exercise report**
+   button in the console, but it opens a **Not allowed** page.)
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
-   of every post for your after-action review.
+   of every post for your after-action review. Planners can do this too.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
 

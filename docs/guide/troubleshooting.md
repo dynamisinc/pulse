@@ -60,9 +60,11 @@ have people sign in a few at a time, and ask support to raise the sign-in limit 
 
 ### The exercise is not open to players
 
-Players can only sign in while the exercise is **Staged**, **Live** or **Paused**. Check the state on
-**Exercise Management** or in the staff header. In **Build**, nobody can get in yet. After **EndEx**
-(**Completed**), nobody can sign in at all.
+Players can sign in while the exercise is **Staged** or **Live**. Check the state on
+**Exercise Management** or in the staff header. In **Build**, nobody can get in yet: a planner stages
+the exercise under **Exercise Settings > Readiness** (see
+[Staging the exercise](planner-guide.md#staging-the-exercise)). After **EndEx** (**Completed**),
+players can still sign in, but only to read. Once the exercise is **Archived**, nobody can sign in.
 
 ### The player was signed out unexpectedly
 
@@ -84,30 +86,35 @@ your staff session. Test player links in a different browser or a private window
 ## A player is stuck on the holding page
 
 The holding page reads **"We'll be right back"** (in fiction) or **"EXERCISE PAUSED"** (out of
-fiction). It appears on every player screen while the world is frozen or the exercise is paused, and
-after a Freeze it clears by itself when the controller resumes. Players cannot dismiss it. If the
-exercise was **paused** (header **PAUSED**) rather than frozen, resuming is not pushed to open tabs
-yet, so ask players to reload.
+fiction). It appears on every player screen while the world is frozen, and it clears by itself when
+the controller resumes. Players cannot dismiss it.
 
-1. **Look at the staff header.** If it shows **WORLD FROZEN** or **PAUSED**, the holding page is
+1. **Look at the staff header.** If it shows **WORLD FROZEN**, the holding page is
    correct. A controller resumes the world from the pause control in the Controller Console. See the
    [Controller guide](controller-guide.md).
 2. **If the header shows LIVE but a player still sees the holding page**, ask the player to reload
    the page. This can happen after a network drop.
-3. **If the header shows ENDEX**, the exercise is over. Ask the player to reload. They then see the
-   end-of-exercise page, and that is final. See the next section.
+3. **If the header shows ENDEX**, the exercise is over, and the holding page should have given way to
+   the read-only view by itself. If a player still sees the holding page, ask them to reload. See the
+   next section.
 
 ---
 
 ## A player still sees the feed after EndEx
 
-This is expected today. EndEx does not update a tab that is already open, so the feed (or the holding
-page) stays on screen until the player reloads. New AI-engine posts can still appear in it.
+This is expected. After EndEx players keep a read-only view of the exercise: the feed, threads and
+profiles stay readable under a banner reading **This exercise has ended. You can still read posts,
+but nothing new can be posted.** An open page switches to this view by itself, and players can still
+sign in to read.
 
-1. **Ask the player to reload the page, or close the tab.** A reload shows the end-of-exercise page.
-2. **If new posts are still arriving**, a controller should set the engine switch to
-   **ENGINE · STOPPED** and set white noise to **Off**. See
+1. **If a player has no banner, or can still type a post**, ask them to reload the page. Pulse
+   refuses anything they try to post.
+2. **If new posts appear after a reload**, staff are still publishing. EndEx does not stop injects or
+   the AI engine: a controller should stop firing and posting as personas, turn **Swamped mode** off
+   and set the engine switch to **ENGINE · STOPPED**. See
    [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
+3. **EndEx cannot be undone.** No screen reopens an ended exercise, and resetting a demo exercise does
+   not bring it back.
 
 ---
 
@@ -123,7 +130,10 @@ page) stays on screen until the player reloads. New AI-engine posts can still ap
 4. **Check the pause state.** If the header shows **INJECTS PAUSED** or **ENGINE PAUSED**, scripted
    or AI content is held on purpose. Players can still post.
 5. **Check white noise.** If background chatter is missing, **White noise** may be **Off** in the
-   Controller Console.
+   Controller Console. If a level is set in a staged or live exercise and its status line reads
+   **Stopped: the clock is not running**, the scenario clock is not running for this exercise.
+   **Start exercise** does not start it; contact Dynamis support. See
+   [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 6. **For staff using Preview as participant:** the preview shows the feed as it was when you opened
    it. Select **Exit preview** and open it again to refresh it.
 
@@ -158,6 +168,17 @@ When a new version is ready, the player sees a small banner, **A fresh version i
 | "Those credentials weren't recognized." | The username or secret is wrong. | Check both and try again. The secret field clears after a failed attempt. |
 | "You're not assigned to this exercise. Contact your planner." | Your username and secret are correct, but you have no role on the exercise at this address. | Check that you are using the right exercise address. Ask your planner or org admin to assign you. |
 | "This address isn't configured for staff sign-in — check the URL your planner gave you." | The web address does not belong to an exercise. | Check the address. Staff sign-in is the exercise address followed by `/staff/login`. |
+| "That email and password don't match, or your account is locked." | An email sign-in was refused. Pulse shows the same message whatever the reason: a wrong email or password, or an account locked after five wrong passwords. | Check both and try again. If you may be locked, wait at least 15 minutes. If you have forgotten the password, ask your org admin for a **Reset link**. |
+
+**The page asks for a Username and Secret, but you have an email and password?** On an exercise's
+address the page opens on **Username** and **Secret**. Select **Sign in with email instead**.
+
+**"This invite link is invalid or has expired."** (on the set-up page): an invite link works once, for
+7 days, and a newer invite cancels an older one. Ask your organization admin to send a new invite
+(**People** > **Send invite** on your row).
+
+**"Your account is ready"** after you set your password: you have a sign-in but no role yet. Ask your
+planner to add you under **Exercise Settings > Staff**, then sign in with your email and password.
 
 **"This link is invalid or has expired."** (on the set-password page): a reset link works once, for 60
 minutes. Ask your organization admin for a new one.
@@ -240,6 +261,13 @@ The demo environment has two maintenance scripts in the Pulse repository under `
   clock, turns white noise off, re-seeds the engine, archives old posts and MSEL-imported run-sheet
   items, re-seeds the opening content, and then runs the readiness check. **It is destructive:** it
   removes the demo's posts. Run it with `-WhatIf` first to see the plan without changing anything.
+  **It does not change the exercise state:** a demo exercise that someone has ended stays ended, and
+  the reset cannot bring it back. Nobody should select **End exercise** in the shared demo.
+  **After a reset the console's pause pill reads ENGINE PAUSED** and white noise is **Off**, so that
+  the engine does not react to the opening posts. To let the engine run, a controller opens the pause
+  pill (it reads **ENGINE PAUSED**) and selects **Resume**, not **Pause**. The demo is normally
+  already **LIVE**, so there is usually no **Start exercise** button. If the header shows **STAGED**,
+  a controller selects **Start exercise** once.
 - **Test-DemoReady** is a read-only pre-flight check. It reports PASS, WARN or FAIL for health, the
   pause tier, the review queue, the AI provider (it expects the Fake provider), white noise, pins, the
   run sheet, media and the scenario clock. It changes nothing.
@@ -285,7 +313,8 @@ alerts"), for Dynamis staff.
 | For | Contact |
 |---|---|
 | Player questions on the day | Your exercise staff help point: **[to be filled in for your exercise]** |
-| Staging an exercise, view-only codes, email setup, server problems, a new organization | Dynamis support: **[support contact to be confirmed]** |
+| Setting up the AI engine and scenario clock for an exercise, view-only codes, email setup, server problems, a new organization | Dynamis support: **[support contact to be confirmed]** |
+| Staging an exercise | Your planner (**Exercise Settings > Readiness**) |
 | Staff accounts and assignments | Your org admin (**People** → **Invite person**) or your planner (**Staff**) |
 | Urgent problems during a live exercise | **[escalation contact to be confirmed]** |
 

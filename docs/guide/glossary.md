@@ -35,9 +35,9 @@ newspaper, wire, press room and weather are not available yet.
 **Citizen persona.** The persona Pulse creates for a player who is not operating an organization
 account. It is named after them, for example `@jane_smith`. The roster marks it **Auto citizen**.
 
-**Completed.** The exercise state after **EndEx**. Players who open or reload Pulse see an
-end-of-exercise page, and nobody can sign in. A tab that was already open is not updated by itself:
-ask players to reload or close it.
+**Completed.** The exercise state after **EndEx**. Players see a read-only view with a banner saying
+the exercise has ended. They can still sign in and read, but nothing new can be posted. A page that
+was already open switches to this view by itself. A completed exercise cannot be reopened.
 
 **Compliance chrome.** The exercise markings on every player screen: the top and bottom banners and
 the in-content **EXERCISE** watermark. At least one of them must be on. Set them under
@@ -49,14 +49,14 @@ the in-content **EXERCISE** watermark. At least one of them must be on. Set them
 **Day word.** See *Today's word*.
 
 **EndEx.** The end of the exercise. A controller selects **End exercise** and types END to confirm.
-The exercise moves to **Completed** and this cannot be undone. EndEx does not yet stop the AI engine
-or update open player tabs, so controllers close out by hand; see the
-[Controller guide](controller-guide.md#ending-the-exercise-endex).
+The exercise moves to **Completed** and this cannot be undone: no screen reopens an ended exercise,
+and resetting a demo exercise does not bring it back. EndEx closes the exercise to players, who keep
+a read-only view. It does not stop the scenario clock, injects or the AI engine, so controllers
+close out by hand; see the [Controller guide](controller-guide.md#ending-the-exercise-endex).
 
-**Evaluator Dashboard.** The evaluators' screen. *It is not on live data yet.*
-
-**Exercise Management.** The screen where planners, org admins and controllers create exercises and
-see all of the organization's exercises.
+**Exercise Management.** The screen that lists all of the organization's exercises. Planners, org
+admins and controllers can open it. Only an org admin can create an exercise there; org admins and
+planners can rename and archive.
 
 **Exercise report.** A printable record of the exercise: the scenario window, an at-a-glance summary,
 activity charts, responses to injects, lookalike-account activity and every post. All times in it
@@ -66,7 +66,7 @@ Save as PDF**.
 **Exercise Settings.** The planner's screen for configuring one exercise. The page is headed
 **Exercise configuration**.
 
-**Exercise state.** Where an exercise is in its life: Build, Staged, Live, Paused, Completed or
+**Exercise state.** Where an exercise is in its life: Build, Staged, Live, Completed or
 Archived. See [Exercise states](getting-started.md#exercise-states).
 
 **Export posts.** A Controller Console button that downloads a spreadsheet of every post.
@@ -76,17 +76,25 @@ practice content and uses no live AI service. It is used for demonstrations and 
 
 **Freeze.** See *Pause tiers*.
 
-**Holding page.** The page that replaces the feed on every player screen while the world is frozen
-or the exercise is paused. In fiction it reads "We'll be right back". Out of fiction it reads
-"EXERCISE PAUSED". After a Freeze it clears by itself when the controller resumes. If the exercise
-was paused rather than frozen, an open tab may need a reload after it resumes.
+**Holding page.** The page that replaces the feed on every player screen while the world is frozen.
+In fiction it reads "We'll be right back". Out of fiction it reads "EXERCISE PAUSED". It clears by
+itself when the controller resumes.
 
 **Hostname.** The web address an exercise answers on. Each hostname is unique across Pulse.
 
 **Inject.** A planned piece of scenario content. In Pulse, an inject is a post, or a burst of posts,
-on the *run sheet* that a controller fires at a planned scenario time.
+on the *run sheet*. Each has a planned scenario time, but a controller fires it by hand: nothing
+fires automatically when that time comes.
 
-**Live.** The exercise state after **StartEx**. The scenario clock runs and scripted content fires.
+**Invite link.** The one-time link an org admin creates on **People** for a new member of staff, who
+opens it to choose a password. Pulse does not email it: the admin copies it and passes it on. It
+works once, for 7 days.
+
+**Lead controller.** The one controller on an exercise whom a planner has marked **Lead** under
+**Exercise Settings > Staff**. The lead's only extra right is to raise the AI engine settings, such
+as turning **Swamped mode** on. See [Staff](planner-guide.md#staff).
+
+**Live.** The exercise state after **StartEx**. Controllers fire the scripted content by hand.
 
 **Live world.** The column of the Controller Console that shows the feed as it happens, with staff
 tools such as **Take down**.
@@ -101,7 +109,7 @@ the social-media rows of a Cadence MSEL export into the run sheet with **Import 
 **NPC.** Pulse calls these *personas*.
 
 **Org admin.** A role that manages exercises for the whole organization through **Exercise
-Management**.
+Management**, and invites staff and issues their sign-in links through **People**.
 
 **Organization persona.** A persona for an agency or organization, such as a county emergency
 management office. A player can be given one to operate. The roster marks it **Org**.
@@ -111,12 +119,15 @@ screen. See the [Participant guide](participant-guide.md).
 
 **Pause tiers.** The three levels of hold in the Controller Console:
 **Pause injects** (the world keeps living), **Pause engine** (no new AI content) and **Freeze world**
-(injects, white noise and the engine stop, the scenario clock stops, and players see the holding page).
-Freeze does not yet lock posting on the server; see the
+(injects and white noise stop, the engine writes no new drafts, the scenario clock stops, and players
+see the holding page). During a Freeze, Pulse refuses anything a player tries to post. Staff are not
+held: in every tier a controller's **post as persona** still publishes, and so does approving a draft
+that is already in the review queue. See the
 [Controller guide](controller-guide.md#9-pausing-and-freezing). The staff header shows
 INJECTS PAUSED, ENGINE PAUSED or WORLD FROZEN.
 
-**Paused.** The exercise state in which the world is held and players see the holding page.
+**Paused.** Not a separate exercise state. A controller holds a **Live** exercise with the *pause
+tiers*, and the exercise stays Live. Players see the holding page only during a Freeze.
 
 **Persona.** A fictional account in the exercise world, such as a resident, an agency, a reporter or a
 lookalike. Controllers post as personas from the Controller Console. Each player posts as their own
@@ -157,10 +168,12 @@ planned scenario time and status.
 same as their public persona handle.
 
 **Staged.** The exercise state in which players can sign in and the background world can run, but
-the scenario has not started.
+the scenario has not started. A planner stages the exercise under **Exercise Settings > Readiness**
+with **Stage exercise**. Staging cannot be undone.
 
-**StartEx.** The start of the exercise. A controller selects **Start exercise**, the exercise goes
-**Live**, and the scenario clock starts.
+**StartEx.** The start of the exercise. A controller selects **Start exercise** and the exercise goes
+**Live**. Start does not start the scenario clock; see
+[Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 
 **Takedown.** A controller's removal of a post from the live world with **Take down**. The post
 disappears from player feeds.
