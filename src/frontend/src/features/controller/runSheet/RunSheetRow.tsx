@@ -72,6 +72,8 @@ import {
 import { MESSAGES } from './injectMessages'
 import type { InjectItemDto } from './types'
 import { useCanControl, useCanEditContent } from '../access'
+import { ContentInjectLine } from '../content/ContentInjectLine'
+import { contentItemIdOf } from '../content/contentItemId'
 
 export interface RunSheetRowProps {
   readonly item: InjectItemDto
@@ -164,6 +166,7 @@ export function RunSheetRow({
   const canControl = useCanControl()
   // Story 17: planners may also edit / delete / reorder injects; fire, hold, skip stay controller.
   const canEdit = useCanEditContent()
+  const contentItemId = contentItemIdOf(item)
   const first = item.posts[0]
   const more = item.kind === 'burst' ? Math.max(0, item.total - 1) : 0
   const reason = item.status === 'failed' ? failureReason(item) : undefined
@@ -248,6 +251,9 @@ export function RunSheetRow({
           )}
         </Box>
       </Box>
+
+      {/* Story 17: a `content` inject shows its channel, outlet, headline and a Preview link */}
+      {contentItemId ? <ContentInjectLine contentItemId={contentItemId} /> : null}
 
       {/* Line 3 — fired time / failure reason */}
       {item.firedScenarioTime ? (

@@ -1,0 +1,154 @@
+/**
+ * features/controller/content/ContentAuthoringShell.test.tsx
+ * ---------------------------------------------------------------------------
+ * Story 17 (channels-foundation, #713) acceptance criteria, driven through the REAL shell over the
+ * in-memory content mock (`contentMock`), with a TEST-ONLY editor registered through the public
+ * `registerContentKindEditor` (this is also the proof that the editor slot works):
+ *
+ *   - List: rows with status as TEXT + ICON, the "Engine draft" flag, filters (status);
+ *   - Editor slot: a registered kind opens its editor (new and edit); a kind with no editor shows a
+ *     disabled "No editor for this kind" button and a row without Edit, never a crash;
+ *   - registration rules: a second different component for a kind throws; the same one is a no-op;
+ *   - Save draft persists through the mock and never publishes; a stale save is a 409 -> reload prompt;
+ *   - Read-only (COR-015 parity): no New group, no Edit, no editor, a "View only" note.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderRunSheet } from '../runSheet/runSheetTestHarness'
+import { ContentAuthoringShell } from './ContentAuthoringShell'
+import { contentMockControls, resetContentMock } from './contentMock'
+import {
+  registerContentKindEditor,
+  resetContentKindEditorsForTests,
+  type ContentKindEditorProps,
+} from './kindEditors'
+
+const access = vi.hoisted(() => ({ canControl: true }))
+vi.mock('@/features/controller/access/useCanControl', () => ({
+  useCanControl: () => access.canControl,
+  useCanEditContent: () => access.canControl,
+  useCanStaffPost: () => access.canControl,
+  useCanStaffPin: () => access.canControl,
+}))
+
+/** TEST-ONLY editor: one headline input plus a read of the props contract. */
+function TestArticleEditor({ draft, onChange, mode, readOnly, saveState }: ContentKindEditorProps) {
+  return (
+    <div data-testid="test-editor" data-mode={mode} data-save-state={saveState}>
+      <label>
+        Test headline
+        <input
+          value={draft.headline}
+          readOnly={readOnly}
+          onChange={event => onChange({ headline: event.target.value })}
+        />
+      </label>
+    </div>
+  )
+}
+
+function OtherEditor() {
+  return <div />
+}
+
+beforeEach(() => {
+  access.canControl = true
+  resetContentMock()
+  resetContentKindEditorsForTests()
+})
+
+afterEach(() => {
+  resetContentKindEditorsForTests()
+})
+
+const DRAFT_ID = 'f5b1a3c2-6d7e-4f80-9a1b-2c3d4e5f6b01'
+
+describe('registerContentKindEditor', () => {
+  it('throws for a second, different component for the same kind; the same one is a no-op', () => {
+    registerContentKindEditor('article', TestArticleEditor)
+    expect(() => registerContentKindEditor('article', TestArticleEditor)).not.toThrow()
+    expect(() => registerContentKindEditor('article', OtherEditor)).toThrow(/already registered/)
+  })
+})
+
+describe('ContentAuthoringShell: list', () => {
+  it('lists items with status text, flags engine drafts, and filters by status', async () => {
+    renderRunSheet(<ContentAuthoringShell />)
+    const rows = await screen.findAllByTestId('content-row')
+    expect(rows.length).toBeGreaterThan(3)
+    expect(screen.getAllByTestId('engine-draft-flag').length).toBeGreaterThanOrEqual(1)
+    expect(within(rows[0] as HTMLElement).getByText(/Draft|Scheduled|Published|Retracted/)).toBeTruthy()
+
+    fireEvent.change(screen.getByTestId('filter-status'), { target: { value: 'scheduled' } })
+    await waitFor(() => {
+      for (const row of screen.getAllByTestId('content-row')) {
+        expect(within(row).getByText('Scheduled')).toBeTruthy()
+      }
+    })
+  })
+
+  it('shows a disabled "No editor for this kind" button, and no crash, when no editor is registered', async () => {
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+    const article = screen.getByTestId('new-kind-article') as HTMLButtonElement
+    expect(article.disabled).toBe(true)
+    expect(article.textContent).toMatch(/No editor for this kind/)
+    expect(screen.getAllByTestId('row-no-editor').length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('row-open')).toBeNull()
+  })
+})
+
+describe('ContentAuthoringShell: editor slot', () => {
+  it('opens the registered editor for New, saves a draft through the mock, and never publishes', async () => {
+    registerContentKindEditor('article', TestArticleEditor)
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+    const before = contentMockControls.snapshot().length
+
+    fireEvent.click(screen.getByTestId('new-kind-article'))
+    const editor = await screen.findByTestId('test-editor')
+    expect(editor.getAttribute('data-mode')).toBe('create')
+
+    fireEvent.change(within(editor).getByLabelText('Test headline'), { target: { value: 'Bridge reopens' } })
+    fireEvent.click(screen.getByTestId('action-save'))
+
+    await waitFor(() => expect(contentMockControls.snapshot().length).toBe(before + 1))
+    const created = contentMockControls.snapshot().find(item => item.headline === 'Bridge reopens')
+    expect(created?.status).toBe('draft')
+  })
+
+  it('opens an existing draft in the editor and turns a stale save into a reload prompt (409)', async () => {
+    registerContentKindEditor('article', TestArticleEditor)
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+
+    const row = screen.getAllByTestId('content-row').find(r => r.textContent?.includes('Shelter hours extended'))
+    expect(row).toBeTruthy()
+    fireEvent.click(within(row as HTMLElement).getByTestId('row-open'))
+    const editor = await screen.findByTestId('test-editor')
+    expect(editor.getAttribute('data-mode')).toBe('edit')
+
+    contentMockControls.touchBehindBack(DRAFT_ID)
+    fireEvent.change(within(editor).getByLabelText('Test headline'), { target: { value: 'Shelter hours changed' } })
+    fireEvent.click(screen.getByTestId('action-save'))
+
+    expect(await screen.findByTestId('conflict-banner')).toBeTruthy()
+    expect(screen.getByTestId('conflict-reload')).toBeTruthy()
+    expect(contentMockControls.snapshot().find(item => item.id === DRAFT_ID)?.status).toBe('draft')
+  })
+})
+
+describe('ContentAuthoringShell: read-only console (COR-015 parity)', () => {
+  it('shows the list and preview but no New group, no Edit and no editor', async () => {
+    access.canControl = false
+    registerContentKindEditor('article', TestArticleEditor)
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findAllByTestId('content-row')
+
+    expect(screen.getByTestId('view-only-note')).toBeTruthy()
+    expect(screen.queryByTestId('new-group')).toBeNull()
+    expect(screen.queryByTestId('row-open')).toBeNull()
+    expect(screen.queryByTestId('test-editor')).toBeNull()
+    expect(screen.getAllByTestId('row-preview').length).toBeGreaterThan(0)
+  })
+})
