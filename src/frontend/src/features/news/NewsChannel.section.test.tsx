@@ -129,6 +129,32 @@ describe('AC Listing, through the real route', () => {
     for (const call of calls) expect(JSON.stringify(call)).not.toMatch(/ex-1/)
   })
 
+  it('URL case differs and the list lands before the outlets, reader scrolled: rows shown, none "new"', async () => {
+    // The first read is keyed on the URL spelling, the second on the outlet's; the arrivals
+    // baseline must come from the second, or its rows would be held as live arrivals.
+    const outletsGate = deferred<void>()
+    const calls = installWorld(sectionWorld({ outletsGate: outletsGate.promise }))
+    renderNews('/news/newsline-7/section/public%20safety', {
+      options: newStream().options,
+      strict: true,
+    })
+    await waitFor(() => expect(calls.some(call => call.url === '/channels/news/content')).toBe(true))
+    // Let the URL-spelling read settle (it is `ready`) while the outlets are still held.
+    for (let i = 0; i < 5; i += 1) {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    }
+    expect(screen.getByTestId('news-loading')).toBeInTheDocument()
+    scrollTo(600)
+    await act(async () => { outletsGate.resolve() })
+    expect(await screen.findByRole('link', { name: 'Safety P' })).toBeInTheDocument()
+    const categories = calls.filter(call => call.url === '/channels/news/content')
+      .map(call => (call.params as { category?: string }).category)
+    expect(categories).toContain('public safety')
+    expect(categories).toContain('Public Safety')
+    expect(screen.queryByTestId('new-stories')).toBeNull()
+    expect(screen.queryByTestId('section-empty')).toBeNull()
+  })
+
   it('a configured section with no stories is a found page with an in-fiction empty state', async () => {
     installWorld(sectionWorld({ lists: { 'newsline-7': [summaryOf(A)] } }))
     renderNews('/news/newsline-7/section/Weather', { options: quiet, strict: true })

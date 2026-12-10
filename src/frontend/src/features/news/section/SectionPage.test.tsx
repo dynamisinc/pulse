@@ -285,19 +285,23 @@ describe('AC Live + burst', () => {
   })
 
   it('announces through one polite live region, at most once per 5 s for a burst', () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const items = [story(1)]
       const { update, container } = renderSection({ items })
       scrollTo(600)
-      const regions = () => container.querySelectorAll('[aria-live="polite"]')
-      expect(regions()).toHaveLength(1)
-      update({ items, pending: [story(5)] })
-      const first = regions()[0]?.textContent
-      update({ items, pending: [story(5), story(6)] })
-      update({ items, pending: [story(5), story(6), story(7)] })
-      expect(regions()[0]?.textContent).toBe(first)
-      expect(regions()).toHaveLength(1)
+      expect(container.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
+      const region = screen.getByTestId('live-region-announcer')
+      expect(region).toHaveAttribute('aria-live', 'polite')
+      act(() => update({ items, pending: [story(5)] }))
+      expect(region.textContent?.trim()).toBe('1 new story')
+      act(() => update({ items, pending: [story(5), story(6)] }))
+      act(() => update({ items, pending: [story(5), story(6), story(7)] }))
+      // Still inside the 5 s window: nothing new was said.
+      expect(region.textContent?.trim()).toBe('1 new story')
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(region.textContent?.trim()).toMatch(/^\d+ new stories$/)
+      expect(container.querySelectorAll('[aria-live="polite"]')).toHaveLength(1)
     } finally {
       vi.useRealTimers()
     }

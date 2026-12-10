@@ -83,6 +83,8 @@ export interface World {
   lists: Record<string, readonly ChannelContentSummaryDto[] | 'error'>
   /** When set, every read waits for it (holds the whole page in its loading state). */
   gate?: Promise<void>
+  /** When set, only the OUTLETS read waits for it. */
+  outletsGate?: Promise<void>
   /** When set, only the content LIST read waits for it. */
   listGate?: Promise<void>
   /** A second page per outlet: the first page's `nextCursor` is `'c1'`, then these rows. */
@@ -105,6 +107,7 @@ export function installWorld(w: World) {
     await w.gate
     const ok = (data: unknown) => ({ data }) as AxiosResponse
     if (url === '/outlets') {
+      await w.outletsGate
       if (w.outlets === 'not-found') throw axiosError(404, { status: 404, title: 'Not Found' })
       if (w.outlets === 'error') throw axiosError(500)
       return ok(w.outlets)

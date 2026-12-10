@@ -143,4 +143,13 @@ Wired: the article `hero` slot (`HeroSlot`).
   for the other two layout enums, until news 12 and 13 land (same caveat as the home's tests).
   No redirect from a non-canonical URL spelling (`/section/local`) to the outlet's own
   (`/section/Local`): both render the same page.
-- Not verified in a browser (jsdom only): layout, real focus rings, screen-reader output.
+- Section pages (16): a known outlet with an UNKNOWN section still issues one list read with the
+  URL's spelling as `?category=` (the read starts before the outlet list settles, so it runs in
+  parallel for real sections); a blank segment drops the filter and reads the outlet's whole list
+  (the home's own cache key). Exercise-scoped, nothing rendered from it; a foundation `enabled`
+  option on `useContentList` would let the container skip it.
+- Home vs section category matching: a section page matches a story's category trimmed and
+  case-insensitively (the server's rule); the home's category blocks match exactly, so a story
+  tagged `local ` shows on the Local section but not in the home's Local block (story 15 rule).
+- Browser-checked on mock data (Newsline 7 only, the one mock news outlet) at desktop and 375px;
+  other skins only in jsdom. Not verified: screen-reader output.
