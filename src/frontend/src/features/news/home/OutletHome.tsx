@@ -30,6 +30,11 @@
  * HANDOFF (story 02): the home resets its "Load more" page count when `outlet.slug` changes; still
  * remount (`key={outlet.slug}`) if the container wants the scroll and focus state reset too.
  *
+ * HANDOFF (story 02), continued: pass a STABLE `pending` array (memoized, not a fresh array per
+ * render), and make `onMergePending` idempotent and clear `pending` synchronously; otherwise the
+ * at-top merge effect re-fires. `onLoadMore` must return a promise or toggle `loadingMore`, or a
+ * failed fetch leaves "Load more" dead until `items` / `hasMore` change.
+ *
  * DE-DUPLICATION: see `homeModel.ts` (lead items never repeat; Latest is everything else; the rail
  * shows only what no category block shows).
  *
@@ -86,8 +91,11 @@ export interface OutletHomeProps {
   /** The list has a next cursor. */
   readonly hasMore?: boolean
   readonly loadingMore?: boolean
-  /** Fetch the next page (called once the rows already in hand are all showing). */
-  readonly onLoadMore?: () => void
+  /**
+   * Fetch the next page (called once the rows already in hand are all showing). The container
+   * must either RETURN A PROMISE (settling releases the button) or toggle `loadingMore`.
+   */
+  readonly onLoadMore?: () => void | Promise<unknown>
   /** The shared BreakingBanner (story 07), injected; called for a lead with `payload.breaking`. */
   readonly renderBreaking?: (lead: HomeItem) => ReactNode
   /** The Scoop's clutter modules (story 14), injected; honored only for the tabloid skin key. */
@@ -142,32 +150,85 @@ export function OutletHome({
   const canLoadMore = moreLocal || hasMore
 
   const latestRef = useRef<HTMLElement>(null)
-  // Index of the first row a Load more is about to reveal; focus lands there once it exists.
-  const focusRowRef = useRef<number | null>(null)
-  // One fetch per click until the items / cursor / loading flag change.
+  // What the last Load more click is waiting for. `index` is the first row it should reveal;
+  // `fetch` is true while a container fetch is still outstanding (`base` = Latest length then).
+  // It is cleared by: the slug changing, a pending merge (a live reveal must not steal focus),
+  // and a fetch that settles without growth.
+  const intentRef = useRef<{ index: number, base: number, fetch: boolean } | null>(null)
+  // One fetch per click until the items / cursor / loading flag change, or the promise settles.
   const fetchRequestedRef = useRef(false)
+  const latestLen = content.latest.length
+  const latestLenRef = useRef(latestLen)
+  useEffect(() => {
+    latestLenRef.current = latestLen
+  })
+
+  useEffect(() => {
+    // A different outlet: drop any armed intent and release the fetch guard.
+    intentRef.current = null
+    fetchRequestedRef.current = false
+  }, [outlet.slug])
+
   useEffect(() => {
     fetchRequestedRef.current = false
   }, [items, hasMore, loadingMore])
 
+  // The fetch this click asked for delivered rows: open room for them (and arm the focus).
+  useEffect(() => {
+    const intent = intentRef.current
+    if (intent !== null && intent.fetch && latestLen > intent.base) {
+      intent.fetch = false
+      setVisible(v => Math.max(v, intent.index + LATEST_PAGE_SIZE))
+    }
+  }, [latestLen])
+
+  // A fetch that finished loading with no new rows leaves nothing to focus.
+  const wasLoadingRef = useRef(loadingMore)
+  useEffect(() => {
+    const intent = intentRef.current
+    if (wasLoadingRef.current && !loadingMore && intent !== null && intent.fetch
+      && latestLenRef.current <= intent.base) {
+      intentRef.current = null
+    }
+    wasLoadingRef.current = loadingMore
+  }, [loadingMore])
+
   const loadMore = () => {
     if (fetchRequestedRef.current) return
-    focusRowRef.current = latestShown.length
-    // Always open another page of room, so rows the container appends in response show at once.
-    setVisible(v => v + LATEST_PAGE_SIZE)
-    if (!moreLocal) {
-      fetchRequestedRef.current = true
-      onLoadMore?.()
+    const index = latestShown.length
+    if (moreLocal) {
+      // Rows already in hand: reveal the next page now and focus its first row.
+      intentRef.current = { index, base: latestLen, fetch: false }
+      setVisible(v => v + LATEST_PAGE_SIZE)
+      return
+    }
+    // Fetch-backed: `visible` only grows if rows actually arrive (see the effect above).
+    const intent = { index, base: latestLen, fetch: true }
+    intentRef.current = intent
+    fetchRequestedRef.current = true
+    const result = onLoadMore?.()
+    if (result instanceof Promise) {
+      const settle = () => {
+        fetchRequestedRef.current = false
+        // Rows may land a render after the promise settles: judge "no growth" a tick later.
+        setTimeout(() => {
+          if (intentRef.current === intent && intent.fetch && latestLenRef.current <= intent.base) {
+            intentRef.current = null
+          }
+        }, 0)
+      }
+      result.then(settle, settle)
     }
   }
 
   const shownCount = latestShown.length
   useEffect(() => {
-    const index = focusRowRef.current
-    if (index === null || shownCount <= index) return
-    focusRowRef.current = null
+    const intent = intentRef.current
+    if (intent === null || intent.fetch || shownCount <= intent.index) return
+    intentRef.current = null
     // The Load more button may have unmounted while focused: land on the first new row instead.
-    latestRef.current?.querySelectorAll<HTMLElement>('ul > li h3 a')[index]?.focus()
+    latestRef.current?.querySelectorAll<HTMLElement>('ul > li h3 a')[intent.index]
+      ?.focus({ preventScroll: false })
   }, [shownCount])
 
   // --- live arrivals (no jump under the reader) -------------------------------------------
@@ -189,11 +250,15 @@ export function OutletHome({
   const pendingCount = pending.length
   useEffect(() => {
     // At scroll top nothing is under the reader, so merge in place.
-    if (atTop && pending.length > 0) mergeRef.current?.()
+    if (atTop && pending.length > 0) {
+      intentRef.current = null // a live reveal must not satisfy a Load more focus intent
+      mergeRef.current?.()
+    }
     // Identity, not length: a merge plus a new arrival in one batch keeps the same length.
   }, [atTop, pending])
 
   const activateMerge = () => {
+    intentRef.current = null
     onMergePending?.()
     // Take the reader to the stories they asked for: top of the page, then a named heading.
     window.scrollTo({ top: 0 })

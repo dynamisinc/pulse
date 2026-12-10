@@ -818,3 +818,81 @@ describe('review follow-ups', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
 })
+
+describe('Load more focus intent and guard (final round)', () => {
+  function setScroll(y: number) {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: y })
+    fireEvent.scroll(window)
+  }
+  afterEach(() => setScroll(0))
+  const base = Array.from({ length: LATEST_PAGE_SIZE + 1 }, (_, i) => story(i + 1))
+  const older = (n: number, from = 100) => Array.from({ length: n }, (_, i) =>
+    story(from + i, { publishedScenarioTime: `2026-12-01T0${i}:00:00Z` }))
+  const rows = () => within(screen.getByTestId('latest-section')).getAllByTestId('story-row')
+  const onRowLink = () => document.activeElement?.closest('[data-testid="story-row"]') !== null
+
+  it('a fetch that settles with no growth, then a live merge: no focus jump, no extra rows', () => {
+    setScroll(600)
+    const onLoadMore = vi.fn()
+    const view = renderHome({ items: base, hasMore: true, onLoadMore })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    view.update({ items: base, hasMore: true, onLoadMore, loadingMore: true })
+    view.update({ items: base, hasMore: true, onLoadMore, loadingMore: false })
+    view.update({ items: [...base, ...older(3)], hasMore: true, onLoadMore })
+    expect(onRowLink()).toBe(false)
+    expect(rows()).toHaveLength(LATEST_PAGE_SIZE)
+  })
+
+  it('a slug change with an armed intent: focus does not move when rows arrive', () => {
+    setScroll(600)
+    const onLoadMore = vi.fn()
+    const view = renderHome({ items: base, hasMore: true, onLoadMore })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    view.update({
+      outlet: { ...OUTLET, slug: 'harbor-gazette' },
+      items: [...base, ...older(3)],
+      hasMore: true,
+      onLoadMore,
+    })
+    expect(onRowLink()).toBe(false)
+  })
+
+  it('a live merge while the intent is armed does not take the focus', () => {
+    setScroll(600)
+    const onLoadMore = vi.fn()
+    const onMergePending = vi.fn()
+    const view = renderHome({ items: base, hasMore: true, onLoadMore, pending: [], onMergePending })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    view.update({ items: base, pending: [story(90)], hasMore: true, onLoadMore, onMergePending })
+    fireEvent.click(screen.getByTestId('new-stories'))
+    view.update({
+      items: [story(90), ...base],
+      pending: [],
+      hasMore: true,
+      onLoadMore,
+      onMergePending,
+    })
+    expect(rows()).toHaveLength(LATEST_PAGE_SIZE)
+  })
+
+  it('the async container reveal (rows arrive a render later) focuses the first new row', () => {
+    setScroll(600)
+    const onLoadMore = vi.fn()
+    const view = renderHome({ items: base, hasMore: true, onLoadMore })
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(rows()).toHaveLength(LATEST_PAGE_SIZE)
+    view.update({ items: [...base, ...older(5)], hasMore: false, onLoadMore })
+    expect(rows()).toHaveLength(LATEST_PAGE_SIZE + 5)
+    expect(screen.getByRole('link', { name: 'Headline 104' })).toHaveFocus()
+  })
+
+  it('a rejected onLoadMore releases the guard so the next click requests again', async () => {
+    setScroll(600)
+    const onLoadMore = vi.fn().mockRejectedValue(new Error('network'))
+    renderHome({ items: base, hasMore: true, onLoadMore })
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await act(async () => { await Promise.resolve() })
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(onLoadMore).toHaveBeenCalledTimes(2)
+  })
+})
