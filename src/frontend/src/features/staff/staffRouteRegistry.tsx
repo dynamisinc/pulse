@@ -55,11 +55,13 @@ import {
   faFilePdf,
   faFolderOpen,
   faGear,
+  faNewspaper,
   faSliders,
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import type { StaffRouteRegistry } from '@/features/app-shell'
 import { ControllerConsoleRoute } from '@/features/controller'
+import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
 import { ExerciseReportPage } from '@/features/controller/report'
 import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
@@ -188,6 +190,23 @@ const REGISTRY_TABLE = [
     allowedRoles: ['controller', 'evaluator'],
     group: 'conduct',
     description: 'A printable record of the posts, metrics and charts, to save as a PDF.',
+  },
+  {
+    // SURFACE #7 (channels-foundation 17, #713): staff authoring for channel content (news, press,
+    // weather). Its id, path, label, roles, group and description come from the feature's
+    // `CONTENT_AUTHORING_ROUTE`, because the run sheet's Preview link builds its URL from the same
+    // object: `channel-content` at `/staff/content`, group `conduct`.
+    //
+    // `allowedRoles` (controller, evaluator, planner) mirrors the server's READ gate for
+    // `/api/content-items*` (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the
+    // exercise). Every mutation is controller-only on the server
+    // (`EngineCockpitControllerRoleFilter`); the page shows no mutating control without
+    // `useCanControl()`, so evaluators and planners get the list and the preview. An org admin is
+    // not assigned to an exercise and would get a 403, so the surface is not offered. Nobody's
+    // home page.
+    ...CONTENT_AUTHORING_ROUTE,
+    icon: faNewspaper,
+    element: <ContentAuthoringRoute />,
   },
   { // #574 org people directory (org admin only)
     id: 'org-people-directory',

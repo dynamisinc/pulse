@@ -118,6 +118,25 @@ describe('ContentAuthoringShell: list', () => {
   })
 })
 
+describe('ContentAuthoringShell: filter labels', () => {
+  it('keeps each filter label shrunk above its select, never over the selected text', async () => {
+    renderRunSheet(<ContentAuthoringShell />)
+    await screen.findByTestId('content-list')
+    for (const [testId, label] of [
+      ['filter-channel', 'Channel'],
+      ['filter-outlet', 'Outlet'],
+      ['filter-status', 'Status'],
+      ['filter-kind', 'Kind'],
+    ] as const) {
+      const select = screen.getByTestId(testId)
+      expect(select).toHaveValue('')
+      const labelEl = document.querySelector(`label[for="${select.id}"]`)
+      expect(labelEl).toHaveTextContent(label)
+      expect(labelEl).toHaveAttribute('data-shrink', 'true')
+    }
+  })
+})
+
 describe('ContentAuthoringShell: list limit (M-5)', () => {
   it('asks the server for 200 rows and notes a full page', async () => {
     const list = vi.spyOn(contentMock, 'list')
