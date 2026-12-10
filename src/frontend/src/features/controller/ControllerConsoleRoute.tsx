@@ -136,7 +136,7 @@ import { EngineDraftEditComposer, type ReviewQueueEditSlotProps } from './engine
 import { ControllerConsole, type ConsoleSlotContext } from './components/ControllerConsole'
 import type { CommandPalettePersonaSlot } from './console/CommandPalette'
 import { PERSONAS_TOOL_ID, type PersonaDockSlots } from './console/personaDockHost'
-import { useControllerIdentity } from './identity/controllerIdentity'
+import { operatorLabelOf, useControllerIdentity } from './identity/controllerIdentity'
 import { ActivePersonaProvider, useActivePersona } from './hooks/useActivePersona'
 import { useReplyTarget } from './hooks/useReplyTarget'
 import { LiveWorldColumn, type LiveWorldPost } from './liveWorld'
@@ -228,6 +228,7 @@ const LiveWorldSlot = memo(function LiveWorldSlot({
  */
 function ControllerConsoleContent() {
   const identity = useControllerIdentity()
+  const operatorLabel = operatorLabelOf(identity)
   const { exerciseId } = useExerciseContext()
   const { activePersona } = useActivePersona()
   // The command palette's open state IS the "Personas" tool's active state (see
@@ -275,7 +276,7 @@ function ControllerConsoleContent() {
             <PersonaComposer
               activePersona={activePersona}
               actingHumanId={identity.actingHumanId}
-              callSign={identity.callSign}
+              callSign={operatorLabel}
               onPublished={post => postStore.appendPost(post)}
               replyTo={replyTo ?? undefined}
               onClearReply={clearReply}
@@ -286,7 +287,14 @@ function ControllerConsoleContent() {
           ),
         }
         : undefined,
-    [activePersona, identity.actingHumanId, identity.callSign, replyTo, clearReply, requestReply],
+    [
+      activePersona,
+      identity.actingHumanId,
+      operatorLabel,
+      replyTo,
+      clearReply,
+      requestReply,
+    ],
   )
 
   // LIVE WORLD slot (C2 + C5): stable between takedowns - `requestReply` never changes, `ctx`
