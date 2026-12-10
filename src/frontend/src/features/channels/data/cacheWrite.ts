@@ -22,9 +22,10 @@
  *
  * THE RACE (a write while a fetch is in flight). The fetch resolves later with
  * a body read BEFORE the frame and overwrites the write. The fetch is NOT
- * cancelled; instead `refetchAfterSettle` joins it and refetches exactly once
- * when it settles (coalesced: any number of writes during one fetch cost one),
- * so the server's truth lands after the write. Meanwhile the hooks keep a
+ * cancelled; instead `refetchAfterSettle` (the same throttled entry as
+ * `schedule`) asks for a refetch that joins it and then refetches once, within
+ * one window (coalesced: any number of writes cost one cycle per window), so the
+ * server's truth lands after the write. Meanwhile the hooks keep a
  * local "retracted" memory so a stale body can never show a retracted row.
  *
  * World: participant (data only). No React.
@@ -60,7 +61,7 @@ export function isFetchingKey(queryClient: QueryClient, queryKey: QueryKey): boo
 export interface RefetchScheduler {
   /** Throttled revalidation: leading call now, the rest of the window collapses to one trailing. */
   readonly schedule: () => void
-  /** Revalidate once when the running fetch (if any) settles; coalesced. For mid-fetch writes. */
+  /** Same window as `schedule` (a mid-fetch write is one more request); joins a running fetch. */
   readonly refetchAfterSettle: () => void
   /** Clears the timer and visibility listener, stops follow-ups (unmount / key change). */
   readonly dispose: () => void
@@ -77,6 +78,11 @@ const isTabHidden = (): boolean =>
  * remembered as OWED and runs (through the normal throttle) when the tab becomes visible. Cache
  * writes are not scheduler business and still apply at once. So the ceiling is one refetch cycle
  * (every loaded page) per `STREAM_REFETCH_WINDOW_MS` while visible, and none while hidden.
+ *
+ * ONE WINDOW FOR EVERY PATH. `schedule`, `refetchAfterSettle`, a rerun after a settle and the
+ * visible-again catch-up all go through `schedule`, so at most ONE refetch cycle STARTS per window
+ * (plus the immediate leading one), whatever the server latency: a frame landing mid-fetch can
+ * never chain refetches back to back.
  *
  * FOLLOW-UPS. A follow-up joins a running fetch (never cancelling it), revalidates once, and
  * re-runs once more if another request arrived meanwhile or another fetch took over (e.g. a
@@ -138,19 +144,11 @@ export function createRefetchScheduler(
         settling = false
         if (rerun && !disposed) {
           rerun = false
-          followUp()
+          // Through the window like every other path: never back to back.
+          schedule()
         }
       }
     })()
-  }
-
-  const refetchAfterSettle = (): void => {
-    if (disposed) return
-    if (isTabHidden()) {
-      owed = true
-      return
-    }
-    followUp()
   }
 
   const onWindowEnd = (): void => {
@@ -185,7 +183,9 @@ export function createRefetchScheduler(
 
   return {
     schedule,
-    refetchAfterSettle,
+    // The same entry point: a write made mid-fetch is just another request in the window. The
+    // refetch it asks for joins any running fetch (never cancelling it) when it starts.
+    refetchAfterSettle: schedule,
     dispose() {
       disposed = true
       pending = false

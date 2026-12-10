@@ -150,7 +150,7 @@ describe('L-1: a refetch always starts after the last request', () => {
       },
     })
     const unsubscribe = observer.subscribe(() => undefined)
-    const scheduler = createRefetchScheduler(queryClient, ['k'], 2000)
+    const scheduler = createRefetchScheduler(queryClient, ['k'], 50)
     expect(calls).toHaveLength(1) // the mount read, in flight
     scheduler.refetchAfterSettle() // joins it, then refetches
     calls[0]?.resolve(1)
