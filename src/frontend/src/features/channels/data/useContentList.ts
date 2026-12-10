@@ -22,12 +22,20 @@
  *                       REVALIDATED when the client cannot know: a `featured`
  *                       list (an ordering, not a filter) or an item from
  *                       another outlet on an outlet-filtered list.
- *     resync            a reconnect after a gap revalidates.
+ *     resync            a reconnect after a gap clears the local retraction
+ *                       memory and revalidates (server truth wins).
  *   BURST SAFETY (HIGH-1; see `cacheWrite.ts`). Revalidations from frames go
  *   through a per-hook trailing-edge throttle (`STREAM_REFETCH_WINDOW_MS`, about
  *   2 s: a burst of N frames is at most one refetch cycle per window), never
  *   cancel a running fetch (so "Load more" completes), and a write made while a
  *   fetch is in flight triggers ONE follow-up refetch when it settles. The
+ *   measured ceiling is one refetch cycle per window while the tab is visible
+ *   (a cycle refetches EVERY loaded page: 93 requests for 120 frames over 60 s
+ *   with 3 pages loaded); while the tab is hidden none run, and one is made up
+ *   when it becomes visible. Cache writes (retractions included) apply at once
+ *   either way. The first `Connected` after a mount before the hub was up
+ *   resyncs while the mount fetch may still be in flight, costing one extra
+ *   refetch; that is kept on purpose (frames can be missed in that gap). The
  *   frame callbacks are bound to the exercise: a frame received before an
  *   exercise switch is dropped, never applied to the new exercise's cache.
  * - NEW-ITEM COUNT. `stream.newItemCount` / `announcement` count only stories
@@ -159,6 +167,11 @@ export function useContentList(
     ids: NONE,
   })
   const retractedIds = retracted.key === keyId ? retracted.ids : NONE
+  // A different key starts clean, so an A -> B -> A flip inside one mount never re-applies an
+  // old retraction.
+  useEffect(() => {
+    setRetracted(previous => (previous.key === keyId ? previous : { key: keyId, ids: NONE }))
+  }, [keyId])
 
   const tracker = useNewItemTracker(keyId)
   const { noteNew, forget } = tracker
@@ -203,7 +216,11 @@ export function useContentList(
       }))
       write(data => removeRetracted(data, frame.id))
     },
-    onResync: () => schedulerRef.current?.schedule(),
+    onResync: () => {
+      // Server truth wins after a gap: a restore made while disconnected must not stay hidden.
+      setRetracted({ key: keyId, ids: NONE })
+      schedulerRef.current?.schedule()
+    },
   })
 
   const pages = query.data?.pages

@@ -105,6 +105,8 @@ function allowedExtra(extra: ContentViewExtraPayload | undefined): Record<string
 }
 
 interface TelemetryContext {
+  /** The item this context was built for (a snapshot is only refreshed while it is unchanged). */
+  readonly itemId: string | null
   readonly exerciseId: string
   readonly timeZone: string
   readonly accountId: string
@@ -170,6 +172,7 @@ export function useContentViewTelemetry(
       accountId !== undefined && exerciseId !== undefined && timeZone !== undefined
         && channel !== undefined && kind !== undefined
         ? {
+          itemId: itemId ?? null,
           exerciseId,
           timeZone,
           accountId,
@@ -179,7 +182,7 @@ export function useContentViewTelemetry(
           extra: allowedExtra({ productType }),
         }
         : null
-  }, [accountId, isReadOnly, exerciseId, timeZone, channel, kind, productType])
+  }, [itemId, accountId, isReadOnly, exerciseId, timeZone, channel, kind, productType])
 
   // Lets the view fire when the identity (session / exercise) arrives AFTER the page is visible.
   const showViewRef = useRef<(() => void) | null>(null)
@@ -191,9 +194,31 @@ export function useContentViewTelemetry(
     let visibleSince: number | null = null
     let visibleMs = 0
 
+    // THIS item's context, captured when its effect starts (the layout effect has already
+    // rewritten the ref for the NEW item by the time this effect's cleanup runs, so reading the
+    // ref there would emit the old item's dwell with the new item's channel / kind, or drop it
+    // when the ref went null). It is refreshed only while the item and identity are unchanged,
+    // so a late `productType` for the same item still applies.
+    let snapshot: TelemetryContext | null =
+      contextRef.current?.itemId === itemId ? contextRef.current : null
+    const latestForThisItem = (): TelemetryContext | null =>
+      contextRef.current?.itemId === itemId ? contextRef.current : null
+    const contextForDwell = (): TelemetryContext | null => {
+      const latest = latestForThisItem()
+      if (
+        latest !== null
+        && (snapshot === null
+          || (latest.accountId === snapshot.accountId && latest.exerciseId === snapshot.exerciseId))
+      ) {
+        snapshot = latest
+      }
+      return snapshot
+    }
+
     const sendView = (): void => {
-      const ctx = contextRef.current
+      const ctx = latestForThisItem() ?? snapshot
       if (!ctx) return
+      snapshot ??= ctx
       const key = `${ctx.exerciseId}|${ctx.accountId}|${itemId}`
       if (viewedKeys.has(key)) return
       viewedKeys.add(key)
@@ -215,7 +240,7 @@ export function useContentViewTelemetry(
     // Sends the ONE dwell with the total visible time (unmount / pagehide only).
     const flushDwell = (): void => {
       hiding()
-      const ctx = contextRef.current
+      const ctx = contextForDwell()
       if (dwellSent || !ctx) return
       const seconds = Math.min(Math.round(visibleMs / 1000), CONTENT_DWELL_MAX_SECONDS)
       if (seconds < 1) return

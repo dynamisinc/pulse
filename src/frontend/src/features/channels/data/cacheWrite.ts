@@ -14,8 +14,8 @@
  *     running fetch (a "Load more", a multi-page refetch) and starts over, so a
  *     frame burst would starve both forever. Every refetch here passes
  *     `cancelRefetch: false`.
- *  3. THROTTLE THE FOLLOW-UP REFETCH. `createRefetchScheduler` is a per-hook
- *     trailing-edge throttle: the first request in a window refetches
+ *  3. THROTTLE THE FOLLOW-UP REFETCH (and skip it while the tab is hidden).
+ *     `createRefetchScheduler` is a per-hook trailing-edge throttle: the first request in a window refetches
  *     immediately, later ones collapse into ONE trailing refetch when the
  *     window closes, so a burst of N frames costs at most one refetch cycle per
  *     `STREAM_REFETCH_WINDOW_MS`.
@@ -30,7 +30,7 @@
  * World: participant (data only). No React.
  */
 
-import type { QueryClient, QueryKey } from '@tanstack/react-query'
+import { hashKey, type QueryClient, type QueryKey } from '@tanstack/react-query'
 
 /** The window of the stream-driven refetch throttle (about 2 s): at most one cycle per window. */
 export const STREAM_REFETCH_WINDOW_MS = 2000
@@ -62,13 +62,26 @@ export interface RefetchScheduler {
   readonly schedule: () => void
   /** Revalidate once when the running fetch (if any) settles; coalesced. For mid-fetch writes. */
   readonly refetchAfterSettle: () => void
-  /** Clears the timer and stops any follow-up (unmount / key change). */
+  /** Clears the timer and visibility listener, stops follow-ups (unmount / key change). */
   readonly dispose: () => void
 }
+
+const isTabHidden = (): boolean =>
+  typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
 /**
  * A scheduler bound to ONE query key (bound when it is created, never at flush time, so a frame
  * flushed after an exercise switch cannot reach the new exercise's key).
+ *
+ * HIDDEN TAB. While `document.visibilityState` is `hidden` no refetch is started: one is
+ * remembered as OWED and runs (through the normal throttle) when the tab becomes visible. Cache
+ * writes are not scheduler business and still apply at once. So the ceiling is one refetch cycle
+ * (every loaded page) per `STREAM_REFETCH_WINDOW_MS` while visible, and none while hidden.
+ *
+ * FOLLOW-UPS. A follow-up joins a running fetch (never cancelling it), revalidates once, and
+ * re-runs once more if another request arrived meanwhile or another fetch took over (e.g. a
+ * user's "Load more", whose default `cancelRefetch: true` cancels a background refetch), so there
+ * is always a refetch that STARTS after the last frame.
  */
 export function createRefetchScheduler(
   queryClient: QueryClient,
@@ -78,34 +91,66 @@ export function createRefetchScheduler(
   let timer: ReturnType<typeof setTimeout> | null = null
   let pending = false
   let settling = false
+  let rerun = false
+  let owed = false
   let disposed = false
+  const queryHash = hashKey(queryKey)
 
   const revalidate = (): Promise<void> =>
     queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
 
-  const refetchAfterSettle = (): void => {
-    if (disposed || settling) return
+  const followUp = (): void => {
+    if (settling) {
+      rerun = true
+      return
+    }
     settling = true
+    // A user's "Load more" (a `fetchMore` fetch on our key) can cancel the refetch we are waiting
+    // on without ours ever reporting success, so it is watched for directly.
+    let interrupted = false
+    const unwatch = queryClient.getQueryCache().subscribe(event => {
+      if (
+        event.type === 'updated'
+        && event.action.type === 'fetch'
+        && event.action.meta?.fetchMore !== undefined
+        && event.query.queryHash === queryHash
+      ) {
+        interrupted = true
+      }
+    })
     void (async () => {
       try {
         // Joins the running fetch (cancelRefetch: false returns its promise) ...
-        await queryClient.refetchQueries(
-          { queryKey, exact: true, type: 'active' },
-          { cancelRefetch: false },
-        )
-        // ... then refetches once more, so the result postdates the write.
+        if (isFetchingKey(queryClient, queryKey)) {
+          await queryClient.refetchQueries(
+            { queryKey, exact: true, type: 'active' },
+            { cancelRefetch: false },
+          )
+        }
+        // ... then refetches, so the result postdates the write / frame.
         if (!disposed) await revalidate()
+        // Something else took over (a user's "Load more" cancelled ours): refetch after it too.
+        if (!disposed && (interrupted || isFetchingKey(queryClient, queryKey))) rerun = true
       } catch {
         // Best-effort: a failed revalidation leaves the (already correct) optimistic write.
       } finally {
+        unwatch()
         settling = false
+        if (rerun && !disposed) {
+          rerun = false
+          followUp()
+        }
       }
     })()
   }
 
-  const run = (): void => {
-    if (isFetchingKey(queryClient, queryKey)) refetchAfterSettle()
-    else void revalidate().catch(() => undefined)
+  const refetchAfterSettle = (): void => {
+    if (disposed) return
+    if (isTabHidden()) {
+      owed = true
+      return
+    }
+    followUp()
   }
 
   const onWindowEnd = (): void => {
@@ -117,12 +162,25 @@ export function createRefetchScheduler(
 
   function schedule(): void {
     if (disposed) return
+    if (isTabHidden()) {
+      owed = true
+      return
+    }
     if (timer !== null) {
       pending = true
       return
     }
-    run()
+    followUp()
     timer = setTimeout(onWindowEnd, windowMs)
+  }
+
+  const onVisibilityChange = (): void => {
+    if (disposed || !owed || isTabHidden()) return
+    owed = false
+    schedule()
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange)
   }
 
   return {
@@ -131,8 +189,12 @@ export function createRefetchScheduler(
     dispose() {
       disposed = true
       pending = false
+      owed = false
       if (timer !== null) clearTimeout(timer)
       timer = null
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
     },
   }
 }

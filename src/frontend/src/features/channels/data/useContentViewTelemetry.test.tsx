@@ -17,6 +17,7 @@ import {
   resetTelemetryBuffer,
   type TelemetryEventV0,
 } from '@/core/telemetry'
+import type { ChannelContentReadDto } from '../contract'
 import {
   MOCK_PUBLISHED_ARTICLE,
   MOCK_RETRACTED_RELEASE,
@@ -235,6 +236,32 @@ describe('content_dwell accumulation (M-4)', () => {
     expect(events('content_dwell')).toHaveLength(1)
     expect(first('content_dwell').payload).toMatchObject({ seconds: 5, productType: 'warning' })
     expect(events('article_view')).toHaveLength(1)
+  })
+
+  it('emits A\'s dwell with A\'s own context when the item changes to B', () => {
+    const { rerender } = renderHook(
+      ({ item }: { item: ChannelContentReadDto }) => useContentViewTelemetry(item),
+      { initialProps: { item: MOCK_PUBLISHED_ARTICLE as ChannelContentReadDto } },
+    )
+    now += 4000
+    rerender({ item: MOCK_REVISED_WEATHER_PRODUCT })
+    const dwell = first('content_dwell')
+    expect(dwell.channel).toBe('news')
+    expect(dwell.target).toEqual({ entityType: 'content_item', entityId: MOCK_PUBLISHED_ARTICLE.id })
+    expect(dwell.payload).toMatchObject({ seconds: 4, kind: MOCK_PUBLISHED_ARTICLE.kind })
+    const views = events('article_view')
+    expect(views.map(v => v.channel)).toEqual(['news', 'weather'])
+  })
+
+  it('still emits A\'s dwell when the item goes away (the next permalink is loading)', () => {
+    const { rerender } = renderHook(
+      ({ item }: { item: ChannelContentReadDto | undefined }) => useContentViewTelemetry(item),
+      { initialProps: { item: MOCK_PUBLISHED_ARTICLE as ChannelContentReadDto | undefined } },
+    )
+    now += 3000
+    rerender({ item: undefined })
+    expect(first('content_dwell').payload).toMatchObject({ seconds: 3 })
+    expect(first('content_dwell').channel).toBe('news')
   })
 
   it('never surfaces an emitter failure to the page', () => {

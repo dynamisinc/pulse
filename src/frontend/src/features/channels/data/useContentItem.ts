@@ -27,7 +27,8 @@
  *   - `ContentPublished` for this permalink (a restore, or a draft that just
  *     went live under a cached 404): refetched, and the local retraction is
  *     forgotten.
- *   - a reconnect after a gap (`onResync`): refetched.
+ *   - a reconnect after a gap (`onResync`): the local retraction is cleared and
+ *     the item refetched (server truth wins).
  *   - frames are bound to the exercise (a frame received before a switch is
  *     dropped) and `refetchOnMount: 'always'`: a re-opened article shows its
  *     cached copy but always revalidates (a retraction missed while closed
@@ -116,6 +117,10 @@ export function useContentItem(
     frame: ContentRetractedDto | null
   }>({ key: keyId, frame: null })
   const retractionFrame = retraction.key === keyId ? retraction.frame : null
+  // A different key starts clean (an A -> B -> A flip must not re-apply an old retraction).
+  useEffect(() => {
+    setRetraction(previous => (previous.key === keyId ? previous : { key: keyId, frame: null }))
+  }, [keyId])
 
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
@@ -150,7 +155,11 @@ export function useContentItem(
       if (isFetchingKey(queryClient, queryKey)) scheduler?.refetchAfterSettle()
       else scheduler?.schedule()
     },
-    onResync: () => schedulerRef.current?.schedule(),
+    onResync: () => {
+      // Server truth wins after a gap: a restore made while disconnected must not stay hidden.
+      setRetraction({ key: keyId, frame: null })
+      schedulerRef.current?.schedule()
+    },
   })
 
   const { data, isError, isFetching, error, refetch } = query
