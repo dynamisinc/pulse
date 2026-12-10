@@ -568,7 +568,12 @@ export function ContentEditorView({
                 value={draft.outletId}
                 disabled={frozen}
                 onChange={event => editor.change({ outletId: event.target.value })}
-                slotProps={{ select: { native: true }, htmlInput: { 'data-testid': 'shell-outlet' } }}
+                slotProps={{
+                  select: { native: true },
+                  htmlInput: { 'data-testid': 'shell-outlet' },
+                  // The empty choice has text, so the label must stay shrunk.
+                  inputLabel: { shrink: true },
+                }}
               >
                 <option value="">Choose an outlet</option>
                 {selectableOutlets.map(candidate => (
