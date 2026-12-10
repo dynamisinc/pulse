@@ -1,0 +1,146 @@
+/*
+ * features/news/containers/containers.module.css
+ * The mount's own states (outlet index, loading, error, empty). Two layers, never mixed:
+ *  - OUTSIDE any outlet scope (loading the outlet list, the index page chrome, errors with no
+ *    outlet yet): the EXERCISE brand (`--pulse-brand-*`, set above the shell), neutral fallbacks.
+ *  - INSIDE an outlet scope (an index card, an outlet-voiced status): the outlet's own
+ *    `--pulse-skin-*` variables.
+ * No COBRA, no MUI, no skin key named here.
+ */
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+  box-sizing: border-box;
+  color: var(--pulse-brand-on-surface, #1c1c1c);
+}
+
+.title {
+  margin: 0 0 16px;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.text {
+  margin: 0 0 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.retry {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--pulse-brand-primary, #2b5f75);
+  border-radius: 4px;
+  background: var(--pulse-brand-primary, #2b5f75);
+  color: var(--pulse-brand-surface, #ffffff);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: 3px solid var(--pulse-brand-on-surface, #1c1c1c);
+  outline-offset: 2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One outlet card: drawn entirely from that outlet's own skin scope. */
+.card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: calc(var(--pulse-skin-space, 8px) * 2);
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-left: calc(var(--pulse-skin-rule-weight, 1px) * 6) solid var(--pulse-skin-accent, #1f4e79);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-surface, #ffffff);
+  color: var(--pulse-skin-link, #1f4e79);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.card:hover .name {
+  text-decoration: underline;
+}
+
+.card:focus-visible {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 2px;
+}
+
+.logo {
+  display: block;
+  max-height: 40px;
+  max-width: 120px;
+  width: auto;
+  height: auto;
+}
+
+.cardText {
+  display: grid;
+  gap: 2px;
+}
+
+.name {
+  font-family: var(--pulse-skin-font-masthead, system-ui, sans-serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.tagline {
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-size: 0.95rem;
+}
+
+/* An outlet-voiced status (loading / error under the outlet's masthead). */
+.status {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: calc(var(--pulse-skin-space, 8px) * 3) 16px calc(var(--pulse-skin-space, 8px) * 6);
+  box-sizing: border-box;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+}
+
+.statusRetry {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 calc(var(--pulse-skin-space, 8px) * 2.5);
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-accent, #1f4e79);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-accent, #1f4e79);
+  color: var(--pulse-skin-on-accent, #ffffff);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.statusRetry:focus-visible {
+  outline: 3px solid var(--pulse-skin-text, #1c1c1c);
+  outline-offset: 2px;
+}
