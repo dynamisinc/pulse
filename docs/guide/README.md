@@ -1,6 +1,6 @@
 # Pulse User Guide
 
-**Applies to:** Pulse as of October 2026.
+**Applies to:** Pulse as of December 2026.
 
 Pulse simulates the social-media environment that people work in during an emergency-management
 exercise. Players see a realistic social network for the exercise. Exercise staff plan, run and
@@ -13,9 +13,9 @@ written for exercise practitioners. You do not need a technical background to fo
 
 | Role | What you do in Pulse | Start with |
 |---|---|---|
-| **Planner / Exercise admin** | Create the exercise. Set its name, schedule, look and markings. Add players and hand out sign-in links, cards and today's word. Archive the exercise afterwards. | [Getting started](getting-started.md), then the [Planner guide](planner-guide.md) |
+| **Planner / Exercise admin** | Create the exercise. Set its name, schedule, look and markings. Add the exercise's staff and players, and hand out sign-in links, cards and today's word. Stage the exercise when it is ready. Archive it afterwards. | [Getting started](getting-started.md), then the [Planner guide](planner-guide.md) |
 | **Controller** | Run the exercise on the day. Start and end it, fire injects from the run sheet, post as personas, review AI-drafted posts, pause or freeze the world, and take down posts. Controllers can also manage participants and exercises. | [Getting started](getting-started.md), then the [Controller guide](controller-guide.md) |
-| **Evaluator** | Watch the exercise without changing it. Evaluators get a read-only view of the Controller Console and can open the exercise report. *The Evaluator Dashboard is not yet on live data. Evaluator guidance will follow when it is.* | [Getting started](getting-started.md) |
+| **Evaluator** | Watch the exercise without changing it. Evaluators get a read-only view of the Controller Console and can open the exercise report. Pulse has nowhere to record evaluator notes, so keep them outside Pulse. *Do not use the Evaluator Dashboard: it shows sample data only and is being removed.* | [Getting started](getting-started.md), then the tour in the [Controller guide](controller-guide.md#console-tour) |
 | **Participant (player)** | Use the exercise's social network as you would a real one: read, post, reply, like, repost and pin. | The one-page [Participant guide](participant-guide.md). Print it or email it to players. |
 
 Everyone on the staff side should also keep the [Glossary](glossary.md) and
@@ -53,8 +53,11 @@ So that you can plan around them:
 - **No direct messages.** Players cannot message each other privately yet.
 - **No mobile apps.** Players use Pulse in the web browser on their phone, tablet or computer. There
   is nothing to install.
-- **The Evaluator Dashboard is not on live data yet.** Evaluators can use the read-only Controller
-  Console and the exercise report for now.
+- **No evaluator workspace.** Evaluators use the read-only Controller Console and the exercise
+  report. Pulse has nowhere to record evaluator notes or observations. If the screen menu still lists
+  an Evaluator Dashboard, it shows sample data only and is being removed.
+- **No undo for exercise states.** A staged exercise cannot go back to Build, and an ended exercise
+  cannot be reopened.
 - **Emergency alerts.** Pulse has a space for an emergency-alert bar on player screens. Controllers
   cannot publish alerts to it yet.
 
