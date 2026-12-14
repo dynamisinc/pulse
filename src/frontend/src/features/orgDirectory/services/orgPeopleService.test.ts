@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError } from 'axios'
 import { api } from '@/core/services/api'
 import {
+  deleteOrgPerson,
   inviteExistingOrgPerson,
   inviteOrgPerson,
   issuePasswordResetLink,
@@ -13,7 +14,7 @@ import {
   updateOrgPersonName,
 } from './orgPeopleService'
 
-vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }))
+vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 
 beforeEach(() => vi.resetAllMocks())
 
@@ -118,5 +119,15 @@ describe('orgPeopleService', () => {
     expect((caught as OrgPeopleError).code).toBe('already-active')
     vi.mocked(api.post).mockResolvedValueOnce({ data: { personId: 'p' } })
     await expect(inviteOrgPerson({ email: 'a@b.org', displayName: 'Ann' })).rejects.toBeInstanceOf(OrgPeopleError)
+  })
+
+  it('deletes at the encoded id and surfaces status and code on failure (#885)', async () => {
+    vi.mocked(api.delete).mockResolvedValue({ status: 204 })
+    await expect(deleteOrgPerson('a/b')).resolves.toBeUndefined()
+    expect(api.delete).toHaveBeenCalledWith('/org/people/a%2Fb')
+    const error = new AxiosError('x')
+    error.response = { status: 409, data: { error: 'last-planner' } } as never
+    vi.mocked(api.delete).mockRejectedValueOnce(error)
+    await expect(deleteOrgPerson('p')).rejects.toMatchObject({ status: 409, code: 'last-planner' })
   })
 })

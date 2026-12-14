@@ -16,6 +16,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query'
 import {
+  deleteOrgPerson,
   inviteExistingOrgPerson,
   inviteOrgPerson,
   issuePasswordResetLink,
@@ -130,6 +131,18 @@ export function useEditOrgPersonField(): UseMutationResult<
       field === 'displayName'
         ? updateOrgPersonName(personId, value)
         : updateOrgPersonEmail(personId, value),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY }),
+  })
+}
+
+/**
+ * DELETE one person (#885). Refetches the directory on settle, including after a failure (a
+ * 404/409 means the row on screen is stale).
+ */
+export function useDeleteOrgPerson(): UseMutationResult<void, OrgPeopleError, string> {
+  const queryClient = useQueryClient()
+  return useMutation<void, OrgPeopleError, string>({
+    mutationFn: (personId: string) => deleteOrgPerson(personId),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY }),
   })
 }

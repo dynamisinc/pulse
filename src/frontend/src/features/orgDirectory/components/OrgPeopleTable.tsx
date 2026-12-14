@@ -11,7 +11,9 @@
  * legacy allowlist staffer), and "Send invite" (#862) on a row with an email but no password;
  * neither on a disabled or org-admin row (`inviteActionFor`). Both open `InvitePersonDialog` for
  * that person, so the invite reuses them instead of creating a duplicate. "Edit details" (#884)
- * opens `EditPersonDialog` (name + email) on every row. A dialog's success
+ * opens `EditPersonDialog` (name + email) on every row. "Delete" (#885) opens
+ * `DeletePersonDialog`; absent on the caller's own row, disabled with a visible reason on another
+ * org admin's row (`deleteAvailabilityFor`). A dialog's success
  * sentence is passed up via `onActionSuccess`.
  * STAFF world, COBRA, FontAwesome.
  */
@@ -27,6 +29,7 @@ import {
   faLock,
   faShieldHalved,
   faStar,
+  faTrash,
   faUserCheck,
   faUserMinus,
   faUserPlus,
@@ -34,10 +37,17 @@ import {
 import type { IconDefinition } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import type { OrgPerson } from '../types'
+import { DeletePersonDialog } from './DeletePersonDialog'
 import { EditPersonDialog } from './EditPersonDialog'
 import { InvitePersonDialog } from './InvitePersonDialog'
 import { PersonActionDialog } from './PersonActionDialog'
-import { inviteActionFor, resetUnavailableReason, type PersonActionKind } from './personActions'
+import {
+  deleteAvailabilityFor,
+  inviteActionFor,
+  PEER_ADMIN_DELETE_REASON,
+  resetUnavailableReason,
+  type PersonActionKind,
+} from './personActions'
 
 const CELL_SX = {
   padding: '8px 12px',
@@ -87,6 +97,7 @@ export function OrgPeopleTable({
   const [open, setOpen] = useState<{ person: OrgPerson; kind: PersonActionKind } | null>(null)
   const [inviting, setInviting] = useState<OrgPerson | null>(null)
   const [editing, setEditing] = useState<OrgPerson | null>(null)
+  const [deleting, setDeleting] = useState<OrgPerson | null>(null)
   const reasonIdPrefix = useId()
 
   return (
@@ -113,6 +124,8 @@ export function OrgPeopleTable({
             const resetReason = resetUnavailableReason(p)
             const inviteAction = inviteActionFor(p)
             const resetReasonId = `${reasonIdPrefix}-reset-${p.id}`
+            const deleteMode = deleteAvailabilityFor(p, isSelf)
+            const deleteReasonId = `${reasonIdPrefix}-delete-${p.id}`
             return (
               <tr key={p.id} data-testid={`org-person-${p.id}`}>
                 <Box component="td" sx={CELL_SX}>
@@ -177,6 +190,20 @@ export function OrgPeopleTable({
                     >
                       Edit details
                     </CobraSecondaryButton>
+                    {deleteMode !== 'none' && (
+                      <CobraSecondaryButton
+                        type="button"
+                        size="small"
+                        sx={ACTION_SX}
+                        startIcon={<FontAwesomeIcon icon={faTrash} aria-hidden="true" />}
+                        aria-label={`Delete ${p.displayName}`}
+                        aria-describedby={deleteMode === 'blocked' ? deleteReasonId : undefined}
+                        disabled={deleteMode === 'blocked'}
+                        onClick={() => setDeleting(p)}
+                      >
+                        Delete
+                      </CobraSecondaryButton>
+                    )}
                     {!isSelf && (
                       <CobraSecondaryButton
                         type="button"
@@ -214,6 +241,15 @@ export function OrgPeopleTable({
                       Reset link
                     </CobraSecondaryButton>
                   </Stack>
+                  {deleteMode === 'blocked' && (
+                    <Typography
+                      id={deleteReasonId}
+                      data-testid="delete-unavailable-reason"
+                      sx={{ fontSize: 12, mt: 0.5 }}
+                    >
+                      {PEER_ADMIN_DELETE_REASON}
+                    </Typography>
+                  )}
                   {resetReason !== null && (
                     <Typography
                       id={resetReasonId}
@@ -243,6 +279,13 @@ export function OrgPeopleTable({
           person={editing}
           isSelf={currentPersonId !== null && editing.id === currentPersonId}
           onClose={() => setEditing(null)}
+          onSuccess={onActionSuccess}
+        />
+      )}
+      {deleting !== null && (
+        <DeletePersonDialog
+          person={deleting}
+          onClose={() => setDeleting(null)}
           onSuccess={onActionSuccess}
         />
       )}

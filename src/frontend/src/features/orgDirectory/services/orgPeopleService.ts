@@ -28,6 +28,9 @@
  *         400 invalid-email; 404 bare; 409 email-in-use | email-mismatch | already-active |
  *         person-disabled | target-is-org-admin; 503 invite-link-unavailable
  *
+ *   DELETE /api/org/people/{id} (#885) -> 204; 404 bare; 403; 409 cannot-delete-self |
+ *         target-is-org-admin | last-planner | concurrent-change
+ *
  * Every route is org-admin only; the tenant is the caller's own, resolved server-side (never sent).
  * The reset link is a one-time credential: it is returned to the caller, never logged, stored or
  * put in an error message. STAFF world, no UI.
@@ -179,5 +182,18 @@ function readInviteResult(body: unknown): OrgInviteResult {
     inviteUrl: typeof link === 'string' ? link : null,
     emailed: data.emailed === true,
     created: data.created === true,
+  }
+}
+
+/**
+ * Deletes one person (#885, soft delete server-side; history stays). 204 on success.
+ * 404 (not found / already deleted); 403 (caller lost org admin); 409 cannot-delete-self |
+ * target-is-org-admin | last-planner | concurrent-change.
+ */
+export async function deleteOrgPerson(personId: string): Promise<void> {
+  try {
+    await api.delete(personEndpoint(personId))
+  } catch (error) {
+    throw toError(error, 'Deleting the person')
   }
 }
