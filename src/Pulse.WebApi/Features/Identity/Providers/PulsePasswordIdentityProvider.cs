@@ -107,9 +107,10 @@ public sealed class PulsePasswordIdentityProvider : IIdentityProvider
             return null;
         }
 
-        var person = await dbContext.People
+        // By-email read: retried once as a locking-READ-COMMITTED deadlock victim (see SqlDeadlock.RetryReadOnceAsync).
+        var person = await SqlDeadlock.RetryReadOnceAsync(dbContext, () => dbContext.People
             .InOrganization(organization)
-            .FirstOrDefaultAsync(p => p.Email == email, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Email == email, cancellationToken));
 
         return person is { PasswordHash: { Length: > 0 } } ? person : null;
     }
