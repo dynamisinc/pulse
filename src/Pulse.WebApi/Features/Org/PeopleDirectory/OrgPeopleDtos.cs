@@ -98,8 +98,8 @@ public sealed class OrgPersonEnrollmentDto
 /// <summary>
 /// The body of <c>PATCH /api/org/people/{personId}</c>. Exactly ONE member must be present: <see cref="IsOrgAdmin"/>
 /// grants (<c>true</c>) or revokes (<c>false</c>) the org-admin grant; <see cref="Disabled"/> disables (<c>true</c>) or
-/// enables (<c>false</c>) the person. Nullable members, so a missing field is a validation <c>400</c>, never a
-/// deserialization failure.
+/// enables (<c>false</c>) the person; <see cref="DisplayName"/> or <see cref="Email"/> corrects their details (#884).
+/// Nullable members, so a missing field is a validation <c>400</c>, never a deserialization failure.
 /// </summary>
 public sealed class UpdateOrgPersonRequest
 {
@@ -110,6 +110,19 @@ public sealed class UpdateOrgPersonRequest
     /// <summary>Disable (<c>true</c>) or enable (<c>false</c>) the person.</summary>
     [JsonPropertyName("disabled")]
     public bool? Disabled { get; init; }
+
+    /// <summary>The new display name (trimmed; required, at most 200 characters) (#884).</summary>
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; init; }
+
+    /// <summary>The new email, the person's sign-in name (normalized; cannot be cleared) (#884).</summary>
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+
+    /// <summary>How many of the four changes the body carries (exactly one is accepted).</summary>
+    [JsonIgnore]
+    public int ChangeCount =>
+        (IsOrgAdmin is null ? 0 : 1) + (Disabled is null ? 0 : 1) + (DisplayName is null ? 0 : 1) + (Email is null ? 0 : 1);
 }
 
 /// <summary>The error body of the org-people routes: <c>{ "error": "&lt;code&gt;" }</c>.</summary>

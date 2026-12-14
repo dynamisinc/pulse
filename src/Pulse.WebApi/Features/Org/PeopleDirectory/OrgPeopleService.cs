@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Identity.Credentials;
 using Pulse.WebApi.Features.Identity.Enrollments;
 using Pulse.WebApi.Features.Identity.Sessions;
+using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
@@ -54,6 +55,13 @@ using Pulse.WebApi.Features.Realtime;
 /// admin of the organization. An admin demoted or disabled while their own PATCH is in flight is refused with 403.
 /// </para>
 /// <para>
+/// <b>Details (#884).</b> An org admin may correct a person's display name (written to the person and the staff facet;
+/// nothing revoked) or email. The email is the sign-in name, so an email change is a credential change under the same
+/// locks: every invite / reset link is voided, every session revoked (hub connections cut after commit), and any
+/// org-sign-in choice the old address verified deleted; the password is kept (D-884-1). A peer org admin's email is
+/// refused (<c>409 target-is-org-admin</c>, W5); an address held by another person is <c>409 email-in-use</c>.
+/// </para>
+/// <para>
 /// <b>Audit.</b> Each change writes one <see cref="OrgAuditEvent"/> (no XC-004 <c>TelemetryEvent</c>: the change touches
 /// no exercise) in the same unit of work, through <see cref="StaffChangeRecorder"/>'s org-level overload. A no-op (grant
 /// to an existing admin, enable of an enabled person, …) writes nothing.
@@ -76,7 +84,7 @@ public sealed partial class OrgPeopleService
     /// <summary>409: an org admin may not disable themselves.</summary>
     public const string CannotDisableSelfError = "cannot-disable-self";
 
-    /// <summary>400: the PATCH body must carry exactly one of <c>isOrgAdmin</c> / <c>disabled</c>.</summary>
+    /// <summary>400: the PATCH body must carry exactly one of <c>isOrgAdmin</c> / <c>disabled</c> / <c>displayName</c> / <c>email</c>.</summary>
     public const string InvalidRequestError = "invalid-request";
 
     /// <summary>
@@ -105,6 +113,30 @@ public sealed partial class OrgPeopleService
 
     /// <summary>Org-audit kind: person enabled.</summary>
     public const string EnabledKind = "org.person.enabled";
+
+    /// <summary>Org-audit kind: display name changed (#884).</summary>
+    public const string DisplayNameChangedKind = "org.person.display-name-changed";
+
+    /// <summary>Org-audit kind: email (the sign-in name) changed (#884).</summary>
+    public const string EmailChangedKind = "org.person.email-changed";
+
+    /// <summary>400: a missing, blank or over-long display name (the invite's rule and code).</summary>
+    public const string InvalidDisplayNameError = OrgInviteService.InvalidDisplayNameError;
+
+    /// <summary>400: a missing or malformed email; an email cannot be cleared (the invite's rule and code).</summary>
+    public const string InvalidEmailError = OrgInviteService.InvalidEmailError;
+
+    /// <summary>409: the email is already held by another person of the organization (#884, the invite's code).</summary>
+    public const string EmailInUseError = OrgInviteService.EmailInUseError;
+
+    /// <summary>
+    /// 409: the change is refused on a PEER org admin (W5: another admin's sign-in name, like their password, is theirs to
+    /// change). The same code the admin reset and the invite use.
+    /// </summary>
+    public const string TargetIsOrgAdminError = AdminPasswordResetService.TargetIsOrgAdminError;
+
+    private const int UniqueIndexViolation = 2601;
+    private const int UniqueConstraintViolation = 2627;
 
     private readonly PulseDbContext _dbContext;
     private readonly StaffCallerContext _staffCaller;
@@ -241,9 +273,31 @@ public sealed partial class OrgPeopleService
         }
 
         // Exactly one change per request, so each request is one audited action.
-        if (request is null || (request.IsOrgAdmin is null) == (request.Disabled is null))
+        if (request is null || request.ChangeCount != 1)
         {
             return OrgPeopleResult.Invalid(InvalidRequestError);
+        }
+
+        // #884: the name and the email are validated exactly as the invite validates them, before any lock.
+        string? newDisplayName = null;
+        string? newEmail = null;
+        if (request.DisplayName is { } rawName)
+        {
+            newDisplayName = rawName.Trim();
+            if (newDisplayName.Length == 0 || newDisplayName.Length > Person.MaxDisplayNameLength)
+            {
+                return OrgPeopleResult.Invalid(InvalidDisplayNameError);
+            }
+        }
+
+        if (request.Email is { } rawEmail)
+        {
+            // An empty string is a clear, and the email is the sign-in name: refused like a malformed one.
+            newEmail = OrgInviteService.NormalizeEmail(rawEmail);
+            if (newEmail is null || newEmail.Length > Person.MaxEmailLength)
+            {
+                return OrgPeopleResult.Invalid(InvalidEmailError);
+            }
         }
 
         var tenant = caller!.OrganizationId;
@@ -344,6 +398,61 @@ public sealed partial class OrgPeopleService
                     payload = Payload(caller.Role, revokedSessionIds.Count);
                 }
             }
+            else if (newDisplayName is not null)
+            {
+                if (!string.Equals(person.DisplayName, newDisplayName, StringComparison.Ordinal))
+                {
+                    // The AAR exports and the staff directories read the staff facet's name, so it moves with the person's.
+                    // A name is not a credential: nothing is revoked or voided.
+                    person.DisplayName = newDisplayName;
+                    var facet = await _dbContext.StaffUsers
+                        .InOrganization(tenant)
+                        .FirstOrDefaultAsync(u => u.Id == person.Id, cancellationToken);
+                    if (facet is not null)
+                    {
+                        facet.DisplayName = newDisplayName;
+                    }
+
+                    auditKind = DisplayNameChangedKind;
+                    payload = Payload(caller.Role, revoked: 0);
+                }
+            }
+            else if (newEmail is not null)
+            {
+                if (!string.Equals(person.Email, newEmail, StringComparison.Ordinal))
+                {
+                    // W5: another org admin's sign-in name is theirs to change (as their password is: the admin reset
+                    // refuses a peer). Read under the target's lock, so a grant that committed meanwhile is seen.
+                    if (Person.IsOrgAdmin(person.OrgRole) && person.Id != caller.StaffUserId)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return OrgPeopleResult.Conflict(TargetIsOrgAdminError);
+                    }
+
+                    // The fast, friendly answer; the unique index below is the arbiter of a concurrent claim.
+                    if (await _dbContext.People
+                            .InOrganization(tenant)
+                            .AnyAsync(p => p.Email == newEmail && p.Id != person.Id, cancellationToken))
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return OrgPeopleResult.Conflict(EmailInUseError);
+                    }
+
+                    // D-884-1: no verify-new-address step. The email is the sign-in name, so the change is a credential
+                    // change: every invite / reset link (addressed to, and redeemable as, the old address) is voided,
+                    // every session of any scope is revoked, and an org-sign-in choice the old address verified is
+                    // deleted (the mint re-checks it under this same lock). The password is kept: the person signs in with
+                    // the new address and the same password.
+                    person.Email = newEmail;
+                    var voided = await CredentialTokenService.StageCredentialChangeInvalidationAsync(
+                        _dbContext, CredentialSubject.ForPerson(person.Id), tenant, now, cancellationToken);
+                    revokedSessionIds = await PersonSessionRevoker.StageRevokeAsync(
+                        _dbContext, person.Id, PersonSessionScope.All, now, cancellationToken);
+                    await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(_dbContext, person.Id, cancellationToken);
+                    auditKind = EmailChangedKind;
+                    payload = Payload(caller.Role, revokedSessionIds.Count, tokensVoided: voided);
+                }
+            }
             else if (request.Disabled is true)
             {
                 if (person.DisabledAt is null)
@@ -374,7 +483,7 @@ public sealed partial class OrgPeopleService
                     payload = Payload(caller.Role, revokedSessionIds.Count, tokensVoided: voided);
                 }
             }
-            else if (person.DisabledAt is not null)
+            else if (request.Disabled is false && person.DisabledAt is not null)
             {
                 person.DisabledAt = null;
 
@@ -394,7 +503,19 @@ public sealed partial class OrgPeopleService
             else
             {
                 StaffChangeRecorder.Stage(_dbContext, tenant, actor, person.Id, auditKind, payload!, now);
-                await _dbContext.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await _dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException exception) when (newEmail is not null && IsUniqueViolation(exception))
+                {
+                    // A concurrent change or invite claimed the address after the pre-check: the (OrganizationId, Email)
+                    // unique index refuses this one, and nothing of it is written (the transaction rolls back).
+                    await transaction.RollbackAsync(cancellationToken);
+                    _dbContext.ChangeTracker.Clear();
+                    return OrgPeopleResult.Conflict(EmailInUseError);
+                }
+
                 await transaction.CommitAsync(cancellationToken);
                 _changeCommitted = true;
             }
@@ -406,7 +527,13 @@ public sealed partial class OrgPeopleService
         return dto is null ? OrgPeopleResult.NotFound() : OrgPeopleResult.Ok(dto);
     }
 
-    /// <summary>The audit payload: the acting role and how many sessions the change revoked. Never a secret.</summary>
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is Microsoft.Data.SqlClient.SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
+
+    /// <summary>
+    /// The audit payload: the acting role and how many sessions and links the change revoked. Never a secret, and never a
+    /// name or an address (an email change records neither the old nor the new one).
+    /// </summary>
     private static string Payload(string actorRole, int revoked, int tokensVoided = 0) => string.Create(
         CultureInfo.InvariantCulture,
         $"{{\"actorRole\":{JsonSerializer.Serialize(actorRole)},\"sessionsRevoked\":{revoked},\"tokensVoided\":{tokensVoided}}}");

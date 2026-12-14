@@ -332,13 +332,19 @@ public sealed partial class OrgStaffLoginService
         }
 
         AddAudit(organization.Id, ChoiceAuditKind, SuccessOutcome, person.Id, "{}", now);
-        return await MintAsync(person, staffUser, organization.Id, person.PasswordHash, now, cancellationToken);
+        // #884: the choice identified the person by email two minutes ago at most. It is not compared here (the person may
+        // have been re-read with a new one); instead an email change deletes the person's candidates under the person-row
+        // lock, and the mint re-checks this candidate under that same lock (choiceId).
+        return await MintAsync(person, staffUser, organization.Id, person.PasswordHash, verifiedEmail: null, now, cancellationToken, choiceId: choice.Id);
     }
 
     /// <summary>
-    /// Stages (does NOT save) the invalidation of every unconsumed <see cref="LoginChoiceCandidate"/> of
-    /// <paramref name="personId"/> — the credential-change rule (ADMIN-IDENTITY-MODEL §3.3): a choice verified against
-    /// the old password can no longer mint a session. Call it in the SAME unit of work as the credential change.
+    /// Stages (does NOT save) the removal of every <see cref="LoginChoiceCandidate"/> of <paramref name="personId"/> —
+    /// the credential-change rule (ADMIN-IDENTITY-MODEL §3.3): a choice verified against the old password (or, #884, the
+    /// old email) can no longer mint a session. Call it in the SAME unit of work as the credential change, under the
+    /// person-row lock. Candidates of an already CONSUMED choice are removed too (#884): the choose flow consumes the
+    /// choice before it mints, and its mint re-checks the candidate under the person lock, so a change committed between
+    /// the consume and the mint still refuses it. A spent candidate can never be redeemed again, so nothing is lost.
     /// </summary>
     /// <param name="dbContext">The unit of work the credential change is saved through.</param>
     /// <param name="personId">The person whose credential changed.</param>
@@ -351,11 +357,9 @@ public sealed partial class OrgStaffLoginService
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 
-        var stale = await (
-            from candidate in dbContext.LoginChoiceCandidates
-            join choice in dbContext.LoginChoices on candidate.ChoiceId equals choice.Id
-            where candidate.PersonId == personId && choice.ConsumedAt == null
-            select candidate).ToListAsync(cancellationToken);
+        var stale = await dbContext.LoginChoiceCandidates
+            .Where(candidate => candidate.PersonId == personId)
+            .ToListAsync(cancellationToken);
 
         dbContext.LoginChoiceCandidates.RemoveRange(stale);
         return stale.Count;
@@ -432,7 +436,7 @@ public sealed partial class OrgStaffLoginService
 
         // The hash the Pulse password verified against (the provider read the same tracked row), or none when the
         // allowlist verified a person no candidate matched.
-        return await MintAsync(person, staffUser!, organization.Id, candidate?.PasswordHash, now, cancellationToken);
+        return await MintAsync(person, staffUser!, organization.Id, candidate?.PasswordHash, candidate?.Email, now, cancellationToken);
     }
 
     private async Task<OrgStaffLoginResult> LoginWithoutSlugAsync(
@@ -506,7 +510,7 @@ public sealed partial class OrgStaffLoginService
         if (verified.Count == 1)
         {
             var (person, staffUser) = verified[0];
-            return await MintAsync(person, staffUser, person.OrganizationId, person.PasswordHash, now, cancellationToken);
+            return await MintAsync(person, staffUser, person.OrganizationId, person.PasswordHash, person.Email, now, cancellationToken);
         }
 
         // More than one organization verified: offer the choice. The other (non-verified) candidates' counters are
@@ -582,7 +586,7 @@ public sealed partial class OrgStaffLoginService
         }
 
         // The allowlist verified no Pulse password (it refuses anyone who has one), so the mint requires there still is none.
-        return await MintAsync(person, staffUser, staffUser.OrganizationId, verifiedPasswordHash: null, now, cancellationToken);
+        return await MintAsync(person, staffUser, staffUser.OrganizationId, verifiedPasswordHash: null, verifiedEmail: null, now, cancellationToken);
     }
 
     /// <summary>
@@ -592,7 +596,9 @@ public sealed partial class OrgStaffLoginService
     /// <remarks>
     /// <b>Serialized against every session sweep (#839).</b> The mint runs in ONE transaction that first takes the
     /// person-row lock (<see cref="PersonSessionLock.TryLockForMintAsync"/>) conditioned on what the sign-in verified —
-    /// the same password hash, not disabled, and the org-admin grant for an org-scope session — and only then reads the
+    /// the same password hash, the same email when the sign-in identified the person by it (#884), not disabled, and the
+    /// org-admin grant for an org-scope session; for a consumed org choice, that its candidate still exists (an email
+    /// change deletes it) — and only then reads the
     /// landing enrollment and inserts the session. A demote, disable, credential change or enrollment change locks the
     /// same row before its sweep, so either it committed first (and the lock or the grant read refuses this mint) or this
     /// session is committed before its sweep runs (and is revoked by it). A changed person is the uniform refusal.
@@ -602,14 +608,18 @@ public sealed partial class OrgStaffLoginService
         StaffUser staffUser,
         Guid organizationId,
         string? verifiedPasswordHash,
+        string? verifiedEmail,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? choiceId = null)
     {
         var orgScope = Person.IsOrgAdmin(person.OrgRole);
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (!await PersonSessionLock.TryLockForMintAsync(
-                _dbContext, person.Id, organizationId, verifiedPasswordHash, requireOrgAdmin: orgScope, cancellationToken))
+                _dbContext, person.Id, organizationId, verifiedPasswordHash, verifiedEmail, requireOrgAdmin: orgScope, cancellationToken)
+            || (choiceId is { } choice && !await _dbContext.LoginChoiceCandidates.AnyAsync(
+                c => c.ChoiceId == choice && c.PersonId == person.Id && c.OrganizationId == organizationId, cancellationToken)))
         {
             // The person changed after the sign-in read it (a new password, a disable, a lost org-admin grant). S-003:
             // nothing the sign-in staged on the strength of the replaced state may land (an org choice's success audit,

@@ -10,6 +10,7 @@ using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Tests.Helpers;
 using Xunit;
 
 /// <summary>
@@ -293,6 +294,33 @@ public sealed class OrgStaffLoginServiceTests
         var issuer = new RecordingSessionIssuer();
         (await OrgSignInTestKit.Service(context, issuer).ChooseAsync(new StaffLoginChooseRequest { ChoiceToken = token, OrgSlug = orgB }, null))
             .Outcome.Should().Be(OrgStaffLoginOutcome.Rejected);
+        issuer.IssueCount.Should().Be(0);
+    }
+
+    [RequiresDockerFact]
+    public async Task ACredentialChangeBetweenTheConsumeAndTheMint_StillRefusesTheChoice()
+    {
+        // #884: the choose flow consumes the choice BEFORE it mints. A credential change (an email change keeps the
+        // password, so PasswordChangedAt does not move) that commits in that gap removes the candidate — consumed or not —
+        // and the mint re-checks it under the person lock, so the choice verified against the old address cannot mint.
+        var (token, orgB, personB) = await SeedChoiceAsync();
+        var hook = new BeforePersonLockHook(async () =>
+        {
+            await using var change = _kit.Context();
+            (await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(change, personB))
+                .Should().Be(1, "the consumed choice's candidate is removed too");
+            await change.SaveChangesAsync();
+        });
+
+        var options = new DbContextOptionsBuilder<Pulse.WebApi.Data.PulseDbContext>()
+            .UseSqlServer(_fixture.ConnectionString!)
+            .AddInterceptors(hook)
+            .Options;
+        await using var context = new Pulse.WebApi.Data.PulseDbContext(options);
+        var issuer = new RecordingSessionIssuer();
+        (await OrgSignInTestKit.Service(context, issuer).ChooseAsync(new StaffLoginChooseRequest { ChoiceToken = token, OrgSlug = orgB }, null))
+            .Outcome.Should().Be(OrgStaffLoginOutcome.Rejected);
+        hook.Fired.Should().BeTrue("the change ran after the consume, just before the mint's person lock");
         issuer.IssueCount.Should().Be(0);
     }
 
