@@ -180,11 +180,32 @@ export function useContentItem(
   // (`dataUpdateCount`; NOT `isFetchedAfterMount`, which also turns true after a failed fetch).
   // A cached tombstone, a cached not-found and data this mount has confirmed (a background
   // refetch on a mounted page) are unaffected.
-  const baselineCount = useMountBaseline(queryClient, queryKey, keyId)
+  const baseline = useMountBaseline(queryClient, queryKey, keyId)
   // `isFetchedAfterMount` is read only to SUBSCRIBE this render to the settle of the first read
   // (React Query re-renders on tracked props); the decision is the data-update count.
   void query.isFetchedAfterMount
-  const confirmedSinceMount = dataUpdateCountOf(queryClient, queryKey) > baselineCount
+  const confirmedSinceMount = dataUpdateCountOf(queryClient, queryKey) > baseline.count
+
+  // EVERY baseline (a mount, a key change, a recreated query) must get its own confirming read.
+  // `refetchOnMount: 'always'` covers a MOUNT only: on a key change React Query refetches just a
+  // STALE query, so a cached published item younger than `staleTime` would start no read and
+  // stay withheld forever. So when a baseline holds an unconfirmed published item and no read is
+  // in flight, start one. On an ordinary mount the mount's own read is already running (or, if
+  // this effect runs first, the observer's mount fetch joins it: one query never runs two
+  // fetches), so there is no double read; the effect re-runs only on a NEW baseline, and the
+  // read it starts confirms that baseline, so it cannot loop. `staleTime: 0` was rejected: it
+  // would refetch every key change and every focus/mount for every caller.
+  useEffect(() => {
+    if (!enabled) return
+    const current = findQuery(queryClient, queryKey)
+    const cached = current?.state.data as ContentReadResult | undefined
+    const unconfirmed = cached?.status === 'found'
+      && cached.content.state === 'published'
+      && (current?.state.dataUpdateCount ?? 0) <= baseline.count
+    if (unconfirmed && !isFetchingKey(queryClient, queryKey)) {
+      void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false })
+    }
+  }, [baseline, enabled, queryClient, queryKey])
 
   const { data, isError, isFetching, error, refetch } = query
   return useMemo(() => {
@@ -215,28 +236,41 @@ export function useContentItem(
   }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount])
 }
 
-function dataUpdateCountOf(
-  queryClient: ReturnType<typeof useQueryClient>,
-  queryKey: readonly unknown[],
-): number {
-  return queryClient.getQueryCache().find({ queryKey, exact: true })?.state.dataUpdateCount ?? 0
+type QueryClientLike = ReturnType<typeof useQueryClient>
+
+function findQuery(queryClient: QueryClientLike, queryKey: readonly unknown[]) {
+  return queryClient.getQueryCache().find({ queryKey, exact: true })
+}
+
+const dataUpdateCountOf = (queryClient: QueryClientLike, queryKey: readonly unknown[]): number =>
+  findQuery(queryClient, queryKey)?.state.dataUpdateCount ?? 0
+
+interface MountBaseline {
+  readonly key: string
+  /** The query object the count belongs to: a query removed and recreated is a NEW baseline. */
+  readonly query: unknown
+  readonly count: number
 }
 
 /**
- * The query's `dataUpdateCount` as this mount (this key) first saw it. Reset when the key changes.
- * State, set during render on a key change (the supported "adjust state on prop change" pattern),
- * so StrictMode's double render and double effects read the same baseline.
+ * The query's `dataUpdateCount` as this mount (this key, this query object) first saw it. Reset
+ * when the key changes or the query is recreated (a removed query restarts its count at 0, which
+ * a stale higher baseline would never exceed). State, set during render (the supported "adjust
+ * state on prop change" pattern), so StrictMode's double render and effects read the same value.
  */
 function useMountBaseline(
-  queryClient: ReturnType<typeof useQueryClient>,
+  queryClient: QueryClientLike,
   queryKey: readonly unknown[],
   keyId: string,
-): number {
-  const [baseline, setBaseline] = useState(
-    () => ({ key: keyId, count: dataUpdateCountOf(queryClient, queryKey) }),
-  )
-  if (baseline.key === keyId) return baseline.count
-  const next = { key: keyId, count: dataUpdateCountOf(queryClient, queryKey) }
+): MountBaseline {
+  const read = (): MountBaseline => ({
+    key: keyId,
+    query: findQuery(queryClient, queryKey),
+    count: dataUpdateCountOf(queryClient, queryKey),
+  })
+  const [baseline, setBaseline] = useState(read)
+  if (baseline.key === keyId && baseline.query === findQuery(queryClient, queryKey)) return baseline
+  const next = read()
   setBaseline(next)
-  return next.count
+  return next
 }

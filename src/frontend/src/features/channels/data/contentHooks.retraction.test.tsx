@@ -276,3 +276,100 @@ describe('a published copy this mount has not confirmed is never exposed (fail c
     await waitFor(() => expect(second.result.current.status).toBe('found'))
   })
 })
+
+describe('every baseline gets its own confirming read (key change, recreated query)', () => {
+  const OTHER = {
+    ...ITEM,
+    id: 'other-item-id',
+    slug: 'other-story',
+    permalink: '/news/newsline-7/other-story',
+    headline: 'The other story',
+  }
+
+  function world() {
+    const made = makeWrapper()
+    const connection = new FakeConnection()
+    const frames = manualFrames()
+    const options = { stream: { connection, scheduleFrame: frames.scheduleFrame } }
+    const Strict = ({ children }: { children: ReactNode }) => (
+      <StrictMode><made.Wrapper>{children}</made.Wrapper></StrictMode>
+    )
+    const reads: Record<string, number> = {}
+    const holds: Record<string, ReturnType<typeof settleable> | undefined> = {}
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      const slug = url.endsWith(OTHER.slug) ? OTHER.slug : SLUG
+      reads[slug] = (reads[slug] ?? 0) + 1
+      const held = holds[slug]
+      return held !== undefined ? held.promise : Promise.resolve(ok(slug === SLUG ? ITEM : OTHER))
+    })
+    const log: UseContentItemResult[] = []
+    const mount = (slug: string, into: UseContentItemResult[] = log) => renderHook(
+      ({ s }: { s: string }) => {
+        const result = useContentItem('news', 'newsline-7', s, options)
+        into.push(result)
+        return result
+      },
+      { wrapper: Strict, initialProps: { s: slug } },
+    )
+    return { made, reads, holds, log, mount }
+  }
+
+  it('an ordinary mount makes exactly the reads it made before (StrictMode, count)', async () => {
+    const w = world()
+    const first = w.mount(SLUG)
+    await waitFor(() => expect(first.result.current.status).toBe('found'))
+    expect(w.reads[SLUG]).toBe(1)
+    first.unmount()
+    // A re-open (cache present): exactly ONE confirming read, not two.
+    const second = w.mount(SLUG)
+    await waitFor(() => expect(second.result.current.status).toBe('found'))
+    await act(async () => { await Promise.resolve() })
+    expect(w.reads[SLUG]).toBe(2)
+  })
+
+  it('a live hook moved to a cached, fresh slug reads once and never shows it unconfirmed', async () => {
+    const w = world()
+    const aLog: UseContentItemResult[] = []
+    const a = w.mount(SLUG, aLog)
+    await waitFor(() => expect(a.result.current.status).toBe('found'))
+    const b = w.mount(OTHER.slug)
+    await waitFor(() => expect(b.result.current.status).toBe('found'))
+    expect(w.reads[OTHER.slug]).toBe(1)
+
+    w.holds[OTHER.slug] = settleable()
+    const mark = aLog.length
+    a.rerender({ s: OTHER.slug })
+    await waitFor(() => expect(w.reads[OTHER.slug]).toBe(2))
+    expect(a.result.current.status).toBe('loading')
+    expect(a.result.current.item).toBeUndefined()
+    const beforeResolve = aLog.length
+    // Nothing for the new key rendered before its confirming read landed.
+    for (const render of aLog.slice(mark, beforeResolve)) expect(render.item).toBeUndefined()
+    await act(async () => { w.holds[OTHER.slug]?.resolve(ok(OTHER)) })
+    await waitFor(() => expect(a.result.current.status).toBe('found'))
+    expect(a.result.current.item?.id).toBe(OTHER.id)
+    expect(w.reads[OTHER.slug]).toBe(2)
+    // A -> B -> A: back to the first slug (cached, fresh): its own confirming read too.
+    w.holds[SLUG] = settleable()
+    a.rerender({ s: SLUG })
+    await waitFor(() => expect(w.reads[SLUG]).toBe(2))
+    expect(a.result.current.status).toBe('loading')
+    expect(a.result.current.item).toBeUndefined()
+    await act(async () => { w.holds[SLUG]?.resolve(ok(ITEM)) })
+    await waitFor(() => expect(a.result.current.status).toBe('found'))
+    expect(w.reads[SLUG]).toBe(2)
+  })
+
+  it('recovers when the query is removed and recreated while mounted', async () => {
+    const w = world()
+    const warm = w.mount(SLUG)
+    await waitFor(() => expect(warm.result.current.status).toBe('found'))
+    warm.unmount()
+    const live = w.mount(SLUG) // re-open: baseline above 0
+    await waitFor(() => expect(live.result.current.status).toBe('found'))
+    w.made.client.removeQueries({ queryKey: contentItemKey('ex-1', 'news', 'newsline-7', SLUG) })
+    live.rerender({ s: SLUG })
+    await waitFor(() => expect(live.result.current.status).toBe('found'))
+    expect(live.result.current.item?.id).toBe(ITEM.id)
+  })
+})

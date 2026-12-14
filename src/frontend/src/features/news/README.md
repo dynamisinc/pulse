@@ -138,7 +138,8 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   after the mount succeeds the page is `NewsLoading` (a failed read is the error state, never the
   cached article). A cached tombstone renders at once. Consequence: the correction slot only ever
   mounts with confirmed data, so its first-render baseline is safe (no "Correction added" on
-  re-open). Corrections are ordered by revision number, not scenario time.
+  re-open). Corrections are ordered by revision number, not scenario time. Offline, re-opening a
+  cached article waits on loading until the network returns (fail closed, intended).
 - **Known gap (product decision, not fixed here):** `useContentList` has the same class: a cached
   home/section list shows a retracted story's headline and dek until the list refetch returns.
 
