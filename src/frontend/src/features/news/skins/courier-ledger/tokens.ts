@@ -82,6 +82,10 @@ export const tokens: OutletSkinTokens = {
       mastheadDoubleRule: true,
       kickerCase: 'small-caps',
       metaColor: COURIER_LEDGER_META,
+      // The paper's own voice for a printed correction and a withdrawn story (story 08).
+      correctionLabel: "Editor's note",
+      tombstoneNotice: 'This article has been withdrawn by the editors.',
+      tombstoneLabel: 'Withdrawn',
     },
   },
 }

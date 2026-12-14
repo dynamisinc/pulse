@@ -48,6 +48,11 @@
   margin-top: calc(var(--pulse-skin-space, 8px) * 2);
 }
 
+/* No corrections: the slot rendered nothing, so it leaves no gap (story 08). */
+.correction:empty {
+  display: none;
+}
+
 .rail {
   margin-top: calc(var(--pulse-skin-space, 8px) * 4);
   padding-top: calc(var(--pulse-skin-space, 8px) * 2);

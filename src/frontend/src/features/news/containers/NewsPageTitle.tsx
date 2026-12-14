@@ -10,7 +10,7 @@
  * World: participant. In-fiction words only.
  */
 
-import { useContext, useEffect } from 'react'
+import { useContext, useLayoutEffect } from 'react'
 import { useChannelTitle } from '@/features/channels/routing'
 import { NewsPageContext } from './newsPageContext'
 
@@ -23,7 +23,10 @@ export interface NewsPageTitleProps {
 export function NewsPageTitle({ title, silent = false }: NewsPageTitleProps) {
   useChannelTitle(title)
   const announce = useContext(NewsPageContext)?.announce
-  useEffect(() => {
+  // A LAYOUT effect: a state update made here is applied before paint, so a title that changed
+  // because the story was retracted replaces the old headline in the live region before the
+  // reader (or a screen reader) can see both (news 08).
+  useLayoutEffect(() => {
     if (!silent) announce?.(title)
   }, [title, silent, announce])
   return null

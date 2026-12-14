@@ -172,6 +172,49 @@ the same DOM, title ("Page not found") and focus as an unknown outlet or a disab
 it never shows the outlet skin while it resolves (neutral loading first). A configured section
 with no stories is a found page (title `{Section} | {Outlet}`) with an in-fiction empty state.
 
+## Corrections, the Updated stamp and the retraction tombstone (story 08, #725)
+
+`revisions/` supplies the article page's `correction` slot (`CorrectionSlot`) and `tombstone` slot
+(`RetractedTombstone`), wired in `ArticleContainer`.
+
+- **Two renderings, one rule.** A `correction` revision is a visible note: a `section role="note"`
+  named "Corrections to this story" (the same in every skin), one list item per correction,
+  chronological, label from `ext.news.correctionLabel`, text as TEXT, time through
+  `ScenarioDateline`. A `silent_rewrite` has no `revisions[]` entry, so the only trace is the new
+  body and the head block's "Updated" stamp. That stamp already lives in `HeadBlock` (via
+  `ScenarioDateline`); story 08 adds no second one (so there is no `UpdatedStamp.tsx`).
+- **Skin words** (`ext.news`, neutral defaults): `correctionLabel`, `tombstoneNotice`,
+  `tombstoneLabel`.
+- **Live.** `useContentItem` refetches on `ContentRevised`; the page updates in place. The slot
+  announces "Correction added to this story" once per NEW correction number through the news
+  page's polite region (`NewsPageContext.announce`); first load and silent rewrites say nothing.
+  `useQuietRevisedTitle` keeps `NewsPageTitle` from speaking a headline changed by a revision.
+- **Tombstone.** The page owns the `h1`; the slot adds the skin notice and the retraction
+  scenario time. Server rule: a permalink answers a tombstone only for a RETRACTED item (retract
+  is only legal from published) in the session's exercise under an enabled outlet; a draft,
+  scheduled, soft-deleted, other-exercise or unknown item is the one 404.
+- **The cache is the source of truth for "retracted"** (`useContentItem`, Gate 1 fix). On
+  `ContentRetracted` the hook cancels reads already in flight for that key, then writes the
+  tombstone to the cache, so a stale published body can never be written afterwards and a hook
+  mounted later renders the tombstone on its first render.
+- **Fail closed on re-open.** `useContentItem` never exposes a cached PUBLISHED item this mount
+  has not confirmed: a retraction heard by no mounted page (reader on another article, the home,
+  another channel) would otherwise show the old article until the revalidation lands. Until a read
+  after the mount succeeds the page is `NewsLoading` (a failed read is the error state, never the
+  cached article). A cached tombstone renders at once. Consequence: the correction slot only ever
+  mounts with confirmed data, so its first-render baseline is safe (no "Correction added" on
+  re-open). Corrections are ordered by revision number, not scenario time. Offline, re-opening a
+  cached article waits on loading until the network returns (fail closed, intended).
+- **Known gap (product decision, not fixed here):** `useContentList` has the same class: a cached
+  home/section list shows a retracted story's headline and dek until the list refetch returns.
+
+## Follow-up for the backend validator (skin overrides, story 08 keys)
+
+The client caps the three new `ext.news` keys (`correctionLabel` 40, `tombstoneLabel` 40,
+`tombstoneNotice` 120). The server's `SkinOverridesValidator` allows 200 characters and rejects
+`! ; @ { } < >`, so an override such as "Withdrawn!" is refused by the server. Align the validator
+(length and character set) with the client schema.
+
 ## Follow-ups for the orchestrator (shell is out of bounds for this story)
 
 - `NewsChannel.tsx` deep-imports `useChannelSwitchFocus` from
