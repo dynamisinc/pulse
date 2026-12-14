@@ -124,7 +124,8 @@ public sealed class OrgPersonDeleteRaceTests
                 deleteContext = contextA;
                 delete = serviceA.DeleteAsync(target);
                 deleteBlocked = await Task.WhenAny(delete, Task.Delay(BlockedWindow)) != delete;
-            });
+            },
+            includeReaders: true); // the INSERT is SaveChanges' batch, a reader command
 
         var (grantService, grantContext) = new EnrollmentTestKit(_fixture).ServiceFor(sessionB, adminB, org, exerciseScope: null, interceptor: hook);
         await using (grantContext)
@@ -145,8 +146,10 @@ public sealed class OrgPersonDeleteRaceTests
     [RequiresDockerFact]
     public async Task ThePeerPlannerRemovedMidDelete_MakesTheTargetTheLastPlanner_Is409_AndNothingIsWritten()
     {
-        // Review W-2: two planners P1 (deleted) and P2 (revoked) of one exercise. P2's revoke commits inside the delete,
-        // before its first lock; the last-planner guard runs under the delete's locks, so it sees P1 alone and refuses.
+        // Two planners P1 (deleted) and P2 (revoked) of one exercise. P2's revoke commits inside the delete's transaction
+        // but before its first lock, so this is ordered, not a contended race: it pins that the last-planner guard reads
+        // the committed state under the delete's own locks (not a snapshot from before the transaction) and refuses the
+        // whole delete. The contended orders are the single removal's, covered by the enrollment race suites.
         var (org, adminA, sessionA, adminB, sessionB, target, email) = await SeedAsync();
         var exercise = await _world.SeedExerciseAsync(org);
         await _world.SeedEnrollmentAsync(exercise, target, "planner");
