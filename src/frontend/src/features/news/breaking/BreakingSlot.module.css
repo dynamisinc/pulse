@@ -58,7 +58,16 @@
   margin-bottom: 0;
   padding-inline: 0;
   background: transparent;
-  border-left: 0;
+}
+
+/*
+ * slug keeps its heavy left edge on the article: the edge is drawn in the well's side gutter
+ * (negative margin equal to the border), so the text and label still start exactly on the head
+ * block's left edge. The gutter is 16px (24px from 768px), wider than the 8px edge.
+ */
+.slot[data-breaking-style='slug'] [data-breaking-banner] {
+  margin-left: calc(var(--pulse-skin-space, 8px) * -1);
+  border-left: calc(var(--pulse-skin-space, 8px) * 1) solid var(--pulse-skin-text, #1c1c1c);
 }
 
 .srOnly {

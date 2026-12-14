@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SkinScope } from '@/features/channels'
 import { contrastRatio } from '@/features/channels/skin/contrast'
 import { BREAKING_ANNOUNCE_DELAY_MS } from './BreakingSlot'
+import slotStyles from './BreakingSlot.module.css'
 import { BreakingBanner } from './BreakingBanner'
 import { REAL_SKINS, STYLE_SKINS, itemWith, newsline7, renderSlot } from './breakingTestUtils'
 
@@ -63,6 +64,15 @@ describe.each(STYLE_SKINS)('filled (%s)', (style, tokens) => {
     expect(banner).toHaveTextContent('Dam failure imminent')
     settle()
     expect(container.querySelector('[data-testid="breaking-announcer"]')?.textContent).toBe('')
+  })
+
+  it('the wrapper carries the skin style and the class the CSS keys on', () => {
+    const { container } = renderSlot(itemWith({ text: 'x' }), tokens)
+    const wrapper = container.querySelector('[data-breaking-slot]')
+    expect(wrapper).toHaveAttribute('data-breaking-style', style)
+    expect(slotStyles.slot).toBeTruthy()
+    expect(wrapper).toHaveClass(slotStyles.slot as string)
+    expect(wrapper?.firstElementChild).toHaveClass(slotStyles.well as string)
   })
 
   it('has AA contrast (4.5:1) for the pair this style actually draws', () => {

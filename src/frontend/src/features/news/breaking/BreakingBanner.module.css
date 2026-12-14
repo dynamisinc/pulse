@@ -46,6 +46,7 @@
 /* bar: a full-width solid bar; a round marker before the label. */
 .banner[data-breaking-style='bar'] .label::before {
   content: '';
+  flex: none;
   width: 0.65em;
   height: 0.65em;
   border-radius: 50%;
@@ -84,6 +85,7 @@
 
 .banner[data-breaking-style='slug'] .label::before {
   content: '';
+  flex: none;
   width: 0.6em;
   height: 0.6em;
   background: currentColor;
@@ -114,6 +116,7 @@
 
 .banner[data-breaking-style='rotated-flag'] .label::before {
   content: '';
+  flex: none;
   width: 0.7em;
   height: 0.7em;
   background: currentColor;

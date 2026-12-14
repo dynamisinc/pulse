@@ -81,6 +81,26 @@ describe('bleed and alignment per style', () => {
   })
 })
 
+describe('slug keeps its heavy edge on the article, in the gutter', () => {
+  it('draws the edge with a matching negative margin so the text stays on the head edge', () => {
+    const edge = slot.lastIndexOf(".slot[data-breaking-style='slug'] [data-breaking-banner] {")
+    const inner = slot.slice(slot.indexOf('{', edge) + 1, slot.indexOf('}', edge))
+    expect(declared(inner, 'border-left')).toMatch(/solid/)
+    expect(declared(inner, 'margin-left')).toBe('calc(var(--pulse-skin-space, 8px) * -1)')
+    expect(declared(inner, 'border-left')).toMatch(/^calc\(var\(--pulse-skin-space, 8px\) \* 1\)/)
+    expect(declared(rule(slot, ".slot[data-breaking-style='bar'] [data-breaking-banner]"), 'border-left'))
+      .toBeUndefined()
+  })
+})
+
+describe('label markers never shrink', () => {
+  it('every ::before marker is flex: none', () => {
+    const markers = [...banner.matchAll(/([^{}]*::before)\s*\{([^}]*)\}/g)]
+    expect(markers).toHaveLength(3)
+    for (const marker of markers) expect(declared(marker[2] ?? '', 'flex')).toBe('none')
+  })
+})
+
 describe('rotated-flag stays compact and clear of its neighbours', () => {
   const flag = rule(banner, ".banner[data-breaking-style='rotated-flag'] {")
 
