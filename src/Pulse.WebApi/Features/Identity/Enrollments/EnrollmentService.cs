@@ -649,9 +649,10 @@ public sealed partial class EnrollmentService
 
         // org-scope-exempt(TenantChecked): Enrollment is exercise-scoped and a person's enrollments span the organization's
         // exercises, so the exercise filter is bypassed explicitly; every row must inner-join an Exercise of the caller's
-        // OWN server-resolved organization (InOrganization), so no enrollment across a tenant boundary is touched.
+        // OWN server-resolved organization (InOrganization) below, so no enrollment across a tenant boundary is touched.
+        var liveEnrollments = _dbContext.Enrollments.IgnoreQueryFilters().Active();
         var targets = await (
-            from enrollment in _dbContext.Enrollments.IgnoreQueryFilters().Active()
+            from enrollment in liveEnrollments
             join exercise in _dbContext.Exercises.InOrganization(organizationId) on enrollment.ExerciseId equals exercise.Id
             where enrollment.PersonId == personId
             orderby exercise.Id

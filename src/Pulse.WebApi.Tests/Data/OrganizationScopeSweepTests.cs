@@ -392,7 +392,9 @@ public sealed class OrganizationScopeSweepTests
         // staff enrollment (own-only, inner-joined to exercises of the token's own organization) (1).
         // W-002 (#840): EnrollmentService.LockCallerPlannerAsync — the caller's OWN planner enrollment on the exercise just
         // resolved inside their scope and organization, locked in the grant / set-lead transaction (1).
-        ["TenantChecked"] = 19,
+        // identity-auth-roles/30 (#885): EnrollmentService.StageRemoveAllStaffEnrollmentsAsync — the deleted person's live
+        // enrollments, inner-joined to exercises of the caller's own InOrganization-bounded organization (1).
+        ["TenantChecked"] = 20,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         ["ResolvedScope"] = 1,
