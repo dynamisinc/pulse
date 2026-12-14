@@ -367,24 +367,6 @@ public sealed partial class OrgStaffLoginService
         return stale.Count;
     }
 
-    /// <summary>
-    /// The by-email candidate read, retried ONCE if it is chosen as a deadlock victim. Under locking READ COMMITTED (not
-    /// production's RCSI) the read holds a shared lock on the email index key while it waits for the person row an email
-    /// change or a delete holds; that change then needs the same index key, so SQL Server ends the read. Nothing has been
-    /// written by then, and the retry waits on the changed key and reads the committed state (#884 CI).
-    /// </summary>
-    private static async Task<T> ReadRetryingDeadlockAsync<T>(Func<Task<T>> read)
-    {
-        try
-        {
-            return await read();
-        }
-        catch (Exception exception) when (SqlDeadlock.IsDeadlock(exception))
-        {
-            return await read();
-        }
-    }
-
     private static string? NormalizeSlug(string? raw)
     {
         var trimmed = raw?.Trim();
@@ -412,7 +394,7 @@ public sealed partial class OrgStaffLoginService
         // Exactly one candidate with a slug: the person with this email in this organization (when there is one).
         var candidate = email is null
             ? null
-            : await ReadRetryingDeadlockAsync(() => _dbContext.People
+            : await SqlDeadlock.RetryReadOnceAsync(_dbContext, () => _dbContext.People
                 .InOrganization(organization.Id)
                 .FirstOrDefaultAsync(p => p.Email == email, cancellationToken));
 
@@ -473,7 +455,7 @@ public sealed partial class OrgStaffLoginService
             // org-scope-exempt(ResolutionRoot): email-first sign-in IS the resolution of which organizations this human
             // belongs to, before any tenant is known. Nothing is disclosed from it: a candidate's organization is
             // revealed only after the password verified for that candidate (below), and the read is capped.
-            candidates = await ReadRetryingDeadlockAsync(() => _dbContext.People
+            candidates = await SqlDeadlock.RetryReadOnceAsync(_dbContext, () => _dbContext.People
                 .Where(p => p.Email == email)
                 .OrderBy(p => p.CreatedAt)
                 .ThenBy(p => p.Id)
