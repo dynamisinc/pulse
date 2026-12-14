@@ -25,10 +25,10 @@
  *    `useContentViewTelemetry` guards its own cleanup; the route boundary (`NewsChannel`) is the
  *    last line if a slot's or an injected hook's cleanup throws anyway.
  *
- * SLOTS. Wired: `hero` (story 05's `HeroSlot`, no play-progress telemetry: story 19). Left unset
- * because their stories are not built: `breaking` (07), `correction` and `tombstone` (08),
- * `share` and `footer` (09), `rail`. The page shows its own minimal "no longer available" for a
- * tombstone until 08.
+ * SLOTS. Wired: `hero` (story 05's `HeroSlot`, no play-progress telemetry: story 19), `breaking`
+ * (story 07's `BreakingSlot`), `correction` and `tombstone` (story 08's `CorrectionSlot` and
+ * `RetractedTombstone`). Left unset because their stories are not built: `share` and `footer`
+ * (09), `rail`.
  *
  * World: participant. No COBRA, no MUI.
  */
@@ -42,6 +42,7 @@ import {
   type UseContentItemOptions,
 } from '@/features/channels'
 import { ArticlePage, type ArticleViewTelemetryHook } from '../article'
+import { BreakingSlot } from '../breaking'
 import { HeroSlot } from '../hero'
 import { NewsError, NewsLoading } from './NewsStates'
 import { NewsPageTitle } from './NewsPageTitle'
@@ -100,6 +101,7 @@ export function ArticleContainer({
         item={read.item ?? read.tombstone}
         isError={read.status === 'error'}
         onRetry={() => void read.refetch()}
+        breaking={BreakingSlot}
         hero={HeroSlot}
         useViewTelemetry={useViewTelemetry}
         correction={CorrectionSlot}
