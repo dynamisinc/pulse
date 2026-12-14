@@ -34,6 +34,7 @@ import type { OrgPerson } from '../types'
 import {
   EDIT_EMAIL_HELP,
   EDIT_PARTIAL_PREFIX,
+  EDIT_PARTIAL_UNSURE_PREFIX,
   EDIT_SELF_EMAIL_NOTE,
   editErrorMessage,
   editSuccessMessage,
@@ -121,7 +122,10 @@ export function EditPersonDialog({
       const message = editErrorMessage(failed.status, failed.code)
       // Review W-2: the name may already have saved before the email failed; say so.
       const nameSaved = nameChanged && next.displayName !== saved.displayName
-      setFailure(nameSaved ? `${EDIT_PARTIAL_PREFIX}${message}` : message)
+      // A network failure or 5xx may still have applied the email: say "may not have" then.
+      const unsure = failed.status === undefined || failed.status >= 500
+      const prefix = unsure ? EDIT_PARTIAL_UNSURE_PREFIX : EDIT_PARTIAL_PREFIX
+      setFailure(nameSaved ? `${prefix}${message}` : message)
       setTouched(true)
     } finally {
       setSaved(next)
@@ -182,7 +186,8 @@ export function EditPersonDialog({
             helperText={EDIT_EMAIL_HELP}
             slotProps={{
               htmlInput: {
-                maxLength: MAX_EMAIL,
+                // Room past the limit: an over-long paste shows the length message, not a cut.
+                maxLength: MAX_EMAIL + 50,
                 ref: emailRef,
                 'aria-describedby': [
                   emailHelpId,

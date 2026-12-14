@@ -516,12 +516,7 @@ public sealed partial class OrgStaffLoginService
         }
 
         // More than one organization verified: offer the choice. The other (non-verified) candidates' counters are
-        // left alone; the verified ones proved the password.
-        foreach (var (person, _) in verified)
-        {
-            await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
-        }
-
+        // left alone; the verified ones proved the password (their counters are reset below, under the lock).
         await PurgeSpentChoicesAsync(now, cancellationToken);
 
         var rawToken = SessionTokens.Generate();
@@ -551,12 +546,18 @@ public sealed partial class OrgStaffLoginService
                         requireOrgAdmin: false,
                         cancellationToken))
                 {
-                    // Nothing staged on the strength of the replaced person lands (the success counters included).
+                    // Nothing staged on the strength of the replaced person lands: the success counters are reset only
+                    // after every lock matched (below), so a refused sign-in resets no one's lockout.
                     await transaction.RollbackAsync(cancellationToken);
                     _dbContext.ChangeTracker.Clear();
                     LogChoiceRefused("changed");
                     return OrgStaffLoginResult.Rejected();
                 }
+            }
+
+            foreach (var (person, _) in verified)
+            {
+                await StaffSignInLockout.RecordSuccessAsync(_dbContext, person, cancellationToken);
             }
 
             _dbContext.LoginChoices.Add(choice);

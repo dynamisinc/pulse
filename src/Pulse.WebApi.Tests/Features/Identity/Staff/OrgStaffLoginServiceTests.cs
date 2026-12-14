@@ -363,6 +363,66 @@ public sealed class OrgStaffLoginServiceTests
     }
 
     [RequiresDockerFact]
+    public async Task AnEmailChangeStartedWhileTheChoiceHoldsTheLock_WaitsForIt_ThenRemovesTheNewCandidate()
+    {
+        // #884 re-review: the other order. The sign-in holds the person lock while writing the choice; an email change
+        // (lock, new address, candidate removal — as OrgPeopleService does it) started then must WAIT, and once the
+        // choice commits its removal deletes the candidate just written, so the choice can never mint for that person.
+        var orgA = await _kit.SeedOrganizationAsync();
+        var orgB = await _kit.SeedOrganizationAsync();
+        var email = OrgSignInTestKit.NewEmail();
+        await _kit.SeedPersonAsync(orgA.Id, email, orgRole: Person.OrgAdminRole);
+        var personB = await _kit.SeedPersonAsync(orgB.Id, email, orgRole: Person.OrgAdminRole);
+
+        Task? change = null;
+        var changeBlocked = false;
+        var hook = new AfterPersonLockHook(async () =>
+        {
+            change = Task.Run(async () =>
+            {
+                await using var context = _kit.Context();
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                await Pulse.WebApi.Features.Identity.Sessions.PersonSessionLock.LockAsync(context, personB, orgB.Id);
+                var person = await context.People.SingleAsync(p => p.Id == personB);
+                person.Email = $"moved.{Guid.NewGuid():N}@example.com";
+                await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(context, personB);
+                await context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            });
+            changeBlocked = await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(3))) != change;
+        });
+
+        var options = new DbContextOptionsBuilder<Pulse.WebApi.Data.PulseDbContext>()
+            .UseSqlServer(_fixture.ConnectionString!)
+            .AddInterceptors(hook)
+            .Options;
+        string token;
+        await using (var context = new Pulse.WebApi.Data.PulseDbContext(options))
+        {
+            var login = await OrgSignInTestKit.Service(context, new RecordingSessionIssuer())
+                .LoginAsync(new StaffLoginRequest { Email = email, Password = OrgSignInTestKit.Password }, null);
+            login.Outcome.Should().Be(OrgStaffLoginOutcome.ChoiceRequired, "the sign-in locked first, so it writes its choice");
+            token = login.Choice!.ChoiceToken;
+        }
+
+        hook.Fired.Should().BeTrue();
+        changeBlocked.Should().BeTrue("the email change waited on the person row the sign-in held");
+        await change!;
+
+        await using (var read = _kit.Context())
+        {
+            (await read.LoginChoiceCandidates.AsNoTracking().CountAsync(c => c.PersonId == personB))
+                .Should().Be(0, "the change, run after the choice committed, removed its candidate");
+        }
+
+        await using var chooseContext = _kit.Context();
+        var issuer = new RecordingSessionIssuer();
+        (await OrgSignInTestKit.Service(chooseContext, issuer).ChooseAsync(new StaffLoginChooseRequest { ChoiceToken = token, OrgSlug = orgB.Slug }, null))
+            .Outcome.Should().Be(OrgStaffLoginOutcome.Rejected);
+        issuer.IssueCount.Should().Be(0);
+    }
+
+    [RequiresDockerFact]
     public async Task APasswordChangedAfterTheChoiceWasVerified_RefusesTheChoice_EvenWithoutTheStagedInvalidation()
     {
         var (token, orgB, personB) = await SeedChoiceAsync();

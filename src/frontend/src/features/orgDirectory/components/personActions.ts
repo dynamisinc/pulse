@@ -217,6 +217,10 @@ export function validateEdit(
  */
 export const EDIT_PARTIAL_PREFIX = 'The display name was saved. The email was not changed: '
 
+/** The same, when the email request's outcome is unknown (no response, or a server error). */
+export const EDIT_PARTIAL_UNSURE_PREFIX =
+  'The display name was saved. The email may not have been changed: '
+
 /** Maps an edit-details failure to words (shown beside an icon). */
 export function editErrorMessage(status: number | undefined, code: string | undefined): string {
   if (status === 400) {
