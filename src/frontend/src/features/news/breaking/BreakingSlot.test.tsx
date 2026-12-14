@@ -65,13 +65,18 @@ describe.each(STYLE_SKINS)('filled (%s)', (style, tokens) => {
     expect(container.querySelector('[data-testid="breaking-announcer"]')?.textContent).toBe('')
   })
 
-  it('has a banner contrast of at least 4.5:1 for its on-colour text', () => {
+  it('has AA contrast (4.5:1) for the pair this style actually draws', () => {
     const { container } = renderSlot(itemWith({ text: 'x' }), tokens)
     const scope = container.querySelector<HTMLElement>('[style*="--pulse-skin-breaking"]')
-    const bg = scope?.style.getPropertyValue('--pulse-skin-breaking') ?? ''
-    const fg = scope?.style.getPropertyValue('--pulse-skin-on-breaking') ?? ''
-    expect(bg).not.toBe('')
-    expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5)
+    const read = (name: string) => scope?.style.getPropertyValue(name) ?? ''
+    // rule draws the skin text colour on the page background; the others the on-colour text
+    // over the breaking fill.
+    const [fg, bg] = style === 'rule'
+      ? ['--pulse-skin-text', '--pulse-skin-bg']
+      : ['--pulse-skin-on-breaking', '--pulse-skin-breaking']
+    expect(read(bg)).not.toBe('')
+    expect(read(fg)).not.toBe('')
+    expect(contrastRatio(read(fg), read(bg))).toBeGreaterThanOrEqual(4.5)
   })
 })
 
@@ -169,6 +174,16 @@ describe('inert text', () => {
 })
 
 describe('zero platform chrome', () => {
+  it('nothing in the slot carries aria-label, title, alt or aria-describedby', () => {
+    const view = renderSlot(itemWith({ text: 'Dam failure imminent' }), newsline7)
+    settle()
+    const slot = view.container.querySelector('[data-breaking-slot]')
+    expect(slot).not.toBeNull()
+    expect(slot?.querySelector('[aria-label], [aria-labelledby], [aria-describedby], [title], [alt]'))
+      .toBeNull()
+    expect(slot?.querySelector('img, svg, input, button, a')).toBeNull()
+  })
+
   it('the only strings present are the skin vocabulary and the controller text', () => {
     const view = renderSlot(itemWith(null), newsline7)
     view.update(itemWith({ text: 'Dam failure imminent' }))

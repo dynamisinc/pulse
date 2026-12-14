@@ -19,6 +19,9 @@
  * only B (coalesced by clearing the pending timer). The "already announced" ref is only advanced
  * when the timer fires, so StrictMode's mount / cleanup / mount cannot swallow the announcement.
  *
+ * GEOMETRY. The slot sits between the masthead and `<main>`, outside `ArticleGrid`, so its
+ * own `.well` repeats the grid's well (see `BreakingSlot.module.css`); the banner stays unpadded.
+ *
  * ZERO PLATFORM CHROME. The only strings in the DOM are `skin.breaking.vocabulary` and the
  * controller's text (the region repeats those two, nothing else).
  *
@@ -57,16 +60,18 @@ export function BreakingSlot({ item, skin }: ArticleSlotProps) {
 
   if (text === null) return null
   return (
-    <div data-breaking-slot>
-      <BreakingBanner text={text} skin={skin} />
-      <div
-        className={styles.srOnly}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        data-testid="breaking-announcer"
-      >
-        {spoken ?? ''}
+    <div className={styles.slot} data-breaking-slot data-breaking-style={skin.breaking.style}>
+      <div className={styles.well}>
+        <BreakingBanner text={text} skin={skin} />
+        <div
+          className={styles.srOnly}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="breaking-announcer"
+        >
+          {spoken ?? ''}
+        </div>
       </div>
     </div>
   )

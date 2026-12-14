@@ -23,7 +23,10 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5em;
-  flex: 0 0 auto;
+  /* Shrink and wrap: the schema allows a 40-character label, which must never force a scroll. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.875rem;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -86,9 +89,18 @@
   background: currentColor;
 }
 
-/* rotated-flag: a STATIC tilt with a hard outline; never animated. */
+/*
+ * rotated-flag: a STATIC tilt with a hard outline; never animated. A compact block, not a bar:
+ * `fit-content` capped at 36rem (576px at 16px). A -1.5deg turn about the centre moves each end
+ * vertically by (width / 2) x sin(1.5deg) = 288 x 0.0262 = 7.5px at that cap (less for a narrower
+ * flag; the 4px offset shadow adds 4px below). The 12px block margins exceed the 7.5px worst case,
+ * so the tilted corners never reach a neighbour's hit area (the masthead's section nav above, the
+ * head block below). Inline margin is 0 so the box edge sits on the well's edge.
+ */
 .banner[data-breaking-style='rotated-flag'] {
-  margin-inline: calc(var(--pulse-skin-space, 8px) * 0.5);
+  width: fit-content;
+  max-width: min(36rem, calc(100% - 4px));
+  margin: 12px 0;
   border: 3px solid var(--pulse-skin-text, #1c1c1c);
   border-radius: var(--pulse-skin-radius, 2px);
   box-shadow: 4px 4px 0 var(--pulse-skin-text, #1c1c1c);

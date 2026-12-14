@@ -1,8 +1,65 @@
 /*
  * features/news/breaking/BreakingSlot.module.css
- * Story 07. The slot's only own style: the visually hidden polite live region (clip pattern, so
- * it takes no space and draws nothing). Nothing is rendered by the slot when breaking is unset.
+ * Story 07. The article slot's own geometry, kept OUT of the shared BreakingBanner (the home
+ * places the banner inside its own column, so it must not be padded twice).
+ *
+ * `.well` repeats ArticleGrid's well exactly (same values, a CSS-text test pins them): max-width
+ * 1140px centred, 16px side padding, 24px from 768px, and from 768px the single column is the
+ * 680px body measure, centred, so label and text start where the head block's text starts.
+ * (ArticleGrid's rail layout from 1116px, left-aligned, applies only when a rail slot is wired;
+ * none is today. When it is, add the same `data-rail` rule here.)
+ *
+ * Per style: `bar` and `slug` bleed their COLOUR full width (the story's "full-width bar") on
+ * `.slot`, with the banner made transparent and unpadded so its text aligns with the head
+ * block's edge. `rule` draws its rules inside the well, text at the edge (padding-inline 0).
+ * `rotated-flag` is an outlined box: its box edge sits on the well's edge, its text inside it.
+ * The visually hidden polite region is out of flow (clip pattern) and takes no space.
  */
+
+.slot {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.slot[data-breaking-style='bar'],
+.slot[data-breaking-style='slug'] {
+  background: var(--pulse-skin-breaking, #b00020);
+}
+
+.well {
+  --news-well: 1140px;
+  --news-body: 680px;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: var(--news-well);
+  margin: 0 auto;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.well > * {
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .well {
+    grid-template-columns: minmax(0, var(--news-body));
+    justify-content: center;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+.slot[data-breaking-style='bar'] [data-breaking-banner],
+.slot[data-breaking-style='slug'] [data-breaking-banner] {
+  margin-bottom: 0;
+  padding-inline: 0;
+  background: transparent;
+  border-left: 0;
+}
 
 .srOnly {
   position: absolute;

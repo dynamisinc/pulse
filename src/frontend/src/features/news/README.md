@@ -193,6 +193,10 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
 
 - Screen readers may speak the page title twice on a route change: once from focus landing on the
   `h1`, once from the polite title region in `NewsChannel`. Keep both, or drop the region?
+- Breaking slot placement (story 07 / 04): the banner sits between the masthead `header` and
+  `<main>`, outside every landmark and before `main`, so "Skip to content" and landmark navigation
+  jump past it. The placement is the article page's (story 04, slot 2). Should slot 2 move inside
+  `<main>`?
 
 ## Not built here (slots left unset)
 
