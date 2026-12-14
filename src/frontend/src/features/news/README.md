@@ -132,9 +132,15 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   `ContentRetracted` the hook cancels reads already in flight for that key, then writes the
   tombstone to the cache, so a stale published body can never be written afterwards and a hook
   mounted later renders the tombstone on its first render.
-- **Re-opening is not an arrival.** The correction slot takes its announcement baseline only
-  once the first post-mount read has settled (`RevisionsSettledProvider`, fed from the
-  container's `isFetching`). Corrections are ordered by revision number, not scenario time.
+- **Fail closed on re-open.** `useContentItem` never exposes a cached PUBLISHED item this mount
+  has not confirmed: a retraction heard by no mounted page (reader on another article, the home,
+  another channel) would otherwise show the old article until the revalidation lands. Until a read
+  after the mount succeeds the page is `NewsLoading` (a failed read is the error state, never the
+  cached article). A cached tombstone renders at once. Consequence: the correction slot only ever
+  mounts with confirmed data, so its first-render baseline is safe (no "Correction added" on
+  re-open). Corrections are ordered by revision number, not scenario time.
+- **Known gap (product decision, not fixed here):** `useContentList` has the same class: a cached
+  home/section list shows a retracted story's headline and dek until the list refetch returns.
 
 ## Follow-up for the backend validator (skin overrides, story 08 keys)
 

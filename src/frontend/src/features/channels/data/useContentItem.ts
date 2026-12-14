@@ -172,6 +172,20 @@ export function useContentItem(
     },
   })
 
+  // FAIL CLOSED on a published item this mount has not confirmed. A retraction that arrived while
+  // no hook for this permalink was mounted (reader on another article, the home, another channel,
+  // or a stream gap) was never heard, so the CACHED published copy may be of a retracted story.
+  // Until a read that started after this mount has SUCCEEDED, a cached published item is not
+  // exposed at all. "Succeeded" is a data write past the count this mount began with
+  // (`dataUpdateCount`; NOT `isFetchedAfterMount`, which also turns true after a failed fetch).
+  // A cached tombstone, a cached not-found and data this mount has confirmed (a background
+  // refetch on a mounted page) are unaffected.
+  const baselineCount = useMountBaseline(queryClient, queryKey, keyId)
+  // `isFetchedAfterMount` is read only to SUBSCRIBE this render to the settle of the first read
+  // (React Query re-renders on tracked props); the decision is the data-update count.
+  void query.isFetchedAfterMount
+  const confirmedSinceMount = dataUpdateCountOf(queryClient, queryKey) > baselineCount
+
   const { data, isError, isFetching, error, refetch } = query
   return useMemo(() => {
     let content = data?.status === 'found' ? data.content : undefined
@@ -180,8 +194,10 @@ export function useContentItem(
     ) {
       content = toTombstone(content, retractionFrame)
     }
+    const withheld = content?.state === 'published' && !confirmedSinceMount
+    if (withheld) content = undefined
     let status: ContentItemStatus = 'loading'
-    if (data === undefined) {
+    if (data === undefined || withheld) {
       if (isError) status = 'error'
     } else if (data.status === 'not-found') {
       status = 'not-found'
@@ -196,5 +212,31 @@ export function useContentItem(
       error,
       refetch,
     }
-  }, [data, isError, isFetching, error, refetch, retractionFrame])
+  }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount])
+}
+
+function dataUpdateCountOf(
+  queryClient: ReturnType<typeof useQueryClient>,
+  queryKey: readonly unknown[],
+): number {
+  return queryClient.getQueryCache().find({ queryKey, exact: true })?.state.dataUpdateCount ?? 0
+}
+
+/**
+ * The query's `dataUpdateCount` as this mount (this key) first saw it. Reset when the key changes.
+ * State, set during render on a key change (the supported "adjust state on prop change" pattern),
+ * so StrictMode's double render and double effects read the same baseline.
+ */
+function useMountBaseline(
+  queryClient: ReturnType<typeof useQueryClient>,
+  queryKey: readonly unknown[],
+  keyId: string,
+): number {
+  const [baseline, setBaseline] = useState(
+    () => ({ key: keyId, count: dataUpdateCountOf(queryClient, queryKey) }),
+  )
+  if (baseline.key === keyId) return baseline.count
+  const next = { key: keyId, count: dataUpdateCountOf(queryClient, queryKey) }
+  setBaseline(next)
+  return next.count
 }

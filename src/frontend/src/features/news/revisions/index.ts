@@ -13,5 +13,3 @@ export {
   CORRECTIONS_SECTION_NAME,
   correctionsOf,
 } from './revisionModel'
-export { RevisionsSettledProvider } from './RevisionsSettled'
-export { useSettledSinceMount } from './revisionsSettledContext'

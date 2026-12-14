@@ -184,3 +184,95 @@ describe('retract, then restore', () => {
     await waitFor(() => expect(second.result.current.status).toBe('found'))
   })
 })
+
+/** A promise settled by hand, resolving or rejecting. */
+function settleable() {
+  let resolve!: (value: AxiosResponse) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<AxiosResponse>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+describe('a published copy this mount has not confirmed is never exposed (fail closed)', () => {
+  /** Opens the item once (published, cached), then unmounts: the retraction is never heard. */
+  async function cachedThenAway(truthAfter: unknown) {
+    const t = setup()
+    let truth: unknown = ITEM
+    const read = { held: null as ReturnType<typeof settleable> | null }
+    vi.spyOn(api, 'get').mockImplementation(() => (
+      read.held !== null ? read.held.promise : Promise.resolve(ok(truth))
+    ))
+    const first = t.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('found'))
+    first.unmount()
+    truth = truthAfter
+    read.held = settleable()
+    const mark = t.log.length
+    const second = t.mount()
+    return { t, second, held: read.held, mark }
+  }
+
+  it('shows loading, not the cached article, until the read lands with the tombstone', async () => {
+    const { t, second, held, mark } = await cachedThenAway(TOMBSTONE)
+    expect(second.result.current.status).toBe('loading')
+    expect(second.result.current.item).toBeUndefined()
+    await act(async () => { held.resolve(ok(TOMBSTONE)) })
+    await waitFor(() => expect(second.result.current.status).toBe('tombstone'))
+    for (const render of t.log.slice(mark)) expect(render.item).toBeUndefined()
+  })
+
+  it('a FAILED read is the error state, never the pre-mount cached article', async () => {
+    const { t, second, held, mark } = await cachedThenAway(TOMBSTONE)
+    await act(async () => { held.reject(new Error('network down')) })
+    await waitFor(() => expect(second.result.current.status).toBe('error'))
+    expect(second.result.current.item).toBeUndefined()
+    for (const render of t.log.slice(mark)) expect(render.item).toBeUndefined()
+  })
+
+  it('shows the article once the post-mount read succeeds (even with identical data)', async () => {
+    const { second, held } = await cachedThenAway(ITEM)
+    expect(second.result.current.status).toBe('loading')
+    await act(async () => { held.resolve(ok(ITEM)) })
+    await waitFor(() => expect(second.result.current.status).toBe('found'))
+    expect(second.result.current.item?.id).toBe(ITEM.id)
+  })
+
+  it('keeps showing the article this mount confirmed during a background refetch', async () => {
+    const t = setup()
+    const held = settleable()
+    let reads = 0
+    vi.spyOn(api, 'get').mockImplementation(() => {
+      reads += 1
+      return reads === 1 ? Promise.resolve(ok(ITEM)) : held.promise
+    })
+    const view = t.mount()
+    await waitFor(() => expect(view.result.current.status).toBe('found'))
+    const mark = t.log.length
+    act(() => {
+      t.connection.emit('ContentRevised', revisedFrame(ITEM))
+      t.frames.tick()
+    })
+    await waitFor(() => expect(reads).toBe(2))
+    expect(view.result.current.status).toBe('found')
+    await act(async () => { held.reject(new Error('blip')) })
+    // Even a failed background refetch leaves this mount's confirmed article on screen.
+    expect(view.result.current.item?.id).toBe(ITEM.id)
+    for (const render of t.log.slice(mark)) expect(render.item?.id).toBe(ITEM.id)
+  })
+
+  it('renders a cached tombstone at once on remount; a restore shows after the read', async () => {
+    const t = setup()
+    let truth: unknown = TOMBSTONE
+    vi.spyOn(api, 'get').mockImplementation(() => Promise.resolve(ok(truth)))
+    const first = t.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('tombstone'))
+    first.unmount()
+    truth = ITEM // restored while away
+    const second = t.mount()
+    expect(second.result.current.status).toBe('tombstone')
+    await waitFor(() => expect(second.result.current.status).toBe('found'))
+  })
+})

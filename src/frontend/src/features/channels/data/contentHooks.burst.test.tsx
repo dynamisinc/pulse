@@ -340,8 +340,11 @@ describe('LOW-1: a re-opened item or list revalidates', () => {
       () => useContentItem('news', 'newsline-7', 'emergency-call-delays', s.options),
       { wrapper: Wrapper },
     )
-    expect(second.result.current.status).toBe('found') // cached copy stays on screen ...
-    await waitFor(() => expect(second.result.current.status).toBe('tombstone')) // ... then revalidates
+    // The cached published copy is WITHHELD until a read after this mount confirms it (a
+    // retraction while no hook was mounted was never heard) ...
+    expect(second.result.current.status).toBe('loading')
+    expect(second.result.current.item).toBeUndefined()
+    await waitFor(() => expect(second.result.current.status).toBe('tombstone')) // ... then the truth
   })
 
   it('drops a row retracted while the list was closed', async () => {

@@ -34,6 +34,7 @@ import {
   installWorld,
   newStream,
   renderNews,
+  summaryOf,
   world,
 } from './newsMountTestUtils'
 
@@ -537,5 +538,106 @@ describe('the retracted headline and the tombstone never coexist (layout-effect 
       env.IS_REACT_ACT_ENVIRONMENT = previous
     }
     expect(coexisted).toEqual([])
+  })
+})
+
+describe('a retraction heard by NO mounted page is never shown from the cache (CR-1)', () => {
+  /** Every text node added to the document, and every `document.title` write, while recording. */
+  function record() {
+    const added: string[] = []
+    const observer = new MutationObserver(records => {
+      for (const entry of records) {
+        for (const node of entry.addedNodes) added.push(node.textContent ?? '')
+        if (entry.type === 'characterData') added.push(entry.target.textContent ?? '')
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    const titles: string[] = []
+    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'title')
+    Object.defineProperty(document, 'title', {
+      configurable: true,
+      get: () => descriptor?.get?.call(document) as string,
+      set: (value: string) => {
+        titles.push(value)
+        descriptor?.set?.call(document, value)
+      },
+    })
+    return {
+      added,
+      titles,
+      stop: () => {
+        observer.disconnect()
+        delete (document as { title?: string }).title
+      },
+    }
+  }
+
+  async function run(away: 'story-b' | 'home', remountRead: 'tombstone' | 'rejects') {
+    const dto = published()
+    const other = articleFor(NEWSLINE, 'story-b')
+    const w = world({
+      items: { [KEY]: dto, 'newsline-7/story-b': other },
+      lists: { 'newsline-7': [summaryOf(dto), summaryOf(other)] },
+    })
+    installWorld(w)
+    const stream = newStream()
+    const { container } = renderNews(PATH, {
+      options: { ...stream.options, ...quiet },
+      strict: true,
+      shell: (
+        <>
+          <Go to={away === 'home' ? '/news/newsline-7' : '/news/newsline-7/story-b'} label="go away" />
+          <Go to={PATH} label="go a" />
+        </>
+      ),
+    })
+    await screen.findByText(BODY)
+    await userEvent.click(screen.getByRole('button', { name: 'go away' }))
+    if (away === 'home') await screen.findAllByRole('link', { name: other.headline })
+    else await screen.findByRole('heading', { level: 1, name: other.headline })
+
+    // The retraction arrives while no hook for A is mounted.
+    act(() => {
+      stream.connection.emit('ContentRetracted', retractedFrame(dto))
+      stream.frames.tick()
+    })
+    let resolveHeld!: (value: ChannelContentDto) => void
+    let rejectHeld!: (reason: Error) => void
+    w.items[KEY] = new Promise<ChannelContentDto>((resolve, reject) => {
+      resolveHeld = resolve
+      rejectHeld = reject
+    })
+    const rec = record()
+    await userEvent.click(screen.getByRole('button', { name: 'go a' }))
+    // The remount read is held: only the CACHE could be showing anything about A.
+    await waitFor(() => expect(screen.queryByText(other.headline)).toBeNull())
+    expect(container.textContent).not.toContain(BODY)
+    expect(container.textContent).not.toContain(dto.headline)
+    expect(document.title).not.toContain(dto.headline)
+    if (remountRead === 'tombstone') {
+      await act(async () => { resolveHeld(tombstoneOf(dto) as unknown as ChannelContentDto) })
+      await screen.findByRole('heading', { level: 1, name: 'This story is no longer available' })
+    } else {
+      await act(async () => { rejectHeld(new Error('network down')) })
+      await waitFor(() => expect(container.querySelector('[data-article-state]')).not.toBeNull())
+    }
+    rec.stop()
+    for (const text of rec.added) {
+      expect(text).not.toContain(BODY)
+      expect(text).not.toContain(dto.headline)
+    }
+    expect(rec.titles).not.toContain(dto.headline)
+    expect(container.textContent).not.toContain(BODY)
+    return { container, rec }
+  }
+
+  it('A -> B -> retract A -> back to A: loading, then the tombstone', async () => {
+    await run('story-b', 'tombstone')
+  })
+  it('A -> home -> retract A -> back to A: loading, then the tombstone', async () => {
+    await run('home', 'tombstone')
+  })
+  it('the held read REJECTS: still no body or headline (an error state, not the cached article)', async () => {
+    await run('story-b', 'rejects')
   })
 })

@@ -81,6 +81,9 @@
   margin: calc(var(--pulse-skin-space, 8px) * 0.75) 0 0;
   display: flex;
   flex-wrap: wrap;
+  /* The label and the time share ONE baseline (a stretched flex row put the smaller-line-height
+     time visibly higher, like a superscript). Same for every skin: no skin token touches this. */
+  align-items: baseline;
   gap: calc(var(--pulse-skin-space, 8px) * 0.5);
   font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
   font-size: 0.875rem;
