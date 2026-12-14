@@ -1,7 +1,7 @@
 # Story: Org directory — edit a person's display name and email
 
 **Feature:** Identity, auth & roles  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-010, COR-077  ·  **Design decisions:** ADMIN-IDENTITY-MODEL §1.1, §7.1; decisions D-884-1..2 below  ·  **Issue:** #884
+**Requirements:** COR-010, COR-077  ·  **Design decisions:** ADMIN-IDENTITY-MODEL §1.1, §7.1; D-884-1..2 below (Tom, 2026-12-14)  ·  **Issue:** #884
 **Stack:** fullstack  ·  **Review tier:** Tier-2 (isolation, credentials)  ·  **Wave:** A2 follow-up
 **Requested by:** Tom, 2026-12-14  ·  **Follows:** 19 (#574 org directory), 20 (#849 invite-this-person)
 
@@ -53,11 +53,11 @@ of #839 / #858 / #862. Staff world, org scope.
   behaviour changes (none expected; no migration).
 
 ## Decisions (Tom, 2026-12-14)
-- **D-884-1 Email change confirmation:** _pending._ Recommended: no verify-new-address step; revoke sessions and
-  links, keep the password, the person signs in with the new address. (Email is off on UAT, so a verify token
-  could only come back to the admin anyway.)
-- **D-884-2 Self-service display name:** _pending._ Recommended: not in this story (new staff-wide route + role
-  matrix + account-menu UI); a follow-up issue.
+- **D-884-1 Email change confirmation: decided, no verify step.** An email change voids the person's invite and
+  reset links and revokes every session; the password is kept, and the person signs in with the new address.
+  (Email is off on UAT, so a verify token could only come back to the admin anyway.)
+- **D-884-2 Self-service display name: decided, out of this story.** It needs a staff-wide route, role-matrix rows
+  and account-menu UI; tracked as a follow-up issue (#886).
 
 ## Out of Scope
 Avatars (story 23); participant-world accounts; self-service profile editing (D-884-2); a verify-new-email flow.

@@ -1,7 +1,7 @@
 # Story: Org directory — delete a person (soft delete, history kept)
 
 **Feature:** Identity, auth & roles  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-010, COR-077, NFR-007  ·  **Design decisions:** ADMIN-IDENTITY-MODEL §1.1; decisions D-885-1..3 below  ·  **Issue:** #885
+**Requirements:** COR-010, COR-077, NFR-007  ·  **Design decisions:** ADMIN-IDENTITY-MODEL §1.1; D-885-1..3 below (Tom, 2026-12-14)  ·  **Issue:** #885
 **Stack:** fullstack  ·  **Review tier:** Tier-2 (isolation, credentials, migration)  ·  **Wave:** A2 follow-up
 **Requested by:** Tom, 2026-12-14  ·  **Follows:** 19 (#574, where deleting a person was out of scope), 29 (#884)
 
@@ -41,7 +41,7 @@ every past AAR export that names them, which is the data loss the retention rule
   is refused with `409 peer-org-admin` until their admin grant is revoked (D-885-3).
 - [ ] **After delete.** The person is gone from `GET /api/org/people` and is a bare 404 on every person-id route;
   sign-in is the uniform 401; their old access and refresh tokens get 401; their email can be invited again and
-  creates a **new** person; history keeps the person's id and name (D-885-1).
+  creates a **new** person; history keeps the person's id and display name (D-885-1).
 - [ ] **No hard delete** (D-885-2): every delete is the soft delete above.
 - [ ] **UI.** A "Delete" row action opens a COBRA confirmation dialog that names the person and states the
   consequences (signed out everywhere, removed from N exercises, unused links cancelled, history kept, cannot be
@@ -56,14 +56,14 @@ every past AAR export that names them, which is the data loss the retention rule
   `docs/guide/planner-guide.md` and `docs/OPERATE.md` updated in the same PR.
 
 ## Decisions (Tom, 2026-12-14)
-- **D-885-1 Anonymise or keep the name:** _pending._ Recommended: **keep the display name** (on `Person` and the
-  `StaffUser` facet) so history and AAR exports are unchanged; remove the sign-in identity only (email nulled,
-  password cleared, tokens voided). Anonymising becomes a separate, explicit purge-on-request action later
-  (NFR-007), not a side effect of delete.
-- **D-885-2 Hard delete of a never-used person:** _pending._ Recommended: no. One code path; the delete's own
-  audit row and any token/session rows still reference the id; the soft-deleted row is invisible anyway.
-- **D-885-3 Deleting a peer admin:** _pending._ Recommended: refused until their admin grant is revoked (two
-  deliberate steps; the revoke already carries the last-admin guard and is audited).
+- **D-885-1 Keep the name: decided.** The display name stays (on `Person` and the `StaffUser` facet), so history and
+  AAR exports are unchanged. Only the sign-in identity is removed: email nulled, password cleared, tokens voided.
+  Anonymising, if ever needed, is a separate explicit purge-on-request action (NFR-007), not a side effect of
+  delete. This supersedes the issue's "Former member" proposal.
+- **D-885-2 No hard delete: decided.** Every delete is the soft delete; one code path, and every row that references
+  the id stays valid.
+- **D-885-3 Peer admin: decided.** Deleting another org admin is `409 peer-org-admin` until their admin grant is
+  revoked (two deliberate steps; the revoke already carries the last-admin guard and is audited).
 
 ## Out of Scope
 Participant accounts (roster tools); deleting an organization; GDPR export; restore/undelete; a PII purge action.
