@@ -136,7 +136,9 @@ public sealed class OrgPeopleEditDetailsTests
         var (_, adminToken) = await SeedAdminAsync(org);
         var (target, targetEmail) = await _world.SeedPersonAsync(org);
         var (_, takenEmail) = await _world.SeedPersonAsync(org);
-        await _world.SeedStaffSessionAsync(target, exerciseId: null, "planner");
+        var exercise = await _world.SeedExerciseAsync(org);
+        await _world.SeedEnrollmentAsync(exercise, target, "planner");
+        await _world.SeedStaffSessionAsync(target, exercise, "planner");
 
         await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!);
         using var client = CredentialTestWorld.CreateClient(factory, adminToken);

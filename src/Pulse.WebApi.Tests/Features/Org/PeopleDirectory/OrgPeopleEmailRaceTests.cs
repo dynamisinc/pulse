@@ -39,7 +39,9 @@ public sealed class OrgPeopleEmailRaceTests
         var (admin, _) = await _world.SeedPersonAsync(org, orgRole: Person.OrgAdminRole);
         var (session, _, _) = await _world.SeedStaffSessionAsync(admin, exerciseId: null, Person.OrgAdminRole);
         var (target, targetEmail) = await _world.SeedPersonAsync(org);
-        var (targetSession, _, _) = await _world.SeedStaffSessionAsync(target, exerciseId: null, "planner");
+        var exercise = await _world.SeedExerciseAsync(org);
+        await _world.SeedEnrollmentAsync(exercise, target, "planner");
+        var (targetSession, _, _) = await _world.SeedStaffSessionAsync(target, exercise, "planner");
         var invite = await _world.IssueAsync(CredentialTokenPurposes.Invite, target, org);
         var contested = $"contested.{Guid.NewGuid():N}@example.com";
 
