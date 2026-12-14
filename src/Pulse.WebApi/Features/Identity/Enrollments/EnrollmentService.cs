@@ -386,7 +386,7 @@ public sealed partial class EnrollmentService
         // person row is locked too, before it is read, so a concurrent disable or delete either committed first (the
         // read below sees it: 404) or waits until this grant commits (and then removes the enrollment it made).
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        if (await LockCallerAndTargetPeopleAsync(caller, requestedPersonId, exercise.OrganizationId, cancellationToken) is { } stalePerson)
+        if (await LockCallerAndTargetPeopleAsync(caller, targetPersonId: null, exercise.OrganizationId, cancellationToken) is { } stalePerson) // MUTATION M5
         {
             return stalePerson;
         }
