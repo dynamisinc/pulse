@@ -123,11 +123,13 @@ public sealed partial class AdminPasswordResetService
             return AdminPasswordResetResult.Unavailable();
         }
 
-        // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
+        // The bare-404 pattern: another customer's person is indistinguishable from a missing one, and so is a deleted
+        // one (#885). (A delete racing this read voids the link under the person lock, or leaves a person who is
+        // disabled and has no email, so a link redeemed afterwards still cannot sign anyone in.)
         var person = await _dbContext.People
             .AsNoTracking()
             .InOrganization(caller.OrganizationId)
-            .FirstOrDefaultAsync(p => p.Id == personId, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == personId && p.DeletedAt == null, cancellationToken);
         if (person is null)
         {
             return AdminPasswordResetResult.NotFound();
