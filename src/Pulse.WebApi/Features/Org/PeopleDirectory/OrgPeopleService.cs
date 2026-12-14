@@ -202,7 +202,7 @@ public sealed partial class OrgPeopleService
 
         var tenant = caller!.OrganizationId;
         // #885: a deleted person has left the directory.
-        var people = _dbContext.People.AsNoTracking().InOrganization(tenant).Where(p => p.DeletedAt == null);
+        var people = _dbContext.People.AsNoTracking().InOrganization(tenant); // MUTATION M4: deleted people listed
         if (!string.IsNullOrEmpty(term))
         {
             people = people.Where(p => p.DisplayName.Contains(term) || (p.Email != null && p.Email.Contains(term)));

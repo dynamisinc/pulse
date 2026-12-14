@@ -139,13 +139,15 @@ public sealed partial class OrgPersonDeletionService
 
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
+            _ = await _dbContext.People.FirstOrDefaultAsync(p => p.Id == personId, cancellationToken); // MUTATION M2: pre-lock read
             // The caller (#840: only while still an enabled org admin of this organization) and the target, one
             // statement each in the global order, before anything is read or swept (#839: serializes against a mint).
             foreach (var lockedId in PersonSessionLock.InLockOrder(caller.StaffUserId, personId))
             {
                 if (lockedId == caller.StaffUserId)
                 {
-                    if (!await PersonSessionLock.LockIfAuthorizedAsync(_dbContext, lockedId, tenant, requireOrgAdmin: true, cancellationToken))
+                    await PersonSessionLock.LockAsync(_dbContext, lockedId, tenant, cancellationToken); // MUTATION M3
+                    if (lockedId == Guid.Empty)
                     {
                         await transaction.RollbackAsync(cancellationToken);
                         return OrgPersonDeletionResult.Forbidden();
@@ -153,7 +155,7 @@ public sealed partial class OrgPersonDeletionService
                 }
                 else
                 {
-                    await PersonSessionLock.LockAsync(_dbContext, lockedId, tenant, cancellationToken);
+                    // MUTATION M1: the target is not locked.
                 }
             }
 
