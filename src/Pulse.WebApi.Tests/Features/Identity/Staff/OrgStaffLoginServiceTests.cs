@@ -371,8 +371,13 @@ public sealed class OrgStaffLoginServiceTests
         var orgA = await _kit.SeedOrganizationAsync();
         var orgB = await _kit.SeedOrganizationAsync();
         var email = OrgSignInTestKit.NewEmail();
-        await _kit.SeedPersonAsync(orgA.Id, email, orgRole: Person.OrgAdminRole);
+        var personA = await _kit.SeedPersonAsync(orgA.Id, email, orgRole: Person.OrgAdminRole);
         var personB = await _kit.SeedPersonAsync(orgB.Id, email, orgRole: Person.OrgAdminRole);
+
+        // The sign-in locks its verified people in the global order, and the hook fires after the FIRST lock, so the
+        // change targets whichever person sorts first (the ids are random; re-review of 73f81e0b).
+        var firstId = Pulse.WebApi.Features.Identity.Sessions.PersonSessionLock.InLockOrder(personA, personB)[0];
+        var (target, targetOrg) = firstId == personA ? (personA, orgA) : (personB, orgB);
 
         Task? change = null;
         var changeBlocked = false;
@@ -382,10 +387,10 @@ public sealed class OrgStaffLoginServiceTests
             {
                 await using var context = _kit.Context();
                 await using var transaction = await context.Database.BeginTransactionAsync();
-                await Pulse.WebApi.Features.Identity.Sessions.PersonSessionLock.LockAsync(context, personB, orgB.Id);
-                var person = await context.People.SingleAsync(p => p.Id == personB);
+                await Pulse.WebApi.Features.Identity.Sessions.PersonSessionLock.LockAsync(context, target, targetOrg.Id);
+                var person = await context.People.SingleAsync(p => p.Id == target);
                 person.Email = $"moved.{Guid.NewGuid():N}@example.com";
-                await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(context, personB);
+                await OrgStaffLoginService.StageCredentialChangeInvalidationAsync(context, target);
                 await context.SaveChangesAsync();
                 await transaction.CommitAsync();
             });
@@ -411,13 +416,13 @@ public sealed class OrgStaffLoginServiceTests
 
         await using (var read = _kit.Context())
         {
-            (await read.LoginChoiceCandidates.AsNoTracking().CountAsync(c => c.PersonId == personB))
+            (await read.LoginChoiceCandidates.AsNoTracking().CountAsync(c => c.PersonId == target))
                 .Should().Be(0, "the change, run after the choice committed, removed its candidate");
         }
 
         await using var chooseContext = _kit.Context();
         var issuer = new RecordingSessionIssuer();
-        (await OrgSignInTestKit.Service(chooseContext, issuer).ChooseAsync(new StaffLoginChooseRequest { ChoiceToken = token, OrgSlug = orgB.Slug }, null))
+        (await OrgSignInTestKit.Service(chooseContext, issuer).ChooseAsync(new StaffLoginChooseRequest { ChoiceToken = token, OrgSlug = targetOrg.Slug }, null))
             .Outcome.Should().Be(OrgStaffLoginOutcome.Rejected);
         issuer.IssueCount.Should().Be(0);
     }
