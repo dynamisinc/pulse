@@ -20,7 +20,7 @@
  * World: participant. CSS module over brand / skin variables; no COBRA, no MUI.
  */
 
-import { OutletMasthead, type OutletMastheadProps } from '../masthead'
+import { OutletMasthead, type OutletMastheadProps, type SectionNavCurrent } from '../masthead'
 import { NewsPageTitle } from './NewsPageTitle'
 import styles from './containers.module.css'
 
@@ -53,17 +53,21 @@ export function NewsError({ onRetry }: NewsErrorProps) {
   )
 }
 
+const HOME: SectionNavCurrent = { kind: 'home' }
+
 export interface OutletErrorProps {
   readonly outlet: OutletMastheadProps['outlet']
   readonly onRetry?: () => void
+  /** The nav entry to mark current (a section page's error keeps its section marked). */
+  readonly current?: SectionNavCurrent
 }
 
 /** An outlet-voiced error under the outlet's masthead (the outlet is known). Needs a scope. */
-export function OutletError({ outlet, onRetry }: OutletErrorProps) {
+export function OutletError({ outlet, onRetry, current = HOME }: OutletErrorProps) {
   return (
     <>
       <NewsPageTitle title={outlet.name} />
-      <OutletMasthead outlet={outlet} nameAs="h1" current={{ kind: 'home' }} />
+      <OutletMasthead outlet={outlet} nameAs="h1" current={current} />
       <main className={styles.status} data-testid="outlet-error">
         <p>{`${outlet.name} is having trouble bringing up its stories. Please try again.`}</p>
         {onRetry !== undefined && (

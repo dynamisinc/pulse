@@ -9,7 +9,7 @@
  * each test file (`vi.mock('@/core/exerciseContext', ...)`). Never import from app code.
  */
 
-import type { ReactNode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { render } from '@testing-library/react'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
@@ -83,6 +83,8 @@ export interface World {
   lists: Record<string, readonly ChannelContentSummaryDto[] | 'error'>
   /** When set, every read waits for it (holds the whole page in its loading state). */
   gate?: Promise<void>
+  /** When set, only the OUTLETS read waits for it. */
+  outletsGate?: Promise<void>
   /** When set, only the content LIST read waits for it. */
   listGate?: Promise<void>
   /** A second page per outlet: the first page's `nextCursor` is `'c1'`, then these rows. */
@@ -105,24 +107,31 @@ export function installWorld(w: World) {
     await w.gate
     const ok = (data: unknown) => ({ data }) as AxiosResponse
     if (url === '/outlets') {
+      await w.outletsGate
       if (w.outlets === 'not-found') throw axiosError(404, { status: 404, title: 'Not Found' })
       if (w.outlets === 'error') throw axiosError(500)
       return ok(w.outlets)
     }
     const list = /^\/channels\/news\/content$/.exec(url)
     if (list !== null) {
-      const params = config?.params as { outlet?: string; cursor?: string } | undefined
+      const params = config?.params as
+        { outlet?: string; cursor?: string; category?: string } | undefined
       const slug = params?.outlet ?? ''
+      // `?category=` is matched like the server: trimmed, case-insensitive.
+      const wanted = params?.category?.trim().toLowerCase()
+      const inCategory = (rows: readonly ChannelContentSummaryDto[]) => (wanted === undefined
+        ? rows
+        : rows.filter(row => (row.category ?? '').trim().toLowerCase() === wanted))
       const older = w.olderRows?.[slug]
       if (params?.cursor === 'c1' && older !== undefined) {
         await w.olderGate
-        return ok({ items: older, nextCursor: null })
+        return ok({ items: inCategory(older), nextCursor: null })
       }
       await w.listGate
       const rows = w.lists[slug]
       if (rows === undefined) throw axiosError(404)
       if (rows === 'error') throw axiosError(500)
-      return ok({ items: rows, nextCursor: older === undefined ? null : 'c1' })
+      return ok({ items: inCategory(rows), nextCursor: older === undefined ? null : 'c1' })
     }
     const item = /^\/channels\/news\/content\/([^/]+)\/([^/]+)$/.exec(url)
     if (item !== null) {
@@ -157,12 +166,14 @@ export interface RenderNewsOptions {
   client?: QueryClient
   /** Extra shell content rendered OUTSIDE the channel element (nav stand-ins). */
   shell?: ReactNode
+  /** Render under `<StrictMode>`, as the app does (double effects and renders). */
+  strict?: boolean
 }
 
 /** A stand-in shell (exercise brand variable) around `NewsChannel` in a memory router. */
 export function renderNews(
   path: string,
-  { options, shell, client: shared }: RenderNewsOptions = {},
+  { options, shell, client: shared, strict = false }: RenderNewsOptions = {},
 ) {
   const made = makeWrapper()
   const client = shared ?? made.client
@@ -173,18 +184,21 @@ export function renderNews(
     )
   // Never open a real realtime connection from a test: default to an inert fake.
   const channelOptions = { ...newStream().options, ...options }
+  const Strict = strict ? StrictMode : ({ children }: { children: ReactNode }) => <>{children}</>
   const view = render(
-    <Wrapper>
-      <MemoryRouter initialEntries={[path]}>
-        <div
-          data-testid="shell"
-          style={{ '--pulse-brand-primary': '#0b3d91' } as React.CSSProperties}
-        >
-          {shell}
-          <NewsChannel options={channelOptions} />
-        </div>
-      </MemoryRouter>
-    </Wrapper>,
+    <Strict>
+      <Wrapper>
+        <MemoryRouter initialEntries={[path]}>
+          <div
+            data-testid="shell"
+            style={{ '--pulse-brand-primary': '#0b3d91' } as React.CSSProperties}
+          >
+            {shell}
+            <NewsChannel options={channelOptions} />
+          </div>
+        </MemoryRouter>
+      </Wrapper>
+    </Strict>,
   )
   return { ...view, client }
 }

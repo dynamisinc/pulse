@@ -1,6 +1,7 @@
 /**
- * features/news/home — the outlet home page (news story 15). `StoryList`, `StoryRow` and
- * `LeadStory` are exported for the section pages (story 16).
+ * features/news/home — the outlet home page (news story 15). `StoryList`, `StoryRow`, `LeadStory`,
+ * and the shared `useLoadMoreReveal` / `useLiveMerge` hooks are exported for the section pages
+ * (story 16).
  *
  * HANDOFF (story 02 container): pass `HomeItem[]` (the wire summary + optional `payload`). The
  * summary has no `payload`, so a breaking lead needs rows that carry `payload.breaking`.
@@ -19,4 +20,9 @@ export type { CategoryBlockProps } from './CategoryBlock'
 export { Rail } from './Rail'
 export type { RailProps } from './Rail'
 export { publishedNewestFirst, resolveLeadMode, selectHomeContent } from './homeModel'
+export { LATEST_PAGE_SIZE } from './homeModel'
+export { useLiveMerge } from './useLiveMerge'
+export type { LiveMerge, LiveMergeArgs } from './useLiveMerge'
+export { useLoadMoreReveal } from './useLoadMoreReveal'
+export type { LoadMoreReveal, LoadMoreRevealArgs } from './useLoadMoreReveal'
 export type { HomeItem } from './homeModel'

@@ -1,16 +1,18 @@
 # features/news: the news channel mount
 
-News-network story 02 (#719). Participant world. This folder is the channel's single
-registration and the thin containers that feed the already-merged presentational pages.
+News-network story 02 (#719), with the section pages of story 16 (#733). Participant world. This
+folder is the channel's single registration and the thin containers that feed the presentational
+pages.
 
 ```
 index.ts                  registerChannel({ id: 'news', pathPrefix: '/news', ... }) (side effect)
 NewsChannel.tsx           root element: focus scope, polite title announcer, route boundary
 routeTable.ts             the four route patterns + pure matchNewsRoute() (segment count)
 routes.tsx                NewsRouteView: route match -> container
-containers/               OutletIndexContainer, OutletHomeContainer, ArticleContainer,
-                          NewsStates (loading / error), useOutletLookup, useHomeArrivals,
-                          NewsRouteBoundary, newsPageContext (title + focus helpers)
+containers/               OutletIndexContainer, OutletHomeContainer, SectionContainer,
+                          ArticleContainer, NewsStates (loading / error), useOutletLookup,
+                          useHomeArrivals, NewsRouteBoundary, newsPageContext (title + focus)
+section/                  SectionPage + sectionModel (story 16)
 ```
 
 ## Wiring (orchestrator-owned seam)
@@ -30,7 +32,7 @@ import exists the channel is simply not registered (`/news` is the participant n
 |---|---|
 | `/news` | outlet index (0: empty state, 1: redirect to that outlet, n: list) |
 | `/news/:outletSlug` | `OutletHome` (story 15) |
-| `/news/:outletSlug/section/:category` | registered, renders `ChannelNotFound` until story 16 |
+| `/news/:outletSlug/section/:category` | `SectionPage` (story 16) |
 | `/news/:outletSlug/:contentSlug` | `ArticlePage` (story 04) |
 
 ## Rules this mount keeps
@@ -64,6 +66,47 @@ if the skinned skeleton should return for known outlets (it would re-open the no
 that list is empty). At scroll top `OutletHome` merges them in place; away from it they wait
 behind "N new stories". Known ids are exactly the shown rows. See the hook's header.
 
+## Section pages (story 16)
+
+`/news/:outletSlug/section/:category` lists one outlet category's published stories newest
+first, under the outlet's masthead with that section marked `aria-current="page"` in its nav
+(weight and underline, never colour alone). The section name is the page's one `h1`; the
+masthead name is a `p`. `SectionContainer` follows `OutletHomeContainer` step for step (outlet
+lookup, neutral loading, title only in found states, focus on settle, `useHomeArrivals`,
+`OutletError` on a stories failure, keyed on exercise id + outlet + section in `routes.tsx`).
+
+**Same rendering system as the home, with a filter.** `SectionPage` uses the home's `StoryList` /
+`StoryRow`, `publishedNewestFirst`, and the home's CSS module classes (canvas, well, headings,
+buttons). The home's bounded "Load more" and its live-arrival handling were extracted from
+`OutletHome` unchanged into `home/useLoadMoreReveal.ts` and `home/useLiveMerge.ts`, which both pages
+now call. A section page is one column at every width: no lead, no category blocks, no rail, no
+clutter (the story asks for a list). Under the `h1` a "Latest" `h2` keeps the heading order
+(rows are `h3`) and is where focus lands after "N new stories".
+
+**Slug -> category** (`section/sectionModel.ts`, `resolveSectionCategory`):
+
+- Links are `newsSectionPath(outlet, category)`: the outlet's own category name, trimmed,
+  `encodeURIComponent`-ed as one segment (space `%20`, `/` `%2F`). The router decodes the param.
+- The decoded param is matched against the outlet's **configured** categories, trimmed and
+  NFC-normalized: an exact match first, else a case-insensitive one (the router matches paths
+  case-insensitively and the server's `?category=` filter is case-insensitive). So
+  `/section/public%20safety` is the "Public Safety" page.
+- The page, the nav's current entry and the `?category=` filter all use the outlet's spelling.
+- Before the outlet list settles, the list read uses the trimmed URL spelling (normally the same
+  key, so it runs in parallel); if the case differs the key changes once. The arrivals baseline is
+  only taken from the resolved key's list, so that second read is never "new stories".
+
+**What is a real section, and why.** A section exists when its name is in `OutletDto.categories`
+(the story's AC; the nav lists exactly that set). Not "categories seen in content": a page must
+not appear or vanish as stories publish and retract, and a mistyped category on one inject must
+not mint a page the outlet does not have. A story whose category is not configured still shows on
+the home (Latest, rail); it has no section page.
+
+**Not-found and empty.** An unknown, blank or unconfigured section is the bare `ChannelNotFound`,
+the same DOM, title ("Page not found") and focus as an unknown outlet or a disabled channel, and
+it never shows the outlet skin while it resolves (neutral loading first). A configured section
+with no stories is a found page (title `{Section} | {Outlet}`) with an in-fiction empty state.
+
 ## Follow-ups for the orchestrator (shell is out of bounds for this story)
 
 - `NewsChannel.tsx` deep-imports `useChannelSwitchFocus` from
@@ -88,13 +131,25 @@ behind "N new stories". Known ids are exactly the shown rows. See the hook's hea
 
 ## Not built here (slots left unset)
 
-Section pages (16), breaking slot (07), correction and tombstone (08), share and discussion
+Breaking slot (07), correction and tombstone (08), share and discussion
 footer (09), Scoop clutter (14), news telemetry callbacks (19; foundation `article_view` /
 `content_dwell` ARE wired through `useContentViewTelemetry`), skins 12 and 13.
 Wired: the article `hero` slot (`HeroSlot`).
 
 ## Known gaps
 
-- The masthead's section nav and each home category block link to the section route, which is a
-  not-found until story 16.
-- Not verified in a browser (jsdom only): layout, real focus rings, screen-reader output.
+- Section pages (16): per-skin empty-state copy is the platform's neutral line (as on the home).
+  The story's "axe clean in all four skins" is proven with the two real skins plus fake token files
+  for the other two layout enums, until news 12 and 13 land (same caveat as the home's tests).
+  No redirect from a non-canonical URL spelling (`/section/local`) to the outlet's own
+  (`/section/Local`): both render the same page.
+- Section pages (16): a known outlet with an UNKNOWN section still issues one list read with the
+  URL's spelling as `?category=` (the read starts before the outlet list settles, so it runs in
+  parallel for real sections); a blank segment drops the filter and reads the outlet's whole list
+  (the home's own cache key). Exercise-scoped, nothing rendered from it; a foundation `enabled`
+  option on `useContentList` would let the container skip it.
+- Home vs section category matching: a section page matches a story's category trimmed and
+  case-insensitively (the server's rule); the home's category blocks match exactly, so a story
+  tagged `local ` shows on the Local section but not in the home's Local block (story 15 rule).
+- Browser-checked on mock data (Newsline 7 only, the one mock news outlet) at desktop and 375px;
+  other skins only in jsdom. Not verified: screen-reader output.

@@ -3,6 +3,11 @@
  * News story 15. Mobile-first single column; the rail (340px) sits beside the main column from
  * 1024px and folds BELOW it on mobile (it is later in the DOM). Skin custom properties only
  * (F13), neutral fallbacks; no skin key appears here.
+ *
+ * SHARED with the section pages (story 16): `section/SectionPage.tsx` uses .canvas, .layout,
+ * .page, .sectionHeading, .empty, .emptyNote, .loadMore and .newStories. CSS-module keys are
+ * typed `string`, so a rename here is not a type error there: rename in both, and keep .layout
+ * single-column unless `data-rail='true'` (the section page sets `data-rail='false'`).
  */
 
 .page {

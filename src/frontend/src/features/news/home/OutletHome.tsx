@@ -41,7 +41,8 @@
  * LAYOUT: `<main>` (lead, blocks, Latest) and the rail `<aside>` are SIBLINGS in a grid, so the
  * aside is a top-level landmark; the rail follows main in the DOM, which folds it below on mobile.
  *
- * LIVE (NFR-002). New stories never jump the list under the reader: they wait in `pending`, a
+ * LIVE (NFR-002; `useLiveMerge` + `useLoadMoreReveal`, shared with the section pages, story 16).
+ * New stories never jump the list under the reader: they wait in `pending`, a
  * fixed (out-of-flow) "N new stories" button merges them on activation, and the polite
  * `LiveRegionAnnouncer` says so at most once per 5 s. The button comes BEFORE the stories in DOM
  * order (still position:fixed), so keyboard users reach it first; activating it scrolls to the top
@@ -55,7 +56,7 @@
  * World: participant. CSS modules over skin variables; no COBRA, no default MUI look.
  */
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, type ReactNode } from 'react'
 import { LiveRegionAnnouncer, useSkin, type OutletDto } from '@/features/channels'
 import { OutletMasthead } from '../masthead/OutletMasthead'
 import { LeadStory } from './LeadStory'
@@ -70,12 +71,11 @@ import {
   selectHomeContent,
   type HomeItem,
 } from './homeModel'
+import { useLiveMerge } from './useLiveMerge'
+import { useLoadMoreReveal } from './useLoadMoreReveal'
 import styles from './OutletHome.module.css'
 
 const NO_PENDING: readonly HomeItem[] = []
-
-/** Scrolled this close to the top counts as "at scroll top". */
-const SCROLL_TOP_PX = 8
 
 export interface OutletHomeProps {
   /** The outlet (F03 registry): name, tagline, logo, categories, slug. */
@@ -138,134 +138,32 @@ export function OutletHome({
   )
   const { lead } = content
 
-  const [visible, setVisible] = useState(LATEST_PAGE_SIZE)
-  // A reused component (route change between outlets) starts the new outlet at one page.
-  const [shownSlug, setShownSlug] = useState(outlet.slug)
-  if (shownSlug !== outlet.slug) {
-    setShownSlug(outlet.slug)
-    setVisible(LATEST_PAGE_SIZE)
-  }
-  const latestShown = content.latest.slice(0, visible)
-  const moreLocal = content.latest.length > visible
-  const canLoadMore = moreLocal || hasMore
-
   const latestRef = useRef<HTMLElement>(null)
-  // What the last Load more click is waiting for. `index` is the first row it should reveal;
-  // `fetch` is true while a container fetch is still outstanding (`base` = Latest length then).
-  // It is cleared by: the slug changing, a pending merge (a live reveal must not steal focus),
-  // and a fetch that settles without growth.
-  const intentRef = useRef<{ index: number, base: number, fetch: boolean } | null>(null)
-  // One fetch per click until the items / cursor / loading flag change, or the promise settles.
-  const fetchRequestedRef = useRef(false)
-  const latestLen = content.latest.length
-  const latestLenRef = useRef(latestLen)
-  useEffect(() => {
-    latestLenRef.current = latestLen
+  const paging = useLoadMoreReveal({
+    rows: content.latest,
+    items,
+    resetKey: outlet.slug,
+    pageSize: LATEST_PAGE_SIZE,
+    hasMore,
+    loadingMore,
+    onLoadMore,
+    listRef: latestRef,
   })
-
-  useEffect(() => {
-    // A different outlet: drop any armed intent and release the fetch guard.
-    intentRef.current = null
-    fetchRequestedRef.current = false
-  }, [outlet.slug])
-
-  useEffect(() => {
-    fetchRequestedRef.current = false
-  }, [items, hasMore, loadingMore])
-
-  // The fetch this click asked for delivered rows: open room for them (and arm the focus).
-  useEffect(() => {
-    const intent = intentRef.current
-    if (intent !== null && intent.fetch && latestLen > intent.base) {
-      intent.fetch = false
-      setVisible(v => Math.max(v, intent.index + LATEST_PAGE_SIZE))
-    }
-  }, [latestLen])
-
-  // A fetch that finished loading with no new rows leaves nothing to focus.
-  const wasLoadingRef = useRef(loadingMore)
-  useEffect(() => {
-    const intent = intentRef.current
-    if (wasLoadingRef.current && !loadingMore && intent !== null && intent.fetch
-      && latestLenRef.current <= intent.base) {
-      intentRef.current = null
-    }
-    wasLoadingRef.current = loadingMore
-  }, [loadingMore])
-
-  const loadMore = () => {
-    if (fetchRequestedRef.current) return
-    const index = latestShown.length
-    if (moreLocal) {
-      // Rows already in hand: reveal the next page now and focus its first row.
-      intentRef.current = { index, base: latestLen, fetch: false }
-      setVisible(v => v + LATEST_PAGE_SIZE)
-      return
-    }
-    // Fetch-backed: `visible` only grows if rows actually arrive (see the effect above).
-    const intent = { index, base: latestLen, fetch: true }
-    intentRef.current = intent
-    fetchRequestedRef.current = true
-    const result = onLoadMore?.()
-    if (result instanceof Promise) {
-      const settle = () => {
-        fetchRequestedRef.current = false
-        // Rows may land a render after the promise settles: judge "no growth" a tick later.
-        setTimeout(() => {
-          if (intentRef.current === intent && intent.fetch && latestLenRef.current <= intent.base) {
-            intentRef.current = null
-          }
-        }, 0)
-      }
-      result.then(settle, settle)
-    }
-  }
-
-  const shownCount = latestShown.length
-  useEffect(() => {
-    const intent = intentRef.current
-    if (intent === null || intent.fetch || shownCount <= intent.index) return
-    intentRef.current = null
-    // The Load more button may have unmounted while focused: land on the first new row instead.
-    latestRef.current?.querySelectorAll<HTMLElement>('ul > li h3 a')[intent.index]
-      ?.focus({ preventScroll: false })
-  }, [shownCount])
+  const latestShown = paging.shown
 
   // --- live arrivals (no jump under the reader) -------------------------------------------
   const mainRef = useRef<HTMLElement>(null)
   const leadHeadingRef = useRef<HTMLHeadingElement>(null)
   const listHeadingRef = useRef<HTMLHeadingElement>(null)
   const latestHeadingRef = useRef<HTMLHeadingElement>(null)
-  const [atTop, setAtTop] = useState(() => window.scrollY <= SCROLL_TOP_PX)
-  useEffect(() => {
-    const onScroll = () => setAtTop(window.scrollY <= SCROLL_TOP_PX)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-
-  const mergeRef = useRef(onMergePending)
-  useEffect(() => {
-    mergeRef.current = onMergePending
-  })
   const pendingCount = pending.length
-  useEffect(() => {
-    // At scroll top nothing is under the reader, so merge in place.
-    if (atTop && pending.length > 0) {
-      intentRef.current = null // a live reveal must not satisfy a Load more focus intent
-      mergeRef.current?.()
-    }
-    // Identity, not length: a merge plus a new arrival in one batch keeps the same length.
-  }, [atTop, pending])
-
-  const activateMerge = () => {
-    intentRef.current = null
-    onMergePending?.()
-    // Take the reader to the stories they asked for: top of the page, then a named heading.
-    window.scrollTo({ top: 0 })
-    const target = leadHeadingRef.current ?? listHeadingRef.current ?? latestHeadingRef.current
-      ?? mainRef.current
-    target?.focus({ preventScroll: true })
-  }
+  const live = useLiveMerge({
+    pending,
+    onMergePending,
+    onBeforeMerge: paging.cancelIntent,
+    focusTarget: () => leadHeadingRef.current ?? listHeadingRef.current
+      ?? latestHeadingRef.current ?? mainRef.current,
+  })
 
   const latestHeadingId = useId()
   const leadHeadingId = useId()
@@ -277,11 +175,11 @@ export function OutletHome({
     <>
       <OutletMasthead outlet={outlet} nameAs="h1" current={{ kind: 'home' }} />
       <LiveRegionAnnouncer arrivals={pendingCount} />
-      {pendingCount > 0 && !atTop && (
+      {live.showButton && (
         <button
           type="button"
           className={styles.newStories}
-          onClick={activateMerge}
+          onClick={live.activateMerge}
           data-testid="new-stories"
         >
           {`${pendingCount} new ${pendingCount === 1 ? 'story' : 'stories'}`}
@@ -369,11 +267,11 @@ export function OutletHome({
                   datelineFormat={datelineFormat}
                   aria-labelledby={latestHeadingId}
                 />
-                {canLoadMore && (
+                {paging.canLoadMore && (
                   <button
                     type="button"
                     className={styles.loadMore}
-                    onClick={loadMore}
+                    onClick={paging.loadMore}
                     disabled={loadingMore}
                     aria-busy={loadingMore}
                   >

@@ -6,7 +6,7 @@
  *
  *   /news                                  outlet index
  *   /news/:outletSlug                      outlet home            (story 15)
- *   /news/:outletSlug/section/:category    section page           (story 16: NOT BUILT)
+ *   /news/:outletSlug/section/:category    section page           (story 16)
  *   /news/:outletSlug/:contentSlug         article permalink      (story 04)
  *
  * MATCHING IS BY SEGMENT COUNT. Three segments after `/news` is an article, four is a section
@@ -18,10 +18,10 @@
  * route, and this keeps the table independent of what route context it is mounted under.
  * Params come back decoded; matching is case-insensitive, like the router's.
  *
- * SECTION ROUTE. Story 16 does not exist, so the path is REGISTERED (so segment counting is
- * right and `/section/x` never falls into the article route) but renders the participant
- * `ChannelNotFound`. The masthead's section nav and each home category block link to it, so
- * those links currently lead to a not-found (listed in the story report).
+ * SECTION ROUTE (story 16). `SectionContainer` resolves the decoded `:category` against the
+ * outlet's configured categories; a section the outlet does not configure is the same
+ * `ChannelNotFound` as an unknown outlet. The masthead's section nav and each home category
+ * block link here (`newsSectionPath`).
  *
  * Anything else (five or more segments, a bad path) is the same `ChannelNotFound`.
  *
@@ -34,6 +34,7 @@ import {
   ArticleContainer,
   OutletHomeContainer,
   OutletIndexContainer,
+  SectionContainer,
   type ArticleContainerProps,
 } from './containers'
 import { matchNewsRoute } from './routeTable'
@@ -48,8 +49,8 @@ export interface NewsRouteViewProps {
 /** The view for `pathname`. Each container is keyed by its own params: no state crosses routes. */
 export function NewsRouteView({ pathname, stream, useViewTelemetry }: NewsRouteViewProps) {
   const match = matchNewsRoute(pathname)
-  // The exercise id is a React KEY only (never a URL): an exercise switch remounts the home, so
-  // its "already shown" baseline can never carry over to the new exercise's list.
+  // The exercise id is a React KEY only (never a URL): an exercise switch remounts the home or
+  // section, so its "already shown" baseline can never carry over to the new exercise's list.
   const { exerciseId } = useExerciseContext()
   switch (match.kind) {
     case 'index':
@@ -69,6 +70,14 @@ export function NewsRouteView({ pathname, stream, useViewTelemetry }: NewsRouteV
         />
       )
     case 'section':
+      return (
+        <SectionContainer
+          key={`${exerciseId}/${match.outletSlug}/section/${match.category}`}
+          outletSlug={match.outletSlug}
+          section={match.category}
+          stream={stream}
+        />
+      )
     case 'unknown':
       return <ChannelNotFound />
   }
