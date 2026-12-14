@@ -324,7 +324,7 @@ describe('rail', () => {
 })
 
 describe('breaking on home', () => {
-  const lead = { ...story(1, { featured: true }), payload: { breaking: true } }
+  const lead = { ...story(1, { featured: true }), payload: { breaking: { text: 'Bridge closed' } } }
 
   it('renders the injected banner above the lead when the lead is breaking', () => {
     renderHome({ items: [lead, story(2)], renderBreaking: () => <p data-testid="banner">BREAKING NEWS</p> })
@@ -579,7 +579,7 @@ describe('de-duplication contract (M-1)', () => {
 
 describe('breaking on list-lead (M-2)', () => {
   it('renders the injected banner above the Top stories list for a breaking lead', () => {
-    const lead = { ...story(1, { featured: true }), payload: { breaking: true } }
+    const lead = { ...story(1, { featured: true }), payload: { breaking: { text: 'Bridge closed' } } }
     renderHome(
       { items: [lead, story(2)], renderBreaking: () => <p data-testid="banner">BREAKING</p> },
       { tokens: skinTokens('list-lead'), key: 'fake-wire' },

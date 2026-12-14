@@ -33,11 +33,13 @@ import type {
   JsonObject,
 } from '@/features/channels'
 import { TABLOID_SKIN_KEY, isHostRelativePath } from '@/features/channels'
+import { breakingTextOf } from '../breaking/breakingModel'
 
 /**
  * A home item. The wire summary plus an optional `payload`. HANDOFF (story 02 container): the
  * summary shape carries no `payload`, so a lead can only be drawn as BREAKING when the container
- * passes rows that include `payload.breaking` (full `ChannelContentDto` rows, or a wire change).
+ * passes rows that include `payload.breaking = { text }` (full `ChannelContentDto` rows, or a wire
+ * change; see the news README, "Breaking on the home").
  */
 export type HomeItem = ChannelContentSummaryDto & { readonly payload?: JsonObject }
 
@@ -177,7 +179,10 @@ export function resolveLeadMode(args: {
   }
 }
 
-/** True when a lead row carries `payload.breaking === true` (the injected banner then renders). */
+/**
+ * True when a lead row carries `payload.breaking = { text }` with real text (story 07's shape; the
+ * injected banner then renders). A bare `true`, a string or a blank text is not breaking.
+ */
 export function isBreaking(item: HomeItem | null): boolean {
-  return item?.payload?.breaking === true
+  return breakingTextOf(item?.payload) !== null
 }

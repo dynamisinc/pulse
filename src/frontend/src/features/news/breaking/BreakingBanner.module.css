@@ -1,0 +1,109 @@
+/*
+ * features/news/breaking/BreakingBanner.module.css
+ * Story 07. Skin custom properties only (F13), neutral fallbacks; no skin key appears here. Four
+ * treatments keyed on [data-breaking-style]. Every treatment keeps a weight cue and a shape cue
+ * next to the colour (NFR-001), and NOTHING animates: the flag's tilt is a static transform.
+ */
+
+.banner {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--pulse-skin-space, 8px) * 0.5) calc(var(--pulse-skin-space, 8px) * 1.5);
+  min-width: 0;
+  margin: 0 0 calc(var(--pulse-skin-space, 8px) * 2);
+  padding: calc(var(--pulse-skin-space, 8px) * 1.25) calc(var(--pulse-skin-space, 8px) * 2);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  color: var(--pulse-skin-on-breaking, #ffffff);
+  background: var(--pulse-skin-breaking, #b00020);
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+}
+
+.text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* bar: a full-width solid bar; a round marker before the label. */
+.banner[data-breaking-style='bar'] .label::before {
+  content: '';
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* rule: understated; heavy rules above and below, small caps label, no fill. */
+.banner[data-breaking-style='rule'] {
+  color: var(--pulse-skin-text, #1c1c1c);
+  background: transparent;
+  padding-inline: 0;
+  border-top: calc(var(--pulse-skin-rule-weight, 1px) * 3) solid var(--pulse-skin-breaking, #b00020);
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-breaking, #b00020);
+}
+
+.banner[data-breaking-style='rule'] .label {
+  font-variant-caps: all-small-caps;
+  font-size: 1rem;
+  letter-spacing: 0.1em;
+}
+
+.banner[data-breaking-style='rule'] .text {
+  font-weight: 700;
+}
+
+/* slug: a wire slug line; a square marker and a heavy left edge. */
+.banner[data-breaking-style='slug'] {
+  border-left: calc(var(--pulse-skin-space, 8px) * 1) solid var(--pulse-skin-text, #1c1c1c);
+  border-radius: 0;
+}
+
+.banner[data-breaking-style='slug'] .label {
+  text-transform: none;
+  letter-spacing: 0.12em;
+}
+
+.banner[data-breaking-style='slug'] .label::before {
+  content: '';
+  width: 0.6em;
+  height: 0.6em;
+  background: currentColor;
+}
+
+/* rotated-flag: a STATIC tilt with a hard outline; never animated. */
+.banner[data-breaking-style='rotated-flag'] {
+  margin-inline: calc(var(--pulse-skin-space, 8px) * 0.5);
+  border: 3px solid var(--pulse-skin-text, #1c1c1c);
+  border-radius: var(--pulse-skin-radius, 2px);
+  box-shadow: 4px 4px 0 var(--pulse-skin-text, #1c1c1c);
+  transform: rotate(-1.5deg);
+}
+
+.banner[data-breaking-style='rotated-flag'] .label {
+  font-size: 1.125rem;
+  font-weight: 900;
+}
+
+.banner[data-breaking-style='rotated-flag'] .label::before {
+  content: '';
+  width: 0.7em;
+  height: 0.7em;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
