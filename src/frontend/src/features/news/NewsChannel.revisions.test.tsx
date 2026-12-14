@@ -1,0 +1,359 @@
+/**
+ * Story 08 (#725), mount level: corrections, the Updated stamp and the retraction tombstone
+ * through the REAL `NewsChannel`, hooks, cache and (fake) stream, under `<StrictMode>` as the
+ * app runs. Only the axios transport is faked (`newsMountTestUtils.tsx`).
+ *
+ * HOW THE FOUNDATION DELIVERS A CHANGE (read, then proved here): `ContentRevised` carries no
+ * body, so `useContentItem` REFETCHES the item through its throttled scheduler and the same
+ * page re-renders in place (no remount). `ContentRetracted` swaps the cached item for its
+ * tombstone synchronously (`retractContent`) and remembers the retraction so a stale in-flight
+ * read cannot bring the article back; one revalidation follows.
+ *
+ * The two-worlds gate reads this file as text: no banned import is ever written here.
+ */
+import { act, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type {
+  ChannelContentDto,
+  ChannelContentTombstoneDto,
+} from '@/features/channels'
+import {
+  deferred,
+  retractedFrame,
+  revisedFrame,
+} from '@/features/channels/data/dataTestUtils'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import { installScenarioClock } from './article/articleTestSetup'
+import './index'
+import {
+  LEDGER,
+  NEWSLINE,
+  articleFor,
+  installWorld,
+  newStream,
+  renderNews,
+  world,
+} from './newsMountTestUtils'
+
+vi.mock('@/core/exerciseContext', () => ({
+  useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
+}))
+
+installScenarioClock()
+afterEach(() => vi.restoreAllMocks())
+
+const quiet = { useViewTelemetry: () => undefined }
+const BODY = 'The hydrant main failed on Elm Street.'
+const NEW_BODY = 'Crews restored pressure to the Elm Street main.'
+const PATH = '/news/newsline-7/story-a'
+const KEY = 'newsline-7/story-a'
+
+const published = (over: Partial<ChannelContentDto> = {}) =>
+  articleFor(NEWSLINE, 'story-a', { bodyHtml: `<p>${BODY}</p>`, revisions: [], ...over })
+
+function tombstoneOf(
+  dto: ChannelContentDto,
+  retractedScenarioTime = '2026-12-02T16:00:00Z',
+): ChannelContentTombstoneDto {
+  return {
+    id: dto.id,
+    channelId: dto.channelId,
+    kind: dto.kind,
+    outlet: dto.outlet,
+    slug: dto.slug,
+    permalink: dto.permalink,
+    state: 'retracted',
+    retractedScenarioTime,
+  }
+}
+
+const liveRegion = (container: HTMLElement) =>
+  container.querySelector('[data-news-channel] > [aria-live="polite"]') as HTMLElement
+
+describe('a story with corrections', () => {
+  it.each([
+    ['Newsline 7', NEWSLINE, 'newsline7', 'Correction'],
+    ['the Courier-Ledger', LEDGER, 'courier-ledger', "Editor's note"],
+  ])('shows the skin-labelled note in %s, in scenario time, and passes axe', async (_n, outlet, _k, label) => {
+    const item = articleFor(outlet, 'story-a', {
+      bodyHtml: `<p>${BODY}</p>`,
+      updatedScenarioTime: '2026-12-02T15:30:00Z',
+      revisions: [
+        { number: 2, kind: 'correction', scenarioTime: '2026-12-02T15:30:00Z', note: 'Second.' },
+        { number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:10:00Z', note: 'First.' },
+      ],
+    })
+    installWorld(world({ outlets: [outlet], items: { [`${outlet.slug}/story-a`]: item } }))
+    const { container } = renderNews(`/news/${outlet.slug}/story-a`, { options: quiet, strict: true })
+    const section = await screen.findByRole('note', { name: 'Corrections to this story' })
+    const notes = section.querySelectorAll('li')
+    expect(notes).toHaveLength(2)
+    expect(notes[0]).toHaveTextContent('First.')
+    expect(notes[1]).toHaveTextContent('Second.')
+    expect(notes[0]).toHaveTextContent(label)
+    expect(notes[0]?.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-02T15:10:00Z')
+    expect(section.closest('[data-skin-scope]')).not.toBeNull()
+    // Nothing announced on first load: only the title.
+    await waitFor(() => expect(liveRegion(container)).toHaveTextContent(item.headline))
+    expect(liveRegion(container).textContent).not.toContain('Correction added')
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+  it('renders note text and labels with markup characters inert', async () => {
+    const evil = '<img src=x onerror="alert(1)"> & <b>x</b>'
+    installWorld(world({
+      items: {
+        [KEY]: published({
+          revisions: [{ number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:10:00Z', note: evil }],
+        }),
+      },
+    }))
+    const { container } = renderNews(PATH, { options: quiet, strict: true })
+    const section = await screen.findByRole('note', { name: 'Corrections to this story' })
+    expect(section.textContent).toContain(evil)
+    expect(section.querySelector('img, b')).toBeNull()
+    expect(container.querySelector('[data-article-slot="correction"] img')).toBeNull()
+  })
+})
+
+describe('a silently rewritten story', () => {
+  it('shows the new body and the Updated stamp, and nothing else about the rewrite', async () => {
+    installWorld(world({
+      items: { [KEY]: published({ bodyHtml: `<p>${NEW_BODY}</p>`, updatedScenarioTime: '2026-12-02T15:50:00Z' }) },
+    }))
+    const { container } = renderNews(PATH, { options: quiet, strict: true })
+    await screen.findByText(NEW_BODY)
+    expect(screen.getByTestId('scenario-dateline-updated')).toHaveTextContent('Updated')
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(container.querySelector('[data-correction-slot], [data-correction-note]')).toBeNull()
+    expect(liveRegion(container).textContent).not.toMatch(/correct|updated|rewrit/i)
+  })
+})
+
+describe('a retracted permalink on first load', () => {
+  it('is the tombstone in the outlet skin: masthead, notice, time, one h1, focus, title', async () => {
+    const dto = published()
+    installWorld(world({ items: { [KEY]: tombstoneOf(dto) } }))
+    const { container } = renderNews(PATH, { options: quiet, strict: true })
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'This story is no longer available' })
+    expect(container.querySelectorAll('h1')).toHaveLength(1)
+    await waitFor(() => expect(document.activeElement).toBe(h1))
+    expect(document.title).toBe('This story is no longer available')
+    expect(h1.closest('[data-skin-scope]')).not.toBeNull()
+    const notice = container.querySelector('[data-retraction-notice]') as HTMLElement
+    expect(notice).toHaveTextContent('This story has been taken down by the newsroom.')
+    expect(notice.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-02T16:00:00Z')
+    expect(notice.textContent).toContain('11:00 AM')
+    // Masthead present; no headline, body, footer, article or share/link affordance in main.
+    expect(container.querySelector('header')).not.toBeNull()
+    expect(container.textContent).not.toContain(dto.headline)
+    expect(container.textContent).not.toContain(BODY)
+    expect(container.querySelector('article, footer')).toBeNull()
+    expect(container.querySelector('main a, main button')).toBeNull()
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+  it('wears the Courier-Ledger voice in the Courier-Ledger', async () => {
+    const dto = articleFor(LEDGER, 'story-a')
+    installWorld(world({ outlets: [LEDGER], items: { 'the-ledger/story-a': tombstoneOf(dto) } }))
+    const { container } = renderNews('/news/the-ledger/story-a', { options: quiet, strict: true })
+    await screen.findByRole('heading', { level: 1, name: 'This story is no longer available' })
+    const notice = container.querySelector('[data-retraction-notice]') as HTMLElement
+    expect(notice).toHaveTextContent('This article has been withdrawn by the editors.')
+    expect(notice).toHaveTextContent('Withdrawn')
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+  it('a missing permalink is still the bare not-found (the tombstone is for a read the server answered)', async () => {
+    installWorld(world({ items: {} }))
+    const { container } = renderNews('/news/newsline-7/never-existed', { options: quiet, strict: true })
+    await screen.findByTestId('channel-not-found')
+    expect(container.querySelector('[data-retraction-notice]')).toBeNull()
+    expect(container.querySelector('[data-skin-scope]')).toBeNull()
+  })
+})
+
+describe('live revise (ContentRevised -> refetch -> same page, updated in place)', () => {
+  async function openPublished(item: ChannelContentDto) {
+    const w = world({ items: { [KEY]: item } })
+    installWorld(w)
+    const stream = newStream()
+    const view = renderNews(PATH, { options: { ...stream.options, ...quiet }, strict: true })
+    await screen.findByText(BODY)
+    return { w, stream, ...view }
+  }
+
+  async function reviseTo(
+    ctx: Awaited<ReturnType<typeof openPublished>>,
+    next: ChannelContentDto,
+  ) {
+    ctx.w.items[KEY] = next
+    act(() => {
+      ctx.stream.connection.emit('ContentRevised', revisedFrame(next, {
+        updatedScenarioTime: next.updatedScenarioTime,
+        headline: next.headline,
+      }))
+      ctx.stream.frames.tick()
+    })
+  }
+
+  it('a new correction appears in place, announced once, without remounting the page', async () => {
+    const first = published()
+    const ctx = await openPublished(first)
+    const article = ctx.container.querySelector('article') as HTMLElement
+    const h1 = ctx.container.querySelector('h1') as HTMLElement
+    expect(screen.queryByRole('note')).toBeNull()
+    await waitFor(() => expect(liveRegion(ctx.container)).toHaveTextContent(first.headline))
+
+    await reviseTo(ctx, published({
+      updatedScenarioTime: '2026-12-02T15:30:00Z',
+      revisions: [{ number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:30:00Z', note: 'It was Oak Street.' }],
+    }))
+    await screen.findByText('It was Oak Street.')
+    expect(liveRegion(ctx.container)).toHaveTextContent('Correction added to this story')
+    expect(screen.getByTestId('scenario-dateline-updated')).toBeInTheDocument()
+    // Same DOM nodes: nothing remounted, so the browser keeps the scroll position.
+    expect(ctx.container.querySelector('article')).toBe(article)
+    expect(ctx.container.querySelector('h1')).toBe(h1)
+
+    // A second correction is announced again (once), and the same data again is not.
+    const text = liveRegion(ctx.container).textContent
+    await reviseTo(ctx, published({
+      updatedScenarioTime: '2026-12-02T15:40:00Z',
+      revisions: [
+        { number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:30:00Z', note: 'It was Oak Street.' },
+        { number: 2, kind: 'correction', scenarioTime: '2026-12-02T15:40:00Z', note: 'And 4 p.m.' },
+      ],
+    }))
+    await screen.findByText('And 4 p.m.')
+    expect(liveRegion(ctx.container).textContent).not.toBe(text)
+    expect(liveRegion(ctx.container)).toHaveTextContent('Correction added to this story')
+  })
+
+  it('a silent rewrite changes the body and the stamp and announces nothing', async () => {
+    const first = published()
+    const ctx = await openPublished(first)
+    const article = ctx.container.querySelector('article') as HTMLElement
+    await waitFor(() => expect(liveRegion(ctx.container)).toHaveTextContent(first.headline))
+    const before = liveRegion(ctx.container).textContent
+
+    await reviseTo(ctx, published({
+      bodyHtml: `<p>${NEW_BODY}</p>`,
+      headline: 'A rewritten headline',
+      updatedScenarioTime: '2026-12-02T15:50:00Z',
+    }))
+    await screen.findByText(NEW_BODY)
+    expect(screen.queryByText(BODY)).toBeNull()
+    expect(screen.getByTestId('scenario-dateline-updated')).toHaveTextContent('Updated')
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(ctx.container.querySelector('article')).toBe(article)
+    // The headline changed on the page and in the tab title, but nothing was spoken.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('A rewritten headline')
+    expect(document.title).toBe('A rewritten headline')
+    expect(liveRegion(ctx.container).textContent).toBe(before)
+  })
+})
+
+describe('live retraction (ContentRetracted)', () => {
+  /** Every text a node added to the document after `mark()`; the body must never be among them. */
+  function watchAdditions(root: HTMLElement) {
+    const added: string[] = []
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) added.push(node.textContent ?? '')
+        if (record.type === 'characterData') added.push(record.target.textContent ?? '')
+      }
+    })
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    return { added, stop: () => observer.disconnect() }
+  }
+
+  type CacheHolder = { getQueryCache: () => { getAll: () => { state: { data: unknown } }[] } }
+  const cachedText = (client: CacheHolder) =>
+    JSON.stringify(client.getQueryCache().getAll().map(query => query.state.data))
+
+  it('turns the open page into the tombstone: body gone from the DOM and from the query cache', async () => {
+    const dto = published()
+    const w = world({ items: { [KEY]: dto } })
+    installWorld(w)
+    const stream = newStream()
+    const options = { ...stream.options, ...quiet }
+    const { container, client } = renderNews(PATH, { options, strict: true })
+    await screen.findByText(BODY)
+    expect(cachedText(client)).toContain(BODY)
+    // A body link holds focus: the retraction removes it, and focus must not be lost to <body>.
+    const bodyNode = screen.getByText(BODY)
+    bodyNode.tabIndex = 0
+    bodyNode.focus()
+    expect(document.activeElement).toBe(bodyNode)
+
+    w.items[KEY] = tombstoneOf(dto)
+    const watch = watchAdditions(document.body)
+    act(() => {
+      stream.connection.emit('ContentRetracted', retractedFrame(dto))
+      stream.frames.tick()
+    })
+    // Synchronously after the frame (before any refetch settles): gone everywhere.
+    expect(screen.queryByText(BODY)).toBeNull()
+    expect(container.textContent).not.toContain(BODY)
+    expect(container.textContent).not.toContain(dto.headline)
+    expect(cachedText(client)).not.toContain(BODY)
+    expect(cachedText(client)).not.toContain(dto.headline)
+    expect(document.title).toBe('This story is no longer available')
+
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'This story is no longer available' })
+    expect(container.querySelector('[data-retraction-notice]')).not.toBeNull()
+    expect(container.querySelector('article, footer')).toBeNull()
+    expect(document.activeElement).toBe(h1)
+    // The headline's announcement in the live region was replaced too.
+    expect(liveRegion(container).textContent).not.toContain(dto.headline)
+    expect(liveRegion(container)).toHaveTextContent('This story is no longer available')
+
+    // The follow-up revalidation returns the tombstone: still no body, at any later mutation.
+    watch.stop()
+    for (const text of watch.added) {
+      expect(text).not.toContain(BODY)
+      expect(text).not.toContain(dto.headline)
+    }
+    expect(cachedText(client)).not.toContain(BODY)
+  })
+
+  it('a read already in flight with the stale body cannot bring the article back', async () => {
+    const dto = published()
+    const w = world({ items: { [KEY]: dto } })
+    installWorld(w)
+    const stream = newStream()
+    const options = { ...stream.options, ...quiet }
+    const { container, client } = renderNews(PATH, { options, strict: true })
+    await screen.findByText(BODY)
+
+    // A ContentRevised starts a refetch that is held; it will resolve with the STALE body.
+    const held = deferred<ChannelContentDto>()
+    w.items[KEY] = held.promise
+    act(() => {
+      stream.connection.emit('ContentRevised', revisedFrame(dto))
+      stream.frames.tick()
+    })
+    await waitFor(() => expect(stream.connection).toBeDefined())
+    const watch = watchAdditions(document.body)
+    act(() => {
+      stream.connection.emit('ContentRetracted', retractedFrame(dto))
+      stream.frames.tick()
+    })
+    expect(container.textContent).not.toContain(BODY)
+
+    w.items[KEY] = tombstoneOf(dto)
+    await act(async () => { held.resolve(dto) })
+    // FOUNDATION FINDING (reported, not fixable from features/news): the stale read overwrote the
+    // cache entry, so the body IS in the query cache here until the follow-up revalidation lands.
+    // It is never rendered: the hook's local retraction memory keeps the page on the tombstone.
+    expect(cachedText(client)).toContain(BODY)
+    expect(container.textContent).not.toContain(BODY)
+    expect(screen.getByRole('heading', { level: 1, name: 'This story is no longer available' }))
+      .toBeInTheDocument()
+    // The foundation's follow-up revalidation (one throttle window later) replaces it.
+    await waitFor(() => expect(cachedText(client)).not.toContain(BODY), { timeout: 5000 })
+    watch.stop()
+    for (const text of watch.added) expect(text).not.toContain(BODY)
+  }, 10000)
+})

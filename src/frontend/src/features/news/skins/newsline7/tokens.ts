@@ -63,6 +63,9 @@ export const tokens: OutletSkinTokens = {
       masthead: 'tv-bar',
       mastheadFill: NAVY,
       liveChip: 'LIVE',
+      correctionLabel: 'Correction',
+      tombstoneNotice: 'This story has been taken down by the newsroom.',
+      tombstoneLabel: 'Retracted',
     },
   },
 }

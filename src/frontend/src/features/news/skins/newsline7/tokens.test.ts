@@ -41,7 +41,14 @@ describe('newsline7 token file', () => {
     expect(tokens.layout).toEqual({ rail: true, homeLead: 'video-lead' })
     expect(tokens.media.playerTint).toBe(NAVY)
     expect(tokens.breaking).toEqual({ style: 'bar', vocabulary: 'BREAKING NEWS' })
-    expect(tokens.ext?.news).toEqual({ masthead: 'tv-bar', mastheadFill: NAVY, liveChip: 'LIVE' })
+    expect(tokens.ext?.news).toEqual({
+      masthead: 'tv-bar',
+      mastheadFill: NAVY,
+      liveChip: 'LIVE',
+      correctionLabel: 'Correction',
+      tombstoneNotice: 'This story has been taken down by the newsroom.',
+      tombstoneLabel: 'Retracted',
+    })
   })
 
   it('names no outlet: the displayed name ("Metro Desk 9") is registry data, not a token', () => {

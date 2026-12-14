@@ -47,6 +47,8 @@ import { NewsError, NewsLoading } from './NewsStates'
 import { NewsPageTitle } from './NewsPageTitle'
 import { useFocusOnSettle } from './newsPageContext'
 import { useOutletLookup } from './useOutletLookup'
+import { useQuietRevisedTitle } from './useQuietRevisedTitle'
+import { CorrectionSlot, RetractedTombstone } from '../revisions'
 
 /** Foundation 15's view telemetry as the page's injected hook (module level: a stable identity). */
 function useNewsArticleView(item: ChannelContentDto): void {
@@ -74,6 +76,7 @@ export function ArticleContainer({
   const notFound = lookup.kind === 'not-found' || read.status === 'not-found'
   const settled = notFound || lookup.kind === 'error' || (lookup.kind === 'ready' && read.status !== 'loading')
   useFocusOnSettle(settled)
+  const quietTitle = useQuietRevisedTitle(read.status)
 
   if (notFound) return <ChannelNotFound />
   // Neutral loading (outside any outlet scope) until BOTH the outlet and the item settle, so an
@@ -90,7 +93,7 @@ export function ArticleContainer({
     : read.tombstone !== undefined ? 'This story is no longer available' : outlet.name
   return (
     <OutletSkinScope outlet={outlet}>
-      <NewsPageTitle title={title} />
+      <NewsPageTitle title={title} silent={quietTitle} />
       <ArticlePage
         key={`${outletSlug}/${contentSlug}`}
         outlet={outlet}
@@ -99,6 +102,8 @@ export function ArticleContainer({
         onRetry={() => void read.refetch()}
         hero={HeroSlot}
         useViewTelemetry={useViewTelemetry}
+        correction={CorrectionSlot}
+        tombstone={RetractedTombstone}
       />
     </OutletSkinScope>
   )
