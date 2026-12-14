@@ -21,6 +21,8 @@ import {
   issuePasswordResetLink,
   listOrgPeople,
   updateOrgPerson,
+  updateOrgPersonEmail,
+  updateOrgPersonName,
   type OrgPeopleError,
 } from '../services/orgPeopleService'
 import type {
@@ -101,6 +103,33 @@ export function useInviteExistingOrgPerson(): UseMutationResult<
   return useMutation<OrgInviteResult, OrgPeopleError, OrgInviteExistingRequest>({
     mutationFn: (request: OrgInviteExistingRequest) => inviteExistingOrgPerson(request),
     gcTime: 0,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY }),
+  })
+}
+
+/** One field of the edit-details dialog (#884): the name or the email, one PATCH each. */
+export interface EditPersonFieldRequest {
+  readonly personId: string
+  readonly field: 'displayName' | 'email'
+  readonly value: string
+}
+
+/**
+ * PATCH one detail field (name or email). The edit dialog calls it once per changed field, name
+ * first. Refetches the directory on settle, including after a failure (a 409/404 means the row on
+ * screen is stale).
+ */
+export function useEditOrgPersonField(): UseMutationResult<
+  OrgPerson,
+  OrgPeopleError,
+  EditPersonFieldRequest
+> {
+  const queryClient = useQueryClient()
+  return useMutation<OrgPerson, OrgPeopleError, EditPersonFieldRequest>({
+    mutationFn: ({ personId, field, value }) =>
+      field === 'displayName'
+        ? updateOrgPersonName(personId, value)
+        : updateOrgPersonEmail(personId, value),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY }),
   })
 }

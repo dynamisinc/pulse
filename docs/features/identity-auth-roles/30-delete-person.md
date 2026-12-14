@@ -38,7 +38,7 @@ every past AAR export that names them, which is the data loss the retention rule
   - A lead controller's lead flag is cleared and swamped mode turned off, as enrollment removal does today
     (`EnrollmentService`).
 - [ ] **Self and peers.** An admin cannot delete themselves (`409 cannot-delete-self`). Deleting a peer org admin
-  is refused with `409 peer-org-admin` until their admin grant is revoked (D-885-3).
+  is refused with `409 target-is-org-admin` until their admin grant is revoked (D-885-3).
 - [ ] **After delete.** The person is gone from `GET /api/org/people` and is a bare 404 on every person-id route;
   sign-in is the uniform 401; their old access and refresh tokens get 401; their email can be invited again and
   creates a **new** person; history keeps the person's id and display name (D-885-1).
@@ -62,7 +62,7 @@ every past AAR export that names them, which is the data loss the retention rule
   delete. This supersedes the issue's "Former member" proposal.
 - **D-885-2 No hard delete: decided.** Every delete is the soft delete; one code path, and every row that references
   the id stays valid.
-- **D-885-3 Peer admin: decided.** Deleting another org admin is `409 peer-org-admin` until their admin grant is
+- **D-885-3 Peer admin: decided.** Deleting another org admin is `409 target-is-org-admin` until their admin grant is
   revoked (two deliberate steps; the revoke already carries the last-admin guard and is audited).
 
 ## Out of Scope

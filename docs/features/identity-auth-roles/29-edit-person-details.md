@@ -28,7 +28,8 @@ of #839 / #858 / #862. Staff world, org scope.
 - [ ] **Email in use.** An address already held by another person of the organization is `409 email-in-use` with
   nothing written, including when the unique index (not the pre-check) catches a concurrent claim.
 - [ ] **Clearing an email** is refused (`400 invalid-email`): the email is the sign-in name.
-- [ ] **Peer admins (W5).** Changing another org admin's **email** is `409 peer-org-admin`, nothing written; the
+- [ ] **Peer admins (W5).** Changing another org admin's **email** is `409 target-is-org-admin` (the code the admin
+  reset and invite already use for a peer admin), nothing written; the
   actor may change their **own** email (they are signed out, as their sessions are revoked). Changing a peer
   admin's **display name** is allowed.
 - [ ] **Locking.** The change takes the person-row locks in `PersonSessionLock.InLockOrder` (caller re-checked under
@@ -72,6 +73,12 @@ Avatars (story 23); participant-world accounts; self-service profile editing (D-
 - A person signed in through the Dynamis IdP has `StaffUser.DisplayName` refreshed from the IdP on each staff
   login (`StaffLoginService`), so an edited name on such a facet can be overwritten there; the `Person` name is not.
   Pulse-password sign-in reads `Person.DisplayName`. Documented, not changed.
+- **Sign-in race (found while building).** The mint's conditional person lock (`PersonSessionLock.TryLockForMintAsync`)
+  re-checked the password hash, disable and admin grant but not the email; an email change keeps the password, so a
+  sign-in that verified the OLD address and waited on the lock would have minted after the change's sweep. The mint
+  now also requires the email the sign-in verified (`verifiedEmail`), the org-choice flow re-checks its candidate
+  under the lock, and `OrgStaffLoginService.StageCredentialChangeInvalidationAsync` removes consumed candidates too
+  (the choose flow consumes before it mints). This also tightens the password-reset path.
 - Frontend: `features/orgDirectory/` — `personActions.ts` (new action), a new `EditPersonDialog`, service + hook.
 - No migration. No `Program.cs` change.
 
