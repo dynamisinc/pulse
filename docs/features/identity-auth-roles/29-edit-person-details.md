@@ -86,10 +86,24 @@ Avatars (story 23); participant-world accounts; self-service profile editing (D-
 19, 20, 21 (shipped). #858 / #862 lock primitives (shipped).
 
 ## Tests
-- `OrgPeopleEndpointTests` (Docker, real SQL): name edit (person + facet, audit, no revoke); email edit (tokens
-  voided, old access and refresh tokens 401, sign-in with the new address and the old password works, the old
-  address is refused); `email-in-use`; peer-admin email refused, peer-admin name allowed, own email allowed;
-  foreign-org bare 404; invalid name/email 400; no-op writes nothing; one-change-per-request 400.
-- RCSI race test: email change vs. a concurrent sign-in for the same person never leaves a live session minted
-  under the old address (mutation check: remove the target lock, watch it fail, restore).
-- RTL: `EditPersonDialog` (validation, 409 mapping in `role="alert"`, own-row sign-out line, success announced).
+- `OrgPeopleEditDetailsTests` (Docker, real SQL, through the real pipeline):
+  - `EditName_WritesThePersonAndTheStaffFacet_IsAudited_AndRevokesNothing` (AC Edit display name)
+  - `EditEmail_VoidsEveryLink_RevokesEverySession_RemovesOrgChoices_AndKeepsThePasswordForTheNewAddress` (AC Edit email)
+  - `EditEmail_ToAnAddressAnotherPersonHolds_Is409EmailInUse_AndWritesNothing` (AC Email in use)
+  - `PeerAdmins_EmailIsRefused_NameIsAllowed_AndAnAdminMayChangeTheirOwnEmail_SigningThemOut` (AC Peer admins)
+  - `InvalidValues_AreA400_MoreThanOneChangeIsInvalidRequest_AndANoOpWritesNothing` (ACs Clearing an email, One change)
+  - `ANameOrEmailChange_OfAnotherCustomersPerson_IsTheSameBare404AsAMissingId_AndChangesNothing` (AC Isolation)
+- Locking (AC Locking), each with a mutation check:
+  - `PersonRowSerializationTests` / `...LockingReadCommittedTests`, arm `email-change`: a sign-in that verified the old
+    address, in both orders (mutation: drop the mint's email condition).
+  - `OrgStaffLoginServiceTests.ACredentialChangeBetweenTheConsumeAndTheMint_StillRefusesTheChoice` (mutation: drop the
+    choose re-check of the candidate).
+  - `OrgStaffLoginServiceTests.AnEmailChangeWhileTheChoiceIsBeingVerified_RefusesTheSignIn_AndWritesNoCandidate`
+    (review W-1; mutation: write the candidates without the conditional lock).
+  - `OrgPeopleEmailRaceTests` (RCSI): an address claimed after the pre-check is `409 email-in-use`, nothing lands
+    (mutation: drop the unique-index mapping).
+  - `OrgPeopleStaleCallerTests`: an admin demoted or disabled mid-request is refused for a name or email change.
+- RTL, `pages/OrgDirectoryPage.test.tsx` "edit details (#884)" and `services/orgPeopleService.test.ts` (AC UI,
+  Accessibility): prefill and focus, validation, one PATCH per changed field, partial-save message, code mapping in
+  `role="alert"`, invalid field tied to the alert and focused, case-only email as no change, peer-admin email locked
+  with a reason, own-row sign-out line, success announced.

@@ -345,6 +345,8 @@ public sealed partial class OrgStaffLoginService
     /// person-row lock. Candidates of an already CONSUMED choice are removed too (#884): the choose flow consumes the
     /// choice before it mints, and its mint re-checks the candidate under the person lock, so a change committed between
     /// the consume and the mint still refuses it. A spent candidate can never be redeemed again, so nothing is lost.
+    /// The helper takes no lock itself: the CALLER must already hold the person's row lock
+    /// (<see cref="PersonSessionLock"/>), which is what serializes it against a choice being written or redeemed.
     /// </summary>
     /// <param name="dbContext">The unit of work the credential change is saved through.</param>
     /// <param name="personId">The person whose credential changed.</param>
@@ -530,18 +532,47 @@ public sealed partial class OrgStaffLoginService
             ExpiresAt = now + ChoiceLifetime,
             CreatedFromIpHash = HashChoiceIp(remoteIp),
         };
-        _dbContext.LoginChoices.Add(choice);
-        foreach (var (person, _) in verified)
+        // #884 review W-1: the candidates are written under each verified person's row lock, conditioned on what this
+        // sign-in verified (password hash AND email, not disabled), exactly as a mint is. A credential change (an email
+        // change keeps the password, so no timestamp would catch it) either committed before this lock — the lock then
+        // matches nothing and the sign-in is the uniform refusal — or waits for this commit, and its candidate removal
+        // then deletes what this writes. So no candidate verified against a replaced email or password survives it.
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            _dbContext.LoginChoiceCandidates.Add(new LoginChoiceCandidate
+            foreach (var personId in PersonSessionLock.InLockOrder(verified.Select(v => v.Person.Id).ToArray()))
             {
-                ChoiceId = choice.Id,
-                PersonId = person.Id,
-                OrganizationId = person.OrganizationId,
-            });
-        }
+                var verifiedPerson = verified.First(v => v.Person.Id == personId).Person;
+                if (!await PersonSessionLock.TryLockForMintAsync(
+                        _dbContext,
+                        verifiedPerson.Id,
+                        verifiedPerson.OrganizationId,
+                        verifiedPerson.PasswordHash,
+                        verifiedPerson.Email,
+                        requireOrgAdmin: false,
+                        cancellationToken))
+                {
+                    // Nothing staged on the strength of the replaced person lands (the success counters included).
+                    await transaction.RollbackAsync(cancellationToken);
+                    _dbContext.ChangeTracker.Clear();
+                    LogChoiceRefused("changed");
+                    return OrgStaffLoginResult.Rejected();
+                }
+            }
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+            _dbContext.LoginChoices.Add(choice);
+            foreach (var (person, _) in verified)
+            {
+                _dbContext.LoginChoiceCandidates.Add(new LoginChoiceCandidate
+                {
+                    ChoiceId = choice.Id,
+                    PersonId = person.Id,
+                    OrganizationId = person.OrganizationId,
+                });
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         var organizationIds = verified.Select(v => v.Person.OrganizationId).ToList();
         // org-scope-exempt(ResolutionRoot): by-id lookup of ONLY the organizations whose password just verified for

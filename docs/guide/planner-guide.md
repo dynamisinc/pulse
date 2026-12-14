@@ -218,6 +218,9 @@ Select **Edit details** on a person's row to correct their **Display name** or *
 - **Your own email.** You can change it. You are signed out straight away; sign back in with the new
   email and your usual password.
 
+- **Someone with no email.** You can add one here, but **Invite** is usually better: it saves the email
+  and gives you their invite link in one step. After you add an email here, the row shows **Send invite**.
+
 Staff cannot yet change their own display name; an org admin does it for them here.
 
 ---

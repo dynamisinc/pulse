@@ -169,6 +169,9 @@ export function inviteErrorMessage(status: number | undefined, code: string | un
 
 export const MAX_DISPLAY_NAME = 200
 
+/** The server's email bound (`Person.MaxEmailLength`, the RFC 5321 path limit). */
+export const MAX_EMAIL = 254
+
 /** Helper text under the email field. */
 export const EDIT_EMAIL_HELP =
   'Changing the email signs this person out everywhere and cancels any unused invite or reset '
@@ -202,9 +205,17 @@ export function validateEdit(
   let emailError: string | null = null
   if (!emailLocked && !/^[^\s@]+@[^\s@]+$/.test(trimmed)) {
     emailError = 'Enter a valid email address. An email cannot be removed.'
+  } else if (!emailLocked && trimmed.length > MAX_EMAIL) {
+    emailError = `The email must be ${MAX_EMAIL} characters or fewer.`
   }
   return { displayName: nameError, email: emailError }
 }
+
+/**
+ * Prefix for a failure AFTER an earlier field of the same save succeeded (#884 review W-2):
+ * the admin must know the name is already saved and only the email is outstanding.
+ */
+export const EDIT_PARTIAL_PREFIX = 'The display name was saved. The email was not changed: '
 
 /** Maps an edit-details failure to words (shown beside an icon). */
 export function editErrorMessage(status: number | undefined, code: string | undefined): string {

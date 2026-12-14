@@ -325,6 +325,44 @@ public sealed class OrgStaffLoginServiceTests
     }
 
     [RequiresDockerFact]
+    public async Task AnEmailChangeWhileTheChoiceIsBeingVerified_RefusesTheSignIn_AndWritesNoCandidate()
+    {
+        // #884 review W-1: an email-first sign-in verifies the OLD address in two organizations; before it writes the
+        // choice, one of those people's email changes and commits (the password is kept, so no timestamp moves). The
+        // candidates are written under each person's conditional row lock, which now matches nothing for that person:
+        // the sign-in is the uniform refusal and no candidate verified against the old address exists.
+        var orgA = await _kit.SeedOrganizationAsync();
+        var orgB = await _kit.SeedOrganizationAsync();
+        var email = OrgSignInTestKit.NewEmail();
+        await _kit.SeedPersonAsync(orgA.Id, email, orgRole: Person.OrgAdminRole);
+        var personB = await _kit.SeedPersonAsync(orgB.Id, email, orgRole: Person.OrgAdminRole);
+
+        var hook = new BeforePersonLockHook(async () =>
+        {
+            await using var change = _kit.Context();
+            await change.People
+                .Where(p => p.Id == personB)
+                .ExecuteUpdateAsync(set => set.SetProperty(p => p.Email, $"moved.{Guid.NewGuid():N}@example.com"));
+        });
+
+        var options = new DbContextOptionsBuilder<Pulse.WebApi.Data.PulseDbContext>()
+            .UseSqlServer(_fixture.ConnectionString!)
+            .AddInterceptors(hook)
+            .Options;
+        await using (var context = new Pulse.WebApi.Data.PulseDbContext(options))
+        {
+            var login = await OrgSignInTestKit.Service(context, new RecordingSessionIssuer())
+                .LoginAsync(new StaffLoginRequest { Email = email, Password = OrgSignInTestKit.Password }, null);
+            hook.Fired.Should().BeTrue("the email changed after the candidates were verified, before the choice was written");
+            login.Outcome.Should().Be(OrgStaffLoginOutcome.Rejected);
+        }
+
+        await using var read = _kit.Context();
+        (await read.LoginChoiceCandidates.AsNoTracking().CountAsync(c => c.PersonId == personB))
+            .Should().Be(0, "no candidate verified against the replaced address was written");
+    }
+
+    [RequiresDockerFact]
     public async Task APasswordChangedAfterTheChoiceWasVerified_RefusesTheChoice_EvenWithoutTheStagedInvalidation()
     {
         var (token, orgB, personB) = await SeedChoiceAsync();

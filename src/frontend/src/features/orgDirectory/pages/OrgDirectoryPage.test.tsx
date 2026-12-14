@@ -648,6 +648,8 @@ describe('edit details (#884)', () => {
     type('Email', 'taken@example.org')
     save()
     await waitFor(() => expect(alertText()).toContain('already has this email'))
+    // review W-2: the admin is told the name already saved and only the email is outstanding
+    expect(alertText()).toContain('The display name was saved. The email was not changed')
     expect(screen.getByTestId('edit-person-error').getAttribute('role')).toBe('alert')
     expect(screen.getByTestId('edit-person-error').querySelector('svg')).not.toBeNull()
     expect(screen.getByTestId('edit-person-dialog')).toBeTruthy()
@@ -688,6 +690,29 @@ describe('edit details (#884)', () => {
     expect(screen.getByTestId('edit-self-signout').textContent).toBe('You will be signed out.')
     // an admin may change their own email
     expect((screen.getByLabelText(/^Email/) as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('treats a case-only email edit as no change (the server lower-cases the address)', async () => {
+    await open('Ada Admin')
+    // Ada is another admin, so use a non-admin row with an email: Dan
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel/ }))
+    await waitFor(() => expect(screen.queryByTestId('edit-person-dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details for Dan Disabled' }))
+    const current = (screen.getByLabelText(/^Email/) as HTMLInputElement).value
+    expect(current).not.toBe('')
+    type('Email', current.toUpperCase())
+    expect((screen.getByTestId('edit-person-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('ties an invalid field to the alert and moves focus to it', async () => {
+    await open('Dan Disabled')
+    type('Email', 'not-an-email')
+    save()
+    const email = screen.getByLabelText(/^Email/) as HTMLInputElement
+    const alertId = screen.getByTestId('edit-person-error').id
+    expect(email.getAttribute('aria-describedby')?.split(' ')).toContain(alertId)
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(email)
   })
 
   it('disables the email of another org admin with a visible reason, name stays editable', async () => {

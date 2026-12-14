@@ -19,7 +19,7 @@
  * STAFF world: COBRA components, FontAwesome only, MUI 9 sx-only.
  */
 
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faLock } from '@fortawesome/free-solid-svg-icons'
@@ -33,10 +33,12 @@ import type { OrgPeopleError } from '../services/orgPeopleService'
 import type { OrgPerson } from '../types'
 import {
   EDIT_EMAIL_HELP,
+  EDIT_PARTIAL_PREFIX,
   EDIT_SELF_EMAIL_NOTE,
   editErrorMessage,
   editSuccessMessage,
   MAX_DISPLAY_NAME,
+  MAX_EMAIL,
   PEER_ADMIN_EMAIL_REASON,
   validateEdit,
 } from './personActions'
@@ -64,6 +66,9 @@ export function EditPersonDialog({
   const nameHelpId = useId()
   const emailHelpId = useId()
   const emailLockedId = useId()
+  const errorId = useId()
+  const nameRef = useRef<HTMLInputElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
   const [displayName, setDisplayName] = useState(person.displayName)
   const [email, setEmail] = useState(person.email ?? '')
   // What the server already holds; advanced as each PATCH succeeds so a retry sends only the rest.
@@ -74,7 +79,9 @@ export function EditPersonDialog({
 
   const emailLocked = person.orgRole === 'orgAdmin' && !isSelf
   const nameChanged = displayName.trim() !== saved.displayName
-  const emailChanged = !emailLocked && email.trim() !== saved.email
+  // The server lower-cases the address, so a case-only edit is a no-op there and must be one
+  // here too (review S-1).
+  const emailChanged = !emailLocked && email.trim().toLowerCase() !== saved.email.toLowerCase()
   const changed = nameChanged || emailChanged
   const problems = validateEdit(displayName, email, emailLocked || !emailChanged)
   const showProblems = touched
@@ -91,6 +98,8 @@ export function EditPersonDialog({
     const problem = problems.displayName ?? problems.email
     if (problem !== null) {
       setFailure(problem)
+      // Review: move focus to the first invalid field, whose description now includes the message.
+      ;(problems.displayName !== null ? nameRef : emailRef).current?.focus()
       return
     }
     setFailure(null)
@@ -109,7 +118,10 @@ export function EditPersonDialog({
       onClose()
     } catch (error) {
       const failed = error as Partial<OrgPeopleError>
-      setFailure(editErrorMessage(failed.status, failed.code))
+      const message = editErrorMessage(failed.status, failed.code)
+      // Review W-2: the name may already have saved before the email failed; say so.
+      const nameSaved = nameChanged && next.displayName !== saved.displayName
+      setFailure(nameSaved ? `${EDIT_PARTIAL_PREFIX}${message}` : message)
       setTouched(true)
     } finally {
       setSaved(next)
@@ -146,7 +158,10 @@ export function EditPersonDialog({
             slotProps={{
               htmlInput: {
                 maxLength: MAX_DISPLAY_NAME + 50,
-                'aria-describedby': nameHelpId,
+                ref: nameRef,
+                'aria-describedby': showProblems && problems.displayName !== null
+                  ? `${nameHelpId} ${errorId}`
+                  : nameHelpId,
                 'aria-invalid': showProblems && problems.displayName !== null ? true : undefined,
               },
               formHelperText: { id: nameHelpId },
@@ -167,8 +182,13 @@ export function EditPersonDialog({
             helperText={EDIT_EMAIL_HELP}
             slotProps={{
               htmlInput: {
-                maxLength: 320,
-                'aria-describedby': emailLocked ? `${emailHelpId} ${emailLockedId}` : emailHelpId,
+                maxLength: MAX_EMAIL,
+                ref: emailRef,
+                'aria-describedby': [
+                  emailHelpId,
+                  emailLocked ? emailLockedId : null,
+                  showProblems && problems.email !== null ? errorId : null,
+                ].filter(Boolean).join(' '),
                 'aria-invalid': showProblems && problems.email !== null ? true : undefined,
               },
               formHelperText: { id: emailHelpId },
@@ -190,7 +210,7 @@ export function EditPersonDialog({
             </Typography>
           )}
           {/* Always mounted so a screen reader announces the text when it appears. */}
-          <div role="alert" data-testid="edit-person-error">
+          <div role="alert" id={errorId} data-testid="edit-person-error">
             {failure !== null && (
               <Typography
                 component="div"
