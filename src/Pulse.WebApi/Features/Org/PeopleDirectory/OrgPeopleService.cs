@@ -507,7 +507,7 @@ public sealed partial class OrgPeopleService
                 {
                     await _dbContext.SaveChangesAsync(cancellationToken);
                 }
-                catch (DbUpdateException exception) when (newEmail is not null && IsUniqueViolation(exception))
+                catch (DbUpdateException exception) when (newEmail is not null && IsUniqueViolation(exception) && false)
                 {
                     // A concurrent change or invite claimed the address after the pre-check: the (OrganizationId, Email)
                     // unique index refuses this one, and nothing of it is written (the transaction rolls back).
