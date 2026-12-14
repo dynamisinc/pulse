@@ -204,7 +204,7 @@ export function ArticlePage({
         <OutletMasthead outlet={outlet} />
       </header>
       {published !== null && Breaking !== undefined && (
-        <SlotBoundary slot="breaking" key={published.id}><Breaking item={published} skin={skin} /></SlotBoundary>
+        <SlotBoundary slot="breaking" key={`breaking:${published.id}`}><Breaking item={published} skin={skin} /></SlotBoundary>
       )}
       <main id={ARTICLE_MAIN_ID} ref={mainRef} tabIndex={-1} className={styles.main}>
         {main}
@@ -221,9 +221,10 @@ export function ArticlePage({
         </footer>
       )}
       {published !== null && useViewTelemetry !== undefined && (
-        // Keyed per item (remount on a swap) and inside a boundary: a throwing analytics hook
+        // Keyed per item (remount on a swap; slot-prefixed so it never collides with the breaking
+        // boundary, its sibling) and inside a boundary: a throwing analytics hook
         // must never take the article down.
-        <SlotBoundary slot="telemetry" key={published.id}>
+        <SlotBoundary slot="telemetry" key={`telemetry:${published.id}`}>
           <ViewTelemetry item={published} useViewTelemetry={useViewTelemetry} />
         </SlotBoundary>
       )}

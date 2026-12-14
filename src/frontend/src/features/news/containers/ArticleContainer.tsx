@@ -42,6 +42,7 @@ import {
   type UseContentItemOptions,
 } from '@/features/channels'
 import { ArticlePage, type ArticleViewTelemetryHook } from '../article'
+import { BreakingSlot } from '../breaking'
 import { HeroSlot } from '../hero'
 import { NewsError, NewsLoading } from './NewsStates'
 import { NewsPageTitle } from './NewsPageTitle'
@@ -97,6 +98,7 @@ export function ArticleContainer({
         item={read.item ?? read.tombstone}
         isError={read.status === 'error'}
         onRetry={() => void read.refetch()}
+        breaking={BreakingSlot}
         hero={HeroSlot}
         useViewTelemetry={useViewTelemetry}
       />

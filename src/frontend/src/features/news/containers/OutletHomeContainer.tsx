@@ -16,11 +16,12 @@
  *    the outlet's masthead (`OutletError`), never an empty home that says "no stories yet".
  *
  * OutletHome hand-off (its header comment): `pending` is stable and `onMergePending` idempotent
- * (`useHomeArrivals`); `onLoadMore` returns the fetch's promise; `renderBreaking` is NOT set:
- * the list summary has no `payload`, so `isBreaking` cannot fire from list data (do not fake it;
- * the breaking slot is story 07). `featured` is not passed: OutletHome falls back to the first
- * featured row in `items` (a second `featured=true` list would be a second stream subscription).
- * `clutterSlot` is story 14's.
+ * (`useHomeArrivals`); `onLoadMore` returns the fetch's promise; `renderBreaking` is
+ * `renderLeadBreaking` (story 07: the shared `BreakingBanner` over the lead). It draws nothing
+ * until list rows carry `payload.breaking = { text }`, which the wire does not do yet (README,
+ * "Breaking on the home"); nothing is faked here. `featured` is deliberately NOT passed:
+ * OutletHome falls back to the first featured row in `items` (README, "Featured"). `clutterSlot`
+ * is story 14's.
  *
  * The component is keyed by outlet slug by its caller, so one outlet's "known" set and focus
  * state never carry to another.
@@ -34,6 +35,7 @@ import {
   useContentList,
   type UseContentItemOptions,
 } from '@/features/channels'
+import { renderLeadBreaking } from '../breaking'
 import { OutletHome } from '../home'
 import { NewsError, NewsLoading, OutletError } from './NewsStates'
 import { NewsPageTitle } from './NewsPageTitle'
@@ -81,6 +83,7 @@ export function OutletHomeContainer({ outletSlug, stream }: OutletHomeContainerP
             hasMore={list.hasNextPage}
             loadingMore={list.isFetchingNextPage}
             onLoadMore={list.fetchNextPage}
+            renderBreaking={renderLeadBreaking}
           />
         </>
       )}

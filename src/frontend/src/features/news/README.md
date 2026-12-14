@@ -13,6 +13,7 @@ containers/               OutletIndexContainer, OutletHomeContainer, SectionCont
                           ArticleContainer, NewsStates (loading / error), useOutletLookup,
                           useHomeArrivals, NewsRouteBoundary, newsPageContext (title + focus)
 section/                  SectionPage + sectionModel (story 16)
+breaking/                 BreakingSlot (article), BreakingBanner (shared), LeadBreakingBanner (home)
 ```
 
 ## Wiring (orchestrator-owned seam)
@@ -65,6 +66,70 @@ if the skinned skeleton should return for known outlets (it would re-open the no
 `useHomeArrivals` holds back stories that arrive after the first read (baseline taken even when
 that list is empty). At scroll top `OutletHome` merges them in place; away from it they wait
 behind "N new stories". Known ids are exactly the shown rows. See the hook's header.
+
+## Breaking (story 07, #724)
+
+`breaking/BreakingSlot` is the article's `breaking` slot; `breaking/BreakingBanner` is the one
+banner both it and the home's lead draw (`LeadBreakingBanner`, passed to `OutletHome` as
+`renderBreaking`). `breakingTextOf` (`breakingModel.ts`) is the only reader of
+`payload.breaking = { text } | null`; anything else (absent, null, `true`, blank) leaves the slot
+EMPTY: no element, spacing, landmark or hidden region. Label = `skin.breaking.vocabulary`,
+treatment = `skin.breaking.style` (`bar | rule | slug | rotated-flag`, CSS keyed on
+`data-breaking-style`), text = the controller's string as a React text node. No platform string,
+no animation (the flag's tilt is static), nothing assertive.
+
+**Live change.** `ContentRevised` already refetches the article (`useContentItem`), so the slot
+re-renders: appears, changes or clears with no reload. A visually hidden polite `role="status"`
+region (inside the slot, only while a banner exists) reads "{label} {text}" once when breaking
+appears or changes while the page is open; nothing on first load, nothing on clear. The text is
+set 150 ms after the region is inserted (a region inserted already holding text is often not
+spoken); a quick A -> B speaks only B. It is NOT `LiveRegionAnnouncer` itself (that component only
+says "N new stories"); it follows its contract (polite, atomic, text only, coalesced).
+
+**Breaking on the home: BLOCKED on the wire.** The home's rows are `ChannelContentSummaryDto`,
+which has no `payload`, so on the real wire the lead never shows a banner today. Everything is
+wired and tested with rows that DO carry `payload` (`NewsChannel.breaking.test.tsx`); nothing is
+faked. What the server must add:
+
+- Server: `ChannelContentSummaryDto` (`src/Pulse.WebApi/Features/Channels/Contracts/ChannelContentDtos.cs`,
+  `record ChannelContentSummaryDto`, line ~196) needs `Payload` (`JsonObject`, the kind's
+  participant projection, exactly what `ChannelContentDto.Payload` carries; the C# records are
+  flat, so add it to the summary record as its own property). Populate it where summaries are
+  built: `ParticipantContentProjector.Summary` (list rows, `Content/Read/`, line ~175) and
+  `ContentProjector.ToSummaryAsync` (the `ContentPublished` frame, `Content/Publish/`, line ~105),
+  through the same `ProjectPayload` the item read uses.
+- Frontend: `ChannelContentSummaryDto` and `CHANNEL_CONTENT_SUMMARY_KEYS` in
+  `features/channels/contract/types.ts`, plus `wireContract.json` (foundation-owned; both sides
+  read it). `HomeItem` (`home/homeModel.ts`, `ChannelContentSummaryDto & { payload? }`) then
+  collapses to the summary type.
+- Also for LIVE home updates: `ContentRevisedDto` (same two files) carries no payload, so a
+  payload-only revise cannot update a list row; `applyRevised` would need the payload (or the
+  list must refetch on revise). Until then a home list shows breaking only as of its last read.
+  Smaller alternative the server may prefer: a single `breaking: { text } | null` on the summary;
+  then `breakingTextOf` would read that field for list rows.
+
+## Featured (story 07 wiring)
+
+`OutletHome.featured` is NOT passed. Decision: rely on its fallback (first `featured` row in
+`items`, else newest). Why:
+
+- `featured=true` is an ORDERING (server: rank order, then every other row), not a filter;
+  `channelsMock.ts` treats it as a filter, so mock behaviour already differs from the server's.
+  The foundation's stream merge answers every publish on a `featured` list with a revalidating
+  refetch, so a second list hook means a second stream subscription and a refetch per publish.
+- `selectHomeContent` only honours a featured id that is also in the SHOWN `items`, so a separate
+  read can add nothing the home does not already hold; its only effect would be re-ranking the
+  lead the moment that read refetches (a rank change, a refetch) with no reader action: the lead
+  jumping under someone who has scrolled. `useHomeArrivals` holds new stories back precisely so
+  that cannot happen; a parallel ordering read would sidestep it.
+- With the fallback the lead can change only through `items`, which only changes through
+  `useHomeArrivals` (at scroll top, or on "N new stories"). Tested: a featured story arriving
+  while scrolled leaves the lead alone, and no `featured` request is issued.
+- Cost (accepted gap): the lead is the NEWEST featured story, not the top-RANKED one (rank is
+  staff-only, PRT-004 order is not on the participant wire). A controller who ranks an older
+  featured story above a newer one will not see that on the home. Fix when needed: either the
+  server sorts the plain outlet list featured-first, or a featured read is added WITH a
+  scroll-aware commit like `useHomeArrivals`' (do not just pass it through).
 
 ## Section pages (story 16)
 
@@ -128,13 +193,17 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
 
 - Screen readers may speak the page title twice on a route change: once from focus landing on the
   `h1`, once from the polite title region in `NewsChannel`. Keep both, or drop the region?
+- Breaking slot placement (story 07 / 04): the banner sits between the masthead `header` and
+  `<main>`, outside every landmark and before `main`, so "Skip to content" and landmark navigation
+  jump past it. The placement is the article page's (story 04, slot 2). Should slot 2 move inside
+  `<main>`?
 
 ## Not built here (slots left unset)
 
-Breaking slot (07), correction and tombstone (08), share and discussion
+Correction and tombstone (08), share and discussion
 footer (09), Scoop clutter (14), news telemetry callbacks (19; foundation `article_view` /
 `content_dwell` ARE wired through `useContentViewTelemetry`), skins 12 and 13.
-Wired: the article `hero` slot (`HeroSlot`).
+Wired: the article `hero` slot (`HeroSlot`) and `breaking` slot (`BreakingSlot`, story 07).
 
 ## Known gaps
 
