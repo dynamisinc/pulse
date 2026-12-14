@@ -33,7 +33,10 @@ every past AAR export that names them, which is the data loss the retention rule
   race tests (RCSI collection) for delete vs. sign-in and delete vs. a concurrent admin change, each with a
   mutation check.
 - [ ] **Guards.**
-  - The last enabled org admin cannot be deleted (`409 last-org-admin`; counts enabled admins only).
+  - The last enabled org admin cannot be deleted. *As built this guard is unreachable, so there is no separate
+    `last-org-admin` code:* the caller is re-checked under lock as an enabled org admin, self is refused, and every
+    other org admin is refused as a peer (D-885-3). So a delete never reduces the count of enabled admins; the
+    last-admin guard lives on the revoke that must come first.
   - A person who is any exercise's last planner cannot be deleted (`409 last-planner`, with nothing written).
   - A lead controller's lead flag is cleared and swamped mode turned off, as enrollment removal does today
     (`EnrollmentService`).
@@ -50,7 +53,8 @@ every past AAR export that names them, which is the data loss the retention rule
 - [ ] Isolation (XC-001/002, COR-001/002/007): the DELETE route joins `OrgPeopleEndpoints.PersonIdRoutes` and the
   `CompositionRootWiringTests` allow-list; a foreign-org id is the same bare 404 as a missing id, nothing written;
   the route x role matrix (`RoleMatrixTests`) lists it as org admin only.
-- [ ] **Migration.** `Person.DeletedAt` (nullable) and a re-filtered unique email index if needed. The EF migration
+- [ ] **Migration.** `Person.DeletedAt` (nullable). The unique `(OrganizationId, Email)` index is already filtered
+  on `[Email] IS NOT NULL` and delete nulls the email, so no index change is needed. The EF migration
   follows the UAT quiet-window rules in `docs/OPERATE.md`; the PR says so.
 - [ ] Two worlds, accessibility (NFR-001), user guide: COBRA / FontAwesome / `sx`-only / WCAG 2.1 AA;
   `docs/guide/planner-guide.md` and `docs/OPERATE.md` updated in the same PR.
@@ -69,8 +73,9 @@ every past AAR export that names them, which is the data loss the retention rule
 Participant accounts (roster tools); deleting an organization; GDPR export; restore/undelete; a PII purge action.
 
 ## Technical Notes
-- Backend: new `OrgPeopleService.DeleteAsync` beside `UpdateAsync` (same retry loop, `_changeCommitted`, lock
-  order, post-commit cut). Every directory read and every person-id route adds `DeletedAt == null`. Sign-in paths
+- Backend: `OrgPersonDeletionService.DeleteAsync` (its own service beside `OrgPeopleService`, same retry loop,
+  `_changeCommitted`, lock order and post-commit cut). Enrollment removal is
+  `EnrollmentService.StageRemoveAllStaffEnrollmentsAsync` + `FinishRemovalsAfterCommitAsync`. Every directory read and every person-id route adds `DeletedAt == null`. Sign-in paths
   already refuse `DisabledAt`, which delete also sets; a test pins each sign-in path anyway.
 - Enrollment removal and the last-planner / lead-clearing rules live in `EnrollmentService`; reuse its staged
   removal rather than copying it.
@@ -81,9 +86,13 @@ Participant accounts (roster tools); deleting an organization; GDPR export; rest
 29 (#884) first: both edit `OrgPeopleService` and the directory UI.
 
 ## Tests
-- `OrgPeopleEndpointTests` (Docker): delete (directory, 404 after, sign-in 401, old access and refresh 401, tokens
-  voided, enrollments soft-deleted, audit + per-exercise telemetry); re-invite of the same email creates a new
-  person; last-org-admin; last-planner; lead cleared + swamped off; self 409; peer admin 409; foreign-org bare 404.
-- RCSI race tests with mutation checks (delete vs. sign-in; two admins deleting each other / last-admin).
-- `CompositionRootWiringTests`, `RoleMatrixTests` rows.
+- `OrgPersonDeleteTests` (Docker): delete (directory, 404 after, deleted twice 404, sign-in 401, old access and
+  refresh 401, tokens voided, choices removed, enrollments soft-deleted, name kept, audit + per-exercise telemetry);
+  re-invite of the same email creates a new person; last-planner 409 with nothing written; lead cleared + swamped
+  off; self 409; peer admin 409 then 204 after the revoke; foreign-org bare 404.
+- RCSI race tests with mutation checks: the `delete` arm of `PersonRowSerializationTests` (delete vs. sign-in, both
+  orders); `OrgPersonDeleteRaceTests` (caller demoted or disabled mid-delete is 403; target granted org admin
+  mid-delete is 409 `target-is-org-admin`).
+- `OrgPeopleEndpointTests` (`PersonIdCallers` foreign-org sweep, non-admin refusal), `CompositionRootWiringTests`,
+  `RoleMatrixTests` and `OrgScopeRouteSweepTests` rows.
 - RTL: `DeletePersonDialog` (names the person, consequences, Cancel focus, 409 mapping in `role="alert"`).
