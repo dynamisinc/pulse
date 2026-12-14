@@ -20,10 +20,11 @@
  * STREAM (FC-5), scoped to this permalink:
  *   - `ContentRevised`: the frame has no body, so the item is REFETCHED (through
  *     the per-hook throttle, `cacheWrite.ts`; a running read is never cancelled).
- *   - `ContentRetracted`: the cached item is swapped for its tombstone AT ONCE
- *     (no flash of the article) and the retraction is remembered locally, so a
- *     read that was already in flight (and resolves with the stale body) can
- *     never bring the article back; one follow-up revalidation lands after it.
+ *   - `ContentRetracted`: reads already in flight are CANCELLED (a stale published body can
+ *     never be written to the cache afterwards), then the cached item is swapped for its
+ *     tombstone AT ONCE (no flash of the article). The cache is the source of truth, so a
+ *     hook mounted later renders the tombstone on its first render. The retraction is also
+ *     remembered locally as a second guard; one follow-up revalidation lands after it.
  *   - `ContentPublished` for this permalink (a restore, or a draft that just
  *     went live under a cached 404): refetched, and the local retraction is
  *     forgotten.
@@ -141,6 +142,15 @@ export function useContentItem(
     onRetracted: frame => {
       if (frame.permalink !== permalink) return
       setRetraction({ key: keyId, frame })
+      // 1. CANCEL every read of this key that started before the frame: a cancelled read cannot
+      //    resolve into the cache (React Query ignores a settled-by-cancel retryer's late result
+      //    and aborts the request signal), so no stale published body can be written after this
+      //    point. `cancelQueries` rejects the retryer synchronously and reverts the query's
+      //    state, so the write below lands on top of the revert.
+      void queryClient.cancelQueries({ queryKey, exact: true })
+      // 2. WRITE the tombstone. The CACHE is the source of truth for "retracted": a fresh mount of
+      //    this hook (the reader navigated away and back before the revalidation below ran, which
+      //    an unmount drops) reads the tombstone on its first render, with no per-instance memory.
       try {
         applyToCache<ContentReadResult>(queryClient, queryKey, data => {
           if (data.status !== 'found') return data

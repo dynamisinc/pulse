@@ -17,8 +17,9 @@
  *
  * LIVE REVISE. The foundation (`useContentItem`) refetches on `ContentRevised` and the page
  * re-renders in place with the new item (no remount, so scroll position and focus stay). This
- * slot remembers which correction numbers it has shown. The first render is the baseline and
- * announces NOTHING; a correction number it has not seen announces "Correction added to this
+ * slot remembers which correction numbers it has shown. The baseline is taken once the first
+ * post-mount read has settled (`RevisionsSettled`) and announces NOTHING; a correction number it
+ * has not seen announces "Correction added to this
  * story" ONCE through the news page's polite live region (`NewsPageContext.announce`; a
  * persistent region, so the FIRST correction on a story with none is spoken too). A silent
  * rewrite adds no number, so it announces nothing. (`LiveRegionAnnouncer` only says "N new
@@ -29,6 +30,7 @@
 
 import { useContext, useEffect, useMemo, useRef } from 'react'
 import { useStableCallback } from './useStableCallback'
+import { useRevisionsSettled } from './revisionsSettledContext'
 import { NewsPageContext } from '../containers/newsPageContext'
 import type { ArticleSlotProps } from '../article/articleTypes'
 import { CorrectionNote } from './CorrectionNote'
@@ -44,10 +46,15 @@ export function CorrectionSlot({ item, skin }: ArticleSlotProps) {
   const corrections = useMemo(() => correctionsOf(item), [item])
   const announce = useStableCallback(useContext(NewsPageContext)?.announce)
 
-  // `null` until the first effect: that run is the baseline and says nothing. A ref, not state:
-  // StrictMode's double effect re-reads the same set and finds nothing new.
+  // `null` until the first SETTLED effect: that run is the baseline and says nothing. "Settled"
+  // is the container's signal that the first read after mount has landed: a re-opened article
+  // shows its cached copy first and the revalidation may add corrections made while the reader
+  // was away, which is not "arriving while the page is open". A ref, not state: StrictMode's
+  // double effect re-reads the same set and finds nothing new.
+  const settled = useRevisionsSettled()
   const seen = useRef<Set<number> | null>(null)
   useEffect(() => {
+    if (!settled) return
     if (seen.current === null) {
       seen.current = new Set(corrections.map(revision => revision.number))
       return
@@ -56,7 +63,7 @@ export function CorrectionSlot({ item, skin }: ArticleSlotProps) {
     if (fresh.length === 0) return
     for (const number of fresh) seen.current.add(number)
     announce(CORRECTION_ANNOUNCEMENT)
-  }, [corrections, announce])
+  }, [corrections, announce, settled])
 
   if (corrections.length === 0) return null
   return (

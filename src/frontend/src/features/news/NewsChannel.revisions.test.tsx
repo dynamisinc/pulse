@@ -12,6 +12,7 @@
  * The two-worlds gate reads this file as text: no banned import is ever written here.
  */
 import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   ChannelContentDto,
@@ -26,6 +27,7 @@ import { seriousAxeViolations } from '@/features/channels/primitives/primitivesT
 import { installScenarioClock } from './article/articleTestSetup'
 import './index'
 import {
+  Go,
   LEDGER,
   NEWSLINE,
   articleFor,
@@ -205,12 +207,25 @@ describe('live revise (ContentRevised -> refetch -> same page, updated in place)
     expect(screen.queryByRole('note')).toBeNull()
     await waitFor(() => expect(liveRegion(ctx.container)).toHaveTextContent(first.headline))
 
+    const region = liveRegion(ctx.container)
+    const spoken: string[] = []
+    const counter = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) spoken.push(node.textContent ?? '')
+        if (record.type === 'characterData') spoken.push(record.target.textContent ?? '')
+      }
+    })
+    counter.observe(region, { childList: true, subtree: true, characterData: true })
     await reviseTo(ctx, published({
       updatedScenarioTime: '2026-12-02T15:30:00Z',
       revisions: [{ number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:30:00Z', note: 'It was Oak Street.' }],
     }))
     await screen.findByText('It was Oak Street.')
     expect(liveRegion(ctx.container)).toHaveTextContent('Correction added to this story')
+    // Announced exactly ONCE (counted, not just present), and the headline was not re-spoken.
+    expect(spoken.filter(text => text.includes('Correction added'))).toHaveLength(1)
+    expect(spoken.filter(text => text.includes(first.headline))).toHaveLength(0)
+    counter.disconnect()
     expect(screen.getByTestId('scenario-dateline-updated')).toBeInTheDocument()
     // Same DOM nodes: nothing remounted, so the browser keeps the scroll position.
     expect(ctx.container.querySelector('article')).toBe(article)
@@ -327,6 +342,10 @@ describe('live retraction (ContentRetracted)', () => {
     const { container, client } = renderNews(PATH, { options, strict: true })
     await screen.findByText(BODY)
 
+    // Timers are faked from here: the foundation's throttle window is driven, never waited on.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(Date.parse('2031-01-01T00:00:00Z'))
+    const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
     // A ContentRevised starts a refetch that is held; it will resolve with the STALE body.
     const held = deferred<ChannelContentDto>()
     w.items[KEY] = held.promise
@@ -334,7 +353,7 @@ describe('live retraction (ContentRetracted)', () => {
       stream.connection.emit('ContentRevised', revisedFrame(dto))
       stream.frames.tick()
     })
-    await waitFor(() => expect(stream.connection).toBeDefined())
+    await flush()
     const watch = watchAdditions(document.body)
     act(() => {
       stream.connection.emit('ContentRetracted', retractedFrame(dto))
@@ -344,16 +363,179 @@ describe('live retraction (ContentRetracted)', () => {
 
     w.items[KEY] = tombstoneOf(dto)
     await act(async () => { held.resolve(dto) })
-    // FOUNDATION FINDING (reported, not fixable from features/news): the stale read overwrote the
-    // cache entry, so the body IS in the query cache here until the follow-up revalidation lands.
-    // It is never rendered: the hook's local retraction memory keeps the page on the tombstone.
-    expect(cachedText(client)).toContain(BODY)
+    await flush()
+    // The in-flight read was cancelled by the retraction: its stale body never reached the cache.
+    expect(cachedText(client)).not.toContain(BODY)
     expect(container.textContent).not.toContain(BODY)
     expect(screen.getByRole('heading', { level: 1, name: 'This story is no longer available' }))
       .toBeInTheDocument()
-    // The foundation's follow-up revalidation (one throttle window later) replaces it.
-    await waitFor(() => expect(cachedText(client)).not.toContain(BODY), { timeout: 5000 })
+    // The follow-up revalidation still runs one window later.
+    await flush(2100)
+    expect(cachedText(client)).not.toContain(BODY)
     watch.stop()
     for (const text of watch.added) expect(text).not.toContain(BODY)
-  }, 10000)
+  })
+
+  it('navigating away and back inside the window never shows the retracted article again', async () => {
+    const dto = published()
+    const other = articleFor(NEWSLINE, 'story-b')
+    const w = world({ items: { [KEY]: dto, 'newsline-7/story-b': other } })
+    installWorld(w)
+    const stream = newStream()
+    const options = { ...stream.options, ...quiet }
+    const { container, client } = renderNews(PATH, {
+      options,
+      strict: true,
+      shell: <><Go to="/news/newsline-7/story-b" label="go b" /><Go to={PATH} label="go a" /></>,
+    })
+    await screen.findByText(BODY)
+
+    // 1. a revise refetch is held; 2. the retraction arrives; 3. the stale body resolves.
+    const held = deferred<ChannelContentDto>()
+    w.items[KEY] = held.promise
+    act(() => {
+      stream.connection.emit('ContentRevised', revisedFrame(dto))
+      stream.frames.tick()
+    })
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument())
+    act(() => {
+      stream.connection.emit('ContentRetracted', retractedFrame(dto))
+      stream.frames.tick()
+    })
+    await act(async () => { held.resolve(dto) })
+    expect(cachedText(client)).not.toContain(BODY)
+
+    // 4. the reader opens another article and comes back; the remount's read is held, so ONLY the
+    // cache can be what the page shows first. Record every title write and every added node.
+    const titles: string[] = []
+    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'title')
+    Object.defineProperty(document, 'title', {
+      configurable: true,
+      get: () => descriptor?.get?.call(document) as string,
+      set: (value: string) => {
+        titles.push(value)
+        descriptor?.set?.call(document, value)
+      },
+    })
+    const watch = watchAdditions(document.body)
+    const remountRead = deferred<ChannelContentDto | ChannelContentTombstoneDto>()
+    w.items[KEY] = remountRead.promise as Promise<ChannelContentDto>
+    await userEvent.click(screen.getByRole('button', { name: 'go b' }))
+    await screen.findByRole('heading', { level: 1, name: other.headline })
+    await userEvent.click(screen.getByRole('button', { name: 'go a' }))
+    await screen.findByRole('heading', { level: 1, name: 'This story is no longer available' })
+    expect(container.textContent).not.toContain(BODY)
+    expect(cachedText(client)).not.toContain(BODY)
+    await act(async () => { remountRead.resolve(tombstoneOf(dto) as unknown as ChannelContentDto) })
+
+    watch.stop()
+    delete (document as { title?: string }).title
+    for (const text of watch.added) {
+      expect(text).not.toContain(BODY)
+      expect(text).not.toContain(dto.headline)
+    }
+    expect(titles).not.toContain(dto.headline)
+    expect(document.title).toBe('This story is no longer available')
+    expect(cachedText(client)).not.toContain(BODY)
+  })
+})
+
+describe('re-opening a story is not "a correction arriving while the page is open" (W-001)', () => {
+  const lines = (container: HTMLElement) => {
+    const region = liveRegion(container)
+    const texts: string[] = []
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) texts.push(node.textContent ?? '')
+        if (record.type === 'characterData') texts.push(record.target.textContent ?? '')
+      }
+    })
+    observer.observe(region, { childList: true, subtree: true, characterData: true })
+    return {
+      count: () => texts.filter(text => text.includes('Correction added')).length,
+      stop: () => observer.disconnect(),
+    }
+  }
+
+  it('a correction added while the reader was away is not announced on return', async () => {
+    const first = published()
+    const other = articleFor(NEWSLINE, 'story-b')
+    const w = world({ items: { [KEY]: first, 'newsline-7/story-b': other } })
+    installWorld(w)
+    const stream = newStream()
+    const { container } = renderNews(PATH, {
+      options: { ...stream.options, ...quiet },
+      strict: true,
+      shell: <><Go to="/news/newsline-7/story-b" label="go b" /><Go to={PATH} label="go a" /></>,
+    })
+    await screen.findByText(BODY)
+    await userEvent.click(screen.getByRole('button', { name: 'go b' }))
+    await screen.findByRole('heading', { level: 1, name: other.headline })
+
+    w.items[KEY] = published({
+      updatedScenarioTime: '2026-12-02T15:30:00Z',
+      revisions: [{ number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:30:00Z', note: 'Added away.' }],
+    })
+    const watch = lines(container)
+    await userEvent.click(screen.getByRole('button', { name: 'go a' }))
+    await screen.findByText('Added away.')
+    watch.stop()
+    expect(watch.count()).toBe(0)
+    expect(liveRegion(container)).toHaveTextContent(first.headline)
+    expect(liveRegion(container).textContent).not.toContain('Correction added')
+
+    // After the first read settled, a correction arriving by frame is announced exactly once.
+    const watchLive = lines(container)
+    w.items[KEY] = published({
+      updatedScenarioTime: '2026-12-02T15:40:00Z',
+      revisions: [
+        { number: 1, kind: 'correction', scenarioTime: '2026-12-02T15:30:00Z', note: 'Added away.' },
+        { number: 2, kind: 'correction', scenarioTime: '2026-12-02T15:40:00Z', note: 'Added live.' },
+      ],
+    })
+    act(() => {
+      stream.connection.emit('ContentRevised', revisedFrame(published()))
+      stream.frames.tick()
+    })
+    await screen.findByText('Added live.')
+    watchLive.stop()
+    expect(watchLive.count()).toBe(1)
+  })
+})
+
+describe('the retracted headline and the tombstone never coexist (layout-effect announcement)', () => {
+  it('at no observable commit does the live region still hold the headline beside the tombstone', async () => {
+    const dto = published()
+    const w = world({ items: { [KEY]: dto } })
+    installWorld(w)
+    const stream = newStream()
+    const options = { ...stream.options, ...quiet }
+    const { container } = renderNews(PATH, { options, strict: true })
+    await screen.findByText(BODY)
+    await waitFor(() => expect(liveRegion(container)).toHaveTextContent(dto.headline))
+    w.items[KEY] = tombstoneOf(dto)
+
+    // Outside React's act environment a commit's passive effects are NOT flushed with it, so a
+    // microtask observer sees each committed DOM as the browser would between commit and paint.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const previous = env.IS_REACT_ACT_ENVIRONMENT
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const coexisted: string[] = []
+    const observer = new MutationObserver(() => {
+      const tombstone = container.querySelector('[data-retraction-notice]') !== null
+      const region = liveRegion(container).textContent ?? ''
+      if (tombstone && region.includes(dto.headline)) coexisted.push(region)
+    })
+    observer.observe(container, { childList: true, subtree: true, characterData: true })
+    try {
+      stream.connection.emit('ContentRetracted', retractedFrame(dto))
+      stream.frames.tick()
+      await waitFor(() => expect(container.querySelector('[data-retraction-notice]')).not.toBeNull())
+      await waitFor(() => expect(liveRegion(container).textContent).not.toContain(dto.headline))
+    } finally {
+      observer.disconnect()
+      env.IS_REACT_ACT_ENVIRONMENT = previous
+    }
+    expect(coexisted).toEqual([])
+  })
 })

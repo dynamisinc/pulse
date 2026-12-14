@@ -128,6 +128,20 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   scenario time. Server rule: a permalink answers a tombstone only for a RETRACTED item (retract
   is only legal from published) in the session's exercise under an enabled outlet; a draft,
   scheduled, soft-deleted, other-exercise or unknown item is the one 404.
+- **The cache is the source of truth for "retracted"** (`useContentItem`, Gate 1 fix). On
+  `ContentRetracted` the hook cancels reads already in flight for that key, then writes the
+  tombstone to the cache, so a stale published body can never be written afterwards and a hook
+  mounted later renders the tombstone on its first render.
+- **Re-opening is not an arrival.** The correction slot takes its announcement baseline only
+  once the first post-mount read has settled (`RevisionsSettledProvider`, fed from the
+  container's `isFetching`). Corrections are ordered by revision number, not scenario time.
+
+## Follow-up for the backend validator (skin overrides, story 08 keys)
+
+The client caps the three new `ext.news` keys (`correctionLabel` 40, `tombstoneLabel` 40,
+`tombstoneNotice` 120). The server's `SkinOverridesValidator` allows 200 characters and rejects
+`! ; @ { } < >`, so an override such as "Withdrawn!" is refused by the server. Align the validator
+(length and character set) with the client schema.
 
 ## Follow-ups for the orchestrator (shell is out of bounds for this story)
 

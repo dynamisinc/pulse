@@ -33,7 +33,7 @@ describe('correctionsOf', () => {
     expect(out.map(r => r.number)).toEqual([2])
   })
 
-  it('is chronological by scenario time regardless of array order, ties by number', () => {
+  it('is ordered by revision number regardless of array order', () => {
     const out = correctionsOf({
       revisions: [
         rev(3, 'correction', '2026-12-02T15:30:00Z'),
@@ -41,7 +41,17 @@ describe('correctionsOf', () => {
         rev(4, 'correction', '2026-12-02T15:10:00Z'),
       ],
     })
-    expect(out.map(r => r.number)).toEqual([2, 4, 3])
+    expect(out.map(r => r.number)).toEqual([2, 3, 4])
+  })
+
+  it('a later correction with an EARLIER scenario time (rewound clock) stays later', () => {
+    const out = correctionsOf({
+      revisions: [
+        rev(2, 'correction', '2026-12-02T14:00:00Z'),
+        rev(1, 'correction', '2026-12-02T15:00:00Z'),
+      ],
+    })
+    expect(out.map(r => r.number)).toEqual([1, 2])
   })
 
   it('does not mutate the item', () => {

@@ -48,7 +48,12 @@ import { NewsPageTitle } from './NewsPageTitle'
 import { useFocusOnSettle } from './newsPageContext'
 import { useOutletLookup } from './useOutletLookup'
 import { useQuietRevisedTitle } from './useQuietRevisedTitle'
-import { CorrectionSlot, RetractedTombstone } from '../revisions'
+import {
+  CorrectionSlot,
+  RetractedTombstone,
+  RevisionsSettledProvider,
+  useSettledSinceMount,
+} from '../revisions'
 
 /** Foundation 15's view telemetry as the page's injected hook (module level: a stable identity). */
 function useNewsArticleView(item: ChannelContentDto): void {
@@ -77,6 +82,7 @@ export function ArticleContainer({
   const settled = notFound || lookup.kind === 'error' || (lookup.kind === 'ready' && read.status !== 'loading')
   useFocusOnSettle(settled)
   const quietTitle = useQuietRevisedTitle(read.status)
+  const settledSinceMount = useSettledSinceMount(read.isFetching)
 
   if (notFound) return <ChannelNotFound />
   // Neutral loading (outside any outlet scope) until BOTH the outlet and the item settle, so an
@@ -94,17 +100,19 @@ export function ArticleContainer({
   return (
     <OutletSkinScope outlet={outlet}>
       <NewsPageTitle title={title} silent={quietTitle} />
-      <ArticlePage
-        key={`${outletSlug}/${contentSlug}`}
-        outlet={outlet}
-        item={read.item ?? read.tombstone}
-        isError={read.status === 'error'}
-        onRetry={() => void read.refetch()}
-        hero={HeroSlot}
-        useViewTelemetry={useViewTelemetry}
-        correction={CorrectionSlot}
-        tombstone={RetractedTombstone}
-      />
+      <RevisionsSettledProvider settled={settledSinceMount}>
+        <ArticlePage
+          key={`${outletSlug}/${contentSlug}`}
+          outlet={outlet}
+          item={read.item ?? read.tombstone}
+          isError={read.status === 'error'}
+          onRetry={() => void read.refetch()}
+          hero={HeroSlot}
+          useViewTelemetry={useViewTelemetry}
+          correction={CorrectionSlot}
+          tombstone={RetractedTombstone}
+        />
+      </RevisionsSettledProvider>
     </OutletSkinScope>
   )
 }

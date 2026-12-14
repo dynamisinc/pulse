@@ -42,19 +42,15 @@ export const tombstoneNotice = (skin: OutletSkinTokens): string =>
 export const tombstoneLabel = (skin: OutletSkinTokens): string =>
   extText(skin, 'tombstoneLabel', DEFAULT_TOMBSTONE_LABEL)
 
-function epochOf(scenarioTime: string): number {
-  const epoch = Date.parse(scenarioTime)
-  return Number.isFinite(epoch) ? epoch : 0
-}
-
 /**
- * The item's visible corrections in CHRONOLOGICAL order (oldest first; fixed, not a skin
- * choice), ties and unparseable times broken by revision number. Never mutates the item.
+ * The item's visible corrections in CHRONOLOGICAL order: oldest first, which is by revision
+ * NUMBER (monotonic as the server appends), never by scenario time, so a rewound scenario clock
+ * cannot reorder them. Fixed, not a skin choice. Never mutates the item.
  */
 export function correctionsOf(item: Pick<ChannelContentDto, 'revisions'>): ContentRevisionDto[] {
   return item.revisions
     .filter(revision => revision.kind === 'correction')
-    .sort((a, b) => epochOf(a.scenarioTime) - epochOf(b.scenarioTime) || a.number - b.number)
+    .sort((a, b) => a.number - b.number)
 }
 
 /** The note text, trimmed; `null` for an absent or blank note (the label and time still show). */
