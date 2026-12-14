@@ -7,18 +7,23 @@
  * region with an icon + words (never colour alone), mapped by `deleteErrorMessage`. While pending
  * both buttons are aria-disabled (so focus is kept), clicks are ignored and Esc does nothing.
  * Success goes up through `onSuccess(message)` for the page's polite status region, then the
- * dialog closes. STAFF world: COBRA components, FontAwesome only, MUI 9 sx-only.
+ * dialog closes. A 404 (already gone) also closes it, announcing "already removed"; 409s stay open. STAFF world: COBRA components, FontAwesome only, MUI 9 sx-only.
  */
 
 import { useId, useRef } from 'react'
-import { Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
+import { Box, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { CobraDeleteButton, CobraSecondaryButton } from '@/theme/styledComponents'
 import { useDeleteOrgPerson } from '../hooks/useOrgPeople'
 import type { OrgPeopleError } from '../services/orgPeopleService'
 import type { OrgPerson } from '../types'
-import { DELETE_CONSEQUENCES, deleteErrorMessage, deleteSuccessMessage } from './personActions'
+import {
+  DELETE_CONSEQUENCES,
+  deleteAlreadyRemovedMessage,
+  deleteErrorMessage,
+  deleteSuccessMessage,
+} from './personActions'
 
 const PENDING_SX = { '&[aria-disabled="true"]': { opacity: 0.6, cursor: 'default' } } as const
 
@@ -50,6 +55,13 @@ export function DeletePersonDialog({ person, onClose, onSuccess }: DeletePersonD
         onSuccess?.(deleteSuccessMessage(person.displayName))
         onClose()
       },
+      // 404: already gone, so the dialog would only offer a dead action. Close and say so.
+      onError: error => {
+        if (error.status === 404) {
+          onSuccess?.(deleteAlreadyRemovedMessage(person.displayName))
+          onClose()
+        }
+      },
     })
   }
 
@@ -72,9 +84,12 @@ export function DeletePersonDialog({ person, onClose, onSuccess }: DeletePersonD
           <Typography sx={{ fontSize: 13, lineHeight: 1.5 }}>
             Deleting {person.displayName} means:
           </Typography>
-          <ul style={{ fontSize: 13, lineHeight: 1.5, margin: '8px 0 0', paddingLeft: 20 }}>
+          <Box
+            component="ul"
+            sx={{ fontSize: 13, lineHeight: 1.5, margin: '8px 0 0', paddingLeft: '20px' }}
+          >
             {DELETE_CONSEQUENCES.map(line => <li key={line}>{line}</li>)}
-          </ul>
+          </Box>
         </div>
         {/* Always mounted so a screen reader announces the text when it appears. */}
         <div role="alert" id={errorId} data-testid="delete-person-error">

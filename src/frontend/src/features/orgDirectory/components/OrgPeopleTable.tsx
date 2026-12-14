@@ -18,7 +18,7 @@
  * STAFF world, COBRA, FontAwesome.
  */
 
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -99,13 +99,22 @@ export function OrgPeopleTable({
   const [editing, setEditing] = useState<OrgPerson | null>(null)
   const [deleting, setDeleting] = useState<OrgPerson | null>(null)
   const reasonIdPrefix = useId()
+  const tableRef = useRef<HTMLTableElement>(null)
+  // After a delete the trigger row is gone; park focus on the table (WCAG 2.4.3). Deferred so it
+  // lands after the dialog's own focus restore.
+  const deleted = (message: string) => {
+    onActionSuccess?.(message)
+    setTimeout(() => tableRef.current?.focus(), 0)
+  }
 
   return (
     <>
       <Box
         component="table"
+        ref={tableRef}
+        tabIndex={-1}
         data-testid="org-people-table"
-        sx={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}
+        sx={{ outline: 'none', width: '100%', borderCollapse: 'collapse', fontSize: 13 }}
       >
         <caption style={{ textAlign: 'left', position: 'absolute', left: -10000 }}>
           People in your organization
@@ -286,7 +295,7 @@ export function OrgPeopleTable({
         <DeletePersonDialog
           person={deleting}
           onClose={() => setDeleting(null)}
-          onSuccess={onActionSuccess}
+          onSuccess={deleted}
         />
       )}
       {inviting !== null && (

@@ -250,7 +250,7 @@ export function editErrorMessage(status: number | undefined, code: string | unde
 // ---------------------------------------------------------------------------
 
 /** Visible reason Delete is disabled on another org admin's row (the server 409s it). */
-export const PEER_ADMIN_DELETE_REASON = 'Revoke their org admin role first.'
+export const PEER_ADMIN_DELETE_REASON = 'Select Remove admin first.'
 
 /**
  * Whether the row offers Delete: `'none'` for the caller's own row, `'blocked'` (shown disabled
@@ -277,6 +277,11 @@ export function deleteSuccessMessage(displayName: string): string {
   return `${displayName} was deleted.`
 }
 
+/** Announced when the delete 404s: the person was already removed (dialog closes). */
+export function deleteAlreadyRemovedMessage(displayName: string): string {
+  return `${displayName} was already removed. The list has been refreshed.`
+}
+
 /** Maps a delete failure to words (shown beside an icon). */
 export function deleteErrorMessage(status: number | undefined, code: string | undefined): string {
   if (status === 409) {
@@ -284,7 +289,7 @@ export function deleteErrorMessage(status: number | undefined, code: string | un
       case 'cannot-delete-self':
         return 'You cannot delete your own account.'
       case 'target-is-org-admin':
-        return 'This person is an organization admin. Revoke their org admin role first, then delete them.'
+        return 'This person is an organization admin. Select Remove admin on their row to revoke their org admin role first, then delete them.'
       case 'last-planner':
         return 'This person is the only planner of an exercise. Add another planner to that exercise first, then delete them.'
       default:

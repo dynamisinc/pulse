@@ -4,11 +4,14 @@ using System;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Identity.Enrollments;
 using Pulse.WebApi.Features.Org.PeopleDirectory;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Features.Identity.Credentials;
+using Pulse.WebApi.Tests.Features.Identity.Enrollments;
 using Pulse.WebApi.Tests.Helpers;
 using Xunit;
 
@@ -22,6 +25,8 @@ using Xunit;
 [Collection(MsSqlRcsiCollection.Name)]
 public sealed class OrgPersonDeleteRaceTests
 {
+    private static readonly TimeSpan BlockedWindow = TimeSpan.FromSeconds(3);
+
     private readonly MsSqlContainerFixture _fixture;
     private readonly CredentialTestWorld _world;
 
@@ -96,6 +101,81 @@ public sealed class OrgPersonDeleteRaceTests
         after.OrgRole.Should().Be(Person.OrgAdminRole, "B's grant stands");
         after.DeletedAt.Should().BeNull("a peer org admin is never deleted (W5)");
         after.Email.Should().Be(email);
+    }
+
+    [RequiresDockerFact]
+    public async Task AGrantInFlightWhenTheDeleteStarts_IsWaitedFor_ThenTheDeleteRemovesTheNewEnrollment()
+    {
+        // Review W-1: the grant used to read the target unlocked, so a delete could commit between that read and the
+        // grant's insert, leaving a deleted person with a live enrollment. The grant now locks the target first: the
+        // delete, started just before the grant's INSERT, waits for the grant and then sees (and removes) its enrollment.
+        var (org, adminA, sessionA, adminB, sessionB, target, _) = await SeedAsync();
+        var exercise = await _world.SeedExerciseAsync(org);
+        await _world.SeedEnrollmentAsync(exercise, adminB, "planner");
+
+        Task<OrgPersonDeletionResult>? delete = null;
+        PulseDbContext? deleteContext = null;
+        var deleteBlocked = false;
+        var hook = new BeforeCommandHook(
+            sql => sql.Contains("INSERT INTO [Enrollments]", StringComparison.Ordinal),
+            async () =>
+            {
+                var (serviceA, contextA) = OrgPeopleServiceKit.DeletionFor(_fixture, sessionA, adminA, org);
+                deleteContext = contextA;
+                delete = serviceA.DeleteAsync(target);
+                deleteBlocked = await Task.WhenAny(delete, Task.Delay(BlockedWindow)) != delete;
+            });
+
+        var (grantService, grantContext) = new EnrollmentTestKit(_fixture).ServiceFor(sessionB, adminB, org, exerciseScope: null, interceptor: hook);
+        await using (grantContext)
+        {
+            (await grantService.GrantAsync(exercise, target, "controller")).Outcome.Should().Be(EnrollmentOutcome.Ok);
+        }
+
+        hook.Fired.Should().BeTrue("the delete started inside the grant");
+        deleteBlocked.Should().BeTrue("the delete waited on the target row the grant held");
+        (await delete!).Outcome.Should().Be(OrgPeopleOutcome.Ok);
+        await deleteContext!.DisposeAsync();
+
+        await using var read = _world.ReadContext();
+        (await read.Enrollments.IgnoreQueryFilters().AsNoTracking().CountAsync(e => e.PersonId == target && e.DeletedAt == null))
+            .Should().Be(0, "a deleted person holds no live enrollment");
+    }
+
+    [RequiresDockerFact]
+    public async Task ThePeerPlannerRemovedMidDelete_MakesTheTargetTheLastPlanner_Is409_AndNothingIsWritten()
+    {
+        // Review W-2: two planners P1 (deleted) and P2 (revoked) of one exercise. P2's revoke commits inside the delete,
+        // before its first lock; the last-planner guard runs under the delete's locks, so it sees P1 alone and refuses.
+        var (org, adminA, sessionA, adminB, sessionB, target, email) = await SeedAsync();
+        var exercise = await _world.SeedExerciseAsync(org);
+        await _world.SeedEnrollmentAsync(exercise, target, "planner");
+        var (_, peerEnrollment) = await new EnrollmentTestKit(_fixture).SeedStaffAsync(org, exercise, "planner");
+
+        EnrollmentOutcome? competing = null;
+        var hook = BeforeFirstPeopleUpdate(async () =>
+        {
+            var (serviceB, contextB) = new EnrollmentTestKit(_fixture).ServiceFor(sessionB, adminB, org, exerciseScope: null);
+            await using (contextB)
+            {
+                competing = (await serviceB.RevokeAsync(peerEnrollment)).Outcome;
+            }
+        });
+
+        var (serviceA, contextA) = OrgPeopleServiceKit.DeletionFor(_fixture, sessionA, adminA, org, hook);
+        await using (contextA)
+        {
+            var result = await serviceA.DeleteAsync(target);
+            hook.Fired.Should().BeTrue();
+            competing.Should().Be(EnrollmentOutcome.Ok, "the peer planner's removal committed first");
+            result.Outcome.Should().Be(OrgPeopleOutcome.Conflict);
+            result.Error.Should().Be(EnrollmentService.LastPlannerError);
+        }
+
+        await AssertTargetUntouchedAsync(target, email);
+        await using var read = _world.ReadContext();
+        (await read.Enrollments.IgnoreQueryFilters().AsNoTracking().CountAsync(e => e.PersonId == target && e.DeletedAt == null))
+            .Should().Be(1, "the exercise keeps its last planner");
     }
 
     private static BeforeCommandHook BeforeFirstPeopleUpdate(Func<Task> competingWrite) => new(

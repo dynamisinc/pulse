@@ -768,6 +768,7 @@ describe('delete person (#885)', () => {
     await waitFor(() => expect(deleteOrgPerson).toHaveBeenCalledWith('p-plain'))
     await waitFor(() => expect(screen.queryByTestId('delete-person-dialog')).toBeNull())
     expect(screen.getByTestId('org-people-action-status').textContent).toBe('Pat Plain was deleted.')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('org-people-table')))
     await waitFor(() => expect(vi.mocked(listOrgPeople).mock.calls.length).toBeGreaterThan(1))
   })
 
@@ -783,10 +784,9 @@ describe('delete person (#885)', () => {
 
   it.each([
     [409, 'cannot-delete-self', 'cannot delete your own'],
-    [409, 'target-is-org-admin', 'Revoke their org admin role first'],
+    [409, 'target-is-org-admin', 'Select Remove admin'],
     [409, 'last-planner', 'Add another planner'],
     [409, 'concurrent-change', 'try again'],
-    [404, undefined, 'already gone'],
     [403, undefined, 'no longer an organization admin'],
     [500, undefined, 'nothing was deleted'],
   ])('%s %s shows its message in the alert with an icon and keeps the dialog open', async (status, code, text) => {
@@ -798,6 +798,17 @@ describe('delete person (#885)', () => {
     expect(alert.getAttribute('role')).toBe('alert')
     expect(alert.querySelector('svg')).not.toBeNull()
     expect(screen.getByTestId('delete-person-dialog')).toBeTruthy()
+  })
+
+  it('404 closes the dialog, announces already removed and parks focus on the table', async () => {
+    vi.mocked(deleteOrgPerson).mockRejectedValue(new OrgPeopleError('x', { status: 404 }))
+    await open('Pat Plain')
+    confirm()
+    await waitFor(() => expect(screen.queryByTestId('delete-person-dialog')).toBeNull())
+    expect(screen.getByTestId('org-people-action-status').textContent).toBe(
+      'Pat Plain was already removed. The list has been refreshed.',
+    )
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('org-people-table')))
   })
 
   it('offers no Delete on the caller\'s own row', async () => {
@@ -816,7 +827,7 @@ describe('delete person (#885)', () => {
     const button = screen.getByRole('button', { name: 'Delete Ada Admin' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     const reason = within(screen.getByTestId('org-person-p-admin')).getByTestId('delete-unavailable-reason')
-    expect(reason.textContent).toContain('Revoke their org admin role first')
+    expect(reason.textContent).toContain('Select Remove admin')
     expect(button.getAttribute('aria-describedby')).toBe(reason.id)
   })
 })

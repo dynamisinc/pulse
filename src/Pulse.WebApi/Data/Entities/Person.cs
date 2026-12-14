@@ -106,7 +106,7 @@ public sealed class Person : IOrganizationOwned
     /// the row stays so every history row that names the person (telemetry and audit actors, authored content, sessions,
     /// AAR exports) stays attributable, and the display name is KEPT (D-885-1). The sign-in identity is removed with it
     /// (<see cref="Email"/> and <see cref="PasswordHash"/> nulled, <see cref="DisabledAt"/> set), so the address can be
-    /// invited again as a new person. A deleted person is absent from the org directory and every person-id route is
+    /// invited again as a new person. A deleted person is absent from the org directory and every org person-id route is
     /// the bare 404 for them. There is no undelete.
     /// </summary>
     public DateTimeOffset? DeletedAt { get; set; }

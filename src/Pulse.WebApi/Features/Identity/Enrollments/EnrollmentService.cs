@@ -382,9 +382,11 @@ public sealed partial class EnrollmentService
         }
 
         // W-002 (#840): the grant commits in one transaction that first re-checks (and locks) the caller's own planner
-        // grant, so a planner demoted or removed while this request is in flight cannot still grant.
+        // grant, so a planner demoted or removed while this request is in flight cannot still grant. #885: the TARGET's
+        // person row is locked too, before it is read, so a concurrent disable or delete either committed first (the
+        // read below sees it: 404) or waits until this grant commits (and then removes the enrollment it made).
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        if (await LockCallerAndTargetPeopleAsync(caller, targetPersonId: null, exercise.OrganizationId, cancellationToken) is { } stalePerson)
+        if (await LockCallerAndTargetPeopleAsync(caller, requestedPersonId, exercise.OrganizationId, cancellationToken) is { } stalePerson)
         {
             return stalePerson;
         }
@@ -399,7 +401,7 @@ public sealed partial class EnrollmentService
         // signal about who exists or is disabled), matching their absence from the Staff tab's candidates.
         var person = await _dbContext.People
             .InOrganization(exercise.OrganizationId)
-            .FirstOrDefaultAsync(p => p.Id == requestedPersonId && p.DisabledAt == null, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == requestedPersonId && p.DisabledAt == null && p.DeletedAt == null, cancellationToken);
         if (person is null)
         {
             return EnrollmentResult.NotFound();
@@ -1013,6 +1015,13 @@ public sealed partial class EnrollmentService
         exception is { Number: CheckConstraintErrorNumber }
         && (exception.Message.Contains(LeadNotRevokedConstraint, StringComparison.Ordinal)
             || exception.Message.Contains("CK_Enrollments_IsLead_ControllerOnly", StringComparison.Ordinal));
+
+    /// <summary>
+    /// #885: whether a save was refused because it would leave a removed enrollment marked lead (defence in depth; the
+    /// staged removal releases the lead under its lock first). The person delete answers it as a concurrent change.
+    /// </summary>
+    internal static bool IsRevokedLeadViolation(DbUpdateException exception) =>
+        IsCheckViolation(exception, LeadNotRevokedConstraint);
 
     private static bool IsCheckViolation(DbUpdateException exception, string constraint) =>
         exception.InnerException is SqlException { Number: CheckConstraintErrorNumber } sql

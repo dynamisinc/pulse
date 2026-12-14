@@ -90,10 +90,28 @@ public sealed class OrgPersonDeleteTests
             again.StatusCode.Should().Be(HttpStatusCode.NotFound, "a deleted person cannot be deleted twice");
         }
 
+        // Every other person-id route treats a deleted person as gone: no re-enable, no new email, no link for them.
+        foreach (var (label, call) in new (string, Func<Task<HttpResponseMessage>>)[]
+        {
+            ("PATCH enable", () => client.PatchAsJsonAsync(OrgPeopleEndpointTests.PersonUri(target), new { disabled = false })),
+            ("PATCH email", () => client.PatchAsJsonAsync(OrgPeopleEndpointTests.PersonUri(target), new { email = $"back.{Guid.NewGuid():N}@example.com" })),
+            ("POST invite by id", () => client.PostAsJsonAsync(new Uri($"/api/org/people/{target}/invite", UriKind.Relative), new { email = $"byid.{Guid.NewGuid():N}@example.com" })),
+            ("POST admin reset", () => client.PostAsync(new Uri($"/api/org/people/{target}/password-reset", UriKind.Relative), content: null)),
+        })
+        {
+            using var refused = await call();
+            refused.StatusCode.Should().Be(HttpStatusCode.NotFound, "{0} on a deleted person", label);
+        }
+
         using var anonymous = CredentialTestWorld.CreateClient(factory);
         using (var login = await anonymous.PostAsJsonAsync(LoginUri, new { orgSlug = slug, email, password = CredentialTestWorld.OldPassword }))
         {
             login.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a deleted person cannot sign in");
+        }
+
+        using (var slugless = await anonymous.PostAsJsonAsync(LoginUri, new { email, password = CredentialTestWorld.OldPassword }))
+        {
+            slugless.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "nor through the email-first sign-in with no organization");
         }
 
         await using var read = _world.ReadContext();
@@ -105,6 +123,8 @@ public sealed class OrgPersonDeleteTests
         person.DisplayName.Should().Be(originalName, "D-885-1: history keeps naming them");
         (await read.CredentialTokens.AsNoTracking().SingleAsync(t => t.Id == invite.Token.Id)).UsedAt
             .Should().NotBeNull("an outstanding link is void");
+        (await read.CredentialTokens.AsNoTracking().CountAsync(t => t.PersonId == target && t.UsedAt == null))
+            .Should().Be(0, "no new link was issued for the deleted person");
         (await read.LoginChoiceCandidates.AsNoTracking().CountAsync(c => c.PersonId == target)).Should().Be(0);
 
         var enrollments = await read.Enrollments.IgnoreQueryFilters().AsNoTracking()

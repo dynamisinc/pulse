@@ -420,7 +420,7 @@ Adds one nullable column, `People.DeletedAt`, for the org admin's **Delete** of 
 `People`, which every sign-in, refresh and session check reads. Expect a stall of a few seconds while it applies, and
 about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend and
 frontend from the same merge, in either order: an old bundle simply has no **Delete** button, and a new bundle
-against the old backend gets a 405 on **Delete** until the backend deploys.
+against the old backend shows an error on **Delete** (the old backend has no such route) until the backend deploys.
 
 **Rollback.** Forward-fix is preferred. `Down` drops the column. It is **not loss-free**: every deleted person
 becomes an ordinary disabled person with no email or password (they still cannot sign in, and their enrollments stay

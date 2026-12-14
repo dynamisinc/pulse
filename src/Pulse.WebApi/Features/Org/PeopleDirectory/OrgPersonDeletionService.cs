@@ -219,7 +219,20 @@ public sealed partial class OrgPersonDeletionService
                     $"\"tokensVoided\":{voided},\"enrollmentsRemoved\":{removed.Count}}}"),
                 now);
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException exception) when (EnrollmentService.IsRevokedLeadViolation(exception))
+            {
+                // Defence in depth, as the single removal does: the guard X-locks and re-reads each enrollment and
+                // releases its lead first, so this should not happen. If the database still refuses a removed lead,
+                // nothing was written: a 409 the admin can retry, never a 500.
+                await transaction.RollbackAsync(cancellationToken);
+                _dbContext.ChangeTracker.Clear();
+                return OrgPersonDeletionResult.Conflict(OrgPeopleService.ConcurrentChangeError);
+            }
+
             await transaction.CommitAsync(cancellationToken);
             _changeCommitted = true;
         }
