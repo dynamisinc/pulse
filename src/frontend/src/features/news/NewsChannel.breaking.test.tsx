@@ -155,6 +155,19 @@ describe('article: breaking slot', () => {
   })
 })
 
+describe('article: sibling keys', () => {
+  it('a breaking article logs no duplicate-key error (StrictMode, real slots and telemetry)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const dto = articleFor(NEWSLINE, 'story-a', withBreaking('Levee breach'))
+    installWorld(world({ items: { 'newsline-7/story-a': dto } }))
+    const { container } = renderNews('/news/newsline-7/story-a', { strict: true })
+    await screen.findByRole('heading', { level: 1, name: dto.headline })
+    expect(container.querySelector('[data-breaking-banner]')).not.toBeNull()
+    const complaints = errors.mock.calls.filter(call => /same key/i.test(call.map(String).join(' ')))
+    expect(complaints).toEqual([])
+  })
+})
+
 describe('home: the lead shows the same banner', () => {
   const lead = (outlet: typeof NEWSLINE, text: string | null) =>
     articleFor(outlet, 'lead', {
