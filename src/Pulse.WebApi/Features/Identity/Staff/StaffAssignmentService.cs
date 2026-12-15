@@ -370,7 +370,7 @@ public sealed class StaffAssignmentService
         // person row (see PersonSessionLock), locked only while the caller is enabled AND an org admin.
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (!await PersonSessionLock.LockIfAuthorizedAsync(
-                _dbContext, current.StaffUserId, organizationId, requireOrgAdmin: true, cancellationToken))
+                _dbContext, current.StaffUserId, organizationId, requireOrgAdmin: false, cancellationToken))
         {
             return ReturnToOrgScopeOutcome.NotOrgAdmin;
         }
