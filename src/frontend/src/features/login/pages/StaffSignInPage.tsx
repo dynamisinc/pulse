@@ -124,6 +124,7 @@ import {
 import { cobraTheme } from '@/theme/cobraTheme'
 import { resolveExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { completeSignIn } from '../completeSignIn'
+import { rememberStaffSignInSlug } from '@/core/auth/staffSignInSlug'
 import {
   isStaffOrgChoiceResponse,
   staffOrgChoose,
@@ -170,7 +171,16 @@ const INVALID_CREDENTIALS_MESSAGE = "Those credentials weren't recognized."
 /** AC5 — DISTINCT from the 401 copy: authenticated, but not assigned to this exercise (403). */
 const NOT_ASSIGNED_MESSAGE = "You're not assigned to this exercise. Contact your planner."
 
-/** Maps a thrown `StaffSignInError` to clear, status-aware staff-facing copy (AC4/AC5). */
+/** 429 (the per-IP sign-in limiter): fixed copy, never the server's text (#835). */
+const TOO_MANY_ATTEMPTS_MESSAGE =
+  'Too many sign-in attempts from here. Wait a minute, then try again.'
+
+/**
+ * Maps a thrown `StaffSignInError` to clear, status-aware staff-facing copy (AC4/AC5).
+ * #835 decision 5: the 401/403 split stays (a 403 is reachable only with verified credentials),
+ * but no status other than 400 echoes the server's text, so a future lock-naming body can never
+ * reach the screen: 429 has its own fixed copy, everything else the generic message.
+ */
 function friendlySignInErrorMessage(error: StaffSignInError): string {
   switch (error.status) {
     case 401:
@@ -181,11 +191,11 @@ function friendlySignInErrorMessage(error: StaffSignInError): string {
       return error.serverMessage
         ? `Sign-in could not be completed: ${error.serverMessage}`
         : 'Sign-in could not be completed.'
+    case 429:
+      return TOO_MANY_ATTEMPTS_MESSAGE
     default:
       if (error.unreachable) return UNREACHABLE_MESSAGE
-      return error.status === undefined
-        ? GENERIC_FAILURE_MESSAGE
-        : (error.serverMessage ?? 'Sign-in failed. Try again.')
+      return GENERIC_FAILURE_MESSAGE
   }
 }
 
@@ -300,7 +310,8 @@ function ExerciseBoundForm({ contextQuery, onUseEmail }: ExerciseBoundFormProps)
         if (!guard.isCurrent(generation)) return
         // Store the pair (session-scoped: staff never opt in to `persist`), forget the
         // previous identity's client state, and hand off - one shared step so staff and
-        // participant sign-in cannot drift (Gate-2 W-2).
+        // participant sign-in cannot drift (Gate-2 W-2). No org address here (#835).
+        rememberStaffSignInSlug(undefined)
         completeSignIn(
           { token: envelope.token, refreshToken: envelope.refreshToken },
           { persist: false, navigate, queryClient },
@@ -474,6 +485,8 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
       setChoice({ choose: result.choose, choiceToken: result.choiceToken })
       return
     }
+    // #835: sign-out returns to this org address (or, with no slug, to the staff sign-in).
+    rememberStaffSignInSlug(orgSlug)
     completeSignIn(
       { token: result.token, refreshToken: result.refreshToken },
       { persist: false, navigate, queryClient },

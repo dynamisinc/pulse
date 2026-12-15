@@ -83,6 +83,12 @@
  * already be live (the double-post hazard that store exists to prevent), and persisting those
  * too means persisting request state across a page life. Revisit if controllers report lost text.
  *
+ * ### Back to organization (#835)
+ * `mutate(null)` returns an org admin's session to org scope (`POST /api/staff/org-scope`). It
+ * is the same kind of server-side re-scope as a switch, so it takes exactly the same path: the
+ * same mutation scope (one at a time with every switch), the hub guard, the reload on success or
+ * an ambiguous failure, and the error on a definite refusal (403: no longer an org admin).
+ *
  * World: STAFF. Pure data hook — no UI, no COBRA.
  */
 
@@ -90,7 +96,11 @@ import { useMutation, type UseMutationResult } from '@tanstack/react-query'
 import { registerSessionReset } from '@/core/auth/sessionReset'
 import { realtimeConnection } from '@/core/realtime/connection'
 import { STAFF_ROOT_PATH } from '@/features/app-shell/staffRouting'
-import { setActiveExercise, StaffAssignmentError } from '../services/staffAssignmentsService'
+import {
+  returnToOrgScope,
+  setActiveExercise,
+  StaffAssignmentError,
+} from '../services/staffAssignmentsService'
 import type { Enrollment } from '../types'
 
 /**
@@ -205,6 +215,12 @@ function neverSettles(): Promise<never> {
   return new Promise<never>(() => {})
 }
 
+/** The `mutate` target that returns the session to org scope instead of an exercise (#835). */
+export const ORG_SCOPE_TARGET = null
+
+/** An exercise id, or {@link ORG_SCOPE_TARGET} for org scope. */
+export type ActiveExerciseTarget = string | typeof ORG_SCOPE_TARGET
+
 /**
  * Switches the caller's active exercise. `mutate(exerciseId)` / `mutateAsync(exerciseId)` run
  * the switch; on success the page reloads (see the module header), so callers' `onSuccess`
@@ -213,14 +229,14 @@ function neverSettles(): Promise<never> {
  * `StaffAssignmentError` as before.
  */
 export function useSetActiveExercise(): UseMutationResult<
-  Enrollment,
+  Enrollment | null,
   StaffAssignmentError,
-  string
+  ActiveExerciseTarget
 > {
-  return useMutation<Enrollment, StaffAssignmentError, string>({
+  return useMutation<Enrollment | null, StaffAssignmentError, ActiveExerciseTarget>({
     // One switch at a time across every instance of this hook (see "Overlapping switches").
     scope: { id: 'staff-active-exercise' },
-    mutationFn: async (exerciseId: string) => {
+    mutationFn: async (exerciseId: ActiveExerciseTarget) => {
       // A reload is already under way: this switch (queued behind the one that reloads) must
       // never POST, and must never settle (see "Once a reload has started, nothing settles").
       if (reloading) return neverSettles()
@@ -230,9 +246,14 @@ export function useSetActiveExercise(): UseMutationResult<
       void realtimeConnection.beginExerciseSwitch()
 
       // 2. No client timeout, on purpose (see the header).
-      let enrollment: Enrollment
+      let enrollment: Enrollment | null
       try {
-        enrollment = await setActiveExercise(exerciseId)
+        if (exerciseId === ORG_SCOPE_TARGET) {
+          await returnToOrgScope()
+          enrollment = null
+        } else {
+          enrollment = await setActiveExercise(exerciseId)
+        }
       } catch (error) {
         // The session ended while the POST was in flight: this switch is not ours to handle.
         if (epoch !== sessionEpoch) throw error

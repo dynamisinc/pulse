@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.Sessions;
@@ -18,7 +19,8 @@ using Pulse.WebApi.Features.Identity.RoleMatrix;
 
 /// <summary>
 /// The staff-identity slice HTTP surface (story 05): <c>POST /api/auth/staff/login</c>,
-/// <c>GET /api/staff/assignments</c>, and <c>POST /api/staff/active-exercise</c>. Exposes the composition-root
+/// <c>GET /api/staff/assignments</c>, <c>POST /api/staff/active-exercise</c>, and (identity-auth-roles/27)
+/// <c>GET</c> / <c>POST /api/staff/org-scope</c>. Exposes the composition-root
 /// extension methods the orchestrator wires into <c>Program.cs</c> (<see cref="AddStaffIdentity"/> /
 /// <see cref="MapStaffAuthEndpoints"/>); this feature never edits <c>Program.cs</c> itself. Follows the
 /// <c>Features/Social/*</c> minimal-API endpoint-extension pattern; route base <c>/api</c>.
@@ -34,6 +36,15 @@ public static class StaffAuthEndpoints
 
     /// <summary>The org-choice route (identity-auth-roles/15) — pre-auth, allowlisted.</summary>
     public const string ChooseRoute = "/api/auth/staff/login/choose";
+
+    /// <summary>
+    /// The return-to-org-scope route (identity-auth-roles/27): <c>GET</c> reads the caller's live org-admin flag,
+    /// <c>POST</c> re-binds an org admin's exercise session to org scope. Staff-world sessions only.
+    /// </summary>
+    public const string OrgScopeRoute = "/api/staff/org-scope";
+
+    /// <summary>The 403 error code of <c>POST /api/staff/org-scope</c> for a caller without the live org-admin grant.</summary>
+    public const string NotOrgAdminError = "not-org-admin";
 
     /// <summary>
     /// Registers the staff-identity slice: the provider-agnostic <see cref="IIdentityProvider"/> (Phase-1
@@ -104,7 +115,7 @@ public static class StaffAuthEndpoints
         return services;
     }
 
-    /// <summary>Maps the three staff-auth endpoints onto the given route builder.</summary>
+    /// <summary>Maps the staff-auth endpoints onto the given route builder.</summary>
     /// <param name="endpoints">The endpoint route builder.</param>
     /// <returns>The same builder, for chaining.</returns>
     public static IEndpointRouteBuilder MapStaffAuthEndpoints(this IEndpointRouteBuilder endpoints)
@@ -133,6 +144,14 @@ public static class StaffAuthEndpoints
         endpoints.MapPost("/api/staff/active-exercise", SetActiveExerciseAsync)
             .AddEndpointFilter<StaffWorldSessionFilter>();
 
+        // identity-auth-roles/27: the live org-admin flag and the return to org scope. Staff-world sessions only (a
+        // participant or read-only session is refused 401 by the filter); the org-admin grant is re-checked by the service,
+        // the POST under the caller's person-row lock.
+        endpoints.MapGet(OrgScopeRoute, GetOrgScopeAsync)
+            .AddEndpointFilter<StaffWorldSessionFilter>();
+        endpoints.MapPost(OrgScopeRoute, ReturnToOrgScopeAsync)
+            .AddEndpointFilter<StaffWorldSessionFilter>();
+
         return endpoints;
     }
 
@@ -157,8 +176,12 @@ public static class StaffAuthEndpoints
         // other body takes the exercise-bound path below, unchanged.
         if (OrgStaffLoginService.IsOrgShape(request))
         {
+            // identity-auth-roles/27: the host-resolved exercise (if any) implies the organization when no slug is sent.
             var orgResult = await orgLoginService.LoginAsync(
-                request, httpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+                request,
+                httpContext.Connection.RemoteIpAddress?.ToString(),
+                httpContext.GetHostResolvedExerciseId(),
+                cancellationToken);
             return ToResult(orgResult);
         }
 
@@ -242,6 +265,39 @@ public static class StaffAuthEndpoints
             SetActiveExerciseOutcome.NotAssigned => Results.StatusCode(StatusCodes.Status403Forbidden),
             // identity-auth-roles/16: the bare 404 (no body) for an org-scope caller's foreign or missing target.
             SetActiveExerciseOutcome.NotFound => Results.NotFound(),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
+
+    /// <summary>
+    /// Reads the caller's LIVE org-admin flag (identity-auth-roles/27): 200 <c>{"isOrgAdmin": bool}</c>, 401 without a
+    /// staff session. The frozen session shape is unchanged; the console asks this to offer "Back to organization".
+    /// </summary>
+    private static async Task<IResult> GetOrgScopeAsync(
+        StaffAssignmentService assignmentService,
+        CancellationToken cancellationToken)
+    {
+        var isOrgAdmin = await assignmentService.GetIsOrgAdminAsync(cancellationToken);
+        return isOrgAdmin is { } flag
+            ? Results.Ok(new StaffOrgScopeDto { IsOrgAdmin = flag })
+            : Results.Unauthorized();
+    }
+
+    /// <summary>
+    /// Returns the caller's session to org scope (identity-auth-roles/27): 204 on success (and when already at org scope),
+    /// 401 without a live staff session, 403 <c>{"error":"not-org-admin"}</c> without the live org-admin grant.
+    /// </summary>
+    private static async Task<IResult> ReturnToOrgScopeAsync(
+        StaffAssignmentService assignmentService,
+        CancellationToken cancellationToken)
+    {
+        var outcome = await assignmentService.ReturnToOrgScopeAsync(cancellationToken);
+        return outcome switch
+        {
+            ReturnToOrgScopeOutcome.Ok => Results.NoContent(),
+            ReturnToOrgScopeOutcome.Unauthenticated => Results.Unauthorized(),
+            ReturnToOrgScopeOutcome.NotOrgAdmin => Results.Json(
+                new StaffOrgScopeErrorDto { Error = NotOrgAdminError }, statusCode: StatusCodes.Status403Forbidden),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
     }

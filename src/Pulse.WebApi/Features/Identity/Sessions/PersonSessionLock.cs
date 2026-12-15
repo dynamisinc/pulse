@@ -30,6 +30,10 @@ using Pulse.WebApi.Data.Entities;
 ///   <item><description>a MINT (sign-in) or an exercise SWITCH locks exactly ONE person row, then inserts or re-binds
 ///   its session. Holding one row and waiting on nothing a change holds while waiting for it, it can never be part of a
 ///   person-row deadlock cycle;</description></item>
+///   <item><description>a RETURN TO ORG SCOPE (identity-auth-roles/27, <c>POST /api/staff/org-scope</c>,
+///   <c>StaffAssignmentService.ReturnToOrgScopeAsync</c>) locks exactly ONE person row — the caller, through its
+///   conditional <see cref="LockIfAuthorizedAsync"/> with the org-admin grant required — then re-binds its own session to
+///   org scope. Like a switch, it holds one row only;</description></item>
 ///   <item><description>an enrollment change locks the caller and the target (in that global order), then the
 ///   exercise's enrollment rows, then sessions; a credential change locks the issuer and the person (global order),
 ///   then its token, then sessions;</description></item>

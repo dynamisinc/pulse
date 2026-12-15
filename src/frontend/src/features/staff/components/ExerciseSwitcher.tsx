@@ -307,7 +307,7 @@ export function ExerciseSwitcher() {
           variant="body2"
           sx={{ mt: 1.5, color: 'success.main', fontWeight: 600 }}
         >
-          Switched to {switchMutation.data.exerciseName}.
+          Switched to {switchMutation.data?.exerciseName ?? 'your organization'}.
         </Typography>
       ) : null}
     </Box>

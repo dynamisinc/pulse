@@ -212,6 +212,11 @@ public sealed class RoleMatrixTests
         // ---- Self-service, staff world only (evaluators and org admins included). ----
         Probe("POST /api/staff/active-exercise", StaffWorld);
 
+        // ---- identity-auth-roles/27: return to org scope — staff world at the filter, then the LIVE org-admin grant under
+        //      the person lock (an exercise-bound staffer without it is the 403 not-org-admin). The org admin's probe is
+        //      already at org scope, so it is the idempotent 204 and writes nothing. ----
+        Probe("POST /api/staff/org-scope", OrgAdminOnly);
+
         // ---- Measurement: client telemetry from any exercise-bound session (not exercise content). An org-scope
         //      session has no exercise to attribute an event to, so it is refused. ----
         Probe("POST /api/telemetry", ExerciseBoundSessions);
