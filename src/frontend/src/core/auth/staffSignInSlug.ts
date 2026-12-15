@@ -23,13 +23,17 @@ export const STAFF_SIGN_IN_SLUG_KEY = 'pulse.staff.signInSlug'
 /** Where staff sign in when there is no stored org address (mirrors `STAFF_LOGIN_PATH`). */
 export const STAFF_SIGN_IN_FALLBACK_PATH = '/staff/login'
 
-/** The slug shape the org address accepts (the check `StaffSignInPage` applies to `/o/:slug`). */
-const SLUG_PATTERN = /^[a-z0-9-]{1,63}$/
+/**
+ * The slug shape the org address accepts: a `/o/:slug` value is trimmed and lower-cased, then
+ * shown and sent only if it matches. Shared by the sign-in page, the forgot-password page and the
+ * stored slug.
+ */
+export const ORG_SLUG_PATTERN = /^[a-z0-9-]{1,63}$/
 
 /** Remembers this tab's org address slug, or forgets it (`undefined`). Never throws. */
 export function rememberStaffSignInSlug(slug: string | undefined): void {
   try {
-    if (slug && SLUG_PATTERN.test(slug)) {
+    if (slug && ORG_SLUG_PATTERN.test(slug)) {
       window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, slug)
     } else {
       window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY)
@@ -43,7 +47,7 @@ export function rememberStaffSignInSlug(slug: string | undefined): void {
 export function storedStaffSignInSlug(): string | undefined {
   try {
     const raw = window.sessionStorage.getItem(STAFF_SIGN_IN_SLUG_KEY)
-    return raw !== null && SLUG_PATTERN.test(raw) ? raw : undefined
+    return raw !== null && ORG_SLUG_PATTERN.test(raw) ? raw : undefined
   } catch {
     return undefined
   }

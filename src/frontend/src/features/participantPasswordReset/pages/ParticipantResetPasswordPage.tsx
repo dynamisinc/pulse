@@ -60,7 +60,7 @@ const POLICY_MESSAGES: Readonly<Record<string, string>> = {
   'password-too-short': `Use at least ${PARTICIPANT_MIN_PASSWORD_LENGTH} characters.`,
   'password-too-long': 'Use no more than 128 characters.',
   'password-too-common': 'That password is too common. Choose a less guessable one.',
-  'password-contains-personal-info': 'Do not include your name, email, or username in the password.',
+  'password-contains-personal-info': 'Do not include your name or email in the password.',
 }
 
 type Phase = 'form' | 'success' | 'invalid'

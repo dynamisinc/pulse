@@ -250,7 +250,7 @@ public static class CredentialEndpoints
 
         // The floor starts once the body is read, so the answer's timing depends on nothing the server looked up.
         var start = timing.Start();
-        await AnswerUniformlyAsync(() => service.RequestAsync(request, cancellationToken), logger);
+        await AnswerUniformlyAsync(() => service.RequestAsync(request, cancellationToken), logger, cancellationToken);
         await timing.WaitForFloorAsync(start, cancellationToken);
         return Results.StatusCode(StatusCodes.Status202Accepted);
     }
@@ -271,7 +271,7 @@ public static class CredentialEndpoints
         var logger = loggerFactory.CreateLogger(typeof(CredentialEndpoints).FullName!);
 
         var start = timing.Start();
-        await AnswerUniformlyAsync(() => service.RequestAsync(request, cancellationToken), logger);
+        await AnswerUniformlyAsync(() => service.RequestAsync(request, cancellationToken), logger, cancellationToken);
         await timing.WaitForFloorAsync(start, cancellationToken);
         return Results.StatusCode(StatusCodes.Status202Accepted);
     }
@@ -281,13 +281,21 @@ public static class CredentialEndpoints
     /// logged by exception TYPE only (a message could echo the address) and the caller still gets the uniform 202, because
     /// a 500 that only a known email can reach would be exactly the oracle the route exists not to be.
     /// </summary>
-    private static async Task AnswerUniformlyAsync(Func<Task<int>> request, ILogger logger)
+    /// <remarks>
+    /// Only the REQUEST's own cancellation escapes. A provider or HttpClient timeout is also an
+    /// <see cref="OperationCanceledException"/>, and it can only happen for a known email on a mailing host, so it must be
+    /// swallowed like any other failure.
+    /// </remarks>
+    private static async Task AnswerUniformlyAsync(
+        Func<Task<int>> request,
+        ILogger logger,
+        CancellationToken requestAborted)
     {
         try
         {
             await request();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!requestAborted.IsCancellationRequested)
         {
             ForgotPasswordFailed(logger, exception.GetType().Name, null);
         }

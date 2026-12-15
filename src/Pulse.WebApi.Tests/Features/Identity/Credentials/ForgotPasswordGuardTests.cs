@@ -87,6 +87,24 @@ public sealed class ForgotPasswordGuardTests
     }
 
     [Fact]
+    public void AFullTable_RefusesNewKeys_UntilAThrottledSweepFreesTheStaleOnes()
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-15T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        var limiter = new ForgotPasswordEmailLimiter(clock);
+        for (var i = 0; i < ForgotPasswordEmailLimiter.MaxTrackedKeys; i++)
+        {
+            limiter.TryAcquire($"key-{i}").Should().BeTrue();
+        }
+
+        limiter.TryAcquire("late").Should().BeFalse("a full table admits no new key (fail closed: nothing is sent)");
+        limiter.TryAcquire("key-0").Should().BeTrue("a key already held keeps its own budget");
+
+        clock.Advance(ForgotPasswordEmailLimiter.Window);
+        limiter.TryAcquire("late").Should().BeTrue(
+            "once the window has passed, the next full-table sweep (throttled, not every call) frees the stale keys");
+    }
+
+    [Fact]
     public void LimiterKeys_AreScopedHashes_AndTheLogHandleIsShort_NeverTheAddress()
     {
         var staff = ForgotPasswordEmailLimiter.KeyFor("staff", "pat@example.com");
@@ -94,6 +112,8 @@ public sealed class ForgotPasswordGuardTests
 
         staff.Should().HaveLength(64).And.MatchRegex("^[0-9A-F]+$").And.NotContain("pat");
         participant.Should().NotBe(staff, "the staff and each exercise's participant budget are separate");
+        ForgotPasswordEmailLimiter.KeyFor("staff:acme", "pat@example.com").Should().NotBe(
+            staff, "a request naming an org slug spends that slug's budget, not the no-slug one");
         ForgotPasswordEmailLimiter.LogHandle("pat@example.com").Should().HaveLength(12).And.NotContain("pat");
     }
 

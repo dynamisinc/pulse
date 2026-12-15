@@ -223,10 +223,38 @@ public sealed partial class ParticipantCredentialAdminService
 
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            account.CredentialHash = hash;
-            account.TemporaryPasswordExpiresAt = expiresAt;
-            account.FailedLoginCount = 0;
-            account.LockedOutUntil = null;
+            // One conditional statement (as the reset path does): a Disable, or an email added, that commits between the read
+            // above and here leaves the account untouched instead of giving it a temporary password.
+            var changed = await _dbContext.Accounts
+                .Where(a => a.Id == account.Id
+                    && a.ExerciseId == staff.ExerciseId
+                    && a.DisabledAt == null
+                    && (a.Email == null || a.Email.Trim() == string.Empty))
+                .ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(a => a.CredentialHash, hash)
+                        .SetProperty(a => a.TemporaryPasswordExpiresAt, (DateTimeOffset?)expiresAt)
+                        .SetProperty(a => a.FailedLoginCount, 0)
+                        .SetProperty(a => a.LockedOutUntil, (DateTimeOffset?)null),
+                    cancellationToken);
+            if (changed != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                var current = await _dbContext.Accounts
+                    .AsNoTracking()
+                    .Where(a => a.Id == account.Id)
+                    .Select(a => new { a.DisabledAt, a.Email })
+                    .SingleOrDefaultAsync(cancellationToken);
+                if (current is null)
+                {
+                    return ParticipantCredentialAdminResult.NotFound();
+                }
+
+                return ParticipantCredentialAdminResult.Conflict(
+                    current.DisabledAt is null && !string.IsNullOrWhiteSpace(current.Email)
+                        ? AccountHasEmailError
+                        : AccountDisabledError);
+            }
 
             // A credential change (§3.3, Copilot review 5): every outstanding token of the account is void, and every live
             // session ends.

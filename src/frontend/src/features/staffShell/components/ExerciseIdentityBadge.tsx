@@ -1,9 +1,11 @@
 /**
  * features/staffShell/components/ExerciseIdentityBadge.tsx
  * ---------------------------------------------------------------------------
- * The exercise identity badge in `StaffHeader` ("Pulse UAT Pilot / CONTROLLER ·
- * SIMCELL-1"), which is also the staff EXERCISE SWITCHER when the signed-in
- * staff member holds two or more exercise assignments.
+ * The exercise identity badge in `StaffHeader` ("Pulse UAT Pilot / PLANNER ·
+ * Jane Doe": the second line is the role and the signed-in person's name, #886;
+ * the dev mock shows "CONTROLLER · SIMCELL-1"), which is also the staff EXERCISE
+ * SWITCHER when the signed-in staff member holds two or more exercise
+ * assignments, or can enter or leave an exercise from org scope (#835).
  *
  * WHY HERE (UAT 10/16): the switcher used to mount as a full panel ABOVE the
  * whole staff console (`ExerciseSwitcherSlot`), pushing the console down and
@@ -84,7 +86,7 @@ export const ORG_SCOPE_NAME = 'Organization'
 export interface ExerciseIdentityBadgeProps {
   /** Role label shown on the badge's second line, e.g. "CONTROLLER". */
   role: string
-  /** Cell / call sign shown after the role, e.g. "SIMCELL-1". */
+  /** The person's name (#886) or the dev mock's call sign, shown after the role; may be empty. */
   cell: string
 }
 

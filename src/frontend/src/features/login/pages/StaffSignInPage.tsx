@@ -124,6 +124,7 @@ import {
 import { cobraTheme } from '@/theme/cobraTheme'
 import { STAFF_FORGOT_PATH } from '@/features/app-shell/constants'
 import { resolveExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
+import { ORG_SLUG_PATTERN } from '@/core/auth/staffSignInSlug'
 import { completeSignIn } from '../completeSignIn'
 import {
   isStaffOrgChoiceResponse,
@@ -745,9 +746,6 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
     </Box>
   )
 }
-
-/** A `/o/:slug` value is trimmed and lower-cased, then shown and sent only if it looks like one. */
-export const ORG_SLUG_PATTERN = /^[a-z0-9-]{1,63}$/
 
 /** How long the page waits for the host's exercise context before falling back to email. */
 const CONTEXT_WAIT_MS = 3000

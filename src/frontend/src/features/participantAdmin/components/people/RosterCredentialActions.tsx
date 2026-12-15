@@ -89,6 +89,9 @@ export function RosterCredentialActions({ entry, timeZone = 'UTC' }: RosterCrede
   const [kind, setKind] = useState<CredentialKind | null>(null)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const openerRef = useRef<HTMLElement | null>(null)
+  // `pending` is the last render's value, so two clicks in one tick would both pass it and mint two
+  // secrets (the server keeps only the second). The ref closes that gap.
+  const inFlightRef = useRef(false)
 
   const active = kind === 'temporaryPassword' ? temporary : resetLink
   const pending = active.isPending
@@ -105,7 +108,7 @@ export function RosterCredentialActions({ entry, timeZone = 'UTC' }: RosterCrede
   }
 
   const close = () => {
-    if (pending) return
+    if (pending || inFlightRef.current) return
     // Drop the secret the moment the dialog goes: nothing keeps it.
     resetLink.reset()
     temporary.reset()
@@ -117,9 +120,11 @@ export function RosterCredentialActions({ entry, timeZone = 'UTC' }: RosterCrede
   }
 
   const confirm = () => {
-    if (pending || kind === null) return
-    if (kind === 'resetLink') resetLink.mutate(entry.id)
-    else temporary.mutate(entry.id)
+    if (pending || inFlightRef.current || kind === null) return
+    inFlightRef.current = true
+    const settle = { onSettled: () => { inFlightRef.current = false } }
+    if (kind === 'resetLink') resetLink.mutate(entry.id, settle)
+    else temporary.mutate(entry.id, settle)
   }
 
   const copy = () => {

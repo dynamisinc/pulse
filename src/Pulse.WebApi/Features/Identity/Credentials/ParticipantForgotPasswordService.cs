@@ -210,7 +210,9 @@ public sealed partial class ParticipantForgotPasswordService
                 },
                 cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // Only the request's own cancellation escapes: a provider timeout is an OperationCanceledException too, and a
+        // 500 that only a known email can reach would be an enumeration oracle.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogMailerFailed(exception.GetType().Name);
         }

@@ -172,6 +172,33 @@ public sealed class ForgotPasswordHttpTests
     }
 
     [RequiresDockerFact]
+    public async Task ParticipantForgot_WithoutAMailer_IssuesNoToken_SoAnAdminCopiedLinkStaysAlive()
+    {
+        // Decision 6, participant side: a token would void the roster's copied link, and anyone could trigger that.
+        var (org, _) = await _staff.SeedOrganizationAsync();
+        var (controller, _) = await _staff.SeedPersonAsync(org);
+        var (exercise, host) = await _participants.SeedExerciseAsync(org);
+        var account = await _participants.SeedAccountAsync(exercise);
+        var adminLink = await _participants.IssueAccountResetAsync(account.Id, org, controller);
+
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!); // the real NullPulseMailer
+        using var client = ParticipantCredentialTestWorld.HostClient(factory, host);
+
+        using (var response = await client.PostAsJsonAsync(ParticipantForgotUri, new { email = account.Email }))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        }
+
+        var tokens = await _participants.ReadTokensAsync(account.Id);
+        tokens.Should().ContainSingle("no token was issued").Which.Id.Should().Be(adminLink.Token.Id);
+        tokens[0].UsedAt.Should().BeNull("the admin-copied link was not voided");
+        factory.Logs.Messages.Should().NotContain(m => m.Contains(account.Email!, StringComparison.OrdinalIgnoreCase));
+
+        using var reset = await ParticipantCredentialTestWorld.ResetAsync(client, adminLink.RawToken, ParticipantCredentialTestWorld.NewPassword);
+        reset.StatusCode.Should().Be(HttpStatusCode.NoContent, "the copied link still redeems");
+    }
+
+    [RequiresDockerFact]
     public async Task StaffForgot_ThePerEmailLimit_SendsNothingPastThreeRequests_ButStillAnswers202()
     {
         var (org, _) = await _staff.SeedOrganizationAsync();

@@ -118,7 +118,7 @@ describe('ParticipantResetPasswordPage', () => {
     ['password-too-short', 'Use at least 8 characters.'],
     ['password-too-long', 'Use no more than 128 characters.'],
     ['password-too-common', 'That password is too common. Choose a less guessable one.'],
-    ['password-contains-personal-info', 'Do not include your name, email, or username in the password.'],
+    ['password-contains-personal-info', 'Do not include your name or email in the password.'],
     ['something-new', 'Choose a different password.'],
   ])('policy code %s shows its message and keeps the form', async (code, message) => {
     mockPost.mockRejectedValue(httpError(400, { error: code }))

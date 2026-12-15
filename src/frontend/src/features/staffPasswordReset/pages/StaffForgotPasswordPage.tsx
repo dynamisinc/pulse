@@ -40,7 +40,7 @@ import {
 } from '@/theme/styledComponents'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { STAFF_LOGIN_PATH, STAFF_ORG_LOGIN_PATH } from '@/features/app-shell/constants'
-import { ORG_SLUG_PATTERN } from '@/features/login/pages/StaffSignInPage'
+import { ORG_SLUG_PATTERN } from '@/core/auth/staffSignInSlug'
 import {
   ForgotPasswordError,
   requestStaffPasswordReset,
@@ -167,17 +167,21 @@ function ForgotBody() {
       <CobraPrimaryButton type="submit" aria-disabled={submitting} fullWidth>
         Send reset link
       </CobraPrimaryButton>
-      {submitting ? (
-        <Stack
-          direction="row"
-          role="status"
-          aria-live="polite"
-          sx={{ alignItems: 'center', gap: 1, color: 'text.secondary' }}
-        >
-          <FontAwesomeIcon icon={faCircleNotch} spin aria-hidden />
-          <Typography variant="body2">Sending…</Typography>
-        </Stack>
-      ) : null}
+      {/* Always mounted, so screen readers announce "Sending…" when it appears (a live region
+          inserted together with its text is often not read). */}
+      <Stack
+        direction="row"
+        role="status"
+        aria-live="polite"
+        sx={{ alignItems: 'center', gap: 1, color: 'text.secondary' }}
+      >
+        {submitting ? (
+          <>
+            <FontAwesomeIcon icon={faCircleNotch} spin aria-hidden />
+            <Typography variant="body2">Sending…</Typography>
+          </>
+        ) : null}
+      </Stack>
       {error ? (
         <Stack
           role="alert"

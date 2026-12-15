@@ -4,7 +4,7 @@
  * to plain text, and leave nothing behind in the list data or the DOM after the dialog closes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { configure, screen, waitFor } from '@testing-library/react'
+import { configure, fireEvent, screen, waitFor } from '@testing-library/react'
 import * as rosterService from '../../services/rosterService'
 import { RosterError } from '../../services/rosterService'
 import { useRoster } from '../../hooks/useRoster'
@@ -184,5 +184,20 @@ describe('Temporary password', () => {
     await waitFor(() =>
       expect(screen.getByTestId('roster-credential-error')).toHaveTextContent('email on file'))
     expect(screen.queryByTestId('roster-credential-secret')).not.toBeInTheDocument()
+  })
+})
+
+describe('double click', () => {
+  it('two clicks on Confirm in one tick mint ONE secret (the in-flight guard)', async () => {
+    const { user } = await renderRow(DANA)
+    await user.click(screen.getByRole('button', { name: 'Reset link for Dana Whitfield' }))
+
+    const confirm = screen.getByTestId('roster-credential-confirm')
+    // Same tick: the second click still sees the first render's `pending === false`.
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+
+    await screen.findByTestId('roster-credential-secret')
+    expect(issueResetLink).toHaveBeenCalledTimes(1)
   })
 })

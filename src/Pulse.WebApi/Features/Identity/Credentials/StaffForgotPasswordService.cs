@@ -108,7 +108,9 @@ public sealed partial class StaffForgotPasswordService
             return 0;
         }
 
-        if (!_limiter.TryAcquire(ForgotPasswordEmailLimiter.KeyFor(LimiterScope, email)))
+        // Keyed per org slug as well, so requests naming a wrong slug cannot spend the budget of the person's real one.
+        var limiterScope = slug is null ? LimiterScope : $"{LimiterScope}:{slug}";
+        if (!_limiter.TryAcquire(ForgotPasswordEmailLimiter.KeyFor(limiterScope, email)))
         {
             return 0;
         }
@@ -184,7 +186,9 @@ public sealed partial class StaffForgotPasswordService
                 },
                 cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // Only the request's own cancellation escapes: a provider timeout is an OperationCanceledException too, and a
+        // 500 that only a known email can reach would be an enumeration oracle.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             // The tokens are committed; the person can ask again (within the per-email budget). The type only: a provider
             // message could echo the recipient or the link.

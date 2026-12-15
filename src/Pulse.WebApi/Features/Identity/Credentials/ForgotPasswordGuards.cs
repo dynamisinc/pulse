@@ -100,12 +100,17 @@ public sealed class ForgotPasswordEmailLimiter
     /// <summary>How many calls pass between sweeps of stale keys.</summary>
     public const int SweepEvery = 1_000;
 
+    /// <summary>The shortest gap between sweeps forced by a full table (a full table never sweeps on every call).</summary>
+    public static readonly TimeSpan FullTableSweepInterval = TimeSpan.FromSeconds(30);
+
     /// <summary>The sliding window of the per-key budget.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
 
     private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _buckets = new(StringComparer.Ordinal);
     private readonly TimeProvider _timeProvider;
     private long _calls;
+    private long _count;
+    private long _lastFullSweepTicks = long.MinValue;
 
     /// <summary>Creates the limiter.</summary>
     /// <param name="timeProvider">The clock the window is measured on.</param>
@@ -146,19 +151,26 @@ public sealed class ForgotPasswordEmailLimiter
         ArgumentException.ThrowIfNullOrEmpty(key);
         var now = _timeProvider.GetUtcNow();
 
-        if (Interlocked.Increment(ref _calls) % SweepEvery == 0 || _buckets.Count >= MaxTrackedKeys)
+        // The size is an approximate Interlocked counter (ConcurrentDictionary.Count takes every lock), and a full table
+        // sweeps at most once per FullTableSweepInterval, so a spray of distinct emails cannot make every call walk it.
+        if (Interlocked.Increment(ref _calls) % SweepEvery == 0 || ShouldSweepFullTable(now))
         {
             Sweep(now);
         }
 
         if (!_buckets.TryGetValue(key, out var bucket))
         {
-            if (_buckets.Count >= MaxTrackedKeys)
+            if (Interlocked.Read(ref _count) >= MaxTrackedKeys)
             {
                 return false;
             }
 
-            bucket = _buckets.GetOrAdd(key, _ => new Queue<DateTimeOffset>());
+            var created = new Queue<DateTimeOffset>();
+            bucket = _buckets.GetOrAdd(key, created);
+            if (ReferenceEquals(bucket, created))
+            {
+                Interlocked.Increment(ref _count);
+            }
         }
 
         lock (bucket)
@@ -178,6 +190,23 @@ public sealed class ForgotPasswordEmailLimiter
         }
     }
 
+    private bool ShouldSweepFullTable(DateTimeOffset now)
+    {
+        if (Interlocked.Read(ref _count) < MaxTrackedKeys)
+        {
+            return false;
+        }
+
+        var last = Interlocked.Read(ref _lastFullSweepTicks);
+        if (last != long.MinValue && now.UtcTicks - last < FullTableSweepInterval.Ticks)
+        {
+            return false;
+        }
+
+        // One caller wins the sweep; the rest go on without walking the table.
+        return Interlocked.CompareExchange(ref _lastFullSweepTicks, now.UtcTicks, last) == last;
+    }
+
     private void Sweep(DateTimeOffset now)
     {
         foreach (var (key, bucket) in _buckets)
@@ -190,7 +219,10 @@ public sealed class ForgotPasswordEmailLimiter
 
             if (stale)
             {
-                _buckets.TryRemove(new KeyValuePair<string, Queue<DateTimeOffset>>(key, bucket));
+                if (_buckets.TryRemove(new KeyValuePair<string, Queue<DateTimeOffset>>(key, bucket)))
+                {
+                    Interlocked.Decrement(ref _count);
+                }
             }
         }
     }
