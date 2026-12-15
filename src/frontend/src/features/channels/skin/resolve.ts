@@ -137,9 +137,12 @@ function finalizeExt(
         continue
       }
       if (spec.type === 'color' && typeof value === 'string') {
-        const against = palette[spec.against ?? 'bg']
+        const grounds = [spec.against ?? 'bg'].flat()
         const min = spec.large ? AA_LARGE : AA_BODY
-        const ratio = contrastRatio(value, against)
+        // The WORST ground decides (a single ground is exactly the old behaviour).
+        const [against, ratio] = grounds
+          .map(ground => [palette[ground], contrastRatio(value, palette[ground])] as const)
+          .reduce((worst, next) => (next[1] < worst[1] ? next : worst))
         if (ratio < min) {
           reportSkinIssue(
             `ext-contrast:${label}:${ns}.${key}`,
