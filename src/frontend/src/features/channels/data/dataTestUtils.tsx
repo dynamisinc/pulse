@@ -136,6 +136,7 @@ export function summary(
     publishedScenarioTime: '2026-12-02T14:05:00Z',
     updatedScenarioTime: null,
     featured: false,
+    payload: {},
     ...overrides,
   }
 }
@@ -152,6 +153,7 @@ export function revisedFrame(
     revisions: [],
     headline: 'Rewritten headline',
     dek: 'New dek',
+    payload: {},
     ...overrides,
   }
 }

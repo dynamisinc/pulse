@@ -182,11 +182,8 @@ describe('home: the lead shows the same banner', () => {
       featured: false,
       publishedScenarioTime: '2026-12-02T15:30:00Z',
     })
-  /** A row as the server would send it once summaries carry `payload` (see the README). */
-  const rowWithPayload = (dto: ReturnType<typeof lead>) => ({
-    ...summaryOf(dto),
-    payload: dto.payload,
-  })
+  /** Rows now carry `payload` on the wire; `summaryOf` copies it from the full DTO. */
+  const rowWithPayload = (dto: ReturnType<typeof lead>) => summaryOf(dto)
 
   it.each([
     ['newsline-7', NEWSLINE, 'BREAKING NEWS'],
@@ -212,9 +209,13 @@ describe('home: the lead shows the same banner', () => {
     expect(banners[0]?.getAttribute('data-breaking-style')).toBe(outlet === NEWSLINE ? 'bar' : 'rule')
   })
 
-  it('rows WITHOUT payload (today\'s wire) draw no banner and nothing breaks', async () => {
+  it('rows WITHOUT payload (API behind the frontend) draw no banner, and the home still loads', async () => {
     const l = lead(NEWSLINE, 'Evacuation order')
-    installWorld(world({ lists: { 'newsline-7': [summaryOf(l), summaryOf(other(NEWSLINE))] } }))
+    const { payload: _drop, ...bare } = summaryOf(l)
+    const { payload: _drop2, ...bareOther } = summaryOf(other(NEWSLINE))
+    installWorld(world({
+      lists: { 'newsline-7': [bare as ReturnType<typeof summaryOf>, bareOther as ReturnType<typeof summaryOf>] },
+    }))
     const { container } = renderNews('/news/newsline-7', { options: quiet, strict: true })
     await screen.findAllByRole('link', { name: 'The lead story' })
     expect(container.querySelector('[data-breaking-banner]')).toBeNull()
@@ -227,6 +228,131 @@ describe('home: the lead shows the same banner', () => {
     }))
     const { container } = renderNews('/news/newsline-7', { options: quiet, strict: true })
     await screen.findAllByRole('link', { name: 'The lead story' })
+    expect(container.querySelector('[data-breaking-banner]')).toBeNull()
+  })
+})
+
+describe('home: the lead banner follows live frames', () => {
+  const KEY = 'newsline-7'
+  const leadDto = (text: string | null) =>
+    articleFor(NEWSLINE, 'lead', {
+      headline: 'The lead story',
+      featured: true,
+      publishedScenarioTime: '2026-12-02T15:00:00Z',
+      ...withBreaking(text),
+    })
+  const otherDto = articleFor(NEWSLINE, 'other', {
+    headline: 'Another story',
+    featured: false,
+    publishedScenarioTime: '2026-12-02T14:00:00Z',
+  })
+  const bannerText = (container: HTMLElement) =>
+    container.querySelector('[data-breaking-banner] p')?.textContent ?? null
+  const liveText = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('[aria-live]')).map(el => el.textContent ?? '').join('|')
+
+  it('a revise adds, changes and removes the banner with no refetch, silently', async () => {
+    const l = leadDto(null)
+    const calls = installWorld(world({ lists: { [KEY]: [summaryOf(l), summaryOf(otherDto)] } }))
+    const stream = newStream()
+    const { container } = renderNews('/news/newsline-7', {
+      options: { ...quiet, ...stream.options }, strict: true,
+    })
+    await screen.findAllByRole('link', { name: 'The lead story' })
+    expect(bannerText(container)).toBeNull()
+    const listReads = () => calls.filter(c => c.url === '/channels/news/content').length
+    const reads = listReads()
+    const regionsBefore = container.querySelectorAll('[aria-live]').length
+
+    const revise = async (text: string | null) => {
+      await act(async () => {
+        stream.connection.emit('ContentRevised', revisedFrame(l, {
+          headline: l.headline, payload: { breaking: text === null ? null : { text } },
+        }))
+        stream.frames.tick()
+      })
+    }
+    await revise('Shelter-in-place ordered')
+    await waitFor(() => expect(bannerText(container)).toBe('Shelter-in-place ordered'))
+    await revise('Shelter order lifted for zone 2')
+    await waitFor(() => expect(bannerText(container)).toBe('Shelter order lifted for zone 2'))
+    // One banner only, above the lead, and no second announcement alongside "N new stories".
+    expect(container.querySelectorAll('[data-breaking-banner]')).toHaveLength(1)
+    await act(async () => {
+      await new Promise(r => setTimeout(r, BREAKING_ANNOUNCE_DELAY_MS + 100))
+    })
+    expect(liveText(container)).not.toContain('Shelter')
+    expect(container.querySelectorAll('[aria-live]').length).toBe(regionsBefore)
+
+    await revise(null)
+    await waitFor(() => expect(bannerText(container)).toBeNull())
+    expect(container.querySelector('[data-breaking-banner]')).toBeNull()
+    expect(listReads()).toBe(reads)
+  })
+
+  it('a revise frame without payload (old API) leaves the lead banner as it was', async () => {
+    const l = leadDto('Levee breach')
+    installWorld(world({ lists: { [KEY]: [summaryOf(l), summaryOf(otherDto)] } }))
+    const stream = newStream()
+    const { container } = renderNews('/news/newsline-7', {
+      options: { ...quiet, ...stream.options }, strict: true,
+    })
+    await waitFor(() => expect(bannerText(container)).toBe('Levee breach'))
+    const { payload: _omit, ...bare } = revisedFrame(l, { headline: 'Lead, rewritten' })
+    await act(async () => {
+      stream.connection.emit('ContentRevised', bare)
+      stream.frames.tick()
+    })
+    await screen.findAllByRole('link', { name: 'Lead, rewritten' })
+    expect(bannerText(container)).toBe('Levee breach')
+  })
+
+  it('a breaking story published while scrolled waits behind the button, then brings its banner', async () => {
+    const l = leadDto(null)
+    installWorld(world({ lists: { [KEY]: [summaryOf(l), summaryOf(otherDto)] } }))
+    const stream = newStream()
+    const { container } = renderNews('/news/newsline-7', {
+      options: { ...quiet, ...stream.options }, strict: true,
+    })
+    await screen.findAllByRole('link', { name: 'The lead story' })
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 600 })
+    fireEvent.scroll(window)
+    const fresh = articleFor(NEWSLINE, 'fresh', {
+      headline: 'Fresh breaking story',
+      featured: true,
+      publishedScenarioTime: '2026-12-02T16:00:00Z',
+      ...withBreaking('Bridge closed'),
+    })
+    act(() => {
+      stream.connection.emit('ContentPublished', summaryOf(fresh))
+      stream.frames.tick()
+    })
+    const button = await screen.findByTestId('new-stories')
+    // Pending: not on the page, so no banner yet and the lead has not moved.
+    expect(screen.queryByText('Fresh breaking story')).toBeNull()
+    expect(bannerText(container)).toBeNull()
+    fireEvent.click(button)
+    await screen.findAllByRole('link', { name: 'Fresh breaking story' })
+    expect(bannerText(container)).toBe('Bridge closed')
+    expect(within(screen.getByTestId('lead-story')).getByRole('heading', { level: 2 }))
+      .toHaveTextContent('Fresh breaking story')
+  })
+
+  it('a published frame WITHOUT payload (old API) is accepted and draws no banner', async () => {
+    installWorld(world({ lists: { [KEY]: [summaryOf(leadDto(null))] } }))
+    const stream = newStream()
+    const { container } = renderNews('/news/newsline-7', {
+      options: { ...quiet, ...stream.options }, strict: true,
+    })
+    await screen.findAllByRole('link', { name: 'The lead story' })
+    const { payload: _omit, ...bare } = summaryOf(articleFor(NEWSLINE, 'old', {
+      headline: 'Old API story', publishedScenarioTime: '2026-12-02T09:00:00Z',
+    }))
+    act(() => {
+      stream.connection.emit('ContentPublished', bare)
+      stream.frames.tick()
+    })
+    await screen.findAllByRole('link', { name: 'Old API story' })
     expect(container.querySelector('[data-breaking-banner]')).toBeNull()
   })
 })

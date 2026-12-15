@@ -22,7 +22,8 @@
  *   - revised / retracted: applied BY ID, wherever the row is, whatever outlet
  *     it came from (a child outlet's row sits in its parent's list). A frame for
  *     an id not in the list is a no-op. Revised overwrites headline / dek /
- *     Updated stamp (lists show no body). Retracted REMOVES the row: a list is
+ *     Updated stamp / payload (lists show no body; a frame without `payload` keeps the
+ *     row's). Retracted REMOVES the row: a list is
  *     published-only, so the "tombstone" of a list is its absence.
  *
  * ITEM RULES
@@ -41,7 +42,7 @@ import type {
   ChannelContentSummaryDto,
   ChannelContentTombstoneDto,
   ContentRetractedDto,
-  ContentRevisedDto,
+  ContentRevisedWire,
 } from '../contract'
 import type { ContentListFilters } from './contentApi'
 
@@ -128,7 +129,7 @@ export function insertPublished(
 }
 
 /** Applies a `ContentRevised` frame's list-visible fields to the row with that id. */
-export function applyRevised(data: ContentListData, frame: ContentRevisedDto): ContentListData {
+export function applyRevised(data: ContentListData, frame: ContentRevisedWire): ContentListData {
   return mapPages(data, items =>
     items.some(row => row.id === frame.id)
       ? items.map(row =>
@@ -138,6 +139,8 @@ export function applyRevised(data: ContentListData, frame: ContentRevisedDto): C
             headline: frame.headline,
             dek: frame.dek,
             updatedScenarioTime: frame.updatedScenarioTime,
+            // Absent = an API that predates the field: keep the row's payload, never wipe it.
+            payload: frame.payload ?? row.payload,
           }
           : row,
       )

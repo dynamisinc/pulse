@@ -72,6 +72,7 @@ function toSummary(item: ChannelContentDto): ChannelContentSummaryDto {
     publishedScenarioTime: item.publishedScenarioTime,
     updatedScenarioTime: item.updatedScenarioTime,
     featured: item.featured,
+    payload: item.payload,
   }
 }
 

@@ -23,6 +23,8 @@ import {
   isIsoScenarioTime,
   isLinkPreviewDto,
   isOutletDto,
+  normalizeContentList,
+  normalizeSummary,
 } from './guards'
 import type { ContentMediaDto } from './types'
 
@@ -161,6 +163,46 @@ describe('content guards', () => {
     })).toBe(false)
     expect(isLinkPreviewDto({ title: 'T', sourceName: 'S', permalink: '/news/a/b' })).toBe(true)
     expect(isLinkPreviewDto({ title: 'T', sourceName: 'S', permalink: 'https://x.test/a' })).toBe(false)
+  })
+
+  describe('payload on a summary row and a revised frame', () => {
+    const { payload: _p, ...rowWithoutPayload } = MOCK_PUBLISHED_ARTICLE
+    const frame = {
+      id: 'x', channelId: 'news', permalink: '/news/a/b', updatedScenarioTime: '2026-12-02T14:32:00Z',
+      revisions: [], headline: 'H', dek: null,
+    }
+
+    it('accepts a row without payload (deploy gap) and normalises it to {} at the boundary', () => {
+      expect(isChannelContentSummaryDto(rowWithoutPayload)).toBe(true)
+      const list = { items: [rowWithoutPayload], nextCursor: null }
+      expect(isChannelContentListDto(list)).toBe(true)
+      if (!isChannelContentListDto(list)) return
+      expect(normalizeContentList(list).items[0]?.payload).toEqual({})
+      if (!isChannelContentSummaryDto(rowWithoutPayload)) return
+      expect(normalizeSummary(rowWithoutPayload).payload).toEqual({})
+    })
+
+    it('normalising leaves a row that has a payload untouched (same reference)', () => {
+      const list = { items: [MOCK_PUBLISHED_ARTICLE], nextCursor: null }
+      expect(normalizeContentList(list)).toBe(list)
+    })
+
+    it('accepts a revised frame without payload, and with an object payload', () => {
+      expect(isContentRevisedDto(frame)).toBe(true)
+      expect(isContentRevisedDto({ ...frame, payload: {} })).toBe(true)
+      expect(isContentRevisedDto({ ...frame, payload: { breaking: null } })).toBe(true)
+    })
+
+    it.each([null, 'x', 7, true, ['a']])('rejects a present non-object payload %j', bad => {
+      expect(isChannelContentSummaryDto({ ...MOCK_PUBLISHED_ARTICLE, payload: bad })).toBe(false)
+      const items = [{ ...MOCK_PUBLISHED_ARTICLE, payload: bad }]
+      expect(isChannelContentListDto({ items, nextCursor: null })).toBe(false)
+      expect(isContentRevisedDto({ ...frame, payload: bad })).toBe(false)
+    })
+
+    it('the FULL read stays strict: it has always carried payload', () => {
+      expect(isChannelContentDto(rowWithoutPayload)).toBe(false)
+    })
   })
 
   it('a staff read accepts draft status with no participant state', () => {

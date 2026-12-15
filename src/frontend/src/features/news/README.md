@@ -86,27 +86,30 @@ set 150 ms after the region is inserted (a region inserted already holding text 
 spoken); a quick A -> B speaks only B. It is NOT `LiveRegionAnnouncer` itself (that component only
 says "N new stories"); it follows its contract (polite, atomic, text only, coalesced).
 
-**Breaking on the home: BLOCKED on the wire.** The home's rows are `ChannelContentSummaryDto`,
-which has no `payload`, so on the real wire the lead never shows a banner today. Everything is
-wired and tested with rows that DO carry `payload` (`NewsChannel.breaking.test.tsx`); nothing is
-faked. What the server must add:
+**Breaking on the home.** List rows (`ChannelContentSummaryDto`) and the `ContentPublished` /
+`ContentRevised` frames carry `payload`: always an object, the same participant-safe projection the
+full read has (`{}` when a kind has none; an article's is `{ breaking: { text } | null, dateline,
+slugCode }`). `HomeItem` is now just the summary type. The lead's banner is drawn by
+`renderLeadBreaking` -> `LeadBreakingBanner` from `lead.payload`, through the same `BreakingBanner`
+the article uses; the section page has no banner by design.
 
-- Server: `ChannelContentSummaryDto` (`src/Pulse.WebApi/Features/Channels/Contracts/ChannelContentDtos.cs`,
-  `record ChannelContentSummaryDto`, line ~196) needs `Payload` (`JsonObject`, the kind's
-  participant projection, exactly what `ChannelContentDto.Payload` carries; the C# records are
-  flat, so add it to the summary record as its own property). Populate it where summaries are
-  built: `ParticipantContentProjector.Summary` (list rows, `Content/Read/`, line ~175) and
-  `ContentProjector.ToSummaryAsync` (the `ContentPublished` frame, `Content/Publish/`, line ~105),
-  through the same `ProjectPayload` the item read uses.
-- Frontend: `ChannelContentSummaryDto` and `CHANNEL_CONTENT_SUMMARY_KEYS` in
-  `features/channels/contract/types.ts`, plus `wireContract.json` (foundation-owned; both sides
-  read it). `HomeItem` (`home/homeModel.ts`, `ChannelContentSummaryDto & { payload? }`) then
-  collapses to the summary type.
-- Also for LIVE home updates: `ContentRevisedDto` (same two files) carries no payload, so a
-  payload-only revise cannot update a list row; `applyRevised` would need the payload (or the
-  list must refetch on revise). Until then a home list shows breaking only as of its last read.
-  Smaller alternative the server may prefer: a single `breaking: { text } | null` on the summary;
-  then `breakingTextOf` would read that field for list rows.
+- Live: `applyRevised` (`channels/data/streamMerge.ts`) patches the matching row's `payload` with
+  headline / dek / Updated stamp, so a revise that sets, changes or clears breaking updates a
+  mounted home with no refetch. A frame without `payload` leaves the row's payload alone.
+- Arrivals: a published breaking story follows the home's normal arrival rules (waits behind "N new
+  stories" for a scrolled reader) and brings its banner with it when it becomes the lead.
+- Announcements: the home banner is SILENT on purpose. The article's `BreakingSlot` owns the
+  polite announcement; the home's only live region is the "N new stories" count, so nothing is
+  announced twice. A banner that appears on an open home is therefore not spoken (a follow-up if
+  wanted; it would need one polite region owned by the home, not a second one per banner).
+- Deploy gap (frontend ahead of the API): rows and frames without `payload` are accepted. List
+  rows and `ContentPublished` frames are normalised to `payload: {}` once, where they enter
+  (`fetchContentPage` and the stream hook, via `normalizeContentList` / `normalizeSummary` in
+  `channels/contract/guards.ts`), so nothing downstream sees an optional one. A `ContentRevised`
+  frame without `payload` is not turned into `{}` (that would wipe a banner); the merge keeps the
+  row's payload. Net effect: no breaking banner on a list-driven home until the API ships, no
+  blank home. A present but non-object `payload` (null, string, array) is malformed and fails
+  closed like any other bad field.
 
 ## Featured (story 07 wiring)
 
