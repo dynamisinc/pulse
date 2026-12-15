@@ -250,10 +250,10 @@ public sealed partial class ParticipantCredentialAdminService
                     return ParticipantCredentialAdminResult.NotFound();
                 }
 
+                // Disabled wins; otherwise the only other way to lose the update is an email (SQL TRIM strips spaces only,
+                // so a tab- or newline-only address lands here too and is still "has an email", never "disabled").
                 return ParticipantCredentialAdminResult.Conflict(
-                    current.DisabledAt is null && !string.IsNullOrWhiteSpace(current.Email)
-                        ? AccountHasEmailError
-                        : AccountDisabledError);
+                    current.DisabledAt is not null ? AccountDisabledError : AccountHasEmailError);
             }
 
             // A credential change (§3.3, Copilot review 5): every outstanding token of the account is void, and every live

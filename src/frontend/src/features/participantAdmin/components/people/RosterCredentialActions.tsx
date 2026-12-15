@@ -101,6 +101,8 @@ export function RosterCredentialActions({ entry, timeZone = 'UTC' }: RosterCrede
 
   const open = (next: CredentialKind, opener: HTMLElement) => {
     openerRef.current = opener
+    // A reset drops any per-call onSettled, so the guard starts clear with each dialog.
+    inFlightRef.current = false
     resetLink.reset()
     temporary.reset()
     setCopyState('idle')
