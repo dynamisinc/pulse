@@ -33,7 +33,9 @@ public sealed class WeatherRawSqlFilterGuardTests
         var sql = Compose(WeatherCandidateQueries.ProductSource(db, NowSentinel)).ToQueryString();
 
         AssertCentralFilter(sql);
-        Body(sql).Should().NotContain("2026-12-02", "the scenario now is a parameter, never an inlined literal");
+        Body(sql).Should().NotMatchRegex(
+            @"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|\d{1,2}:\d{2}:\d{2}",
+            "the scenario now is a parameter, never an inlined date literal in any format");
         Body(sql).Should().Contain("JSON_VALUE", "this is the raw-SQL source, not the plain DbSet");
     }
 
@@ -64,8 +66,9 @@ public sealed class WeatherRawSqlFilterGuardTests
     private static void AssertCentralFilter(string sql)
     {
         var body = Body(sql);
+        sql.Should().MatchRegex(@"(?m)^DECLARE @", "the values must be parameters, so ToQueryString declares them");
         body.Should().MatchRegex(
-            @"\[ExerciseId\] = @ef_filter__\w+",
+            @"\[ExerciseId\] = @\w*ef_filter\w*",
             "EF must wrap the raw SQL as a subquery under the central exercise filter (COR-001); SQL: {0}",
             sql);
         body.Should().Contain("[DeletedAt] IS NULL", "the central soft-delete filter applies to the content row; SQL: {0}", sql);

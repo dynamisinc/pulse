@@ -28,6 +28,7 @@ public static class SqlApplicationLock
             throw new InvalidOperationException("A transaction-owned application lock needs an open transaction.");
         }
 
+        // raw-sql-exempt(NoTableAccess): one literal that only EXECs sp_getapplock (a transaction-owned lock); it reads and writes no table, and its values are parameters.
         var result = await database
             .SqlQuery<int>(
                 $"""

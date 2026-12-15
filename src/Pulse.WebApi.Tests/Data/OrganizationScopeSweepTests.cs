@@ -292,26 +292,17 @@ public sealed class OrganizationScopeSweepTests
         // The two ways to reach the same table without naming the DbSet property, which the main sweep
         // therefore cannot see. Set<T>() of a swept entity is banned outright. Raw SQL (every EF Core 10 entry point,
         // RawSqlExemptions.RawSqlCall) is banned unless it carries a reasoned, inventoried
-        // `raw-sql-exempt(<Reason>)` marker (RawSqlExemptions; product-owner decision 2026-12-15). The one file
-        // carve-out is the same one ActiveEnrollmentSweepTests has always had: Data/SqlApplicationLock.cs, whose
-        // sp_getapplock reads no table, and only while that file names none of the swept entities.
+        // `raw-sql-exempt(<Reason>)` marker (RawSqlExemptions; product-owner decision 2026-12-15). There is no file
+        // carve-out: the application lock passes as NoTableAccess, whose SQL text is checked to reach no table.
         var entityNames = UnfilteredOrgOwnedEntityNames();
         var pattern = new Regex(
             @"\bSet\s*<\s*(?:[\w.]+\.)?(?:" + string.Join("|", entityNames.Select(Regex.Escape)) + @")\s*>",
             RegexOptions.CultureInvariant);
 
         var files = ProductionSourceFiles();
-        var offenders = RawSqlExemptions.Violations(files, IsSqlApplicationLock);
+        var offenders = RawSqlExemptions.Violations(files);
         foreach (var (relativePath, lines) in files)
         {
-            if (IsSqlApplicationLock(relativePath))
-            {
-                lines.Should().NotContain(
-                    line => entityNames.Any(name => line.Contains(name, StringComparison.Ordinal)),
-                    "SqlApplicationLock is exempt only because its raw SQL reaches no table");
-                continue;
-            }
-
             for (var i = 0; i < lines.Length; i++)
             {
                 var code = StripLineComment(lines[i]);
@@ -338,9 +329,6 @@ public sealed class OrganizationScopeSweepTests
             + "Offending site(s): " + string.Join(" | ", offenders));
     }
 
-    /// <summary>The carve-out shared with <c>ActiveEnrollmentSweepTests</c>: <c>Data/SqlApplicationLock.cs</c> reads no table.</summary>
-    private static bool IsSqlApplicationLock(string relativePath) =>
-        relativePath.Replace('\\', '/').EndsWith("Data/SqlApplicationLock.cs", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
     public void TheSweptEntitySet_IsTheUnfilteredOrgOwnedOne_SoTheGuardCannotQuietlyCoverNothing()

@@ -44,18 +44,42 @@
     `OrganizationScopeSweepTests` enforces this over the whole production tree: an unconstrained read must
     either take the constraint or carry an `// org-scope-exempt(<Reason>): <why>` marker from a fixed
     vocabulary, and the exemption count is pinned so a new one cannot land unreviewed.
-  - **Raw SQL (product-owner decision 2026-12-15).** `OrganizationScopeSweepTests` and `ActiveEnrollmentSweepTests`
-    reject every EF Core raw-SQL entry point (`FromSql`, `FromSqlRaw`, `FromSqlInterpolated`, `SqlQuery`, `SqlQueryRaw`,
-    `ExecuteSql`, `ExecuteSqlRaw`, `ExecuteSqlInterpolated`, and their async forms). A call is accepted only when all of
-    these hold:
-    - It carries `// raw-sql-exempt(<Reason>): <why>` on its line or in the comment lines directly above it.
-    - The reason comes from a closed vocabulary. Today that is only `ExerciseFilteredComposable`: a composable `FromSql`
-      over an `IExerciseScoped` entity's own table, so EF keeps the central filter and every value is a parameter.
-    - The file's call count matches the pinned inventory in `src/Pulse.WebApi.Tests/Data/RawSqlExemptions.cs`.
-
-    A marker with no call fails, and so does an unknown reason. A new `ExerciseFilteredComposable` site also needs a
-    `ToQueryString()` guard like `WeatherRawSqlFilterGuardTests`. The only carve-out is `Data/SqlApplicationLock.cs`,
-    whose `sp_getapplock` reads no table; it predates the marker.
+  - **Raw SQL (product-owner decision 2026-12-15; hardened after review).** Both `OrganizationScopeSweepTests` and
+    `ActiveEnrollmentSweepTests` apply one shared rule (`src/Pulse.WebApi.Tests/Data/RawSqlExemptions.cs`).
+    - **What is swept.** Production source is read through a small C# lexer (`CSharpSourceLexer`). The lexer ignores
+      string literals of every form (regular, verbatim, interpolated, raw, char) and block comments, so `"http://x"` cannot
+      hide code, and a marker counts only inside a real `//` comment.
+    - **Raw SQL** means every EF Core raw-SQL entry point: `FromSql`, `FromSqlRaw`, `FromSqlInterpolated`, `SqlQuery`,
+      `SqlQueryRaw`, `ExecuteSql`, `ExecuteSqlRaw`, `ExecuteSqlInterpolated`, and their async forms. Each call is counted,
+      even when two share a line.
+    - **Raw ADO.NET** is banned outright, with no exemption: `GetDbConnection`, `CreateCommand`, `DbCommand`, `SqlCommand`,
+      `new SqlConnection`, `ExecuteReader` / `ExecuteNonQuery` / `ExecuteScalar`, and Dapper-style `Query*` / `Execute*` on a
+      receiver whose name looks like a connection. The project must also reference no Dapper.
+    - **When a raw-SQL call is accepted.** All of these must hold:
+      - It claims its own `// raw-sql-exempt(<Reason>): <why, 20+ characters>` marker. The marker goes on the call's line,
+        on the statement's earlier lines, or in the comment lines directly above the statement. One marker covers one call.
+      - The reason is in the closed vocabulary below, and that reason's automatic check passes.
+      - The count per exact repository-relative path and reason equals the pinned inventory.
+    - **What fails.** A marker that no call claims, an unknown reason, and any count mismatch all fail. There is no file
+      carve-out.
+    - **`ExerciseFilteredComposable` enforces automatically:**
+      - The method is `FromSql` or `FromSqlInterpolated`.
+      - The receiver is `<x>.<DbSet>` or `Set<T>()` whose entity implements `IExerciseScoped`, resolved from
+        `PulseDbContext`'s DbSet properties.
+      - The statement contains no `IgnoreQueryFilters`.
+      - The inventory entry names `ToQueryString` guard tests that exist as xUnit facts. For weather, these are
+        `WeatherRawSqlFilterGuardTests`, which assert that the filter predicates are present and that no value is a literal.
+    - **`NoTableAccess` enforces automatically:**
+      - The SQL argument is one string literal: no concatenation or variable, and holes only in the parameterized forms.
+      - The literal only EXECs `sp_getapplock` / `sp_releaseapplock`.
+      - The literal contains no `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE`, `INSERT`, `MERGE` or `sp_executesql`.
+      - Used by `Data/SqlApplicationLock.cs`.
+    - **What a human reviewer of a new exemption must still check:**
+      - The receiver really is the `IExerciseScoped` DbSet, not a local variable that happens to share its name.
+      - Nothing is concatenated into the SQL or built outside the literal.
+      - No `IgnoreQueryFilters` is applied later through another variable.
+      - A `ToQueryString` guard exists for the new site and actually asserts the filter.
+    - **Known limit.** A method invoked by a string-built name or through reflection is out of reach of a source sweep.
   - Scope comes from `IOrganizationContext`, the authenticated staff user's own `StaffUser.OrganizationId`,
     or the server-resolved exercise's `OrganizationId` — **never** a request body, route or query value.
   - `Data/Extensions/ExerciseScopingServiceCollectionExtensions.cs` — `AddExerciseScoping()` (wired).
