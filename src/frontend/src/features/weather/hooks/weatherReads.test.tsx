@@ -19,7 +19,16 @@ import {
 } from '../contract'
 import { USE_MOCK_WEATHER, weatherSiteMockAdapter } from '../mocks'
 import { fetchWeatherSite, fetchWeatherSummary, fetchWeatherZones } from '../services'
-import { useWeatherSite, useWeatherSummary, useZones, weatherSiteKey, weatherZonesKey } from '.'
+import { contentItemKey, contentListKey, outletsKey } from '@/features/channels/data/queryKeys'
+import {
+  useWeatherSite,
+  useWeatherSummary,
+  useZones,
+  weatherReadKey,
+  weatherSiteKey,
+  weatherSummaryKey,
+  weatherZonesKey,
+} from '.'
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
@@ -89,7 +98,8 @@ describe('service: 404 vs error vs bad shape', () => {
     await fetchWeatherZones()
     for (const [path, config] of get.mock.calls) {
       expect(path).toMatch(/^\/weather\/(site|summary|zones)$/)
-      expect(JSON.stringify([path, (config as { params?: unknown } | undefined)?.params])).not.toMatch(/ex-1|exercise/i)
+      const params = (config as { params?: unknown } | undefined)?.params
+      expect(JSON.stringify([path, params])).not.toMatch(/ex-1|exercise/i)
     }
   })
 })
@@ -143,5 +153,63 @@ describe('hooks', () => {
     expect(client.getQueryData(weatherSiteKey('ex-2', 'harbor-point'))).toBeUndefined()
     expect(client.getQueryData(weatherSiteKey('ex-1', null))).toBeUndefined()
     expect(weatherZonesKey('ex-1')).not.toEqual(weatherZonesKey('ex-2'))
+  })
+
+  it('the read root matches no foundation weather key, and every read key sits under it', () => {
+    const root = weatherReadKey('ex-1')
+    const under = (key: readonly unknown[]) => root.every((part, i) => key[i] === part)
+    expect(under(outletsKey('ex-1', 'weather'))).toBe(false)
+    expect(under(contentListKey('ex-1', 'weather', {}))).toBe(false)
+    expect(under(contentItemKey('ex-1', 'weather', 'weather-desk', 'x'))).toBe(false)
+    expect(under(weatherSiteKey('ex-1', null))).toBe(true)
+    expect(under(weatherSummaryKey('ex-1', 'harbor-point'))).toBe(true)
+    expect(under(weatherZonesKey('ex-1'))).toBe(true)
+  })
+
+  it('an empty zone means the default zone, in the key and the fetch', async () => {
+    const get = vi.spyOn(api, 'get')
+    const { Wrapper, client } = makeWrapper()
+    const site = renderHook(() => useWeatherSite(''), { wrapper: Wrapper })
+    const summary = renderHook(() => useWeatherSummary(''), { wrapper: Wrapper })
+    await waitFor(() => expect(site.result.current.status).toBe('ready'))
+    await waitFor(() => expect(summary.result.current.status).toBe('ready'))
+    expect(client.getQueryData(weatherSiteKey('ex-1', null))).toBeDefined()
+    expect(client.getQueryData(weatherSummaryKey('ex-1', null))).toBeDefined()
+    for (const [, config] of get.mock.calls) {
+      expect((config as { params?: unknown } | undefined)?.params).toBeUndefined()
+    }
+  })
+
+  it('options: onRead runs first in every read; refetchOnMount is honoured', async () => {
+    const onRead = vi.fn()
+    const { Wrapper } = makeWrapper() // staleTime 60 s
+    const first = renderHook(() => useWeatherSite('harbor-point', { onRead }), { wrapper: Wrapper })
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    expect(onRead).toHaveBeenCalledTimes(1)
+    const [signal, key] = onRead.mock.calls[0] as [unknown, unknown]
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(key).toEqual(weatherSiteKey('ex-1', 'harbor-point'))
+    first.unmount()
+
+    // Default options: a fresh cache is NOT refetched on a remount.
+    const plain = renderHook(() => useWeatherSite('harbor-point', { onRead }), { wrapper: Wrapper })
+    await waitFor(() => expect(plain.result.current.status).toBe('ready'))
+    expect(onRead).toHaveBeenCalledTimes(1)
+    plain.unmount()
+
+    // 'always': it is.
+    const always = renderHook(
+      () => useWeatherSite('harbor-point', { onRead, refetchOnMount: 'always' }),
+      { wrapper: Wrapper },
+    )
+    await waitFor(() => expect(onRead).toHaveBeenCalledTimes(2))
+    always.unmount()
+
+    const summaryRead = vi.fn()
+    const summary = renderHook(() => useWeatherSummary(undefined, { onRead: summaryRead }), {
+      wrapper: Wrapper,
+    })
+    await waitFor(() => expect(summary.result.current.status).toBe('ready'))
+    expect(summaryRead).toHaveBeenCalledTimes(1)
   })
 })

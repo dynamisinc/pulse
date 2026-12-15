@@ -1,7 +1,7 @@
 /**
  * features/weather/hooks/useZones.ts
  * ---------------------------------------------------------------------------
- * `useZones()`: the exercise's enabled weather zones, in display order
+ * `useZones()`: the exercise's live (not deleted) weather zones, in display order
  * (weather-source story 02 route, mirrored by story 03, #754;
  * `GET /api/weather/zones`). Shared by the site's zone picker (08) and the
  * portal tile (10). Result: `{ status, zones, isFetching, error, refetch }`

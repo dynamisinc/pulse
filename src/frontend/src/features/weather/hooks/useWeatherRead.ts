@@ -22,13 +22,32 @@ export interface WeatherReadState<T> {
   readonly refetch: () => Promise<unknown>
 }
 
+/**
+ * Optional behaviour a layering story (08, 10) adds; omitted = the plain read.
+ * - `onRead(signal, queryKey)`: called FIRST in every `queryFn` run, before the request. Story 08
+ *   passes `(signal, key) => stampRead(queryClient, key, signal, true)` (channels
+ *   `readConfirmation.ts`) so it can fail closed on a cached site.
+ * - `refetchOnMount`: defaults to React Query's (`true`: refetch only when stale); 08 passes
+ *   `'always'`, as `useContentItem` does.
+ */
+export interface WeatherReadOptions {
+  readonly onRead?: (signal: AbortSignal, queryKey: QueryKey) => void
+  readonly refetchOnMount?: boolean | 'always'
+}
+
 export function useWeatherRead<T>(
   queryKey: QueryKey,
   read: (signal: AbortSignal) => Promise<WeatherReadResult<T>>,
+  options: WeatherReadOptions = {},
 ): WeatherReadState<T> {
+  const { onRead, refetchOnMount } = options
   const { data, isError, isFetching, error, refetch } = useQuery({
     queryKey,
-    queryFn: ({ signal }) => read(signal),
+    queryFn: ({ signal }) => {
+      onRead?.(signal, queryKey)
+      return read(signal)
+    },
+    ...(refetchOnMount === undefined ? {} : { refetchOnMount }),
   })
   return useMemo(() => {
     let status: ChannelReadStatus = 'loading'

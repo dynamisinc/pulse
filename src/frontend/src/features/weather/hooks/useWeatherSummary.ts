@@ -11,17 +11,25 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import type { WeatherSummaryDto } from '../contract'
 import { fetchWeatherSummary } from '../services/weatherSiteService'
 import { weatherSummaryKey } from './weatherQueryKeys'
-import { useWeatherRead, type WeatherReadState } from './useWeatherRead'
+import { useWeatherRead, type WeatherReadOptions, type WeatherReadState } from './useWeatherRead'
 
 export interface UseWeatherSummaryResult extends Omit<WeatherReadState<WeatherSummaryDto>, 'data'> {
   readonly summary: WeatherSummaryDto | undefined
 }
 
-/** @param zone A zone slug; omit for the exercise's default zone. */
-export function useWeatherSummary(zone?: string): UseWeatherSummaryResult {
+/**
+ * @param zone A zone slug; omit (or pass '') for the exercise's default zone.
+ * @param options Optional `onRead` / `refetchOnMount` for read confirmation (see README).
+ */
+export function useWeatherSummary(
+  zone?: string,
+  options?: WeatherReadOptions,
+): UseWeatherSummaryResult {
   const { exerciseId } = useExerciseContext()
-  const { data, ...rest } = useWeatherRead(weatherSummaryKey(exerciseId, zone ?? null), signal =>
-    fetchWeatherSummary(zone, signal),
+  const { data, ...rest } = useWeatherRead(
+    weatherSummaryKey(exerciseId, zone || null),
+    signal => fetchWeatherSummary(zone || undefined, signal),
+    options,
   )
   return { ...rest, summary: data }
 }
