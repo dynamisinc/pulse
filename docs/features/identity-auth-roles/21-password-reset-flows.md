@@ -26,6 +26,20 @@ Staff and participants need to recover access without Dynamis support ([`docs/de
 ### Copilot review 5 fold (2026-10-16)
 - [ ] Any credential change (reset, invite redeemed, temporary password set, password change) invalidates, in the same transaction, **every** outstanding `CredentialToken` of both purposes for that identity, and every unconsumed `LoginChoiceCandidate`. Tests cover reset followed by redeeming an older invite, an older reset link and an older org choice; all three fail.
 
+### Decisions (Tom, 2026-12-15; signin-polish)
+6. **No mailer, no token.** Forgot-password (staff and participant) always answers 202. When `IPulseMailer` is not
+   configured it issues NO token (issuing one would void an admin-copied reset link, which anyone could trigger) and
+   never shows a link; the page tells the person to ask their org admin (staff) or exercise controller (participant).
+   Real delivery is #895 (ACS credential mailer), plugged in behind `IPulseMailer`.
+7. **Participant admin reset** by a planner or controller is a copy-link shown once, like the staff reset; it is also
+   emailed once a mailer is configured.
+8. **Temporary password.** Stored hashed in `Account.CredentialHash` with one new nullable expiry column (72 h). A
+   sign-in with it mints no session: the server verifies it, voids it and returns a short-lived reset-purpose token,
+   and the participant page asks for a new password, set through `POST /api/auth/password/reset`. Abandoning the
+   change needs a new temporary password. The migration follows the UAT quiet-window rule.
+9. **#662 is not a blocker.** Forgot-password does no KDF work; it has a wall-clock floor, a per-IP limiter and an
+   in-memory per-email-hash limit. Participant forgot honours the exercise's `SignInMethods` Password bit.
+
 ## Out of Scope
 TOTP/MFA for org admins; HIBP breach check (#490); participant reissue of links/day word (easy-login, unchanged).
 

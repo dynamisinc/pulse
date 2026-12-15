@@ -167,11 +167,16 @@ When a new version is ready, the player sees a small banner, **A fresh version i
 |---|---|---|
 | "Those credentials weren't recognized." | The username or secret is wrong. | Check both and try again. The secret field clears after a failed attempt. |
 | "You're not assigned to this exercise. Contact your planner." | Your username and secret are correct, but you have no role on the exercise at this address. | Check that you are using the right exercise address. Ask your planner or org admin to assign you. |
+| "Too many sign-in attempts from here. Wait a minute, then try again." | Too many sign-in attempts came from your network in the last minute. | Wait a minute and try again. |
 | "This address isn't configured for staff sign-in — check the URL your planner gave you." | The web address does not belong to an exercise. | Check the address. Staff sign-in is the exercise address followed by `/staff/login`. |
 | "That email and password don't match, or your account is locked." | An email sign-in was refused. Pulse shows the same message whatever the reason: a wrong email or password, or an account locked after five wrong passwords. | Check both and try again. If you may be locked, wait at least 15 minutes. If you have forgotten the password, ask your org admin for a **Reset link**. |
 
 **The page asks for a Username and Secret, but you have an email and password?** On an exercise's
 address the page opens on **Username** and **Secret**. Select **Sign in with email instead**.
+
+**"You are no longer an org admin, so there is no organization view to return to."** (after **Back to
+organization**): your org admin role was removed while you were working in an exercise. Carry on in the
+exercise, or ask another org admin to restore the role.
 
 **"This invite link is invalid or has expired."** (on the set-up page): an invite link works once, for
 7 days, and a newer invite cancels an older one. Ask your organization admin to send a new invite

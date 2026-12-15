@@ -129,9 +129,8 @@ the zone named, because staff need real times for troubleshooting.
    organization, Pulse asks you to choose one first. See
    [Signing in to your organization](#signing-in-to-your-organization).
 
-> **Org admins:** sign in with your email and password, on your organization's address or the
-> platform address. Signing in with a username and secret on an exercise's address gives you that
-> exercise only, not **Exercise Management** with the create form.
+> **Org admins:** sign in with your email and password. Signing in with a username and secret on an
+> exercise's address gives you that exercise only, not **Exercise Management** with the create form.
 >
 > If you are an org admin and the address you were given is a shared exercise address, the page opens on
 > Username and Secret. Select **Sign in with email instead** and sign in with your email and password.
@@ -150,15 +149,22 @@ Pulse opens your home screen:
 Staff sign in to their **organization** rather than to one exercise, with their email and password, on
 the Staff sign-in page:
 
+![The Staff sign-in page on an organization's address: "Signing in to harbor-county" above the Email and Password fields.](img/org-sign-in.png)
+
 - **With your organization's address** (`<address>/o/<your organization>`), Pulse signs you straight
   in to that organization. Bookmark it. (The shared `console.<platform address>` host is not live
   yet; use the address your administrator gives you.)
-- **Without it**, you enter your email and password first. If the same email belongs to you in more than
-  one organization, Pulse lists only the organizations where that password is correct, and you choose
-  one. The choice lasts two minutes.
+- **On an exercise's address**, the email sign-in is for that exercise's organization, so you are not
+  asked to choose one. If you have a role on that exercise you land on it.
+- **On the platform's own address**, you enter your email and password first. If the same email belongs
+  to you in more than one organization, Pulse lists only the organizations where that password is
+  correct, and you choose one. The choice lasts two minutes.
 - **Org admins** land on **Exercise Management** for the whole organization, even before it has any
-  exercises. Everyone else lands on the exercise they used most recently, and switches with the exercise
-  switcher. Changing organization means signing in again.
+  exercises. Everyone else lands on the exercise they used most recently (or the exercise whose address
+  they used), and switches with the exercise badge in the header. Changing organization means signing
+  in again.
+- **Signing out** takes you back to your organization's address if you signed in there, otherwise to
+  the Staff sign-in page.
 - After five wrong passwords your account is locked for 15 minutes, and the lock grows with further
   failures, up to 4 hours. Every failed sign-in shows the same message, whatever the reason.
 
@@ -213,9 +219,16 @@ The staff header also shows:
 
 ### Working on more than one exercise
 
-If you are assigned to two or more exercises, an exercise switcher appears above the staff screen.
-Use it to choose which exercise you are working on. With only one assignment the switcher does not
-appear.
+The exercise badge at the left of the staff header shows the exercise you are working on and your
+role. If you are assigned to two or more exercises, the badge has a down arrow: select it to open
+**Your exercises** and choose another one. The current one is marked **Active**. Pulse reloads the
+staff screen in the exercise you chose. With only one assignment the badge is not a menu.
+
+**Org admins** sign in to the organization, not to an exercise, so the badge says **Organization**.
+To work inside one of your exercises (for example one you just created), select the badge and choose
+the exercise. You work there in your exercise role, for example planner. To get back to **Exercise
+Management** and **People**, select the badge and choose **Back to organization**. You do not need to
+sign out.
 
 ### Good habits for staff sign-in
 

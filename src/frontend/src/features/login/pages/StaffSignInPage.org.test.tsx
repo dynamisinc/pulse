@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/core/services/api'
 import { resolveExerciseContext } from '@/core/exerciseContext'
 import { resetClientSession, setTokens } from '@/core/auth'
+import { STAFF_SIGN_IN_SLUG_KEY, staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { StaffSignInPage, UNIFORM_FAILURE_MESSAGE } from './StaffSignInPage'
 
 vi.mock('@/core/services/api', () => ({ api: { post: vi.fn() } }))
@@ -695,5 +696,76 @@ describe('StaffSignInPage — the first commit is already the right form', () =>
     expect(screen.getByTestId('staff-org-slug-invalid')).toBeInTheDocument()
     expect(screen.getByLabelText(/^email/i)).toHaveValue('')
     expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('StaffSignInPage — where sign-out returns (#835)', () => {
+  beforeEach(() => window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY))
+  afterEach(() => window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY))
+
+  it('remembers the /o/ slug of a successful sign-in', async () => {
+    mockParams = { slug: 'acme' }
+    mockPost.mockResolvedValue({ data: ORG_SESSION } as PostResult)
+    renderPage()
+    await signIn('pat@example.org', 'pw-correct-horse')
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true }))
+    expect(staffSignOutPath()).toBe('/o/acme')
+  })
+
+  it('forgets a stored slug after a sign-in on the bare host, or one picked from the choice', async () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'old-org')
+    mockPost
+      .mockResolvedValueOnce({ data: CHOICE } as PostResult)
+      .mockResolvedValueOnce({ data: ORG_SESSION } as PostResult)
+    renderPage()
+    const user = await signIn('pat@example.org', 'pw-correct-horse')
+    await user.click(await screen.findByRole('button', { name: /beta region/i }))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true }))
+    expect(staffSignOutPath()).toBe('/staff/login')
+  })
+
+  it('forgets a stored slug after an exercise-bound sign-in', async () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'old-org')
+    mockPost.mockResolvedValue({
+      data: { token: 'tok', refreshToken: 'ref', session: {} },
+    } as PostResult)
+    vi.mocked(resolveExerciseContext).mockResolvedValue(EXERCISE_SCOPE)
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(/username/i), 'jpace')
+    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true }))
+    expect(staffSignOutPath()).toBe('/staff/login')
+  })
+})
+
+describe('StaffSignInPage — exercise-bound form never echoes server text (#835)', () => {
+  async function secretSignInRefused(status: number, data: unknown) {
+    mockPost.mockRejectedValue({ isAxiosError: true, response: { status, data }, message: 'x' })
+    vi.mocked(resolveExerciseContext).mockResolvedValue(EXERCISE_SCOPE)
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText(/username/i), 'jpace')
+    await user.type(screen.getByLabelText(/secret/i), 'uat-secret')
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }))
+    return screen.findByRole('alert')
+  }
+
+  it('shows fixed copy for a 429, not the server body', async () => {
+    const alert = await secretSignInRefused(429, { message: 'Account jpace is locked' })
+    expect(alert).toHaveTextContent(/too many sign-in attempts/i)
+    expect(alert).not.toHaveTextContent(/locked/i)
+  })
+
+  it('shows the generic message for another status, not the server body', async () => {
+    const alert = await secretSignInRefused(423, { message: 'Account jpace is locked' })
+    expect(alert).toHaveTextContent(/something went wrong/i)
+    expect(alert).not.toHaveTextContent(/locked/i)
+  })
+
+  it('keeps the 401 and 403 copy apart', async () => {
+    const alert = await secretSignInRefused(403, '')
+    expect(alert).toHaveTextContent(/not assigned to this exercise/i)
   })
 })

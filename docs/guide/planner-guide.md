@@ -113,8 +113,9 @@ would refuse the request. Ask your organization administrator to create the exer
    everything you typed.
 4. Select **Create exercise**.
 
-The new exercise starts in **Build**, and Pulse assigns it to you straight away. To work on it,
-choose it in the exercise switcher above the staff screen. See
+The new exercise starts in **Build**, and Pulse assigns it to you straight away (as its planner). To
+work on it, select the **Organization** badge at the left of the staff header and choose the exercise.
+When you are done, choose **Back to organization** from the same badge. See
 [Working on more than one exercise](getting-started.md#working-on-more-than-one-exercise).
 
 ### Renaming an exercise

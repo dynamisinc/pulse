@@ -19,6 +19,14 @@ using Pulse.WebApi.Features.Identity.Sessions;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>The host implies the organization (identity-auth-roles/27, #835).</b> A body with no <c>orgSlug</c> sent to a host
+/// that resolved to an exercise is signed in to THAT exercise's organization, exactly as if the organization's slug had
+/// been sent: one candidate, never an org choice. A non-org-admin then lands on their staff enrollment in the host
+/// exercise when they hold one, otherwise on their most recently used enrollment as before; an org admin still gets org
+/// scope. An explicit <c>orgSlug</c> always wins over the host, and an unresolved host keeps the slugless email-first
+/// path. A person who is not in the host exercise's organization gets the uniform refusal (they use <c>/o/{slug}</c>).
+/// </para>
+/// <para>
 /// <b>Credentials.</b> Verification goes through the chained <see cref="IIdentityProvider"/> (§1.3): the Pulse password
 /// when the person has one, else the Dynamis allowlist keyed on <see cref="StaffUser.ExternalSubject"/>. A verified
 /// identity counts for a candidate only when its staff facet IS that candidate person, in that candidate's
@@ -165,11 +173,17 @@ public sealed partial class OrgStaffLoginService
     /// <summary>Signs a staff human in to an organization (by slug, or email-first with an org choice).</summary>
     /// <param name="request">The org-shape login body.</param>
     /// <param name="remoteIp">The caller's IP (hashed onto a created choice; never stored in the clear).</param>
+    /// <param name="hostExerciseId">
+    /// The exercise the request HOST resolved to (<c>ExerciseResolutionHttpContextItems.GetHostResolvedExerciseId</c>), or
+    /// <c>null</c> when it resolved to none. With no <c>orgSlug</c>, a resolved host scopes the sign-in to that exercise's
+    /// organization and is the preferred landing exercise of a non-org-admin enrolled in it (identity-auth-roles/27).
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A session, an org choice, a validation failure (400), or the uniform refusal (401).</returns>
     public async Task<OrgStaffLoginResult> LoginAsync(
         StaffLoginRequest request,
         string? remoteIp,
+        Guid? hostExerciseId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -198,9 +212,23 @@ public sealed partial class OrgStaffLoginService
         // #602 M-2 / M-5: whatever path the attempt takes, it ends having performed exactly SlowVerificationsPerAttempt
         // PBKDF2 verifications (the provider's real ones, padded with dummies here).
         var slowVerificationsTarget = _passwordVerifier.SlowVerifications + SlowVerificationsPerAttempt;
-        var result = slug is null
-            ? await LoginWithoutSlugAsync(handle, email, request.Password, remoteIp, now, cancellationToken)
-            : await LoginWithSlugAsync(handle, email, request.Password, slug, now, cancellationToken);
+        OrgStaffLoginResult result;
+        if (slug is not null)
+        {
+            // An explicit slug always wins over the host.
+            result = await LoginWithSlugAsync(handle, email, request.Password, slug, now, cancellationToken);
+        }
+        else if (await FindHostOrganizationAsync(hostExerciseId, cancellationToken) is { } hostOrganizationId)
+        {
+            // identity-auth-roles/27: the host implies the organization (the slug path, keyed on its id), and the host
+            // exercise is the preferred landing. This read runs inside the padding and the floor below like every other.
+            result = await LoginInOrganizationAsync(
+                handle, email, request.Password, hostOrganizationId, preferredExerciseId: hostExerciseId, now, cancellationToken);
+        }
+        else
+        {
+            result = await LoginWithoutSlugAsync(handle, email, request.Password, remoteIp, now, cancellationToken);
+        }
 
         _passwordVerifier.PadTo(slowVerificationsTarget, request.Password);
 
@@ -391,25 +419,41 @@ public sealed partial class OrgStaffLoginService
             return OrgStaffLoginResult.Rejected();
         }
 
+        return await LoginInOrganizationAsync(handle, email, password, organization.Id, preferredExerciseId: null, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// The sign-in to ONE known organization — by its slug, or implied by the request host (identity-auth-roles/27).
+    /// <paramref name="preferredExerciseId"/> is the host exercise: a non-org-admin enrolled in it lands there.
+    /// </summary>
+    private async Task<OrgStaffLoginResult> LoginInOrganizationAsync(
+        string handle,
+        string? email,
+        string password,
+        Guid organizationId,
+        Guid? preferredExerciseId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         // Exactly one candidate with a slug: the person with this email in this organization (when there is one).
         var candidate = email is null
             ? null
             : await SqlDeadlock.RetryReadOnceAsync(_dbContext, () => _dbContext.People
-                .InOrganization(organization.Id)
+                .InOrganization(organizationId)
                 .FirstOrDefaultAsync(p => p.Email == email, cancellationToken));
 
         if (candidate is not null && StaffSignInLockout.IsBlocked(candidate, now))
         {
             // Locked out (or disabled): never verified for real (no failure counted, no unlock); the attempt's padding
             // still spends the fixed PBKDF2 work (#602 M-5).
-            AddAudit(organization.Id, SignInAuditKind, RefusedOutcome, candidate.Id, "{\"reason\":\"locked\"}", now);
+            AddAudit(organizationId, SignInAuditKind, RefusedOutcome, candidate.Id, "{\"reason\":\"locked\"}", now);
             await _dbContext.SaveChangesAsync(cancellationToken);
             return OrgStaffLoginResult.Rejected();
         }
 
-        var staffUser = await VerifyAsync(handle, password, organization.Id, cancellationToken);
+        var staffUser = await VerifyAsync(handle, password, organizationId, cancellationToken);
         var verified = staffUser is not null
-            && staffUser.OrganizationId == organization.Id
+            && staffUser.OrganizationId == organizationId
             && (candidate is null || staffUser.Id == candidate.Id);
 
         if (!verified)
@@ -419,26 +463,28 @@ public sealed partial class OrgStaffLoginService
                 await StaffSignInLockout.RecordFailureAsync(_dbContext, candidate, now, cancellationToken);
             }
 
-            AddAudit(organization.Id, SignInAuditKind, RefusedOutcome, candidate?.Id, "{\"reason\":\"credentials\"}", now);
+            AddAudit(organizationId, SignInAuditKind, RefusedOutcome, candidate?.Id, "{\"reason\":\"credentials\"}", now);
             await _dbContext.SaveChangesAsync(cancellationToken);
             return OrgStaffLoginResult.Rejected();
         }
 
         // The allowlist fallback (no Person matched the email): the verified staff facet names the person.
         var person = candidate ?? await _dbContext.People
-            .InOrganization(organization.Id)
+            .InOrganization(organizationId)
             .FirstOrDefaultAsync(p => p.Id == staffUser!.Id, cancellationToken);
 
         if (person is null || StaffSignInLockout.IsBlocked(person, now))
         {
-            AddAudit(organization.Id, SignInAuditKind, RefusedOutcome, person?.Id, "{\"reason\":\"locked\"}", now);
+            AddAudit(organizationId, SignInAuditKind, RefusedOutcome, person?.Id, "{\"reason\":\"locked\"}", now);
             await _dbContext.SaveChangesAsync(cancellationToken);
             return OrgStaffLoginResult.Rejected();
         }
 
         // The hash the Pulse password verified against (the provider read the same tracked row), or none when the
         // allowlist verified a person no candidate matched.
-        return await MintAsync(person, staffUser!, organization.Id, candidate?.PasswordHash, candidate?.Email, now, cancellationToken);
+        return await MintAsync(
+            person, staffUser!, organizationId, candidate?.PasswordHash, candidate?.Email, now, cancellationToken,
+            preferredExerciseId: preferredExerciseId);
     }
 
     private async Task<OrgStaffLoginResult> LoginWithoutSlugAsync(
@@ -622,8 +668,9 @@ public sealed partial class OrgStaffLoginService
     }
 
     /// <summary>
-    /// Mints the session for a verified person: ORG scope for an org admin, otherwise the person's most recently used
-    /// staff enrollment in <paramref name="organizationId"/>; neither is the uniform refusal.
+    /// Mints the session for a verified person: ORG scope for an org admin, otherwise the person's staff enrollment in
+    /// <paramref name="preferredExerciseId"/> (the host exercise, identity-auth-roles/27) when they hold one, else their
+    /// most recently used staff enrollment in <paramref name="organizationId"/>; neither is the uniform refusal.
     /// </summary>
     /// <remarks>
     /// <b>Serialized against every session sweep (#839).</b> The mint runs in ONE transaction that first takes the
@@ -643,7 +690,8 @@ public sealed partial class OrgStaffLoginService
         string? verifiedEmail,
         DateTimeOffset now,
         CancellationToken cancellationToken,
-        Guid? choiceId = null)
+        Guid? choiceId = null,
+        Guid? preferredExerciseId = null)
     {
         var orgScope = Person.IsOrgAdmin(person.OrgRole);
 
@@ -679,7 +727,8 @@ public sealed partial class OrgStaffLoginService
         }
 
         // Read UNDER the person lock, so an enrollment removed or changed by a change that locked first is already gone.
-        var enrollment = await MostRecentlyUsedStaffEnrollmentAsync(person.Id, organizationId, cancellationToken);
+        // The host exercise's enrollment, when the person holds one, is preferred over the most recently used.
+        var enrollment = await MostRecentlyUsedStaffEnrollmentAsync(person.Id, organizationId, preferredExerciseId, cancellationToken);
         if (enrollment is null)
         {
             // The password was right but there is nothing to sign in to — not a credential failure, so no counter.
@@ -729,12 +778,14 @@ public sealed partial class OrgStaffLoginService
     };
 
     /// <summary>
-    /// The person's staff enrollment in the organization most recently signed in to (its latest staff session), then
-    /// the newest enrollment. Only staff-role enrollments — never one with an account.
+    /// The person's staff enrollment in <paramref name="preferredExerciseId"/> when they hold one (the host exercise,
+    /// identity-auth-roles/27); otherwise the enrollment in the organization most recently signed in to (its latest staff
+    /// session), then the newest enrollment. Only staff-role enrollments — never one with an account.
     /// </summary>
     private async Task<LandingEnrollment?> MostRecentlyUsedStaffEnrollmentAsync(
         Guid personId,
         Guid organizationId,
+        Guid? preferredExerciseId,
         CancellationToken cancellationToken)
     {
         var enrollments = await (
@@ -755,6 +806,13 @@ public sealed partial class OrgStaffLoginService
         if (enrollments.Count == 0)
         {
             return null;
+        }
+
+        // The preferred (host) exercise is one of these rows only when it is an exercise of THIS organization and the
+        // person holds an active staff enrollment in it; anything else falls through to the most recently used.
+        if (preferredExerciseId is { } preferred && enrollments.FirstOrDefault(e => e.ExerciseId == preferred) is { } hostEnrollment)
+        {
+            return hostEnrollment;
         }
 
         // Session is unscoped; this is the person's own staff session history.
@@ -789,6 +847,27 @@ public sealed partial class OrgStaffLoginService
         // sign-in is for before anything is minted.
         return await _dbContext.StaffUsers
             .FirstOrDefaultAsync(u => u.ExternalSubject == authentication.Identity.ExternalSubject, cancellationToken);
+    }
+
+    /// <summary>
+    /// The organization of the exercise the request host resolved to (identity-auth-roles/27), or <c>null</c> when no
+    /// host resolved (or the exercise is gone). Performs no read for an unresolved host.
+    /// </summary>
+    private async Task<Guid?> FindHostOrganizationAsync(Guid? hostExerciseId, CancellationToken cancellationToken)
+    {
+        if (hostExerciseId is not { } exerciseId || exerciseId == Guid.Empty)
+        {
+            return null;
+        }
+
+        // org-scope-exempt(ResolutionRoot): the host-resolved exercise (the middleware's Host header → exercise resolution)
+        // to its organization, before any tenant is known — the host stands in for the slug. One row by its id; the
+        // organization id is never disclosed, and every later read is bounded by it.
+        return await _dbContext.Exercises
+            .AsNoTracking()
+            .Where(e => e.Id == exerciseId)
+            .Select(e => (Guid?)e.OrganizationId)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task<OrgRef?> FindOrganizationAsync(string slug, CancellationToken cancellationToken) =>

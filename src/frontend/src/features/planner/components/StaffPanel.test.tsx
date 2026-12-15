@@ -75,7 +75,7 @@ function renderPanel() {
         <MemoryRouter initialEntries={['/staff/plan/settings']}>
           <Routes>
             <Route path="/staff/plan/settings" element={children} />
-            <Route path="/login" element={<div data-testid="login-page" />} />
+            <Route path="/staff/login" element={<div data-testid="login-page" />} />
           </Routes>
         </MemoryRouter>
       </ThemeProvider>

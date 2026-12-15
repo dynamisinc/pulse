@@ -29,6 +29,8 @@ vi.mock('@/features/staffAccount/services/staffProfileService', async importOrig
 vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/staff/services/staffAssignmentsService')>()),
   getStaffAssignments: () => Promise.resolve([]),
+  // #835: the badge reads the live org-admin flag; stub it so no real request runs in jsdom.
+  getOrgScopeStatus: () => Promise.resolve(false),
 }))
 
 function renderHeader() {

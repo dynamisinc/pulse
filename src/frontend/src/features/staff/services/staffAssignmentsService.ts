@@ -310,3 +310,60 @@ export async function setActiveExercise(exerciseId: string): Promise<Enrollment>
 
   return toAssignment(data)
 }
+
+/** The org-scope endpoint (#835): GET reads the live org-admin flag, POST returns to org scope. */
+const ORG_SCOPE_ENDPOINT = '/staff/org-scope'
+
+/** Mock: the canned staff member is an org admin, so mock mode can show "Back to organization". */
+const orgScopeStatusMockAdapter: AxiosAdapter = config => Promise.resolve({
+  data: { isOrgAdmin: true },
+  status: 200,
+  statusText: 'OK',
+  headers: {},
+  config,
+})
+
+/** Mock: returning to org scope succeeds with the server's empty 204. */
+const orgScopeReturnMockAdapter: AxiosAdapter = config => Promise.resolve({
+  data: undefined,
+  status: 204,
+  statusText: 'No Content',
+  headers: {},
+  config,
+})
+
+/**
+ * Whether the caller is an org admin RIGHT NOW (`GET /api/staff/org-scope`, a live read of the
+ * person's org-admin grant, #835). An exercise-bound session's role is its enrollment role, so this
+ * is how the console knows to offer "Back to organization". A malformed body is `false` (fail
+ * closed: the control is simply not offered; the server re-checks on the POST anyway).
+ */
+export async function getOrgScopeStatus(): Promise<boolean> {
+  try {
+    const response = await api.get<unknown>(
+      ORG_SCOPE_ENDPOINT,
+      USE_MOCK_STAFF_ASSIGNMENTS ? { adapter: orgScopeStatusMockAdapter } : undefined,
+    )
+    const body = response.data as { isOrgAdmin?: unknown } | null
+    return body?.isOrgAdmin === true
+  } catch (error) {
+    throw toStaffAssignmentError(error, 'Could not check your organization role.')
+  }
+}
+
+/**
+ * Returns the caller's staff session to org scope (`POST /api/staff/org-scope`, #835): the server
+ * re-checks the org-admin grant under the person lock and answers 204, or 403 when the caller is no
+ * longer an org admin. Throws `StaffAssignmentError` on failure.
+ */
+export async function returnToOrgScope(): Promise<void> {
+  try {
+    await api.post(
+      ORG_SCOPE_ENDPOINT,
+      undefined,
+      USE_MOCK_STAFF_ASSIGNMENTS ? { adapter: orgScopeReturnMockAdapter } : undefined,
+    )
+  } catch (error) {
+    throw toStaffAssignmentError(error, 'Could not return to your organization.')
+  }
+}

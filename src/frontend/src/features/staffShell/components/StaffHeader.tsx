@@ -82,7 +82,8 @@
  *      with an accessible name — which IS this header's version of "the
  *      COBRA staff look" (see point 7 above). Calls the shared `endSession()`
  *      helper (`@/core/auth` — clears the React Query cache + logs out) then
- *      navigates to `LOGIN_PATH` — reachable by keyboard like every other
+ *      navigates to `staffSignOutPath()` (#835: the `/o/{slug}` the tab signed in at, else
+ *      `/staff/login`) — reachable by keyboard like every other
  *      control here.
  */
 
@@ -97,9 +98,9 @@ import {
   faRightFromBracket,
 } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { useScenarioTime } from '@/core/clock'
 import { endSession } from '@/core/auth'
-import { LOGIN_PATH } from '@/features/app-shell/constants'
 import type { StaffRouteRegistry, StaffSurfaceRole } from '@/features/app-shell'
 import {
   STAFF_COARSE_POINTER_MEDIA,
@@ -257,7 +258,8 @@ export function StaffHeader({
     // never block on a slow/hung request, and no prior-user cached data can
     // survive into the next session on this tab.
     void endSession()
-    navigate(LOGIN_PATH)
+    // #835: back to the org address this tab signed in at, else the staff sign-in page.
+    navigate(staffSignOutPath())
   }
 
   // The steering pause tier (when active) overrides the lifecycle status pill

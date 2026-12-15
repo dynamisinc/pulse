@@ -179,7 +179,10 @@ public sealed class OrganizationScopeSweepTests
         // #847: +1 for OpsOrganizationService.ReissueAdminInviteAsync — the route slug → organization resolution (one row
         // by its unique slug, behind the bootstrap secret), exactly the org sign-in's slug read; the admin it then reads is
         // bounded .InOrganization(that organization), and the organization id never reaches the wire.
-        ["ResolutionRoot"] = 15,
+        // identity-auth-roles/27 (#835): +1 for OrgStaffLoginService.FindHostOrganizationAsync — the host-resolved exercise
+        // (the middleware's Host header → exercise resolution) to its organization, one row by id, standing in for the
+        // slug when none is sent; every later read is bounded .InOrganization(that organization).
+        ["ResolutionRoot"] = 16,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their
@@ -189,7 +192,9 @@ public sealed class OrganizationScopeSweepTests
         // #839: +1 for SessionHolderQueries.WithHolderStanding — the person named by the server-issued session row
         // itself (PersonId, or the shared-key StaffUserId), read in the same statement as the session so every
         // authenticated request re-checks that person's disabled / org-admin / password-changed state.
-        ["OwnIdentity"] = 4,
+        // identity-auth-roles/27 (#835): +1 for StaffAssignmentService.CallerOrganizationIdAsync — the caller's OWN staff
+        // row (by the session-carried id) behind GET / POST /api/staff/org-scope, the same provenance as the two sites above.
+        ["OwnIdentity"] = 5,
 
         // identity-auth-roles/15: -1 — StaffAssignmentService's switch now reads the target exercise .InOrganization(...).
         // #858 review S-001: +1 for PersonSessionLock.TryLockForMintAsync — an existence probe for the minting id in
