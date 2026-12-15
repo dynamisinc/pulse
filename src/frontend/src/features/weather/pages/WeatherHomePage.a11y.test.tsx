@@ -96,37 +96,24 @@ describe('AC Accessibility and look', () => {
 
   it('puts the alerts rail first and left from 900 px (the product-owner decision)', () => {
     const layout = readSrcFile('features/weather/layout/layout.module.css')
-    expect(layout).toMatch(/@media \(min-width: 900px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\)/)
+    expect(layout).toMatch(
+      /@media \(min-width: 900px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2fr\)/,
+    )
     expect(layout).not.toMatch(/(^|[\s;{])order:\s*-?\d/)
   })
 
   it('has visible focus on the select and the links, and 44 px on the select', () => {
     const css = readSrcFile('features/weather/components/site/site.module.css')
-    expect(css).toMatch(/\.zoneSelect:focus-visible,[\s\S]*\.link:focus-visible\s*\{[^}]*outline:\s*3px/)
+    const focusRule = /\.zoneSelect:focus-visible,[\s\S]*?\.zoneButton:focus-visible,/
+    expect(css).toMatch(focusRule)
+    expect(css).toMatch(/\.link:focus-visible\s*\{[^}]*outline:\s*3px/)
     expect(css).toMatch(/\.zoneSelect\s*\{[^}]*min-height:\s*44px/)
   })
 })
 
-describe('AC Page-view telemetry (F15)', () => {
-  const views = () => getEmittedTelemetryEvents().filter(event => event.eventType === 'article_view')
-
-  it('emits one article_view with payload.kind forecast, once per session and forecast', () => {
-    const { unmount } = render(page())
-    expect(views()).toHaveLength(1)
-    const view = views()[0]
-    expect(view?.channel).toBe('weather')
-    expect(view?.payload).toMatchObject({ kind: 'forecast' })
-    expect(view?.target).toEqual({
-      entityType: 'content_item',
-      entityId: WEATHER_SITE_FIXTURE.forecast?.permalink,
-    })
-    unmount()
+describe('M-002: no page-view telemetry keyed by a permalink', () => {
+  it('the home emits no article_view (the site DTO has no forecast content id yet)', () => {
     render(page())
-    expect(views()).toHaveLength(1)
-  })
-
-  it('emits nothing for a zone with no forecast', () => {
-    render(page(WEATHER_SITE_EMPTY_ZONE_FIXTURE))
-    expect(views()).toHaveLength(0)
+    expect(getEmittedTelemetryEvents().filter(e => e.eventType === 'article_view')).toHaveLength(0)
   })
 })

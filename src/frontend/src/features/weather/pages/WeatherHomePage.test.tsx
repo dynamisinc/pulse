@@ -107,6 +107,10 @@ describe('AC Zone selector (WX-004)', () => {
     const select = screen.getByRole('combobox', { name: 'Zone' })
     expect(select).toHaveValue('kestrel-county-north')
     await userEvent.selectOptions(select, 'harbor-point')
+    // Changing the select alone never navigates (WCAG 3.2.2): the "Show" button does.
+    expect(onSelectZone).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(onSelectZone).toHaveBeenCalledTimes(1)
     expect(onSelectZone).toHaveBeenCalledWith('harbor-point')
     // A native select: in the tab order, operable by arrow keys / type-ahead on every platform.
     expect(select.tagName).toBe('SELECT')
@@ -140,7 +144,7 @@ describe('AC Alerts panel', () => {
     expect(within(warning).getByTestId('weather-alert-state')).toHaveTextContent('IN EFFECT')
   })
 
-  it('sorts warning before watch before advisory, pending last of the current group', () => {
+  it('sorts warning before watch before advisory, newest first within a severity (a pending one sorts like any other)', () => {
     renderPage()
     const list = screen.getByTestId('weather-alert-list')
     const types = within(list).getAllByTestId('weather-severity-chip')
@@ -191,6 +195,28 @@ describe('AC Alerts panel', () => {
     const { container } = renderPage(hostile)
     expect(container.querySelector('img')).toBeNull()
     expect(screen.getByTestId('weather-alert-link')).toHaveTextContent('<img src=x onerror=alert(1)> Watch')
+  })
+})
+
+describe('CR-001: window states never come from the wall clock', () => {
+  it('keeps the server states when the exercise clock is not started (wall-mirroring), whatever the date', () => {
+    resetExerciseClock() // the default clock mirrors wall time
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-12-15T12:00:00Z')) // long after every fixture expiry
+    renderPage()
+    expect(screen.queryByTestId('weather-no-alerts')).toBeNull()
+    const states = screen.getAllByTestId('weather-alert-list').flatMap(list =>
+      [...list.querySelectorAll('[data-testid="weather-alert"]')].map(r => r.getAttribute('data-alert-state')))
+    expect(states).toEqual(['active', 'active', 'pending', 'active'])
+  })
+
+  it('does not turn everything PENDING when the wall date is before the scenario', () => {
+    resetExerciseClock()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2020-01-01T00:00:00Z'))
+    renderPage()
+    expect(screen.getByTestId('weather-alert-list').querySelectorAll('[data-alert-state="active"]'))
+      .toHaveLength(3)
   })
 })
 
@@ -248,6 +274,39 @@ describe('AC Forecast evolution (WX-003)', () => {
   })
 })
 
+describe('M-001: the Updated line never lies', () => {
+  const withForecast = (issued: string, permalink: string): WeatherSiteDto => ({
+    ...WEATHER_SITE_FIXTURE,
+    forecast: WEATHER_SITE_FIXTURE.forecast === null ? null : {
+      ...WEATHER_SITE_FIXTURE.forecast, issuedScenarioTime: issued, permalink,
+    },
+  })
+  const show = (rerender: ReturnType<typeof renderPage>['rerender'], site: WeatherSiteDto) => rerender(
+    <MemoryRouter>
+      <WeatherHomePage site={site} onSelectZone={vi.fn()} />
+    </MemoryRouter>,
+  )
+
+  it('shows no Updated line or earlier link when the new forecast is not later (retraction or backward jump)', () => {
+    const { rerender } = renderPage(withForecast('2026-12-02T05:00:00.0000000-06:00', '/weather/weather-desk/a'))
+    show(rerender, withForecast('2026-12-02T08:00:00.0000000-06:00', '/weather/weather-desk/b'))
+    expect(screen.getByTestId('weather-forecast-updated')).toBeInTheDocument()
+    // B is retracted: the server falls back to A (earlier instant).
+    show(rerender, withForecast('2026-12-02T05:00:00.0000000-06:00', '/weather/weather-desk/a'))
+    expect(screen.queryByTestId('weather-forecast-updated')).toBeNull()
+    expect(screen.queryByTestId('weather-forecast-earlier')).toBeNull()
+  })
+
+  it('compares the two instant formats as instants, not strings', () => {
+    // 13:00Z (offset form) is EARLIER than 14:00Z even though "13:..." sorts the same either way.
+    const { rerender } = renderPage(withForecast('2026-12-02T14:00:00Z', '/weather/weather-desk/a'))
+    show(rerender, withForecast('2026-12-02T07:30:00.0000000-06:00', '/weather/weather-desk/b'))
+    expect(screen.queryByTestId('weather-forecast-updated')).toBeNull()
+    show(rerender, withForecast('2026-12-02T09:30:00.0000000-06:00', '/weather/weather-desk/c'))
+    expect(screen.getByTestId('weather-forecast-updated')).toBeInTheDocument()
+  })
+})
+
 describe('AC New alerts are announced once, politely', () => {
   it('announces a newly arrived alert once, never the baseline, never a repeat', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
@@ -256,7 +315,10 @@ describe('AC New alerts are announced once, politely', () => {
     const region = screen.getByTestId('live-region-announcer')
     expect(region).toHaveAttribute('aria-live', 'polite')
     expect(region).toHaveTextContent('')
-    const withAlert: WeatherSiteDto = { ...WEATHER_SITE_FIXTURE, products: [WEATHER_SITE_WATCH_PRODUCT] }
+    const withAlert: WeatherSiteDto = {
+      ...WEATHER_SITE_FIXTURE,
+      products: [WEATHER_SITE_WATCH_PRODUCT],
+    }
     const again = (site: WeatherSiteDto) => rerender(
       <MemoryRouter>
         <WeatherHomePage site={site} onSelectZone={vi.fn()} />

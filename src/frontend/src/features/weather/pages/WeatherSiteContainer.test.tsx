@@ -152,6 +152,9 @@ describe('AC Zone selector and not-found (WX-004, XC-001)', () => {
     mount('/weather')
     await screen.findByTestId('weather-home')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'harbor-point')
+    // Choosing alone does not navigate (WCAG 3.2.2); "Show" does.
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/weather$/)
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
     await waitFor(() => expect(homeZone()).toBe('harbor-point'))
     expect(screen.getByTestId('location')).toHaveTextContent('/weather/zones/harbor-point')
     expect(rememberedZone('ex-1')).toBe('harbor-point')
@@ -298,10 +301,15 @@ describe('AC Fail closed: a retracted product never shows from a cached site res
     resetZoneMemory()
     // The warning is retracted while the reader is elsewhere: no mounted hook hears the frame.
     // The cache still holds it.
-    expect(JSON.stringify(client.getQueryCache().getAll().map(q => q.state.data))).toContain(WARNING_HEADLINE)
+    const cached = client.getQueryCache().getAll().map(q => q.state.data)
+    expect(JSON.stringify(cached)).toContain(WARNING_HEADLINE)
     const retractedSite = { ...WEATHER_SITE_FIXTURE, products: [WEATHER_SITE_WATCH_PRODUCT] }
     const pending = deferred<AxiosResponse>()
-    vi.mocked(api.get).mockImplementation((() => pending.promise) as unknown as typeof api.get)
+    let confirmingReads = 0
+    vi.mocked(api.get).mockImplementation((() => {
+      confirmingReads += 1
+      return pending.promise
+    }) as unknown as typeof api.get)
 
     const watch = watchText(WARNING_HEADLINE)
     mount(path, client)
@@ -319,6 +327,9 @@ describe('AC Fail closed: a retracted product never shows from a cached site res
     expect(screen.getByText(WEATHER_SITE_WATCH_PRODUCT.summary.headline)).toBeInTheDocument()
     expect(watch.ever()).toBe(false)
     watch.stop()
+    // Bounded: a broken stamp / key must fail HERE by name, not loop until the worker dies.
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(confirmingReads).toBeLessThanOrEqual(2)
   })
 
   it('when the confirming read FAILS, the reader sees the error state, never the cached warning', async () => {
@@ -333,6 +344,10 @@ describe('AC Fail closed: a retracted product never shows from a cached site res
     expect(screen.queryByText(WARNING_HEADLINE)).toBeNull()
     expect(watch.ever()).toBe(false)
     watch.stop()
+    const callsAtError = siteCalls.length
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(siteCalls.length).toBe(callsAtError) // a failed read is not retried in a loop
+    expect(siteCalls.length).toBeLessThanOrEqual(4)
   })
 
   it('once confirmed, a background refetch never drops the page back to loading', async () => {

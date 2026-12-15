@@ -7,10 +7,14 @@
  * deep link `/weather/zones/:zoneSlug` and remembers the choice for the session. With one zone
  * (or none) it renders nothing: there is nothing to choose.
  *
+ * WCAG 3.2.2: changing the select NEVER navigates by itself (on some platforms an arrow key on a
+ * closed select fires `change` at once, which would swap the page under a keyboard user stepping
+ * through the options). The reader picks, then presses the visible "Show" button (or Enter).
+ *
  * World: participant. CSS Module over skin variables; no COBRA, no MUI.
  */
 
-import { useId } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import styles from './site.module.css'
 
 export interface ZoneOption {
@@ -26,20 +30,32 @@ export interface ZoneSelectorProps {
 
 export function ZoneSelector({ zones, selectedSlug, onSelect }: ZoneSelectorProps) {
   const id = useId()
+  const [choice, setChoice] = useState(selectedSlug)
+  // The shown page changed (back button, a deep link): the choice follows it.
+  const [seen, setSeen] = useState(selectedSlug)
+  if (seen !== selectedSlug) {
+    setSeen(selectedSlug)
+    setChoice(selectedSlug)
+  }
   if (zones.length <= 1) return null
+  const submit = (event: FormEvent): void => {
+    event.preventDefault()
+    onSelect(choice)
+  }
   return (
-    <div className={styles.zoneBar} data-testid="weather-zone-selector">
+    <form className={styles.zoneBar} data-testid="weather-zone-selector" onSubmit={submit}>
       <label htmlFor={id} className={styles.zoneLabel}>Zone</label>
       <select
         id={id}
         className={styles.zoneSelect}
-        value={selectedSlug}
-        onChange={event => onSelect(event.target.value)}
+        value={choice}
+        onChange={event => setChoice(event.target.value)}
       >
         {zones.map(zone => (
           <option key={zone.slug} value={zone.slug}>{zone.name}</option>
         ))}
       </select>
-    </div>
+      <button type="submit" className={styles.zoneButton}>Show</button>
+    </form>
   )
 }

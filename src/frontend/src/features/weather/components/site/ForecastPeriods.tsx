@@ -72,8 +72,9 @@ export function ForecastPeriods({
         </p>
       )}
       <ol className={styles.periods} data-testid="weather-forecast-periods">
-        {periods.map(period => (
-          <li key={period.label} className={styles.period} data-testid="weather-forecast-period">
+        {periods.map((period, index) => (
+          // The label is not unique by contract; the order is the identity.
+          <li key={`${index}-${period.label}`} className={styles.period} data-testid="weather-forecast-period">
             <h3 className={styles.periodLabel}>{period.label}</h3>
             <div>
               <div className={styles.periodFacts}>

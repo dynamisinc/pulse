@@ -53,9 +53,23 @@
 }
 
 .zoneSelect:focus-visible,
+.zoneButton:focus-visible,
 .link:focus-visible {
   outline: 3px solid var(--pulse-skin-text, #1b2733);
   outline-offset: 2px;
+}
+
+.zoneButton {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 2px solid var(--pulse-skin-text, #1b2733);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-surface, #f6f7f9);
+  color: var(--pulse-skin-text, #1b2733);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* Alerts */
@@ -95,27 +109,6 @@
 
 .link:hover {
   text-decoration-thickness: 2px;
-}
-
-.alertMeta {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-.alertMetaRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.alertMetaRow dt {
-  font-weight: 700;
-}
-
-.alertMetaRow dd {
-  margin: 0;
 }
 
 .alertState {

@@ -5,7 +5,8 @@
  * masthead, layout, routes, error boundary); the PAGES are theirs. Until they land each slot is a
  * placeholder: a real `h1` and nothing else.
  *
- *   WeatherSiteSlot     story 08 (built: `pages/WeatherSiteContainer`). Receives `zoneSlug` (undefined = the default zone).
+ *   WeatherSiteSlot     story 08 (built: `pages/WeatherSiteContainer`). Receives `zoneSlug`
+ *                       (undefined = the default zone).
  *   WeatherProductSlot  story 09. Receives `outletSlug` and `contentSlug` (the frame has already
  *                       checked the outlet slug against the weather outlets).
  *
@@ -43,7 +44,7 @@ export interface WeatherProductSlotProps {
   readonly contentSlug: string
 }
 
-/** Story 08: the Weather Desk home (`pages/WeatherSiteContainer`: data, the page seam, the page). */
+/** Story 08: the Weather Desk home (`pages/WeatherSiteContainer`: data, seam, page). */
 export function WeatherSiteSlot({ zoneSlug }: WeatherSiteSlotProps) {
   return <WeatherSiteContainer zoneSlug={zoneSlug} />
 }

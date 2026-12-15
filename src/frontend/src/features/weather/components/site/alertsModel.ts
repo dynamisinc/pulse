@@ -70,7 +70,10 @@ function instant(value: string): number {
 }
 
 /** One row's display state at `scenarioNow` (null: the clock has no scenario instant). */
-export function alertDisplayState(source: AlertSource, scenarioNow: Date | null): AlertDisplayState {
+export function alertDisplayState(
+  source: AlertSource,
+  scenarioNow: Date | null,
+): AlertDisplayState {
   // Both are sticky; a cancelled target also carries the cancel as its `supersededBy`, and the
   // more specific word wins.
   if (source.state === 'cancelled') return 'cancelled'
@@ -94,7 +97,8 @@ export function groupAlerts<T extends AlertSource>(
     return { source, displayState, current }
   })
   const byNewest = (a: AlertEntry<T>, b: AlertEntry<T>): number =>
-    instant(b.source.summary.publishedScenarioTime) - instant(a.source.summary.publishedScenarioTime)
+    instant(b.source.summary.publishedScenarioTime)
+    - instant(a.source.summary.publishedScenarioTime)
   const current = entries
     .filter(entry => entry.current)
     .sort((a, b) => {

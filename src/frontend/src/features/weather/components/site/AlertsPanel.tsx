@@ -37,7 +37,9 @@ import {
 } from './alertsModel'
 import styles from './site.module.css'
 
-const STATE_PRESENTATION: Readonly<Record<AlertDisplayState, { label: string; icon: IconDefinition }>> = {
+interface StatePresentation { readonly label: string; readonly icon: IconDefinition }
+
+const STATE_PRESENTATION: Readonly<Record<AlertDisplayState, StatePresentation>> = {
   pending: { label: 'PENDING', icon: faClock },
   active: { label: 'IN EFFECT', icon: faCircleCheck },
   expired: { label: 'EXPIRED', icon: faHourglassEnd },

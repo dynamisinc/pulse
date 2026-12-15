@@ -19,16 +19,17 @@
  * LIVE. New alerts are announced once, politely, by the one `LiveRegionAnnouncer` ("1 new
  * alert"); the shell's alert bar keeps the assertive emergency announcements.
  *
- * TELEMETRY. One `article_view` (`payload.kind: forecast`) per session and forecast, through the
- * foundation hook (F15); it is keyed by the forecast's permalink (the site read carries no id).
+ * TELEMETRY. None yet: the F15 `article_view` is keyed by a content id and the site DTO carries no
+ * forecast id (a permalink-keyed view would double-count against story 09 and miss its joins).
+ * FOLLOW-UP: add the forecast `id` to the site DTO so this page can emit `article_view` for it.
  *
  * World: participant. No COBRA, no MUI.
  */
 
 import { useContext, useEffect, useRef } from 'react'
 import { useScenarioTime } from '@/core/clock'
+import { isWallMirroringExerciseClock } from '@/core/clock/exerciseClock'
 import { useExerciseContext } from '@/core/exerciseContext'
-import { useContentViewTelemetry } from '@/features/channels/data'
 import { LiveRegionAnnouncer } from '@/features/channels/primitives'
 import { SkinContext } from '@/features/channels/skin/skinContext'
 import type { WeatherSiteDto } from '@/features/weather/contract'
@@ -56,15 +57,23 @@ export interface WeatherHomePageProps {
 
 const ALERT_NOUN = { one: 'alert', other: 'alerts' } as const
 
-export function WeatherHomePage({ site, onSelectZone, focusHeading = false }: WeatherHomePageProps) {
+export function WeatherHomePage({
+  site,
+  onSelectZone,
+  focusHeading = false,
+}: WeatherHomePageProps) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (focusHeading) headingRef.current?.focus({ preventScroll: true })
   }, [focusHeading])
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone)
-  // No scenario time known: the server's states stand (D-03-3); never the wall clock.
-  const scenarioNow = site.nowScenarioTime === null ? null : now
+  // CR-001 (COR-053): window states are recomputed ONLY under a real scenario clock. A clock that
+  // mirrors wall time (not started, first read not landed, /clock failing, mock mode) is not
+  // scenario time: using it would expire or defer every product by the wall date. Then, and
+  // when the server knows no scenario time (D-03-3), the server's states stand exactly.
+  const scenarioNow =
+    site.nowScenarioTime === null || isWallMirroringExerciseClock() ? null : now
   const format = useContext(SkinContext)?.tokens.dateline.format ?? null
   const zoneName = site.zone.name
 
@@ -72,15 +81,11 @@ export function WeatherHomePage({ site, onSelectZone, focusHeading = false }: We
   const arrivals = useNewAlertArrivals(groups.current.map(entry => entry.source.summary.id))
   const earlier = useForecastEvolution(site.forecast)
 
-  useContentViewTelemetry(
-    site.forecast === null
-      ? null
-      : { id: site.forecast.permalink, state: 'published', channelId: 'weather', kind: 'forecast' },
-  )
-
   return (
     <div data-testid="weather-home" data-zone={site.zone.slug}>
-      <h1 ref={headingRef} tabIndex={-1} className={layoutStyles.pageHeading}>Weather for {zoneName}</h1>
+      <h1 ref={headingRef} tabIndex={-1} className={layoutStyles.pageHeading}>
+        Weather for {zoneName}
+      </h1>
       <LiveRegionAnnouncer arrivals={arrivals} noun={ALERT_NOUN} />
       <ZoneSelector zones={site.zones} selectedSlug={site.zone.slug} onSelect={onSelectZone} />
       <WeatherSiteLayout
