@@ -55,7 +55,11 @@
          reported, because two live items can never share an Inject #. A restored item that was firing is
          put back firing by SQL, which does not wake the API's sleeping burst runner: Hold it, then Release it
          in the console to resume its remaining posts (or wait for the runner's safety sweep, every 12 h by
-         default). The restore names each one.
+         default). The restore names each one. The NEWS part of a restore is refused while the exercise holds
+         any live news article (one seeded or written since that clear): restoring over them would put two
+         copies of each story on the page, with two leads, and the next Seed-DemoNews.ps1 would stop on every
+         one. The posts, drafts and run-sheet items are restored as always, and the script says how to restore
+         the news too. -RestoreNewsOverLive restores the news anyway.
 
     All of it is one transaction: everything is cleared and the manifest written, or nothing changes. The
     manifest is written just before the commit. If the commit itself fails, whether it landed is unknown, so
@@ -71,6 +75,11 @@
 
 .PARAMETER KeepNews
     Leave the news articles alone: no news statement is run, neither a count nor a write.
+
+.PARAMETER RestoreNewsOverLive
+    With -RestoreManifest: restore the manifest's news articles even though the exercise holds live news
+    articles. Both the restored and the live copies are then live; delete the ones you do not want in
+    /staff/content before seeding again.
 
 .EXAMPLE
     pwsh scripts/uat/Clear-DemoContent.ps1 -WhatIf
@@ -91,6 +100,7 @@ param(
     [Guid] $KeepStorylineId,
     [switch] $KeepNews,
     [string] $RestoreManifest,
+    [switch] $RestoreNewsOverLive,
     [string] $ApiHost = 'app-pulse-api-uat-dynamis.azurewebsites.net',
     [string] $Subscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b',
     [string] $SqlServer = 'sql-pulse-uat.database.windows.net',
@@ -172,6 +182,8 @@ ORDER BY Status
 $NewsKeptSql = 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock >= @before'
 $ArchiveNewsSql = 'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
 $RestoreNewsSql = 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
+# The restore's guard: the news articles live in this exercise right now (a read, same exercise and channel).
+$LiveNewsSql = 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL'
 
 function Open-DemoDatabase {
     <# Opens the connection: an Entra token from your az login, or -ConnectionString as given. #>
@@ -257,15 +269,29 @@ try {
         # A manifest written before this script archived news, or by a -KeepNews run, has no newsArchived: none
         # to restore, and no news statement is run. The rows are found by this exercise, the news channel and the
         # run's own archive stamp, so an article archived by another run, or deleted in the staff page, stays so.
+        # Guard: news is restored only into an exercise with NO live news article, unless -RestoreNewsOverLive. A
+        # seed (or a person) since that clear has put the same stories back; restoring the old copies beside
+        # them would leave two of each live. The count is read inside the transaction, just before the write.
         $news = 0
+        $liveNews = 0
         if ([int] $manifest.newsArchived -gt 0 -and -not $KeepNews) {
-            $news = Invoke-Sql $RestoreNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
+            $liveNews = [int] (Invoke-Sql $LiveNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel } -Transaction $transaction -Scalar)
+            if ($liveNews -eq 0 -or $RestoreNewsOverLive) {
+                $news = Invoke-Sql $RestoreNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
+            }
         }
         $transaction.Commit()
         Write-Host "Restored $posts post(s), $drafts draft(s) and $items imported run-sheet item(s) from $RestoreManifest." -ForegroundColor Green
         if ([int] $manifest.newsArchived -gt 0) {
             if ($KeepNews) { Write-Host "  News: the manifest archived $([int] $manifest.newsArchived) article(s); left archived (-KeepNews)." -ForegroundColor Yellow }
-            else { Write-Host "  Restored $news of $([int] $manifest.newsArchived) news article(s)." -ForegroundColor $(if ($news -eq [int] $manifest.newsArchived) { 'Green' } else { 'Yellow' }) }
+            elseif ($liveNews -gt 0 -and -not $RestoreNewsOverLive) {
+                Write-Host "  News: NOT restored. The manifest archived $([int] $manifest.newsArchived) article(s), but $liveNews news article(s) are live in this exercise now (seeded or written since that clear). Restoring over them would leave two copies of each story live, with two leads, and the next Seed-DemoNews.ps1 would stop." -ForegroundColor Red
+                Write-Host '  To restore the news too: delete the live articles in /staff/content (retract a published one first), then run this same restore again (what is already restored is left as it is). Or pass -RestoreNewsOverLive to restore them beside the live ones.' -ForegroundColor Yellow
+            }
+            else {
+                Write-Host "  Restored $news of $([int] $manifest.newsArchived) news article(s)." -ForegroundColor $(if ($news -eq [int] $manifest.newsArchived) { 'Green' } else { 'Yellow' })
+                if ($liveNews -gt 0) { Write-Host "  $liveNews news article(s) were already live (-RestoreNewsOverLive): a story may now be live twice. Delete the copies you do not want in /staff/content before seeding again." -ForegroundColor Yellow }
+            }
         }
         foreach ($line in $notes) { Write-Host "  $line" -ForegroundColor Yellow }
         return

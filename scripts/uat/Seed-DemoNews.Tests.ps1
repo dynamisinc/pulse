@@ -8,12 +8,18 @@
 .DESCRIPTION
     The fake keeps outlets and content items the way the server does where it matters to the seed: it makes the
     slug from the headline, keeps an archived item's slug taken (so the next copy gets -2), bumps the version on
-    every write, refuses a stale version with 409 and the current item, lets only a controller write, and answers
-    the participant read with the story or a retraction notice.
+    every write, refuses a stale version with 409 and the current item, lets only a controller write, keeps an
+    item's externalSource / externalRef pair (unique even against archived items, kept through a revise that sends
+    neither), stamps a publish with the scenario time (one instant while the clock is stopped), and answers the
+    participant read with the story or a retraction notice.
 
     Covers:
-      - the real news pack (docs/demo/pack/news-pack.json) is valid and holds what the demo needs: a featured
-        lead, a breaking text, a correction, an update, a retraction, 3 to 6 paragraphs each, real sections;
+      - the real news pack (docs/demo/pack/news-pack.json) is valid and holds what the demo needs: ONE featured
+        lead per outlet (so the lead does not depend on the clock), a breaking text on Metro Desk 9's lead, a
+        correction, an update, a retraction, 3 to 6 paragraphs each, real sections, a consistent timeline;
+      - only its own articles: an item is taken up only with this script's mark for that key and the pack's
+        text; a person's article or draft under the same headline, or a seeded one edited since, is refused
+        and nothing is written to it; the server's own tidying of text is not read as an edit;
       - pack validation: each server rule and each pack rule refuses a bad pack with a readable line;
       - the slug mirror (Get-NewsBaseSlug) and the match by outlet + slug, with the server's -2 suffix;
       - the plan: what one article still needs from each server state (Get-NewsNextAction, Get-NewsArticlePlan);
@@ -66,6 +72,9 @@ BeforeAll {
             FailOnce    = @{}                     # action -> @{ Status; Body; Headers }, answered once then removed
             FailAlways  = @{}                     # action -> @{ Status; Body }
             ListCount   = 0                       # > 0: the staff list answers this many filler items
+            ScenarioTime = [DateTimeOffset] '2026-12-18T15:00:00Z'   # what a publish is stamped with
+            ClockRunning = $false                 # $true: each publish is a minute later than the one before
+            Tidy        = $false                  # $true: the server stores text its own way (entities, spacing)
             Calls       = [System.Collections.Generic.List[object]]::new()
         }
         return $fake
@@ -164,12 +173,20 @@ BeforeAll {
                 $taken = @($fake.Items | Where-Object { $_.Dto['outlet']['id'] -eq $outlet['id'] } | ForEach-Object { $_.Dto['slug'] })
                 $slug = $base
                 for ($n = 2; $slug -in $taken; $n++) { $slug = "$base-$n" }
+                # As the server (ValidateExternalReferenceAsync): the pair is set together, and is unique in the
+                # exercise even against ARCHIVED items.
+                $source = $request['externalSource']; $reference = $request['externalRef']
+                if ([bool] $source -ne [bool] $reference) { return & $problem 400 'externalSource and externalRef are set together or not at all.' }
+                if ($source -and ($fake.Items | Where-Object { $_.Dto['externalSource'] -ceq $source -and $_.Dto['externalRef'] -ceq $reference })) { return & $problem 400 'externalRef is already used by another item in this exercise.' }
+                $tidy = { param($Text) if ($fake.Tidy -and $Text) { ([string] $Text).Replace("'", '&#39;').Replace('</p><p>', "</p>`n<p>").Replace('  ', ' ') + ' ' } else { $Text } }
                 $dto = [ordered]@{
                     id = [guid]::NewGuid().ToString(); channelId = 'news'; kind = $request['kind']
                     outlet = [ordered]@{ id = $outlet['id']; slug = $outlet['slug'] }; slug = $slug; status = 'draft'
-                    headline = $request['headline']; dek = $request['dek']; kicker = $request['kicker']; category = $request['category']
-                    byline = [ordered]@{ name = $request['bylineName'] }; bodyHtml = $request['bodyHtml']; payload = $request['payload']
+                    headline = $request['headline']; dek = (& $tidy $request['dek']); kicker = $request['kicker']; category = $request['category']
+                    byline = [ordered]@{ name = $request['bylineName'] }; bodyHtml = (& $tidy $request['bodyHtml']); payload = $request['payload']
+                    publishedScenarioTime = $null
                     featuredRank = $request['featuredRank']; revisionLog = @(); version = 1
+                    origin = 'staff'; actingHumanId = 'human-1'; externalSource = $source; externalRef = $reference
                 }
                 $fake.Items.Add([pscustomobject]@{ Dto = $dto; Deleted = $false })
                 return & $reply 201 $dto
@@ -182,6 +199,9 @@ BeforeAll {
                     'publish' {
                         if ($dto['status'] -ne 'draft') { return & $problem 409 "A $($dto['status']) item cannot be published." }
                         $dto['status'] = 'published'; $dto['version']++
+                        # As the server: the clock's scenario time, or one stored instant while it is stopped.
+                        if ($fake.ClockRunning) { $fake.ScenarioTime = $fake.ScenarioTime.AddMinutes(1) }
+                        $dto['publishedScenarioTime'] = $fake.ScenarioTime.ToString('o')
                         return & $reply 200 ([ordered]@{ item = $dto; sideEffectWarnings = @() })
                     }
                     'revise' {
@@ -189,6 +209,9 @@ BeforeAll {
                         if ($request['kind'] -notin 'update', 'correction', 'silent_rewrite') { return & $problem 400 'A published item is revised as update, correction or silent_rewrite; edit is for drafts.' }
                         if ($request['fields']['version'] -ne $dto['version']) { return & $problem 409 'Changed by someone else. Refresh to see the latest version.' $dto }
                         foreach ($name in 'headline', 'dek', 'kicker', 'category', 'bodyHtml', 'payload') { $dto[$name] = $request['fields'][$name] }
+                        $dto['byline'] = [ordered]@{ name = $request['fields']['bylineName'] }
+                        # Omitting BOTH external fields keeps the stored pair; sending them replaces it.
+                        if ($request['fields']['externalSource'] -or $request['fields']['externalRef']) { $dto['externalSource'] = $request['fields']['externalSource']; $dto['externalRef'] = $request['fields']['externalRef'] }
                         $dto['revisionLog'] = @($dto['revisionLog']) + @([ordered]@{ number = @($dto['revisionLog']).Count + 1; kind = $request['kind']; note = $request['note'] })
                         $dto['version']++
                         return & $reply 200 $dto
@@ -207,6 +230,40 @@ BeforeAll {
                 }
             }
         }
+    }
+
+    function Add-PersonArticle {
+        <#
+            An article a PERSON wrote in the staff page under a pack article's headline: the same outlet and slug, no
+            seed mark. Returns its entry. -Status draft, published or retracted; -Mark gives it another mark (source, ref).
+        #>
+        param([string] $Key, [string] $Status = 'published', [string[]] $Mark, [string] $Body = '<p>My own text.</p><p>Second.</p><p>Third.</p>')
+        $article = Get-PackArticle (Get-RealPack) $Key
+        $outlet = $global:NewsFake.Outlets | Where-Object { $_['slug'] -eq $article['outlet'] }
+        $dto = [ordered]@{
+            id = [guid]::NewGuid().ToString(); channelId = 'news'; kind = 'article'
+            outlet = [ordered]@{ id = $outlet['id']; slug = $outlet['slug'] }; slug = (Get-NewsBaseSlug $article['headline']); status = $Status
+            headline = $article['headline']; dek = 'A person wrote this.'; kicker = $null; category = $article['category']
+            byline = [ordered]@{ name = 'A. Person' }; bodyHtml = $Body; payload = [ordered]@{}
+            publishedScenarioTime = $(if ($Status -eq 'draft') { $null } else { $global:NewsFake.ScenarioTime.ToString('o') })
+            featuredRank = $null; revisionLog = @(); version = $(if ($Status -eq 'draft') { 1 } else { 2 })
+            origin = 'staff'; actingHumanId = 'human-1'; externalSource = $null; externalRef = $null
+        }
+        if ($Mark) { $dto['externalSource'] = $Mark[0]; $dto['externalRef'] = $Mark[1] }
+        $entry = [pscustomobject]@{ Dto = $dto; Deleted = $false }
+        $global:NewsFake.Items.Add($entry)
+        return $entry
+    }
+
+    function Add-PackOutlets {
+        <# Both pack outlets, as an earlier seed left them. #>
+        Add-FakeOutlet -Slug 'metro-desk-9' -Categories 'Local', 'Weather', 'Traffic', 'Community' | Out-Null
+        Add-FakeOutlet -Slug 'courier-ledger' -Categories 'Local', 'Government', 'Business', 'Opinion' -SkinKey 'courier-ledger' | Out-Null
+    }
+
+    function Get-WritesTo([string] $Id) {
+        <# Every write this run sent to one item. #>
+        @($global:NewsFake.Calls | Where-Object { $_.Method -ne 'GET' -and $_.Path -like "*/$Id/*" })
     }
 
     function Invoke-Seed {
@@ -255,9 +312,53 @@ Describe 'Seed-DemoNews.ps1' {
             @($pack['articles'] | ForEach-Object { $_['category'] } | Sort-Object -Unique).Count | Should -BeGreaterThan 5
         }
 
-        It 'has one featured lead, one breaking text, one correction, one update and one retraction' {
+        It 'features exactly ONE article per outlet, so each page''s lead is fixed whatever the clock; Metro Desk 9''s is the breaking story' {
+            $pack = Get-RealPack
+            foreach ($outlet in $pack['outlets']) {
+                $featured = @($pack['articles'] | Where-Object { $_['outlet'] -eq $outlet['slug'] -and $null -ne $_['featuredRank'] })
+                $featured.Count | Should -Be 1 -Because $outlet['slug']
+                $featured[0]['retract'] | Should -Not -BeTrue
+            }
+            $metro = $pack['articles'] | Where-Object { $_['outlet'] -eq 'metro-desk-9' -and $null -ne $_['featuredRank'] }
+            $metro['payload']['breaking']['text'] | Should -Be 'Boil water advisory in effect for Fairhaven Zones 2, 3 and 4'
+            ($pack['articles'] | Where-Object { $_['outlet'] -eq 'courier-ledger' -and $null -ne $_['featuredRank'] })['key'] | Should -Be 'n01'
+        }
+
+        It 'the lead of each outlet, chosen as the outlet page chooses it, is the same in EVERY order of the rows' {
+            # homeModel.ts selectHomeContent: rows newest first (a tie in time keeps the server's order, which is
+            # by item id), and the lead is the first row marked featured, else the first row. With the clock
+            # stopped every seeded story carries one time, so any order of the rows can come back.
+            $pack = Get-RealPack
+            foreach ($outlet in $pack['outlets']) {
+                $rows = @($pack['articles'] | Where-Object { $_['outlet'] -eq $outlet['slug'] -and $_['retract'] -ne $true })
+                $expected = ($rows | Where-Object { $null -ne $_['featuredRank'] })['key']
+                for ($shift = 0; $shift -lt $rows.Count; $shift++) {
+                    foreach ($reverse in $false, $true) {
+                        $order = @($rows | Select-Object -Skip $shift) + @($rows | Select-Object -First $shift)
+                        if ($reverse) { [array]::Reverse($order) }
+                        $order.Count | Should -Be $rows.Count
+                        $lead = @($order | Where-Object { $null -ne $_['featuredRank'] }) | Select-Object -First 1
+                        if (-not $lead) { $lead = $order[0] }
+                        $lead['key'] | Should -Be $expected -Because "$($outlet['slug']), shift $shift, reversed $reverse"
+                    }
+                }
+            }
+        }
+
+        It 'the timeline reads consistently: the main is isolated (the lead) before pressure returns, and only the later story looks back on it' {
+            $pack = Get-RealPack
+            $keys = @($pack['articles'] | ForEach-Object { $_['key'] })
+            $isolated = $pack['articles'] | Where-Object { $_['headline'] -like 'Crews isolate*' }
+            $pressure = $pack['articles'] | Where-Object { $_['headline'] -like 'Pressure returning*' }
+            $keys.IndexOf($isolated['key']) | Should -BeLessThan $keys.IndexOf($pressure['key']) -Because 'the isolation is reported first'
+            $pressure['revision']['fields']['bodyHtml'] | Should -Match 'now that crews have isolated the broken main'
+            $pressure['bodyHtml'] | Should -Not -Match 'isolat'
+            # No other story announces the isolation, so no order of the rows makes old news look new.
+            @($pack['articles'] | Where-Object { $_['key'] -notin $isolated['key'], $pressure['key'] -and $_['bodyHtml'] -match 'isolat' }) | Should -BeNullOrEmpty
+        }
+
+        It 'has one breaking text, one correction, one update and one retraction' {
             $articles = @((Get-RealPack)['articles'])
-            @($articles | Where-Object { $null -ne $_['featuredRank'] }).Count | Should -Be 1
             @($articles | Where-Object { $_['payload'] -and $_['payload']['breaking'] }).Count | Should -Be 1
             @($articles | Where-Object { $_['revision'] -and $_['revision']['kind'] -eq 'correction' }).Count | Should -Be 1
             @($articles | Where-Object { $_['revision'] -and $_['revision']['kind'] -eq 'update' }).Count | Should -Be 1
@@ -276,13 +377,11 @@ Describe 'Seed-DemoNews.ps1' {
             }
         }
 
-        It 'the correction changes the body and says what was wrong; the breaking article is the last (newest) of its outlet' {
+        It 'the correction changes the body and says what was wrong' {
             $pack = Get-RealPack
             $corrected = $pack['articles'] | Where-Object { $_['revision'] -and $_['revision']['kind'] -eq 'correction' }
             $corrected['revision']['fields']['bodyHtml'] | Should -Not -Be $corrected['bodyHtml']
             $corrected['revision']['note'] | Should -Match 'earlier version'
-            $breaking = $pack['articles'] | Where-Object { $_['payload'] -and $_['payload']['breaking'] }
-            (@($pack['articles'] | Where-Object { $_['outlet'] -eq $breaking['outlet'] }))[-1]['key'] | Should -Be $breaking['key']
         }
 
         It 'the outlets are the server''s own defaults (slug, name, skin, sections), so POST /api/outlets/defaults would agree' {
@@ -344,6 +443,8 @@ Describe 'Seed-DemoNews.ps1' {
             @{ Name = 'an unknown story type'; Change = { param($p) $p['articles'][0]['payload']['storyType'] = 'opinion' }; Expect = 'payload\.storyType: must be one of breaking_hard_news, follow_up, human_interest, press_conference_recap' }
             @{ Name = 'a featured rank of 0'; Change = { param($p) $p['articles'][0]['featuredRank'] = 0 }; Expect = "article 'n01'\.featuredRank: must be a whole number from 1" }
             @{ Name = 'a featured rank used twice'; Change = { param($p) $p['articles'][1]['featuredRank'] = 1 }; Expect = "rank 1 is already used by article 'n01'" }
+            @{ Name = 'two featured articles in one outlet (the lead would depend on publish time)'; Change = { param($p) $p['articles'][1]['featuredRank'] = 5 }; Expect = "article 'n08'\.featuredRank: outlet 'metro-desk-9' already features article 'n02'\. Feature one article per outlet" }
+            @{ Name = 'an outlet with no featured article (its lead would be arbitrary with the clock stopped)'; Change = { param($p) $p['articles'][0].Remove('featuredRank') }; Expect = "outlet 'courier-ledger': none of its articles is featured\. Give one a featuredRank" }
             @{ Name = 'an article both featured and retracted'; Change = { param($p) $p['articles'][0]['retract'] = $true }; Expect = "article 'n01': is both featured and retracted" }
             @{ Name = 'retract that is not true or false'; Change = { param($p) $p['articles'][1]['retract'] = 'yes' }; Expect = "article 'n02'\.retract: must be true or false" }
             @{ Name = 'a revision kind the server keeps for drafts (edit)'; Change = { param($p) $p['articles'][2]['revision']['kind'] = 'edit' }; Expect = "article 'n03'\.revision\.kind: must be one of update, correction, silent_rewrite" }
@@ -369,6 +470,7 @@ Describe 'Seed-DemoNews.ps1' {
             @{ Name = 'a silent rewrite without a note'; Change = { param($p) $p['articles'][2]['revision'] = @{ kind = 'silent_rewrite'; fields = @{ dek = 'A quieter dek.' } } } }
             @{ Name = 'breaking set to null and no dateline'; Change = { param($p) $p['articles'][0]['payload'] = @{ breaking = $null } } }
             @{ Name = 'an article with no payload, dek, kicker or byline'; Change = { param($p) foreach ($name in 'payload', 'dek', 'kicker', 'bylineName') { $p['articles'][1].Remove($name) } } }
+            @{ Name = 'an outlet whose only article is retracted needs no featured one'; Change = { param($p) $p['outlets'] = @($p['outlets']) + @(@{ slug = 'the-wire'; name = 'The Wire'; skinKey = 'newsline7'; categories = @('Local') }); $p['articles'] = @($p['articles']) + @(@{ key = 'w1'; outlet = 'the-wire'; category = 'Local'; headline = 'Wire story withdrawn'; bodyHtml = '<p>a</p><p>b</p><p>c</p>'; retract = $true }) } }
         ) {
             $pack = Get-RealPack
             & $Change $pack
@@ -497,6 +599,25 @@ Describe 'Seed-DemoNews.ps1' {
             $json | Should -Not -Match '"(slug|version|externalSource|externalRef|heroMediaId|media|scheduledScenarioTime)"'
         }
 
+        It 'create carries this script''s mark: externalSource and a fresh externalRef that starts with the pack key' {
+            $article = Get-PackArticle (Get-RealPack) 'n01'
+            $first = New-NewsSeedRef -Article $article
+            $second = New-NewsSeedRef -Article $article
+            $first | Should -Match '^n01/[0-9a-f]{32}$'
+            $second | Should -Not -Be $first -Because 'the pair is unique even against archived rows, so every create gets a new one'
+            $first.Length | Should -BeLessOrEqual 128
+            $script:NewsSeedSource | Should -BeExactly 'pulse-demo-news'
+            $script:NewsSeedSource.Length | Should -BeLessOrEqual 32
+
+            $body = New-NewsWriteBody -Article $article -OutletId 'oid' -SeedRef $first
+            $body['externalSource'] | Should -BeExactly 'pulse-demo-news'
+            $body['externalRef'] | Should -BeExactly $first
+            # A revise never sends the mark (the server keeps the stored pair when both are omitted).
+            $revised = New-NewsWriteBody -Article (Get-PackArticle (Get-RealPack) 'n03') -OutletId 'oid' -Revised -Version 2 -SeedRef 'n03/x'
+            $revised.Contains('externalSource') | Should -BeFalse
+            $revised.Contains('externalRef') | Should -BeFalse
+        }
+
         It 'create without a payload sends an empty object, and without a rank sends none' {
             $body = New-NewsWriteBody -Article @{ key = 'x'; outlet = 'o'; headline = 'H'; category = 'Local'; bodyHtml = '<p>a</p>' } -OutletId 'id'
             (ConvertTo-Json -InputObject $body -Compress) | Should -Match '"payload":\{\}'
@@ -559,6 +680,12 @@ Describe 'Seed-DemoNews.ps1' {
             $run.Text | Should -Match 'create the draft, publish, revise \(update\)'
             $run.Text | Should -Match 'create the draft, publish, retract'
             foreach ($article in (Get-RealPack)['articles']) { $run.Text | Should -Match "(?m)^\s+$($article['key'])\s+$($article['outlet'])/" }
+            $run.Text | Should -Match 'create the draft \(featured at rank 2\), publish'
+            $run.Text | Should -Match "Lead of each outlet's page \(its one featured article; the same whether the scenario clock runs or not\):"
+            $run.Text | Should -Match "(?m)^  metro-desk-9: n08  'Crews isolate Elm Street break"
+            $run.Text | Should -Match "(?m)^  courier-ledger: n01  'Boil water advisory covers"
+            $run.Text | Should -Match 'Seeded with the clock stopped they share one time, and their order is the server''s tie-break \(by item id\): stable, but arbitrary'
+            $run.Text | Should -Not -Match 'the last is the newest'
         }
 
         It 'a bad pack: every problem is printed, nothing is sent, exit 1' {
@@ -604,17 +731,60 @@ Describe 'Seed-DemoNews.ps1' {
             @($global:NewsFake.Items | Where-Object { $_.Dto['status'] -eq 'published' }).Count | Should -Be 8
             (Get-FakeItem 'n06').Dto['status'] | Should -Be 'retracted'
             (Get-FakeItem 'n01').Dto['featuredRank'] | Should -Be 1
-            @($global:NewsFake.Items | Where-Object { $null -ne $_.Dto['featuredRank'] }).Count | Should -Be 1
+            (Get-FakeItem 'n08').Dto['featuredRank'] | Should -Be 2
+            @($global:NewsFake.Items | Where-Object { $null -ne $_.Dto['featuredRank'] }).Count | Should -Be 2 -Because 'one lead per outlet'
             @((Get-FakeItem 'n03').Dto['revisionLog'] | ForEach-Object { $_['kind'] }) | Should -Be @('correction')
             (Get-FakeItem 'n03').Dto['bodyHtml'] | Should -Match 'limit of two jugs per household'
-            @((Get-FakeItem 'n08').Dto['revisionLog'] | ForEach-Object { $_['kind'] }) | Should -Be @('update')
-            (Get-FakeItem 'n09').Dto['payload']['breaking']['text'] | Should -Be 'Boil water advisory in effect for Fairhaven Zones 2, 3 and 4'
+            @((Get-FakeItem 'n09').Dto['revisionLog'] | ForEach-Object { $_['kind'] }) | Should -Be @('update')
+            (Get-FakeItem 'n08').Dto['payload']['breaking']['text'] | Should -Be 'Boil water advisory in effect for Fairhaven Zones 2, 3 and 4'
             $run.Text | Should -Match '9 of 9 article\(s\) answer the participant read as the pack says'
             $run.Text | Should -Match 'Reader: https://site\.fake\.test/news/metro-desk-9'
             $run.Text | Should -Match 'Staff:  https://site\.fake\.test/staff/content'
         }
 
-        It 'publishes in pack order, so the last article of the pack is the newest' {
+        It 'marks every item it creates as its own, each with a different ref for its key, and the mark survives the revise' {
+            Invoke-Seed | Out-Null
+            $creates = Get-Bodies '^/api/content-items$'
+            $creates.Count | Should -Be 9
+            @($creates | ForEach-Object { $_['externalSource'] } | Select-Object -Unique) | Should -Be 'pulse-demo-news'
+            @($creates | ForEach-Object { $_['externalRef'] } | Select-Object -Unique).Count | Should -Be 9
+            foreach ($article in (Get-RealPack)['articles']) {
+                $dto = (Get-FakeItem $article['key']).Dto
+                $dto['externalSource'] | Should -BeExactly 'pulse-demo-news' -Because $article['key']
+                $dto['externalRef'] | Should -Match "^$($article['key'])/[0-9a-f]{32}$"
+            }
+            foreach ($revise in Get-Bodies '/revise$') { $revise['fields'].Contains('externalSource') | Should -BeFalse; $revise['fields'].Contains('externalRef') | Should -BeFalse }
+        }
+
+        It 'clock STOPPED (as a demo reset leaves it): every story carries one time, each page still leads with its featured story, and the run says the rest is a tie-break' {
+            $run = Invoke-Seed
+            $run.Code | Should -Be 0
+            @($global:NewsFake.Items | Where-Object { $_.Dto['status'] -eq 'published' } | ForEach-Object { $_.Dto['publishedScenarioTime'] } | Select-Object -Unique).Count | Should -Be 1
+            $run.Text | Should -Match "\[INFO\] metro-desk-9: leads with n08 \(its one featured article\)\. Its 4 stories all carry the scenario time 2026-12-18T15:00:00\.0000000Z \(the clock is stopped\), so the order below the lead is the server's tie-break by item id: stable, but not the pack's order"
+            $run.Text | Should -Match "\[INFO\] courier-ledger: leads with n01 \(its one featured article\)\. Its 4 stories all carry the scenario time"
+            # The outlet page's rule on the server's rows, in the two extreme tie orders: the same lead.
+            foreach ($outlet in 'metro-desk-9', 'courier-ledger') {
+                $rows = @($global:NewsFake.Items | Where-Object { $_.Dto['outlet']['slug'] -eq $outlet -and $_.Dto['status'] -eq 'published' } | ForEach-Object { $_.Dto })
+                $leads = foreach ($order in @(, @($rows | Sort-Object { $_['id'] })) + @(, @($rows | Sort-Object { $_['id'] } -Descending))) {
+                    $lead = @($order | Where-Object { $null -ne $_['featuredRank'] }) | Select-Object -First 1
+                    if (-not $lead) { $lead = @($order)[0] }
+                    $lead['headline']
+                }
+                @($leads).Count | Should -Be 2
+                @($leads | Select-Object -Unique).Count | Should -Be 1 -Because $outlet
+            }
+        }
+
+        It 'clock RUNNING: the stories carry different times (pack order, last = newest) and the run says newest first' {
+            $global:NewsFake.ClockRunning = $true
+            $run = Invoke-Seed
+            $run.Code | Should -Be 0
+            $run.Text | Should -Match '\[INFO\] metro-desk-9: leads with n08 \(its one featured article\)\. The other stories are newest first'
+            $run.Text | Should -Not -Match 'tie-break'
+            [DateTimeOffset] (Get-FakeItem 'n09').Dto['publishedScenarioTime'] | Should -BeGreaterThan ([DateTimeOffset] (Get-FakeItem 'n08').Dto['publishedScenarioTime'])
+        }
+
+        It 'publishes in pack order' {
             Invoke-Seed | Out-Null
             $published = @($global:NewsFake.Calls | Where-Object { $_.Path -like '*/publish' } | ForEach-Object { ($_.Path -split '/')[3] })
             $expected = @((Get-RealPack)['articles'] | ForEach-Object { (Get-FakeItem $_['key']).Dto['id'] })
@@ -767,6 +937,183 @@ Describe 'Seed-DemoNews.ps1' {
             $run.Code | Should -Be 1
             $run.Text | Should -Match "\[FAIL\] article 'n04' .*: 2 live items in 'metro-desk-9' match it \(dry-skies-expected-for-crews-at-the-elm-street-break, dry-skies-expected-for-crews-at-the-elm-street-break-2\)"
             Get-Writes | Should -BeNullOrEmpty
+        }
+    }
+
+    Describe 'Only its own articles (never a person''s)' {
+        BeforeAll {
+            $script:Mine = { param([string] $Key, [hashtable] $Change = @{}, [switch] $Revised)
+                # The staff item an earlier seed left for a real-pack article.
+                $article = Get-PackArticle (Get-RealPack) $Key
+                $body = if ($Revised) { $article['revision']['fields']['bodyHtml'] } else { $article['bodyHtml'] }
+                $item = @{
+                    status = 'published'; slug = (Get-NewsBaseSlug $article['headline']); headline = $article['headline']; dek = $article['dek']; kicker = $article['kicker']
+                    category = $article['category']; byline = @{ name = $article['bylineName'] }; bodyHtml = $body; payload = $article['payload']
+                    externalSource = 'pulse-demo-news'; externalRef = "$Key/0123456789abcdef0123456789abcdef"
+                }
+                foreach ($name in $Change.Keys) { $item[$name] = $Change[$name] }
+                $item
+            }
+        }
+
+        It 'Get-NewsWords keeps the words only: tags, entities, spacing and punctuation do not count' {
+            Get-NewsWords "<p>Fairhaven&#39;s  <strong>east</strong> side,`n `$5 &amp; up</p>" | Should -BeExactly 'Fairhavenseastside5up'
+            Get-NewsWords "Fairhaven's east side, `$5 & up" | Should -BeExactly 'Fairhavenseastside5up'
+            Get-NewsWords $null | Should -BeExactly ''
+            Get-NewsWords 'Two jugs' | Should -Not -Be (Get-NewsWords 'Four jugs')
+            Get-NewsWords 'two jugs' | Should -Not -BeExactly (Get-NewsWords 'Two jugs') -Because 'case counts'
+        }
+
+        It 'takes up its own item with the pack''s text, and with the pack''s REVISED text' {
+            Get-NewsAdoptionProblem -Article (Get-PackArticle (Get-RealPack) 'n01') -Live (& $script:Mine 'n01') | Should -BeNullOrEmpty
+            Get-NewsAdoptionProblem -Article (Get-PackArticle (Get-RealPack) 'n03') -Live (& $script:Mine 'n03') | Should -BeNullOrEmpty
+            Get-NewsAdoptionProblem -Article (Get-PackArticle (Get-RealPack) 'n03') -Live (& $script:Mine 'n03' -Revised) | Should -BeNullOrEmpty
+            Get-NewsAdoptionProblem -Article (Get-PackArticle (Get-RealPack) 'n08') -Live (& $script:Mine 'n08') | Should -BeNullOrEmpty -Because 'the breaking text matches'
+        }
+
+        It 'refuses an item without the mark, or with a mark that is not this article''s: <Name>' -ForEach @(
+            @{ Name = 'no mark at all (written in the staff page)'; Change = @{ externalSource = $null; externalRef = $null } }
+            @{ Name = 'another source (a Cadence push)'; Change = @{ externalSource = 'cadence'; externalRef = 'n01/0123' } }
+            @{ Name = 'the source in another case'; Change = @{ externalSource = 'Pulse-Demo-News' } }
+            @{ Name = 'this script''s mark for ANOTHER key'; Change = @{ externalRef = 'n02/0123456789abcdef0123456789abcdef' } }
+            @{ Name = 'a key that only starts the same (n010)'; Change = @{ externalRef = 'n010/0123456789abcdef0123456789abcdef' } }
+            @{ Name = 'the key in another case'; Change = @{ externalRef = 'N01/0123456789abcdef0123456789abcdef' } }
+            @{ Name = 'the key with no slash'; Change = @{ externalRef = 'n01' } }
+        ) {
+            $problem = Get-NewsAdoptionProblem -Article (Get-PackArticle (Get-RealPack) 'n01') -Live (& $script:Mine 'n01' $Change)
+            $problem | Should -Match "is not this script's article: it does not carry the seed mark for 'n01', so a person wrote it under the same headline \(status published\)"
+            $problem | Should -Match 'Nothing was written to it\. Clear the news first \(Clear-DemoContent\.ps1\), or rename or delete that article in /staff/content, then run again'
+        }
+
+        It 'refuses its own item once a person edited it, naming what differs: <Name>' -ForEach @(
+            @{ Name = 'the body'; Key = 'n01'; Change = @{ bodyHtml = '<p>Rewritten by hand.</p><p>b</p><p>c</p>' }; Expect = 'its body no longer read' }
+            @{ Name = 'one word of the body'; Key = 'n03'; Change = @{ bodyHtml = 'WORD' }; Expect = 'its body no longer read' }
+            @{ Name = 'the dek'; Key = 'n01'; Change = @{ dek = 'Another dek.' }; Expect = 'its dek no longer read' }
+            @{ Name = 'the kicker and the section'; Key = 'n01'; Change = @{ kicker = 'Update'; category = 'Opinion' }; Expect = 'its kicker, category no longer read' }
+            @{ Name = 'the byline'; Key = 'n01'; Change = @{ byline = @{ name = 'Someone Else' } }; Expect = 'its byline no longer read' }
+            @{ Name = 'a breaking banner added'; Key = 'n01'; Change = @{ payload = @{ breaking = @{ text = 'Do not boil' } } }; Expect = 'its breaking text no longer read' }
+        ) {
+            $article = Get-PackArticle (Get-RealPack) $Key
+            $edit = $Change
+            if ($edit['bodyHtml'] -eq 'WORD') {
+                $article['bodyHtml'] | Should -Match 'four jugs'
+                $edit = @{ bodyHtml = $article['bodyHtml'].Replace('four jugs', 'six jugs') }
+            }
+            $problem = Get-NewsAdoptionProblem -Article $article -Live (& $script:Mine $Key $edit)
+            $problem | Should -Match "was created by this script but has been edited since: $Expect as the pack says"
+            $problem | Should -Match 'Nothing was written to it\.'
+        }
+
+        It 'the server''s own tidying of the text is NOT an edit (entities, spacing, markup)' {
+            $article = Get-PackArticle (Get-RealPack) 'n01'
+            $tidied = & $script:Mine 'n01' @{
+                bodyHtml = $article['bodyHtml'].Replace("'", '&#39;').Replace('</p><p>', "</p>`n  <p>").Replace('<p>', '<p class="x">')
+                dek      = "  $($article['dek'])  "
+                headline = $article['headline'].Replace("'", [string] [char] 0x2019)
+            }
+            $tidied['bodyHtml'] | Should -Not -Be $article['bodyHtml']
+            Get-NewsAdoptionProblem -Article $article -Live $tidied | Should -BeNullOrEmpty
+        }
+
+        It 'a person''s PUBLISHED article under a pack headline: that article fails, NOTHING is written to it, the others are seeded' {
+            Add-PackOutlets
+            $theirs = Add-PersonArticle -Key 'n03'          # the pack would revise it (a correction)
+            $lead = Add-PersonArticle -Key 'n01'            # the pack would feature it
+            $before = @($theirs, $lead | ForEach-Object { ConvertTo-Json -InputObject $_.Dto -Depth 8 -Compress })
+
+            $run = Invoke-Seed
+
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] article 'n03' \('County opens two free bottled water sites for east side residents'\): the live item courier-ledger/county-opens-two-free-bottled-water-sites-for-east-side-residents is not this script's article"
+            $run.Text | Should -Match "\[FAIL\] article 'n01' .*: the live item courier-ledger/boil-water-advisory-covers-fairhaven-s-east-side-after-main-break is not this script's article"
+            $run.Text | Should -Match 'Clear the news first \(Clear-DemoContent\.ps1\), or rename or delete that article in /staff/content, then run again'
+            $run.Text | Should -Match 'NEWS NOT SEEDED — 2 problem\(s\) above'
+            Get-WritesTo $theirs.Dto['id'] | Should -BeNullOrEmpty
+            Get-WritesTo $lead.Dto['id'] | Should -BeNullOrEmpty
+            @($theirs, $lead | ForEach-Object { ConvertTo-Json -InputObject $_.Dto -Depth 8 -Compress }) | Should -Be $before -Because 'not revised, not re-ranked, not retracted'
+            @(Get-Bodies '/revise$' | Where-Object { $_['kind'] -eq 'correction' }) | Should -BeNullOrEmpty
+            # No second copy is created beside the person's, and the other seven are seeded.
+            @(Get-Bodies '^/api/content-items$').Count | Should -Be 7
+            @($global:NewsFake.Items | Where-Object { $_.Dto['externalSource'] -eq 'pulse-demo-news' }).Count | Should -Be 7
+        }
+
+        It 'a person''s DRAFT under a pack headline is never published' {
+            Add-PackOutlets
+            $draft = Add-PersonArticle -Key 'n02' -Status draft
+
+            $run = Invoke-Seed
+
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] article 'n02' .*is not this script's article: it does not carry the seed mark for 'n02', so a person wrote it under the same headline \(status draft\)"
+            $draft.Dto['status'] | Should -Be 'draft'
+            Get-WritesTo $draft.Dto['id'] | Should -BeNullOrEmpty
+            @($global:NewsFake.Calls | Where-Object { $_.Path -like '*/publish' }).Count | Should -Be 8
+        }
+
+        It 'a person''s RETRACTED article, or one marked by something else, is not taken for the seed''s either' {
+            Add-PackOutlets
+            $retracted = Add-PersonArticle -Key 'n06' -Status retracted          # the pack retracts n06: it must not pass as done
+            $pushed = Add-PersonArticle -Key 'n04' -Mark 'cadence', 'n04/1'
+
+            $run = Invoke-Seed
+
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] article 'n06' .*is not this script's article"
+            $run.Text | Should -Match "\[FAIL\] article 'n04' .*is not this script's article"
+            Get-WritesTo $retracted.Dto['id'] | Should -BeNullOrEmpty
+            Get-WritesTo $pushed.Dto['id'] | Should -BeNullOrEmpty
+        }
+
+        It 'its own article that a person edited after the seed: the re-run fails it and writes nothing to it' {
+            $global:NewsFake.FailOnce['revise'] = @{ Status = 500; Body = 'The database is waking up.' }
+            (Invoke-Seed).Code | Should -Be 1                       # n03 is published, its correction still to do
+            $item = Get-FakeItem 'n03'
+            $item.Dto['bodyHtml'] = $item.Dto['bodyHtml'].Replace('four jugs', 'three jugs')     # a person fixes it their way
+            $item.Dto['version']++
+            $global:NewsFake.Calls.Clear()
+
+            $run = Invoke-Seed
+
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] article 'n03' .*was created by this script but has been edited since: its body no longer read as the pack says\. Nothing was written to it"
+            Get-Writes | Should -BeNullOrEmpty
+            $item.Dto['bodyHtml'] | Should -Match 'three jugs'
+            @($item.Dto['revisionLog']).Count | Should -Be 0
+        }
+
+        It 'its own article edited WHILE the run writes (a 409 with the new item): stops that article, no second write' {
+            $global:NewsFake.FailOnce['revise'] = @{ Status = 409; Body = [ordered]@{ status = 409; detail = 'Changed by someone else. Refresh to see the latest version.'; item = [ordered]@{ id = 'placeholder' } } }
+            Mock Invoke-WebRequest {
+                $fake = $global:NewsFake
+                $path = ([Uri] [string] $Uri).AbsolutePath
+                if ($path -like '*/revise' -and $fake.FailOnce.ContainsKey('revise')) {
+                    $entry = $fake.Items | Where-Object { $_.Dto['id'] -eq ($path -split '/')[3] }
+                    $entry.Dto['version'] = 7
+                    $entry.Dto['dek'] = 'A person changed the dek just now.'
+                    $fake.FailOnce['revise'].Body['item'] = $entry.Dto
+                }
+                Invoke-FakeNewsWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body
+            }
+
+            $run = Invoke-Seed
+
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match "\[FAIL\] article 'n03' .*: it changed on the server during this run and now was created by this script but has been edited since: its dek no longer read as the pack says"
+            @(Get-Bodies '/revise$' | Where-Object { $_['kind'] -eq 'correction' }).Count | Should -Be 1 -Because 'the refused one; it is not sent again'
+            (Get-FakeItem 'n03').Dto['dek'] | Should -Be 'A person changed the dek just now.'
+        }
+
+        It 'a server that tidies the text it stores (entities, line breaks, spaces): a second run still writes nothing' {
+            $global:NewsFake.Tidy = $true
+            (Invoke-Seed).Code | Should -Be 0
+            (Get-FakeItem 'n01').Dto['bodyHtml'] | Should -Match '&#39;' -Because 'the fake did change the stored text'
+            $global:NewsFake.Calls.Clear()
+
+            $run = Invoke-Seed
+
+            $run.Code | Should -Be 0
+            Get-Writes | Should -BeNullOrEmpty
+            $run.Text | Should -Match '0 changed by this run, 9 already as the pack says'
         }
     }
 

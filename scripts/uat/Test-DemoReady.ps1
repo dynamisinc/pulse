@@ -51,7 +51,11 @@
            - every pack article that should be published is in its outlet's participant list (GET
              /api/channels/news/content?outlet=...&featured=true), matched by outlet and slug as
              Seed-DemoNews.ps1 does (the headline's slug, or that slug with the server's -2, -3 ... suffix);
-           - the pack's featured lead is the first item of its outlet's list and is marked featured;
+           - each outlet's page leads with the pack's one featured article of that outlet. The lead is chosen
+             as the page chooses it (GET /api/channels/news/content?outlet=..., newest first; the first row
+             marked featured, else the first row), so it holds when the seed ran with the scenario clock
+             stopped and every story carries the same time. A lead with breaking text in the pack must show
+             that text on its article read;
            - the participant article read (GET /api/channels/news/content/{outlet}/{slug}) shows the pack's
              correction, its update (both with an Updated time) and its breaking text;
            - the pack's retracted article answers that read with a retraction notice (state retracted).
@@ -696,9 +700,10 @@ function Find-NewsItem {
 function Test-NewsChannel {
     <#
     .SYNOPSIS
-        Check 12: the news channel is on, the pack's outlets are there, its articles are published, the lead is
-        featured, the corrected, updated and breaking articles read as the pack says, and the retracted one
-        answers a retraction notice. Read-only: every request is a GET.
+        Check 12: the news channel is on, the pack's outlets are there, its articles are published, each
+        outlet's page leads with its one featured article (chosen as the page chooses it, so it holds with the
+        scenario clock stopped), the corrected, updated and breaking articles read as the pack says, and the
+        retracted one answers a retraction notice. Read-only: every request is a GET.
     #>
     param([string] $BaseUrl, [string] $Token, [string] $PackPath)
     $seedHint = 'Run Seed-DemoNews.ps1'
@@ -761,15 +766,51 @@ function Test-NewsChannel {
     elseif ($more) { Add-ReadyResult 12 'News articles' WARN "$expectedArticles; found $($found.Count) on the first page of 50, and the outlets hold more than one page, so $($missing -join ', ') may be further down. Clear the news (Clear-DemoContent.ps1) and seed again" }
     else { Add-ReadyResult 12 'News articles' FAIL "$expectedArticles; got $($found.Count): not published: $($missing -join ', '). $seedHint" }
 
-    # The featured lead: the lowest rank in the pack, first on its outlet's list.
-    $lead = $articles | Where-Object { $null -ne $_['featuredRank'] -and $_['retract'] -ne $true } | Sort-Object { [int] $_['featuredRank'] } | Select-Object -First 1
-    if ($lead) {
-        $first = @($listed[[string] $lead['outlet']])[0]
-        $expectedLead = "expected '$($lead['key'])' featured and first on $($lead['outlet'])"
-        $isLead = $first -and @(Find-NewsItem -Article $lead -Items @($first)).Count -eq 1
-        if ($isLead -and $first['featured'] -eq $true) { Add-ReadyResult 12 'News lead' PASS "$expectedLead; got it ($($first['slug']), featured)" }
-        elseif ($first) { Add-ReadyResult 12 'News lead' FAIL "$expectedLead; got '$(Get-PrintableText $first['slug'] -Max 80)' first (featured: $($first['featured'] -eq $true)). $seedHint" }
-        else { Add-ReadyResult 12 'News lead' FAIL "$expectedLead; got an empty list. $seedHint" }
+    # The lead of EACH outlet's page, chosen the way the page chooses it (news/home/homeModel.ts selectHomeContent,
+    # fed by OutletHomeContainer's plain list read): the rows newest first, as GET ...?outlet= answers them (the
+    # server breaks a tie in time by id), and the lead is the first row marked featured, else the first row. The
+    # pack features one article per outlet, so that article must be the lead whether or not the scenario clock
+    # ran during the seed. A lead with breaking text in the pack must also show that text on its article read
+    # (the list rows carry no payload, so the article read is where it can be checked).
+    $expectedLeads = @()
+    $goodLeads = @()
+    $badLeads = @()
+    $unfixed = @()
+    foreach ($slug in $usable) {
+        $featuredHere = @($articles | Where-Object { [string] $_['outlet'] -ceq $slug -and $null -ne $_['featuredRank'] -and $_['retract'] -ne $true })
+        if ($featuredHere.Count -ne 1) {
+            if (@($articles | Where-Object { [string] $_['outlet'] -ceq $slug -and $_['retract'] -ne $true }).Count) { $unfixed += "$slug ($($featuredHere.Count) featured in the pack)" }
+            continue
+        }
+        $lead = $featuredHere[0]
+        $key = [string] $lead['key']
+        $expectedLeads += "${slug}: $key"
+        $homeRead = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content?outlet=$slug" -Token $Token
+        $rows = if ($homeRead.Status -eq 200 -and $homeRead.Json -is [System.Collections.IDictionary]) { @(Get-JsonList $homeRead.Json['items'] | Where-Object { $_ -is [System.Collections.IDictionary] }) } else { @() }
+        if ($homeRead.Status -ne 200) { $badLeads += "${slug}: the list answered $($homeRead.Status)"; continue }
+        if ($rows.Count -eq 0) { $badLeads += "${slug}: the list is empty"; continue }
+        $shown = @($rows | Where-Object { $_['featured'] -eq $true }) | Select-Object -First 1
+        if (-not $shown) { $shown = $rows[0] }
+        if (@(Find-NewsItem -Article $lead -Items @($shown)).Count -ne 1) {
+            $why = if ($shown['featured'] -eq $true) { 'another featured story is newer, or sorts first at the same time: unfeature it in /staff/content' } else { "no story on the first page is featured: $key is not featured, or not published" }
+            $badLeads += "${slug}: leads with '$(Get-PrintableText $shown['slug'] -Max 80)', not $key ($why)"
+            continue
+        }
+        $breaking = if ($lead['payload'] -is [System.Collections.IDictionary] -and $lead['payload']['breaking'] -is [System.Collections.IDictionary]) { [string] $lead['payload']['breaking']['text'] } else { '' }
+        if ($breaking) {
+            $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content/$slug/$([string] $shown['slug'])" -Token $Token
+            $payload = if ($read.Json -is [System.Collections.IDictionary]) { $read.Json['payload'] } else { $null }
+            $text = if ($payload -is [System.Collections.IDictionary] -and $payload['breaking'] -is [System.Collections.IDictionary]) { [string] $payload['breaking']['text'] } else { '' }
+            if ($read.Status -ne 200 -or $text -cne $breaking) { $badLeads += "${slug}: its lead $key has no (or another) breaking text on its article read ($($read.Status))"; continue }
+            $goodLeads += "$slug leads with $key, with its breaking text"
+        }
+        else { $goodLeads += "$slug leads with $key" }
+    }
+    if ($expectedLeads.Count -or $unfixed.Count) {
+        $expectedLead = "expected each outlet's page to lead with its one featured pack article ($($expectedLeads -join '; '))"
+        if ($badLeads.Count) { Add-ReadyResult 12 'News lead' FAIL "$expectedLead; $($badLeads -join '; '). $seedHint" }
+        elseif ($unfixed.Count) { Add-ReadyResult 12 'News lead' WARN "$expectedLead; the pack does not fix the lead of $($unfixed -join ', '): feature exactly one article per outlet, or that page's lead depends on publish time (one instant for every article while the clock is stopped)" }
+        else { Add-ReadyResult 12 'News lead' PASS "$expectedLead; got $($goodLeads -join '; ')" }
     }
 
     # The participant article read: the correction, the update and the breaking text.

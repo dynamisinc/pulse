@@ -242,18 +242,19 @@ articles **there**, never by editing UAT. The full behaviour is in `Get-Help scr
 
 | Key | Outlet / section | What it is for |
 |---|---|---|
-| `n01` | Courier-Ledger / Local | The **featured lead** (rank 1): the advisory explainer |
+| `n01` | Courier-Ledger / Local | The Courier-Ledger's **featured lead** (rank 1): the advisory explainer |
 | `n02` | Metro Desk 9 / Traffic | Plain: the Elm Street closure |
 | `n03` | Courier-Ledger / Government | Published, then **corrected** (four jugs becomes two): shows a Correction note |
 | `n04` | Metro Desk 9 / Weather | Plain |
 | `n05` | Courier-Ledger / Business | Plain |
 | `n06` | Metro Desk 9 / Community | Published, then **retracted** (it repeated the lookalike's $5 claim): shows the retraction notice |
 | `n07` | Courier-Ledger / Opinion | Plain: the editorial on the lookalike account |
-| `n08` | Metro Desk 9 / Local | Published, then **updated**: shows an Updated time |
-| `n09` | Metro Desk 9 / Local | Carries **breaking text**; the newest, so it leads Metro Desk 9 and shows the banner |
+| `n08` | Metro Desk 9 / Local | Metro Desk 9's **featured lead** (rank 2), with **breaking text**: crews isolate the break. Its article page shows the banner |
+| `n09` | Metro Desk 9 / Local | Published, then **updated**: pressure returning, shows an Updated time |
 
 The articles describe the **opening state** only. The on-stage beats (the Mill Road break, the "do NOT boil" post)
-are not in them.
+are not in them. They read consistently in any order: the main is isolated (`n08`) and only the later story
+(`n09`'s update) looks back on that.
 
 ### 1. Turn the news channel on (once, by a planner)
 
@@ -296,15 +297,55 @@ It signs in as a **controller** (a planner or evaluator gets 403 on every write)
 it, so an article is matched by **outlet + slug** (the headline's slug, or that slug with the server's `-2`,
 `-3` suffix). Each run reads the server first and does only what is missing. After a failure, run the same
 command again: it resumes and never writes an article twice. There is no `-Resume` switch because a re-run is
-the resume. An article a person retracted or scheduled is left alone and reported. A featured rank a person
-changed on a pack article is put back.
+the resume. A seeded article a person retracted or scheduled is left alone and reported. A featured rank a person
+changed on a seeded article is put back.
+
+**Only its own articles.** Every draft the seed creates carries a mark the staff page never sets and that
+survives later edits: `externalSource` = `pulse-demo-news` and an `externalRef` that starts with the pack key
+(`n03/<id>`; staff-only fields, never shown to participants). A live item with a pack article's slug is taken
+up only when it carries that mark for that key **and** still reads as the pack says (the pack's text or the
+pack's revised text, compared by their words, so the server's own tidying of spaces and markup is not taken
+for an edit). Otherwise the seed stops **that article** with a `FAIL`, names it, and writes nothing to it:
+
+- an article a person wrote under the same headline is never revised, re-ranked or retracted;
+- a draft the seed did not create is never published;
+- a seeded article a person edited since is left as they made it.
+
+What to do then: clear the news first (`Clear-DemoContent.ps1`, or the whole `Invoke-DemoReset.ps1`), or rename
+or delete that article in `/staff/content`, and run the seed again. In the reset flow the clear runs before the
+seed, so this only shows on a seed run by hand.
 
 **Why a separate script.** `Seed-DemoContent.ps1` may only call the API paths its stories list, and its tests
 compare that allowlist with the story files. News has its own routes, and its own pack, so it has its own script.
 
-**Scenario time.** The server stamps a publish with the exercise's scenario time at that moment, and the client
-cannot backdate it. So every seeded article reads as published at seed time, while the opening feed reaches back
-six hours. Seed news on the morning of the session.
+**Scenario time and the order on the page.** The server stamps a publish with the scenario clock's time when
+the clock is running. With the clock stopped it uses the exercise's stored scenario time, **the same instant for
+every article** (wall-clock time only when the exercise has none). A demo reset leaves the clock stopped, and
+the client cannot backdate an article. So:
+
+- **The lead is fixed.** An outlet's page leads with its newest **featured** story, or with its newest story
+  when none is featured (`news/home/homeModel.ts`). The pack features exactly one article per outlet (`n01`,
+  `n08`), and the pack check refuses a pack that does not, so each page has the same lead whether or not the
+  clock ran. The pre-flight checks both.
+- **The order of the other stories is not.** They are listed newest first. Seeded with the clock stopped they
+  all carry one time and the server breaks the tie by item id: the order is stable from one read to the next,
+  but arbitrary, and different after each seed. The seed says so when it happens (`[INFO] ... tie-break`).
+- **For a natural newest-first order** (pack order, the last article newest), seed while the scenario clock is
+  running (the exercise started and not frozen): then run `Seed-DemoNews.ps1` by hand, after a
+  `Clear-DemoContent.ps1` if news is already there. The reset itself seeds with the clock stopped.
+- Every seeded article reads as published at seed time, while the opening feed reaches back six hours. Seed
+  news on the morning of the session.
+- Someone who features another story in an outlet changes its lead (the newest featured one leads). The
+  pre-flight then fails check 12 and says which story to unfeature.
+
+**The breaking banner shows on the article page only.** The outlet page is built to show the lead's banner
+too, but the list read it uses carries no `payload`, so on the deployed build it never does
+(`src/frontend/src/features/news/README.md`, "Breaking on the home: BLOCKED on the wire"). That needs an
+application change (add `payload` to `ChannelContentSummaryDto`); the scripts cannot work around it.
+
+**Lifecycle state.** The seed works in every state a reset can meet (`staged`, `live`, `paused`). The lifecycle
+gate covers a fixed list of participant routes; the staff content and outlet routes are not on it, and a staff
+session passes the gate on the routes that are. Nothing needs to be checked first.
 
 **Pack rules** (checked before anything is sent, with one line per problem): the server's own limits (headline
 300, dek 600, kicker 80, byline 160, breaking text 120, known payload keys and story types); body HTML of
@@ -339,8 +380,15 @@ Good to know:
   404; link to the outlet page (`/news/metro-desk-9`) in training material, not to an article.
 - **Open pages.** SQL sends no live push, so a news page that was open during the clear keeps its articles until
   it is refreshed.
-- **Do not restore after re-seeding** unless you mean to: the old and the new copy would both be live, and the
-  next seed stops on that article ("2 live items match it").
+- **A restore will not put old news over live news.** Before it restores news, `-RestoreManifest` counts the
+  news articles live in the exercise. If there are any (seeded or written since that clear), it restores the
+  posts, drafts and run-sheet items as always but **not** the news, and says so: two copies of each story, with
+  two leads, would be live, and the next seed would stop. To restore the news too, delete the live articles in
+  `/staff/content` (retract a published one first) and run the same restore again, or pass
+  `-RestoreNewsOverLive` to restore them beside the live ones.
+- **Alerts are not cleared.** An article a person published with "Raise alert" keeps its alert on the alert bar
+  after a clear, as it does after the staff page's Delete. Clear the alert from the console. The seed never
+  raises one.
 - A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
   an archived one.
 - **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
@@ -357,12 +405,14 @@ pwsh scripts/uat/Test-DemoReady.ps1 -SkipNews       # a demo without news
   [PASS] 12. News channel — expected news enabled for participants; got enabled
   [PASS] 12. News outlets — expected 2 pack outlet(s) present and enabled (metro-desk-9, courier-ledger); got all 2
   [PASS] 12. News articles — expected at least 8 published pack article(s); got 8 (8 published in all across the pack's outlets)
-  [PASS] 12. News lead — expected 'n01' featured and first on courier-ledger; got it (boil-water-advisory-...-main-break, featured)
-  [PASS] 12. News article details — expected the pack's correction, update and breaking text on the participant read (n03, n08, n09); got n03 correction, n08 update, n09 breaking
+  [PASS] 12. News lead — expected each outlet's page to lead with its one featured pack article (metro-desk-9: n08; courier-ledger: n01); got metro-desk-9 leads with n08, with its breaking text; courier-ledger leads with n01
+  [PASS] 12. News article details — expected the pack's correction, update and breaking text on the participant read (n03, n08, n09); got n03 correction, n08 breaking, n09 update
   [PASS] 12. News retraction — expected a retraction notice, without the story, for n06; got state retracted for n06
 ```
 
 Every line is read-only (`GET`). A `FAIL` says what to do: enable news as a planner, or run `Seed-DemoNews.ps1`.
+"News lead" picks each outlet's lead the way the page does (the outlet's list, newest first; the first story
+marked featured), so it passes or fails the same whether the clock ran during the seed or not.
 
 ### 5. Manual smoke test (about 10 minutes)
 
@@ -372,14 +422,14 @@ article; do not edit the seeded ones.
 
 | # | Controller: `/staff/content` ("Channel content") | Participant should see |
 |---|---|---|
-| 1 | Sign in at `/staff/login` as `controller1`. Open **Channel content**. The list shows the nine seeded articles with their status (eight published, one retracted). | Sign in at `/login`. **News** is in the channel navigation. `/news/metro-desk-9` shows the Metro Desk 9 look with "Crews isolate Elm Street break" leading and its **breaking banner**; `/news/courier-ledger` shows the newspaper look with the boil water advisory story leading. |
+| 1 | Sign in at `/staff/login` as `controller1`. Open **Channel content**. The list shows the nine seeded articles with their status (eight published, one retracted). | Sign in at `/login`. **News** is in the channel navigation. `/news/metro-desk-9` shows the Metro Desk 9 look with "Crews isolate Elm Street break" leading; open that story: its page shows the **breaking banner** ("Boil water advisory in effect for Fairhaven Zones 2, 3 and 4"). `/news/courier-ledger` shows the newspaper look with the boil water advisory story leading. The other stories may be in any order when the seed ran with the clock stopped. |
 | 2 | **New article**. Outlet **The Courier-Ledger**, Category **Local**, Headline `Smoke test: library opens a water refill table`, a Dek, a Byline name, three short paragraphs of body. **Save draft**. | Nothing yet: a draft is not on `/news/courier-ledger`. |
 | 3 | **Preview**. | (Controller only.) The preview shows the article in the outlet's own look, not the staff look. |
 | 4 | **Publish now**, and confirm. Leave "Raise alert" and "Post from the outlet's account" off. | The article appears in the list on `/news/courier-ledger` (within a few seconds if the page is open, or on refresh) and under its **Local** section. The boil water advisory story still leads: it is featured. The article's own page shows the headline, dek, byline and a scenario time, and no "Updated" time. |
-| 5 | Change a fact in the body. **Revise**, choose **Correction**, type a note (`An earlier version gave the wrong room.`), **Publish revision**. | The article shows the new text, an **Updated** time, and a **Correction** note with your sentence and its time. |
-| 6 | Type `Refill table open until 8 PM` in **Breaking banner text**. **Revise**, choose **Update** with a short note, **Publish revision**. | The article's page shows the **breaking banner** with exactly that text. The outlet page does not show it yet: there the banner belongs to the lead story. |
-| 7 | **Featured rank**: type `1`, **Set rank**. | The article takes the **lead** position on `/news/courier-ledger` (two stories at rank 1: the newer one leads), and its banner now shows on the outlet page too. |
-| 8 | **Unfeature**. | It drops back into the list, and the boil water advisory story leads again. |
+| 5 | Change a fact in the body. **Revise**, choose **Correction**, type a note (`An earlier version gave the wrong room.`), **Publish revision**. | The article shows the new text, an **Updated** time, and a **Correction** note with your sentence and its time. (With the scenario clock stopped these times can equal the published time.) |
+| 6 | Type `Refill table open until 8 PM` in **Breaking banner text**. **Revise**, choose **Update** with a short note, **Publish revision**. | The article's page shows the **breaking banner** with exactly that text. The outlet page shows no banner (on the current build it never does; see "The breaking banner shows on the article page only"). |
+| 7 | **Featured rank**: type `1`, **Set rank**. | Two stories are now featured on `/news/courier-ledger`, and the newest featured one leads. With the scenario clock **running**, that is your article. With the clock **stopped**, both carry the same time and either may lead; that is expected, not a bug. |
+| 8 | **Unfeature**. | The boil water advisory story leads again, whatever the clock. |
 | 9 | **Retract**, type `RETRACT`, confirm. | The article page now shows **"This story is no longer available"** with a withdrawal notice and the time. The headline and body are gone. It is no longer on the outlet page or its section. |
 | 10 | **Delete** the test article (so the next seed and pre-flight see only pack articles). | Its link answers the not-found page. |
 | 11 | Sign out. As a **planner**, untick **News** in Exercise Settings and save; then tick it again and save. | While it is off: News leaves the navigation and `/news` answers not found. Back on: everything returns. |

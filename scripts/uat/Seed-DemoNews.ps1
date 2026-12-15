@@ -3,7 +3,8 @@
 <#
 .SYNOPSIS
     Seeds the NEWS channel of the Pulse UAT demo exercise from the news pack: the two news outlets and their
-    opening articles (published, one featured, one breaking, one corrected, one updated, one retracted).
+    opening articles (published, one featured lead per outlet, one breaking, one corrected, one updated, one
+    retracted).
 
 .DESCRIPTION
     Reads docs/demo/pack/news-pack.json (pulse.demonewspack.v1), checks it against the server's own rules before
@@ -13,8 +14,8 @@
          created (POST /api/outlets), enabled, with the pack's name, tagline, skin and sections, and paired with
          the persona the pack names when that handle exists in the exercise. An outlet that already exists is
          never edited: if it is disabled, or lacks a section an article needs, the run stops and says so.
-      2. For each article, in pack order (so the last one is the newest): creates the draft (POST
-         /api/content-items), publishes it (POST .../publish with empty options: no paired post, no alert),
+      2. For each article, in pack order: creates the draft (POST /api/content-items, marked as this script's
+         own), publishes it (POST .../publish with empty options: no paired post, no alert),
          applies the pack's revision (POST .../revise: update, correction or silent_rewrite), sets or clears the
          featured rank (POST .../feature), and retracts it when the pack says so (POST .../retract).
       3. Reads every article back the way a participant's page does (GET /api/channels/news/content/{outlet}/{slug}).
@@ -27,9 +28,30 @@
     There is no -Resume switch: a re-run IS the resume. An article that a human retracted or scheduled is left
     alone and reported. Two live items matching one pack article stop that article with an error.
 
-    SCENARIO TIME. The server stamps a publish with the exercise's scenario time at that moment (wall-clock UTC
-    while the clock is not started). The client cannot backdate an article, so every seeded article reads as
-    published at seed time. Seed on the morning of the session, after the opening feed.
+    ONLY ITS OWN ARTICLES. Every draft this script creates carries a mark the staff page never sets and keeps
+    through later edits: externalSource 'pulse-demo-news' and an externalRef that starts with the pack key. A
+    live item with a pack article's slug is taken up only when it carries that mark for that key AND still reads
+    as the pack says (the pack's text, or the pack's revised text; compared by their words, so the server's own
+    tidying of spaces and markup is not mistaken for an edit). Anything else stops that article with an error
+    and nothing is written to it: an article a person wrote under the same headline is never revised, re-ranked
+    or retracted, and a draft this script did not create is never published. Clear the news first
+    (Clear-DemoContent.ps1), or rename or delete that article, then run again.
+
+    SCENARIO TIME AND ORDER. The server stamps a publish with the scenario clock's time when the clock runs;
+    with the clock stopped it uses the exercise's stored scenario time, the SAME instant for every article
+    (wall-clock UTC only when the exercise has none). A demo reset leaves the clock stopped. The client cannot
+    backdate an article. So nothing here relies on time:
+      - The LEAD of each outlet's page is its newest FEATURED story, else its newest story. The pack features
+        exactly one article per outlet (the pack check enforces it), so the lead is the same whatever the clock.
+      - The order of the OTHER stories is newest first. With the clock stopped they all carry one time and the
+        server breaks the tie by item id: stable from one read to the next, but arbitrary, and different after
+        each seed. The run says so when it happens. For a natural newest-first order (pack order, last = newest),
+        seed while the scenario clock is running.
+
+    LIFECYCLE. The lifecycle gate (ExerciseLifecycleGatingMiddleware) covers a fixed list of participant routes.
+    The staff content and outlet routes this script writes to are not on it, and the gate lets a staff session
+    through on the routes that are (/api/personas, which this script reads). So no lifecycle state blocks the
+    seed: staged, live and paused (the states a demo reset can meet) all take every write.
 
     -WhatIf checks the pack and prints the plan. It makes NO network call of any kind: no sign-in, no request.
 
@@ -118,6 +140,13 @@ $script:NewsOutletKeys = @('slug', 'name', 'tagline', 'skinKey', 'pairedHandle',
 $script:NewsArticleKeys = @('key', 'outlet', 'category', 'kicker', 'headline', 'dek', 'bylineName', 'bodyHtml', 'payload', 'featuredRank', 'revision', 'retract')
 # The staff list answers at most 200 items (StaffContentService.MaxListLimit) and has no cursor.
 $script:NewsListLimit = 200
+# The mark on every item this script creates. ContentWriteRequest.externalSource / externalRef are staff-only,
+# set together, at most 32 and 128 characters, unique per exercise INCLUDING archived rows (so the ref ends in a
+# fresh id each time), and a later edit that sends neither keeps the stored pair
+# (ContentPublishService.Fields.cs: "omitting BOTH keeps the stored pair"). The staff page never sets them.
+$script:NewsSeedSource = 'pulse-demo-news'
+# What is compared to tell an edited article from the pack's own: the fields a participant reads.
+$script:NewsComparedFields = @('headline', 'dek', 'kicker', 'category', 'bylineName', 'bodyHtml', 'breaking')
 $script:MaxRateLimitRetries = 5
 
 function Write-NewsLine {
@@ -293,8 +322,8 @@ function Test-NewsPack {
     .SYNOPSIS
         Every problem in a news pack, as readable lines; none when the pack is fit to send. Offline: it reads only
         the pack. It mirrors the server's rules (so a refusal is caught here) and adds the pack's own: unique keys,
-        an article's section must be one of its outlet's, slugs must stay matchable, and a retracted article
-        cannot be featured.
+        an article's section must be one of its outlet's, slugs must stay matchable, a retracted article cannot
+        be featured, and each outlet features exactly one article (its lead, whatever the clock).
     #>
     param([AllowNull()] [object] $Pack)
     $errors = [System.Collections.Generic.List[string]]::new()
@@ -336,6 +365,8 @@ function Test-NewsPack {
     $keys = @{}
     $ranks = @{}
     $slugs = @{}      # outlet slug -> list of @{ Key; Slug }
+    $leads = @{}      # outlet slug -> the key of its one featured article
+    $readable = @{}   # outlet slug -> it has an article that stays published
     $articleList = @(Get-JsonList $Pack['articles'])
     if ($articleList.Count -eq 0) { $errors.Add('articles: at least one article is required.') }
     for ($i = 0; $i -lt $articleList.Count; $i++) {
@@ -362,7 +393,14 @@ function Test-NewsPack {
             elseif ($ranks.ContainsKey([long] $rank)) { $errors.Add("$where.featuredRank: rank $rank is already used by article '$($ranks[[long] $rank])'.") }
             else { $ranks[[long] $rank] = $key }
             if ($article['retract'] -eq $true) { $errors.Add("${where}: is both featured and retracted. A retracted article cannot be featured.") }
+            elseif ($outlet) {
+                # The outlet page leads with its NEWEST featured story. Two featured stories would make the lead
+                # depend on publish time, which is one instant for every article while the clock is stopped.
+                if ($leads.ContainsKey([string] $article['outlet'])) { $errors.Add("$where.featuredRank: outlet '$($article['outlet'])' already features article '$($leads[[string] $article['outlet']])'. Feature one article per outlet: its page leads with the newest featured story, and with the scenario clock stopped every seeded story carries the same time.") }
+                else { $leads[[string] $article['outlet']] = $key }
+            }
         }
+        if ($outlet -and $article['retract'] -ne $true) { $readable[[string] $article['outlet']] = $true }
         if ($article.Contains('retract') -and $article['retract'] -isnot [bool]) { $errors.Add("$where.retract: must be true or false.") }
 
         if ($article.Contains('revision') -and $null -ne $article['revision']) {
@@ -399,6 +437,9 @@ function Test-NewsPack {
             }
             $slugs[$article['outlet']].Add([pscustomobject]@{ Key = $key; Slug = $slug })
         }
+    }
+    foreach ($slug in $outlets.Keys) {
+        if ($readable.ContainsKey($slug) -and -not $leads.ContainsKey($slug)) { $errors.Add("outlet '$slug': none of its articles is featured. Give one a featuredRank: without a featured story the page leads with the newest one, which is arbitrary while the scenario clock is stopped.") }
     }
     return @($errors)
 }
@@ -439,6 +480,69 @@ function Find-NewsArticleMatch {
             $_ -is [System.Collections.IDictionary] -and $_['outlet'] -is [System.Collections.IDictionary] -and
             [string] $_['outlet']['slug'] -ceq [string] $Article['outlet'] -and [string] $_['slug'] -cmatch $pattern
         })
+}
+
+function Get-NewsWords {
+    <#
+    .SYNOPSIS
+        The words of a text or an HTML body: tags dropped, entities decoded, then only letters and digits kept.
+        Two texts with the same words are the same article to this script, so the server's own tidying (spaces,
+        quotes, entities, markup) is never read as a person's edit.
+    #>
+    param([AllowNull()] [object] $Value)
+    $untagged = ([string] $Value) -replace '<[^>]*>', ' '
+    $text = [System.Net.WebUtility]::HtmlDecode($untagged)
+    return ($text -replace '[^\p{L}\p{Nd}]', '')
+}
+
+function Get-NewsComparable {
+    <# The compared fields of a pack article (-Revised: with its revision applied) or of a server item (-Live), as words. #>
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Source, [switch] $Revised, [switch] $Live)
+    $fields = @{}
+    foreach ($name in 'headline', 'dek', 'kicker', 'category', 'bodyHtml', 'payload') { $fields[$name] = $Source[$name] }
+    if ($Live) { $fields['bylineName'] = if ($Source['byline'] -is [System.Collections.IDictionary]) { $Source['byline']['name'] } else { $null } }
+    else {
+        $fields['bylineName'] = $Source['bylineName']
+        if ($Revised -and $Source['revision'] -is [System.Collections.IDictionary] -and $Source['revision']['fields'] -is [System.Collections.IDictionary]) {
+            foreach ($name in $Source['revision']['fields'].Keys) { $fields[$name] = $Source['revision']['fields'][$name] }
+        }
+    }
+    $payload = $fields['payload']
+    $fields['breaking'] = if ($payload -is [System.Collections.IDictionary] -and $payload['breaking'] -is [System.Collections.IDictionary]) { $payload['breaking']['text'] } else { $null }
+    $words = @{}
+    foreach ($name in $script:NewsComparedFields) { $words[$name] = Get-NewsWords $fields[$name] }
+    return $words
+}
+
+function Get-NewsAdoptionProblem {
+    <#
+    .SYNOPSIS
+        Why a live item with a pack article's slug must NOT be taken up by the seed, or $null when it may be.
+        It may be only when it carries this script's mark for this article's key (so this script created it, in
+        this or an earlier run) and still reads as the pack says: the pack's text, or the pack's revised text.
+        Anything else is a person's work: nothing is written to it.
+    #>
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Article, [Parameter(Mandatory)] [System.Collections.IDictionary] $Live)
+    $advice = 'Nothing was written to it. Clear the news first (Clear-DemoContent.ps1), or rename or delete that article in /staff/content, then run again'
+    $marked = [string] $Live['externalSource'] -ceq $script:NewsSeedSource -and ([string] $Live['externalRef']).StartsWith("$($Article['key'])/", [System.StringComparison]::Ordinal)
+    if (-not $marked) {
+        return "is not this script's article: it does not carry the seed mark for '$($Article['key'])', so a person wrote it under the same headline (status $(Get-PrintableText $Live['status'] -Max 20)). $advice"
+    }
+    $have = Get-NewsComparable -Source $Live -Live
+    $best = $null
+    foreach ($want in @((Get-NewsComparable -Source $Article), (Get-NewsComparable -Source $Article -Revised))) {
+        $differs = @($script:NewsComparedFields | Where-Object { $have[$_] -cne $want[$_] })
+        if ($differs.Count -eq 0) { return $null }
+        if ($null -eq $best -or $differs.Count -lt $best.Count) { $best = $differs }
+    }
+    $names = @($best | ForEach-Object { switch ($_) { 'bodyHtml' { 'body' } 'bylineName' { 'byline' } 'breaking' { 'breaking text' } default { $_ } } })
+    return "was created by this script but has been edited since: its $($names -join ', ') no longer read as the pack says. $advice"
+}
+
+function New-NewsSeedRef {
+    <# A fresh externalRef for one article: its pack key, a slash, and a new id (the pair must be unique even against archived rows). #>
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Article)
+    return "$($Article['key'])/$([guid]::NewGuid().ToString('N'))"
 }
 
 function Get-NewsNextAction {
@@ -524,8 +628,10 @@ function New-NewsWriteBody {
         The ContentWriteRequest for one article: the pack's fields, on the outlet's server id. -Revised applies
         the pack revision's changed fields on top; -Version adds the optimistic version a revise needs.
         A write is a full replace on the server, so the body always carries every field the pack sets.
+        -SeedRef (create only) marks the item as this script's own. A revise sends no mark: the server keeps
+        the stored pair when both are omitted.
     #>
-    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Article, [Parameter(Mandatory)] [string] $OutletId, [switch] $Revised, [AllowNull()] [object] $Version)
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Article, [Parameter(Mandatory)] [string] $OutletId, [switch] $Revised, [AllowNull()] [object] $Version, [string] $SeedRef)
     $fields = [ordered]@{}
     foreach ($name in 'headline', 'dek', 'kicker', 'category', 'bylineName', 'bodyHtml', 'payload') { if ($Article.Contains($name) -and $null -ne $Article[$name]) { $fields[$name] = $Article[$name] } }
     if ($Revised) { foreach ($name in $Article['revision']['fields'].Keys) { $fields[$name] = $Article['revision']['fields'][$name] } }
@@ -535,6 +641,7 @@ function New-NewsWriteBody {
     $body['background'] = $false
     # On a revise the server keeps the stored rank whatever the body says (StaffContentService.ReviseAsync).
     if (-not $Revised -and $null -ne $Article['featuredRank']) { $body['featuredRank'] = [int] $Article['featuredRank'] }
+    if (-not $Revised -and $SeedRef) { $body['externalSource'] = $script:NewsSeedSource; $body['externalRef'] = $SeedRef }
     if ($null -ne $Version) { $body['version'] = [int] $Version }
     return $body
 }
@@ -559,13 +666,19 @@ function Write-NewsPlan {
         $paired = if ($outlet['pairedHandle']) { ", paired with @$($outlet['pairedHandle']) when that persona exists" } else { '' }
         Write-Host "  $($outlet['slug']): '$($outlet['name'])', skin $($outlet['skinKey']), sections $(@(Get-JsonList $outlet['categories']) -join ', ')$paired"
     }
-    Write-Host "`nArticles, in this order (the last is the newest):" -ForegroundColor Cyan
+    Write-Host "`nArticles, published in this order:" -ForegroundColor Cyan
     foreach ($article in @(Get-JsonList $Pack['articles'])) {
         $plan = Get-NewsArticlePlan -Article $article -Live $null
         Write-Host "  $($article['key'])  $($article['outlet'])/$(Get-NewsBaseSlug $article['headline'])  [$($article['category'])]"
         Write-Host "        '$(Get-PrintableText $article['headline'] -Max 90)'" -ForegroundColor DarkGray
         Write-Host "        $(Format-NewsActions -Actions $plan.Actions -Article $article)" -ForegroundColor DarkGray
     }
+    Write-Host "`nLead of each outlet's page (its one featured article; the same whether the scenario clock runs or not):" -ForegroundColor Cyan
+    foreach ($outlet in @(Get-JsonList $Pack['outlets'])) {
+        $lead = @(Get-JsonList $Pack['articles']) | Where-Object { [string] $_['outlet'] -ceq [string] $outlet['slug'] -and $null -ne $_['featuredRank'] -and $_['retract'] -ne $true } | Select-Object -First 1
+        if ($lead) { Write-Host "  $($outlet['slug']): $($lead['key'])  '$(Get-PrintableText $lead['headline'] -Max 80)'" }
+    }
+    Write-Host '  The other stories are listed newest first. Seeded with the clock stopped they share one time, and their order is the server''s tie-break (by item id): stable, but arbitrary.' -ForegroundColor DarkGray
 }
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -857,7 +970,7 @@ function Invoke-NewsArticleSeed {
         if (-not $next.Action) { return & $result $true $next.Warning $false }
         $id = if ($Live) { [string] $Live['id'] } else { $null }
         $response = switch ($next.Action) {
-            'create' { Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path '/api/content-items' -Token $Token -Body (New-NewsWriteBody -Article $Article -OutletId $OutletId) }
+            'create' { Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path '/api/content-items' -Token $Token -Body (New-NewsWriteBody -Article $Article -OutletId $OutletId -SeedRef (New-NewsSeedRef -Article $Article)) }
             # Empty options, sent on purpose: no paired social post and no alert, whatever the kind would default to.
             'publish' { Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path "/api/content-items/$id/publish" -Token $Token -Body ([ordered]@{}) }
             'revise' {
@@ -880,6 +993,9 @@ function Invoke-NewsArticleSeed {
         if ($response.Status -eq 409 -and $conflicts -lt 1 -and $response.Json -is [System.Collections.IDictionary] -and $response.Json['item'] -is [System.Collections.IDictionary] -and $response.Json['held'] -ne $true) {
             $conflicts++
             $Live = $response.Json['item']
+            # Someone changed it while this run was writing: it must still be this script's article, unedited.
+            $problem = Get-NewsAdoptionProblem -Article $Article -Live $Live
+            if ($problem) { Write-NewsLine FAIL "${name}: it changed on the server during this run and now $problem"; return & $result $false $null $false }
             continue
         }
         Write-NewsLine FAIL "${name}: could not $($next.Action). The API answered $(Get-ApiAnswer $response)"
@@ -887,6 +1003,32 @@ function Invoke-NewsArticleSeed {
     }
     Write-NewsLine FAIL "${name}: still not in the pack's state after 10 steps; stopped. Look at it in /staff/content"
     return & $result $false $null $false
+}
+
+function Get-NewsOrderNotes {
+    <#
+    .SYNOPSIS
+        What decides each outlet page's order, from the items as the server holds them: the lead (the pack's one
+        featured article), and whether the published stories share one scenario time (the clock was stopped), in
+        which case the order of the rest is the server's tie-break and not the pack's.
+    #>
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Pack, [AllowEmptyCollection()] [object[]] $Seeded = @())
+    foreach ($outlet in @(Get-JsonList $Pack['outlets'])) {
+        $slug = [string] $outlet['slug']
+        $published = @($Seeded | Where-Object { [string] $_.Article['outlet'] -ceq $slug -and $_.Item -is [System.Collections.IDictionary] -and [string] $_.Item['status'] -ceq 'published' })
+        if ($published.Count -eq 0) { continue }
+        $lead = $published | Where-Object { $null -ne $_.Article['featuredRank'] } | Select-Object -First 1
+        $leadText = if ($lead) { "leads with $($lead.Article['key']) (its one featured article)" } else { 'has no featured pack article published, so it leads with its newest story' }
+        # ConvertFrom-Json turns an ISO time into a DateTime: compare and print it in one fixed form.
+        $times = @($published | ForEach-Object { $time = $_.Item['publishedScenarioTime']; if ($time -is [datetime]) { $time.ToUniversalTime().ToString('o') } else { [string] $time } } | Sort-Object -Unique)
+        if ($published.Count -gt 1 -and $times.Count -eq 1) {
+            "${slug}: $leadText. Its $($published.Count) stories all carry the scenario time $(Get-PrintableText $times[0] -Max 40) (the clock is stopped), so the order below the lead is the server's tie-break by item id: stable, but not the pack's order"
+        }
+        elseif ($published.Count -gt 1 -and $times.Count -lt $published.Count) {
+            "${slug}: $leadText. Some of its stories share a scenario time, so their order among themselves is the server's tie-break by item id"
+        }
+        else { "${slug}: $leadText. The other stories are newest first" }
+    }
 }
 
 function Test-NewsReadBack {
@@ -1003,6 +1145,15 @@ function Invoke-DemoNewsSeed {
                 continue
             }
             $live = if ($found.Count -eq 1) { $found[0] } else { $null }
+            if ($live) {
+                # Take up only what this script created and nobody edited since. Otherwise: write nothing to it.
+                $problem = Get-NewsAdoptionProblem -Article $article -Live $live
+                if ($problem) {
+                    Write-NewsLine FAIL "article '$($article['key'])' ('$(Get-PrintableText $article['headline'] -Max 70)'): the live item $slug/$(Get-PrintableText $live['slug'] -Max 90) $problem"
+                    $failed++
+                    continue
+                }
+            }
             $outcome = Invoke-NewsArticleSeed -BaseUrl $baseUrl -Token $token -Article $article -OutletId $outlets.Ids[$slug] -Live $live
             if (-not $outcome.Ok) {
                 $failed++
@@ -1025,6 +1176,7 @@ function Invoke-DemoNewsSeed {
             catch { Write-NewsLine FAIL "article '$($entry.Article['key'])': $($_.Exception.Message)"; $failed++ }
         }
         if ($seeded.Count) { Write-NewsLine $(if ($readable -eq $seeded.Count) { 'PASS' } else { 'FAIL' }) "$readable of $($seeded.Count) article(s) answer the participant read as the pack says (published, or a retracted notice)" }
+        foreach ($line in @(Get-NewsOrderNotes -Pack $pack -Seeded @($seeded))) { Write-NewsLine INFO $line }
 
         Write-Host ''
         if ($failed -eq 0) {
