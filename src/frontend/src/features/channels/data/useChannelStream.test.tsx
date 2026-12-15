@@ -228,6 +228,17 @@ describe('useChannelStream', () => {
     expect(onRetracted).toHaveBeenCalledWith(ret)
   })
 
+  it('normalises a ContentPublished frame without payload to payload {} before the handler', () => {
+    const { connection, flush, onPublished } = setup()
+    const { payload: _omit, ...bare } = published()
+
+    connection.emit('ContentPublished', bare)
+    flush()
+
+    expect(onPublished).toHaveBeenCalledTimes(1)
+    expect(onPublished.mock.calls[0]?.[0]).toMatchObject({ id: bare.id, payload: {} })
+  })
+
   it('delivers a silent_rewrite revise (no new revisions entry) like any other', () => {
     const { connection, flush, onRevised } = setup()
     const silent = revised('item-x')
