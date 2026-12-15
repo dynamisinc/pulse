@@ -61,11 +61,11 @@ internal sealed class WeatherReadHarness : IDisposable
             new ExerciseContext { CurrentExerciseId = exerciseId });
 
     /// <summary>The service as one request in <paramref name="exerciseId"/> would get it, with the clock at <paramref name="now"/>.</summary>
-    public WeatherReadService Service(Guid? exerciseId, DateTimeOffset? now)
+    public WeatherReadService Service(Guid? exerciseId, DateTimeOffset? now, IContentKindDescriptor[]? descriptors = null)
     {
         var db = Db(exerciseId);
         _disposables.Add(db);
-        return WeatherReadRows.Service(db, exerciseId, new StubExerciseClock(now));
+        return WeatherReadRows.Service(db, exerciseId, new StubExerciseClock(now), descriptors);
     }
 
     public Outlet AddOutlet(Guid exerciseId, string slug, bool enabled = true, string channelId = ChannelVocabulary.Weather)
@@ -97,11 +97,13 @@ internal sealed class WeatherReadHarness : IDisposable
         string status = ChannelVocabulary.StatusPublished,
         bool deleted = false,
         string? headline = null,
-        Outlet? outlet = null)
+        Outlet? outlet = null,
+        Action<ContentItem>? configure = null)
     {
         using var db = Db(exerciseId);
         var outletId = outlet?.Id ?? db.Outlets.Single(o => o.Slug == OutletSlug).Id;
         var item = WeatherReadRows.Item(exerciseId, outletId, kind, payload, slug, published, status, deleted, headline);
+        configure?.Invoke(item);
         db.ContentItems.Add(item);
         db.SaveChanges();
         return item;
@@ -133,10 +135,11 @@ internal static class WeatherReadRows
 
     public const string Sentinel = "SENTINEL";
 
-    public static WeatherReadService Service(PulseDbContext db, Guid? exerciseId, IExerciseClock clock)
+    public static WeatherReadService Service(
+        PulseDbContext db, Guid? exerciseId, IExerciseClock clock, IContentKindDescriptor[]? kinds = null)
     {
         var context = new ExerciseContext { CurrentExerciseId = exerciseId };
-        var descriptors = new IContentKindDescriptor[] { new WeatherProductDescriptor(), new ForecastDescriptor() };
+        var descriptors = kinds ?? [new WeatherProductDescriptor(), new ForecastDescriptor()];
         var zones = new WeatherZoneService(
             db,
             context,
@@ -152,7 +155,8 @@ internal static class WeatherReadRows
             new ParticipantContentProjector(db, descriptors),
             descriptors,
             clock,
-            new ExerciseFactsReader(db));
+            new ExerciseFactsReader(db),
+            NullLogger<WeatherReadService>.Instance);
     }
 
     public static Outlet Outlet(Guid exerciseId, string slug, string channelId = ChannelVocabulary.Weather) => new()

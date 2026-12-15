@@ -64,9 +64,12 @@ public sealed class WeatherReadSqlTests
         root.GetProperty("conditions").GetProperty("tempF").GetInt32().Should().Be(60);
         Keys(root.GetProperty("forecast")).Should().Equal("issuedScenarioTime", "periods", "discussion", "uncertaintyNote", "permalink");
         var product = root.GetProperty("products").EnumerateArray().Single();
-        Keys(product).Should().Equal("summary", "payload", "state");
+        Keys(product).Should().Equal("summary", "state", "supersededBy");
         product.GetProperty("state").GetString().Should().Be("active");
-        product.GetProperty("payload").TryGetProperty("delivery", out _).Should().BeFalse("the delivery block is staff-only (XC-002)");
+        product.GetProperty("supersededBy").ValueKind.Should().Be(JsonValueKind.Null);
+        var payload = product.GetProperty("summary").GetProperty("payload");
+        payload.GetProperty("productType").GetString().Should().Be("warning", "summary.payload is the kind's projection");
+        payload.TryGetProperty("delivery", out _).Should().BeFalse("the delivery block is staff-only (XC-002)");
 
         using var summaryDocument = JsonDocument.Parse(summary);
         Keys(summaryDocument.RootElement).Should().Equal("zone", "conditions", "activeWarningCount", "activeAlertCount", "top");
@@ -181,10 +184,75 @@ public sealed class WeatherReadSqlTests
         var started = await CountAsync(exerciseId, new SettableExerciseClock { Now = T0 });
         var unstarted = await CountAsync(exerciseId, new SettableExerciseClock { Now = null });
 
-        started.Summary.Should().Be(2, "zones + the one joined item read");
-        started.Site.Should().Be(3, "zones + items + the projector's one media-row read (no listed product has media)");
-        unstarted.Summary.Should().Be(3, "plus the one exercise-row read for the stored scenario instant when the clock has not started");
-        unstarted.Site.Should().Be(4);
+        started.Summary.Should().Be(3, "zones + the in-force products read + the zone's forecasts read");
+        started.Site.Should().Be(5, "plus the historic-context read and the projector's one media-row read (no listed product has media)");
+        unstarted.Summary.Should().Be(4, "plus the one exercise-row read for the stored scenario instant when the clock has not started");
+        unstarted.Site.Should().Be(6);
+    }
+
+    [RequiresDockerFact]
+    public async Task TheSqlJsonFilters_KeepEveryInForceProduct_WithMixedOffsets_AndNeverStarveAZonesForecast()
+    {
+        var exerciseId = Guid.NewGuid();
+        await using (var seed = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = exerciseId }))
+        {
+            seed.Exercises.Add(new Exercise
+            {
+                OrganizationId = Organization.DefaultOrganizationId,
+                Id = exerciseId,
+                Name = "Kestrel County storm",
+                TimeZone = "America/Chicago",
+                Status = "live",
+            });
+            var outlet = WeatherReadRows.Outlet(exerciseId, WeatherReadHarness.OutletSlug);
+            seed.Outlets.Add(outlet);
+            seed.WeatherZones.Add(WeatherReadRows.Zone(exerciseId, "north", isDefault: true));
+            seed.WeatherZones.Add(WeatherReadRows.Zone(exerciseId, "south", sortOrder: 2));
+            seed.ContentItems.Add(WeatherReadRows.Item(
+                exerciseId, outlet.Id, ChannelVocabulary.KindForecast, WeatherReadRows.Forecast("south", 33), "south-forecast", T0.AddHours(-30)));
+            seed.ContentItems.Add(WeatherReadRows.Item(
+                exerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
+                WeatherReadRows.Product("warning", ["south"], T0.AddHours(-30), T0.AddHours(30)), "south-warning", T0.AddHours(-30)));
+
+            // Expiry 09:30-05:00 = 14:30Z (in force; its string sorts BEFORE now's) and 14:30+01:00 = 13:30Z (expired; sorts after).
+            var inForceOffset = WeatherReadRows.Product("watch", ["south"], T0.AddHours(-2), T0.AddHours(1));
+            inForceOffset["expiresScenarioTime"] = "2026-12-02T09:30:00-05:00";
+            seed.ContentItems.Add(WeatherReadRows.Item(
+                exerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct, inForceOffset, "offset-watch", T0.AddHours(-2)));
+            var expiredOffset = WeatherReadRows.Product("advisory", ["south"], T0.AddHours(-2), T0.AddHours(1));
+            expiredOffset["expiresScenarioTime"] = "2026-12-02T14:30:00+01:00";
+            seed.ContentItems.Add(WeatherReadRows.Item(
+                exerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct, expiredOffset, "offset-advisory", T0.AddHours(-2)));
+
+            for (var i = 0; i < 210; i++)
+            {
+                seed.ContentItems.Add(WeatherReadRows.Item(
+                    exerciseId, outlet.Id, ChannelVocabulary.KindForecast, WeatherReadRows.Forecast("north", 50), $"north-forecast-{i}", T0.AddMinutes(-i - 1)));
+            }
+
+            for (var i = 0; i < 50; i++)
+            {
+                seed.ContentItems.Add(WeatherReadRows.Item(
+                    exerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
+                    WeatherReadRows.Product("advisory", ["north"], T0.AddHours(-20), T0.AddHours(-10)), $"north-old-{i}", T0.AddMinutes(-i - 1)));
+            }
+
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = new PulseDbContext(
+            new DbContextOptionsBuilder<PulseDbContext>().UseSqlServer(_fixture.ConnectionString!).Options,
+            new ExerciseContext { CurrentExerciseId = exerciseId });
+        var clock = new SettableExerciseClock { Now = T0 };
+
+        var summary = (await WeatherReadRows.Service(db, exerciseId, clock).GetSummaryAsync("south")).Value!;
+        var site = (await WeatherReadRows.Service(db, exerciseId, clock).GetSiteAsync("south")).Value!;
+
+        summary.ActiveWarningCount.Should().Be(1, "the old in-force warning is never behind a window");
+        summary.ActiveAlertCount.Should().Be(2, "the warning and the watch whose -05:00 expiry is after now as an INSTANT");
+        summary.Conditions!.TempF.Should().Be(33, "210 newer north forecasts never starve south's");
+        site.Products.Select(p => (p.Summary.Slug, p.State)).Should().Equal(
+            ("south-warning", "active"), ("offset-watch", "active"), ("offset-advisory", "expired"));
     }
 
     private static string[] Keys(JsonElement element) => [.. element.EnumerateObject().Select(p => p.Name)];

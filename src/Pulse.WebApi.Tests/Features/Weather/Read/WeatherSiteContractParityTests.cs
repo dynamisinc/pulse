@@ -70,6 +70,22 @@ public sealed class WeatherSiteContractParityTests
             "the site shapes inherit story 01's staff-only payload keys");
     }
 
+    [Fact]
+    public void TheGoldenNullableKeys_AreExactlyTheNullableProperties()
+    {
+        var nullability = new System.Reflection.NullabilityInfoContext();
+        var actual = Samples
+            .SelectMany(sample => sample.Value.GetType().GetProperties()
+                .Where(p => p.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute), false).Length > 0)
+                .Where(p => nullability.Create(p).ReadState == System.Reflection.NullabilityState.Nullable)
+                .Select(p => $"{sample.Key}.{((System.Text.Json.Serialization.JsonPropertyNameAttribute)p.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute), false)[0]).Name}"))
+            .ToList();
+
+        actual.Should().BeEquivalentTo(
+            GoldenStrings(Golden.Value["siteShapes"]!["$nullable"]),
+            "the TS mirror types exactly these keys as `| null` (nowScenarioTime is null only without a known scenario time)");
+    }
+
     private static string[] GoldenShapeNames() =>
         [.. Golden.Value["siteShapes"]!.AsObject().Select(p => p.Key).Where(key => !key.StartsWith('$'))];
 
@@ -133,8 +149,8 @@ public sealed class WeatherSiteContractParityTests
                 Outlet = new OutletRefDto { Id = Guid.NewGuid().ToString(), ChannelId = "weather", Slug = "weather-desk", Name = "n", SkinKey = "s" },
                 Slug = "p", Permalink = "/weather/weather-desk/p", Headline = "h", PublishedScenarioTime = "2026-12-02T10:00:00.0000000+00:00",
             },
-            Payload = new JsonObject { ["productType"] = "warning" },
             State = "active",
+            SupersededBy = new WeatherSupersededByDto { Permalink = "/weather/weather-desk/q", Action = "upgrade" },
         };
         var top = new WeatherSummaryTopDto { Headline = "h", Permalink = "/weather/weather-desk/p", ProductType = "warning" };
         var summaryZone = new WeatherSummaryZoneDto { Slug = "z", Name = "Z" };
@@ -148,6 +164,7 @@ public sealed class WeatherSiteContractParityTests
             },
             ["WeatherSiteForecastDto"] = forecast,
             ["WeatherSiteProductDto"] = product,
+            ["WeatherSupersededByDto"] = product.SupersededBy!,
             ["WeatherZoneDto"] = zone,
             ["WeatherSummaryDto"] = new WeatherSummaryDto
             {

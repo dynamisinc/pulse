@@ -1,6 +1,5 @@
 namespace Pulse.WebApi.Features.Weather.Read;
 
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Contracts;
@@ -44,8 +43,9 @@ public sealed record WeatherSiteDto
     public required WeatherSiteForecastDto? Forecast { get; init; }
 
     /// <summary>
-    /// The zone's products: active and pending first (warning, watch, advisory; then newest), then up to
-    /// <see cref="WeatherReadService.MaxHistoricProducts"/> expired or cancelled ones, newest first.
+    /// The zone's products: the current group first (in force, active or pending; warning, watch, advisory; then newest), then
+    /// up to <see cref="WeatherReadService.MaxHistoricProducts"/> historic ones (expired, cancelled, superseded, cancel
+    /// notices), newest first.
     /// </summary>
     [JsonPropertyName("products")]
     public required IReadOnlyList<WeatherSiteProductDto> Products { get; init; }
@@ -75,20 +75,44 @@ public sealed record WeatherSiteForecastDto
     public required string Permalink { get; init; }
 }
 
-/// <summary>One product on the site: the foundation list row, the kind's participant projection and the server-computed state.</summary>
+/// <summary>
+/// One product on the site: the foundation list row (its <c>payload</c> is the kind's participant projection), the
+/// server-computed state and, when a later published update / upgrade / cancel retires it, that superseder.
+/// </summary>
 public sealed record WeatherSiteProductDto
 {
-    /// <summary>The foundation list row (<see cref="ChannelContentSummaryDto"/>, built by <c>ParticipantContentProjector</c>).</summary>
+    /// <summary>
+    /// The foundation list row (<see cref="ChannelContentSummaryDto"/>, built by <c>ParticipantContentProjector</c>); its
+    /// <c>payload</c> carries the <see cref="WeatherProductProjection"/> keys.
+    /// </summary>
     [JsonPropertyName("summary")]
     public required ChannelContentSummaryDto Summary { get; init; }
 
-    /// <summary>The <c>weather_product</c> kind's <c>ProjectPayload</c> (the <see cref="WeatherProductProjection"/> keys).</summary>
-    [JsonPropertyName("payload")]
-    public required JsonObject Payload { get; init; }
-
-    /// <summary>One of <see cref="WeatherVocabulary.ProductStates"/>, resolved at the exercise's scenario now.</summary>
+    /// <summary>
+    /// One of <see cref="WeatherVocabulary.ProductStates"/> at the exercise's scenario now: <c>cancelled</c> when a published
+    /// <c>cancel</c> names this product, otherwise time-based (the TS <c>productState</c> rule).
+    /// </summary>
     [JsonPropertyName("state")]
     public required string State { get; init; }
+
+    /// <summary>
+    /// The newest PUBLISHED, in-scope update / upgrade / cancel naming this product, or null. A non-null value is sticky: the
+    /// product is no longer in force whatever its time-based state (never counted, never current).
+    /// </summary>
+    [JsonPropertyName("supersededBy")]
+    public required WeatherSupersededByDto? SupersededBy { get; init; }
+}
+
+/// <summary>The product that superseded a site product: its permalink and its action.</summary>
+public sealed record WeatherSupersededByDto
+{
+    /// <summary>The superseding product's host-relative permalink.</summary>
+    [JsonPropertyName("permalink")]
+    public required string Permalink { get; init; }
+
+    /// <summary><c>update</c>, <c>upgrade</c> or <c>cancel</c>.</summary>
+    [JsonPropertyName("action")]
+    public required string Action { get; init; }
 }
 
 /// <summary><c>GET /api/weather/summary?zone=</c>: the portal widget's data (WX-021, D4-010).</summary>
@@ -102,15 +126,15 @@ public sealed record WeatherSummaryDto
     [JsonPropertyName("conditions")]
     public required ForecastCurrent? Conditions { get; init; }
 
-    /// <summary>How many ACTIVE <c>warning</c> products name the zone.</summary>
+    /// <summary>How many active, in-force <c>warning</c> products name the zone (never a superseded one or a cancel notice).</summary>
     [JsonPropertyName("activeWarningCount")]
     public required int ActiveWarningCount { get; init; }
 
-    /// <summary>How many ACTIVE products (any type) name the zone.</summary>
+    /// <summary>How many active, in-force products (any type) name the zone.</summary>
     [JsonPropertyName("activeAlertCount")]
     public required int ActiveAlertCount { get; init; }
 
-    /// <summary>The highest-severity active product for the zone (warning, watch, advisory; then newest), or null.</summary>
+    /// <summary>The highest-severity active, in-force product for the zone (warning, watch, advisory; then newest), or null.</summary>
     [JsonPropertyName("top")]
     public required WeatherSummaryTopDto? Top { get; init; }
 }

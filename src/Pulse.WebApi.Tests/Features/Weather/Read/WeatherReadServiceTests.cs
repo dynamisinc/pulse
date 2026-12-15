@@ -253,8 +253,8 @@ public sealed class WeatherReadServiceTests : IDisposable
         first.Summary.Permalink.Should().Be("/weather/weather-desk/tornado-warning");
         first.Summary.Headline.Should().Be(warning.Headline);
         first.Summary.State.Should().Be("published");
-        first.Payload["productType"]!.GetValue<string>().Should().Be("warning");
-        first.Payload.Select(p => p.Key).Should().BeEquivalentTo(
+        first.Summary.Payload["productType"]!.GetValue<string>().Should().Be("warning");
+        first.Summary.Payload.Select(p => p.Key).Should().BeEquivalentTo(
             ["productType", "hazard", "action", "supersedesPermalink", "zoneSlugs", "effectiveScenarioTime", "expiresScenarioTime", "ibw", "actions"],
             "the payload is the kind's projection, exactly the WeatherProductProjection keys");
     }
