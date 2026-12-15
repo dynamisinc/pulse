@@ -213,6 +213,7 @@ public sealed class RoleMatrixTests
 
         // ---- Self-service, staff world only (evaluators and org admins included). ----
         Probe("POST /api/staff/active-exercise", StaffWorld);
+        Probe("PATCH /api/staff/me", StaffWorld); // #886: edit my own display name ({} is a 400 invalid-request: writes nothing)
 
         // ---- identity-auth-roles/27: return to org scope — staff world at the filter, then the LIVE org-admin grant under
         //      the person lock (an exercise-bound staffer without it is the 403 not-org-admin). The org admin's probe is

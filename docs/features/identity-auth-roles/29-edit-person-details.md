@@ -38,7 +38,7 @@ of #839 / #858 / #862. Staff world, org scope.
   against a concurrent sign-in mint, with a mutation check.
 - [ ] **One change per request.** The PATCH body still carries exactly one change: `displayName`, `email`,
   `isOrgAdmin` or `disabled`. A no-op (same value) writes nothing and audits nothing.
-- [ ] **Self-service display name** is out of this story (D-884-2): follow-up issue.
+- [ ] **Self-service display name** is out of this story (D-884-2): built in story 31 (#886).
 - [ ] **UI.** An "Edit details" row action opens a COBRA dialog with name and email fields; the email field states
   that changing it signs the person out and cancels any unused invite or reset link. Errors appear in
   `role="alert"` with an icon and text, never colour alone; success is announced in the page's polite status

@@ -62,6 +62,8 @@ public sealed class OrgScopeRouteSweepTests
         ["POST /api/staff/active-exercise"] = "the switcher itself: binds the session to an exercise the caller is enrolled in (or an org admin's own org)",
         ["GET /api/staff/org-scope"] = "identity-auth-roles/27: the caller's OWN live org-admin flag, read by person in their own organization, never by exercise",
         ["POST /api/staff/org-scope"] = "identity-auth-roles/27: return to org scope (an org-scope session is already there: idempotent 204); the org-admin grant is re-checked under the person lock",
+        ["GET /api/staff/me"] = "the caller's OWN profile (#886): their own person's display name, keyed by the session, no id",
+        ["PATCH /api/staff/me"] = "the caller's OWN display name (#886): their own person, keyed by the session and InOrganization, no id",
         ["GET /api/org/exercises"] = "the org admin's exercise list, bounded by the caller's organization (InOrganization)",
         ["GET /api/org/staff-assignments"] = "the org staff directory (COR-076): the caller's organization's staff and their enrollments, org-bounded",
         ["POST /api/org/exercises"] = "org-admin exercise creation in the caller's organization",

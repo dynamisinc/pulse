@@ -24,8 +24,7 @@
  * and only when a `clutterSlot` is injected (story 14), else `text-lead`.
  *
  * TYPES (handoff to the story-02 container): `items` / `featured` / `pending` are `HomeItem[]`,
- * the wire summary plus an optional `payload`. The summary alone has no `payload`, so BREAKING
- * on the lead only works if the container passes rows that include `payload.breaking`.
+ * the wire summary, whose `payload` (always an object) carries `breaking` for the lead's banner.
  *
  * HANDOFF (story 02): the home resets its "Load more" page count when `outlet.slug` changes; still
  * remount (`key={outlet.slug}`) if the container wants the scroll and focus state reset too.
@@ -80,7 +79,7 @@ const NO_PENDING: readonly HomeItem[] = []
 export interface OutletHomeProps {
   /** The outlet (F03 registry): name, tagline, logo, categories, slug. */
   readonly outlet: Pick<OutletDto, 'slug' | 'name' | 'tagline' | 'logo' | 'categories'>
-  /** The published stories (any order; sorted newest-first here). Add `payload` for breaking. */
+  /** The published stories (any order; sorted newest-first here). */
   readonly items: readonly HomeItem[]
   /** The `featured=true` result, top-ranked first (PRT-004). Omitted: first featured in `items`. */
   readonly featured?: readonly HomeItem[]

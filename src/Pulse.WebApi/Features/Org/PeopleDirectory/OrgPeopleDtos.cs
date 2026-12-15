@@ -132,3 +132,29 @@ public sealed class OrgPeopleErrorDto
     [JsonPropertyName("error")]
     public required string Error { get; init; }
 }
+
+/// <summary>
+/// The signed-in staff member's own profile (<c>GET</c> / <c>PATCH /api/staff/me</c>, identity-auth-roles/31, #886).
+/// Staff world only (XC-002); carries no id, role or credential material.
+/// </summary>
+public sealed class StaffProfileDto
+{
+    /// <summary>The person's display name.</summary>
+    [JsonPropertyName("displayName")]
+    public required string DisplayName { get; init; }
+
+    /// <summary>
+    /// Whether the person's staff record is linked to the Dynamis identity provider, which refreshes the staff-record name
+    /// at each Dynamis sign-in (so an edited name can be replaced there; #884 technical notes).
+    /// </summary>
+    [JsonPropertyName("dynamisLinked")]
+    public required bool DynamisLinked { get; init; }
+}
+
+/// <summary>The body of <c>PATCH /api/staff/me</c>: <c>{ "displayName": string }</c> (#886).</summary>
+public sealed class UpdateStaffProfileRequest
+{
+    /// <summary>The new display name (trimmed; required, at most 200 characters).</summary>
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; init; }
+}

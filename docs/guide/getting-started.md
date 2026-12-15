@@ -218,6 +218,8 @@ The staff header also shows:
 - the **exercise state** pill, for example STAGED, LIVE, WORLD FROZEN or ENDEX;
 - **Preview as participant**, which shows the real player feed read-only inside your staff screen
   (select **Exit preview** to return);
+- your **name**, on the account button: select it, then **Edit my name** to correct your display name
+  (see [Changing your own name](planner-guide.md#changing-your-own-name));
 - **Sign out**.
 
 ### Working on more than one exercise

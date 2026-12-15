@@ -190,7 +190,7 @@ public sealed record ContentRevisionDto
 }
 
 /// <summary>
-/// A list row and the <c>ContentPublished</c> frame payload: no body. <c>updatedScenarioTime</c> follows
+/// A list row and the <c>ContentPublished</c> frame payload: no body, but the participant-safe <c>payload</c>. <c>updatedScenarioTime</c> follows
 /// FC-1's Updated stamp rule (moved by <c>update</c> / <c>correction</c> / <c>silent_rewrite</c>).
 /// </summary>
 public sealed record ChannelContentSummaryDto
@@ -257,6 +257,15 @@ public sealed record ChannelContentSummaryDto
     /// <summary>Whether the item is featured (PRT-004). The rank itself is staff-only.</summary>
     [JsonPropertyName("featured")]
     public bool Featured { get; init; }
+
+    /// <summary>
+    /// The kind's participant-safe payload projection (<c>IContentKindDescriptor.ProjectPayload</c>): the same value
+    /// <see cref="ChannelContentDto.Payload"/> carries, so a home row can show payload-driven treatment (a news breaking
+    /// banner) without the full read. <c>{}</c> for a kind with no registered descriptor; never the stored (staff) payload
+    /// (XC-002).
+    /// </summary>
+    [JsonPropertyName("payload")]
+    public JsonObject Payload { get; init; } = [];
 }
 
 /// <summary>
@@ -503,7 +512,11 @@ public sealed record ChannelContentStaffDto
     [JsonPropertyName("alertId")]
     public string? AlertId { get; init; }
 
-    /// <summary>The participant-safe payload projection (what preview-as-participant renders).</summary>
+    /// <summary>
+    /// The STORED (staff) payload, staff-only keys included: what the editor reads back. Not participant-safe; every
+    /// participant shape gets its payload from <c>ParticipantPayloadProjection</c>, and preview-as-participant re-projects
+    /// through the kind's descriptor (<c>ContentPreviewMapper</c>).
+    /// </summary>
     [JsonPropertyName("payload")]
     public JsonObject Payload { get; init; } = [];
 

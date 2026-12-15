@@ -302,7 +302,7 @@ public sealed class ReleaseKindDescriptorTests : IDisposable
             .Outcome.Should().Be(ContentPublishOutcome.Ok);
 
         var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync();
-        var summary = await new ContentProjector(scope.Db).ToSummaryAsync(item);
+        var summary = await new ContentProjector(scope.Db, scope.Services.GetServices<IContentKindDescriptor>()).ToSummaryAsync(item);
 
         var wireRoomName = await scope.Db.Outlets.Where(o => o.Id == _harness.WireRoomId).Select(o => o.Name).SingleAsync();
         summary.Outlet.Name.Should().Be("Fulton County EM").And.NotBe(wireRoomName);

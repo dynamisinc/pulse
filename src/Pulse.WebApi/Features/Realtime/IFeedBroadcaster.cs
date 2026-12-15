@@ -160,7 +160,8 @@ public interface IFeedBroadcaster
     /// <summary>
     /// Tells the exercise's subscribers that a published item was revised (<c>update</c> / <c>correction</c> /
     /// <c>silent_rewrite</c>; FC-5). Client event <c>ContentRevised</c>; the payload is ONLY
-    /// <see cref="ContentRevisedDto"/> (<c>{ id, channelId, permalink, updatedScenarioTime, revisions[], headline, dek }</c>):
+    /// <see cref="ContentRevisedDto"/> (<c>{ id, channelId, permalink, updatedScenarioTime, revisions[], headline, dek, payload }</c>, the payload being the
+    /// kind's participant-safe projection):
     /// no body (the client refetches), no revision author or wall clock (XC-002). Exercise-wide only while
     /// <c>IsLivePushOpen</c> holds; otherwise the staff group only (#375).
     /// </summary>
