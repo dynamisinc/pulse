@@ -67,8 +67,8 @@ name now comes from the person's own profile. Staff world only.
   and compared **ordinally in C#** (the database collation is case-insensitive, so a SQL comparison would swallow a
   case-only correction; found by the Sonnet review). A real change is written by one conditional
   `UPDATE … WHERE Id = @me AND DisabledAt IS NULL AND DeletedAt IS NULL`: a disable or delete that committed first
-  matches nothing (403); one in flight holds the row, so this waits and then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land with it
-  or not at all. A deadlock (for example against an org admin's edit of the same person) is retried once, then
+  matches nothing (403); one in flight holds the row, so this waits and then matches nothing. The update's own row
+  lock is held to commit, so the facet write and the audit land with it or not at all. A deadlock (for example against an org admin's edit of the same person) is retried once, then
   `409 concurrent-change`.
 - **D-886-4 Participant and read-only sessions: decided, 401.** They resolve no staff caller, as on every other
   staff route (`StaffWorldSessionFilter`, `OrgAdminAuthorizationFilter`); the role matrix treats 401 and 403 alike as

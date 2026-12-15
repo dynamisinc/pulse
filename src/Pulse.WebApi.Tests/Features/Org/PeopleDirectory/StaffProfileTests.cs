@@ -283,6 +283,26 @@ public sealed class StaffProfileTests
         patch.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    [RequiresDockerFact]
+    public async Task BothRoutes_AnswerNoStore()
+    {
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var exercise = await _world.SeedExerciseAsync(org);
+        var (me, _) = await _world.SeedPersonAsync(org);
+        await _world.SeedEnrollmentAsync(exercise, me, "planner");
+        var (_, token, _) = await _world.SeedStaffSessionAsync(me, exercise, "planner");
+
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!);
+        using var client = CredentialTestWorld.CreateClient(factory, token);
+        using var get = await client.GetAsync(MeUri);
+        using var patch = await client.PatchAsJsonAsync(MeUri, new { displayName = "No Store" });
+        foreach (var response in new[] { get, patch })
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.CacheControl!.NoStore.Should().BeTrue("the answer is the caller's personal data");
+        }
+    }
+
     private static async Task AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status, string error)
     {
         using (response)

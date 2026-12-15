@@ -56,11 +56,14 @@ export function EditMyNameDialog({ profile, onClose, onSaved }: EditMyNameDialog
   // cannot take focus, and it is disabled while a save is pending; Sonnet review 2).
   const [focusRequest, setFocusRequest] = useState(0)
 
-  useEffect(() => {
-    if (focusRequest > 0) inputRef.current?.focus()
-  }, [focusRequest])
 
   const pending = update.isPending
+
+  // Runs again when `pending` clears, so a request made while the field was still disabled is not
+  // lost (re-review 1: the error render can land before the mutation's own state settles).
+  useEffect(() => {
+    if (focusRequest > 0 && !pending) inputRef.current?.focus()
+  }, [focusRequest, pending])
   const changed = displayName.trim() !== profile.displayName
 
   const close = () => {

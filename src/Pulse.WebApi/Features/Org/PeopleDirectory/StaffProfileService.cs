@@ -36,8 +36,8 @@ using Pulse.WebApi.Features.Identity.Enrollments;
 /// needs no part in that protocol. Instead the person's row is written by ONE conditional <c>UPDATE</c> that matches only
 /// while the person is still enabled and not deleted. (The no-op test before it is ordinal, in C#: the collation is
 /// case-insensitive, and a case-only correction is a real change.) A disable or delete that committed after the session
-/// was resolved matches nothing and the request is <c>403</c> with nothing written; one still in flight holds the row, and this waits
-/// for it and then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land
+/// was resolved matches nothing and the request is <c>403</c> with nothing written; one still in flight holds the row,
+/// and this waits for it and then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land
 /// with it or not at all.
 /// </para>
 /// <para>
