@@ -84,7 +84,7 @@ projection; participant-world profiles.
   `StaffProfileDto` / `UpdateStaffProfileRequest` in `OrgPeopleDtos.cs`. The name rule is shared:
   `OrgInviteService.NormalizeDisplayName`, used by the invite, the admin edit and this route. Not on
   `PersonIdRoutes` (takes no id).
-- Follow-up (code review S-004, not in scope): the shared name rule accepts control, zero-width and bidi-override
+- Follow-up #899 (code review S-004, not in scope): the shared name rule accepts control, zero-width and bidi-override
   characters, so a name can be invisible or mirrored. A fix belongs in `OrgInviteService.NormalizeDisplayName` for
   the invite, the admin edit and this route together.
 - A person with no `Person` row of their own (a legacy staff facet that predates story 16) gets `403` from both
