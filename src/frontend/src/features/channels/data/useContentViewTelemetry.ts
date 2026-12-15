@@ -67,6 +67,12 @@ import { buildAndEmit, type TelemetryChannel } from '@/core/telemetry'
 import { wallClockNowIso } from '@/core/time/wallClock'
 import type { ChannelContentReadDto } from '../contract'
 
+/**
+ * The part of an item the hook reads. A permalink read satisfies it; so does a page that shows a
+ * resolved view without a content id (the weather site's current forecast, keyed by its permalink).
+ */
+export type ContentViewSubject = Pick<ChannelContentReadDto, 'id' | 'state' | 'channelId' | 'kind'>
+
 /** The longest dwell reported: a tab left open overnight is not 8 hours of reading. */
 export const CONTENT_DWELL_MAX_SECONDS = 1800
 
@@ -147,7 +153,7 @@ function emit(
 }
 
 export function useContentViewTelemetry(
-  item: ChannelContentReadDto | null | undefined,
+  item: ContentViewSubject | null | undefined,
   options: ContentViewTelemetryOptions = {},
 ): void {
   const session = useOptionalSession()

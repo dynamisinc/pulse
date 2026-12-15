@@ -26,6 +26,7 @@ export {
   CONTENT_DWELL_MAX_SECONDS,
   useContentViewTelemetry,
   type ContentViewExtraPayload,
+  type ContentViewSubject,
   type ContentViewTelemetryOptions,
 } from './useContentViewTelemetry'
 export type {
@@ -35,3 +36,10 @@ export type {
   OutletsReadResult,
 } from './contentApi'
 export type { ContentListData, ContentListPage } from './streamMerge'
+/**
+ * For a page that owns a RESOLVED READ rather than a content list (the weather site): the
+ * fail-closed confirmation ledger and the burst-safe refetch window the list/item hooks use.
+ */
+export { stampRead, useReadConfirmation } from './readConfirmation'
+export { createRefetchScheduler, STREAM_REFETCH_WINDOW_MS, type RefetchScheduler } from './cacheWrite'
+export { useExerciseBoundFrames } from './useExerciseBoundFrames'
