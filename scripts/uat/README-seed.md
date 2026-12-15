@@ -249,7 +249,7 @@ articles **there**, never by editing UAT. The full behaviour is in `Get-Help scr
 | `n05` | Courier-Ledger / Business | Plain |
 | `n06` | Metro Desk 9 / Community | Published, then **retracted** (it repeated the lookalike's $5 claim): shows the retraction notice |
 | `n07` | Courier-Ledger / Opinion | Plain: the editorial on the lookalike account |
-| `n08` | Metro Desk 9 / Local | Metro Desk 9's **featured lead** (rank 2), with **breaking text**: crews isolate the break. Its article page shows the banner |
+| `n08` | Metro Desk 9 / Local | Metro Desk 9's **featured lead** (rank 2), with **breaking text**: crews isolate the break. The banner shows on the Metro Desk 9 home and on the article page |
 | `n09` | Metro Desk 9 / Local | Published, then **updated**: pressure returning, shows an Updated time |
 
 The articles describe the **opening state** only. The on-stage beats (the Mill Road break, the "do NOT boil" post)
@@ -338,10 +338,12 @@ the client cannot backdate an article. So:
 - Someone who features another story in an outlet changes its lead (the newest featured one leads). The
   pre-flight then fails check 12 and says which story to unfeature.
 
-**The breaking banner shows on the article page only.** The outlet page is built to show the lead's banner
-too, but the list read it uses carries no `payload`, so on the deployed build it never does
-(`src/frontend/src/features/news/README.md`, "Breaking on the home: BLOCKED on the wire"). That needs an
-application change (add `payload` to `ChannelContentSummaryDto`); the scripts cannot work around it.
+**The breaking banner shows on the outlet home and on the article page.** The home draws the banner of its
+**lead** story from that story's list row (`payload.breaking.text`; list rows carry `payload`, the same
+participant-safe projection the article read has: `src/frontend/src/features/news/README.md`, "Breaking on the
+home"). So the Metro Desk 9 home shows `n08`'s banner because `n08` is its lead, and the article page shows the
+same text. A breaking story that is not the lead shows its banner on its own page only; the section page has no
+banner by design. The pre-flight checks the text on the lead's list row and on its article read.
 
 **Lifecycle state.** The seed works in every state a reset can meet (`staged`, `live`, `paused`). The lifecycle
 gate covers a fixed list of participant routes; the staff content and outlet routes are not on it, and a staff
@@ -385,7 +387,9 @@ Good to know:
   posts, drafts and run-sheet items as always but **not** the news, and says so: two copies of each story, with
   two leads, would be live, and the next seed would stop. To restore the news too, delete the live articles in
   `/staff/content` (retract a published one first) and run the same restore again, or pass
-  `-RestoreNewsOverLive` to restore them beside the live ones.
+  `-RestoreNewsOverLive` to restore them beside the live ones. A restore that refused the news ends with
+  **exit code 2** and the line `RESTORE INCOMPLETE`, so it cannot be read as a clean restore; what it did
+  restore is committed.
 - **Alerts are not cleared.** An article a person published with "Raise alert" keeps its alert on the alert bar
   after a clear, as it does after the staff page's Delete. Clear the alert from the console. The seed never
   raises one.
@@ -404,15 +408,22 @@ pwsh scripts/uat/Test-DemoReady.ps1 -SkipNews       # a demo without news
 ```text
   [PASS] 12. News channel — expected news enabled for participants; got enabled
   [PASS] 12. News outlets — expected 2 pack outlet(s) present and enabled (metro-desk-9, courier-ledger); got all 2
-  [PASS] 12. News articles — expected at least 8 published pack article(s); got 8 (8 published in all across the pack's outlets)
-  [PASS] 12. News lead — expected each outlet's page to lead with its one featured pack article (metro-desk-9: n08; courier-ledger: n01); got metro-desk-9 leads with n08, with its breaking text; courier-ledger leads with n01
+  [PASS] 12. News articles — expected at least 8 published pack article(s), each the seed's own; got 8, each with the seed's mark (8 published in all across the pack's outlets)
+  [PASS] 12. News lead — expected each outlet's page to lead with its one featured pack article (metro-desk-9: n08; courier-ledger: n01); got metro-desk-9 leads with n08, with its breaking text on the page's row and on the article; courier-ledger leads with n01
   [PASS] 12. News article details — expected the pack's correction, update and breaking text on the participant read (n03, n08, n09); got n03 correction, n08 breaking, n09 update
   [PASS] 12. News retraction — expected a retraction notice, without the story, for n06; got state retracted for n06
 ```
 
 Every line is read-only (`GET`). A `FAIL` says what to do: enable news as a planner, or run `Seed-DemoNews.ps1`.
 "News lead" picks each outlet's lead the way the page does (the outlet's list, newest first; the first story
-marked featured), so it passes or fails the same whether the clock ran during the seed or not.
+marked featured), so it passes or fails the same whether the clock ran during the seed or not. For a lead with
+breaking text it reads the text from that list row, which is what the page draws its banner from.
+
+**Only the seed's own articles count.** A pack article is matched by outlet and slug, and the staff item with
+the same id must carry the seed's mark for that key (`externalSource` = `pulse-demo-news`, `externalRef` =
+`<key>/...`; `GET /api/content-items?channel=news`, a staff-only read). An article a person wrote under a pack
+headline has no mark: "News articles" then fails and names it, as the seed does. The retracted article and both
+leads must carry the mark too.
 
 ### 5. Manual smoke test (about 10 minutes)
 
@@ -422,14 +433,14 @@ article; do not edit the seeded ones.
 
 | # | Controller: `/staff/content` ("Channel content") | Participant should see |
 |---|---|---|
-| 1 | Sign in at `/staff/login` as `controller1`. Open **Channel content**. The list shows the nine seeded articles with their status (eight published, one retracted). | Sign in at `/login`. **News** is in the channel navigation. `/news/metro-desk-9` shows the Metro Desk 9 look with "Crews isolate Elm Street break" leading; open that story: its page shows the **breaking banner** ("Boil water advisory in effect for Fairhaven Zones 2, 3 and 4"). `/news/courier-ledger` shows the newspaper look with the boil water advisory story leading. The other stories may be in any order when the seed ran with the clock stopped. |
+| 1 | Sign in at `/staff/login` as `controller1`. Open **Channel content**. The list shows the nine seeded articles with their status (eight published, one retracted). | Sign in at `/login`. **News** is in the channel navigation. `/news/metro-desk-9` shows the Metro Desk 9 look with "Crews isolate Elm Street break" leading and its **breaking banner** ("Boil water advisory in effect for Fairhaven Zones 2, 3 and 4"); open that story: its page shows the same banner. `/news/courier-ledger` shows the newspaper look with the boil water advisory story leading. The other stories may be in any order when the seed ran with the clock stopped. |
 | 2 | **New article**. Outlet **The Courier-Ledger**, Category **Local**, Headline `Smoke test: library opens a water refill table`, a Dek, a Byline name, three short paragraphs of body. **Save draft**. | Nothing yet: a draft is not on `/news/courier-ledger`. |
 | 3 | **Preview**. | (Controller only.) The preview shows the article in the outlet's own look, not the staff look. |
 | 4 | **Publish now**, and confirm. Leave "Raise alert" and "Post from the outlet's account" off. | The article appears in the list on `/news/courier-ledger` (within a few seconds if the page is open, or on refresh) and under its **Local** section. The boil water advisory story still leads: it is featured. The article's own page shows the headline, dek, byline and a scenario time, and no "Updated" time. |
 | 5 | Change a fact in the body. **Revise**, choose **Correction**, type a note (`An earlier version gave the wrong room.`), **Publish revision**. | The article shows the new text, an **Updated** time, and a **Correction** note with your sentence and its time. (With the scenario clock stopped these times can equal the published time.) |
-| 6 | Type `Refill table open until 8 PM` in **Breaking banner text**. **Revise**, choose **Update** with a short note, **Publish revision**. | The article's page shows the **breaking banner** with exactly that text. The outlet page shows no banner (on the current build it never does; see "The breaking banner shows on the article page only"). |
-| 7 | **Featured rank**: type `1`, **Set rank**. | Two stories are now featured on `/news/courier-ledger`, and the newest featured one leads. With the scenario clock **running**, that is your article. With the clock **stopped**, both carry the same time and either may lead; that is expected, not a bug. |
-| 8 | **Unfeature**. | The boil water advisory story leads again, whatever the clock. |
+| 6 | Type `Refill table open until 8 PM` in **Breaking banner text**. **Revise**, choose **Update** with a short note, **Publish revision**. | The article's page shows the **breaking banner** with exactly that text. `/news/courier-ledger` shows no banner yet: there the banner is the lead story's, and your article is not the lead. |
+| 7 | **Featured rank**: type `1`, **Set rank**. | Two stories are now featured on `/news/courier-ledger`, and the newest featured one leads. With the scenario clock **running**, that is your article, and its banner now shows on the outlet page too. With the clock **stopped**, both carry the same time and either may lead (with the banner only if yours does); that is expected, not a bug. |
+| 8 | **Unfeature**. | The boil water advisory story leads again, whatever the clock, and the outlet page shows no banner. |
 | 9 | **Retract**, type `RETRACT`, confirm. | The article page now shows **"This story is no longer available"** with a withdrawal notice and the time. The headline and body are gone. It is no longer on the outlet page or its section. |
 | 10 | **Delete** the test article (so the next seed and pre-flight see only pack articles). | Its link answers the not-found page. |
 | 11 | Sign out. As a **planner**, untick **News** in Exercise Settings and save; then tick it again and save. | While it is off: News leaves the navigation and `/news` answers not found. Back on: everything returns. |

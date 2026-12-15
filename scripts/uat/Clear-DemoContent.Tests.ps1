@@ -160,10 +160,13 @@ BeforeAll {
         foreach ($key in $Arguments.Keys) { $all[$key] = $Arguments[$key] }
         $records = [System.Collections.Generic.List[object]]::new()
         $failure = $null
+        # The script ends without "exit" on its ordinary paths, which leaves $LASTEXITCODE as it was: 0 here.
+        $global:LASTEXITCODE = 0
         try { & $script:ScriptFile @all *>&1 | ForEach-Object { $records.Add($_) } }
         catch { $failure = $_ }
+        $code = $global:LASTEXITCODE
         if ($failure -and -not $AllowError) { throw $failure }
-        [pscustomobject]@{ Records = $records; Text = ($records | ForEach-Object { "$_" }) -join "`n"; Error = $failure }
+        [pscustomobject]@{ Records = $records; Text = ($records | ForEach-Object { "$_" }) -join "`n"; Error = $failure; Code = $code }
     }
 
     function Format-Sql([string] $Sql) { ($Sql -replace '\s+', ' ').Trim() }
@@ -775,6 +778,30 @@ Describe 'Clear-DemoContent.ps1: news articles' {
             $run.Text | Should -Match 'delete the live articles in /staff/content \(retract a published one first\), then run this same restore again'
             $run.Text | Should -Match 'Or pass -RestoreNewsOverLive'
             $run.Text | Should -Not -Match 'Restored \d+ of 9 news'
+        }
+
+        It 'a refused news restore ends with exit code 2 and says the restore is incomplete, after the commit and with the connection closed' {
+            $global:ClearFake.LiveNews = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }
+
+            $run.Code | Should -Be 2
+            $run.Error | Should -BeNullOrEmpty -Because 'it is an exit code, not a thrown error'
+            $run.Text | Should -Match 'RESTORE INCOMPLETE: the news was not restored \(exit code 2\)\. Everything else above was restored and committed\.'
+            $log = @($global:ClearFake.Log)
+            $log | Should -Contain 'commit'
+            $log | Should -Not -Contain 'rollback'
+            $log[-1] | Should -Be 'close' -Because 'the finally block still closes the connection'
+        }
+
+        It 'every restore that is not refused keeps exit code 0: no live news, -RestoreNewsOverLive, -KeepNews, a manifest with no news' {
+            $global:ClearFake.NewsRestored = 9
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }).Code | Should -Be 0
+            $global:ClearFake.LiveNews = 9
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); RestoreNewsOverLive = $true }).Code | Should -Be 0
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); KeepNews = $true }).Code | Should -Be 0
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) }).Code | Should -Be 0
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest) }).Code | Should -Be 0
         }
 
         It 'a refused news restore leaves the rest of the restore exactly as it is: posts and run-sheet items restored, committed' {

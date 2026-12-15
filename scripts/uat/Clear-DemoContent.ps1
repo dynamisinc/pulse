@@ -58,8 +58,9 @@
          default). The restore names each one. The NEWS part of a restore is refused while the exercise holds
          any live news article (one seeded or written since that clear): restoring over them would put two
          copies of each story on the page, with two leads, and the next Seed-DemoNews.ps1 would stop on every
-         one. The posts, drafts and run-sheet items are restored as always, and the script says how to restore
-         the news too. -RestoreNewsOverLive restores the news anyway.
+         one. The posts, drafts and run-sheet items are restored and committed as always, the script says how
+         to restore the news too, and it ends with exit code 2 (not a clean restore).
+         -RestoreNewsOverLive restores the news anyway.
 
     All of it is one transaction: everything is cleared and the manifest written, or nothing changes. The
     manifest is written just before the commit. If the commit itself fails, whether it landed is unknown, so
@@ -274,6 +275,7 @@ try {
         # them would leave two of each live. The count is read inside the transaction, just before the write.
         $news = 0
         $liveNews = 0
+        $newsRefused = $false
         if ([int] $manifest.newsArchived -gt 0 -and -not $KeepNews) {
             $liveNews = [int] (Invoke-Sql $LiveNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel } -Transaction $transaction -Scalar)
             if ($liveNews -eq 0 -or $RestoreNewsOverLive) {
@@ -285,6 +287,7 @@ try {
         if ([int] $manifest.newsArchived -gt 0) {
             if ($KeepNews) { Write-Host "  News: the manifest archived $([int] $manifest.newsArchived) article(s); left archived (-KeepNews)." -ForegroundColor Yellow }
             elseif ($liveNews -gt 0 -and -not $RestoreNewsOverLive) {
+                $newsRefused = $true
                 Write-Host "  News: NOT restored. The manifest archived $([int] $manifest.newsArchived) article(s), but $liveNews news article(s) are live in this exercise now (seeded or written since that clear). Restoring over them would leave two copies of each story live, with two leads, and the next Seed-DemoNews.ps1 would stop." -ForegroundColor Red
                 Write-Host '  To restore the news too: delete the live articles in /staff/content (retract a published one first), then run this same restore again (what is already restored is left as it is). Or pass -RestoreNewsOverLive to restore them beside the live ones.' -ForegroundColor Yellow
             }
@@ -294,6 +297,13 @@ try {
             }
         }
         foreach ($line in $notes) { Write-Host "  $line" -ForegroundColor Yellow }
+        if ($newsRefused) {
+            # Not a clean restore: the posts are back (committed above) but the news is not. Exit 2, so a
+            # transcript or a calling script cannot read this run as a full restore. The finally block still
+            # closes the connection.
+            Write-Host 'RESTORE INCOMPLETE: the news was not restored (exit code 2). Everything else above was restored and committed.' -ForegroundColor Red
+            exit 2
+        }
         return
     }
 

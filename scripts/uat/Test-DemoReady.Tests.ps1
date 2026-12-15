@@ -115,7 +115,21 @@ BeforeAll {
         }
         $fake.Routes["GET /api/posts/$p10/edits"] = @{ Status = 200; Body = [ordered]@{ postId = $p10; versions = @() } }
         # News (check 12). 'corrected-story-2' carries the suffix the server adds after a clear.
-        $summary = { param($Outlet, $Slug, [bool] $Featured) [ordered]@{ id = [guid]::NewGuid().ToString(); outlet = [ordered]@{ slug = $Outlet }; slug = $Slug; featured = $Featured; headline = $Slug } }
+        # One id per story, shared by its participant rows and its staff item (the seed's mark is read by id).
+        $newsIds = @{}
+        $idOf = { param($Outlet, $Slug) if (-not $newsIds.ContainsKey("$Outlet/$Slug")) { $newsIds["$Outlet/$Slug"] = [guid]::NewGuid().ToString() }; $newsIds["$Outlet/$Slug"] }
+        # A participant list row (ChannelContentSummaryDto): it carries payload, the participant projection.
+        $summary = { param($Outlet, $Slug, [bool] $Featured, [string] $Breaking)
+            $payload = if ($Breaking) { [ordered]@{ breaking = [ordered]@{ text = $Breaking } } } else { [ordered]@{ breaking = $null } }
+            [ordered]@{ id = (& $idOf $Outlet $Slug); outlet = [ordered]@{ slug = $Outlet }; slug = $Slug; featured = $Featured; headline = $Slug; payload = $payload }
+        }
+        # A staff item (ChannelContentStaffDto): -Key gives it the seed's mark for that pack key; without it, a person's.
+        $staffItem = { param($Outlet, $Slug, [string] $Status, [string] $Key)
+            [ordered]@{
+                id = (& $idOf $Outlet $Slug); outlet = [ordered]@{ slug = $Outlet }; slug = $Slug; status = $Status
+                externalSource = $(if ($Key) { 'pulse-demo-news' } else { $null }); externalRef = $(if ($Key) { "$Key/0123456789abcdef0123456789abcdef" } else { $null })
+            }
+        }
         $fake.Routes['GET /api/staff/exercise-settings'] = @{ Status = 200; Body = [ordered]@{ name = 'Kestrel Demo'; channels = @(
                     [ordered]@{ id = 'social'; label = 'Social'; enabled = $true }
                     [ordered]@{ id = 'news'; label = 'News'; enabled = $true }
@@ -135,7 +149,7 @@ BeforeAll {
             }
         }
         $fake.Routes['GET /api/channels/news/content?outlet=metro-desk-9&featured=true&limit=50'] = @{ Status = 200; Body = [ordered]@{ nextCursor = $null; items = @(
-                    (& $summary 'metro-desk-9' 'breaking-story' $true)
+                    (& $summary 'metro-desk-9' 'breaking-story' $true 'Advisory in effect')
                     (& $summary 'metro-desk-9' 'updated-story' $false)
                 )
             }
@@ -151,15 +165,25 @@ BeforeAll {
         }
         $fake.Routes['GET /api/channels/news/content?outlet=metro-desk-9'] = @{ Status = 200; Body = [ordered]@{ nextCursor = $null; items = @(
                     (& $summary 'metro-desk-9' 'updated-story' $false)
-                    (& $summary 'metro-desk-9' 'breaking-story' $true)
+                    (& $summary 'metro-desk-9' 'breaking-story' $true 'Advisory in effect')
                 )
             }
+        }
+        # The staff list, any status: the seed's five articles carry its mark; the person's story carries none.
+        $fake.Routes['GET /api/content-items?channel=news&limit=200'] = @{ Status = 200; Body = @(
+                (& $staffItem 'courier-ledger' 'lead-story' 'published' 'a1')
+                (& $staffItem 'courier-ledger' 'corrected-story-2' 'published' 'a2')
+                (& $staffItem 'courier-ledger' 'a-story-someone-wrote' 'published')
+                (& $staffItem 'metro-desk-9' 'updated-story' 'published' 'a3')
+                (& $staffItem 'metro-desk-9' 'breaking-story' 'published' 'a4')
+                (& $staffItem 'metro-desk-9' 'withdrawn-story' 'retracted' 'a5')
+            )
         }
         $fake.Routes['GET /api/channels/news/content/courier-ledger/corrected-story-2'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Corrected story'; updatedScenarioTime = $now.ToString('o'); revisions = @([ordered]@{ number = 1; kind = 'correction'; note = 'Fixed.' }); payload = [ordered]@{} } }
         $fake.Routes['GET /api/channels/news/content/metro-desk-9/updated-story'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Updated story'; updatedScenarioTime = $now.ToString('o'); revisions = @([ordered]@{ number = 1; kind = 'update'; note = 'More.' }); payload = [ordered]@{} } }
         $fake.Routes['GET /api/channels/news/content/metro-desk-9/breaking-story'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Breaking story'; updatedScenarioTime = $null; revisions = @(); payload = [ordered]@{ breaking = [ordered]@{ text = 'Advisory in effect' } } } }
-        $fake.Routes['GET /api/content-items'] = @{ Status = 200; Body = @(
-                [ordered]@{ id = [guid]::NewGuid().ToString(); outlet = [ordered]@{ slug = 'metro-desk-9' }; slug = 'withdrawn-story'; status = 'retracted' }
+        $fake.Routes['GET /api/content-items?channel=news&status=retracted&limit=200'] = @{ Status = 200; Body = @(
+                (& $staffItem 'metro-desk-9' 'withdrawn-story' 'retracted' 'a5')
             )
         }
         $fake.Routes['GET /api/channels/news/content/metro-desk-9/withdrawn-story'] = @{ Status = 200; Body = [ordered]@{ id = 'x'; slug = 'withdrawn-story'; state = 'retracted'; retractedScenarioTime = $now.ToString('o') } }
@@ -269,8 +293,8 @@ Describe 'Test-DemoReady.ps1' {
             $news = @($run.Results | Where-Object number -eq '12')
             @($news.check) | Should -Be @('News channel', 'News outlets', 'News articles', 'News lead', 'News article details', 'News retraction')
             @($news | Where-Object status -ne 'PASS') | Should -BeNullOrEmpty
-            (Get-Result $run 12 'News articles').detail | Should -Match 'expected at least 4 published pack article\(s\); got 4 \(5 published in all'
-            (Get-Result $run 12 'News lead').detail | Should -Match "expected each outlet's page to lead with its one featured pack article \(metro-desk-9: a4; courier-ledger: a1\); got metro-desk-9 leads with a4, with its breaking text; courier-ledger leads with a1$"
+            (Get-Result $run 12 'News articles').detail | Should -Match "expected at least 4 published pack article\(s\), each the seed's own; got 4, each with the seed's mark \(5 published in all"
+            (Get-Result $run 12 'News lead').detail | Should -Match "expected each outlet's page to lead with its one featured pack article \(metro-desk-9: a4; courier-ledger: a1\); got metro-desk-9 leads with a4, with its breaking text on the page's row and on the article; courier-ledger leads with a1$"
             (Get-Result $run 12 'News article details').detail | Should -Match 'got a2 correction, a3 update, a4 breaking'
             (Get-Result $run 12 'News retraction').detail | Should -Match 'got state retracted for a5'
         }
@@ -278,7 +302,7 @@ Describe 'Test-DemoReady.ps1' {
         It 'is read-only and scoped: only GETs, on the news routes, each with the session token' {
             Invoke-Ready | Out-Null
             $calls = @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or $_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' })
-            $calls.Count | Should -Be 12
+            $calls.Count | Should -Be 13
             @($global:ReadyFake.Calls | Where-Object { $_.Path -eq '/api/channels/news/content' } | ForEach-Object Query) | Should -Be @(
                 '?outlet=metro-desk-9&featured=true&limit=50', '?outlet=courier-ledger&featured=true&limit=50'
                 '?outlet=metro-desk-9', '?outlet=courier-ledger'       # the outlet page's own read, for the lead
@@ -286,7 +310,8 @@ Describe 'Test-DemoReady.ps1' {
             @($calls.Method | Select-Object -Unique) | Should -Be 'GET'
             foreach ($call in $calls) { $call.Headers['Authorization'] | Should -BeExactly "Bearer $($global:ReadyFake.Token)" }
             ($global:ReadyFake.Calls | Where-Object Path -eq '/api/outlets/staff').Query | Should -Be '?channel=news'
-            ($global:ReadyFake.Calls | Where-Object Path -eq '/api/content-items').Query | Should -Be '?channel=news&status=retracted&limit=200'
+            @(($global:ReadyFake.Calls | Where-Object Path -eq '/api/content-items').Query) | Should -Be @('?channel=news&limit=200', '?channel=news&status=retracted&limit=200')
+            @($global:ReadyFake.Calls | Where-Object Path -like '/api/content-items/*') | Should -BeNullOrEmpty -Because 'the staff list held every item, so none is read by id'
         }
 
         It 'news DISABLED: FAIL, exit 1, and the message says a planner turns it on (a controller cannot)' {
@@ -323,7 +348,8 @@ Describe 'Test-DemoReady.ps1' {
                 $global:ReadyFake.Routes["GET /api/channels/news/content?outlet=$slug&featured=true&limit=50"].Body = [ordered]@{ items = @(); nextCursor = $null }
                 $global:ReadyFake.Routes["GET /api/channels/news/content?outlet=$slug"].Body = [ordered]@{ items = @(); nextCursor = $null }
             }
-            $global:ReadyFake.Routes['GET /api/content-items'].Body = @()
+            $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200'].Body = @()
+            $global:ReadyFake.Routes['GET /api/content-items?channel=news&status=retracted&limit=200'].Body = @()
             $run = Invoke-Ready
             foreach ($check in 'News articles', 'News lead', 'News article details', 'News retraction') {
                 (Get-Result $run 12 $check).status | Should -Be 'FAIL' -Because $check
@@ -389,6 +415,98 @@ Describe 'Test-DemoReady.ps1' {
             (Get-Result $run 12 'News lead').status | Should -Be 'FAIL'
             (Get-Result $run 12 'News lead').detail | Should -Match "courier-ledger: leads with 'a-story-someone-wrote', not a1 \(another featured story is newer, or sorts first at the same time: unfeature it in /staff/content\)"
             (Get-Result $run 12 'News lead').detail | Should -Not -Match 'metro-desk-9: leads with'
+        }
+
+        It 'a person''s article under a pack headline does not count: no seed mark, so "News articles" FAILS and says so' {
+            # A person wrote "Corrected story" themselves: the same outlet and slug, published, but no mark.
+            $staff = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200'].Body
+            $item = $staff | Where-Object slug -eq 'corrected-story-2'
+            $item.externalSource = $null; $item.externalRef = $null
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News articles').detail | Should -Match "got 3: published under the pack's headline but NOT the seed's own \(no seed mark: a person wrote it\): a2 \('corrected-story-2'\)"
+            (Get-Result $run 12 'News articles').detail | Should -Match 'Clear the news \(Clear-DemoContent\.ps1\) and run Seed-DemoNews\.ps1, or rename that article'
+            (Get-Result $run 12 'News article details').detail | Should -Match "a2 is not published as the seed's own"
+            $run.Code | Should -Be 1
+        }
+
+        It 'the mark must be this script''s and for THAT key: <Name>' -ForEach @(
+            @{ Name = 'another source'; Source = 'cadence'; Ref = 'a2/1' }
+            @{ Name = 'the source in another case'; Source = 'Pulse-Demo-News'; Ref = 'a2/1' }
+            @{ Name = 'the mark of another pack key'; Source = 'pulse-demo-news'; Ref = 'a1/1' }
+            @{ Name = 'a key that only starts the same'; Source = 'pulse-demo-news'; Ref = 'a20/1' }
+            @{ Name = 'the key with no slash'; Source = 'pulse-demo-news'; Ref = 'a2' }
+        ) {
+            $item = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200'].Body | Where-Object slug -eq 'corrected-story-2'
+            $item.externalSource = $Source; $item.externalRef = $Ref
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News articles').detail | Should -Match "NOT the seed's own .*: a2 "
+        }
+
+        It 'a person''s copy beside the seed''s (slug and slug-2): the seed''s own one is the one that counts' {
+            $list = $global:ReadyFake.Routes['GET /api/channels/news/content?outlet=courier-ledger&featured=true&limit=50'].Body
+            $list.items = @([ordered]@{ id = [guid]::NewGuid().ToString(); outlet = [ordered]@{ slug = 'courier-ledger' }; slug = 'corrected-story'; featured = $false; headline = 'x'; payload = [ordered]@{} }) + @($list.items)
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').status | Should -Be 'PASS'
+            (Get-Result $run 12 'News article details').detail | Should -Match 'got a2 correction'
+            @($global:ReadyFake.Calls | Where-Object Path -eq '/api/channels/news/content/courier-ledger/corrected-story') | Should -BeNullOrEmpty -Because 'the unmarked copy is not read as the pack article'
+        }
+
+        It 'the lead being a person''s article under the lead''s headline: FAIL' {
+            $item = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200'].Body | Where-Object slug -eq 'lead-story'
+            $item.externalSource = $null; $item.externalRef = $null
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News lead').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News lead').detail | Should -Match "courier-ledger: leads with 'lead-story', which is not the seed's a1 \(no seed mark: a person wrote it under the same headline\)"
+        }
+
+        It 'the staff list not answering: "News articles" FAILS (the mark cannot be read) and the later news checks do not run' {
+            $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200'] = @{ Status = 500; Body = $null }
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News articles').detail | Should -Match "GET /api/content-items answered 500, so the seed's mark could not be read"
+            Get-Result $run 12 'News lead' | Should -BeNullOrEmpty
+            $run.Code | Should -Be 1
+        }
+
+        It 'a staff list at its 200-item cap: an item it did not hold is read by its id, and its mark still counts' {
+            $route = $global:ReadyFake.Routes['GET /api/content-items?channel=news&limit=200']
+            $leads = @($route.Body | Where-Object { $_.slug -in 'lead-story', 'breaking-story' })
+            $filler = 1..200 | ForEach-Object { [ordered]@{ id = [guid]::NewGuid().ToString(); outlet = [ordered]@{ slug = 'courier-ledger' }; slug = "filler-$_"; status = 'draft'; externalSource = $null; externalRef = $null } }
+            $route.Body = @($filler)
+            foreach ($lead in $leads) { $global:ReadyFake.Routes["GET /api/content-items/$($lead.id)"] = @{ Status = 200; Body = $lead } }
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News lead').status | Should -Be 'PASS'
+            foreach ($lead in $leads) { @($global:ReadyFake.Calls | Where-Object Path -eq "/api/content-items/$($lead.id)").Count | Should -Be 1 -Because 'read once, then remembered' }
+            # The other two were neither in the capped list nor answered by id (404): not the seed's own.
+            (Get-Result $run 12 'News articles').detail | Should -Match "got 2: published under the pack's headline but NOT the seed's own .*: a2 \('corrected-story-2'\), a3 \('updated-story'\)"
+        }
+
+        It 'the retracted article must carry the seed''s mark too' {
+            $item = $global:ReadyFake.Routes['GET /api/content-items?channel=news&status=retracted&limit=200'].Body[0]
+            $item.externalSource = $null; $item.externalRef = $null
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News retraction').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News retraction').detail | Should -Match "a5 is not retracted \(or not seeded: no retracted item carries the seed's mark for it\)"
+        }
+
+        It 'the lead''s breaking text is read from the LIST ROW (what the page draws its banner from): missing or different there is a FAIL' {
+            $list = $global:ReadyFake.Routes['GET /api/channels/news/content?outlet=metro-desk-9'].Body
+            $row = $list.items | Where-Object slug -eq 'breaking-story'
+            $row.payload = [ordered]@{ breaking = $null }
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News lead').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News lead').detail | Should -Match 'metro-desk-9: its lead a4 has no \(or another\) breaking text on the list row the page reads, so the page shows no \(or another\) banner'
+
+            $row.payload = [ordered]@{ breaking = [ordered]@{ text = 'Another text' } }
+            (Get-Result (Invoke-Ready) 12 'News lead').status | Should -Be 'FAIL'
+
+            $row.Remove('payload')          # a server that predates payload on list rows
+            (Get-Result (Invoke-Ready) 12 'News lead').detail | Should -Match 'on the list row the page reads'
+
+            $row['payload'] = [ordered]@{ breaking = [ordered]@{ text = 'Advisory in effect' } }
+            (Get-Result (Invoke-Ready) 12 'News lead').status | Should -Be 'PASS'
         }
 
         It 'the Metro Desk 9 lead is checked too, and must carry its breaking text on the article read' {
