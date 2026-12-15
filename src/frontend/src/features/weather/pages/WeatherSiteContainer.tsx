@@ -51,6 +51,15 @@ export function WeatherSiteContainer({ zoneSlug, stream }: WeatherSiteContainerP
     void navigate(weatherZonePath(slug), { state })
   }, [exerciseId, navigate])
 
+  // The focus flag is one-shot: once used, drop it from the history entry (a replace to the same
+  // location), so back / forward to this entry never steals focus again.
+  const consumeFocusFlag = useCallback(() => {
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: null },
+    )
+  }, [navigate, location.pathname, location.search, location.hash])
+
   if (live.status === 'loading') return <WeatherPageShell state="pending" title="Weather" />
   if (live.status === 'not-found') return <WeatherPageShell state="not-found" title="Weather" />
   if (live.status === 'error' || live.site === undefined) {
@@ -59,7 +68,12 @@ export function WeatherSiteContainer({ zoneSlug, stream }: WeatherSiteContainerP
   const focusHeading = (location.state as FocusState | null)?.focusHeading === true
   return (
     <WeatherPageShell state="ready" title={live.site.zone.name}>
-      <WeatherHomePage site={live.site} onSelectZone={onSelectZone} focusHeading={focusHeading} />
+      <WeatherHomePage
+        site={live.site}
+        onSelectZone={onSelectZone}
+        focusHeading={focusHeading}
+        onHeadingFocused={consumeFocusFlag}
+      />
     </WeatherPageShell>
   )
 }

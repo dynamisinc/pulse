@@ -26,7 +26,6 @@ export {
   CONTENT_DWELL_MAX_SECONDS,
   useContentViewTelemetry,
   type ContentViewExtraPayload,
-  type ContentViewSubject,
   type ContentViewTelemetryOptions,
 } from './useContentViewTelemetry'
 export type {

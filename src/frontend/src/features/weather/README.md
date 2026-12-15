@@ -71,12 +71,9 @@ story 03, "Rules the client mirrors".
 **Layering read confirmation (story 08, and story 10 for `top.headline`).** `useWeatherSite(zone?, options?)`
 and `useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
 options they are the plain read (React Query defaults, 60 s `staleTime`: a remount inside it does not
-refetch). `onRead` runs first in every `queryFn`. To fail closed on a cached site (a product retracted
-or cancelled while the reader was away), 08 does what `useContentItem` does:
-`const qc = useQueryClient()`, then
-`useWeatherSite(zone, { onRead: (signal, key) => stampRead(qc, key, signal, true), refetchOnMount: 'always' })`
-(`stampRead` from `channels/data/readConfirmation`), and gates its rendering on the confirmation hook
-exactly as `useContentItem` does, using `weatherSiteKey(exerciseId, zone || null)`. `''` means the default zone.
+refetch). `onRead` runs first in every `queryFn`. **Superseded for story 08** by the "Site home" section: the
+home owns its query in `hooks/useWeatherSiteLive.ts` instead of using `useWeatherSite(zone, { onRead })`.
+The recipe below stays for story 10 (`top.headline`). `''` means the default zone.
 
 ## Site home (story 08)
 `/weather` and `/weather/zones/:zoneSlug` render `pages/WeatherSiteContainer` (data and the page seam)
@@ -92,7 +89,7 @@ over `pages/WeatherHomePage` (presentation of one `WeatherSiteDto`). Parts live 
 - Product states are recomputed from one scenario-now snapshot; `supersededBy` and `cancelled` are
   sticky; a `cancel` product is shown as a notice, never as in force.
 
-refetch). `onRead` runs first in every `queryFn`. **`status: 'ready'` is NOT safe on its own**: it maps
+**Recipe for a cached read that must fail closed (story 10).** **`status: 'ready'` is NOT safe on its own**: it maps
 from cached data even while no read of this mount has been confirmed, so a product retracted or
 cancelled while the reader was away would show. Rendering must gate on the confirmation hook's
 `confirmed` / `failed`. The recipe, as `useContentItem` does it:

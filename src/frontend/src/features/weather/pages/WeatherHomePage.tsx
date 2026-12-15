@@ -27,7 +27,7 @@
  */
 
 import { useContext, useEffect, useRef } from 'react'
-import { useScenarioTime } from '@/core/clock'
+import { scenarioNow as readScenarioNow, useScenarioTime } from '@/core/clock'
 import { isWallMirroringExerciseClock } from '@/core/clock/exerciseClock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { LiveRegionAnnouncer } from '@/features/channels/primitives'
@@ -53,6 +53,8 @@ export interface WeatherHomePageProps {
    * user lands on the new zone's page instead of on a control that was just replaced.
    */
   readonly focusHeading?: boolean
+  /** Called once after `focusHeading` took effect, so the caller can consume the one-shot flag. */
+  readonly onHeadingFocused?: () => void
 }
 
 const ALERT_NOUN = { one: 'alert', other: 'alerts' } as const
@@ -61,19 +63,30 @@ export function WeatherHomePage({
   site,
   onSelectZone,
   focusHeading = false,
+  onHeadingFocused,
 }: WeatherHomePageProps) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    if (focusHeading) headingRef.current?.focus({ preventScroll: true })
-  }, [focusHeading])
+    if (!focusHeading) return
+    headingRef.current?.focus({ preventScroll: true })
+    onHeadingFocused?.()
+  }, [focusHeading, onHeadingFocused])
+  // "Show" on the zone already shown: no navigation (no duplicate history entry); say so by
+  // moving focus to the heading, whose text names the zone.
+  const selectZone = (slug: string): void => {
+    if (slug === site.zone.slug) headingRef.current?.focus({ preventScroll: true })
+    else onSelectZone(slug)
+  }
   const { timeZone } = useExerciseContext()
-  const { now } = useScenarioTime(timeZone)
+  // `useScenarioTime` is the re-render trigger (clock change + 30 s tick); the instant itself is
+  // read fresh below, because its snapshot may predate a clock that synced after mount.
+  useScenarioTime(timeZone)
   // CR-001 (COR-053): window states are recomputed ONLY under a real scenario clock. A clock that
   // mirrors wall time (not started, first read not landed, /clock failing, mock mode) is not
   // scenario time: using it would expire or defer every product by the wall date. Then, and
   // when the server knows no scenario time (D-03-3), the server's states stand exactly.
   const scenarioNow =
-    site.nowScenarioTime === null || isWallMirroringExerciseClock() ? null : now
+    site.nowScenarioTime === null || isWallMirroringExerciseClock() ? null : readScenarioNow()
   const format = useContext(SkinContext)?.tokens.dateline.format ?? null
   const zoneName = site.zone.name
 
@@ -87,7 +100,7 @@ export function WeatherHomePage({
         Weather for {zoneName}
       </h1>
       <LiveRegionAnnouncer arrivals={arrivals} noun={ALERT_NOUN} />
-      <ZoneSelector zones={site.zones} selectedSlug={site.zone.slug} onSelect={onSelectZone} />
+      <ZoneSelector zones={site.zones} selectedSlug={site.zone.slug} onSelect={selectZone} />
       <WeatherSiteLayout
         rail={(
           <AlertsPanel

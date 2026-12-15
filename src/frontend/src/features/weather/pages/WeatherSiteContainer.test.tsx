@@ -7,7 +7,7 @@ import { type ReactNode } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
@@ -79,8 +79,18 @@ afterEach(() => {
 })
 
 function LocationProbe() {
-  const { pathname } = useLocation()
-  return <output data-testid="location">{pathname}</output>
+  const { pathname, state } = useLocation()
+  return (
+    <>
+      <output data-testid="location">{pathname}</output>
+      <output data-testid="location-state">{JSON.stringify(state)}</output>
+    </>
+  )
+}
+
+function Back() {
+  const navigate = useNavigate()
+  return <button type="button" onClick={() => void navigate(-1)}>back</button>
 }
 
 interface Rig {
@@ -101,7 +111,11 @@ function ZoneRoute({ rig }: { readonly rig: Rig }) {
 }
 let rigFrames = manualFrames()
 
-function mount(path = '/weather', client?: QueryClient, extra?: ReactNode) {
+function mount(
+  path: string | { pathname: string; state: unknown } = '/weather',
+  client?: QueryClient,
+  extra?: ReactNode,
+) {
   rigFrames = manualFrames()
   const rig: Rig = {
     connection: new FakeConnection(),
@@ -194,6 +208,25 @@ describe('AC Zone selector and not-found (WX-004, XC-001)', () => {
   })
 })
 
+describe('L3: the focus-heading flag is one-shot', () => {
+  it('focuses the heading once, drops the flag from the history entry, and back never re-focuses', async () => {
+    mount({ pathname: `/weather/zones/${NORTH}`, state: { focusHeading: true } }, undefined, <Back />)
+    await screen.findByTestId('weather-home')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
+    await waitFor(() => expect(screen.getByTestId('location-state')).toHaveTextContent('null'))
+    // Navigate to another zone and come back to the consumed entry.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Zone' }), 'harbor-point')
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    await waitFor(() => expect(homeZone()).toBe('harbor-point'))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
+    await waitFor(() => expect(screen.getByTestId('location-state')).toHaveTextContent('null'))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await userEvent.click(screen.getByRole('button', { name: 'back' }))
+    await waitFor(() => expect(homeZone()).toBe(NORTH))
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus()
+  })
+})
+
 describe('AC Live and scenario-clocked', () => {
   function productFrame(headline = 'New product') {
     return summary({
@@ -279,6 +312,34 @@ describe('AC Live and scenario-clocked', () => {
     })
     await waitFor(() => expect(siteCalls.length).toBeGreaterThan(base))
     await waitFor(() => expect(screen.getByTestId('weather-no-alerts')).toBeInTheDocument())
+  })
+})
+
+describe('M1: the real-clock gate follows the clock, not the first render', () => {
+  const WATCH = WEATHER_SITE_WATCH_PRODUCT.summary.headline
+  const stateOf = (headline: string) => screen.getByRole('link', { name: headline })
+    .closest('[data-testid="weather-alert"]')?.getAttribute('data-alert-state')
+
+  it('a wall-mirroring clock keeps server states; once a running clock is applied and the refetch lands, states are recomputed', async () => {
+    // Wall time is long before the scenario: a recompute from it would make everything PENDING.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2020-01-01T00:00:00Z'))
+    resetExerciseClock()
+    const { rig } = mount('/weather')
+    await screen.findByTestId('weather-home')
+    expect(stateOf(WATCH)).toBe('active') // the server's state stands
+    // The server clock syncs (scenario is past the watch's 20:00Z expiry) and a frame refetches.
+    pinScenarioClock('2026-12-02T20:30:00Z')
+    act(() => {
+      rig.connection.emit('ContentRevised', revisedFrame({
+        id: WEATHER_SITE_WATCH_PRODUCT.summary.id,
+        channelId: 'weather',
+        permalink: WEATHER_SITE_WATCH_PRODUCT.summary.permalink,
+      }))
+      rig.tick()
+    })
+    await waitFor(() => expect(stateOf(WATCH)).toBe('expired'))
+    vi.useRealTimers()
   })
 })
 

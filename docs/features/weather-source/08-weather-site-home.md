@@ -22,7 +22,7 @@ the axios client until that route is live — and updates on foundation realtime
 Interactive maps, radar loops as live data (imagery is on products only, 09), hourly graphs, location search, unit toggles, saved locations, notifications/subscriptions, kiosk mode.
 
 ## Technical Notes
-Files: `src/frontend/src/features/weather/{pages/WeatherHomePage.tsx, components/site/**, hooks/useWeatherSite.ts*}`. React Query over `GET /api/weather/site` via the shared axios client; stream merge via `features/channels/data/useChannelStream`; page-view telemetry is DEFERRED: the site DTO has no forecast id (follow-up: add `id` to the site DTO, then emit `article_view`, `payload.kind: forecast`, keyed by content id).
+Files: `src/frontend/src/features/weather/{pages/WeatherHomePage.tsx, components/site/**, hooks/useWeatherSiteLive.ts}`. React Query over `GET /api/weather/site` via the shared axios client; stream merge via `features/channels/data/useChannelStream`; page-view telemetry is DEFERRED: the site DTO has no forecast id (follow-up: add `id` to the site DTO, then emit `article_view`, `payload.kind: forecast`, keyed by content id).
 
 ## Dependencies
 06 (mount), 07 (components), 03 (DTO types/fixtures; route may be mock), F15 (hooks, telemetry), F09 (stream). Can run with 09, 10, 11, 12, 13.
@@ -49,7 +49,7 @@ Files: `pages/WeatherHomePage.test.tsx`, `pages/WeatherHomePage.a11y.test.tsx`, 
 ## Build notes
 - The site hook is `hooks/useWeatherSiteLive.ts`: its own query on story 03's `fetchWeatherSite` and `weatherSiteKey`, with the foundation read confirmation (`stampRead` + `useReadConfirmation`) so a cached site response is never shown before a read that started after the mount succeeds. Frames and clock changes revalidate through `createRefetchScheduler`.
 - "Updated {time}" is client-known: the site read returns only the current forecast, so the earlier one is linked only when this page showed it first.
-- `useContentViewTelemetry` now takes a structural `ContentViewSubject` (the site has a forecast permalink, no content id); the channels `data` barrel additionally exports the confirmation, scheduler and frame-binding helpers.
+- The channels `data` barrel additionally exports the confirmation, scheduler and frame-binding helpers.
 - **User guide: no guide impact.** The Weather nav entry is still disabled and the guide states the weather service is not available yet; the guide page lands with the enablement change.
 - Page-view telemetry from the home is deferred (M-002): the site DTO carries no forecast content id, and a permalink-keyed `article_view` would double-count against story 09. Follow-up: add `id` to the site DTO.
 - Zone memory is in-memory (product call: `sessionStorage` would survive a reload).

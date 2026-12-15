@@ -9,7 +9,7 @@
  *
  * WCAG 3.2.2: changing the select NEVER navigates by itself (on some platforms an arrow key on a
  * closed select fires `change` at once, which would swap the page under a keyboard user stepping
- * through the options). The reader picks, then presses the visible "Show" button (or Enter).
+ * through the options). The reader picks, then presses the visible "Show" button.
  *
  * World: participant. CSS Module over skin variables; no COBRA, no MUI.
  */

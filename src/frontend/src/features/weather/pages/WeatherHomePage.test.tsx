@@ -117,6 +117,13 @@ describe('AC Zone selector (WX-004)', () => {
     expect(select).not.toHaveAttribute('tabindex', '-1')
   })
 
+  it('"Show" on the zone already shown does not navigate; it moves focus to the heading', async () => {
+    const { onSelectZone } = renderPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }))
+    expect(onSelectZone).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  })
+
   it('is hidden when the exercise has one zone', () => {
     const [only] = WEATHER_SITE_FIXTURE.zones
     if (only === undefined) throw new Error('fixture has no zone')
@@ -237,6 +244,20 @@ describe('AC Live and scenario-clocked: states tick over from scenario now', () 
     expect(row).toHaveAttribute('data-alert-state', 'expired')
     expect(within(screen.getByTestId('weather-alert-history')).getByText(WEATHER_SITE_WATCH_PRODUCT.summary.headline))
       .toBeInTheDocument()
+  })
+
+  it('a backward scenario jump turns an EXPIRED row back into IN EFFECT', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    pinScenarioClock('2026-12-02T20:30:00Z') // past the watch's 20:00Z expiry
+    renderPage()
+    const state = () => screen.getByRole('link', { name: WEATHER_SITE_WATCH_PRODUCT.summary.headline })
+      .closest('[data-testid="weather-alert"]')?.getAttribute('data-alert-state')
+    expect(state()).toBe('expired')
+    pinScenarioClock('2026-12-02T14:40:00Z') // a Director jump back
+    act(() => {
+      vi.advanceTimersByTime(31_000)
+    })
+    expect(state()).toBe('active')
   })
 
   it('keeps the server states when no scenario time is known, and never uses the wall clock', () => {
