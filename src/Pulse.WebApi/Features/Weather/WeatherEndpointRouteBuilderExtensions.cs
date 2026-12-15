@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Weather;
 
 using Microsoft.AspNetCore.Routing;
+using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
@@ -8,8 +9,8 @@ using Pulse.WebApi.Features.Weather.Zones;
 /// <c>Program.cs</c> as <c>app.MapWeather()</c>.
 /// </summary>
 /// <remarks>
-/// Story 02 maps the zone API (<c>/api/weather/zones*</c>). Later weather backend stories (03 site read, 05 timeline, 15
-/// sample seed) add their <c>Map*</c> calls HERE, guarded by <c>WeatherCompositionRootWiringTests</c>; none edits
+/// Story 02 maps the zone API (<c>/api/weather/zones*</c>), story 03 the site read (<c>/api/weather/{site,summary}</c>).
+/// Later weather backend stories (05 timeline, 15 sample seed) add their <c>Map*</c> calls HERE, guarded by <c>WeatherCompositionRootWiringTests</c>; none edits
 /// <c>Program.cs</c>.
 /// </remarks>
 public static class WeatherEndpointRouteBuilderExtensions
@@ -22,6 +23,7 @@ public static class WeatherEndpointRouteBuilderExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
 
         endpoints.MapWeatherZones(); // story 02: /api/weather/zones*
+        endpoints.MapWeatherRead(); // story 03: /api/weather/site, /api/weather/summary
 
         return endpoints;
     }
