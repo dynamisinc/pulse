@@ -1,32 +1,16 @@
 /**
  * Weather story 06: the frame's pieces. AC "Fictional identity" (logo / wordmark fallback),
- * "Layout is mobile-first" (one column, two at 900 px, 44 px targets, reduced motion) and
- * "Watermark and chrome" (the slot is reserved on imagery regions; chrome is never touched).
+ * and "Layout is mobile-first" (one column, two at 900 px, 44 px targets, reduced motion).
  * jsdom does no layout, so the CSS rules are pinned from the stylesheet text.
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { SkinScope, NEUTRAL_SKIN_TOKENS, type ContentMediaDto } from '@/features/channels'
-import type { ChromeConfig } from '@/features/participant-shell/mountContract'
 import { readSrcFile } from '@/test/readSource'
 import { weatherDeskTokens } from '../skin'
-import { WeatherImageRegion } from './WeatherImageRegion'
 import { WeatherMasthead } from './WeatherMasthead'
 import { WeatherSiteLayout } from './WeatherSiteLayout'
-
-const chrome = vi.hoisted(() => ({ available: true, enabled: true, watermark: false }))
-vi.mock('@/features/participant-shell/chromeConfig', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/features/participant-shell/chromeConfig')>()
-  const banner = { text: 'BANNER', fg: '#fff', bg: '#000' }
-  return {
-    ...actual,
-    useChromeConfigAvailable: () => chrome.available,
-    useChromeConfig: (): ChromeConfig => ({
-      enabled: chrome.enabled, watermark: chrome.watermark, top: banner, bottom: banner,
-    }),
-  }
-})
 
 const css = readSrcFile('features/weather/layout/layout.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
 
@@ -144,38 +128,5 @@ describe('AC Layout is mobile-first', () => {
     expect(reduced).toMatch(/animation:\s*none/)
     expect(reduced).toMatch(/transition:\s*none/)
     expect(reduced).toMatch(/scroll-behavior:\s*auto/)
-  })
-})
-
-describe('AC Watermark and chrome (NFR-008)', () => {
-  it('always reserves the EXERCISE slot on an imagery region, hidden when not required', () => {
-    chrome.enabled = true
-    chrome.watermark = false
-    render(<WeatherImageRegion src="/r.png" alt="radar" />)
-    const region = screen.getByTestId('weather-image-region')
-    const slot = screen.getByTestId('watermark-slot')
-    expect(region).toContainElement(slot)
-    expect(slot).toHaveAttribute('data-watermark-shown', 'false')
-    expect(css).toMatch(/\.imageRegion\s*\{[^}]*position:\s*relative/)
-  })
-
-  it.each([
-    [true, true],
-    [true, false],
-    [false, false],
-  ])('shows the chip when watermark=%s and chrome enabled=%s (chrome and watermark never both off)',
-    (watermark, enabled) => {
-      chrome.watermark = watermark
-      chrome.enabled = enabled
-      render(<WeatherImageRegion src="/c.png" alt="cone" />)
-      expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'true')
-      expect(screen.getByText('EXERCISE')).toBeInTheDocument()
-    })
-
-  it('renders its slot outside the shell providers too (fails toward marking)', () => {
-    chrome.available = false
-    render(<WeatherImageRegion src="/x.png" alt="x" />)
-    expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'true')
-    chrome.available = true
   })
 })

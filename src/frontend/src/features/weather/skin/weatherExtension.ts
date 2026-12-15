@@ -10,7 +10,8 @@
  * - `warning`, `watch`, `advisory`: the severity hues (colour). Story 07's `severity.ts` reads
  *   them from the finalized skin (and falls back to the same defaults when no skin is mounted).
  *   Each is a FILL carrying white text (the chip) and may also be used as TEXT, so the schema
- *   checks it at the body-text 4.5:1 against the page `bg`; an override below that is clamped.
+ *   checks it at the body-text 4.5:1 against BOTH the page `bg` and the `surface`; an override
+ *   below either is clamped.
  * - `mastheadFill`: the masthead band colour (a fill, 3:1 on `bg`). Text on it is black or white
  *   via F13's `onColor`, never a token.
  *
@@ -27,9 +28,9 @@ import { registerSkinExtension, type SkinExtensionSchema } from '@/features/chan
 
 export const WEATHER_SKIN_EXTENSION: SkinExtensionSchema = {
   keys: {
-    warning: { type: 'color', against: 'bg' },
-    watch: { type: 'color', against: 'bg' },
-    advisory: { type: 'color', against: 'bg' },
+    warning: { type: 'color', against: ['bg', 'surface'] },
+    watch: { type: 'color', against: ['bg', 'surface'] },
+    advisory: { type: 'color', against: ['bg', 'surface'] },
     mastheadFill: { type: 'color', against: 'bg', large: true },
   },
 }

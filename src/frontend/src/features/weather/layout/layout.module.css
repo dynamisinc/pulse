@@ -95,7 +95,7 @@
   min-width: 0;
 }
 
-/* Two columns from 900 px: conditions / forecast, then the alerts rail. */
+/* Two columns from 900 px: the alerts rail leads (left, narrow), then conditions / forecast. */
 @media (min-width: 900px) {
   /* DOM order is the visual order: the alerts rail leads (column 1), then conditions / forecast. */
   .siteGrid {
@@ -106,17 +106,6 @@
   .mastheadName {
     font-size: 1.5rem;
   }
-}
-
-.imageRegion {
-  position: relative;
-  max-width: 100%;
-}
-
-.imageRegion img {
-  display: block;
-  max-width: 100%;
-  height: auto;
 }
 
 /* Touch targets: >= 44 px on coarse pointers. */

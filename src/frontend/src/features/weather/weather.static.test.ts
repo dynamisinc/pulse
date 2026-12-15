@@ -15,6 +15,12 @@ import { describe, expect, it } from 'vitest'
 import { readSrcFile } from '@/test/readSource'
 import { extractImportSpecifiers, FORBIDDEN_SPECIFIER_PATTERNS } from '@/test/twoWorlds'
 
+/**
+ * The exclusions, as DATA. Widening them silently shrinks every per-file scan below, so the list
+ * itself is pinned: adding a folder here is a deliberate edit to this test and its pin.
+ */
+const EXCLUDED = ['!./components/product/**', '!./staff/**'] as const
+
 const SOURCES = import.meta.glob([
   './**/*.{ts,tsx}',
   '!./**/*.test.{ts,tsx}',
@@ -41,6 +47,14 @@ const stylesheets = [...new Set(files.flatMap(([file, source]) => extractImportS
   .map(specifier => stylesheetPath(file, specifier))))]
 
 describe('weather feature: static rules', () => {
+  it('pins the exclusion list (exactly components/product and staff)', () => {
+    expect([...EXCLUDED]).toEqual(['!./components/product/**', '!./staff/**'])
+    // The glob in this file is the literal above; keep them equal by reading our own source.
+    const own = readSrcFile('features/weather/weather.static.test.ts')
+    const globbed = [...own.matchAll(/^ {2}'(!\.\/(?!\*\*\/\*\.test)[^']+)',$/gm)].map(m => m[1])
+    expect(globbed).toEqual([...EXCLUDED])
+  })
+
   it('covers the frame files and every sub-folder', () => {
     expect(files.map(([path]) => path)).toEqual(expect.arrayContaining([
       './index.ts', './WeatherChannel.tsx', './skin/weatherDeskTokens.ts',
@@ -75,8 +89,8 @@ describe('weather feature: static rules', () => {
   it.each(stylesheets)('%s: skin or exercise-brand variable colours, no MUI classes', path => {
     const css = readSrcFile(path).replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).not.toMatch(/\.Mui[A-Z]/)
-    const declarations =
-      /(?:^|[;{\s])(color|background(?:-color)?|border(?:-[a-z]+)?|outline):\s*([^;]+);/g
+    const properties = 'color|background(?:-color)?|border(?:-[a-z]+)?|outline|fill|stroke|box-shadow'
+    const declarations = new RegExp(`(?:^|[;{\\s])(${properties}):\\s*([^;]+);`, 'g')
     for (const match of css.matchAll(declarations)) {
       const value = match[2] ?? ''
       if (!/#[0-9a-f]{3,8}\b|rgb|hsl/i.test(value)) continue

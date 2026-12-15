@@ -129,6 +129,12 @@ describe('AC Registration', () => {
     expect(scope).toHaveAttribute('data-skin-scope', `outlet-${WEATHER.slug}`)
     expect(scope).toHaveAttribute('data-skin-key', 'weather-desk')
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    // The guard stories 08/09 inherit: a REAL slot in its ready state is wrapped in
+    // WeatherPageShell, so exactly one main, one masthead and one skin scope.
+    expect(screen.getAllByRole('main')).toHaveLength(1)
+    expect(screen.getAllByTestId('weather-masthead')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-skin-scope]')).toHaveLength(1)
+    expect(screen.getByRole('main').closest('[data-skin-scope]')).toBe(scope)
   })
 
   it('passes the zone and permalink params to the slots', async () => {

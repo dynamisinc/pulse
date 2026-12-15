@@ -38,14 +38,14 @@ exercise id and params. A render throw is caught by `WeatherRouteBoundary` (chan
 Layout: `WeatherSiteLayout` has `rail` (alerts) and `main`. DOM order == visual order at every
 width: alerts lead (column 1 on desktop). The D4 mockup puts alerts on the right; this is a
 deliberate difference so reading and keyboard order never diverge. Confirmed by the product
-owner on 2026-12-15: alerts stay in the left column on desktop. Imagery: product and forecast
-images use `ProductImagery` (it carries its own EXERCISE watermark slot). `WeatherImageRegion`
-takes `src`/`alt` only, for a bare image; never wrap `ProductImagery` in it.
+owner on 2026-12-15: alerts stay in the left column on desktop. Imagery: all weather
+images use `ProductImagery`, which carries the EXERCISE watermark slot (NFR-008); there is no
+other image wrapper, so every image path reserves the slot.
 
 ## Skin
 `skin/weatherDeskTokens.ts`: navy band, white page, cool-grey surface, plain-sans chrome. The
 monospace stack is `ProductText`'s own (not a token). Severity hues are `ext.weather.warning`,
-`watch`, `advisory` (4.5:1 on the page; advisory `#8a4b00` is the Q-27 default, not yet confirmed
+`watch`, `advisory` (4.5:1 on BOTH the page and the surface; advisory `#8a4b00` is the Q-27 default, not yet confirmed
 by design). There are no icon keys: `components/product/severity.ts` owns the severity icons.
 
 ## Known limits

@@ -145,6 +145,16 @@ describe('overrides are validated against the schema', () => {
     expect(finalized.ext?.weather?.watch).toBe('#1f5c3f')
   })
 
+  it('a hue override is checked on the surface too: #767676 (4.54 on the page, 4.08 on the surface) is clamped', () => {
+    const merged = mergeSkinTokens('weather-desk', { ext: { weather: { watch: '#767676' } } })
+    expect(finalizeSkinTokens(merged.tokens, merged.skinKey).ext?.weather?.watch).not.toBe('#767676')
+  })
+
+  it('a hue override clearing 4.5:1 on both grounds (#595959, 6.29 on the surface) is kept', () => {
+    const merged = mergeSkinTokens('weather-desk', { ext: { weather: { watch: '#595959' } } })
+    expect(finalizeSkinTokens(merged.tokens, merged.skinKey).ext?.weather?.watch).toBe('#595959')
+  })
+
   it.each(['#ffff00', '#e05050'])(
     'a severity hue override %s below 4.5:1 on the page is clamped (hues may be used as text)',
     hue => {
