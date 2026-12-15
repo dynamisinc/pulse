@@ -15,14 +15,16 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather;
 using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Kinds;
+using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
 /// Composition-root guard for the weather channel (FC-9.10; plain <see cref="FactAttribute"/>s, no Docker): boots the REAL
 /// <c>Program</c> host and proves <c>AddWeather()</c> is wired — story 01's two kind descriptors resolve, scoped, from a
 /// request scope; story 02's zone catalog and service resolve and its <c>/api/weather/zones*</c> routes are mapped once by
-/// <c>MapWeather()</c> and refuse an anonymous caller (the channel gate itself is proved on the real-SQL host).
-/// Later weather backend stories (03, 04, 05, 15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
+/// <c>MapWeather()</c> and refuse an anonymous caller (the channel gate itself is proved on the real-SQL host); story 03's
+/// read service resolves and its <c>/api/weather/{site,summary}</c> routes are mapped once and refuse an anonymous caller.
+/// Later weather backend stories (04, 05, 15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
 /// </summary>
 public sealed class WeatherCompositionRootWiringTests
 {
@@ -58,6 +60,7 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().BeEquivalentTo([typeof(WeatherProductDescriptor), typeof(ForecastDescriptor)]);
         services.Count(d => d.ServiceType == typeof(IWeatherZoneCatalog)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherZoneService)).Should().Be(1);
+        services.Count(d => d.ServiceType == typeof(WeatherReadService)).Should().Be(1);
         services.Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
 
@@ -70,6 +73,62 @@ public sealed class WeatherCompositionRootWiringTests
         scope.ServiceProvider.GetRequiredService<IWeatherZoneCatalog>().Should().BeOfType<WeatherZoneCatalog>(
             "without it story 01's validators fail closed with zone_catalog_unavailable");
         scope.ServiceProvider.GetRequiredService<WeatherZoneService>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ProgramCs_ResolvesTheSiteReadService_Scoped()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scopeA = factory.Services.CreateScope();
+        using var scopeB = factory.Services.CreateScope();
+
+        var service = scopeA.ServiceProvider.GetRequiredService<WeatherReadService>();
+
+        service.Should().BeSameAs(scopeA.ServiceProvider.GetRequiredService<WeatherReadService>());
+        service.Should().NotBeSameAs(scopeB.ServiceProvider.GetRequiredService<WeatherReadService>(), "scoped, like its PulseDbContext");
+    }
+
+    /// <summary>Story 03: the two participant read routes, mapped by <c>MapWeather()</c>.</summary>
+    /// <returns>The method and raw route pattern of each route.</returns>
+    public static TheoryData<string, string> ReadRoutes() => new()
+    {
+        { "GET", "/api/weather/site" },
+        { "GET", "/api/weather/summary" },
+    };
+
+    [Fact]
+    public void ProgramCs_MapsEveryReadRoute_ExactlyOnce()
+    {
+        using var factory = new WiringProbeFactory();
+        var dataSource = factory.Services.GetRequiredService<EndpointDataSource>();
+
+        foreach (var route in ReadRoutes())
+        {
+            var (method, pattern) = ((string)route[0], (string)route[1]);
+            var endpoints = dataSource.Endpoints
+                .OfType<RouteEndpoint>()
+                .Where(endpoint =>
+                    string.Equals(endpoint.RoutePattern.RawText, pattern, StringComparison.OrdinalIgnoreCase)
+                    && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(method) ?? false))
+                .ToList();
+
+            endpoints.Should().ContainSingle("{0} {1} must be wired exactly once (MapWeather -> MapWeatherRead)", method, pattern);
+        }
+    }
+
+    [Theory]
+    [InlineData("/api/weather/site")]
+    [InlineData("/api/weather/site?zone=kestrel-county-north")]
+    [InlineData("/api/weather/summary")]
+    [InlineData("/api/weather/summary?zone=kestrel-county-north")]
+    public async Task AnAnonymousCallToAReadRoute_IsRefused_NeverA404(string path)
+    {
+        using var factory = new WiringProbeFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0}: an anonymous caller is refused before any handler (an unwired route would 404)", path);
     }
 
     /// <summary>Story 02: every <c>/api/weather/zones*</c> route, mapped by <c>MapWeather()</c>.</summary>
