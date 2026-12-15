@@ -17,9 +17,9 @@
  *
  * OutletHome hand-off (its header comment): `pending` is stable and `onMergePending` idempotent
  * (`useHomeArrivals`); `onLoadMore` returns the fetch's promise; `renderBreaking` is
- * `renderLeadBreaking` (story 07: the shared `BreakingBanner` over the lead). It draws nothing
- * until list rows carry `payload.breaking = { text }`, which the wire does not do yet (README,
- * "Breaking on the home"); nothing is faked here. `featured` is deliberately NOT passed:
+ * `renderLeadBreaking` (story 07: the shared `BreakingBanner` over the lead). It draws the
+ * banner from the lead row's `payload.breaking = { text }` (README, "Breaking on the home").
+ * `featured` is deliberately NOT passed:
  * OutletHome falls back to the first featured row in `items` (README, "Featured"). `clutterSlot`
  * is story 14's.
  *
