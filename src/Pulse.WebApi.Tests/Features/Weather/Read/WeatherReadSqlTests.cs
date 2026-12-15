@@ -176,6 +176,10 @@ public sealed class WeatherReadSqlTests
                 seed.ContentItems.Add(WeatherReadRows.Item(
                     exerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
                     WeatherReadRows.Product(i % 2 == 0 ? "warning" : "watch", ["north"], T0.AddMinutes(-i - 1), T0.AddHours(1)), $"product-{i}", T0.AddMinutes(-i - 1)));
+                seed.ContentItems.Add(WeatherReadRows.Item(
+                    exerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
+                    WeatherReadRows.Product("watch", ["north"], T0.AddDays(-2), T0.AddDays(-1), "update", $"/weather/weather-desk/product-{i}"),
+                    $"old-update-{i}", T0.AddMinutes(-i).AddSeconds(-30)));
             }
 
             await seed.SaveChangesAsync();
@@ -184,10 +188,10 @@ public sealed class WeatherReadSqlTests
         var started = await CountAsync(exerciseId, new SettableExerciseClock { Now = T0 });
         var unstarted = await CountAsync(exerciseId, new SettableExerciseClock { Now = null });
 
-        started.Summary.Should().Be(3, "zones + the in-force products read + the zone's forecasts read");
-        started.Site.Should().Be(5, "plus the historic-context read and the projector's one media-row read (no listed product has media)");
-        unstarted.Summary.Should().Be(4, "plus the one exercise-row read for the stored scenario instant when the clock has not started");
-        unstarted.Site.Should().Be(6);
+        started.Summary.Should().Be(4, "zones + the in-force products read + their superseders read + the zone's forecasts read");
+        started.Site.Should().Be(6, "plus the historic-context read and the projector's one media-row read (no listed product has media)");
+        unstarted.Summary.Should().Be(5, "plus the one exercise-row read for the stored scenario instant when the clock has not started");
+        unstarted.Site.Should().Be(7);
     }
 
     [RequiresDockerFact]
@@ -253,6 +257,87 @@ public sealed class WeatherReadSqlTests
         summary.Conditions!.TempF.Should().Be(33, "210 newer north forecasts never starve south's");
         site.Products.Select(p => (p.Summary.Slug, p.State)).Should().Equal(
             ("south-warning", "active"), ("offset-watch", "active"), ("offset-advisory", "expired"));
+    }
+
+    [RequiresDockerFact]
+    public async Task TheRawSqlReads_NeverReachAnotherExercise_WithTheSameSlugsAndPermalinks_AndKeepEveryAuthoredExpiryFormat()
+    {
+        const string Desk = "/weather/weather-desk/";
+        const string Leak = "BLEAK";
+        await using var host = await StartAsync(new SettableExerciseClock { Now = T0 });
+        var a = await host.SeedExerciseAsync();
+        var b = await host.SeedExerciseAsync();
+
+        // A: a forecast (60F), an active warning, an old in-force watch retired by an old EXPIRED cancel (the superseder step),
+        // and four advisories whose expiries use every format the authoring regex allows.
+        await SeedWeatherAsync(host, a.ExerciseId);
+        await using (var db = host.Db(a.ExerciseId))
+        {
+            var outletId = (await db.Outlets.SingleAsync()).Id;
+            db.ContentItems.Add(WeatherReadRows.Item(
+                a.ExerciseId, outletId, ChannelVocabulary.KindWeatherProduct,
+                WeatherReadRows.Product("watch", ["north"], T0.AddDays(-3), T0.AddDays(1)), "old-watch", T0.AddDays(-3)));
+            db.ContentItems.Add(WeatherReadRows.Item(
+                a.ExerciseId, outletId, ChannelVocabulary.KindWeatherProduct,
+                WeatherReadRows.Product("watch", ["north"], T0.AddDays(-2), T0.AddDays(-1), "cancel", Desk + "old-watch"), "old-cancel", T0.AddDays(-2)));
+            var formats = new[] { "2026-12-02T15:00Z", "2026-12-02T15:00:00Z", "2026-12-02T15:00:00.1234567Z", "2026-12-02T09:30:00-05:00" };
+            for (var i = 0; i < formats.Length; i++)
+            {
+                var advisory = WeatherReadRows.Product("advisory", ["north"], T0.AddHours(-1), T0.AddHours(1));
+                advisory["expiresScenarioTime"] = formats[i];
+                db.ContentItems.Add(WeatherReadRows.Item(
+                    a.ExerciseId, outletId, ChannelVocabulary.KindWeatherProduct, advisory, $"format-{i}", T0.AddMinutes(-30 - i)));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        // B: the SAME outlet, zone and item slugs, a NEWER forecast (99F), its own active warnings, and a cancel naming the
+        // permalink string A's warning also has.
+        await using (var db = host.Db(b.ExerciseId))
+        {
+            var outlet = WeatherReadRows.Outlet(b.ExerciseId, WeatherReadHarness.OutletSlug);
+            db.Outlets.Add(outlet);
+            db.WeatherZones.Add(WeatherReadRows.Zone(b.ExerciseId, "north", isDefault: true));
+            db.ContentItems.Add(WeatherReadRows.Item(
+                b.ExerciseId, outlet.Id, ChannelVocabulary.KindForecast, WeatherReadRows.Forecast("north", 99, Leak), "forecast", T0.AddMinutes(-5)));
+            db.ContentItems.Add(WeatherReadRows.Item(
+                b.ExerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
+                WeatherReadRows.Product("warning", ["north"], T0.AddMinutes(-40), T0.AddHours(3)), "tornado-warning", T0.AddMinutes(-40),
+                headline: Leak + " warning"));
+            db.ContentItems.Add(WeatherReadRows.Item(
+                b.ExerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
+                WeatherReadRows.Product("warning", ["north"], T0.AddMinutes(-3), T0.AddHours(3)), "b-only-warning", T0.AddMinutes(-3),
+                headline: Leak + " second warning"));
+            db.ContentItems.Add(WeatherReadRows.Item(
+                b.ExerciseId, outlet.Id, ChannelVocabulary.KindWeatherProduct,
+                WeatherReadRows.Product("warning", ["north"], T0.AddMinutes(-2), T0.AddHours(3), "cancel", Desk + "tornado-warning"), "cancel", T0.AddMinutes(-2),
+                headline: Leak + " cancel"));
+            await db.SaveChangesAsync();
+        }
+
+        host.ActAs(a.ExerciseId, staffUserId: null);
+        var site = await (await host.GetAsync("/api/weather/site?zone=north")).Content.ReadAsStringAsync();
+        var summary = await (await host.GetAsync("/api/weather/summary?zone=north")).Content.ReadAsStringAsync();
+
+        site.Should().NotContain(Leak, "no row of exercise B reaches A's site through the raw-SQL reads");
+        summary.Should().NotContain(Leak);
+        using var siteDocument = JsonDocument.Parse(site);
+        using var summaryDocument = JsonDocument.Parse(summary);
+        siteDocument.RootElement.GetProperty("conditions").GetProperty("tempF").GetInt32().Should().Be(60, "B's newer forecast is not A's");
+        var rows = siteDocument.RootElement.GetProperty("products").EnumerateArray()
+            .Select(row => (
+                Slug: row.GetProperty("summary").GetProperty("slug").GetString(),
+                State: row.GetProperty("state").GetString(),
+                By: row.GetProperty("supersededBy").ValueKind == JsonValueKind.Null ? null : row.GetProperty("supersededBy").GetProperty("permalink").GetString()))
+            .ToList();
+        rows.Should().Contain(("tornado-warning", "active", null), "B's cancel never cancels A's warning, though the permalink string is the same");
+        rows.Where(row => row.Slug!.StartsWith("format-", StringComparison.Ordinal)).Should().HaveCount(4)
+            .And.OnlyContain(row => row.State == "active", "every authored expiry format is compared as an instant and kept in force");
+        rows.Should().Contain(("old-watch", "cancelled", Desk + "old-cancel"), "an old expired cancel is still loaded for its in-force target");
+        summaryDocument.RootElement.GetProperty("activeWarningCount").GetInt32().Should().Be(1);
+        summaryDocument.RootElement.GetProperty("activeAlertCount").GetInt32().Should().Be(5, "A's warning and four advisories; never B's, never the cancelled watch");
+        summaryDocument.RootElement.GetProperty("top").GetProperty("headline").GetString().Should().Be("Tornado Warning for North");
     }
 
     private static string[] Keys(JsonElement element) => [.. element.EnumerateObject().Select(p => p.Name)];

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
@@ -61,11 +62,12 @@ internal sealed class WeatherReadHarness : IDisposable
             new ExerciseContext { CurrentExerciseId = exerciseId });
 
     /// <summary>The service as one request in <paramref name="exerciseId"/> would get it, with the clock at <paramref name="now"/>.</summary>
-    public WeatherReadService Service(Guid? exerciseId, DateTimeOffset? now, IContentKindDescriptor[]? descriptors = null)
+    public WeatherReadService Service(
+        Guid? exerciseId, DateTimeOffset? now, IContentKindDescriptor[]? descriptors = null, ILogger<WeatherReadService>? logger = null)
     {
         var db = Db(exerciseId);
         _disposables.Add(db);
-        return WeatherReadRows.Service(db, exerciseId, new StubExerciseClock(now), descriptors);
+        return WeatherReadRows.Service(db, exerciseId, new StubExerciseClock(now), descriptors, logger);
     }
 
     public Outlet AddOutlet(Guid exerciseId, string slug, bool enabled = true, string channelId = ChannelVocabulary.Weather)
@@ -136,7 +138,7 @@ internal static class WeatherReadRows
     public const string Sentinel = "SENTINEL";
 
     public static WeatherReadService Service(
-        PulseDbContext db, Guid? exerciseId, IExerciseClock clock, IContentKindDescriptor[]? kinds = null)
+        PulseDbContext db, Guid? exerciseId, IExerciseClock clock, IContentKindDescriptor[]? kinds = null, ILogger<WeatherReadService>? logger = null)
     {
         var context = new ExerciseContext { CurrentExerciseId = exerciseId };
         var descriptors = kinds ?? [new WeatherProductDescriptor(), new ForecastDescriptor()];
@@ -156,7 +158,7 @@ internal static class WeatherReadRows
             descriptors,
             clock,
             new ExerciseFactsReader(db),
-            NullLogger<WeatherReadService>.Instance);
+            logger ?? NullLogger<WeatherReadService>.Instance);
     }
 
     public static Outlet Outlet(Guid exerciseId, string slug, string channelId = ChannelVocabulary.Weather) => new()

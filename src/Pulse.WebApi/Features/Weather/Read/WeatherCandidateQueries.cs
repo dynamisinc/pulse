@@ -40,9 +40,9 @@ internal static class WeatherCandidateQueries
     }
 
     /// <summary>
-    /// The product rows source: on SQL Server, products whose stored expiry is after <paramref name="now"/> (in effect or
-    /// pending), is unreadable, or whose action supersedes another product (every update / upgrade / cancel). Unbounded on
-    /// purpose: the set is exactly what may never be dropped (plus the superseders that retire it).
+    /// The product rows source (step 1 of the bounded load, review M-3): on SQL Server, products whose stored expiry is after
+    /// <paramref name="now"/> (in effect or pending) or cannot be read (kept: fail safe). Unbounded by a count on purpose: the
+    /// set is exactly what is in force, which may never be dropped.
     /// </summary>
     /// <param name="db">The context.</param>
     /// <param name="now">The scenario now; null loads every product (nothing is time-resolved then).</param>
@@ -57,16 +57,45 @@ internal static class WeatherCandidateQueries
         return db.ContentItems.FromSql($"""
             SELECT c.* FROM [ContentItems] AS c
             CROSS APPLY (SELECT
-                CASE WHEN ISJSON(c.[PayloadJson]) = 1 THEN JSON_VALUE(c.[PayloadJson], '$.expiresScenarioTime') END AS [ExpiresText],
-                CASE WHEN ISJSON(c.[PayloadJson]) = 1 THEN JSON_VALUE(c.[PayloadJson], '$.action') END AS [ProductAction]) AS p
+                CASE WHEN ISJSON(c.[PayloadJson]) = 1 THEN JSON_VALUE(c.[PayloadJson], '$.expiresScenarioTime') END AS [ExpiresText]) AS p
             WHERE c.[Kind] = N'weather_product'
               AND (TRY_CONVERT(datetimeoffset, p.[ExpiresText]) IS NULL
-                   OR TRY_CONVERT(datetimeoffset, p.[ExpiresText]) > {at}
-                   OR p.[ProductAction] IN (N'update', N'upgrade', N'cancel'))
+                   OR TRY_CONVERT(datetimeoffset, p.[ExpiresText]) > {at})
             """);
     }
 
-    /// <summary>The forecast rows source: on SQL Server, forecasts whose stored <c>zoneSlug</c> is <paramref name="zoneSlug"/>.</summary>
+    /// <summary>
+    /// The superseder rows source (step 2 of the bounded load, review M-3): on SQL Server, products whose stored
+    /// <c>supersedesPermalink</c> is one of <paramref name="permalinks"/> (the products already loaded), compared binary
+    /// (ordinal, as the in-memory rule). The permalinks travel as ONE JSON-array parameter read by <c>OPENJSON</c>, so the
+    /// parameter count never grows with the set. No count bound: every superseder of a loaded product is loaded.
+    /// </summary>
+    /// <param name="db">The context.</param>
+    /// <param name="permalinks">The loaded products' permalinks.</param>
+    /// <returns>The source to compose on.</returns>
+    public static IQueryable<ContentItem> SupersederSource(PulseDbContext db, IReadOnlyCollection<string> permalinks)
+    {
+        ArgumentNullException.ThrowIfNull(permalinks);
+        if (!UsesSqlJsonFilters(db))
+        {
+            return db.ContentItems;
+        }
+
+        var permalinksJson = JsonSerializer.Serialize(permalinks);
+        return db.ContentItems.FromSql($"""
+            SELECT c.* FROM [ContentItems] AS c
+            WHERE c.[Kind] = N'weather_product'
+              AND (CASE WHEN ISJSON(c.[PayloadJson]) = 1 THEN JSON_VALUE(c.[PayloadJson], '$.supersedesPermalink') END) COLLATE Latin1_General_100_BIN2
+                  IN (SELECT [value] COLLATE Latin1_General_100_BIN2 FROM OPENJSON({permalinksJson}))
+            """);
+    }
+
+    /// <summary>
+    /// The forecast rows source: on SQL Server, forecasts whose stored <c>zoneSlug</c> is <paramref name="zoneSlug"/>, compared
+    /// binary (ordinal, exactly the in-memory rule) so a case variant can never fill the probe and hide the real forecast.
+    /// Validation already restricts zone slugs to <c>[a-z0-9-]</c> (zone writes and payloads); the binary comparison makes the
+    /// read not depend on it.
+    /// </summary>
     /// <param name="db">The context.</param>
     /// <param name="zoneSlug">The zone.</param>
     /// <returns>The source to compose on.</returns>
@@ -80,13 +109,14 @@ internal static class WeatherCandidateQueries
         return db.ContentItems.FromSql($"""
             SELECT c.* FROM [ContentItems] AS c
             WHERE c.[Kind] = N'forecast'
-              AND (CASE WHEN ISJSON(c.[PayloadJson]) = 1 THEN JSON_VALUE(c.[PayloadJson], '$.zoneSlug') END) = {zoneSlug}
+              AND (CASE WHEN ISJSON(c.[PayloadJson]) = 1 THEN JSON_VALUE(c.[PayloadJson], '$.zoneSlug') END) COLLATE Latin1_General_100_BIN2
+                  = {zoneSlug} COLLATE Latin1_General_100_BIN2
             """);
     }
 
     /// <summary>
     /// The EXACT product-row rule: keep a row whose stored expiry is after <paramref name="now"/> (an instant comparison) or
-    /// cannot be read, or whose action is a superseding one. Null <paramref name="now"/> keeps every row.
+    /// cannot be read. Null <paramref name="now"/> keeps every row. An expired superseder is loaded by step 2 instead.
     /// </summary>
     /// <param name="payloadJson">The stored payload.</param>
     /// <param name="now">The scenario now.</param>
@@ -98,12 +128,24 @@ internal static class WeatherCandidateQueries
             return true;
         }
 
-        if (Text(stored, "action") is { } action && WeatherVocabulary.SupersedingActions.Contains(action, StringComparer.Ordinal))
-        {
-            return true;
-        }
-
         return !WeatherSiteResolver.TryInstant(Text(stored, "expiresScenarioTime"), out var expires) || expires > at;
+    }
+
+    /// <summary>
+    /// The EXACT superseder-row rule: the stored action is <c>update</c>, <c>upgrade</c> or <c>cancel</c> and the stored
+    /// <c>supersedesPermalink</c> is one of <paramref name="permalinks"/> (ordinal). The resolver then applies the ordering rule.
+    /// </summary>
+    /// <param name="payloadJson">The stored payload.</param>
+    /// <param name="permalinks">The loaded products' permalinks.</param>
+    /// <returns>Whether the row may supersede a loaded product.</returns>
+    public static bool IsSupersederOf(string payloadJson, IReadOnlySet<string> permalinks)
+    {
+        ArgumentNullException.ThrowIfNull(permalinks);
+        return WeatherKindSupport.TryParseObject(payloadJson) is { } stored
+            && Text(stored, "action") is { } action
+            && WeatherVocabulary.SupersedingActions.Contains(action, StringComparer.Ordinal)
+            && Text(stored, "supersedesPermalink") is { } target
+            && permalinks.Contains(target);
     }
 
     /// <summary>The EXACT forecast-row rule: the stored <c>zoneSlug</c> is <paramref name="zoneSlug"/> (ordinal).</summary>

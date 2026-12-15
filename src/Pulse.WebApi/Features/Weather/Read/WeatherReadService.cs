@@ -37,12 +37,14 @@ using Pulse.WebApi.Features.Weather.Zones;
 /// through <see cref="ParticipantContentProjector.ToSummariesAsync"/> (whose <c>payload</c> is that same projection).
 /// </para>
 /// <para>
-/// <b>Bounded and correct (review H-2).</b> No shared "newest N" window: (1) EVERY product that is in effect or pending at now,
-/// plus every superseding product, is loaded (never dropped; the set is what is in force, not what is recent); (2) the
-/// zone's forecasts only, the newest <see cref="ForecastProbe"/> (so other zones' forecasts cannot starve it); (3) site only,
-/// the newest <see cref="MaxRecentProducts"/> products for the historic context (expired items; best effort, never hides
-/// anything in force). Summary = 3 queries (zones, products, forecasts); site = 5 (+ history, + the projector's media-row
-/// read) and one asset read when a listed product has media; one exercise-row read more when the clock has not started.
+/// <b>Bounded and correct (reviews H-2, M-3).</b> No shared "newest N" window: (1) EVERY product in effect or pending at now
+/// is loaded (never dropped; the set is what is in force, not what is recent); (2) site only, the newest
+/// <see cref="MaxRecentProducts"/> products for the historic context; (3) every superseder of a product loaded by (1) or (2),
+/// and only those, so nothing listed can be shown current while its superseder exists; (4) the zone's forecasts only, the
+/// newest <see cref="ForecastProbe"/>. Only (1) and (2) are listed or counted; (3) only retires. With a known now: summary =
+/// 4 queries (zones, products, superseders, forecasts); site = 6 (+ history, + the projector's media-row read); (3) is
+/// skipped when nothing is loaded. One asset read more when a listed product has media; one exercise-row read more when the
+/// clock has not started. With no known now, (1) loads every product and (2), (3) are skipped.
 /// </para>
 /// </remarks>
 public sealed class WeatherReadService
@@ -214,25 +216,46 @@ public sealed class WeatherReadService
         var now = _clock.CurrentScenarioTime(exerciseId)
             ?? (await _exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
 
-        // (1) Everything in force or pending, plus every superseder: never bounded by a count.
+        // (1) Everything in force or pending: never bounded by a count. With no known now, every product.
         var productRows = (await ReadRowsAsync(
                 WeatherCandidateQueries.ProductSource(_db, now), ChannelVocabulary.KindWeatherProduct, now, take: null, cancellationToken))
             .Where(row => WeatherCandidateQueries.KeepProductRow(row.PayloadJson, now))
             .ToList();
+        var loaded = productRows.Select(row => row.Id).ToHashSet();
 
-        // (3) Site only: recent products for the historic context.
-        if (includeHistory)
+        // (2) Site only: recent products for the historic context (already all loaded when now is unknown).
+        if (includeHistory && now is not null)
         {
-            var loaded = productRows.Select(row => row.Id).ToHashSet();
             productRows.AddRange((await ReadRowsAsync(
                     _db.ContentItems, ChannelVocabulary.KindWeatherProduct, now, MaxRecentProducts, cancellationToken))
-                .Where(row => !loaded.Contains(row.Id)));
+                .Where(row => loaded.Add(row.Id)));
         }
 
-        // (2) This zone's forecasts only. In SQL the zone filter precedes the probe bound; in memory it is applied here, before
+        var listed = productRows
+            .Select(ToCandidate)
+            .Select(source => ReadOrLog(source, WeatherSiteResolver.ReadProduct))
+            .OfType<WeatherProductCandidate>()
+            .ToList();
+
+        // (3) Every superseder of a loaded product, and only those: no count bound, so a product in force can never be shown
+        // current while its superseder exists (already all loaded when now is unknown).
+        var supersedersOnly = new List<WeatherProductCandidate>();
+        if (now is not null && listed.Count > 0)
+        {
+            var permalinks = listed.Select(product => product.Source.Permalink).ToHashSet(StringComparer.Ordinal);
+            supersedersOnly = (await ReadRowsAsync(
+                    WeatherCandidateQueries.SupersederSource(_db, permalinks), ChannelVocabulary.KindWeatherProduct, now, take: null, cancellationToken))
+                .Where(row => !loaded.Contains(row.Id) && WeatherCandidateQueries.IsSupersederOf(row.PayloadJson, permalinks))
+                .Select(ToCandidate)
+                .Select(source => ReadOrLog(source, WeatherSiteResolver.ReadProduct))
+                .OfType<WeatherProductCandidate>()
+                .ToList();
+        }
+
+        // (4) This zone's forecasts only. In SQL the zone filter precedes the probe bound; in memory it is applied here, before
         // the same bound, so both providers read the same rows.
         var sqlFilters = WeatherCandidateQueries.UsesSqlJsonFilters(_db);
-        var forecastRows = (await ReadRowsAsync(
+        var forecasts = (await ReadRowsAsync(
                 WeatherCandidateQueries.ForecastSource(_db, selected.Slug),
                 ChannelVocabulary.KindForecast,
                 now,
@@ -240,16 +263,11 @@ public sealed class WeatherReadService
                 cancellationToken))
             .Where(row => WeatherCandidateQueries.IsForecastForZone(row.PayloadJson, selected.Slug))
             .Take(ForecastProbe)
-            .ToList();
-
-        var forecasts = forecastRows
             .Select(ToCandidate)
-            .Select(WeatherSiteResolver.ReadForecast)
+            .Select(source => ReadOrLog(source, WeatherSiteResolver.ReadForecast))
             .OfType<WeatherForecastCandidate>()
             .ToList();
-        var products = WeatherSiteResolver.ResolveStates(
-            productRows.Select(ToCandidate).Select(WeatherSiteResolver.ReadProduct).OfType<WeatherProductCandidate>().ToList(),
-            now);
+        var products = WeatherSiteResolver.ResolveStates(listed, supersedersOnly, now);
 
         return (ContentReadOutcome.Ok, new Snapshot(
             selected,
@@ -361,6 +379,27 @@ public sealed class WeatherReadService
             row.Published,
             ParticipantPayloadProjection.Project(_descriptors, item, _logger));
     }
+
+    /// <summary>
+    /// Reads one candidate; a row whose projection does not read as the contract shape is dropped (fail closed) and logged
+    /// as a warning with its id and kind only, never payload content. Each row is read once per request, so once per item.
+    /// </summary>
+    private T? ReadOrLog<T>(WeatherSiteCandidate source, Func<WeatherSiteCandidate, T?> read)
+        where T : class
+    {
+        var candidate = read(source);
+        if (candidate is null)
+        {
+            LogDropped(_logger, source.Item.Id, source.Item.Kind, null);
+        }
+
+        return candidate;
+    }
+
+    private static readonly Action<ILogger, Guid, string, Exception?> LogDropped = LoggerMessage.Define<Guid, string>(
+        LogLevel.Warning,
+        new EventId(7540, "WeatherReadRowDropped"),
+        "Weather read dropped content item {ItemId} of kind {Kind}: its participant projection does not read as the contract shape.");
 
     /// <summary>The participant-safe columns of one item and its outlet.</summary>
     private sealed record ItemRow(

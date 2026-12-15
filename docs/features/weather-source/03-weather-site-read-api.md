@@ -1,6 +1,6 @@
 # Story: Weather site read API (site, zone, widget summary)
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Progress (backend half built on `claude/weather-03-site-read`; frontend half pending)
 **Requirements:** WX-001, WX-002, WX-003, WX-004, WX-021  ·  **Design decisions:** D4-009, D4-010  ·  **Issue:** #754
 **Stack:** fullstack (backend + one TS contract file)  ·  **World:** participant (read)  ·  **Wave:** 4  ·  **Effort:** M
 
@@ -15,7 +15,7 @@ products are active. This story adds two E6 read endpoints that resolve "what is
 - [ ] **Forecast evolution (WX-003).** Given two forecasts for a zone at scenario times T1 < T2, when `now` is between them the site shows T1's content and after T2 shows T2's; the earlier forecast stays readable at its permalink; the endpoint never blends or interpolates.
 - [ ] **Widget summary (WX-021).** `GET /api/weather/summary` returns `{ zone: { slug, name }, conditions, activeWarningCount, activeAlertCount, top: { headline, permalink, productType } | null }` for the default zone (or `?zone=`), where `top` is the highest-severity active product and `headline` is the stored string verbatim (D4-010).
 - [ ] **Isolation, scenario time (XC-001/002, COR-053).** The resolved exercise comes only from the host session; no `exerciseId` in URL/body; all instants are `scenarioTime` strings; no origin, acting human, wall clock, draft/scheduled item or `delivery` block appears; cross-exercise data is unreachable; both routes are added to the F20 isolation suite.
-- [ ] **Burst-safe.** The endpoints are single bounded queries (≤ 3 per call, served by the existing index `(ExerciseId, ChannelId, Status, PublishedScenarioTime)`; no migration), safe to refetch on every `ContentPublished` for the weather channel *(amended: the query count is bounded but is 3 for the summary and 5 for the site; see "Bounds and cost" below)*.
+- [ ] **Burst-safe.** The endpoints are single bounded queries (≤ 3 per call, served by the existing index `(ExerciseId, ChannelId, Status, PublishedScenarioTime)`; no migration), safe to refetch on every `ContentPublished` for the weather channel *(amended: the query count is bounded but is 4 for the summary and 6 for the site; see "Bounds and cost" below)*.
 
 ## Out of Scope
 Computing real meteorology, interpolating forecasts, per-user zone preference persistence (client-side only), the portal widget layout (E3; story 10 ships the tile + hook). Alert history (F10).
@@ -44,6 +44,11 @@ Backend half built in `src/Pulse.WebApi/Features/Weather/Read/**`; the TS mirror
 - **D-03-5 Instants on the wire come in two formats, both valid ISO 8601:** server-stamped instants (`nowScenarioTime`, `issuedScenarioTime`, `publishedScenarioTime`) use .NET's round-trip format with seven fractional digits and the exercise offset (`2026-12-02T08:40:00.0000000-06:00`); authored payload instants (`effectiveScenarioTime`, `expiresScenarioTime`, `observedScenarioTime`) are stored as authored (`2026-12-02T14:20:00Z`). Clients must compare them as instants, never as strings.
 - **D-03-6 Retracted products are omitted from `products`.** A tombstone row in a list tells the reader nothing; the permalink already serves the XC-010 tombstone.
 - **D-03-7 Zone filter, no zones.** `products` holds only products naming the selected zone (supersession is resolved across all zones first). An exercise with no zone answers 404 like an unknown zone.
+- **D-03-8 Supersession is whole-product (cold review M-2a).** An `update` or `cancel` naming only `south` retires a `[north, south]` warning everywhere, because the product is one item and its permalink page shows one state; a partial-area change is authored as a new product for the remaining area. Consequence: a forecaster who updates a two-zone warning for one zone removes it from the other zone's alerts until a new product is issued there.
+- **D-03-9 Product type is not compared (M-2b).** An upgrade changes type by definition, and an `update` to an advisory retires a warning. Consequence: an update of a warning that is authored as an advisory downgrades the zone from one active warning to one active advisory.
+- **D-03-10 A superseder's own expiry does not undo its supersession (M-2c).** The replacement replaced the target, and the replacement's times govern. Consequence: a watch valid until 6 PM that was updated by a product expiring at 3 PM stops showing at 3 PM.
+- **D-03-11 A superseder must be newer than its target (cold review M-1).** It counts only when it sorts strictly before its target in this order: publish instant (newest first), then creation instant (later-authored first), then slug, then id (ordinal). The order is total over distinct items, so two items can never retire each other. A cycle, a self-link, or a link from an older item to a newer one retires nothing. Consequence: in an authored 2-cycle the newer item stays in force and the older one is retired.
+- **Open, for the product owner: raw SQL.** The H-2 / M-3 reads use `FromSql` (`JSON_VALUE` over `PayloadJson`) because EF Core 10 has no LINQ `JSON_VALUE`. The repo's raw-SQL guards are a flat ban with no exemption mechanism (see the backend report). Until this is decided, the guards' patterns stay unchanged. The alternatives are listed in the report.
 
 ## Rules the client mirrors (frontend half of 03, and story 08)
 The client holds only the selected zone's list and recomputes time-based state from `scenarioNow`. It must:
@@ -51,21 +56,197 @@ The client holds only the selected zone's list and recomputes time-based state f
 2. Treat `state == "cancelled"` as **sticky**. It never recomputes it from the window.
 3. Treat a product whose `summary.payload.action == "cancel"` as a notice: never counted, never current.
 4. Otherwise recompute `pending` / `active` / `expired` from `effectiveScenarioTime` / `expiresScenarioTime` against `scenarioNow`, as instants.
-5. **Current group** = in force (rules 1 and 3) and `active` or `pending`, sorted warning, then watch, then advisory, then newest publish instant. **Historic** = everything else, newest first, at most 10. **Counted / `top`** = in force and `active`, most severe then newest.
+5. Never re-derive supersession: the server applies the ordering rule (D-03-11), and the client trusts `supersededBy`. The list row does not carry the creation instant the rule needs.
+6. **Current group** = in force (rules 1 and 3) and `active` or `pending`, sorted warning, then watch, then advisory, then newest publish instant. **Historic** = everything else, newest first, at most 10. **Counted / `top`** = in force and `active`, most severe then newest.
 
 ## Bounds and cost (review H-2, M-4)
-- **In-force products are never bounded.** One query loads every product whose stored expiry is after now (an instant comparison: SQL Server `TRY_CONVERT(datetimeoffset, JSON_VALUE(...))`), whose expiry cannot be read (kept: fail safe), and every `update` / `upgrade` / `cancel` (so every superseder is present). The exact rule is re-applied in memory on every provider. The row count is what is in force plus the exercise's superseders.
+- **In-force products are never bounded.** Step 1 loads every product whose stored expiry is after now (an instant comparison: SQL Server `TRY_CONVERT(datetimeoffset, JSON_VALUE(...))`) or whose expiry cannot be read (kept: fail safe). The exact rule is re-applied in memory on every provider.
+- **Superseders: only those of a loaded product, all of them (cold review M-3).** Step 3 loads every published, at-or-before-now product whose stored `supersedesPermalink` is the permalink of a product loaded by step 1 or step 2 (history). The permalinks travel as one JSON-array parameter (`OPENJSON`), compared binary (`Latin1_General_100_BIN2`), which is exactly the in-memory ordinal rule. The SQL is a safe superset, re-checked by `IsSupersederOf`. There is no count bound on this step, so a product that can be shown or counted always has every superseder present. Superseders loaded only by this step retire; they are never listed or counted. Chains still resolve: each superseder names exactly one target, and only a listed product's own supersession is displayed.
 - **A zone's forecasts are read alone** (SQL `JSON_VALUE($.zoneSlug) = zone`), newest 5 (`ForecastProbe`). Other zones' forecasts and products cannot starve it. At the bound, 5 newer unreadable forecasts for the zone mean no forecast is shown. The funnel cannot write an unreadable forecast.
 - **History is the only count window:** the site reads the newest 100 products (`MaxRecentProducts`) for the historic group's context. At the bound, older expired items drop off. Nothing in force and no superseder depends on it.
-- **Queries:** summary 3 (zones, products, zone forecasts); site 5 (plus history and the projector's media-row read), plus 1 asset read when a listed product has media, plus 1 exercise-row read when the clock has not started. The channel gate's own query is extra.
-- **Parses:** each loaded row's payload is parsed and projected once (the shared `ParticipantPayloadProjection`). Listed site rows (the current group plus at most 10) are projected a second time by the foundation projector for `summary.payload`. Typical summary: in-force products + superseders + up to 5 forecasts. Typical site: that plus up to 100 recent products (deduplicated).
+- **Queries:** summary 4 (zones, products, superseders, zone forecasts); site 6 (plus history and the projector's media-row read); the superseder step is skipped when nothing is loaded, plus 1 asset read when a listed product has media, plus 1 exercise-row read when the clock has not started. The channel gate's own query is extra.
+- **Parses:** each loaded row's payload is parsed and projected once (the shared `ParticipantPayloadProjection`). Listed site rows (the current group plus at most 10) are projected a second time by the foundation projector for `summary.payload`. Worst case per summary: U (products in force) + the superseders naming them + 5 forecasts. Per site: U + up to 100 recent + the superseders naming those + 5. Over a 3 to 5 day exercise with hourly updates in 12 zones, that is roughly U + about 1 superseder per listed product, so a few hundred rows on the site rather than every superseder ever published (previously estimated at 900 to 1,500).
 - **Next lever:** no cache this pass (the story asks for none). If load testing shows the read is hot, add a per-exercise memo keyed on the latest weather publish/revise/retract and the scenario minute.
-- **Pinned by:** `WeatherReadBoundsTests.*` (both bounds, the instant comparison), `WeatherReadSupersessionTests.AnOldInEffectWarning_AndItsZonesForecast_SurviveHundredsOfNewerItemsElsewhere`, `WeatherReadSqlTests.TheSqlJsonFilters_KeepEveryInForceProduct_WithMixedOffsets_AndNeverStarveAZonesForecast` (Docker).
+- **Pinned by:** `WeatherReadBoundsTests.*` (both bounds, the instant comparison), `WeatherReadOrderingTests.AtTheHistoryBound_AnInForceProductsOldExpiredSuperseder_IsStillLoaded_SoItIsNeverCurrent`, `.TheSupersederRowRule_KeepsOnlySupersedersOfALoadedPermalink`, `WeatherReadSqlTests.TheRawSqlReads_NeverReachAnotherExercise_WithTheSameSlugsAndPermalinks_AndKeepEveryAuthoredExpiryFormat` (Docker), `WeatherReadSupersessionTests.AnOldInEffectWarning_AndItsZonesForecast_SurviveHundredsOfNewerItemsElsewhere`, `WeatherReadSqlTests.TheSqlJsonFilters_KeepEveryInForceProduct_WithMixedOffsets_AndNeverStarveAZonesForecast` (Docker).
 - **Tie-break:** the current forecast at an identical publish instant is the later-authored one (creation instant), then slug and id, ordered in memory. The foundation list orders by publish instant then database id order, which differs between providers.
 
 ## Tests (gate-1 folds)
 - D-03-1: `WeatherReadSupersessionTests.ACancelNotice_IsNeverCountedOrTop_AndBothItAndItsTargetAreHistoric`.
 - D-03-2 / M-1: `.AnUpgrade_RetiresTheWatch_SoTheWidgetCountsWhatTheAlertBarShows`, `.AChain_LeavesOnlyTheLastCurrent`, `.ARetractedOrNotYetPublishedSuperseder_SupersedesNothing`, `.AMultiZoneWarning_CancelledFromTheOtherZone_CarriesItsSupersessionOnItsOwnRow`.
 - H-2: `.AnOldInEffectWarning_AndItsZonesForecast_SurviveHundredsOfNewerItemsElsewhere`, `WeatherReadBoundsTests.*`.
+- Cold review M-1 / D-03-11: `WeatherReadOrderingTests.ATwoCycle_TheNewerRetiresTheOlder_AndOneWarningStaysInForce`, `.AThreeCycle_OnlyTheLinkFromNewerToOlderCounts`, `.ASelfLink_SupersedesNothing`, `.ASupersederPublishedBeforeItsTarget_RetiresNothing`, `.AtAnIdenticalPublishInstant_TheCreationInstantDecides`.
+- Cold review M-2: `.D03_8_AnUpdateNamingOnlyOneZone_RetiresTheWholeMultiZoneProduct`, `.D03_9_TheProductTypeIsNotCompared_AnUpdateToAnAdvisoryRetiresTheWarning`, `.D03_10_AnExpiredSuperseder_StillRetiresItsTarget`.
+- Cold review M-5 (Docker): `WeatherReadSqlTests.TheRawSqlReads_NeverReachAnotherExercise_WithTheSameSlugsAndPermalinks_AndKeepEveryAuthoredExpiryFormat`. Low 2: `WeatherReadOrderingTests.AProductWhoseProjectionIsEmpty_IsDropped_AndLoggedOnceByIdAndKindOnly`.
 - M-3: `.ADescriptorThatThrowsOnOneRow_DropsThatRow_AndNeverFailsTheRead`. L-1: `.TheProductRow_IsSummaryStateSupersededBy_WithThePayloadInsideTheSummary`. L-2: `.TwoForecastsPublishedAtTheSameInstant_TheLaterAuthoredOneIsCurrent`.
 - Contract: `WeatherSiteContractParityTests.TheGoldenNullableKeys_AreExactlyTheNullableProperties` (`siteShapes.$nullable`).
+
+## Wire samples (pinned)
+`WeatherReadDocSampleTests.TheStoryDocSamples_HaveTheRealSerializedShape` checks that both samples have the real serialized shape: the same keys in the same order at every level, and the same JSON value kinds. The values are illustrative. The scenario is a watch upgraded to a warning, so the watch is historic with `supersededBy` set. Server-stamped instants serialize in the round-trip format with the exercise offset (`+00:00` here); authored instants are stored as authored.
+
+<!-- sample:site -->
+```json
+{
+  "zone": {
+    "slug": "north",
+    "name": "Zone north",
+    "kind": "county",
+    "isDefault": true
+  },
+  "zones": [
+    {
+      "slug": "north",
+      "name": "Zone north",
+      "kind": "county",
+      "isDefault": true
+    }
+  ],
+  "nowScenarioTime": "2026-12-02T14:00:00.0000000+00:00",
+  "conditions": {
+    "tempF": 60,
+    "condition": "Partly Cloudy",
+    "conditionCode": "partly_cloudy",
+    "windMph": 12,
+    "windDir": "S",
+    "humidityPct": 74,
+    "observedScenarioTime": "2026-12-02T10:55:00Z"
+  },
+  "forecast": {
+    "issuedScenarioTime": "2026-12-02T13:00:00.0000000+00:00",
+    "periods": [
+      {
+        "label": "This Afternoon",
+        "tempF": 64,
+        "hiF": null,
+        "loF": null,
+        "condition": "Thunderstorms Likely",
+        "conditionCode": "thunderstorms",
+        "precipPct": 70,
+        "windText": "S 15 to 20 mph",
+        "detail": "Storms after 1 PM."
+      }
+    ],
+    "discussion": "Storms after 3 PM.",
+    "uncertaintyNote": null,
+    "permalink": "/weather/weather-desk/am-forecast"
+  },
+  "products": [
+    {
+      "summary": {
+        "id": "aa0c7d75-885a-405a-ab8f-b5c606a48df7",
+        "channelId": "weather",
+        "kind": "weather_product",
+        "outlet": {
+          "id": "5ff6a2de-f991-4d5d-b4b2-174de1646090",
+          "channelId": "weather",
+          "slug": "weather-desk",
+          "name": "The Weather Desk",
+          "skinKey": "weather-desk"
+        },
+        "slug": "ts-warning",
+        "permalink": "/weather/weather-desk/ts-warning",
+        "state": "published",
+        "headline": "Tornado Warning for North",
+        "dek": "Dek ts-warning",
+        "kicker": null,
+        "category": null,
+        "hero": null,
+        "publishedScenarioTime": "2026-12-02T13:50:00.0000000+00:00",
+        "updatedScenarioTime": null,
+        "featured": true,
+        "payload": {
+          "productType": "warning",
+          "hazard": "tornado",
+          "action": "upgrade",
+          "supersedesPermalink": "/weather/weather-desk/ts-watch",
+          "zoneSlugs": [
+            "north"
+          ],
+          "effectiveScenarioTime": "2026-12-02T13:50:00.0000000+00:00",
+          "expiresScenarioTime": "2026-12-02T15:00:00.0000000+00:00",
+          "ibw": {
+            "what": "Radar-indicated tornado.",
+            "where": "Northern Kestrel County.",
+            "when": "Until 3:15 PM.",
+            "impacts": "Flying debris will be dangerous."
+          },
+          "actions": [
+            "Take shelter now."
+          ]
+        }
+      },
+      "state": "active",
+      "supersededBy": null
+    },
+    {
+      "summary": {
+        "id": "e7f1d1c4-639a-4571-b3e5-8a3b507b4214",
+        "channelId": "weather",
+        "kind": "weather_product",
+        "outlet": {
+          "id": "5ff6a2de-f991-4d5d-b4b2-174de1646090",
+          "channelId": "weather",
+          "slug": "weather-desk",
+          "name": "The Weather Desk",
+          "skinKey": "weather-desk"
+        },
+        "slug": "ts-watch",
+        "permalink": "/weather/weather-desk/ts-watch",
+        "state": "published",
+        "headline": "Headline ts-watch",
+        "dek": "Dek ts-watch",
+        "kicker": null,
+        "category": null,
+        "hero": null,
+        "publishedScenarioTime": "2026-12-02T13:00:00.0000000+00:00",
+        "updatedScenarioTime": null,
+        "featured": true,
+        "payload": {
+          "productType": "watch",
+          "hazard": "tornado",
+          "action": "new",
+          "supersedesPermalink": null,
+          "zoneSlugs": [
+            "north"
+          ],
+          "effectiveScenarioTime": "2026-12-02T13:00:00.0000000+00:00",
+          "expiresScenarioTime": "2026-12-02T19:00:00.0000000+00:00",
+          "ibw": null,
+          "actions": [
+            "Take shelter now."
+          ]
+        }
+      },
+      "state": "active",
+      "supersededBy": {
+        "permalink": "/weather/weather-desk/ts-warning",
+        "action": "upgrade"
+      }
+    }
+  ]
+}
+```
+<!-- sample:summary -->
+```json
+{
+  "zone": {
+    "slug": "north",
+    "name": "Zone north"
+  },
+  "conditions": {
+    "tempF": 60,
+    "condition": "Partly Cloudy",
+    "conditionCode": "partly_cloudy",
+    "windMph": 12,
+    "windDir": "S",
+    "humidityPct": 74,
+    "observedScenarioTime": "2026-12-02T10:55:00Z"
+  },
+  "activeWarningCount": 1,
+  "activeAlertCount": 1,
+  "top": {
+    "headline": "Tornado Warning for North",
+    "permalink": "/weather/weather-desk/ts-warning",
+    "productType": "warning"
+  }
+}
+```

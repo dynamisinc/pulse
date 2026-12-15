@@ -43,11 +43,12 @@ public sealed class WeatherReadBoundsTests : IDisposable
     [InlineData("update")]
     [InlineData("upgrade")]
     [InlineData("cancel")]
-    public void KeepProductRow_KeepsEverySuperseder_EvenLongExpired(string action)
+    public void KeepProductRow_DropsAnExpiredSuperseder_WhichOnlyTheSupersederStepLoads(string action)
     {
         var payload = new JsonObject { ["action"] = action, ["expiresScenarioTime"] = "2020-01-01T00:00:00Z" }.ToJsonString();
 
-        WeatherCandidateQueries.KeepProductRow(payload, T0).Should().BeTrue();
+        WeatherCandidateQueries.KeepProductRow(payload, T0).Should().BeFalse(
+            "review M-3: an expired superseder is loaded only when it names a loaded product (IsSupersederOf)");
         WeatherCandidateQueries.KeepProductRow(new JsonObject { ["action"] = "new", ["expiresScenarioTime"] = "2020-01-01T00:00:00Z" }.ToJsonString(), T0)
             .Should().BeFalse("an expired first issuance is history, not a candidate of the in-force read");
     }

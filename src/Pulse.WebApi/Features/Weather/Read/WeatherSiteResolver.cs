@@ -25,8 +25,9 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// that does not read as the contract shape (<c>{}</c> from a corrupt row or a throwing descriptor) is dropped: fail closed.
 /// </para>
 /// <para>
-/// <b>Supersession.</b> A product is SUPERSEDED when another candidate whose action is <c>update</c>, <c>upgrade</c> or
-/// <c>cancel</c> names its permalink in <c>supersedesPermalink</c>; <c>supersededBy</c> is the newest such candidate. A chain
+/// <b>Supersession.</b> A product is SUPERSEDED when a NEWER candidate (<see cref="NewestFirst"/>) whose action is
+/// <c>update</c>, <c>upgrade</c> or <c>cancel</c> names its permalink in <c>supersedesPermalink</c>; <c>supersededBy</c> is the
+/// newest such candidate. Zone, product type and the superseder's own expiry are not compared (decisions D-03-8..10). A chain
 /// A ← B ← C leaves A and B superseded and C current. <b>State</b> keeps the story 01 vocabulary and the TS
 /// <c>productState</c> rule: <c>cancelled</c> when a candidate <c>cancel</c> names it, otherwise time-based (an item
 /// superseded by an update keeps its time-based state; <c>supersededBy</c> is what retires it).
@@ -79,26 +80,46 @@ internal static class WeatherSiteResolver
             .FirstOrDefault();
 
     /// <summary>Stamps every candidate product with its state and supersession (see the class remarks).</summary>
-    /// <param name="visible">Every product candidate loaded for the exercise (all zones).</param>
+    /// <param name="visible">Every product candidate loaded for the exercise (all zones), each also a possible superseder.</param>
+    /// <param name="scenarioNow">The scenario now, or null when unknown.</param>
+    /// <returns>The products with their states, in input order.</returns>
+    public static IReadOnlyList<WeatherResolvedProduct> ResolveStates(
+        IReadOnlyList<WeatherProductCandidate> visible, DateTimeOffset? scenarioNow) =>
+        ResolveStates(visible, [], scenarioNow);
+
+    /// <summary>
+    /// Stamps every <paramref name="listed"/> product with its state and supersession. A superseder is any candidate (listed
+    /// or in <paramref name="supersedersOnly"/>) whose action is <c>update</c>, <c>upgrade</c> or <c>cancel</c>, whose
+    /// <c>supersedesPermalink</c> is the product's permalink, AND which is strictly NEWER than the product in
+    /// <see cref="NewestFirst"/> order (publish instant, then creation instant, then slug, then id). That order is total over
+    /// distinct items, so two items can never retire each other: a cycle, a self-link or a link from an older item to a
+    /// newer one retires nothing.
+    /// </summary>
+    /// <param name="listed">The products that may be shown or counted (all zones).</param>
+    /// <param name="supersedersOnly">
+    /// Further candidates loaded only because they name a listed product (review M-3); never stamped or returned.
+    /// </param>
     /// <param name="scenarioNow">
     /// The scenario now, or null when unknown: the time-based states are then not decided (never against the wall clock,
     /// COR-053; the alert reader's rule), so a product is <c>cancelled</c> or else <c>active</c>.
     /// </param>
-    /// <returns>The products with their states, in input order.</returns>
+    /// <returns>The listed products with their states, in input order.</returns>
     public static IReadOnlyList<WeatherResolvedProduct> ResolveStates(
-        IReadOnlyList<WeatherProductCandidate> visible, DateTimeOffset? scenarioNow)
+        IReadOnlyList<WeatherProductCandidate> listed, IReadOnlyList<WeatherProductCandidate> supersedersOnly, DateTimeOffset? scenarioNow)
     {
-        ArgumentNullException.ThrowIfNull(visible);
+        ArgumentNullException.ThrowIfNull(listed);
+        ArgumentNullException.ThrowIfNull(supersedersOnly);
 
-        var superseders = visible
+        var superseders = listed.Concat(supersedersOnly)
             .Where(product => WeatherVocabulary.SupersedingActions.Contains(product.Product.Action, StringComparer.Ordinal)
-                && product.Product.SupersedesPermalink is not null
-                && !string.Equals(product.Product.SupersedesPermalink, product.Source.Permalink, StringComparison.Ordinal))
+                && product.Product.SupersedesPermalink is not null)
             .ToLookup(product => product.Product.SupersedesPermalink!, StringComparer.Ordinal);
 
-        return visible.Select(product =>
+        return listed.Select(product =>
         {
-            var by = superseders[product.Source.Permalink].ToList();
+            var by = superseders[product.Source.Permalink]
+                .Where(other => NewestFirst.Compare(other.Source, product.Source) < 0)
+                .ToList();
             var cancelled = by.Exists(other => other.Product.Action == WeatherVocabulary.ActionCancel);
             var supersededBy = by.OrderBy(other => other.Source, NewestFirst).FirstOrDefault();
             var state = scenarioNow is { } now
