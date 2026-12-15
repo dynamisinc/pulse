@@ -138,5 +138,6 @@ Staff world (COBRA).
 - Every HTTP refusal of the email form shows the one uniform message; only a missing response (network) differs.
 - Backend (#835): **Exercise address implies the org** is built in `OrgStaffLoginService` (see Technical Notes), and
   the return to org scope is `POST /api/staff/org-scope` with the live flag on `GET /api/staff/org-scope`.
-- Not done here: **Switching into an exercise** from an org-scope session (switcher work). The screenshot `staff-sign-in.png` needs re-capturing
-  and `org-sign-in.png` is a new capture entry in `tools/guide-screenshots/capture.mjs`.
+- Frontend (#835): the header exercise badge is the switcher (decision 3); sign-out returns to `/o/{slug}` through the
+  stored-slug seam `core/auth/staffSignInSlug.ts`, written by the shared `completeSignIn` for every staff sign-in
+  (decision 4). `staff-sign-in.png` was re-captured and `org-sign-in.png` captured in #898.

@@ -124,7 +124,6 @@ import {
 import { cobraTheme } from '@/theme/cobraTheme'
 import { resolveExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { completeSignIn } from '../completeSignIn'
-import { rememberStaffSignInSlug } from '@/core/auth/staffSignInSlug'
 import {
   isStaffOrgChoiceResponse,
   staffOrgChoose,
@@ -310,8 +309,8 @@ function ExerciseBoundForm({ contextQuery, onUseEmail }: ExerciseBoundFormProps)
         if (!guard.isCurrent(generation)) return
         // Store the pair (session-scoped: staff never opt in to `persist`), forget the
         // previous identity's client state, and hand off - one shared step so staff and
-        // participant sign-in cannot drift (Gate-2 W-2). No org address here (#835).
-        rememberStaffSignInSlug(undefined)
+        // participant sign-in cannot drift (Gate-2 W-2). No org address here, so completeSignIn
+        // forgets any stored slug (#835).
         completeSignIn(
           { token: envelope.token, refreshToken: envelope.refreshToken },
           { persist: false, navigate, queryClient },
@@ -486,10 +485,9 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
       return
     }
     // #835: sign-out returns to this org address (or, with no slug, to the staff sign-in).
-    rememberStaffSignInSlug(orgSlug)
     completeSignIn(
       { token: result.token, refreshToken: result.refreshToken },
-      { persist: false, navigate, queryClient },
+      { persist: false, navigate, queryClient, staffSignInSlug: orgSlug },
     )
   }
 

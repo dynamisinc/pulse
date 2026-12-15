@@ -149,7 +149,7 @@ registerSessionReset(() => {
 
 /** The toast shown once after boot when the switch outcome could not be confirmed. */
 export const SWITCH_UNCONFIRMED_MESSAGE =
-  "We couldn't confirm the exercise switch. Check the exercise shown in the header."
+  "We couldn't confirm the change. Check the exercise or organization shown in the header."
 
 /** Sets the one-shot flag before an ambiguous-failure reload. Storage may be unavailable. */
 function flagUnconfirmedSwitch(): void {
