@@ -110,3 +110,13 @@ const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabl
 
 (`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
 For the widget use `useWeatherSummaryKey` / `useWeatherSummary` the same way.
+
+Site home follow-ups and calls (gate-1 fold):
+- Zone persistence is in memory per exercise (lost on reload; the deep link survives). A product call:
+  `sessionStorage` would survive a reload.
+- The zone select changes local state only; a visible "Show" button navigates (WCAG 3.2.2).
+- Window states are recomputed only under a real scenario clock; a wall-mirroring clock keeps the
+  server's states (COR-053).
+- No page-view telemetry from the home yet. FOLLOW-UP: add the forecast `id` to the site DTO so the
+  home can emit `article_view` keyed by content id (a permalink-keyed view would double-count against
+  story 09; the server accepts any `entityType` string but has no honest permalink type).

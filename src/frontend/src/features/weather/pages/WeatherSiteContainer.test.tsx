@@ -31,6 +31,7 @@ import {
   WEATHER_SITE_WATCH_PRODUCT,
   type WeatherSiteDto,
 } from '@/features/weather/contract'
+import { readSrcFile } from '@/test/readSource'
 import '@/features/weather/index'
 import { resetZoneMemory, rememberZone, rememberedZone } from '../hooks/weatherZoneMemory'
 import { WeatherOutletContext } from '../layout/weatherOutletContext'
@@ -48,12 +49,16 @@ const WARNING_HEADLINE = WEATHER_SITE_WARNING_PRODUCT.summary.headline
 type SiteAnswer = WeatherSiteDto | 'not-found' | 'error'
 let answers: Record<string, SiteAnswer>
 let siteCalls: { zone: string | undefined }[]
+const RUNAWAY_READS = 40
 
 function installTransport(): void {
   vi.spyOn(api, 'get').mockImplementation((async (url: string, config?: { params?: { zone?: string } }) => {
     if (url !== '/weather/site') throw new Error(`unexpected GET ${url}`)
     const zone = config?.params?.zone
     siteCalls.push({ zone })
+    // A broken stamp / key makes the confirmation re-read for ever (microtask-fast): cap it with
+    // a NAMED failure instead of letting the worker run out of memory.
+    if (siteCalls.length > RUNAWAY_READS) throw new Error('runaway site read loop')
     const answer = answers[zone ?? NORTH]
     if (answer === undefined || answer === 'not-found') throw axiosError(404)
     if (answer === 'error') throw axiosError(500)
@@ -308,6 +313,7 @@ describe('AC Fail closed: a retracted product never shows from a cached site res
     let confirmingReads = 0
     vi.mocked(api.get).mockImplementation((() => {
       confirmingReads += 1
+      if (confirmingReads > RUNAWAY_READS) return Promise.reject(new Error('runaway site read loop'))
       return pending.promise
     }) as unknown as typeof api.get)
 
@@ -367,5 +373,21 @@ describe('AC Fail closed: a retracted product never shows from a cached site res
     expect(screen.getByTestId('weather-home')).toBeInTheDocument()
     expect(screen.getByText(WARNING_HEADLINE)).toBeInTheDocument()
     held.resolve({ data: structuredClone(WEATHER_SITE_FIXTURE), status: 200 } as AxiosResponse)
+  })
+})
+
+describe('M-004: the fail-closed wiring is pinned by name', () => {
+  // A queryFn that does not stamp (or stamps another key, or a non-full read) makes the shared
+  // confirmation re-read for ever and the worker run out of memory before any runtime assertion
+  // can fail. So the three wiring facts are asserted from source, where the failure has a name.
+  const hook = readSrcFile('features/weather/hooks/useWeatherSiteLive.ts')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+
+  it('stamps every read of the confirmed query key as a FULL read', () => {
+    expect(hook).toMatch(/stampRead\(queryClient, queryKey, signal, true\)/)
+  })
+  it('confirms the same key it stamps and never exposes the cache unconfirmed', () => {
+    expect(hook).toMatch(/useReadConfirmation\(\{ queryClient, queryKey,/)
+    expect(hook).toMatch(/confirmation\.confirmed && site !== undefined/)
   })
 })

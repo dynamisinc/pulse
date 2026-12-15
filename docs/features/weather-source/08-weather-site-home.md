@@ -22,7 +22,7 @@ the axios client until that route is live — and updates on foundation realtime
 Interactive maps, radar loops as live data (imagery is on products only, 09), hourly graphs, location search, unit toggles, saved locations, notifications/subscriptions, kiosk mode.
 
 ## Technical Notes
-Files: `src/frontend/src/features/weather/{pages/WeatherHomePage.tsx, components/site/**, hooks/useWeatherSite.ts*}`. React Query over `GET /api/weather/site` via the shared axios client; stream merge via `features/channels/data/useChannelStream`; telemetry for page view via F15 hooks (`article_view`, `payload.kind: forecast`).
+Files: `src/frontend/src/features/weather/{pages/WeatherHomePage.tsx, components/site/**, hooks/useWeatherSite.ts*}`. React Query over `GET /api/weather/site` via the shared axios client; stream merge via `features/channels/data/useChannelStream`; page-view telemetry is DEFERRED: the site DTO has no forecast id (follow-up: add `id` to the site DTO, then emit `article_view`, `payload.kind: forecast`, keyed by content id).
 
 ## Dependencies
 06 (mount), 07 (components), 03 (DTO types/fixtures; route may be mock), F15 (hooks, telemetry), F09 (stream). Can run with 09, 10, 11, 12, 13.
@@ -42,7 +42,8 @@ Files: `pages/WeatherHomePage.test.tsx`, `pages/WeatherHomePage.a11y.test.tsx`, 
 - Fail closed (Critical): container `AC Fail closed` (return after an unheard retraction shows loading then the fresh read, never the cached warning; a failed confirming read shows the error state; a confirmed page never drops back to loading).
 - Forecast evolution: `AC Forecast evolution (WX-003)`.
 - Scenario time: `AC Scenario time and look: static rules` plus the feature-wide `weather.static.test.ts`.
-- Accessibility: `AC Accessibility and look` (axe at 320 and 1280 px container widths, headings, not colour-only, focus, 44 px); `AC Page-view telemetry (F15)`.
+- Accessibility: `AC Accessibility and look` (axe at 320 and 1280 px container widths, headings, not colour-only, focus, 44 px); `M-002: no page-view telemetry keyed by a permalink` (page-view telemetry deferred, see Build notes).
+- Gate-1 fold: `CR-001: window states never come from the wall clock`, `AC Zone selector` (Show button, WCAG 3.2.2), `M-001: the Updated line never lies`, `M-004: the fail-closed wiring is pinned by name`.
 - Not verified in a browser: real layout at 900 px, colour contrast (pinned from stylesheets only).
 
 ## Build notes
@@ -50,3 +51,5 @@ Files: `pages/WeatherHomePage.test.tsx`, `pages/WeatherHomePage.a11y.test.tsx`, 
 - "Updated {time}" is client-known: the site read returns only the current forecast, so the earlier one is linked only when this page showed it first.
 - `useContentViewTelemetry` now takes a structural `ContentViewSubject` (the site has a forecast permalink, no content id); the channels `data` barrel additionally exports the confirmation, scheduler and frame-binding helpers.
 - **User guide: no guide impact.** The Weather nav entry is still disabled and the guide states the weather service is not available yet; the guide page lands with the enablement change.
+- Page-view telemetry from the home is deferred (M-002): the site DTO carries no forecast content id, and a permalink-keyed `article_view` would double-count against story 09. Follow-up: add `id` to the site DTO.
+- Zone memory is in-memory (product call: `sessionStorage` would survive a reload).
