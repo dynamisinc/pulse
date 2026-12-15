@@ -222,6 +222,8 @@ public sealed class OpsOrganizationEndpointTests
 
         var sent = mailer.Sent.Should().ContainSingle().Which;
         sent.Purpose.Should().Be(CredentialTokenPurposes.Invite);
+        sent.Template.Should().Be(CredentialMailTemplate.FirstAdminInvite, "#895: the first-admin template");
+        sent.OrganizationName.Should().Be($"Mailed Org {unique}", "#895: the email names the new organization");
         sent.RecipientAddress.Should().Be(email, "the admin's OWN address — the null-issuer rule");
         sent.Link.Should().StartWith($"{CredentialTestWorld.FrontendBaseUrl}{OrgInviteService.StaffInvitePath}#token=");
         (await response.Content.ReadAsStringAsync()).Should().NotContain(OrgInviteEndpointTests.TokenOf(sent.Link));

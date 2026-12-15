@@ -101,8 +101,8 @@ public static class CredentialEndpoints
         services.AddScoped<PasswordResetService>();
         services.AddScoped<AdminPasswordResetService>();
 
-        // Email is OFF until ACS is deployed: the no-op mailer is the default; a configured host replaces it.
-        services.TryAddSingleton<IPulseMailer, NullPulseMailer>();
+        // #895: ACS when Email:* is usable, else the no-op mailer (one shared registration; a test host's fake wins).
+        services.AddPulseMailer();
 
         // Converge with the slices that already register these (TryAdd: same singletons / scoped services, any order).
         services.TryAddSingleton<JoinUrlBuilder>();

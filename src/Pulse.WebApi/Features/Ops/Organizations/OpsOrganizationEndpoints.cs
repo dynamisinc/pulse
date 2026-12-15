@@ -63,7 +63,7 @@ public static class OpsOrganizationEndpoints
         // Converge with the slices that already register these (TryAdd: same singletons / scoped services, any order).
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<CredentialTokenService>();
-        services.TryAddSingleton<IPulseMailer, NullPulseMailer>();
+        services.AddPulseMailer();
         services.TryAddSingleton<JoinUrlBuilder>();
 
         services.AddRateLimiter(options =>

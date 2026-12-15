@@ -213,7 +213,10 @@ public sealed class OrganizationScopeSweepTests
         // #602 L-5: +1 for OrganizationSlugAllocator.IsTakenAsync (moved out of BootstrapService by #575b and shared with
         // POST /api/ops/organizations; still one site) — an EXISTENCE probe (AnyAsync, no row returned) by the unique
         // slug, so a re-created default organization takes the backfill's -2/-3 suffix instead of tripping the index.
-        ["TenantRoot"] = 3,
+        // #895: +1 for CredentialMailOrganization.ReadNameAsync — a by-id read of the caller's OWN organization (the
+        // session-resolved tenant the link is issued in) for the name the invite / reset email shows. Still a by-known-id
+        // lookup, never an enumeration; the org admin's invite and reset share this one site.
+        ["TenantRoot"] = 4,
     };
 
     [Fact]

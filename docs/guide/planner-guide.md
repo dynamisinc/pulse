@@ -154,16 +154,19 @@ can open it.
 - **Make admin / Remove admin**, **Disable / Enable** and **Reset link** each ask you to confirm first.
   Removing the last enabled admin, or disabling yourself, is refused with a message. So is making
   someone an admin before they have set a password (see below).
-- **Reset link** shows a one-time link once, with a Copy button. Give it to the person directly. You
-  cannot make a link for another org admin.
+- **Reset link** shows a one-time link once, with a Copy button. Where Pulse sends email, it also
+  emails the link to the person's address (the email names your organization). Otherwise give it to
+  the person directly. The link works once, for 60 minutes. You cannot make a link for another org
+  admin.
 
 ### Inviting a new person
 
 To add someone who is not in Pulse yet, select **Invite person**, enter their **Email** and **Display
 name**, and select **Create invite link**.
 
-1. Pulse adds them to the directory and shows a one-time **invite link**, with a Copy button. Pulse
-   does not email it yet, so send it to the person yourself. The link works once, for 7 days.
+1. Pulse adds them to the directory and shows a one-time **invite link**, with a Copy button. Where
+   Pulse sends email, it also emails the invite to them (from a `DoNotReply` address, naming your
+   organization). Otherwise send the link to the person yourself. The link works once, for 7 days.
 2. The person opens the link and chooses a password (at least 12 characters).
 3. If they already have a role, Pulse signs them straight in. If not, they see **Your account is
    ready**: assign them to an exercise (see [Staff assignment](#staff-assignment)) or make them an
@@ -190,8 +193,9 @@ appear for a disabled person or an org admin.
 
 1. Select **Invite** on their row.
 2. Enter their email and select **Create invite link**. Check the address carefully: it becomes the
-   person's sign-in email. Pulse saves the email on that person and shows a one-time invite link, with
-   a Copy button. The link works once, for 7 days.
+   person's sign-in email. Pulse saves the email on that person and either emails the invite to that
+   address (where Pulse sends email; you see "The invite was emailed") or shows you a one-time invite
+   link, with a Copy button. The link works once, for 7 days.
 3. The person opens the link and chooses a password. From then on they sign in with that email and
    password.
 
@@ -210,13 +214,16 @@ button on their row. That covers a person whose invite link was lost or has expi
 member who signs in another way and was never invited. It makes a new invite for the email on file,
 and any earlier link stops working.
 
-> **While Pulse does not send email** (today), the invite link is shown to you, the admin who made it.
+> **Where Pulse sends email** (UAT, from December 2026), the link goes straight to the person's
+> address and is **not shown to you** for **Invite**, **Send invite**, and **Invite person** when that
+> person is already in the directory. **Invite person** for someone new still shows you the link, and
+> also emails it. If Pulse says the email could not be sent, try again later: no link was shown, and
+> the person needs a new invite. The email comes from a `DoNotReply@…azurecomm.net` address, so ask
+> the person to check their junk folder if it does not arrive.
+>
+> **Where Pulse does not send email**, the invite link is shown to you, the admin who made it.
 > Anyone holding that link can set the person's password, including you. This is accepted while email
 > is off: give the link only to the person, over a private channel.
->
-> **Once Pulse emails invites**, the link goes straight to the person's address and is not shown to
-> you for **Invite**, **Send invite**, and **Invite person** when that person is already in the
-> directory. **Invite person** for someone new still shows you the link, and also emails it.
 >
 > **The address you enter is trusted.** For someone with no email on file, you choose the address
 > that **Invite** saves and sends to. An org admin can therefore set a person's email to an address

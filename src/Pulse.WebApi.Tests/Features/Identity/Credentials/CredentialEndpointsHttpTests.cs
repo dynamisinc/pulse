@@ -240,6 +240,41 @@ public sealed class CredentialEndpointsHttpTests
     }
 
     [RequiresDockerFact]
+    public async Task AdminReset_WithAMailerConfigured_StillReturnsTheLink_AndEmailsItWithTheAdminResetTemplate()
+    {
+        // #895: the admin reset is NOT under CR-001: with a mailer it still shows the link once AND emails it, and the
+        // email names the organization (never an exercise, #376).
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var (admin, _) = await _world.SeedPersonAsync(org, orgRole: Person.OrgAdminRole);
+        var (_, adminToken, _) = await _world.SeedStaffSessionAsync(admin, exerciseId: null, Person.OrgAdminRole);
+        var (target, _) = await _world.SeedPersonAsync(org);
+        var mailer = new RecordingMailer();
+
+        await using var factory = new CredentialProbeFactory(
+            _fixture.ConnectionString!,
+            configureServices: services =>
+            {
+                services.RemoveAll<IPulseMailer>();
+                services.AddSingleton<IPulseMailer>(mailer);
+            });
+        using var client = CredentialTestWorld.CreateClient(factory, adminToken);
+
+        using var response = await PersonIdCallers.Single().Value(client, target);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var resetUrl = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resetUrl").GetString();
+        await using var read = _world.ReadContext();
+        var targetEmail = (await read.People.AsNoTracking().SingleAsync(p => p.Id == target)).Email;
+        var orgName = (await read.Organizations.AsNoTracking().SingleAsync(o => o.Id == org)).Name;
+
+        var sent = mailer.Sent.Should().ContainSingle().Which;
+        sent.Template.Should().Be(CredentialMailTemplate.AdminReset);
+        sent.OrganizationName.Should().Be(orgName);
+        sent.RecipientAddress.Should().Be(targetEmail);
+        sent.Link.Should().Be(resetUrl, "the same single link is shown once and emailed");
+    }
+
+    [RequiresDockerFact]
     public async Task Reset_WithATokenIssuedBeforeTheLastPasswordChange_IsRefused_EvenIfItWasNeverVoided()
     {
         // Gate-1 S-002: a token committed concurrently with a credential change could escape the voiding statement; the
@@ -628,6 +663,21 @@ public sealed class CredentialEndpointsHttpTests
         var person = await read.People.AsNoTracking().SingleAsync(p => p.Id == victim);
         person.PasswordChangedAt.Should().BeNull("the cross-tenant token changed nothing");
         (await read.CredentialTokens.AsNoTracking().SingleAsync(t => t.Id == forged.Token.Id)).UsedAt.Should().BeNull();
+    }
+
+    /// <summary>A configured mailer that records what it was asked to send.</summary>
+    private sealed class RecordingMailer : IPulseMailer
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<CredentialMail> Sent { get; } = new();
+
+        public bool IsConfigured => true;
+
+        public Task<Pulse.WebApi.Features.Identity.LinkEmail.LinkMailSendOutcome> SendCredentialLinkAsync(
+            CredentialMail mail, System.Threading.CancellationToken cancellationToken)
+        {
+            Sent.Enqueue(mail);
+            return Task.FromResult(Pulse.WebApi.Features.Identity.LinkEmail.LinkMailSendOutcome.Sent);
+        }
     }
 
     /// <summary>A mailer that always throws, with a "secret" in its message that must never reach a log.</summary>

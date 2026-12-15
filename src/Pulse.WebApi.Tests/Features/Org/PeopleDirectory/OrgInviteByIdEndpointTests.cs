@@ -268,6 +268,8 @@ public sealed class OrgInviteByIdEndpointTests
 
         var sent = mailer.Sent.Should().ContainSingle().Which;
         sent.Purpose.Should().Be(CredentialTokenPurposes.Invite);
+        sent.Template.Should().Be(CredentialMailTemplate.StaffInvite, "#895: the staff invite template");
+        sent.OrganizationName.Should().NotBeNullOrWhiteSpace("#895: the email names the inviting organization");
         sent.RecipientAddress.Should().Be(email, "sent to the address now on file");
         (await response.Content.ReadAsStringAsync()).Should().NotContain(OrgInviteEndpointTests.TokenOf(sent.Link));
 

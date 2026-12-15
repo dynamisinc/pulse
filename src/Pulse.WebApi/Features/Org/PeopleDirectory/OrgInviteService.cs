@@ -340,7 +340,7 @@ public sealed partial class OrgInviteService
         }
 
         // A new person keeps the copy-link flow; a reused one is delivered under the CR-001 rule (see the remarks).
-        return await DeliverAsync(staged!, email, baseUrl, emailOnlyWhenConfigured: !staged!.Created, cancellationToken);
+        return await DeliverAsync(staged!, tenant, email, baseUrl, emailOnlyWhenConfigured: !staged!.Created, cancellationToken);
     }
 
     /// <summary>
@@ -492,7 +492,7 @@ public sealed partial class OrgInviteService
         // the inviting admin for copy-link delivery. That admin could redeem it themselves and take the person's account;
         // that risk is ACCEPTED and documented (planner guide, OPERATE.md). Once a mailer IS configured, the link goes to
         // the address by email only and inviteUrl is null, even when the send fails (the admin re-invites).
-        return await DeliverAsync(staged!, email, baseUrl, emailOnlyWhenConfigured: true, cancellationToken);
+        return await DeliverAsync(staged!, tenant, email, baseUrl, emailOnlyWhenConfigured: true, cancellationToken);
     }
 
     private static string? RefuseReuse(Person person, Guid callerId)
@@ -607,6 +607,7 @@ public sealed partial class OrgInviteService
     /// </summary>
     private async Task<OrgInviteResult> DeliverAsync(
         Staged staged,
+        Guid tenant,
         string email,
         string baseUrl,
         bool emailOnlyWhenConfigured,
@@ -614,7 +615,7 @@ public sealed partial class OrgInviteService
     {
         var inviteUrl = BuildInviteUrl(baseUrl, staged.Issued.RawToken);
         var linkReturned = !(emailOnlyWhenConfigured && _mailer.IsConfigured);
-        var emailed = await TrySendAsync(email, inviteUrl, linkReturned, cancellationToken);
+        var emailed = await TrySendAsync(tenant, email, inviteUrl, linkReturned, cancellationToken);
         return OrgInviteResult.Ok(new OrgInviteDto
         {
             PersonId = staged.PersonId.ToString(),
@@ -624,7 +625,7 @@ public sealed partial class OrgInviteService
         });
     }
 
-    private async Task<bool> TrySendAsync(string email, string inviteUrl, bool linkReturned, CancellationToken cancellationToken)
+    private async Task<bool> TrySendAsync(Guid tenant, string email, string inviteUrl, bool linkReturned, CancellationToken cancellationToken)
     {
         if (!_mailer.IsConfigured)
         {
@@ -635,8 +636,17 @@ public sealed partial class OrgInviteService
         // AdminPasswordResetService rule, Gate-1 S-007): log the purpose only and answer anyway.
         try
         {
+            // #895: the email names the inviting organization (never an exercise, #376).
+            var organizationName = await CredentialMailOrganization.ReadNameAsync(_dbContext, tenant, cancellationToken);
             var outcome = await _mailer.SendCredentialLinkAsync(
-                new CredentialMail { Purpose = CredentialTokenPurposes.Invite, RecipientAddress = email, Link = inviteUrl },
+                new CredentialMail
+                {
+                    Purpose = CredentialTokenPurposes.Invite,
+                    Template = CredentialMailTemplate.StaffInvite,
+                    OrganizationName = organizationName,
+                    RecipientAddress = email,
+                    Link = inviteUrl,
+                },
                 cancellationToken);
             return outcome == LinkMailSendOutcome.Sent;
         }

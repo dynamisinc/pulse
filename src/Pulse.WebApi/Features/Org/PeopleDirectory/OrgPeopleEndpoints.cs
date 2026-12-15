@@ -92,7 +92,7 @@ public static class OrgPeopleEndpoints
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<StaffCallerContext>();
         services.TryAddScoped<CredentialTokenService>();
-        services.TryAddSingleton<IPulseMailer, NullPulseMailer>();
+        services.AddPulseMailer();
         services.TryAddSingleton<JoinUrlBuilder>();
         services.TryAddSingleton<SessionConnectionRegistry>();
         services.TryAddSingleton<ISessionConnectionRevoker, SessionConnectionRevoker>();

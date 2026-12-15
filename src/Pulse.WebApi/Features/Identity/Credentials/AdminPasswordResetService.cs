@@ -183,8 +183,19 @@ public sealed partial class AdminPasswordResetService
             // never turn this into a 500 that hides the only copy of the link — log the purpose only and answer anyway.
             try
             {
+                // #895: the organization name only when an email will really go out (the no-op mailer renders nothing).
+                var organizationName = _mailer.IsConfigured
+                    ? await CredentialMailOrganization.ReadNameAsync(_dbContext, person.OrganizationId, cancellationToken)
+                    : null;
                 await _mailer.SendCredentialLinkAsync(
-                    new CredentialMail { Purpose = CredentialTokenPurposes.Reset, RecipientAddress = person.Email, Link = resetUrl },
+                    new CredentialMail
+                    {
+                        Purpose = CredentialTokenPurposes.Reset,
+                        Template = CredentialMailTemplate.AdminReset,
+                        OrganizationName = organizationName,
+                        RecipientAddress = person.Email,
+                        Link = resetUrl,
+                    },
                     cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
