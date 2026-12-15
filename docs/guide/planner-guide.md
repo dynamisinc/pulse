@@ -223,6 +223,25 @@ Select **Edit details** on a person's row to correct their **Display name** or *
 
 Staff cannot yet change their own display name; an org admin does it for them here.
 
+### Deleting a person
+
+Select **Delete** on a person's row, read the confirmation, and select **Delete** *name* (the button names the
+person). Deleting someone:
+
+- signs them out everywhere, at once, and they can no longer sign in;
+- cancels any unused invite or reset link they hold;
+- removes them from every exercise they are on (a lead controller's lead is released);
+- keeps their name in past exercise records, reports and history.
+
+They disappear from the directory. Pulse cannot undo a delete. If they come back, **Invite person** with
+their email: that creates a new person, with none of the old one's exercises.
+
+Pulse refuses a delete, and changes nothing, when:
+
+- **it is you.** Another org admin must first select **Remove admin** on your row, then **Delete**;
+- **they are another org admin.** Select **Remove admin** first, then **Delete**. Their row says so;
+- **they are the only planner of an exercise.** Assign another planner to that exercise first.
+
 ---
 
 ## Exercise settings

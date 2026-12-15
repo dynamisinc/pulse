@@ -102,6 +102,16 @@ public sealed class Person : IOrganizationOwned
     public DateTimeOffset? DisabledAt { get; set; }
 
     /// <summary>
+    /// Wall-clock instant an org admin deleted the person (#885, identity-auth-roles/30), or <c>null</c>. A SOFT delete:
+    /// the row stays so every history row that names the person (telemetry and audit actors, authored content, sessions,
+    /// AAR exports) stays attributable, and the display name is KEPT (D-885-1). The sign-in identity is removed with it
+    /// (<see cref="Email"/> and <see cref="PasswordHash"/> nulled, <see cref="DisabledAt"/> set), so the address can be
+    /// invited again as a new person. A deleted person is absent from the org directory and every org person-id route is
+    /// the bare 404 for them. There is no undelete.
+    /// </summary>
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>
     /// The staff avatar's blob name (ADMIN-IDENTITY-MODEL §4.2, wave A2), under the org prefix
     /// <c>org/{orgId}/people/{personId}.webp</c> — outside every exercise prefix — or <c>null</c> when the person has
     /// none. Schema only in the A2 migration (identity-auth-roles/21); the avatar story (23) writes and serves it.

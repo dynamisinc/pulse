@@ -22,6 +22,8 @@ using Pulse.WebApi.Features.Realtime;
 ///   <item><description><c>PATCH /api/org/people/{personId}</c> — <c>{ "isOrgAdmin": bool }</c>,
 ///   <c>{ "disabled": bool }</c>, <c>{ "displayName": string }</c> or <c>{ "email": string }</c> (exactly one;
 ///   name and email since #884).</description></item>
+///   <item><description><c>DELETE /api/org/people/{personId}</c> — soft-delete the person, history kept (#885,
+///   <see cref="OrgPersonDeletionService"/>): 204.</description></item>
 ///   <item><description><c>POST /api/org/people/invite</c> — <c>{ "email", "displayName" }</c>: create (or reuse) the person
 ///   and issue a single-use invite link, returned once (#575b, <see cref="OrgInviteService"/>). <c>Cache-Control:
 ///   no-store</c>, including the filter's 401/403. Takes no id, so it is not on <see cref="PersonIdRoutes"/>.</description></item>
@@ -55,7 +57,10 @@ public static class OrgPeopleEndpoints
 
     /// <summary>The org-tier routes of this slice that take a PERSON id (the allow-list).</summary>
     public static IReadOnlySet<(string Method, string Route)> PersonIdRoutes { get; } =
-        new HashSet<(string Method, string Route)> { ("GET", PersonRoute), ("PATCH", PersonRoute), ("POST", PersonInviteRoute) };
+        new HashSet<(string Method, string Route)>
+        {
+            ("GET", PersonRoute), ("PATCH", PersonRoute), ("DELETE", PersonRoute), ("POST", PersonInviteRoute),
+        };
 
     /// <summary>Registers the directory service (Scoped, matching the <c>PulseDbContext</c> unit of work).</summary>
     /// <param name="services">The service collection.</param>
@@ -66,6 +71,10 @@ public static class OrgPeopleEndpoints
 
         services.AddScoped<OrgPeopleService>();
         services.AddScoped<OrgInviteService>();
+
+        // #885: the person delete stages the enrollment removals through EnrollmentService (AddEnrollments registers
+        // it, with its swamped-mode and exercise-context dependencies) in the same scoped unit of work.
+        services.AddScoped<OrgPersonDeletionService>();
 
         // Converge with the slices that already register these (TryAdd: same singletons / scoped services, any order).
         services.TryAddSingleton(TimeProvider.System);
@@ -93,6 +102,10 @@ public static class OrgPeopleEndpoints
             .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
 
         endpoints.MapPatch(PersonRoute, UpdateAsync)
+            .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
+
+        // #885: soft delete, history kept. 204 with no body; a foreign, missing or already-deleted id is the bare 404.
+        endpoints.MapDelete(PersonRoute, DeleteAsync)
             .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
 
         // no-store first, so it is on every answer (the filters run outermost-first): a 200 carries a bearer link.
@@ -128,6 +141,23 @@ public static class OrgPeopleEndpoints
         [FromServices] OrgPeopleService service,
         CancellationToken cancellationToken) =>
         ToResult(await service.UpdateAsync(personId, request, cancellationToken));
+
+    private static async Task<IResult> DeleteAsync(
+        Guid personId,
+        [FromServices] OrgPersonDeletionService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.DeleteAsync(personId, cancellationToken);
+        return result.Outcome switch
+        {
+            OrgPeopleOutcome.Ok => Results.NoContent(),
+            OrgPeopleOutcome.Unauthenticated => Results.Unauthorized(),
+            OrgPeopleOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            OrgPeopleOutcome.NotFound => Results.NotFound(),
+            OrgPeopleOutcome.Conflict => Results.Conflict(new OrgPeopleErrorDto { Error = result.Error ?? string.Empty }),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
 
     private static async Task<IResult> InviteAsync(
         [FromBody] InviteOrgPersonRequest? request,

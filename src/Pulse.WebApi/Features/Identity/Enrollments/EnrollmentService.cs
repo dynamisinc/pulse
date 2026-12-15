@@ -382,9 +382,11 @@ public sealed partial class EnrollmentService
         }
 
         // W-002 (#840): the grant commits in one transaction that first re-checks (and locks) the caller's own planner
-        // grant, so a planner demoted or removed while this request is in flight cannot still grant.
+        // grant, so a planner demoted or removed while this request is in flight cannot still grant. #885: the TARGET's
+        // person row is locked too, before it is read, so a concurrent disable or delete either committed first (the
+        // read below sees it: 404) or waits until this grant commits (and then removes the enrollment it made).
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        if (await LockCallerAndTargetPeopleAsync(caller, targetPersonId: null, exercise.OrganizationId, cancellationToken) is { } stalePerson)
+        if (await LockCallerAndTargetPeopleAsync(caller, requestedPersonId, exercise.OrganizationId, cancellationToken) is { } stalePerson)
         {
             return stalePerson;
         }
@@ -399,7 +401,7 @@ public sealed partial class EnrollmentService
         // signal about who exists or is disabled), matching their absence from the Staff tab's candidates.
         var person = await _dbContext.People
             .InOrganization(exercise.OrganizationId)
-            .FirstOrDefaultAsync(p => p.Id == requestedPersonId && p.DisabledAt == null, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == requestedPersonId && p.DisabledAt == null && p.DeletedAt == null, cancellationToken);
         if (person is null)
         {
             return EnrollmentResult.NotFound();
@@ -619,6 +621,91 @@ public sealed partial class EnrollmentService
         await CutRevokedConnectionsAfterCommitAsync(revoked, cancellationToken);
 
         return EnrollmentResult.Ok(enrollment);
+    }
+
+    /// <summary>
+    /// Stages (does NOT save or commit) the removal of EVERY live staff enrollment of <paramref name="personId"/> in the
+    /// caller's organization — the person delete (#885, identity-auth-roles/30). Runs inside the CALLER's open
+    /// transaction, after the caller has taken the caller's and the person's row locks (<see cref="PersonSessionLock"/>).
+    /// Each removal is exactly <see cref="RevokeAsync"/>'s, exercise by exercise in exercise-id order: the last-planner
+    /// guard under its lock (409 <see cref="LastPlannerError"/>, refusing the whole delete), the lead released first
+    /// (<see cref="ReleaseLeadIfLost"/>), the soft delete, and the XC-004 + org-audit record. Sessions are NOT swept here:
+    /// the delete revokes every session of the person itself.
+    /// </summary>
+    /// <param name="caller">The authorized org-admin caller.</param>
+    /// <param name="personId">The person being deleted (already locked by the caller).</param>
+    /// <param name="organizationId">The caller's (server-resolved) organization.</param>
+    /// <param name="now">The change's wall-clock instant.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The refusal (nothing staged must be saved), or the removals to finish after commit.</returns>
+    public async Task<(EnrollmentResult? Refusal, IReadOnlyList<StagedEnrollmentRemoval> Removed)> StageRemoveAllStaffEnrollmentsAsync(
+        StaffCaller caller,
+        Guid personId,
+        Guid organizationId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+
+        // org-scope-exempt(TenantChecked): Enrollment is exercise-scoped and a person's enrollments span the organization's
+        // exercises, so the exercise filter is bypassed explicitly; every row must inner-join an Exercise of the caller's
+        // OWN server-resolved organization (InOrganization) below, so no enrollment across a tenant boundary is touched.
+        var liveEnrollments = _dbContext.Enrollments.IgnoreQueryFilters().Active();
+        var targets = await (
+            from enrollment in liveEnrollments
+            join exercise in _dbContext.Exercises.InOrganization(organizationId) on enrollment.ExerciseId equals exercise.Id
+            where enrollment.PersonId == personId
+            orderby exercise.Id
+            select new { enrollment, exercise })
+            .ToListAsync(cancellationToken);
+
+        var removed = new List<StagedEnrollmentRemoval>();
+        foreach (var target in targets.Where(t => EnrollmentRoles.IsStaffRole(t.enrollment.Role)))
+        {
+            var refusal = await LockAndGuardLastPlannerAsync(caller, target.enrollment, newRole: null, cancellationToken);
+            if (refusal is { Outcome: EnrollmentOutcome.NotFound })
+            {
+                // Removed by a concurrent request after it was read: nothing left to remove here.
+                continue;
+            }
+
+            if (refusal is not null)
+            {
+                return (refusal, []);
+            }
+
+            var role = target.enrollment.Role;
+            var leadReleased = ReleaseLeadIfLost(caller, target.exercise, target.enrollment, newRole: null, now);
+            target.enrollment.DeletedAt = now;
+            Record(caller, target.exercise, target.enrollment, RevokedEventType, RevokedAuditKind, RolePayload(role: null, role), now);
+            removed.Add(new StagedEnrollmentRemoval(target.exercise, target.enrollment, leadReleased));
+        }
+
+        return (null, removed);
+    }
+
+    /// <summary>
+    /// Finishes <see cref="StageRemoveAllStaffEnrollmentsAsync"/> once the caller's transaction has COMMITTED: turns
+    /// swamped mode off on every exercise whose lead was released (recorded, as a single revoke does). Never fails: the
+    /// removal has committed, and a failed flip is logged.
+    /// </summary>
+    /// <param name="caller">The caller that staged the removals.</param>
+    /// <param name="removed">The committed removals.</param>
+    /// <param name="now">The change's wall-clock instant.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task FinishRemovalsAfterCommitAsync(
+        StaffCaller caller,
+        IReadOnlyList<StagedEnrollmentRemoval> removed,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(removed);
+        foreach (var removal in removed)
+        {
+            await TurnSwampedModeOffAfterCommitAsync(caller, removal.Exercise, removal.Enrollment, removal.LeadReleased, now, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -930,6 +1017,13 @@ public sealed partial class EnrollmentService
         && (exception.Message.Contains(LeadNotRevokedConstraint, StringComparison.Ordinal)
             || exception.Message.Contains("CK_Enrollments_IsLead_ControllerOnly", StringComparison.Ordinal));
 
+    /// <summary>
+    /// #885: whether a save was refused because it would leave a removed enrollment marked lead (defence in depth; the
+    /// staged removal releases the lead under its lock first). The person delete answers it as a concurrent change.
+    /// </summary>
+    internal static bool IsRevokedLeadViolation(DbUpdateException exception) =>
+        IsCheckViolation(exception, LeadNotRevokedConstraint);
+
     private static bool IsCheckViolation(DbUpdateException exception, string constraint) =>
         exception.InnerException is SqlException { Number: CheckConstraintErrorNumber } sql
         && sql.Message.Contains(constraint, StringComparison.Ordinal);
@@ -1141,3 +1235,9 @@ public sealed class EnrollmentResult
     /// <returns>The result.</returns>
     public static EnrollmentResult Conflict(string error) => new(EnrollmentOutcome.Conflict, null, error);
 }
+
+/// <summary>One staff enrollment a person delete removed (#885), finished after the delete commits.</summary>
+/// <param name="Exercise">The enrollment's exercise.</param>
+/// <param name="Enrollment">The removed (soft-deleted) enrollment.</param>
+/// <param name="LeadReleased">Whether its lead flag was released (swamped mode is then turned off after commit).</param>
+public sealed record StagedEnrollmentRemoval(Exercise Exercise, Enrollment Enrollment, bool LeadReleased);

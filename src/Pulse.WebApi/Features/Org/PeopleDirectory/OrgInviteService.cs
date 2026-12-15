@@ -413,10 +413,11 @@ public sealed partial class OrgInviteService
                     return OrgInviteResult.Forbidden();
                 }
 
-                // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
+                // The bare-404 pattern: another customer's person is indistinguishable from a missing one, and so is a
+                // deleted one (#885; read under the target lock).
                 var person = await _dbContext.People
                     .InOrganization(tenant)
-                    .FirstOrDefaultAsync(p => p.Id == personId, cancellationToken);
+                    .FirstOrDefaultAsync(p => p.Id == personId && p.DeletedAt == null, cancellationToken);
                 if (person is null)
                 {
                     await transaction.RollbackAsync(cancellationToken);
