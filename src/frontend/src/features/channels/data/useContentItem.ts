@@ -189,7 +189,6 @@ export function useContentItem(
   const { confirmed: confirmedSinceMount, failed } = useReadConfirmation({
     queryClient,
     queryKey,
-    keyId,
     enabled,
     needsRead: needsConfirmingRead,
   })
