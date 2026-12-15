@@ -412,6 +412,21 @@ removed (soft-deleted) enrollment row is hard-deleted first, which is what remov
 rollback script when the FROM migration is newer than the TO migration:
 `dotnet ef migrations script 20261106153923_A2CredentialFoundation 20261030173000_A3SetupContentParticipantName --project src/Pulse.WebApi`.
 
+### PersonSoftDelete (#885): deploy and rollback
+
+Adds one nullable column, `People.DeletedAt`, for the org admin's **Delete** of a person (a soft delete).
+
+**Deploy in a quiet window.** The column add is metadata-only, but the migration takes a brief schema lock on
+`People`, which every sign-in, refresh and session check reads. Expect a stall of a few seconds while it applies, and
+about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend and
+frontend from the same merge, in either order: an old bundle simply has no **Delete** button, and a new bundle
+against the old backend shows an error on **Delete** (the old backend has no such route) until the backend deploys.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the column. It is **not loss-free**: every deleted person
+becomes an ordinary disabled person with no email or password (they still cannot sign in, and their enrollments stay
+removed), and they reappear in the People directory. EF generates the rollback script with
+`dotnet ef migrations script 20261214142356_PersonSoftDelete 20261106153923_A2CredentialFoundation --project src/Pulse.WebApi`.
+
 ## Incident log
 
 <!-- One dated line per incident: date · symptom · SHA · action taken. -->

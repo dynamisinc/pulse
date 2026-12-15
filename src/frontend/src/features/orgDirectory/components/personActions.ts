@@ -244,3 +244,59 @@ export function editErrorMessage(status: number | undefined, code: string | unde
   if (status === 404) return 'This person is no longer in your organization. The list has been refreshed.'
   return 'Something went wrong. Try again.'
 }
+
+// ---------------------------------------------------------------------------
+// Delete a person (#885).
+// ---------------------------------------------------------------------------
+
+/** Visible reason Delete is disabled on another org admin's row (the server 409s it). */
+export const PEER_ADMIN_DELETE_REASON = 'Select Remove admin first.'
+
+/**
+ * Whether the row offers Delete: `'none'` for the caller's own row, `'blocked'` (shown disabled
+ * with {@link PEER_ADMIN_DELETE_REASON}) for another org admin, else `'enabled'`.
+ */
+export function deleteAvailabilityFor(
+  person: { readonly orgRole: 'orgAdmin' | null },
+  isSelf: boolean,
+): 'none' | 'blocked' | 'enabled' {
+  if (isSelf) return 'none'
+  return person.orgRole === 'orgAdmin' ? 'blocked' : 'enabled'
+}
+
+/** The consequences listed in the confirm dialog, in plain words. */
+export const DELETE_CONSEQUENCES: readonly string[] = [
+  'They can no longer sign in. Their links stop working and they are signed out.',
+  'They are removed from every exercise they are on.',
+  'Their name stays in past exercise records and history.',
+  'This cannot be undone from Pulse. Inviting their email again creates a new person.',
+]
+
+/** Success sentence for the page's polite status region. */
+export function deleteSuccessMessage(displayName: string): string {
+  return `${displayName} was deleted.`
+}
+
+/** Announced when the delete 404s: the person was already removed (dialog closes). */
+export function deleteAlreadyRemovedMessage(displayName: string): string {
+  return `${displayName} was already removed. The list has been refreshed.`
+}
+
+/** Maps a delete failure to words (shown beside an icon). */
+export function deleteErrorMessage(status: number | undefined, code: string | undefined): string {
+  if (status === 409) {
+    switch (code) {
+      case 'cannot-delete-self':
+        return 'You cannot delete your own account.'
+      case 'target-is-org-admin':
+        return 'This person is an organization admin. Select Remove admin on their row to revoke their org admin role first, then delete them.'
+      case 'last-planner':
+        return 'This person is the only planner of an exercise. Add another planner to that exercise first, then delete them.'
+      default:
+        return 'Someone else changed this person at the same time. The list has been refreshed; try again.'
+    }
+  }
+  if (status === 403) return 'You are no longer an organization admin, so you cannot delete people.'
+  if (status === 404) return 'This person is already gone from your organization. The list has been refreshed.'
+  return 'Something went wrong and nothing was deleted. Try again.'
+}

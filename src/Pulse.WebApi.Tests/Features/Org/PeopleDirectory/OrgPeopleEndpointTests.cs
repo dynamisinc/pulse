@@ -38,6 +38,7 @@ public sealed class OrgPeopleEndpointTests
         {
             [("GET", OrgPeopleEndpoints.PersonRoute)] = (client, id) => client.GetAsync(PersonUri(id)),
             [("PATCH", OrgPeopleEndpoints.PersonRoute)] = (client, id) => PatchAsync(client, id, "{\"disabled\":true}"),
+            [("DELETE", OrgPeopleEndpoints.PersonRoute)] = (client, id) => client.DeleteAsync(PersonUri(id)),
             [("POST", OrgPeopleEndpoints.PersonInviteRoute)] = (client, id) => client.PostAsJsonAsync(
                 new Uri($"/api/org/people/{id}/invite", UriKind.Relative), new { email = $"byid.{Guid.NewGuid():N}@example.com" }),
         };
@@ -182,11 +183,14 @@ public sealed class OrgPeopleEndpointTests
             foreign.Content.Headers.ContentType?.ToString().Should().Be(missing.Content.Headers.ContentType?.ToString());
 
             // Positive control: the caller's OWN person is not a 404, so the 404 above is the tenant bound. (The by-id
-            // invite of a seeded person, who has a password and a different email, is a 409: found, then refused.)
+            // invite of a seeded person, who has a password and a different email, is a 409: found, then refused. The
+            // delete of one is a 204.)
             var (ownPerson, _) = await _world.SeedPersonAsync(org);
             using var own = await call(client, ownPerson);
             own.StatusCode.Should().Be(
-                route.Route == OrgPeopleEndpoints.PersonInviteRoute ? HttpStatusCode.Conflict : HttpStatusCode.OK,
+                route.Route == OrgPeopleEndpoints.PersonInviteRoute ? HttpStatusCode.Conflict
+                    : route.Method == "DELETE" ? HttpStatusCode.NoContent
+                    : HttpStatusCode.OK,
                 "{0} on a person of the caller's own organization",
                 route);
         }
@@ -212,6 +216,7 @@ public sealed class OrgPeopleEndpointTests
             ("GET list", c => c.GetAsync(new Uri(OrgPeopleEndpoints.PeopleRoute, UriKind.Relative))),
             ("GET person", c => c.GetAsync(PersonUri(target))),
             ("PATCH person", c => PatchAsync(c, target, "{\"disabled\":true}")),
+            ("DELETE person", c => c.DeleteAsync(PersonUri(target))),
         };
 
         foreach (var role in Enum.GetValues<MatrixRole>().Where(r => r != MatrixRole.OrgAdmin))
@@ -236,7 +241,9 @@ public sealed class OrgPeopleEndpointTests
         }
 
         await using var read = _world.ReadContext();
-        (await read.People.AsNoTracking().SingleAsync(p => p.Id == target)).DisabledAt.Should().BeNull("no refused PATCH wrote");
+        var untouched = await read.People.AsNoTracking().SingleAsync(p => p.Id == target);
+        untouched.DisabledAt.Should().BeNull("no refused PATCH or DELETE wrote");
+        untouched.DeletedAt.Should().BeNull("no refused DELETE wrote");
     }
 
     // ---------------------------------------------------------------- Grant / revoke

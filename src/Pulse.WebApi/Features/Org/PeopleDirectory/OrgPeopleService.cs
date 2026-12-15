@@ -201,7 +201,8 @@ public sealed partial class OrgPeopleService
         }
 
         var tenant = caller!.OrganizationId;
-        var people = _dbContext.People.AsNoTracking().InOrganization(tenant);
+        // #885: a deleted person has left the directory.
+        var people = _dbContext.People.AsNoTracking().InOrganization(tenant).Where(p => p.DeletedAt == null);
         if (!string.IsNullOrEmpty(term))
         {
             people = people.Where(p => p.DisplayName.Contains(term) || (p.Email != null && p.Email.Contains(term)));
@@ -283,8 +284,8 @@ public sealed partial class OrgPeopleService
         string? newEmail = null;
         if (request.DisplayName is { } rawName)
         {
-            newDisplayName = rawName.Trim();
-            if (newDisplayName.Length == 0 || newDisplayName.Length > Person.MaxDisplayNameLength)
+            newDisplayName = OrgInviteService.NormalizeDisplayName(rawName);
+            if (newDisplayName is null)
             {
                 return OrgPeopleResult.Invalid(InvalidDisplayNameError);
             }
@@ -341,9 +342,11 @@ public sealed partial class OrgPeopleService
             }
 
             // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
+            // #885: a deleted person is the same bare 404 (read under the target lock, so a delete that committed
+            // meanwhile is seen).
             var person = await _dbContext.People
                 .InOrganization(tenant)
-                .FirstOrDefaultAsync(p => p.Id == personId, cancellationToken);
+                .FirstOrDefaultAsync(p => p.Id == personId && p.DeletedAt == null, cancellationToken);
             if (person is null)
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -582,7 +585,7 @@ public sealed partial class OrgPeopleService
         var row = await _dbContext.People
             .AsNoTracking()
             .InOrganization(tenant)
-            .Where(p => p.Id == personId)
+            .Where(p => p.Id == personId && p.DeletedAt == null)
             .Select(PersonRow.Projection)
             .FirstOrDefaultAsync(cancellationToken);
 

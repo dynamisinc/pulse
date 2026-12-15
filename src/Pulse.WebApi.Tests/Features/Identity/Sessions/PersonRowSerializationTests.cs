@@ -60,7 +60,7 @@ public abstract class PersonRowSerializationTestsBase
         _enrollments = new EnrollmentTestKit(fixture);
     }
 
-    public static TheoryData<string> Arms => new() { "reset", "disable", "demote", "enrollment-revoke", "role-change", "email-change" };
+    public static TheoryData<string> Arms => new() { "reset", "disable", "demote", "enrollment-revoke", "role-change", "email-change", "delete" };
 
     [RequiresDockerTheory]
     [MemberData(nameof(Arms), MemberType = typeof(PersonRowSerializationTestsBase))]
@@ -210,6 +210,16 @@ public abstract class PersonRowSerializationTestsBase
                 }
             }
 
+            case "delete":
+            {
+                // #885: the delete clears the email and the password and disables the person, under the same person lock.
+                var (service, context) = OrgPeopleServiceKit.DeletionFor(_fixture, world.AdminSession, world.Admin, world.Org, interceptor);
+                await using (context)
+                {
+                    return (await service.DeleteAsync(world.Target)).Outcome == OrgPeopleOutcome.Ok;
+                }
+            }
+
             default:
             {
                 var (service, context) = _enrollments.ServiceFor(
@@ -245,6 +255,9 @@ public abstract class PersonRowSerializationTestsBase
                 break;
             case "email-change":
                 live.Should().BeEmpty("no session signed in under the old address survives the email change");
+                break;
+            case "delete":
+                live.Should().BeEmpty("no session survives the person's deletion");
                 break;
             case "demote":
                 live.Where(s => s.ExerciseId == null).Should().BeEmpty("no org-scope session survives losing the grant");

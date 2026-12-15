@@ -145,6 +145,19 @@ public sealed partial class OrgInviteService
         return $"{baseUrl}{StaffInvitePath}#token={Uri.EscapeDataString(rawToken)}";
     }
 
+    /// <summary>
+    /// The ONE display-name rule of the staff surfaces (the invite, the org admin's edit #884 and the self-service edit
+    /// #886): trimmed, required, at most <see cref="Person.MaxDisplayNameLength"/> characters. <c>null</c> when the value
+    /// breaks it (answered <c>400</c> <see cref="InvalidDisplayNameError"/>).
+    /// </summary>
+    /// <param name="raw">The name as typed.</param>
+    /// <returns>The trimmed name, or <c>null</c>.</returns>
+    public static string? NormalizeDisplayName(string? raw)
+    {
+        var name = raw?.Trim();
+        return string.IsNullOrEmpty(name) || name.Length > Person.MaxDisplayNameLength ? null : name;
+    }
+
     /// <summary>The normalized form of an invite email (trimmed, lower-case, bounded), or <c>null</c> when malformed.</summary>
     /// <param name="raw">The email as typed.</param>
     /// <returns>The normalized email, or <c>null</c>.</returns>
@@ -206,8 +219,8 @@ public sealed partial class OrgInviteService
             return OrgInviteResult.Invalid(InvalidEmailError);
         }
 
-        var displayName = request?.DisplayName?.Trim();
-        if (string.IsNullOrEmpty(displayName) || displayName.Length > Person.MaxDisplayNameLength)
+        var displayName = NormalizeDisplayName(request?.DisplayName);
+        if (displayName is null)
         {
             return OrgInviteResult.Invalid(InvalidDisplayNameError);
         }
@@ -413,10 +426,11 @@ public sealed partial class OrgInviteService
                     return OrgInviteResult.Forbidden();
                 }
 
-                // The bare-404 pattern: another customer's person is indistinguishable from a missing one.
+                // The bare-404 pattern: another customer's person is indistinguishable from a missing one, and so is a
+                // deleted one (#885; read under the target lock).
                 var person = await _dbContext.People
                     .InOrganization(tenant)
-                    .FirstOrDefaultAsync(p => p.Id == personId, cancellationToken);
+                    .FirstOrDefaultAsync(p => p.Id == personId && p.DeletedAt == null, cancellationToken);
                 if (person is null)
                 {
                     await transaction.RollbackAsync(cancellationToken);

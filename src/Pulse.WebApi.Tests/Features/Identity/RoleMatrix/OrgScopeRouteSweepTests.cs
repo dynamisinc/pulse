@@ -60,6 +60,8 @@ public sealed class OrgScopeRouteSweepTests
         ["GET /api/session"] = "the caller's OWN session projection — how an org-scope client learns it is org scope",
         ["GET /api/staff/assignments"] = "the caller's OWN enrollments across exercises — the switcher's list, read by person, not by exercise",
         ["POST /api/staff/active-exercise"] = "the switcher itself: binds the session to an exercise the caller is enrolled in (or an org admin's own org)",
+        ["GET /api/staff/me"] = "the caller's OWN profile (#886): their own person's display name, keyed by the session, no id",
+        ["PATCH /api/staff/me"] = "the caller's OWN display name (#886): their own person, keyed by the session and InOrganization, no id",
         ["GET /api/org/exercises"] = "the org admin's exercise list, bounded by the caller's organization (InOrganization)",
         ["GET /api/org/staff-assignments"] = "the org staff directory (COR-076): the caller's organization's staff and their enrollments, org-bounded",
         ["POST /api/org/exercises"] = "org-admin exercise creation in the caller's organization",
@@ -69,6 +71,7 @@ public sealed class OrgScopeRouteSweepTests
         ["GET /api/org/people"] = "the org people directory (#574): OrgAdminOnly on an org-scope session, the caller's organization only (InOrganization)",
         ["GET /api/org/people/{personId:guid}"] = "one person in the org directory (#574): OrgAdminOnly, tenant-bound (a foreign id is the bare 404)",
         ["PATCH /api/org/people/{personId:guid}"] = "org-admin grant/revoke and disable/enable (#574): OrgAdminOnly, tenant-bound (a foreign id is the bare 404)",
+        ["DELETE /api/org/people/{personId:guid}"] = "org-admin soft delete of a person (#885): OrgAdminOnly, tenant-bound (a foreign id is the bare 404)",
         ["POST /api/org/people/invite"] = "org-admin staff invite (#575b): OrgAdminOnly on an org-scope session; takes no id, creates or reuses the person only in the caller's own organization (InOrganization by email)",
         ["POST /api/org/people/{personId:guid}/invite"] = "org-admin invite of an existing person by id (#849): OrgAdminOnly on an org-scope session, tenant-bound (a foreign id is the bare 404)",
         ["GET /api/org/exercises/{exerciseId:guid}/enrollments"] =

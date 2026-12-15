@@ -11,9 +11,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
-import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+import { resetStubSession, setStubSession, stubbedSession } from '@/core/auth/rolePermissions.testUtils'
 import { OrgDirectoryPage } from './OrgDirectoryPage'
 import {
+  deleteOrgPerson,
   inviteExistingOrgPerson,
   inviteOrgPerson,
   issuePasswordResetLink,
@@ -33,6 +34,7 @@ vi.mock('@/core/auth/session', async importOriginal => ({
 vi.mock('../services/orgPeopleService', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/orgPeopleService')>()),
   listOrgPeople: vi.fn(),
+  deleteOrgPerson: vi.fn(),
   updateOrgPerson: vi.fn(),
   updateOrgPersonName: vi.fn(),
   updateOrgPersonEmail: vi.fn(),
@@ -730,5 +732,102 @@ describe('edit details (#884)', () => {
     save()
     await waitFor(() => expect(updateOrgPersonName).toHaveBeenCalledWith('p-plain', 'Patricia Plain'))
     expect(updateOrgPersonEmail).not.toHaveBeenCalled()
+  })
+})
+
+describe('delete person (#885)', () => {
+  const open = async (name: string) => {
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    fireEvent.click(screen.getByRole('button', { name: `Delete ${name}` }))
+    return screen.getByTestId('delete-person-dialog')
+  }
+  const confirm = () => fireEvent.click(screen.getByTestId('delete-person-confirm'))
+
+  it('opens naming the person and the consequences, with Cancel focused', async () => {
+    const dialog = await open('Pat Plain')
+    expect(within(dialog).getByText('Delete Pat Plain?')).toBeTruthy()
+    for (const text of ['no longer sign in', 'removed from every exercise', 'past exercise records', 'cannot be undone', 'new person']) {
+      expect(dialog.textContent).toContain(text)
+    }
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('delete-person-cancel')))
+    expect(deleteOrgPerson).not.toHaveBeenCalled()
+  })
+
+  it('Cancel closes without calling the service', async () => {
+    await open('Pat Plain')
+    fireEvent.click(screen.getByTestId('delete-person-cancel'))
+    await waitFor(() => expect(screen.queryByTestId('delete-person-dialog')).toBeNull())
+    expect(deleteOrgPerson).not.toHaveBeenCalled()
+  })
+
+  it('confirm deletes, refetches, announces success and closes', async () => {
+    vi.mocked(deleteOrgPerson).mockResolvedValue(undefined)
+    await open('Pat Plain')
+    confirm()
+    await waitFor(() => expect(deleteOrgPerson).toHaveBeenCalledWith('p-plain'))
+    await waitFor(() => expect(screen.queryByTestId('delete-person-dialog')).toBeNull())
+    expect(screen.getByTestId('org-people-action-status').textContent).toBe('Pat Plain was deleted.')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('org-people-table')))
+    await waitFor(() => expect(vi.mocked(listOrgPeople).mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('marks both buttons aria-disabled while pending and ignores a second confirm', async () => {
+    vi.mocked(deleteOrgPerson).mockReturnValue(new Promise(() => {}))
+    await open('Pat Plain')
+    confirm()
+    await waitFor(() => expect(screen.getByTestId('delete-person-confirm').getAttribute('aria-disabled')).toBe('true'))
+    expect(screen.getByTestId('delete-person-cancel').getAttribute('aria-disabled')).toBe('true')
+    confirm()
+    expect(deleteOrgPerson).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [409, 'cannot-delete-self', 'cannot delete your own'],
+    [409, 'target-is-org-admin', 'Select Remove admin'],
+    [409, 'last-planner', 'Add another planner'],
+    [409, 'concurrent-change', 'try again'],
+    [403, undefined, 'no longer an organization admin'],
+    [500, undefined, 'nothing was deleted'],
+  ])('%s %s shows its message in the alert with an icon and keeps the dialog open', async (status, code, text) => {
+    vi.mocked(deleteOrgPerson).mockRejectedValue(new OrgPeopleError('x', { status, code }))
+    await open('Pat Plain')
+    confirm()
+    const alert = await screen.findByTestId('delete-person-error')
+    await waitFor(() => expect(alert.textContent).toContain(text))
+    expect(alert.getAttribute('role')).toBe('alert')
+    expect(alert.querySelector('svg')).not.toBeNull()
+    expect(screen.getByTestId('delete-person-dialog')).toBeTruthy()
+  })
+
+  it('404 closes the dialog, announces already removed and parks focus on the table', async () => {
+    vi.mocked(deleteOrgPerson).mockRejectedValue(new OrgPeopleError('x', { status: 404 }))
+    await open('Pat Plain')
+    confirm()
+    await waitFor(() => expect(screen.queryByTestId('delete-person-dialog')).toBeNull())
+    expect(screen.getByTestId('org-people-action-status').textContent).toBe(
+      'Pat Plain was already removed. The list has been refreshed.',
+    )
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('org-people-table')))
+  })
+
+  it('offers no Delete on the caller\'s own row', async () => {
+    const selfId = stubbedSession()?.personId
+    expect(selfId).toBeTruthy()
+    vi.mocked(listOrgPeople).mockResolvedValue(page([person({ id: selfId as string, displayName: 'Sam Self' }), PLAIN]))
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    expect(screen.queryByRole('button', { name: 'Delete Sam Self' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Delete Pat Plain' })).toBeTruthy()
+  })
+
+  it('disables Delete for a peer org admin with a visible reason tied by aria-describedby', async () => {
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    const button = screen.getByRole('button', { name: 'Delete Ada Admin' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    const reason = within(screen.getByTestId('org-person-p-admin')).getByTestId('delete-unavailable-reason')
+    expect(reason.textContent).toContain('Select Remove admin')
+    expect(button.getAttribute('aria-describedby')).toBe(reason.id)
   })
 })

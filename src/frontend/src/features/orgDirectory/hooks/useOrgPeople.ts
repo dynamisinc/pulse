@@ -16,6 +16,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query'
 import {
+  deleteOrgPerson,
   inviteExistingOrgPerson,
   inviteOrgPerson,
   issuePasswordResetLink,
@@ -34,6 +35,7 @@ import type {
   OrgPerson,
   OrgPersonPatch,
 } from '../types'
+import { STAFF_PROFILE_QUERY_KEY } from '@/features/staffAccount/hooks/useStaffProfile'
 
 /** Prefix of every directory query; invalidating it refetches the visible page. */
 export const ORG_PEOPLE_QUERY_KEY = ['org', 'people'] as const
@@ -130,6 +132,22 @@ export function useEditOrgPersonField(): UseMutationResult<
       field === 'displayName'
         ? updateOrgPersonName(personId, value)
         : updateOrgPersonEmail(personId, value),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY })
+      // #886: an admin editing their OWN name here must see it in the header too.
+      void queryClient.invalidateQueries({ queryKey: STAFF_PROFILE_QUERY_KEY })
+    },
+  })
+}
+
+/**
+ * DELETE one person (#885). Refetches the directory on settle, including after a failure (a
+ * 404/409 means the row on screen is stale).
+ */
+export function useDeleteOrgPerson(): UseMutationResult<void, OrgPeopleError, string> {
+  const queryClient = useQueryClient()
+  return useMutation<void, OrgPeopleError, string>({
+    mutationFn: (personId: string) => deleteOrgPerson(personId),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY }),
   })
 }
