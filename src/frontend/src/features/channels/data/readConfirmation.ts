@@ -24,10 +24,18 @@
  *      its AbortSignal, which React Query makes once per fetch) takes a ticket from one global
  *      counter and records whether it is a FULL read (an item read, or a list read from its first
  *      page; a "Load more" is not: it refetches nothing already cached);
- *   2. one QueryCache listener per client sees the query's `success` action. React Query marks
- *      `setQueryData` writes `manual: true`; a real fetch result is not. A non-manual success
- *      credits the ticket of the fetch that ran (`ledger.current`) to the query's ledger when
- *      that fetch was FULL;
+ *   2. one QueryCache listener per client sees the query's actions. React Query marks
+ *      `setQueryData` writes `manual: true`; a real fetch result is not. Every `fetch` action
+ *      (a fetch starting) takes a ticket into `ledger.started` and CLEARS `ledger.current`, and
+ *      a `queryFn` call sets it, so `current` is
+ *      the record of the fetch that is running only if that fetch really called the `queryFn`.
+ *      A non-manual `success` credits `current` when it is a FULL read. A success that did not
+ *      call the `queryFn` credits NOTHING: an infinite query's "load more" with no next page
+ *      returns the old data without calling it yet dispatches a success, and it also cancels any
+ *      running read, so it must not inherit the cancelled read's ticket. As a second guard a
+ *      success whose `fetchMeta.fetchMore` is set (a load-more; `fetchMeta` is set by the
+ *      `fetch` action and kept at `success`, and a refetch after a load-more resets it) never
+ *      credits;
  *   3. a baseline records the global counter when it is created (in render). It is confirmed when
  *      the ledger's credited ticket is GREATER: the credited read began after the baseline.
  * A read already in flight at the baseline (a previous mount's refetch that another observer
@@ -41,11 +49,24 @@
  * baseline's own is in flight (a mount's observer fetch has already started by then and is joined,
  * never doubled), and `refetchOnMount: 'always'` is unchanged.
  *
+ * SELF-HEALING. The ensure-a-read check runs for a new baseline AND (in a microtask, after the
+ * cache action that caused it has finished) on every action on this query while the baseline is
+ * unconfirmed: if anything cancelled the confirming read (a `cancelQueries`, another observer's
+ * load-more), the query is idle and no read of this baseline is in flight, so one is started.
+ * It cannot loop: a FAILED read leaves the query in `status: 'error'`, which is never retried
+ * (the error state shows; the page's retry starts the next read); a cancelled read reverts to its
+ * earlier state, so it is re-read. A read that is in flight OR PAUSED (offline) and began after
+ * the baseline counts as "in flight"; a pre-baseline one, paused or not, is replaced;
+ * another observer's running load-more is waited out, not cancelled (its settle re-runs the
+ * check). Each
+ * re-read is started only when nothing of this baseline's own is running, so it also cannot
+ * double an ordinary mount's read. Once confirmed the check is a no-op.
+ *
  * Confirmation is read through `useSyncExternalStore` on the ledger, so a settle re-renders the
  * hook even when the data is structurally identical.
  */
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { Query, QueryClient, QueryKey } from '@tanstack/react-query'
 
 interface FetchRecord {
@@ -54,8 +75,13 @@ interface FetchRecord {
 }
 
 interface Ledger {
-  /** The fetch that most recently called its `queryFn` (the one a `success` belongs to). */
+  /** The running fetch, only if it has called its `queryFn` (cleared when a fetch starts). */
   current: FetchRecord | null
+  /**
+   * The latest fetch START seen (the `fetch` action), whether or not it has reached its `queryFn`
+   * (an OFFLINE fetch is paused before calling it). Only for "is a read of mine running".
+   */
+  started: { readonly ticket: number; readonly loadMore: boolean } | null
   /** The newest FULL read ticket that succeeded (0: none). */
   confirmedTicket: number
   readonly listeners: Set<() => void>
@@ -69,7 +95,7 @@ const listening = new WeakSet<QueryClient>()
 function ledgerOf(query: object): Ledger {
   let ledger = ledgers.get(query)
   if (ledger === undefined) {
-    ledger = { current: null, confirmedTicket: 0, listeners: new Set() }
+    ledger = { current: null, started: null, confirmedTicket: 0, listeners: new Set() }
     ledgers.set(query, ledger)
   }
   return ledger
@@ -79,15 +105,28 @@ function findQuery(queryClient: QueryClient, queryKey: QueryKey): Query | undefi
   return queryClient.getQueryCache().find({ queryKey, exact: true })
 }
 
-/** One cache listener per client: credits a FULL read's ticket when its fetch succeeds. */
+/** One cache listener per client: tracks the running fetch and credits a FULL read's ticket. */
 function ensureListening(queryClient: QueryClient): void {
   if (listening.has(queryClient)) return
   listening.add(queryClient)
   queryClient.getQueryCache().subscribe(event => {
-    if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return
+    if (event.type !== 'updated') return
+    if (event.action.type === 'fetch') {
+      // A fetch is starting: until it calls the `queryFn`, no record belongs to it.
+      lastTicket += 1
+      const ledger = ledgerOf(event.query)
+      ledger.current = null
+      ledger.started = {
+        ticket: lastTicket,
+        loadMore: event.action.meta?.fetchMore !== undefined,
+      }
+      return
+    }
+    if (event.action.type !== 'success' || event.action.manual) return
     const ledger = ledgers.get(event.query)
     const current = ledger?.current
     if (ledger === undefined || current === null || current === undefined || !current.full) return
+    if (event.query.state.fetchMeta?.fetchMore !== undefined) return
     if (current.ticket <= ledger.confirmedTicket) return
     ledger.confirmedTicket = current.ticket
     for (const listener of [...ledger.listeners]) listener()
@@ -123,7 +162,7 @@ interface Baseline {
   readonly ticket: number
 }
 
-export interface ReadConfirmationOptions {
+export interface ReadConfirmationOptions<TData = unknown> {
   readonly queryClient: QueryClient
   readonly queryKey: QueryKey
   /** `JSON.stringify(queryKey)`: the baseline resets when it changes. */
@@ -134,20 +173,22 @@ export interface ReadConfirmationOptions {
    * purpose (the item hook leaves a cached tombstone / not-found alone). Default: always.
    * A stable function (it is an effect dependency).
    */
-  readonly needsRead?: (cached: unknown) => boolean
+  readonly needsRead?: (cached: TData | undefined) => boolean
 }
 
 const always = (): boolean => true
 
 /**
  * `true` once a read that started after this baseline has succeeded. Also guarantees every
- * baseline gets its own confirming read: `refetchOnMount: 'always'` covers a MOUNT only (a key
- * change refetches just a STALE query), and a read in flight from before the baseline cannot
- * confirm, so when none of this baseline's own is in flight one is started (a stale in-flight
- * one is cancelled by it). Runs once per baseline, so it cannot loop; on an ordinary mount the
- * observer's own read is already running and nothing extra is started.
+ * baseline gets its own confirming read (see SELF-HEALING in the header): `refetchOnMount:
+ * 'always'` covers a MOUNT only (a key change refetches just a STALE query), and a read in flight
+ * from before the baseline cannot confirm, so when none of this baseline's own is in flight (or
+ * paused) one is started, cancelling a stale one. On an ordinary mount the observer's own read is
+ * already running and nothing extra is started.
  */
-export function useReadConfirmation(options: ReadConfirmationOptions): boolean {
+export function useReadConfirmation<TData = unknown>(
+  options: ReadConfirmationOptions<TData>,
+): boolean {
   const { queryClient, queryKey, keyId, enabled, needsRead = always } = options
   ensureListening(queryClient)
 
@@ -165,32 +206,69 @@ export function useReadConfirmation(options: ReadConfirmationOptions): boolean {
     setHeld(baseline)
   }
 
+  const baselineQuery = baseline.query
+  const subscribe = useCallback((notify: () => void) => {
+    if (baselineQuery === undefined) return () => undefined
+    const { listeners } = ledgerOf(baselineQuery)
+    listeners.add(notify)
+    return () => {
+      listeners.delete(notify)
+    }
+  }, [baselineQuery])
   const confirmedTicket = useSyncExternalStore(
-    notify => {
-      const query = baseline.query
-      if (query === undefined) return () => undefined
-      const { listeners } = ledgerOf(query)
-      listeners.add(notify)
-      return () => {
-        listeners.delete(notify)
-      }
-    },
-    () => (baseline.query === undefined ? 0 : ledgerOf(baseline.query).confirmedTicket),
+    subscribe,
+    () => (baselineQuery === undefined ? 0 : ledgerOf(baselineQuery).confirmedTicket),
   )
   const confirmed = confirmedTicket > baseline.ticket
 
   useEffect(() => {
     if (!enabled) return
-    const query = findQuery(queryClient, queryKey)
-    if (query === undefined) return
-    const ledger = ledgerOf(query)
-    if (ledger.confirmedTicket > baseline.ticket) return
-    const { state } = query
-    if (!needsRead(state.data)) return
-    const fetching = state.fetchStatus === 'fetching'
-    const own = ledger.current
-    if (fetching && own !== null && own.full && own.ticket > baseline.ticket) return
-    void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: fetching })
+    let disposed = false
+    let scheduled = false
+
+    /** Starts a read of this baseline's own when none is running. `heal`: after an action. */
+    const ensureRead = (heal: boolean): void => {
+      const query = findQuery(queryClient, queryKey)
+      if (query === undefined) return
+      const ledger = ledgerOf(query)
+      if (ledger.confirmedTicket > baseline.ticket) return
+      const { state } = query
+      if (!needsRead(state.data as TData | undefined)) return
+      // A failed read is the error state, not something to retry in a loop.
+      if (heal && state.status === 'error' && state.fetchStatus === 'idle') return
+      const running = state.fetchStatus !== 'idle' // fetching, or paused (offline)
+      // A read of this baseline's own, running or paused: one that reached its `queryFn` and is
+      // full, or one that has started but not reached it yet (a paused offline fetch).
+      const own = ledger.current
+      const ownRunning = own !== null
+        ? own.full && own.ticket > baseline.ticket
+        : ledger.started !== null && !ledger.started.loadMore
+          && ledger.started.ticket > baseline.ticket
+      if (running && ownRunning) return
+      // Another observer's "load more" is running: it is not ours to cancel, and its settle is an
+      // action on this query, so the check runs again then (and starts our read if still needed).
+      const runningLoadMore = own !== null ? !own.full : ledger.started?.loadMore === true
+      if (running && runningLoadMore) return
+      void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: running })
+    }
+
+    ensureRead(false)
+    // Self-heal: re-check after any action on this query (a cancel of the confirming read, a
+    // settle), in a microtask so the action that caused it, and a fetch it is part of, finish
+    // first and a read started meanwhile is seen as running.
+    const unsubscribe = queryClient.getQueryCache().subscribe(event => {
+      if (event.type !== 'updated' || event.query !== findQuery(queryClient, queryKey)) return
+      if (scheduled || ledgerOf(event.query).confirmedTicket > baseline.ticket) return
+      scheduled = true
+      queueMicrotask(() => {
+        scheduled = false
+        if (!disposed) ensureRead(true)
+      })
+    })
+    return () => {
+      disposed = true
+      unsubscribe()
+    }
   }, [baseline, enabled, needsRead, queryClient, queryKey])
 
   return confirmed

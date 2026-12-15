@@ -12,6 +12,7 @@
 
 import { StrictMode, type ReactNode } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { InfiniteQueryObserver, onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AxiosResponse } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
@@ -26,7 +27,9 @@ import {
   revisedFrame,
   summary,
 } from './dataTestUtils'
+import { fetchContentPage } from './contentApi'
 import { contentListKey } from './queryKeys'
+import { stampRead } from './readConfirmation'
 import { useContentList, type UseContentListParams, type UseContentListResult } from './useContentList'
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
@@ -108,8 +111,29 @@ function world() {
   const wait = (count: number) => waitFor(() => expect(server.calls.length).toBe(count))
   const settle = (index: number) => act(async () => { server.calls[index]?.resolve() })
   const fail = (index: number) => act(async () => { server.calls[index]?.reject(new Error('down')) })
+  /** A SECOND observer of the same key that is not a hook (another reader of the cache). */
+  const rawObserver = () => {
+    const filters = { outletSlug: 'newsline-7' }
+    const queryKey = contentListKey('ex-1', 'news', filters)
+    const observer = new InfiniteQueryObserver(made.client, {
+      queryKey,
+      // The same queryFn contract as the hook's (it is the query's options after this observer
+      // sets them), so its reads are stamped like the hook's own.
+      queryFn: ({ pageParam, signal }) => {
+        stampRead(made.client, queryKey, signal, pageParam === null)
+        return fetchContentPage('news', filters, pageParam, signal)
+      },
+      initialPageParam: null as string | null,
+      getNextPageParam: (last: { nextCursor: string | null }) => last.nextCursor,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    return { observer, unsubscribe }
+  }
   const cache = () => made.client.getQueryData(contentListKey('ex-1', 'news', { outletSlug: 'newsline-7' }))
-  return { connection, frames, made, truth, server, log, mount, emit, wait, settle, fail, cache }
+  return {
+    connection, frames, made, truth, server, log, mount, emit, wait, settle, fail, cache,
+    rawObserver,
+  }
 }
 
 const seen = (renders: readonly UseContentListResult[]) => JSON.stringify(renders.map(r => r.items))
@@ -423,5 +447,193 @@ describe('featured and filtered lists use the same rule', () => {
     await act(async () => { release() })
     await waitFor(() => expect(second.result.current.status).toBe('ready'))
     expect(second.result.current.items).toEqual([])
+  })
+})
+
+/** Waits until no new read has started for a moment (a re-read made by the hook has begun). */
+async function quiet(w: ReturnType<typeof world>) {
+  let last = -1
+  while (last !== w.server.calls.length) {
+    last = w.server.calls.length
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
+  }
+}
+
+describe('only a FULL read confirms: a load-more or a cancelled read never does (Gate 1 M-1, M-2)', () => {
+  /** Opens page 1 only (cache HAS a next cursor), leaves; the server then drops A. */
+  async function cachedWithNextCursor(w: ReturnType<typeof world>) {
+    const a = row('A')
+    w.truth['newsline-7'] = [[a], [row('C')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    expect(first.result.current.hasNextPage).toBe(true)
+    first.unmount()
+    w.truth['newsline-7'] = [[row('B')], [row('C')]]
+    w.server.hold = true
+    w.server.all = 0
+    return a
+  }
+  const lastFull = (w: ReturnType<typeof world>) =>
+    w.server.calls.map((c, i) => ({ c, i })).filter(({ c }) => c.cursor === null).pop()
+
+  it('the hook\'s own fetchNextPage is inert while unconfirmed (no read, no rows, hasNextPage false)', async () => {
+    const w = world()
+    await cachedWithNextCursor(w)
+    const mark = w.log.length
+    const second = w.mount()
+    await w.wait(1)
+    expect(second.result.current.hasNextPage).toBe(false)
+    await act(async () => { await second.result.current.fetchNextPage() })
+    expect(w.server.calls).toHaveLength(1) // it did not cancel the confirming read or read page 2
+    expect(second.result.current.status).toBe('loading')
+    await w.settle(0)
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(w.log.slice(mark).every(r => r.hasNextPage === false || r.status === 'ready')).toBe(true)
+    expect(headlines(second.result.current)).toEqual(['Headline B', 'Headline C'].slice(0, 1))
+  })
+
+  it('a load-more by another observer (cursor present) cancels the confirming read but never confirms', async () => {
+    const w = world()
+    const a = await cachedWithNextCursor(w)
+    const mark = w.log.length
+    const second = w.mount()
+    await w.wait(1)
+    const raw = w.rawObserver()
+    await act(async () => { void raw.observer.fetchNextPage() })
+    // Resolve every read made so far (the cancelled ones are ignored): still nothing confirmed
+    // unless a FULL read after the baseline lands.
+    await act(async () => { for (const call of w.server.calls) call.resolve() })
+    expect(seen(w.log.slice(mark))).not.toContain(a.headline)
+    // the load-more settled, so the hook re-read (self-heal) its cancelled confirming read
+    await quiet(w)
+    expect(w.server.calls.length).toBeGreaterThan(2)
+    expect(second.result.current.status).toBe('loading')
+    expect(second.result.current.items).toEqual([])
+    const full = lastFull(w)
+    expect(full?.i).toBe(w.server.calls.length - 1)
+    // The full read refetches both cached pages: settle each as it is asked for.
+    for (let round = 0; round < 4 && second.result.current.status !== 'ready'; round += 1) {
+      const from = w.server.calls.findIndex(c => c === full?.c)
+      await act(async () => { for (const call of w.server.calls.slice(from)) call.resolve() })
+      await quiet(w)
+    }
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(seen(w.log.slice(mark))).not.toContain(a.headline)
+    expect(headlines(second.result.current)).toContain('Headline B')
+    raw.unsubscribe()
+  })
+
+  it('an EMPTY load-more by another observer cancels the confirming read and must not credit it', async () => {
+    const w = world()
+    const a = row('A')
+    w.truth['newsline-7'] = [[a, row('X')]] // one page, nextCursor null: a load-more is empty
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.truth['newsline-7'] = [[row('X')]] // A retracted while away
+    w.server.hold = true
+    const mark = w.log.length
+    const second = w.mount()
+    await w.wait(1) // the confirming read B, held with a stale... no: A is already gone in B
+    const raw = w.rawObserver()
+    // Make B's snapshot stale on purpose: an older read that still carries A is the cached data.
+    // No next page: a success that never calls the queryFn.
+    await act(async () => { void raw.observer.fetchNextPage() })
+    await quiet(w)
+    expect(w.server.calls.length).toBeGreaterThan(1) // self-heal re-read
+    expect(second.result.current.status).toBe('loading')
+    expect(second.result.current.items).toEqual([])
+    expect(seen(w.log.slice(mark))).not.toContain(a.headline)
+    expect(seen(w.log.slice(mark))).not.toContain('Secret dek A')
+    const full = lastFull(w)
+    expect(full?.i).toBe(w.server.calls.length - 1)
+    await act(async () => { full?.c.resolve() })
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(seen(w.log.slice(mark))).not.toContain(a.headline)
+    raw.unsubscribe()
+  })
+
+  it('a load-more made by ANOTHER HOOK instance does not confirm a baseline whose read failed', async () => {
+    const w = world()
+    const a = row('A')
+    w.truth['newsline-7'] = [[a], [row('C')]]
+    const h1 = w.mount()
+    await waitFor(() => expect(h1.result.current.status).toBe('ready'))
+    w.truth['newsline-7'] = [[row('B')], [row('C')]] // A retracted; h1 never heard
+    w.server.hold = true
+    const h2Log: UseContentListResult[] = []
+    const h2 = w.mount(PARAMS, h2Log)
+    await w.wait(1)
+    await w.fail(0)
+    await waitFor(() => expect(h2.result.current.status).toBe('error'))
+    // h1 is confirmed and loads more: a successful non-full read of the same query.
+    w.server.hold = false
+    await act(async () => { await h1.result.current.fetchNextPage() })
+    // h2 must not be confirmed by it: it never shows A (its cache still holds A on page 1).
+    expect(seen(h2Log)).not.toContain(a.headline)
+    expect(seen(h2Log)).not.toContain('Secret dek A')
+    await waitFor(() => expect(h2.result.current.status).toBe('ready'))
+    expect(seen(h2Log)).not.toContain(a.headline)
+  })
+})
+
+describe('self-healing: a cancelled confirming read is re-read, a failed one is not', () => {
+  it('an external cancel of the confirming read recovers to rows with no frame', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A'), row('B')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.server.hold = true
+    const second = w.mount()
+    await w.wait(1)
+    await act(async () => {
+      await w.made.client.cancelQueries({ queryKey: contentListKey('ex-1', 'news', { outletSlug: 'newsline-7' }) })
+    })
+    await w.wait(2) // re-read started by the hook itself
+    expect(second.result.current.status).toBe('loading')
+    await w.settle(1)
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(second.result.current.items).toHaveLength(2)
+  })
+
+  it('a FAILED confirming read surfaces as error and is not retried in a loop', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.server.hold = true
+    const second = w.mount()
+    await w.wait(1)
+    await w.fail(0)
+    await waitFor(() => expect(second.result.current.status).toBe('error'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(w.server.calls).toHaveLength(1)
+    expect(second.result.current.status).toBe('error')
+  })
+
+  it('offline: a pre-baseline fetch PAUSED by another observer is replaced; it confirms once online', async () => {
+    const w = world()
+    const a = row('A')
+    w.truth['newsline-7'] = [[a, row('B')]]
+    const keeper = w.mount()
+    await waitFor(() => expect(keeper.result.current.status).toBe('ready'))
+    onlineManager.setOnline(false)
+    try {
+      act(() => { void keeper.result.current.refetch() }) // pauses before reaching the transport
+      w.truth['newsline-7'] = [[row('B')]]
+      const lateLog: UseContentListResult[] = []
+      const late = w.mount(PARAMS, lateLog)
+      await act(async () => { await Promise.resolve() })
+      expect(late.result.current.status).toBe('loading')
+      expect(late.result.current.items).toEqual([])
+      onlineManager.setOnline(true)
+      await waitFor(() => expect(late.result.current.status).toBe('ready'))
+      expect(headlines(late.result.current)).toEqual(['Headline B'])
+      expect(seen(lateLog)).not.toContain(a.headline)
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 })

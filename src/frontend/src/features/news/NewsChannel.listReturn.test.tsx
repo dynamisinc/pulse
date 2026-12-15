@@ -50,14 +50,26 @@ function record(container: HTMLElement) {
   const observer = new MutationObserver(records => {
     for (const entry of records) {
       for (const node of entry.addedNodes) added.push(node.textContent ?? '')
-      if (entry.type === 'characterData') added.push(entry.target.textContent ?? '')
+      // A text node inserted and changed before this callback ran: keep what it held BEFORE the
+      // change too (`oldValue`), not only what it holds now.
+      if (entry.type === 'characterData') {
+        added.push(entry.target.textContent ?? '', entry.oldValue ?? '')
+      }
     }
   })
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+  observer.observe(document.body, {
+    childList: true, subtree: true, characterData: true, characterDataOldValue: true,
+  })
   const region = container.querySelector('[data-news-channel] > [aria-live="polite"]') as HTMLElement
   const announced: string[] = []
-  const regionObserver = new MutationObserver(() => announced.push(region.textContent ?? ''))
-  regionObserver.observe(region, { childList: true, subtree: true, characterData: true })
+  const announcedBefore: string[] = []
+  const regionObserver = new MutationObserver(records => {
+    announced.push(region.textContent ?? '')
+    for (const entry of records) if (entry.oldValue !== null) announcedBefore.push(entry.oldValue)
+  })
+  regionObserver.observe(region, {
+    childList: true, subtree: true, characterData: true, characterDataOldValue: true,
+  })
   const titles: string[] = []
   const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'title')
   Object.defineProperty(document, 'title', {
@@ -72,6 +84,7 @@ function record(container: HTMLElement) {
     added,
     titles,
     announced,
+    announcedBefore,
     stop: () => {
       observer.takeRecords()
       observer.disconnect()
@@ -158,7 +171,7 @@ async function run(page: Page, how: How, read: Read) {
     expect(text).not.toMatch(/new stor/i)
   }
   for (const title of rec.titles) expect(title).not.toContain(a.headline)
-  for (const text of rec.announced) {
+  for (const text of [...rec.announced, ...rec.announcedBefore]) {
     expect(text).not.toContain(a.headline)
     expect(text).not.toMatch(/new stor/i)
   }

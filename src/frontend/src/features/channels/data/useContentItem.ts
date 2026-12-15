@@ -224,8 +224,7 @@ export function useContentItem(
 }
 
 /** A cached published item (or nothing cached yet) needs this baseline's own confirming read. */
-function needsConfirmingRead(cached: unknown): boolean {
+function needsConfirmingRead(cached: ContentReadResult | undefined): boolean {
   if (cached === undefined) return true
-  const result = cached as ContentReadResult
-  return result.status === 'found' && result.content.state === 'published'
+  return cached.status === 'found' && cached.content.state === 'published'
 }

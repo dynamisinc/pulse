@@ -219,9 +219,10 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   refetches every page the reader had loaded, so it grows with "Load more" depth) and offline it
   stays loading/error. Arrivals: the page remounts, so `useHomeArrivals` takes its baseline from
   the first confirmed rows, exactly like a first visit: no "N new stories" for rows the reader had
-  already seen. Scroll: the app has no scroll restoration on news pages, so only the browser's
-  own restore on Back could ever have worked, and it needs the rows in the first paint; that is
-  now lost (the page is short while loading), so a Back lands at the top. Not built here.
+  already seen. Scroll: nothing in the app restores scroll on news pages (no
+  `<ScrollRestoration>`, no `history.scrollRestoration` setting). What is known: the rows are no
+  longer in the first paint on return, so any native scroll restore that did work will now land
+  at the top. Not verified in a browser; no restoration built here.
 
 ## Follow-up for the backend validator (skin overrides, story 08 keys)
 
