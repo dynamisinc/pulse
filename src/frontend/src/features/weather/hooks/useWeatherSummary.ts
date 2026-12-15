@@ -4,7 +4,13 @@
  * `useWeatherSummary(zone?)`: the portal widget's summary (weather-source story
  * 03, #754; `GET /api/weather/summary?zone=`). A plain read hook; story 10 adds
  * its refetch on top. Result: `{ status, summary, isFetching, error, refetch }`
- * with the same status vocabulary as `useWeatherSite`. Participant world; no UI.
+ * with the same status vocabulary as `useWeatherSite`.
+ *
+ * CACHED HEADLINES (M-1): the default read can show a cached `top.headline` for up to 60 s (the
+ * app `staleTime`). Any consumer that shows it (story 10's tile) must use the same
+ * read-confirmation
+ * recipe as the site (README, "Layering read confirmation"); `status: 'ready'` alone is not
+ * safe. Participant world; no UI.
  */
 
 import { useExerciseContext } from '@/core/exerciseContext'

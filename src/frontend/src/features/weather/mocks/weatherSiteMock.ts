@@ -43,8 +43,8 @@ function respond(config: InternalAxiosRequestConfig, status: number, data: unkno
 function zoneParam(config: InternalAxiosRequestConfig, url: URL): string | null {
   const params = config.params as Record<string, unknown> | undefined
   const fromParams = params?.zone
-  if (fromParams !== undefined && fromParams !== null) return String(fromParams)
-  return url.searchParams.get('zone')
+  if (fromParams !== undefined && fromParams !== null) return String(fromParams) || null
+  return url.searchParams.get('zone') || null
 }
 
 function route(config: InternalAxiosRequestConfig): [number, unknown] {

@@ -15,6 +15,9 @@
  * for invalidating every weather read at once and matches no foundation key.
  */
 
+import { useMemo } from 'react'
+import { useExerciseContext } from '@/core/exerciseContext'
+
 export const weatherReadKey = (exerciseId: string) => ['channels', exerciseId, 'weather', 'read'] as const
 
 export const weatherSiteKey = (exerciseId: string, zone: string | null) =>
@@ -25,3 +28,18 @@ export const weatherSummaryKey = (exerciseId: string, zone: string | null) =>
 
 export const weatherZonesKey = (exerciseId: string) =>
   [...weatherReadKey(exerciseId), 'zones'] as const
+
+/**
+ * The site / summary key, MEMOIZED: the key builders return a new array every call, and a consumer
+ * that layers `useReadConfirmation` (which watches the key) should hand it one stable identity.
+ * `''` means the default zone, as in `useWeatherSite`.
+ */
+export function useWeatherSiteKey(zone?: string) {
+  const { exerciseId } = useExerciseContext()
+  return useMemo(() => weatherSiteKey(exerciseId, zone || null), [exerciseId, zone])
+}
+
+export function useWeatherSummaryKey(zone?: string) {
+  const { exerciseId } = useExerciseContext()
+  return useMemo(() => weatherSummaryKey(exerciseId, zone || null), [exerciseId, zone])
+}
