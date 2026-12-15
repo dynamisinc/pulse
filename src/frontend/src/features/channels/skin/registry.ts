@@ -59,7 +59,7 @@ export type SkinExtKeySpec =
    */
   | {
     readonly type: 'color'
-    readonly against?: SkinExtGround | readonly SkinExtGround[]
+    readonly against?: SkinExtGround | readonly [SkinExtGround, ...SkinExtGround[]]
     readonly large?: boolean
   }
 

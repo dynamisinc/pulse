@@ -155,6 +155,14 @@ describe('finalizeSkinTokens', () => {
     expect(clamp.ext?.news?.both).toBe('#1b2733')
   })
 
+  it('an empty list of grounds does not compile (there must be a ground to check against)', () => {
+    registerSkinExtension('news', {
+      // @ts-expect-error an `against` list must name at least one ground
+      keys: { none: { type: 'color', against: [] } },
+    })
+    expect(true).toBe(true)
+  })
+
   it('measures the ext cap in UTF-8 bytes, not characters', () => {
     const keys = Object.fromEntries('abcdefgh'.split('').map(k => [k, { type: 'string' as const }]))
     registerSkinExtension('portal', { keys })
