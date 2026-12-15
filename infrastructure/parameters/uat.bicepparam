@@ -31,8 +31,8 @@ param location = 'centralus'
 // or access key exists), and the App Service's managed identity granted "Communication and Email Service
 // Owner" on the Communication Service. Same deploy-SP role-assignment prerequisite and the same ~10 minute
 // propagation wait as storage. The app settings Email__Endpoint + Email__SenderAddress switch the roster's
-// "Email links" on AND the staff mailer (#895): staff invites, admin resets, the ops first-admin invite and forgot
-// password are then emailed, and re-invites / invite-this-person / the ops routes stop returning the link (CR-001).
+// "Email links" on AND the staff mailer (#895): staff invites, admin resets and the ops first-admin invite (and forgot
+// password, once #576 lands) are then emailed, and re-invites / invite-this-person / the ops routes stop returning the link (CR-001).
 // Email__SupportAddress (webapp.bicep default) is the footer of every credential email. Azure-managed domains are capped at 5 emails/minute and 10/hour per subscription (not
 // raisable): fine for UAT testers, not for a real StartEx (that needs a verified custom domain + quota).
 param deployMonitoring = true

@@ -16,9 +16,9 @@ public enum CredentialMailTemplate
     AdminReset,
 
     /// <summary>
-    /// The person asked to reset their own password (forgot password, #576). Neutral wording with no product name, so a
-    /// participant-world reset (the brand's sign-in page) can use it too without breaking fiction. Also the template of a
-    /// <c>reset</c> mail that names none.
+    /// The person asked to reset their own password (forgot password, #576). Neutral wording with no product name; a
+    /// participant-world reset also sets <see cref="CredentialMail.ParticipantWorld"/> so the support footer is dropped.
+    /// Also the template of a <c>reset</c> mail that names none.
     /// </summary>
     PasswordReset,
 }

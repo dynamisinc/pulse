@@ -218,7 +218,8 @@ and any earlier link stops working.
 > address and is **not shown to you** for **Invite**, **Send invite**, and **Invite person** when that
 > person is already in the directory. **Invite person** for someone new still shows you the link, and
 > also emails it. If Pulse says the email could not be sent, try again later: no link was shown, and
-> the person needs a new invite. The email comes from a `DoNotReply@…azurecomm.net` address, so ask
+> the person needs a new invite. On UAT the sender allows about 5 emails a minute and 10 an hour, shared
+> with participant **Email links**, so avoid inviting people straight after a roster email batch. The email comes from a `DoNotReply@…azurecomm.net` address, so ask
 > the person to check their junk folder if it does not arrive.
 >
 > **Where Pulse does not send email**, the invite link is shown to you, the admin who made it.

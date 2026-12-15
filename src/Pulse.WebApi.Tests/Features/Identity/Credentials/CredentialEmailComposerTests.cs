@@ -52,13 +52,58 @@ public sealed class CredentialEmailComposerTests
     }
 
     [Fact]
-    public void ThePasswordResetTemplate_NamesNoProduct_SoAParticipantResetKeepsTheFiction()
+    public void AParticipantWorldReset_NamesNoProduct_AndDropsTheSupportFooter_SoItKeepsTheFiction()
     {
-        var message = CredentialEmailComposer.Compose(Mail(CredentialMailTemplate.PasswordReset, organization: null), supportAddress: null);
+        var mail = new CredentialMail
+        {
+            Purpose = CredentialTokenPurposes.Reset,
+            Template = CredentialMailTemplate.PasswordReset,
+            ParticipantWorld = true,
+            RecipientAddress = Recipient,
+            Link = "https://coastal-surge.example/reset#token=AbCdEfGhIjKlMnOpQrSt_-",
+        };
 
-        message.Subject.Should().NotContain("Pulse");
-        message.PlainTextBody.Should().NotContain("Pulse");
-        message.HtmlBody.Should().NotContain("Pulse");
+        var message = CredentialEmailComposer.Compose(mail, Support);
+
+        foreach (var part in new[] { message.Subject, message.PlainTextBody, message.HtmlBody })
+        {
+            part.Should().NotContainEquivalentOf("pulse").And.NotContain(Support);
+        }
+    }
+
+    [Fact]
+    public void AStaffPasswordReset_KeepsTheSupportFooter()
+    {
+        var message = CredentialEmailComposer.Compose(Mail(CredentialMailTemplate.PasswordReset, Org), Support);
+
+        message.PlainTextBody.Should().Contain(Support);
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("ftp://pulse-uat.cobrasoftware.com/x")]
+    [InlineData("/staff/invite#token=relative")]
+    public void ALinkThatIsNotAnAbsoluteWebUrl_IsNeverRendered(string link)
+    {
+        var mail = new CredentialMail { Purpose = CredentialTokenPurposes.Invite, RecipientAddress = Recipient, Link = link };
+
+        CredentialEmailComposer.LinksOf(mail).Should().BeEmpty();
+        var act = () => CredentialEmailComposer.Compose(mail, Support);
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void AMultiLinkMailWhoseLinksAreAllUnusable_HasNoLinks_EvenIfLinkIsSet()
+    {
+        var mail = new CredentialMail
+        {
+            Purpose = CredentialTokenPurposes.Reset,
+            RecipientAddress = Recipient,
+            Link = Link,
+            Links = [new CredentialMailLink("Org", "\r\n"), new CredentialMailLink("Other", "javascript:x")],
+        };
+
+        CredentialEmailComposer.LinksOf(mail).Should().BeEmpty("the labelled list is what the mail would render");
     }
 
     [Fact]

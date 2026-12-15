@@ -153,8 +153,9 @@ a custom domain can come later through the `emailCustomDomain` parameter.
 - forgot password (#576, once it lands).
 
 Each credential email names the **organization only**, never an exercise (#376), and ends with
-`Email__SupportAddress` (`webapp.bicep` default `pulse-support@cobrasoftware.com`). The forgot-password wording names no
-product, so a participant reset keeps the fiction.
+`Email__SupportAddress` (`webapp.bicep` default `pulse-support@cobrasoftware.com`). Confirm that mailbox is monitored
+before turning email on. The forgot-password wording names no product, and a mail marked participant-world
+(`CredentialMail.ParticipantWorld`) also drops the support footer, so a participant reset keeps the fiction.
 
 **The switch.** A host is "configured" when `Email__Endpoint` is an absolute `https` URL and `Email__SenderAddress` is
 a bare address (the participant mailer's rule). Bicep sets both only when `deployCommunication = true`. With either
@@ -174,7 +175,8 @@ address they invite.
 
 **Limits and failures.** Azure-managed domains allow **5 emails a minute and 10 an hour per subscription** (not
 raisable), shared by participant and staff mail. A throttled or refused send is reported to the admin as "could not be
-sent" (`emailed: false`), and with CR-001 the link was not returned, so send a new invite later. The App Service
+sent" (`emailed: false`). On the CR-001 paths the link was not returned either, so send a new invite later (a brand-new
+**Invite person** still shows its link). The App Service
 identity's send role takes about 10 minutes to propagate after the first deploy; until then every send fails with a
 `credential` status in the log.
 

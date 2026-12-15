@@ -56,6 +56,12 @@ public sealed class CredentialMail
     /// </summary>
     public string? OrganizationName { get; init; }
 
+    /// <summary>
+    /// #895: <c>true</c> for a participant-world mail (a participant's own password reset). The email then carries nothing
+    /// from the staff world: no product name and no support footer (whose address names Pulse), so it keeps the fiction.
+    /// </summary>
+    public bool ParticipantWorld { get; init; }
+
     /// <summary>The one recipient address.</summary>
     public required string RecipientAddress { get; init; }
 

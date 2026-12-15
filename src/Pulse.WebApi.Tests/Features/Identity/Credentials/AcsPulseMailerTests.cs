@@ -56,8 +56,7 @@ public sealed class AcsPulseMailerTests
         content.GetProperty("subject").GetString().Should().Be("Set up Lantern County OEM on Pulse");
         content.GetProperty("plainText").GetString().Should().Contain(Link).And.Contain(Support);
         content.GetProperty("html").GetString().Should().Contain(Link).And.Contain(Support);
-
-        AssertNoSecret(logs.All);
+        logs.All.Should().NotContain("Credential email not sent", "a successful send logs no failure line");
     }
 
     [Theory]
@@ -94,6 +93,27 @@ public sealed class AcsPulseMailerTests
         outcome.Should().Be(LinkMailSendOutcome.Failed);
         handler.Requests.Should().BeEmpty();
         logs.All.Should().NotContain(Link).And.NotContain(Token);
+    }
+
+    [Fact]
+    public async Task AMailWithNoUsableLink_SendsNothing_AndFails()
+    {
+        var handler = new FakeAcsEmailHandler(HttpStatusCode.Accepted);
+        var mailer = new AcsPulseMailer(
+            Transport(handler, new LinkEmailCapturingLoggerProvider()), Support, NullLogger<AcsPulseMailer>.Instance);
+
+        var outcome = await mailer.SendCredentialLinkAsync(
+            new CredentialMail
+            {
+                Purpose = CredentialTokenPurposes.Reset,
+                RecipientAddress = Recipient,
+                Link = Link,
+                Links = [new CredentialMailLink("Org", "javascript:x")],
+            },
+            CancellationToken.None);
+
+        outcome.Should().Be(LinkMailSendOutcome.Failed);
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]

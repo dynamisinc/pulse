@@ -26,8 +26,9 @@ using Pulse.WebApi.Features.Identity.LinkEmail;
 /// </para>
 /// <para>
 /// <b>Wording by world.</b> The invite and admin-reset templates are staff-only and say "Pulse". The
-/// <see cref="CredentialMailTemplate.PasswordReset"/> template names no product, so a participant-world reset can use it
-/// without breaking fiction.
+/// <see cref="CredentialMailTemplate.PasswordReset"/> template names no product; with
+/// <see cref="CredentialMail.ParticipantWorld"/> it also drops the support footer (its address names Pulse), so a
+/// participant-world reset keeps the fiction.
 /// </para>
 /// </remarks>
 public static class CredentialEmailComposer
@@ -64,7 +65,13 @@ public static class CredentialEmailComposer
 
         var organization = Bounded(LinkEmailComposer.ToSingleLine(mail.OrganizationName ?? string.Empty), MaxOrganizationNameLength);
         var links = LinksOf(mail);
-        var support = string.IsNullOrWhiteSpace(supportAddress) ? null : supportAddress.Trim();
+        if (links.Count == 0)
+        {
+            throw new ArgumentException("The mail has no usable link.", nameof(mail));
+        }
+
+        // The support footer is staff-world: its address names Pulse, so a participant-world mail never carries it.
+        var support = mail.ParticipantWorld || string.IsNullOrWhiteSpace(supportAddress) ? null : supportAddress.Trim();
         var text = Texts(TemplateOf(mail), organization, links.Count > 1);
 
         return new LinkEmailMessage
@@ -97,19 +104,28 @@ public static class CredentialEmailComposer
         return Unit(Math.Ceiling(lifetime.TotalMinutes), "minute");
     }
 
-    /// <summary>The links to render: the labelled list when there is one, else the single link with no label.</summary>
-    private static List<(string Label, string Url)> LinksOf(CredentialMail mail)
+    /// <summary>
+    /// The links to render: the labelled list when there is one, else the single link with no label. Only absolute
+    /// <c>http(s)</c> URLs survive (every link is server-built, so this is defence in depth: no other scheme can reach an
+    /// <c>href</c>). Empty when nothing usable is left: the mailer then sends nothing.
+    /// </summary>
+    /// <param name="mail">The mail.</param>
+    /// <returns>The usable links, in order.</returns>
+    public static IReadOnlyList<(string Label, string Url)> LinksOf(CredentialMail mail)
     {
-        if (mail.Links is { Count: > 0 } labelled)
-        {
-            return labelled
-                .Select(l => (Bounded(LinkEmailComposer.ToSingleLine(l.Label ?? string.Empty), MaxLinkLabelLength), LinkEmailComposer.ToSingleLine(l.Link)))
-                .Where(l => l.Item2.Length > 0)
-                .ToList();
-        }
+        ArgumentNullException.ThrowIfNull(mail);
+        var candidates = mail.Links is { Count: > 0 } labelled
+            ? labelled.Select(l => (Label: l.Label ?? string.Empty, Url: l.Link ?? string.Empty))
+            : [(Label: string.Empty, Url: mail.Link ?? string.Empty)];
 
-        return [(string.Empty, LinkEmailComposer.ToSingleLine(mail.Link))];
+        return candidates
+            .Select(l => (Label: Bounded(LinkEmailComposer.ToSingleLine(l.Label), MaxLinkLabelLength), Url: LinkEmailComposer.ToSingleLine(l.Url)))
+            .Where(l => IsWebUrl(l.Url))
+            .ToList();
     }
+
+    private static bool IsWebUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private static TemplateText Texts(CredentialMailTemplate template, string organization, bool several)
     {
@@ -157,7 +173,7 @@ public static class CredentialEmailComposer
         };
     }
 
-    private static string Html(TemplateText text, List<(string Label, string Url)> links, string? support)
+    private static string Html(TemplateText text, IReadOnlyList<(string Label, string Url)> links, string? support)
     {
         var encoder = HtmlEncoder.Default;
         var body = new StringBuilder();
@@ -191,7 +207,7 @@ public static class CredentialEmailComposer
         return body.ToString();
     }
 
-    private static string PlainText(TemplateText text, List<(string Label, string Url)> links, string? support)
+    private static string PlainText(TemplateText text, IReadOnlyList<(string Label, string Url)> links, string? support)
     {
         var lines = new List<string> { "Hello,", string.Empty, text.Lead, string.Empty, text.Action, string.Empty };
         foreach (var (label, url) in links)
