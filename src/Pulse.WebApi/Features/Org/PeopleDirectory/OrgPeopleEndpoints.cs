@@ -24,6 +24,9 @@ using Pulse.WebApi.Features.Realtime;
 ///   name and email since #884).</description></item>
 ///   <item><description><c>DELETE /api/org/people/{personId}</c> — soft-delete the person, history kept (#885,
 ///   <see cref="OrgPersonDeletionService"/>): 204.</description></item>
+///   <item><description><c>GET</c> / <c>PATCH /api/staff/me</c> — the signed-in staff member's OWN profile; the PATCH
+///   takes <c>{ "displayName": string }</c> (#886, <see cref="StaffProfileService"/>). Open to every staff-world session,
+///   not org-admin only; takes no id.</description></item>
 ///   <item><description><c>POST /api/org/people/invite</c> — <c>{ "email", "displayName" }</c>: create (or reuse) the person
 ///   and issue a single-use invite link, returned once (#575b, <see cref="OrgInviteService"/>). <c>Cache-Control:
 ///   no-store</c>, including the filter's 401/403. Takes no id, so it is not on <see cref="PersonIdRoutes"/>.</description></item>
@@ -52,6 +55,12 @@ public static class OrgPeopleEndpoints
     /// <summary>The org admin's staff invite (#575b).</summary>
     public const string InviteRoute = "/api/org/people/invite";
 
+    /// <summary>
+    /// The signed-in staff member's OWN profile (#886): <c>GET</c> reads it, <c>PATCH</c> changes the display name. Takes
+    /// no id (the person is the caller's own), so it is not on <see cref="PersonIdRoutes"/>.
+    /// </summary>
+    public const string StaffProfileRoute = "/api/staff/me";
+
     /// <summary>Invite an existing person of the caller's organization by id (#849).</summary>
     public const string PersonInviteRoute = "/api/org/people/{personId:guid}/invite";
 
@@ -75,6 +84,9 @@ public static class OrgPeopleEndpoints
         // #885: the person delete stages the enrollment removals through EnrollmentService (AddEnrollments registers
         // it, with its swamped-mode and exercise-context dependencies) in the same scoped unit of work.
         services.AddScoped<OrgPersonDeletionService>();
+
+        // #886: the staff member's own profile (display name self-service).
+        services.AddScoped<StaffProfileService>();
 
         // Converge with the slices that already register these (TryAdd: same singletons / scoped services, any order).
         services.TryAddSingleton(TimeProvider.System);
@@ -118,8 +130,40 @@ public static class OrgPeopleEndpoints
             .AddEndpointFilter<NoStoreEndpointFilter>()
             .AddEndpointFilter(OrgAdminAuthorizationFilter.OrgAdminOnly);
 
+        // #886: every staff-world session (planner, controller, evaluator, org admin) reads and edits its OWN name. The
+        // service resolves the staff caller itself: a participant or read-only session resolves none and is a 401, like
+        // StaffWorldSessionFilter's answer on the other self-service staff routes.
+        // no-store: the answer is the caller's personal data (Sonnet review 4).
+        endpoints.MapGet(StaffProfileRoute, GetStaffProfileAsync)
+            .AddEndpointFilter<NoStoreEndpointFilter>();
+        endpoints.MapPatch(StaffProfileRoute, UpdateStaffProfileAsync)
+            .AddEndpointFilter<NoStoreEndpointFilter>();
+
         return endpoints;
     }
+
+    private static async Task<IResult> GetStaffProfileAsync(
+        [FromServices] StaffProfileService service,
+        CancellationToken cancellationToken) =>
+        ToProfileResult(await service.GetAsync(cancellationToken));
+
+    private static async Task<IResult> UpdateStaffProfileAsync(
+        [FromBody] UpdateStaffProfileRequest? request,
+        [FromServices] StaffProfileService service,
+        CancellationToken cancellationToken) =>
+        ToProfileResult(await service.UpdateAsync(request, cancellationToken));
+
+    private static IResult ToProfileResult(StaffProfileResult result) => result.Outcome switch
+    {
+        StaffProfileOutcome.Ok when result.Profile is { } profile => Results.Ok(profile),
+        StaffProfileOutcome.Invalid => Results.BadRequest(new OrgPeopleErrorDto { Error = result.Error ?? StaffProfileService.InvalidRequestError }),
+        StaffProfileOutcome.Unauthenticated => Results.Unauthorized(),
+        StaffProfileOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+        StaffProfileOutcome.Conflict => Results.Conflict(new OrgPeopleErrorDto { Error = result.Error ?? string.Empty }),
+
+        // Unreachable: an Ok outcome always carries the profile. Fail closed.
+        _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+    };
 
     private static async Task<IResult> ListAsync(
         [FromQuery] string? search,

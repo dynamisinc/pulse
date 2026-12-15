@@ -32,6 +32,7 @@ refuses it and nothing changes.
 | Turn Swamped mode off, lower autonomy, use the engine switch | No | No | Yes | No |
 | Read the console and feeds | Only through an enrollment | Yes | Yes | Yes |
 | Open the **Exercise Report** screen | Only through a controller or evaluator enrollment | No | Yes | Yes |
+| Change your own display name ([how](#changing-your-own-name)) | Yes | Yes | Yes | Yes |
 
 Pulse hides the controls your role cannot use, or shows them disabled with the reason in words. For
 example, a controller who is not the lead sees a raise control greyed out with "Only the lead controller can
@@ -46,6 +47,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 
 **On this page**
 
+- [Changing your own name](#changing-your-own-name)
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
@@ -56,6 +58,28 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Importing a Cadence MSEL (run sheet)](#importing-a-cadence-msel-run-sheet)
 - [Pre-exercise checklist](#pre-exercise-checklist)
 - [After the exercise](#after-the-exercise)
+
+---
+
+## Changing your own name
+
+Every staff member (planner, controller, evaluator or org admin) can correct their own display name. The
+name is what other staff see in the console header, in **People** and in exercise reports.
+
+1. In the staff header, select the account button with your name on it (next to **Sign out**). On a
+   narrow portrait screen it shows only a person icon.
+2. Select **Edit my name**.
+3. Type your name (required, up to 200 characters) and select **Save**.
+
+The header shows the new name straight away; you stay signed in. If Pulse cannot save it, the dialog
+says why in words, for example when the name is blank.
+
+If you sign in through a Dynamis account, the dialog also says that your next Dynamis sign-in may
+replace the name in exercise reports with the name on your Dynamis account. Your name in Pulse stays
+as you set it.
+
+You cannot change your own email or password here. Ask an org admin to correct your email (see
+[Correcting a person's name or email](#correcting-a-persons-name-or-email)).
 
 ---
 
@@ -221,7 +245,7 @@ Select **Edit details** on a person's row to correct their **Display name** or *
 - **Someone with no email.** You can add one here, but **Invite** is usually better: it saves the email
   and gives you their invite link in one step. After you add an email here, the row shows **Send invite**.
 
-Staff cannot yet change their own display name; an org admin does it for them here.
+Staff can also change their own display name: see [Changing your own name](#changing-your-own-name).
 
 ### Deleting a person
 
