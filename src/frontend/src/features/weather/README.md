@@ -79,12 +79,11 @@ cancelled while the reader was away would show. Rendering must gate on the confi
 ```ts
 const queryClient = useQueryClient()
 const queryKey = useWeatherSiteKey(zone)            // memoized: one identity per exercise + zone
-const keyId = JSON.stringify(queryKey)
 const site = useWeatherSite(zone, {
   onRead: (signal, key) => stampRead(queryClient, key, signal, true),
   refetchOnMount: 'always',
 })
-const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, keyId, enabled: true })
+const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabled: true })
 // render site.site only when confirmed; show the error state when failed; otherwise loading
 ```
 

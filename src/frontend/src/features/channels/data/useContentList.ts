@@ -246,7 +246,7 @@ export function useContentList(
   // after this baseline (mount, key change, recreated query) has SUCCEEDED. Frames merged
   // meanwhile still write the cache, but nothing shows and the confirming read's result wins.
   const { confirmed, failed } = useReadConfirmation({
-    queryClient, queryKey, keyId, enabled: true,
+    queryClient, queryKey, enabled: true,
   })
   const cachedPages = query.data?.pages
   const notFound = cachedPages?.[0]?.notFound === true

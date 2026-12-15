@@ -225,12 +225,11 @@ describe('the read-confirmation recipe (README) against a failing read', () => {
       () => {
         const queryClient = useQueryClient()
         const queryKey = useWeatherSiteKey('harbor-point')
-        const keyId = JSON.stringify(queryKey)
         const site = useWeatherSite('harbor-point', {
           onRead: (signal, key) => stampRead(queryClient, key, signal, true),
           refetchOnMount: 'always',
         })
-        const confirmation = useReadConfirmation({ queryClient, queryKey, keyId, enabled: true })
+        const confirmation = useReadConfirmation({ queryClient, queryKey, enabled: true })
         return { ...confirmation, status: site.status }
       },
       { wrapper: Wrapper },
