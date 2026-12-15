@@ -269,9 +269,13 @@ public sealed class StaffLoginService
         // changed person is refused here and a removed enrollment is not found below; a change that locks after this
         // waits for the commit and its sweep sees this session. See PersonSessionLock.
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var verifiedPasswordHash = passwordPerson is not null && passwordPerson.Id == staffUser.Id ? passwordPerson.PasswordHash : null;
+        var verifiedByPassword = passwordPerson is not null && passwordPerson.Id == staffUser.Id;
+        var verifiedPasswordHash = verifiedByPassword ? passwordPerson!.PasswordHash : null;
+
+        // #884: a Pulse-password sign-in identified the person by email; an email change since then refuses this mint.
+        var verifiedEmail = verifiedByPassword ? passwordPerson!.Email : null;
         if (!await PersonSessionLock.TryLockForMintAsync(
-                _dbContext, staffUser.Id, exercise.OrganizationId, verifiedPasswordHash, requireOrgAdmin: false, cancellationToken))
+                _dbContext, staffUser.Id, exercise.OrganizationId, verifiedPasswordHash, verifiedEmail, requireOrgAdmin: false, cancellationToken))
         {
             // S-003: nothing staged on the strength of the replaced person (the display-name refresh, anything tracked)
             // lands, and the lockout counter was never cleared for a password that has since been replaced — only the

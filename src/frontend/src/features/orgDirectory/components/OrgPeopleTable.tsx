@@ -10,7 +10,8 @@
  * stay for a stale row). "Invite" (#849) shows only on a row with no email and no password (a
  * legacy allowlist staffer), and "Send invite" (#862) on a row with an email but no password;
  * neither on a disabled or org-admin row (`inviteActionFor`). Both open `InvitePersonDialog` for
- * that person, so the invite reuses them instead of creating a duplicate. A dialog's success
+ * that person, so the invite reuses them instead of creating a duplicate. "Edit details" (#884)
+ * opens `EditPersonDialog` (name + email) on every row. A dialog's success
  * sentence is passed up via `onActionSuccess`.
  * STAFF world, COBRA, FontAwesome.
  */
@@ -22,6 +23,7 @@ import {
   faBan,
   faEnvelope,
   faKey,
+  faPen,
   faLock,
   faShieldHalved,
   faStar,
@@ -32,6 +34,7 @@ import {
 import type { IconDefinition } from '@fortawesome/free-solid-svg-icons'
 import { CobraSecondaryButton } from '@/theme/styledComponents'
 import type { OrgPerson } from '../types'
+import { EditPersonDialog } from './EditPersonDialog'
 import { InvitePersonDialog } from './InvitePersonDialog'
 import { PersonActionDialog } from './PersonActionDialog'
 import { inviteActionFor, resetUnavailableReason, type PersonActionKind } from './personActions'
@@ -83,6 +86,7 @@ export function OrgPeopleTable({
 }: OrgPeopleTableProps) {
   const [open, setOpen] = useState<{ person: OrgPerson; kind: PersonActionKind } | null>(null)
   const [inviting, setInviting] = useState<OrgPerson | null>(null)
+  const [editing, setEditing] = useState<OrgPerson | null>(null)
   const reasonIdPrefix = useId()
 
   return (
@@ -163,6 +167,16 @@ export function OrgPeopleTable({
                     >
                       {isAdmin ? 'Remove admin' : 'Make admin'}
                     </CobraSecondaryButton>
+                    <CobraSecondaryButton
+                      type="button"
+                      size="small"
+                      sx={ACTION_SX}
+                      startIcon={<FontAwesomeIcon icon={faPen} aria-hidden="true" />}
+                      aria-label={`Edit details for ${p.displayName}`}
+                      onClick={() => setEditing(p)}
+                    >
+                      Edit details
+                    </CobraSecondaryButton>
                     {!isSelf && (
                       <CobraSecondaryButton
                         type="button"
@@ -221,6 +235,14 @@ export function OrgPeopleTable({
           kind={open.kind}
           isSelf={currentPersonId !== null && open.person.id === currentPersonId}
           onClose={() => setOpen(null)}
+          onSuccess={onActionSuccess}
+        />
+      )}
+      {editing !== null && (
+        <EditPersonDialog
+          person={editing}
+          isSelf={currentPersonId !== null && editing.id === currentPersonId}
+          onClose={() => setEditing(null)}
           onSuccess={onActionSuccess}
         />
       )}

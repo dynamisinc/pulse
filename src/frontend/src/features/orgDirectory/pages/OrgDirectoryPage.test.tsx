@@ -20,6 +20,8 @@ import {
   listOrgPeople,
   OrgPeopleError,
   updateOrgPerson,
+  updateOrgPersonEmail,
+  updateOrgPersonName,
 } from '../services/orgPeopleService'
 import type { OrgPeoplePage, OrgPerson } from '../types'
 
@@ -32,6 +34,8 @@ vi.mock('../services/orgPeopleService', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/orgPeopleService')>()),
   listOrgPeople: vi.fn(),
   updateOrgPerson: vi.fn(),
+  updateOrgPersonName: vi.fn(),
+  updateOrgPersonEmail: vi.fn(),
   issuePasswordResetLink: vi.fn(),
   inviteOrgPerson: vi.fn(),
   inviteExistingOrgPerson: vi.fn(),
@@ -559,5 +563,172 @@ describe('invite this person (#849)', () => {
     expect(alert.getAttribute('role')).toBe('alert')
     expect(alert.querySelector('svg')).not.toBeNull()
     expect(screen.queryByTestId('invite-link')).toBeNull()
+  })
+})
+
+describe('edit details (#884)', () => {
+  const open = async (name: string) => {
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    fireEvent.click(screen.getByRole('button', { name: `Edit details for ${name}` }))
+    return screen.getByTestId('edit-person-dialog')
+  }
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } })
+  const save = () => fireEvent.click(screen.getByTestId('edit-person-save'))
+  const alertText = () => screen.getByTestId('edit-person-error').textContent ?? ''
+
+  it('prefills both fields, focuses the name, and keeps Save disabled until something changes', async () => {
+    await open('Ada Admin')
+    const name = screen.getByLabelText(/^Display name/) as HTMLInputElement
+    expect(name.value).toBe('Ada Admin')
+    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe('ada@example.org')
+    expect(document.activeElement).toBe(name)
+    expect((screen.getByTestId('edit-person-save') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('dialog').textContent).toContain('signs this person out everywhere')
+    expect(screen.getByRole('dialog').textContent).toContain('cancels any unused invite or reset link')
+    type('Display name', 'Ada Admin 2')
+    expect((screen.getByTestId('edit-person-save') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('validates the name and email in the alert before any request', async () => {
+    await open('Dan Disabled')
+    type('Display name', '   ')
+    save()
+    expect(alertText()).toContain('Enter a display name.')
+    type('Display name', 'Dan')
+    type('Email', 'not-an-email')
+    save()
+    expect(alertText()).toContain('valid email')
+    type('Email', '')
+    save()
+    expect(alertText()).toContain('cannot be removed')
+    type('Display name', 'x'.repeat(201))
+    type('Email', 'dan@example.org')
+    save()
+    expect(alertText()).toContain('200 characters')
+    expect(updateOrgPersonName).not.toHaveBeenCalled()
+    expect(updateOrgPersonEmail).not.toHaveBeenCalled()
+  })
+
+  it('sends only the name PATCH when only the name changed, then announces and closes', async () => {
+    vi.mocked(updateOrgPersonName).mockResolvedValue(PLAIN)
+    await open('Dan Disabled')
+    type('Display name', '  Daniel Disabled ')
+    save()
+    await waitFor(() => expect(updateOrgPersonName).toHaveBeenCalledWith('p-dis', 'Daniel Disabled'))
+    expect(updateOrgPersonEmail).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByTestId('edit-person-dialog')).toBeNull())
+    const status = screen.getByTestId('org-people-action-status')
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.textContent).toBe("Daniel Disabled's details were updated.")
+  })
+
+  it('sends name first then email, one PATCH each', async () => {
+    vi.mocked(updateOrgPersonName).mockResolvedValue(PLAIN)
+    vi.mocked(updateOrgPersonEmail).mockResolvedValue(PLAIN)
+    await open('Dan Disabled')
+    type('Display name', 'Dan D')
+    type('Email', ' dan.d@example.org ')
+    save()
+    await waitFor(() => expect(updateOrgPersonEmail).toHaveBeenCalledWith('p-dis', 'dan.d@example.org'))
+    expect(updateOrgPersonName).toHaveBeenCalledWith('p-dis', 'Dan D')
+    const nameOrder = vi.mocked(updateOrgPersonName).mock.invocationCallOrder[0] ?? Infinity
+    const emailOrder = vi.mocked(updateOrgPersonEmail).mock.invocationCallOrder[0] ?? -Infinity
+    expect(nameOrder).toBeLessThan(emailOrder)
+  })
+
+  it('stops at the first failure and a retry sends only the outstanding field', async () => {
+    vi.mocked(updateOrgPersonName).mockResolvedValue(PLAIN)
+    vi.mocked(updateOrgPersonEmail)
+      .mockRejectedValueOnce(new OrgPeopleError('x', { status: 409, code: 'email-in-use' }))
+      .mockResolvedValueOnce(PLAIN)
+    await open('Dan Disabled')
+    type('Display name', 'Dan D')
+    type('Email', 'taken@example.org')
+    save()
+    await waitFor(() => expect(alertText()).toContain('already has this email'))
+    // review W-2: the admin is told the name already saved and only the email is outstanding
+    expect(alertText()).toContain('The display name was saved. The email was not changed')
+    expect(screen.getByTestId('edit-person-error').getAttribute('role')).toBe('alert')
+    expect(screen.getByTestId('edit-person-error').querySelector('svg')).not.toBeNull()
+    expect(screen.getByTestId('edit-person-dialog')).toBeTruthy()
+    type('Email', 'free@example.org')
+    save()
+    await waitFor(() => expect(screen.queryByTestId('edit-person-dialog')).toBeNull())
+    expect(updateOrgPersonName).toHaveBeenCalledTimes(1)
+    expect(updateOrgPersonEmail).toHaveBeenLastCalledWith('p-dis', 'free@example.org')
+  })
+
+  it.each([
+    [400, 'invalid-display-name', 'display name of 1 to 200'],
+    [400, 'invalid-email', 'valid email'],
+    [409, 'target-is-org-admin', 'another organization admin'],
+    [409, 'concurrent-change', 'same time'],
+    [403, undefined, 'no longer an organization admin'],
+    [404, undefined, 'no longer in your organization'],
+  ])('maps %s %s into the alert', async (status, code, text) => {
+    vi.mocked(updateOrgPersonName).mockRejectedValue(new OrgPeopleError('x', { status, code }))
+    await open('Dan Disabled')
+    type('Display name', 'Dan D')
+    save()
+    await waitFor(() => expect(alertText()).toContain(text))
+  })
+
+  it('says "You will be signed out." only on the caller\'s own row with a changed email', async () => {
+    const { stubbedSession } = await import('@/core/auth/rolePermissions.testUtils')
+    const selfId = stubbedSession()?.personId
+    expect(selfId).toBeTruthy()
+    vi.mocked(listOrgPeople).mockResolvedValue(
+      page([person({ id: selfId as string, displayName: 'Sam Self', orgRole: 'orgAdmin' }), DISABLED]))
+    vi.mocked(updateOrgPersonEmail).mockResolvedValue(PLAIN)
+    await open('Sam Self')
+    expect(screen.queryByTestId('edit-self-signout')).toBeNull()
+    type('Display name', 'Sam S')
+    expect(screen.queryByTestId('edit-self-signout')).toBeNull()
+    type('Email', 'sam.new@example.org')
+    expect(screen.getByTestId('edit-self-signout').textContent).toBe('You will be signed out.')
+    // an admin may change their own email
+    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('treats a case-only email edit as no change (the server lower-cases the address)', async () => {
+    await open('Ada Admin')
+    // Ada is another admin, so use a non-admin row with an email: Dan
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel/ }))
+    await waitFor(() => expect(screen.queryByTestId('edit-person-dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details for Dan Disabled' }))
+    const current = (screen.getByLabelText(/^Email/) as HTMLInputElement).value
+    expect(current).not.toBe('')
+    type('Email', current.toUpperCase())
+    expect((screen.getByTestId('edit-person-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('ties an invalid field to the alert and moves focus to it', async () => {
+    await open('Dan Disabled')
+    type('Email', 'not-an-email')
+    save()
+    const email = screen.getByLabelText(/^Email/) as HTMLInputElement
+    const alertId = screen.getByTestId('edit-person-error').id
+    expect(email.getAttribute('aria-describedby')?.split(' ')).toContain(alertId)
+    expect(email.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(email)
+  })
+
+  it('disables the email of another org admin with a visible reason, name stays editable', async () => {
+    await open('Ada Admin')
+    const email = screen.getByLabelText(/^Email/) as HTMLInputElement
+    expect(email.disabled).toBe(true)
+    expect(screen.getByTestId('edit-email-locked-reason').textContent).toContain('other org admins')
+    expect((screen.getByLabelText(/^Display name/) as HTMLInputElement).disabled).toBe(false)
+  })
+
+  it('does not require an email for a person with none when only the name changes', async () => {
+    vi.mocked(updateOrgPersonName).mockResolvedValue(PLAIN)
+    await open('Pat Plain')
+    type('Display name', 'Patricia Plain')
+    save()
+    await waitFor(() => expect(updateOrgPersonName).toHaveBeenCalledWith('p-plain', 'Patricia Plain'))
+    expect(updateOrgPersonEmail).not.toHaveBeenCalled()
   })
 })

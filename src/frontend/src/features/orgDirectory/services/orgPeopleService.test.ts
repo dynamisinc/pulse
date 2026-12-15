@@ -9,6 +9,8 @@ import {
   listOrgPeople,
   OrgPeopleError,
   updateOrgPerson,
+  updateOrgPersonEmail,
+  updateOrgPersonName,
 } from './orgPeopleService'
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }))
@@ -28,6 +30,24 @@ describe('orgPeopleService', () => {
     vi.mocked(api.patch).mockResolvedValue({ data: {} })
     await updateOrgPerson('a/b', { disabled: true })
     expect(api.patch).toHaveBeenCalledWith('/org/people/a%2Fb', { disabled: true })
+  })
+
+  it('patches the display name alone at the encoded id (#884)', async () => {
+    vi.mocked(api.patch).mockResolvedValue({ data: { id: 'a/b' } })
+    await updateOrgPersonName('a/b', 'New Name')
+    expect(api.patch).toHaveBeenCalledWith('/org/people/a%2Fb', { displayName: 'New Name' })
+  })
+
+  it('patches the email alone at the encoded id and surfaces the code (#884)', async () => {
+    vi.mocked(api.patch).mockResolvedValue({ data: { id: 'a/b' } })
+    await updateOrgPersonEmail('a/b', 'n@x.org')
+    expect(api.patch).toHaveBeenCalledWith('/org/people/a%2Fb', { email: 'n@x.org' })
+    vi.mocked(api.patch).mockRejectedValue(
+      new AxiosError('x', '409', undefined, undefined, {
+        status: 409, data: { error: 'email-in-use' }, statusText: '', headers: {}, config: {} as never,
+      }),
+    )
+    await expect(updateOrgPersonEmail('p', 'n@x.org')).rejects.toMatchObject({ status: 409, code: 'email-in-use' })
   })
 
   it('returns the reset url', async () => {

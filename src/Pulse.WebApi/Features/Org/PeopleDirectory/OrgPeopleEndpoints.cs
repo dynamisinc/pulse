@@ -19,8 +19,9 @@ using Pulse.WebApi.Features.Realtime;
 ///   <item><description><c>GET /api/org/people?search=&amp;page=&amp;pageSize=</c> — one page of the caller's organization's
 ///   people.</description></item>
 ///   <item><description><c>GET /api/org/people/{personId}</c> — one person.</description></item>
-///   <item><description><c>PATCH /api/org/people/{personId}</c> — <c>{ "isOrgAdmin": bool }</c> or
-///   <c>{ "disabled": bool }</c> (exactly one).</description></item>
+///   <item><description><c>PATCH /api/org/people/{personId}</c> — <c>{ "isOrgAdmin": bool }</c>,
+///   <c>{ "disabled": bool }</c>, <c>{ "displayName": string }</c> or <c>{ "email": string }</c> (exactly one;
+///   name and email since #884).</description></item>
 ///   <item><description><c>POST /api/org/people/invite</c> — <c>{ "email", "displayName" }</c>: create (or reuse) the person
 ///   and issue a single-use invite link, returned once (#575b, <see cref="OrgInviteService"/>). <c>Cache-Control:
 ///   no-store</c>, including the filter's 401/403. Takes no id, so it is not on <see cref="PersonIdRoutes"/>.</description></item>

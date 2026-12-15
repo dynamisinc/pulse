@@ -37,6 +37,8 @@ public sealed class OrgPeopleStaleCallerTests
     [InlineData("demoted", "grant-target")]
     [InlineData("disabled", "disable-target")]
     [InlineData("disabled", "grant-target")]
+    [InlineData("demoted", "email-target")]
+    [InlineData("disabled", "name-target")]
     public async Task AnAdminWhoLosesTheGrantMidRequest_Is403_AndTheirChangeDoesNotLand(string loss, string action)
     {
         var (org, _) = await _world.SeedOrganizationAsync();
@@ -71,7 +73,13 @@ public sealed class OrgPeopleStaleCallerTests
 
             var result = await serviceA.UpdateAsync(
                 target,
-                action == "disable-target" ? new UpdateOrgPersonRequest { Disabled = true } : new UpdateOrgPersonRequest { IsOrgAdmin = true });
+                action switch
+                {
+                    "disable-target" => new UpdateOrgPersonRequest { Disabled = true },
+                    "email-target" => new UpdateOrgPersonRequest { Email = $"stale.{Guid.NewGuid():N}@example.com" },
+                    "name-target" => new UpdateOrgPersonRequest { DisplayName = "Stale Rename" },
+                    _ => new UpdateOrgPersonRequest { IsOrgAdmin = true },
+                });
 
             hook.Fired.Should().BeTrue("B's change of A landed inside A's request");
             competing.Should().Be(OrgPeopleOutcome.Ok, "B's change of A committed first");
@@ -82,6 +90,8 @@ public sealed class OrgPeopleStaleCallerTests
         var after = await read.People.AsNoTracking().SingleAsync(p => p.Id == target);
         after.DisabledAt.Should().BeNull("A's disable did not land");
         after.OrgRole.Should().BeNull("A's grant did not land");
+        after.Email.Should().NotStartWith("stale.", "A's email change did not land (#884)");
+        after.DisplayName.Should().NotBe("Stale Rename", "A's name change did not land (#884)");
         (await read.OrgAuditEvents.IgnoreQueryFilters().AsNoTracking().CountAsync(a => a.SubjectPersonId == target))
             .Should().Be(0, "nothing A attempted is audited as done");
     }

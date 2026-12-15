@@ -162,3 +162,85 @@ export function inviteErrorMessage(status: number | undefined, code: string | un
   }
   return 'Something went wrong and no invite was created. Try again.'
 }
+
+// ---------------------------------------------------------------------------
+// Edit details (#884): display name + email.
+// ---------------------------------------------------------------------------
+
+export const MAX_DISPLAY_NAME = 200
+
+/** The server's email bound (`Person.MaxEmailLength`, the RFC 5321 path limit). */
+export const MAX_EMAIL = 254
+
+/** Helper text under the email field. */
+export const EDIT_EMAIL_HELP =
+  'Changing the email signs this person out everywhere and cancels any unused invite or reset '
+  + 'link. They keep their password and sign in with the new address.'
+
+/** Shown on the caller's own row when the email was changed. */
+export const EDIT_SELF_EMAIL_NOTE = 'You will be signed out.'
+
+/** Visible reason the email field is locked for another organization admin. */
+export const PEER_ADMIN_EMAIL_REASON =
+  'Not for other org admins: only they can change their own email. Their display name can be edited.'
+
+/** Success sentence for the page's polite status region. */
+export function editSuccessMessage(displayName: string, signedOut: boolean): string {
+  return `${displayName}'s details were updated.${signedOut ? ' You will be signed out.' : ''}`
+}
+
+/** Client-side mirror of the server rules. Returns field messages, or nulls when valid. */
+export function validateEdit(
+  displayName: string,
+  email: string,
+  emailLocked: boolean,
+): { readonly displayName: string | null; readonly email: string | null } {
+  const name = displayName.trim()
+  let nameError: string | null = null
+  if (name.length === 0) nameError = 'Enter a display name.'
+  else if (name.length > MAX_DISPLAY_NAME) {
+    nameError = `The display name must be ${MAX_DISPLAY_NAME} characters or fewer.`
+  }
+  const trimmed = email.trim()
+  let emailError: string | null = null
+  if (!emailLocked && !/^[^\s@]+@[^\s@]+$/.test(trimmed)) {
+    emailError = 'Enter a valid email address. An email cannot be removed.'
+  } else if (!emailLocked && trimmed.length > MAX_EMAIL) {
+    emailError = `The email must be ${MAX_EMAIL} characters or fewer.`
+  }
+  return { displayName: nameError, email: emailError }
+}
+
+/**
+ * Prefix for a failure AFTER an earlier field of the same save succeeded (#884 review W-2):
+ * the admin must know the name is already saved and only the email is outstanding.
+ */
+export const EDIT_PARTIAL_PREFIX = 'The display name was saved. The email was not changed: '
+
+/** The same, when the email request's outcome is unknown (no response, or a server error). */
+export const EDIT_PARTIAL_UNSURE_PREFIX =
+  'The display name was saved. The email may not have been changed: '
+
+/** Maps an edit-details failure to words (shown beside an icon). */
+export function editErrorMessage(status: number | undefined, code: string | undefined): string {
+  if (status === 400) {
+    if (code === 'invalid-display-name') {
+      return `Enter a display name of 1 to ${MAX_DISPLAY_NAME} characters.`
+    }
+    if (code === 'invalid-email') return 'Enter a valid email address. An email cannot be removed.'
+    return 'The request was not valid. Check the name and email and try again.'
+  }
+  if (status === 409) {
+    switch (code) {
+      case 'email-in-use':
+        return 'Another person in your organization already has this email. Use a different address.'
+      case 'target-is-org-admin':
+        return 'You cannot change another organization admin\'s email. Their display name can be changed.'
+      default:
+        return 'Someone else changed this person at the same time. The list has been refreshed; try again.'
+    }
+  }
+  if (status === 403) return 'You are no longer an organization admin, so you cannot edit people.'
+  if (status === 404) return 'This person is no longer in your organization. The list has been refreshed.'
+  return 'Something went wrong. Try again.'
+}

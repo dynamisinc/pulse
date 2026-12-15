@@ -45,7 +45,11 @@ export interface OrgPeopleQuery {
 }
 
 /** PATCH body: exactly one member. */
-export type OrgPersonPatch = { readonly isOrgAdmin: boolean } | { readonly disabled: boolean }
+export type OrgPersonPatch =
+  | { readonly isOrgAdmin: boolean }
+  | { readonly disabled: boolean }
+  | { readonly displayName: string }
+  | { readonly email: string }
 
 /** POST /org/people/invite body. */
 export interface OrgInviteRequest {
