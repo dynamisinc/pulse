@@ -248,7 +248,9 @@ export function isWeatherSiteDto(value: unknown): value is WeatherSiteDto {
     !c.zones.some(z => z.slug === (c.zone as WeatherZoneDto).slug) ||
     !(c.nowScenarioTime === null || isIsoScenarioTime(c.nowScenarioTime)) ||
     !(c.conditions === null || isForecastCurrent(c.conditions)) ||
-    !(c.forecast === null || isWeatherSiteForecastDto(c.forecast))
+    !(c.forecast === null || isWeatherSiteForecastDto(c.forecast)) ||
+    // The server derives conditions from the forecast: both are null together.
+    (c.conditions === null) !== (c.forecast === null)
   ) {
     return false
   }

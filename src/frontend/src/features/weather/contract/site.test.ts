@@ -8,6 +8,7 @@ import {
   isWeatherSummaryDto,
   isWeatherSupersededByDto,
 } from './site'
+import type { WeatherSiteProductDto } from './site'
 import {
   WEATHER_SITE_CANCELLED_PRODUCT,
   WEATHER_SITE_CANCEL_NOTICE_PRODUCT,
@@ -24,6 +25,11 @@ import {
 import { isWeatherZoneDto, isWeatherZoneList } from './zones'
 
 const clone = <T>(v: T): T => structuredClone(v)
+const ALL_SITES = [
+  WEATHER_SITE_FIXTURE,
+  WEATHER_SITE_EMPTY_ZONE_FIXTURE,
+  WEATHER_SITE_NO_CLOCK_FIXTURE,
+]
 
 describe('site/summary contract parity (story 03, siteShapes)', () => {
   const golden = contract.siteShapes as unknown as Record<string, readonly string[]>
@@ -34,12 +40,15 @@ describe('site/summary contract parity (story 03, siteShapes)', () => {
   })
 
   it.each(names)('%s key set equals the golden key set', name => {
-    const ts: readonly string[] = WEATHER_SITE_SHAPE_KEYS[name as keyof typeof WEATHER_SITE_SHAPE_KEYS]
+    const ts: readonly string[] =
+      WEATHER_SITE_SHAPE_KEYS[name as keyof typeof WEATHER_SITE_SHAPE_KEYS]
     expect([...ts].sort()).toEqual([...(golden[name] ?? [])].sort())
   })
 
   it('the nullable keys equal siteShapes.$nullable, and each names a real key', () => {
-    expect([...WEATHER_SITE_NULLABLE_KEYS].sort()).toEqual([...contract.siteShapes.$nullable].sort())
+    expect([...WEATHER_SITE_NULLABLE_KEYS].sort()).toEqual(
+      [...contract.siteShapes.$nullable].sort(),
+    )
     for (const entry of WEATHER_SITE_NULLABLE_KEYS) {
       const [record, key] = entry.split('.')
       const keys: readonly string[] =
@@ -54,13 +63,17 @@ describe('site/summary contract parity (story 03, siteShapes)', () => {
     const first = site.products[0] ?? {}
     expect(keysOf(site)).toEqual([...(golden.WeatherSiteDto ?? [])].sort())
     expect(keysOf(site.zone)).toEqual([...(golden.WeatherZoneDto ?? [])].sort())
-    expect(site.forecast && keysOf(site.forecast)).toEqual([...(golden.WeatherSiteForecastDto ?? [])].sort())
+    expect(site.forecast && keysOf(site.forecast)).toEqual(
+      [...(golden.WeatherSiteForecastDto ?? [])].sort(),
+    )
     expect(keysOf(first)).toEqual([...(golden.WeatherSiteProductDto ?? [])].sort())
     expect(keysOf(WEATHER_SITE_SUPERSEDED_PRODUCT.supersededBy ?? {})).toEqual(
       [...(golden.WeatherSupersededByDto ?? [])].sort(),
     )
     expect(keysOf(WEATHER_SUMMARY_FIXTURE)).toEqual([...(golden.WeatherSummaryDto ?? [])].sort())
-    expect(keysOf(WEATHER_SUMMARY_FIXTURE.zone)).toEqual([...(golden.WeatherSummaryZoneDto ?? [])].sort())
+    expect(keysOf(WEATHER_SUMMARY_FIXTURE.zone)).toEqual(
+      [...(golden.WeatherSummaryZoneDto ?? [])].sort(),
+    )
     expect(WEATHER_SUMMARY_FIXTURE.top && keysOf(WEATHER_SUMMARY_FIXTURE.top)).toEqual(
       [...(golden.WeatherSummaryTopDto ?? [])].sort(),
     )
@@ -74,7 +87,7 @@ describe('site/summary contract parity (story 03, siteShapes)', () => {
 
 describe('site fixtures pass the guards', () => {
   it('every site, summary and zone fixture is accepted', () => {
-    for (const site of [WEATHER_SITE_FIXTURE, WEATHER_SITE_EMPTY_ZONE_FIXTURE, WEATHER_SITE_NO_CLOCK_FIXTURE]) {
+    for (const site of ALL_SITES) {
       expect(isWeatherSiteDto(site)).toBe(true)
     }
     expect(isWeatherSummaryDto(WEATHER_SUMMARY_FIXTURE)).toBe(true)
@@ -110,7 +123,52 @@ describe('site fixtures pass the guards', () => {
   })
 })
 
+describe('fixtures follow the server (conditions with forecast, SiteOrder)', () => {
+  it('conditions is null exactly when forecast is null, on every site fixture', () => {
+    for (const site of ALL_SITES) expect(site.conditions === null).toBe(site.forecast === null)
+    expect(WEATHER_SUMMARY_QUIET_FIXTURE.conditions).toBeNull()
+    expect(WEATHER_SITE_EMPTY_ZONE_FIXTURE.conditions).toBeNull()
+  })
+
+  it('every site fixture lists products in the server order rule', () => {
+    const rank = { warning: 0, watch: 1, advisory: 2 }
+    const t = (p: WeatherSiteProductDto) => Date.parse(p.summary.publishedScenarioTime)
+    const current = (p: WeatherSiteProductDto) =>
+      p.supersededBy === null &&
+      p.state !== 'cancelled' &&
+      p.summary.payload.action !== 'cancel' &&
+      (p.state === 'active' || p.state === 'pending')
+    for (const site of ALL_SITES) {
+      const rows = site.products
+      const firstHistoric = rows.findIndex(p => !current(p))
+      const split = firstHistoric === -1 ? rows.length : firstHistoric
+      expect(rows.slice(split).some(current)).toBe(false)
+      const now = rows.slice(0, split)
+      for (let i = 1; i < now.length; i += 1) {
+        const a = now[i - 1] as WeatherSiteProductDto
+        const b = now[i] as WeatherSiteProductDto
+        const ra = rank[a.summary.payload.productType]
+        const rb = rank[b.summary.payload.productType]
+        expect(ra < rb || (ra === rb && t(a) >= t(b))).toBe(true)
+      }
+      const old = rows.slice(split)
+      for (let i = 1; i < old.length; i += 1) {
+        expect(t(old[i - 1] as WeatherSiteProductDto)).toBeGreaterThanOrEqual(
+          t(old[i] as WeatherSiteProductDto),
+        )
+      }
+    }
+  })
+})
+
 describe('site guards fail closed', () => {
+  it('rejects conditions without a forecast and a forecast without conditions', () => {
+    const site = clone(WEATHER_SITE_FIXTURE)
+    expect(isWeatherSiteDto({ ...site, forecast: null })).toBe(false)
+    expect(isWeatherSiteDto({ ...site, conditions: null })).toBe(false)
+    expect(isWeatherSiteDto({ ...site, forecast: null, conditions: null })).toBe(true)
+  })
+
   it('rejects a non-object, a missing key and a wrong-typed value', () => {
     expect(isWeatherSiteDto(null)).toBe(false)
     expect(isWeatherSiteDto([])).toBe(false)
@@ -118,12 +176,18 @@ describe('site guards fail closed', () => {
     delete noProducts.products
     expect(isWeatherSiteDto(noProducts)).toBe(false)
     expect(isWeatherSiteDto({ ...clone(WEATHER_SITE_FIXTURE), nowScenarioTime: 'yesterday' })).toBe(false)
-    expect(isWeatherSiteDto({ ...clone(WEATHER_SITE_FIXTURE), nowScenarioTime: undefined })).toBe(false)
+    expect(isWeatherSiteDto({ ...clone(WEATHER_SITE_FIXTURE), nowScenarioTime: undefined })).toBe(
+      false,
+    )
   })
 
   it('rejects a selected zone that is not in zones, and an unknown zone kind', () => {
     expect(
-      isWeatherSiteDto({ ...clone(WEATHER_SITE_FIXTURE), zone: WEATHER_ZONE_FIXTURES[1], zones: [WEATHER_ZONE_FIXTURES[0]] }),
+      isWeatherSiteDto({
+        ...clone(WEATHER_SITE_FIXTURE),
+        zone: WEATHER_ZONE_FIXTURES[1],
+        zones: [WEATHER_ZONE_FIXTURES[0]],
+      }),
     ).toBe(false)
     expect(isWeatherZoneDto({ ...WEATHER_ZONE_FIXTURES[0], kind: 'galaxy' })).toBe(false)
   })
@@ -134,7 +198,9 @@ describe('site guards fail closed', () => {
     expect(isWeatherSiteProductDto({ ...row, state: 'live' })).toBe(false)
     expect(isWeatherSiteProductDto({ ...row, supersededBy: { permalink: '/x', action: 'upgrade' } })).toBe(false)
     expect(isWeatherSupersededByDto({ permalink: '/weather/weather-desk/a', action: 'new' })).toBe(false)
-    expect(isWeatherSiteProductDto({ ...row, summary: { ...row.summary, payload: {} } })).toBe(false)
+    expect(isWeatherSiteProductDto({ ...row, summary: { ...row.summary, payload: {} } })).toBe(
+      false,
+    )
     expect(isWeatherSiteProductDto({ ...row, summary: { ...row.summary, channelId: 'news' } })).toBe(false)
     expect(isWeatherSiteProductDto({ ...row, supersededBy: undefined })).toBe(false)
   })

@@ -13,17 +13,22 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import type { WeatherSiteDto } from '../contract'
 import { fetchWeatherSite } from '../services/weatherSiteService'
 import { weatherSiteKey } from './weatherQueryKeys'
-import { useWeatherRead, type WeatherReadState } from './useWeatherRead'
+import { useWeatherRead, type WeatherReadOptions, type WeatherReadState } from './useWeatherRead'
 
 export interface UseWeatherSiteResult extends Omit<WeatherReadState<WeatherSiteDto>, 'data'> {
   readonly site: WeatherSiteDto | undefined
 }
 
-/** @param zone A zone slug; omit for the exercise's default zone. */
-export function useWeatherSite(zone?: string): UseWeatherSiteResult {
+/**
+ * @param zone A zone slug; omit (or pass '') for the exercise's default zone.
+ * @param options Optional `onRead` / `refetchOnMount` for read confirmation (see README).
+ */
+export function useWeatherSite(zone?: string, options?: WeatherReadOptions): UseWeatherSiteResult {
   const { exerciseId } = useExerciseContext()
-  const { data, ...rest } = useWeatherRead(weatherSiteKey(exerciseId, zone ?? null), signal =>
-    fetchWeatherSite(zone, signal),
+  const { data, ...rest } = useWeatherRead(
+    weatherSiteKey(exerciseId, zone || null),
+    signal => fetchWeatherSite(zone || undefined, signal),
+    options,
   )
   return { ...rest, site: data }
 }

@@ -6,8 +6,8 @@
  * shared axios client, each body run through the contract guards. A body that
  * fails its guard THROWS (an error, never rendered, never cast).
  *
- * NOT FOUND is data, not an exception: an unknown zone, an unresolved scope or
- * a disabled channel is the server's one BARE 404 (no body), returned as
+ * NOT FOUND is data, not an exception: an unknown zone or a disabled channel is
+ * the server's one BARE 404 (an unresolved scope is a 401: an error here) (no body), returned as
  * `{ status: 'not-found' }` so a page renders its not-found state from a
  * status. A 404 that carries a body (an HTML gateway page, JSON) is an outage,
  * so it throws like every other failure and the app's query retry defaults
@@ -73,7 +73,7 @@ export function fetchWeatherSummary(
   return read('/weather/summary', isWeatherSummaryDto, zone, signal)
 }
 
-/** `GET /api/weather/zones`: the enabled zones, in order. */
+/** `GET /api/weather/zones`: the live (not deleted) zones, in order. */
 export function fetchWeatherZones(
   signal?: AbortSignal,
 ): Promise<WeatherReadResult<readonly WeatherZoneDto[]>> {

@@ -16,7 +16,8 @@
  *   superseded       tornado-watch-2       (state active, `supersededBy` set, D-03-2)
  *   cancelled target flash-flood-warning-2 (state cancelled, `supersededBy` the cancel)
  *   cancel notice    flash-flood-warning-2-cancel (D-03-1: a notice, never in force)
- * The second zone (`harbor-point`) has no products, no forecast (both null).
+ * The second zone (`harbor-point`) has no products and no forecast, so conditions is null too (the
+ * server derives conditions from the forecast: both are null together).
  *
  * Two instant formats on purpose (D-03-5): server-stamped instants
  * (`nowScenarioTime`, `issuedScenarioTime`, `publishedScenarioTime`) use the
@@ -279,27 +280,39 @@ const conditions: ForecastCurrent = {
   observedScenarioTime: '2026-12-02T14:25:00Z',
 }
 
-const harborConditions: ForecastCurrent = {
-  tempF: 55,
-  condition: 'Fog',
-  conditionCode: 'fog',
-  windMph: 4,
-  windDir: 'E',
-  humidityPct: 96,
-  observedScenarioTime: '2026-12-02T14:30:00Z',
-}
-
 /** The server's order: current group (severity, newest), then historic (newest first). */
 const NORTH_PRODUCTS: readonly WeatherSiteProductDto[] = [
   WEATHER_SITE_WARNING_PRODUCT,
   WEATHER_SITE_WATCH_PRODUCT,
-  WEATHER_SITE_ADVISORY_PRODUCT,
   WEATHER_SITE_PENDING_PRODUCT,
+  WEATHER_SITE_ADVISORY_PRODUCT,
   WEATHER_SITE_CANCEL_NOTICE_PRODUCT,
   WEATHER_SITE_CANCELLED_PRODUCT,
   WEATHER_SITE_SUPERSEDED_PRODUCT,
   WEATHER_SITE_EXPIRED_PRODUCT,
 ]
+
+const SEVERITY_RANK = { warning: 0, watch: 1, advisory: 2 } as const
+
+/**
+ * The server's `SiteOrder`: in-force active/pending products first (severity, then newest),
+ * then the rest newest first. In force = not superseded, not `cancelled`, not a cancel notice.
+ */
+function serverOrder(rows: readonly WeatherSiteProductDto[]): WeatherSiteProductDto[] {
+  const current = (p: WeatherSiteProductDto): boolean =>
+    p.supersededBy === null &&
+    p.state !== 'cancelled' &&
+    p.summary.payload.action !== 'cancel' &&
+    (p.state === 'active' || p.state === 'pending')
+  const newest = (a: WeatherSiteProductDto, b: WeatherSiteProductDto): number =>
+    Date.parse(b.summary.publishedScenarioTime) - Date.parse(a.summary.publishedScenarioTime)
+  const now = rows
+    .filter(current)
+    .sort((a, b) =>
+      SEVERITY_RANK[a.summary.payload.productType] - SEVERITY_RANK[b.summary.payload.productType] ||
+      newest(a, b))
+  return [...now, ...rows.filter(p => !current(p)).sort(newest)]
+}
 
 /** The default zone: every product case, plus a forecast with discussion and uncertainty. */
 export const WEATHER_SITE_FIXTURE: WeatherSiteDto = {
@@ -340,12 +353,12 @@ export const WEATHER_SITE_FIXTURE: WeatherSiteDto = {
   products: NORTH_PRODUCTS,
 }
 
-/** The second zone: no products and no forecast (both empty states), with conditions. */
+/** The second zone: no products, no forecast and so no conditions (the server's empty zone). */
 export const WEATHER_SITE_EMPTY_ZONE_FIXTURE: WeatherSiteDto = {
   zone: HARBOR_ZONE,
   zones: WEATHER_ZONE_FIXTURES,
   nowScenarioTime: WEATHER_SITE_NOW,
-  conditions: harborConditions,
+  conditions: null,
   forecast: null,
   products: [],
 }
@@ -357,10 +370,12 @@ export const WEATHER_SITE_EMPTY_ZONE_FIXTURE: WeatherSiteDto = {
 export const WEATHER_SITE_NO_CLOCK_FIXTURE: WeatherSiteDto = {
   ...WEATHER_SITE_FIXTURE,
   nowScenarioTime: null,
-  products: NORTH_PRODUCTS.map(p => ({
-    ...p,
-    state: p.state === 'cancelled' ? 'cancelled' : 'active',
-  })),
+  products: serverOrder(
+    NORTH_PRODUCTS.map(p => ({
+      ...p,
+      state: p.state === 'cancelled' ? 'cancelled' : 'active',
+    })),
+  ),
 }
 
 /** The default zone's summary: one warning, three alerts (warning, watch, advisory), `top` set. */
@@ -379,7 +394,7 @@ export const WEATHER_SUMMARY_FIXTURE: WeatherSummaryDto = {
 /** A quiet zone: no active product, `top` null. */
 export const WEATHER_SUMMARY_QUIET_FIXTURE: WeatherSummaryDto = {
   zone: { slug: 'harbor-point', name: 'Harbor Point' },
-  conditions: harborConditions,
+  conditions: null,
   activeWarningCount: 0,
   activeAlertCount: 0,
   top: null,

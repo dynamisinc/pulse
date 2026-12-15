@@ -63,7 +63,17 @@ return `{ status, <data>, isFetching, error, refetch }`; `status` is `loading` |
 `not-found` (the server's bare 404: unknown zone, disabled channel; render the not-found state) |
 `error` (network, 5xx, a 404 that carries a body, or a body that fails its guard: never rendered).
 Keys are `weatherSiteKey` / `weatherSummaryKey` / `weatherZonesKey` (exercise id keys the cache only;
-`weatherReadKey(exerciseId)` invalidates all). Fixtures for 08 / 10 are in `contract/site.fixtures.ts`
+`weatherReadKey(exerciseId)` = `['channels', ex, 'weather', 'read']` invalidates all of them and matches none of the foundation's weather outlets/content keys). Fixtures for 08 / 10 are in `contract/site.fixtures.ts`
 (`WEATHER_SITE_FIXTURE`, `WEATHER_SITE_EMPTY_ZONE_FIXTURE`, `WEATHER_SITE_NO_CLOCK_FIXTURE`,
 `WEATHER_SUMMARY_FIXTURE`, ...). Rules for recomputing state from `supersededBy` / `cancelled` are in
 story 03, "Rules the client mirrors".
+
+**Layering read confirmation (story 08).** `useWeatherSite(zone?, options?)` and
+`useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
+options they are the plain read (React Query defaults, 60 s `staleTime`: a remount inside it does not
+refetch). `onRead` runs first in every `queryFn`. To fail closed on a cached site (a product retracted
+or cancelled while the reader was away), 08 does what `useContentItem` does:
+`const qc = useQueryClient()`, then
+`useWeatherSite(zone, { onRead: (signal, key) => stampRead(qc, key, signal, true), refetchOnMount: 'always' })`
+(`stampRead` from `channels/data/readConfirmation`), and gates its rendering on the confirmation hook
+exactly as `useContentItem` does, using `weatherSiteKey(exerciseId, zone || null)`. `''` means the default zone.
