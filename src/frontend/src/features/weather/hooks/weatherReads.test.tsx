@@ -5,11 +5,13 @@
  */
 
 import { renderHook, waitFor } from '@testing-library/react'
+import { useQueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AxiosResponse } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { api } from '@/core/services/api'
 import { axiosError, makeWrapper } from '@/features/channels/data/dataTestUtils'
+import { stampRead, useReadConfirmation } from '@/features/channels/data/readConfirmation'
 import {
   WEATHER_SITE_EMPTY_ZONE_FIXTURE,
   WEATHER_SITE_FIXTURE,
@@ -22,6 +24,7 @@ import { fetchWeatherSite, fetchWeatherSummary, fetchWeatherZones } from '../ser
 import { contentItemKey, contentListKey, outletsKey } from '@/features/channels/data/queryKeys'
 import {
   useWeatherSite,
+  useWeatherSiteKey,
   useWeatherSummary,
   useZones,
   weatherReadKey,
@@ -211,5 +214,35 @@ describe('hooks', () => {
     })
     await waitFor(() => expect(summary.result.current.status).toBe('ready'))
     expect(summaryRead).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the read-confirmation recipe (README) against a failing read', () => {
+  it('makes a bounded number of requests, then reports failed (never confirmed)', async () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(axiosError(500))
+    const { Wrapper } = makeWrapper()
+    const { result } = renderHook(
+      () => {
+        const queryClient = useQueryClient()
+        const queryKey = useWeatherSiteKey('harbor-point')
+        const keyId = JSON.stringify(queryKey)
+        const site = useWeatherSite('harbor-point', {
+          onRead: (signal, key) => stampRead(queryClient, key, signal, true),
+          refetchOnMount: 'always',
+        })
+        const confirmation = useReadConfirmation({ queryClient, queryKey, keyId, enabled: true })
+        return { ...confirmation, status: site.status }
+      },
+      { wrapper: Wrapper },
+    )
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(result.current.confirmed).toBe(false)
+  })
+
+  it('treats ?zone= as no zone in the mock', async () => {
+    const config = { url: '/weather/site?zone=', method: 'get', headers: {} } as never
+    await expect(weatherSiteMockAdapter(config)).resolves.toMatchObject({ status: 200 })
   })
 })

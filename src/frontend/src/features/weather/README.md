@@ -68,8 +68,8 @@ Keys are `weatherSiteKey` / `weatherSummaryKey` / `weatherZonesKey` (exercise id
 `WEATHER_SUMMARY_FIXTURE`, ...). Rules for recomputing state from `supersededBy` / `cancelled` are in
 story 03, "Rules the client mirrors".
 
-**Layering read confirmation (story 08).** `useWeatherSite(zone?, options?)` and
-`useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
+**Layering read confirmation (story 08, and story 10 for `top.headline`).** `useWeatherSite(zone?, options?)`
+and `useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
 options they are the plain read (React Query defaults, 60 s `staleTime`: a remount inside it does not
 refetch). `onRead` runs first in every `queryFn`. To fail closed on a cached site (a product retracted
 or cancelled while the reader was away), 08 does what `useContentItem` does:
@@ -92,3 +92,22 @@ over `pages/WeatherHomePage` (presentation of one `WeatherSiteDto`). Parts live 
 - Product states are recomputed from one scenario-now snapshot; `supersededBy` and `cancelled` are
   sticky; a `cancel` product is shown as a notice, never as in force.
 
+refetch). `onRead` runs first in every `queryFn`. **`status: 'ready'` is NOT safe on its own**: it maps
+from cached data even while no read of this mount has been confirmed, so a product retracted or
+cancelled while the reader was away would show. Rendering must gate on the confirmation hook's
+`confirmed` / `failed`. The recipe, as `useContentItem` does it:
+
+```ts
+const queryClient = useQueryClient()
+const queryKey = useWeatherSiteKey(zone)            // memoized: one identity per exercise + zone
+const keyId = JSON.stringify(queryKey)
+const site = useWeatherSite(zone, {
+  onRead: (signal, key) => stampRead(queryClient, key, signal, true),
+  refetchOnMount: 'always',
+})
+const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, keyId, enabled: true })
+// render site.site only when confirmed; show the error state when failed; otherwise loading
+```
+
+(`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
+For the widget use `useWeatherSummaryKey` / `useWeatherSummary` the same way.

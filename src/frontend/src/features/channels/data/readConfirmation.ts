@@ -329,7 +329,11 @@ export function useReadConfirmation<TData = unknown>(
       disposed = true
       unsubscribe()
     }
-  }, [baseline, enabled, needsRead, queryClient, queryKey])
+    // `keyId` (the key's JSON) stands for `queryKey`: a caller that builds a fresh key array every
+    // render must not re-run this effect (it would start a read per render, so a failed read would
+    // loop). `baseline.key` is `keyId`, so a real key change still re-runs it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseline, enabled, needsRead, queryClient, keyId])
 
   return { confirmed, failed }
 }
