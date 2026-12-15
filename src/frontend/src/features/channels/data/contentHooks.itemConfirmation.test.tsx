@@ -125,3 +125,55 @@ describe('the needsRead gate: a cached tombstone / not-found is left alone', () 
     expect(w.reads[slug]).toBe(before)
   })
 })
+
+describe('a baseline never dead-ends in loading (item)', () => {
+  it('S1: an earlier failed refetch, then the confirming read is cancelled (revert): it is re-read', async () => {
+    const w = world()
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('found'))
+    w.server.hold = true
+    act(() => { void first.result.current.refetch() })
+    await w.wait(1)
+    await act(async () => { w.held[0]?.reject(new Error('blip')) })
+    first.unmount()
+    const second = w.mount()
+    await w.wait(2)
+    await act(async () => { await w.made.client.cancelQueries() })
+    await waitFor(() => expect(w.held.length).toBeGreaterThan(2))
+    expect(second.result.current.status).toBe('loading')
+    await act(async () => { w.held[w.held.length - 1]?.resolve(ok(ITEM)) })
+    await waitFor(() => expect(second.result.current.status).toBe('found'))
+  })
+
+  it('a baseline whose own read fails makes exactly one request and shows error', async () => {
+    const w = world()
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('found'))
+    first.unmount()
+    w.server.hold = true
+    const second = w.mount()
+    await w.wait(1)
+    await act(async () => { w.held[0]?.reject(new Error('down')) })
+    await waitFor(() => expect(second.result.current.status).toBe('error'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(w.held).toHaveLength(1)
+    expect(second.result.current.status).toBe('error')
+  })
+
+  it('a non-revert cancel is not this baseline\'s failure: it is re-read, not parked in error', async () => {
+    const w = world()
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('found'))
+    first.unmount()
+    w.server.hold = true
+    const mark = w.log.length
+    const second = w.mount()
+    await w.wait(1)
+    await act(async () => { await w.made.client.cancelQueries(undefined, { revert: false }) })
+    await waitFor(() => expect(w.held.length).toBeGreaterThan(1))
+    expect(second.result.current.status).toBe('loading')
+    expect(w.log.slice(mark).every(r => r.status !== 'error')).toBe(true)
+    await act(async () => { w.held[w.held.length - 1]?.resolve(ok(ITEM)) })
+    await waitFor(() => expect(second.result.current.status).toBe('found'))
+  })
+})

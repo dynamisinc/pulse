@@ -681,3 +681,89 @@ describe('error ownership: while withheld, `error` is only THIS baseline\'s own 
     expect(w.log.slice(mark).every(r => r.status !== 'error')).toBe(true)
   })
 })
+
+describe('a baseline never dead-ends in loading (heal skips only this baseline\'s own failure)', () => {
+  const KEY = contentListKey('ex-1', 'news', { outletSlug: 'newsline-7' })
+
+  it('S1: an earlier failed refetch, then the confirming read is cancelled (revert): it is re-read', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A'), row('B')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    w.server.hold = true
+    act(() => { void first.result.current.refetch() })
+    await w.wait(1)
+    await w.fail(0) // error-with-data
+    first.unmount()
+    const second = w.mount()
+    await w.wait(2)
+    // reverts to the earlier error state
+    await act(async () => { await w.made.client.cancelQueries({ queryKey: KEY }) })
+    await quiet(w)
+    expect(w.server.calls.length).toBeGreaterThan(2) // a read was started, not a dead end
+    expect(second.result.current.status).toBe('loading')
+    await w.settle(w.server.calls.length - 1)
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+  })
+
+  it('S4: another observer\'s load-more cancels the confirming read and FAILS: it is re-read', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A')], [row('C')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.server.hold = true
+    const second = w.mount()
+    await w.wait(1)
+    const raw = w.rawObserver()
+    await act(async () => { void raw.observer.fetchNextPage().catch(() => undefined) })
+    await w.wait(2)
+    await w.fail(1) // the load-more fails
+    await quiet(w)
+    expect(w.server.calls.length).toBeGreaterThan(2)
+    expect(second.result.current.status).toBe('loading')
+    for (let round = 0; round < 4 && second.result.current.status !== 'ready'; round += 1) {
+      await act(async () => { for (const call of w.server.calls.slice(2)) call.resolve() })
+      await quiet(w)
+    }
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    raw.unsubscribe()
+  })
+
+  it('a baseline whose own read fails makes exactly one request and shows error', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.server.hold = true
+    const second = w.mount()
+    await w.wait(1)
+    await w.fail(0)
+    await quiet(w)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(w.server.calls).toHaveLength(1)
+    expect(second.result.current.status).toBe('error')
+  })
+
+  it('a non-revert cancel (a CancelledError error action) is not this baseline\'s failure', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.server.hold = true
+    const mark = w.log.length
+    const second = w.mount()
+    await w.wait(1)
+    await act(async () => {
+      await w.made.client.cancelQueries({ queryKey: KEY }, { revert: false })
+    })
+    await quiet(w)
+    expect(w.server.calls.length).toBeGreaterThan(1) // re-read, not parked in error
+    expect(second.result.current.status).toBe('loading')
+    expect(w.log.slice(mark).every(r => r.status !== 'error')).toBe(true)
+    await w.settle(w.server.calls.length - 1)
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+  })
+})

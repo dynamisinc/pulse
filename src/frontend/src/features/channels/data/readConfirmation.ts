@@ -291,8 +291,11 @@ export function useReadConfirmation<TData = unknown>(
       if (ledger.confirmedTicket > baseline.ticket) return
       const { state } = query
       if (!needsRead(state.data as TData | undefined)) return
-      // A failed read is the error state, not something to retry in a loop.
-      if (heal && state.status === 'error' && state.fetchStatus === 'idle') return
+      // THIS baseline's own failed read is the error state: not retried (no loop; the page's retry
+      // starts the next read). An error that is not this baseline's (an earlier refetch's, which a
+      // cancel-with-revert restores; a load-more's) is not an answer: read.
+      if (heal && state.status === 'error' && state.fetchStatus === 'idle'
+        && ledger.failedTicket > baseline.ticket) return
       const running = state.fetchStatus !== 'idle' // fetching, or paused (offline)
       // A read of this baseline's own, running or paused: one that reached its `queryFn` and is
       // full, or one that has started but not reached it yet (a paused offline fetch).
