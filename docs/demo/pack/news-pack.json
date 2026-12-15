@@ -1,0 +1,165 @@
+{
+  "schema": "pulse.demonewspack.v1",
+  "county": "Kestrel County (fictional): City of Fairhaven, East Side Zones 2-4. The same world as pack.json; every outlet, person and place here is invented.",
+  "outlets": [
+    {
+      "slug": "metro-desk-9",
+      "name": "Metro Desk 9",
+      "tagline": "Local news, weather and traffic, around the clock.",
+      "skinKey": "newsline7",
+      "pairedHandle": "MetroDesk9",
+      "categories": ["Local", "Weather", "Traffic", "Community"]
+    },
+    {
+      "slug": "courier-ledger",
+      "name": "The Courier-Ledger",
+      "tagline": "Your community newspaper.",
+      "skinKey": "courier-ledger",
+      "categories": ["Local", "Government", "Business", "Opinion"]
+    }
+  ],
+  "articles": [
+    {
+      "key": "n01",
+      "outlet": "courier-ledger",
+      "category": "Local",
+      "kicker": "Water emergency",
+      "headline": "Boil water advisory covers Fairhaven's east side after main break",
+      "dek": "Zones 2, 3 and 4 should boil tap water for one minute before using it. The utility says repairs could run into tomorrow.",
+      "bylineName": "Renee Abbott",
+      "featuredRank": 1,
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "breaking_hard_news"
+      },
+      "bodyHtml": "<p>A water main that broke overnight on Elm Street, near the Eastside pump station, has left much of Fairhaven's east side with low water pressure and under a precautionary boil water advisory.</p><p>Fairhaven Water issued the advisory for <strong>Zones 2, 3 and 4</strong>, the part of the city east of Main Street. Zone 1, west of Main Street, is not affected. Customers can find their zone printed on their water bill.</p><p>The utility said a loss of pressure can let contaminants into the lines. Until testing is complete, residents in the three zones should:</p><ul><li>bring tap water to a rolling boil for one minute, then let it cool, before drinking it, cooking with it, brushing teeth or making infant formula;</li><li>run the cold tap for a few minutes if the water is discolored, until it clears, and then boil it as advised;</li><li>use bottled water if boiling is not possible.</li></ul><p>Crews have dug down to the main and are working to repair it. The utility said the work could run into tomorrow, and that the advisory will stay in effect until two rounds of tests come back clean.</p><p>Kestrel County Emergency Management is supporting the response and has opened two sites where residents of the affected zones can pick up free bottled water: Elm Street Fire Station and Fairhaven High School.</p>"
+    },
+    {
+      "key": "n02",
+      "outlet": "metro-desk-9",
+      "category": "Traffic",
+      "kicker": "Road closure",
+      "headline": "Elm Street closed between Main Street and the river while crews dig",
+      "dek": "Drivers on the east side should plan a different route today.",
+      "bylineName": "Cal Moreno",
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "follow_up"
+      },
+      "bodyHtml": "<p>Elm Street is closed to through traffic between Main Street and the river while crews repair a broken water main near the Eastside pump station.</p><p>Kestrel County Emergency Management is asking drivers to stay away from that stretch so that trucks and equipment can get in and out. Residents who live on the closed blocks can still reach their homes.</p><p>Expect water running in some east side streets as well. Fairhaven Water is flushing hydrants to clear sediment from the lines, and says the flushing is planned and is not a new leak.</p><p>There is no reopening time yet. The utility has said the repair could run into tomorrow.</p>"
+    },
+    {
+      "key": "n03",
+      "outlet": "courier-ledger",
+      "category": "Government",
+      "kicker": "County response",
+      "headline": "County opens two free bottled water sites for east side residents",
+      "dek": "Elm Street Fire Station and Fairhaven High School are handing out water to households in Zones 2, 3 and 4.",
+      "bylineName": "Dale Winslow",
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "follow_up"
+      },
+      "bodyHtml": "<p>Kestrel County Emergency Management has opened two sites where residents under the boil water advisory can pick up free bottled water.</p><p>The sites are at <strong>Elm Street Fire Station</strong> and <strong>Fairhaven High School</strong>. Both are open to households in Zones 2, 3 and 4, with a limit of four jugs per household, and both will stay open until further notice.</p><p>Families with infants do not need to wait in the main line. The county said they can go straight to a separate table at the side door of either site to collect water for formula.</p><p>The water is free. County officials said nobody at either site will ask for payment, and that residents should rely on the county and the utility for information about the sites.</p>",
+      "revision": {
+        "kind": "correction",
+        "note": "An earlier version of this story gave the wrong limit. It is two jugs per household, not four.",
+        "fields": {
+          "bodyHtml": "<p>Kestrel County Emergency Management has opened two sites where residents under the boil water advisory can pick up free bottled water.</p><p>The sites are at <strong>Elm Street Fire Station</strong> and <strong>Fairhaven High School</strong>. Both are open to households in Zones 2, 3 and 4, with a limit of two jugs per household, and both will stay open until further notice.</p><p>Families with infants do not need to wait in the main line. The county said they can go straight to a separate table at the side door of either site to collect water for formula.</p><p>The water is free. County officials said nobody at either site will ask for payment, and that residents should rely on the county and the utility for information about the sites.</p>"
+        }
+      }
+    },
+    {
+      "key": "n04",
+      "outlet": "metro-desk-9",
+      "category": "Weather",
+      "kicker": "Forecast",
+      "headline": "Dry skies expected for crews at the Elm Street break",
+      "dek": "No rain in the forecast through tonight, which should help the repair.",
+      "bylineName": "Jo Lindqvist",
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "follow_up"
+      },
+      "bodyHtml": "<p>The weather should not slow the repair on Elm Street. The Metro Desk 9 forecast is dry through tonight, with light wind and no rain expected in Kestrel County.</p><p>That matters at the break site, where crews are working in a deep trench that is already muddy from the leak. Rain would have meant more pumping before the main could be fixed.</p><p>Water in the street on the east side today is coming from hydrants, not from the sky. Fairhaven Water is flushing the lines to clear sediment.</p>"
+    },
+    {
+      "key": "n05",
+      "outlet": "courier-ledger",
+      "category": "Business",
+      "kicker": "East side",
+      "headline": "East side cafes and shops adapt as boil water advisory continues",
+      "dek": "Some closed for the day. Others switched to bottled water and short menus.",
+      "bylineName": "Renee Abbott",
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "human_interest"
+      },
+      "bodyHtml": "<p>Businesses on Fairhaven's east side spent the morning working out how to open, or whether to open at all, with little water pressure and a boil water advisory in place.</p><p>Several shops along Elm Street stayed closed. One owner said there was no water at all when he arrived, and that he would wait for word from the utility before reopening.</p><p>Cafes that did open cut their menus to items that need no tap water, and brewed coffee with bottled water. Staff at one said customers were patient and mostly wanted to know when things would be back to normal.</p><p>Fairhaven Water said pressure is starting to return, but that the advisory stays in place for Zones 2, 3 and 4 until testing is complete.</p>"
+    },
+    {
+      "key": "n06",
+      "outlet": "metro-desk-9",
+      "category": "Community",
+      "kicker": "Water sites",
+      "headline": "Viewers report $5 charge for water at east side sites",
+      "dek": "A post shared widely this morning says residents must bring cash.",
+      "bylineName": "Metro Desk 9 Staff",
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "follow_up"
+      },
+      "bodyHtml": "<p>Several viewers have contacted Metro Desk 9 about a post saying that bottled water at the two east side distribution sites costs $5 a jug, and that residents should bring cash.</p><p>The post names Elm Street Fire Station and Fairhaven High School, the two sites the county opened for residents under the boil water advisory.</p><p>Metro Desk 9 has asked Kestrel County Emergency Management and Fairhaven Water about the charge and will update this story when they respond.</p>",
+      "retract": true
+    },
+    {
+      "key": "n07",
+      "outlet": "courier-ledger",
+      "category": "Opinion",
+      "kicker": "Editorial",
+      "headline": "Check the name before you share",
+      "dek": "A lookalike account told Fairhaven that free water cost $5 a jug. It was wrong, and it spread anyway.",
+      "bylineName": "The Courier-Ledger Editorial Board",
+      "payload": {
+        "storyType": "human_interest"
+      },
+      "bodyHtml": "<p>This morning an account calling itself Fairhaven Water Update told east side residents to bring cash to the county's water sites: $5 a jug. The water is free. The account is not the utility.</p><p>It looked close enough. The name was nearly right and the picture was familiar, and people who were worried about their families passed the post along before anyone checked.</p><p>The utility and the county corrected it quickly, and so did neighbors who had just come back from the fire station with two free jugs. That is how it should work. But a correction travels more slowly than the mistake it follows.</p><p>So here is a small habit for a day like this one. Before you share, <em>read the account name, letter by letter</em>. The city's water utility posts as Fairhaven Water. The county posts as Kestrel County EM. If a post about your water comes from anyone else, check it against those two first.</p>"
+    },
+    {
+      "key": "n08",
+      "outlet": "metro-desk-9",
+      "category": "Local",
+      "kicker": "Water emergency",
+      "headline": "Pressure returning in Zone 2 as boil water advisory stays in effect",
+      "dek": "Fairhaven Water says the advisory still covers all three east side zones.",
+      "bylineName": "Metro Desk 9 Staff",
+      "payload": {
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "follow_up"
+      },
+      "bodyHtml": "<p>Water pressure is starting to come back in Zone 2 on Fairhaven's east side, Fairhaven Water said.</p><p>Residents there may notice discolored water as the lines refill. The utility's advice is to run the cold tap for a few minutes until it clears.</p><p>Better pressure does not mean the water is safe to drink. The boil water advisory remains in effect for Zones 2, 3 and 4: bring tap water to a rolling boil for one minute before drinking it or cooking with it.</p>",
+      "revision": {
+        "kind": "update",
+        "note": "Adds the utility's outlook for Zones 3 and 4 and what has to happen before the advisory is lifted.",
+        "fields": {
+          "bodyHtml": "<p>Water pressure is starting to come back in Zone 2 on Fairhaven's east side, Fairhaven Water said.</p><p>The utility said Zones 3 and 4 should follow over the next few hours, now that crews have isolated the broken main on Elm Street.</p><p>Residents may notice discolored water as the lines refill. The utility's advice is to run the cold tap for a few minutes until it clears.</p><p>Better pressure does not mean the water is safe to drink. The boil water advisory remains in effect for Zones 2, 3 and 4: bring tap water to a rolling boil for one minute before drinking it or cooking with it.</p><p>The advisory will be lifted only after two rounds of tests come back clean, the utility said.</p>"
+        }
+      }
+    },
+    {
+      "key": "n09",
+      "outlet": "metro-desk-9",
+      "category": "Local",
+      "kicker": "Developing",
+      "headline": "Crews isolate Elm Street break; repairs could run into tomorrow",
+      "dek": "The broken main near the Eastside pump station is shut off. Fixing it will take longer.",
+      "bylineName": "Metro Desk 9 Staff",
+      "payload": {
+        "breaking": { "text": "Boil water advisory in effect for Fairhaven Zones 2, 3 and 4" },
+        "dateline": { "place": "FAIRHAVEN" },
+        "storyType": "breaking_hard_news"
+      },
+      "bodyHtml": "<p>Crews have isolated the broken water main on Elm Street, Fairhaven Water said, a first step toward restoring full service to the city's east side.</p><p>A Metro Desk 9 crew at the site, near the Eastside pump station, saw workers in a deep trench dug down to the main. The utility said the repair itself could run into tomorrow.</p><p>The boil water advisory for Zones 2, 3 and 4 is still in effect. Residents should boil tap water for one minute before drinking it, and can pick up free bottled water at Elm Street Fire Station and Fairhaven High School, with a limit of two jugs per household.</p><p>Kestrel County Emergency Management is asking people to avoid Elm Street between Main Street and the river while the work goes on.</p>"
+    }
+  ]
+}

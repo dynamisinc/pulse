@@ -9,6 +9,9 @@
     Covers:
       - a healthy exercise: every check PASSES, exit 0, and the run is read-only (only GETs, apart from the sign-in
         and the sign-out, which always runs);
+      - check 12 (news): enabled, outlets, published pack articles matched by outlet and slug (with the server's
+        -2 suffix), the featured lead, the correction / update / breaking text on the participant read, the
+        retraction notice; each FAIL names what to do; -SkipNews; it stays read-only;
       - each check's PASS / WARN / FAIL with mocked responses (checks 1 to 10), each message naming the expected
         value; a 404 on GET /api/posts/{id}/edits is a WARN until Wave 4, not a FAIL;
       - the exit code of the real script: 1 on any FAIL, 0 with warnings only;
@@ -45,6 +48,25 @@ BeforeAll {
             )
         }
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $script:PackPath
+
+    # A small news pack: a featured lead and a corrected story on the paper; an updated, a breaking and a retracted
+    # story on the station.
+    $script:NewsPackPath = Join-Path $TestDrive 'news-pack.json'
+    $newsBody = '<p>One.</p><p>Two.</p><p>Three.</p>'
+    [ordered]@{
+        schema   = 'pulse.demonewspack.v1'
+        outlets  = @(
+            [ordered]@{ slug = 'metro-desk-9'; name = 'Metro Desk 9'; skinKey = 'newsline7'; categories = @('Local') }
+            [ordered]@{ slug = 'courier-ledger'; name = 'The Courier-Ledger'; skinKey = 'courier-ledger'; categories = @('Local') }
+        )
+        articles = @(
+            [ordered]@{ key = 'a1'; outlet = 'courier-ledger'; category = 'Local'; headline = 'Lead story'; bodyHtml = $newsBody; featuredRank = 1 }
+            [ordered]@{ key = 'a2'; outlet = 'courier-ledger'; category = 'Local'; headline = 'Corrected story'; bodyHtml = $newsBody; revision = [ordered]@{ kind = 'correction'; note = 'Fixed.'; fields = [ordered]@{ bodyHtml = $newsBody } } }
+            [ordered]@{ key = 'a3'; outlet = 'metro-desk-9'; category = 'Local'; headline = 'Updated story'; bodyHtml = $newsBody; revision = [ordered]@{ kind = 'update'; note = 'More.'; fields = [ordered]@{ bodyHtml = $newsBody } } }
+            [ordered]@{ key = 'a4'; outlet = 'metro-desk-9'; category = 'Local'; headline = 'Breaking story'; bodyHtml = $newsBody; payload = [ordered]@{ breaking = [ordered]@{ text = 'Advisory in effect' } } }
+            [ordered]@{ key = 'a5'; outlet = 'metro-desk-9'; category = 'Local'; headline = 'Withdrawn story'; bodyHtml = $newsBody; retract = $true }
+        )
+    } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:NewsPackPath
 
     function New-ReadyFake {
         <# The healthy exercise: every check passes. Tests change one part. #>
@@ -92,6 +114,40 @@ BeforeAll {
             )
         }
         $fake.Routes["GET /api/posts/$p10/edits"] = @{ Status = 200; Body = [ordered]@{ postId = $p10; versions = @() } }
+        # News (check 12). 'corrected-story-2' carries the suffix the server adds after a clear.
+        $summary = { param($Outlet, $Slug, [bool] $Featured) [ordered]@{ id = [guid]::NewGuid().ToString(); outlet = [ordered]@{ slug = $Outlet }; slug = $Slug; featured = $Featured; headline = $Slug } }
+        $fake.Routes['GET /api/staff/exercise-settings'] = @{ Status = 200; Body = [ordered]@{ name = 'Kestrel Demo'; channels = @(
+                    [ordered]@{ id = 'social'; label = 'Social'; enabled = $true }
+                    [ordered]@{ id = 'news'; label = 'News'; enabled = $true }
+                )
+            }
+        }
+        $fake.Routes['GET /api/outlets/staff'] = @{ Status = 200; Body = @(
+                [ordered]@{ id = 'bbbbbbbb-0000-4000-8000-000000000001'; slug = 'metro-desk-9'; enabled = $true }
+                [ordered]@{ id = 'bbbbbbbb-0000-4000-8000-000000000002'; slug = 'courier-ledger'; enabled = $true }
+            )
+        }
+        $fake.Routes['GET /api/channels/news/content?outlet=courier-ledger&featured=true&limit=50'] = @{ Status = 200; Body = [ordered]@{ nextCursor = $null; items = @(
+                    (& $summary 'courier-ledger' 'lead-story' $true)
+                    (& $summary 'courier-ledger' 'corrected-story-2' $false)
+                    (& $summary 'courier-ledger' 'a-story-someone-wrote' $false)
+                )
+            }
+        }
+        $fake.Routes['GET /api/channels/news/content?outlet=metro-desk-9&featured=true&limit=50'] = @{ Status = 200; Body = [ordered]@{ nextCursor = $null; items = @(
+                    (& $summary 'metro-desk-9' 'breaking-story' $false)
+                    (& $summary 'metro-desk-9' 'updated-story' $false)
+                )
+            }
+        }
+        $fake.Routes['GET /api/channels/news/content/courier-ledger/corrected-story-2'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Corrected story'; updatedScenarioTime = $now.ToString('o'); revisions = @([ordered]@{ number = 1; kind = 'correction'; note = 'Fixed.' }); payload = [ordered]@{} } }
+        $fake.Routes['GET /api/channels/news/content/metro-desk-9/updated-story'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Updated story'; updatedScenarioTime = $now.ToString('o'); revisions = @([ordered]@{ number = 1; kind = 'update'; note = 'More.' }); payload = [ordered]@{} } }
+        $fake.Routes['GET /api/channels/news/content/metro-desk-9/breaking-story'] = @{ Status = 200; Body = [ordered]@{ state = 'published'; headline = 'Breaking story'; updatedScenarioTime = $null; revisions = @(); payload = [ordered]@{ breaking = [ordered]@{ text = 'Advisory in effect' } } } }
+        $fake.Routes['GET /api/content-items'] = @{ Status = 200; Body = @(
+                [ordered]@{ id = [guid]::NewGuid().ToString(); outlet = [ordered]@{ slug = 'metro-desk-9' }; slug = 'withdrawn-story'; status = 'retracted' }
+            )
+        }
+        $fake.Routes['GET /api/channels/news/content/metro-desk-9/withdrawn-story'] = @{ Status = 200; Body = [ordered]@{ id = 'x'; slug = 'withdrawn-story'; state = 'retracted'; retractedScenarioTime = $now.ToString('o') } }
         $fake.Routes['GET /c/photo.jpg'] = @{ Status = 206; Body = 'xx'; Raw = $true; ContentType = 'image/jpeg' }
         $fake.Routes['GET /c/clip.mp4'] = @{ Status = 206; Body = 'xx'; Raw = $true; ContentType = 'video/mp4' }
         return $fake
@@ -105,8 +161,10 @@ BeforeAll {
         $h = @{}
         if ($Headers) { foreach ($k in $Headers.Keys) { $h[$k] = [string] $Headers[$k] } }
         $text = if ($Body -is [byte[]]) { [Text.Encoding]::UTF8.GetString($Body) } elseif ($Body) { [string] $Body } else { '' }
-        $fake.Calls.Add([pscustomobject]@{ Method = $m; Host = $u.Host; Path = $u.AbsolutePath; Headers = $h; Body = $text })
-        $route = $fake.Routes["$m $($u.AbsolutePath)"]
+        $fake.Calls.Add([pscustomobject]@{ Method = $m; Host = $u.Host; Path = $u.AbsolutePath; Query = $u.Query; Headers = $h; Body = $text })
+        # A route keyed with its query string wins (the news lists differ only by ?outlet=); otherwise the path alone.
+        $route = $fake.Routes["$m $($u.PathAndQuery)"]
+        if (-not $route) { $route = $fake.Routes["$m $($u.AbsolutePath)"] }
         if (-not $route) { return [pscustomobject]@{ StatusCode = 404; Content = ''; Headers = @{} } }
         if ($u.Host -ne 'media.fake.test' -and $u.AbsolutePath -notlike '/health*' -and $u.AbsolutePath -notin '/api/exercise-context', '/api/auth/staff/login' -and $h['Authorization'] -cne "Bearer $($fake.Token)") {
             return [pscustomobject]@{ StatusCode = 401; Content = ''; Headers = @{} }
@@ -119,7 +177,7 @@ BeforeAll {
     function Invoke-Ready {
         <# Runs the check (the function, as the script's last lines do); returns { Code; Text; Results }. #>
         param([hashtable] $Extra = @{})
-        $arguments = @{ ApiHost = 'api.fake.test'; SiteUrl = 'https://site.fake.test'; StaffUsername = 'controller1'; PackPath = $script:PackPath }
+        $arguments = @{ ApiHost = 'api.fake.test'; SiteUrl = 'https://site.fake.test'; StaffUsername = 'controller1'; PackPath = $script:PackPath; NewsPackPath = $script:NewsPackPath }
         foreach ($key in $Extra.Keys) { $arguments[$key] = $Extra[$key] }
         $code = $null
         $text = (& { $script:code = Invoke-DemoReadyCheck @arguments } *>&1 | Out-String)
@@ -145,11 +203,11 @@ Describe 'Test-DemoReady.ps1' {
     }
 
     Describe 'A demo-ready exercise' {
-        It 'passes every check (1 to 10), each naming its expected value, and returns 0' {
+        It 'passes every check (1 to 12), each naming its expected value, and returns 0' {
             $run = Invoke-Ready
             $run.Code | Should -Be 0
             @($run.Results | Where-Object { $_.status -ne 'PASS' -and $_.check -ne 'Noise posts in the opening feed' }) | Should -BeNullOrEmpty
-            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11')
+            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12')
             foreach ($result in $run.Results) { $result.detail | Should -Match 'expected' }
             $run.Text | Should -Match 'READY — '
         }
@@ -187,6 +245,166 @@ Describe 'Test-DemoReady.ps1' {
             $global:ReadyFake.Calls[-1].Path | Should -Be '/api/auth/logout'
             # The other checks still ran.
             (Get-Result $run 10 'Route /api/posts*').status | Should -Be 'PASS'
+        }
+    }
+
+    Describe 'Check 12: news' {
+        It 'a seeded, enabled news channel passes all six lines, each naming what it expected' {
+            $run = Invoke-Ready
+            $news = @($run.Results | Where-Object number -eq '12')
+            @($news.check) | Should -Be @('News channel', 'News outlets', 'News articles', 'News lead', 'News article details', 'News retraction')
+            @($news | Where-Object status -ne 'PASS') | Should -BeNullOrEmpty
+            (Get-Result $run 12 'News articles').detail | Should -Match 'expected at least 4 published pack article\(s\); got 4 \(5 published in all'
+            (Get-Result $run 12 'News lead').detail | Should -Match "expected 'a1' featured and first on courier-ledger; got it \(lead-story, featured\)"
+            (Get-Result $run 12 'News article details').detail | Should -Match 'got a2 correction, a3 update, a4 breaking'
+            (Get-Result $run 12 'News retraction').detail | Should -Match 'got state retracted for a5'
+        }
+
+        It 'is read-only and scoped: only GETs, on the news routes, each with the session token' {
+            Invoke-Ready | Out-Null
+            $calls = @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or $_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' })
+            $calls.Count | Should -Be 9
+            @($calls.Method | Select-Object -Unique) | Should -Be 'GET'
+            foreach ($call in $calls) { $call.Headers['Authorization'] | Should -BeExactly "Bearer $($global:ReadyFake.Token)" }
+            ($global:ReadyFake.Calls | Where-Object Path -eq '/api/outlets/staff').Query | Should -Be '?channel=news'
+            ($global:ReadyFake.Calls | Where-Object Path -eq '/api/content-items').Query | Should -Be '?channel=news&status=retracted&limit=200'
+        }
+
+        It 'news DISABLED: FAIL, exit 1, and the message says a planner turns it on (a controller cannot)' {
+            $global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels[1].enabled = $false
+            $run = Invoke-Ready
+            $result = Get-Result $run 12 'News channel'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match 'expected news enabled for participants; got DISABLED'
+            $result.detail | Should -Match 'PLANNER .*Exercise Settings, Channels, tick News, Save \(a controller gets 403\)'
+            $run.Code | Should -Be 1
+            # The seeded content is still checked.
+            (Get-Result $run 12 'News articles').status | Should -Be 'PASS'
+        }
+
+        It 'the settings read failing (<Status>): FAIL' -ForEach @(@{ Status = 403 }, @{ Status = 500 }) {
+            $global:ReadyFake.Routes['GET /api/staff/exercise-settings'] = @{ Status = $Status; Body = $null }
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News channel').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News channel').detail | Should -Match "answered $Status"
+        }
+
+        It 'an outlet missing or disabled: FAIL naming it, and the seed' {
+            $global:ReadyFake.Routes['GET /api/outlets/staff'].Body = @([ordered]@{ id = 'x'; slug = 'metro-desk-9'; enabled = $false })
+            $run = Invoke-Ready
+            $result = Get-Result $run 12 'News outlets'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match 'metro-desk-9 is disabled; courier-ledger is missing\. Run Seed-DemoNews\.ps1'
+            (Get-Result $run 12 'News articles').status | Should -Be 'FAIL'
+            $run.Code | Should -Be 1
+        }
+
+        It 'no news seeded: the articles, the lead, the details and the retraction all FAIL and name Seed-DemoNews.ps1' {
+            foreach ($slug in 'courier-ledger', 'metro-desk-9') { $global:ReadyFake.Routes["GET /api/channels/news/content?outlet=$slug&featured=true&limit=50"].Body = [ordered]@{ items = @(); nextCursor = $null } }
+            $global:ReadyFake.Routes['GET /api/content-items'].Body = @()
+            $run = Invoke-Ready
+            foreach ($check in 'News articles', 'News lead', 'News article details', 'News retraction') {
+                (Get-Result $run 12 $check).status | Should -Be 'FAIL' -Because $check
+                (Get-Result $run 12 $check).detail | Should -Match 'Run Seed-DemoNews\.ps1' -Because $check
+            }
+            (Get-Result $run 12 'News articles').detail | Should -Match 'got 0: not published: a1, a2, a3, a4'
+            (Get-Result $run 12 'News channel').status | Should -Be 'PASS'
+            $run.Code | Should -Be 1
+        }
+
+        It 'an article is matched by outlet AND slug: the same slug in the other outlet does not count' {
+            $list = $global:ReadyFake.Routes['GET /api/channels/news/content?outlet=metro-desk-9&featured=true&limit=50'].Body
+            ($list.items | Where-Object slug -eq 'updated-story').outlet.slug = 'courier-ledger'
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News articles').detail | Should -Match 'not published: a3'
+        }
+
+        It 'a slug that only starts like the pack''s is not a match (lead-story-extra, lead-story-2b)' {
+            $list = $global:ReadyFake.Routes['GET /api/channels/news/content?outlet=courier-ledger&featured=true&limit=50'].Body
+            $list.items[0].slug = 'lead-story-extra'
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').detail | Should -Match 'not published: a1'
+            $list.items[0].slug = 'lead-story-2b'
+            (Get-Result (Invoke-Ready) 12 'News articles').detail | Should -Match 'not published: a1'
+            $list.items[0].slug = 'lead-story-3'
+            (Get-Result (Invoke-Ready) 12 'News articles').status | Should -Be 'PASS'
+        }
+
+        It 'the lead not first, or first but not featured: FAIL' {
+            $list = $global:ReadyFake.Routes['GET /api/channels/news/content?outlet=courier-ledger&featured=true&limit=50'].Body
+            $list.items[0].featured = $false
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News lead').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News lead').detail | Should -Match "got 'lead-story' first \(featured: False\)"
+
+            $list.items[0].featured = $true
+            $list.items = @($list.items[1], $list.items[0], $list.items[2])
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News lead').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News lead').detail | Should -Match "got 'corrected-story-2' first"
+            (Get-Result $run 12 'News articles').status | Should -Be 'PASS'
+        }
+
+        It 'a correction that is not on the participant read, a missing Updated time, or another breaking text: FAIL naming the article' {
+            $global:ReadyFake.Routes['GET /api/channels/news/content/courier-ledger/corrected-story-2'].Body.revisions = @()
+            $global:ReadyFake.Routes['GET /api/channels/news/content/metro-desk-9/updated-story'].Body.updatedScenarioTime = $null
+            $global:ReadyFake.Routes['GET /api/channels/news/content/metro-desk-9/breaking-story'].Body.payload.breaking.text = 'Something else'
+            $run = Invoke-Ready
+            $result = Get-Result $run 12 'News article details'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match 'a2 shows no correction; a3 has no Updated time; a4 has no \(or another\) breaking text'
+        }
+
+        It 'the retracted article still readable as a story (or 404): FAIL' {
+            $global:ReadyFake.Routes['GET /api/channels/news/content/metro-desk-9/withdrawn-story'].Body = [ordered]@{ state = 'published'; headline = 'Withdrawn story' }
+            (Get-Result (Invoke-Ready) 12 'News retraction').status | Should -Be 'FAIL'
+            $global:ReadyFake.Routes.Remove('GET /api/channels/news/content/metro-desk-9/withdrawn-story')
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News retraction').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News retraction').detail | Should -Match 'a5 answered 404'
+        }
+
+        It 'a tombstone that still carries the headline is not a pass' {
+            $global:ReadyFake.Routes['GET /api/channels/news/content/metro-desk-9/withdrawn-story'].Body = [ordered]@{ state = 'retracted'; headline = 'Withdrawn story' }
+            (Get-Result (Invoke-Ready) 12 'News retraction').status | Should -Be 'FAIL'
+        }
+
+        It 'more than one page of articles and a pack article not on the first: WARN, not FAIL' {
+            $list = $global:ReadyFake.Routes['GET /api/channels/news/content?outlet=metro-desk-9&featured=true&limit=50'].Body
+            $list.items = @($list.items[0])
+            $list.nextCursor = 'abc'
+            $run = Invoke-Ready
+            (Get-Result $run 12 'News articles').status | Should -Be 'WARN'
+            (Get-Result $run 12 'News articles').detail | Should -Match 'a3 may be further down'
+        }
+
+        It 'an unreadable news pack: one FAIL that says so, and no outlet or article request' {
+            $run = Invoke-Ready -Extra @{ NewsPackPath = (Join-Path $TestDrive 'no-such-news-pack.json') }
+            (Get-Result $run 12 'News pack').status | Should -Be 'FAIL'
+            (Get-Result $run 12 'News pack').detail | Should -Match 'expected a readable news pack; no file at'
+            @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or $_.Path -eq '/api/outlets/staff' }) | Should -BeNullOrEmpty
+            $run.Code | Should -Be 1
+        }
+
+        It '-SkipNews: one SKIP line, no news request, and the run is still READY' {
+            foreach ($key in @($global:ReadyFake.Routes.Keys | Where-Object { $_ -like '*news*' -or $_ -like '*exercise-settings' -or $_ -like '*outlets*' -or $_ -like '*content-items' })) { $global:ReadyFake.Routes.Remove($key) }
+            $run = Invoke-Ready -Extra @{ SkipNews = $true }
+            $news = @($run.Results | Where-Object number -eq '12')
+            $news.Count | Should -Be 1
+            $news[0].status | Should -Be 'SKIP'
+            $news[0].detail | Should -Match 'not checked \(-SkipNews\)'
+            @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/*' -or $_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' }) | Should -BeNullOrEmpty
+            $run.Code | Should -Be 0
+        }
+
+        It 'the real news pack loads and every article has a slug the check can match' {
+            $pack = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../docs/demo/pack/news-pack.json') -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+            foreach ($article in $pack['articles']) {
+                $slug = Get-NewsBaseSlug $article['headline']
+                $slug | Should -Match '^[a-z0-9-]{1,70}$' -Because $article['key']
+                @(Find-NewsItem -Article $article -Items @(@{ outlet = @{ slug = $article['outlet'] }; slug = "$slug-2" })).Count | Should -Be 1
+            }
         }
     }
 
@@ -614,18 +832,18 @@ Describe 'Test-DemoReady.ps1' {
     Describe 'Exit code, -Json and secrets (the real script)' {
         It 'exits 1 on any FAIL and 0 with warnings only' {
             $global:ReadyFake.Routes['GET /api/steering/pause-tier'].Body.tier = 'running'
-            & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath *>&1 | Out-Null
+            & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -NewsPackPath $script:NewsPackPath *>&1 | Out-Null
             $LASTEXITCODE | Should -Be 1
 
             $global:ReadyFake = New-ReadyFake
             $global:ReadyFake.Routes['GET /api/engine/review-queue'].Body = @([ordered]@{ draftId = 'd'; disposition = 'queued' })
-            & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath *>&1 | Out-Null
+            & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -NewsPackPath $script:NewsPackPath *>&1 | Out-Null
             $LASTEXITCODE | Should -Be 0
         }
 
         It '-Json writes every result, the counts and ready; without -Json nothing is written' {
             $path = Join-Path $TestDrive 'logs/ready.json'
-            & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -Json -JsonPath $path *>&1 | Out-Null
+            & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -NewsPackPath $script:NewsPackPath -Json -JsonPath $path *>&1 | Out-Null
             $doc = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
             $doc.ready | Should -BeTrue
             $doc.exerciseId | Should -Be $global:ReadyFake.ExerciseId
@@ -641,7 +859,7 @@ Describe 'Test-DemoReady.ps1' {
         It 'never shows the secret, the token or a SAS link, in any stream or the -Json file (with -Verbose -Debug)' {
             $path = Join-Path $TestDrive 'secret-check.json'
             $global:ReadyFake.Routes['GET /api/engine/settings'] = @{ Status = 500; Body = ''; Raw = $true }
-            $text = & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -Json -JsonPath $path -Verbose -Debug *>&1 | Out-String
+            $text = & $script:ScriptFile -ApiHost api.fake.test -PackPath $script:PackPath -NewsPackPath $script:NewsPackPath -Json -JsonPath $path -Verbose -Debug *>&1 | Out-String
             $file = Get-Content -LiteralPath $path -Raw
             foreach ($needle in $script:Secret, $global:ReadyFake.Token, $global:ReadyFake.Sas) {
                 $text | Should -Not -Match ([regex]::Escape($needle))

@@ -5,7 +5,7 @@
     Demo pre-flight: a read-only yes/no on whether Pulse UAT is ready for the show (story 26, #544).
 
 .DESCRIPTION
-    Signs in as a staff controller the way Import-Roster.ps1 does, runs eleven checks, signs out, and prints PASS /
+    Signs in as a staff controller the way Import-Roster.ps1 does, runs twelve checks, signs out, and prints PASS /
     WARN / FAIL (or SKIP, with the reason) per check, each with the value it expected. It exits 1 on any FAIL and 0
     otherwise. It writes nothing to Pulse: every request is a GET, apart from the sign-in and the sign-out.
 
@@ -44,6 +44,17 @@
          404 on the edits route is a WARN until Wave 4 (story 19) is deployed.
      11. Exercise lifecycle (GET /api/staff/exercise-lifecycle, for the signed-in exercise): `live` PASS; `staged`
          WARN (participants see the pre-start page until StartEx; the demo may start staged); anything else FAIL.
+     12. News (skipped with -SkipNews), against the news pack (docs/demo/pack/news-pack.json):
+           - the news channel is enabled for participants (GET /api/staff/exercise-settings). FAIL when it is off:
+             a PLANNER turns it on in Exercise Settings, Channels (a controller cannot);
+           - each pack outlet exists and is enabled (GET /api/outlets/staff?channel=news);
+           - every pack article that should be published is in its outlet's participant list (GET
+             /api/channels/news/content?outlet=...&featured=true), matched by outlet and slug as
+             Seed-DemoNews.ps1 does (the headline's slug, or that slug with the server's -2, -3 ... suffix);
+           - the pack's featured lead is the first item of its outlet's list and is marked featured;
+           - the participant article read (GET /api/channels/news/content/{outlet}/{slug}) shows the pack's
+             correction, its update (both with an Updated time) and its breaking text;
+           - the pack's retracted article answers that read with a retraction notice (state retracted).
 
     SECRETS. The staff secret comes from $env:PULSE_STAFF_SECRET if set, otherwise from the API's App Service
     settings through YOUR az login (as Import-Roster.ps1 and Copy-StaffSecret.ps1 do). The secret and the session
@@ -66,6 +77,12 @@
 
 .PARAMETER PackPath
     The demo pack the pins, run sheet and anchor checks compare against. Default: docs/demo/pack/pack.json.
+
+.PARAMETER NewsPackPath
+    The news pack check 12 compares against. Default: docs/demo/pack/news-pack.json.
+
+.PARAMETER SkipNews
+    Skip check 12, for a demo that does not use the news channel.
 
 .PARAMETER Json
     Also write the results as JSON for the run-of-show log: to -JsonPath, or by default to
@@ -100,6 +117,8 @@ param(
     [string] $SiteUrl = 'https://pulse-uat.cobrasoftware.com',
     [ValidateNotNullOrEmpty()] [string] $StaffUsername = 'controller1',
     [string] $PackPath = (Join-Path $PSScriptRoot '../../docs/demo/pack/pack.json'),
+    [string] $NewsPackPath = (Join-Path $PSScriptRoot '../../docs/demo/pack/news-pack.json'),
+    [switch] $SkipNews,
     [switch] $Json,
     [string] $JsonPath,
     [switch] $AllowLiveProvider,
@@ -645,6 +664,167 @@ function Test-NewRoutes {
     }
 }
 
+function Get-NewsBaseSlug {
+    <#
+    .SYNOPSIS
+        The slug the server derives from a headline (ContentPublishService.BaseSlug), as Seed-DemoNews.ps1 computes
+        it: diacritics folded, ASCII letters and digits lower-cased, every other run one hyphen, at most 80.
+    #>
+    param([AllowNull()] [string] $Headline)
+    $builder = [System.Text.StringBuilder]::new()
+    foreach ($c in ([string] $Headline).Normalize([System.Text.NormalizationForm]::FormD).ToCharArray()) {
+        if ([System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($c) -eq [System.Globalization.UnicodeCategory]::NonSpacingMark) { continue }
+        if ([char]::IsAsciiLetterOrDigit($c)) { [void] $builder.Append([char]::ToLowerInvariant($c)) }
+        elseif ($builder.Length -gt 0 -and $builder[$builder.Length - 1] -ne '-') { [void] $builder.Append('-') }
+        if ($builder.Length -ge 80) { break }
+    }
+    $slug = $builder.ToString().Trim('-')
+    if ($slug.Length -eq 0) { return 'item' }
+    return $slug
+}
+
+function Find-NewsItem {
+    <# The items of -Items (participant summaries or staff items) that are this pack article: same outlet, the headline's slug or that slug with -2, -3 ... #>
+    param([System.Collections.IDictionary] $Article, [AllowEmptyCollection()] [object[]] $Items = @())
+    $pattern = "^$([regex]::Escape((Get-NewsBaseSlug $Article['headline'])))(-\d+)?$"
+    return @($Items | Where-Object {
+            $_ -is [System.Collections.IDictionary] -and $_['outlet'] -is [System.Collections.IDictionary] -and
+            [string] $_['outlet']['slug'] -ceq [string] $Article['outlet'] -and [string] $_['slug'] -cmatch $pattern
+        })
+}
+
+function Test-NewsChannel {
+    <#
+    .SYNOPSIS
+        Check 12: the news channel is on, the pack's outlets are there, its articles are published, the lead is
+        featured, the corrected, updated and breaking articles read as the pack says, and the retracted one
+        answers a retraction notice. Read-only: every request is a GET.
+    #>
+    param([string] $BaseUrl, [string] $Token, [string] $PackPath)
+    $seedHint = 'Run Seed-DemoNews.ps1'
+
+    $settings = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/exercise-settings' -Token $Token
+    $channel = if ($settings.Status -eq 200 -and $settings.Json -is [System.Collections.IDictionary]) {
+        @(Get-JsonList $settings.Json['channels'] | Where-Object { $_ -is [System.Collections.IDictionary] -and [string] $_['id'] -ceq 'news' }) | Select-Object -First 1
+    }
+    if (-not $channel) { Add-ReadyResult 12 'News channel' FAIL "expected news enabled for participants; GET /api/staff/exercise-settings answered $($settings.Status) without a news channel entry" }
+    elseif ($channel['enabled'] -eq $true) { Add-ReadyResult 12 'News channel' PASS 'expected news enabled for participants; got enabled' }
+    else { Add-ReadyResult 12 'News channel' FAIL 'expected news enabled for participants; got DISABLED: participants see no News and every news page answers 404. A PLANNER turns it on: sign in at /staff/login as a planner, Exercise Settings, Channels, tick News, Save (a controller gets 403)' }
+
+    $pack = $null
+    try {
+        if (-not $PackPath -or -not (Test-Path -LiteralPath $PackPath -PathType Leaf)) { throw "no file at '$PackPath'" }
+        try { $pack = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $PackPath -Raw -ErrorAction Stop) -AsHashtable -NoEnumerate -ErrorAction Stop } catch { throw "'$PackPath' is not valid JSON" }
+        if ($pack -isnot [System.Collections.IDictionary]) { throw "'$PackPath' is not a news pack (not a JSON object)" }
+    }
+    catch { Add-ReadyResult 12 'News pack' FAIL "expected a readable news pack; $(Get-PrintableText $_.Exception.Message -Max 200). The outlet and article checks did not run"; return }
+    $packOutlets = @(Get-JsonList $pack['outlets'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+    $articles = @(Get-JsonList $pack['articles'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+
+    # Outlets, as staff (the list holds disabled ones too).
+    $outletRead = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/outlets/staff?channel=news' -Token $Token
+    $expectedOutlets = "expected $($packOutlets.Count) pack outlet(s) present and enabled ($(($packOutlets | ForEach-Object { $_['slug'] }) -join ', '))"
+    if ($outletRead.Status -ne 200) { Add-ReadyResult 12 'News outlets' FAIL "$expectedOutlets; GET /api/outlets/staff answered $($outletRead.Status). The article checks did not run"; return }
+    $liveOutlets = @(Get-JsonList $outletRead.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+    $usable = @()
+    $problems = @()
+    foreach ($outlet in $packOutlets) {
+        $live = $liveOutlets | Where-Object { [string] $_['slug'] -ceq [string] $outlet['slug'] } | Select-Object -First 1
+        if (-not $live) { $problems += "$($outlet['slug']) is missing" }
+        elseif ($live['enabled'] -ne $true) { $problems += "$($outlet['slug']) is disabled" }
+        else { $usable += [string] $outlet['slug'] }
+    }
+    if ($problems.Count) { Add-ReadyResult 12 'News outlets' FAIL "$expectedOutlets; $($problems -join '; '). $seedHint" }
+    else { Add-ReadyResult 12 'News outlets' PASS "$expectedOutlets; got all $($usable.Count)" }
+
+    # The participant lists, one page per outlet, featured first (what the outlet's home page reads).
+    $listed = @{}
+    $more = $false
+    foreach ($slug in $usable) {
+        $list = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content?outlet=$slug&featured=true&limit=50" -Token $Token
+        $listed[$slug] = @()
+        if ($list.Status -eq 200 -and $list.Json -is [System.Collections.IDictionary]) {
+            $listed[$slug] = @(Get-JsonList $list.Json['items'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+            if ($list.Json['nextCursor']) { $more = $true }
+        }
+    }
+    $everything = @($listed.Values | ForEach-Object { $_ })
+    $wanted = @($articles | Where-Object { $_['retract'] -ne $true })
+    $found = @{}
+    $missing = @()
+    foreach ($article in $wanted) {
+        $hits = @(Find-NewsItem -Article $article -Items $everything)
+        if ($hits.Count -ge 1) { $found[[string] $article['key']] = $hits[0] } else { $missing += [string] $article['key'] }
+    }
+    $expectedArticles = "expected at least $($wanted.Count) published pack article(s)"
+    if ($missing.Count -eq 0) { Add-ReadyResult 12 'News articles' PASS "$expectedArticles; got $($found.Count) ($($everything.Count) published in all across the pack's outlets)" }
+    elseif ($more) { Add-ReadyResult 12 'News articles' WARN "$expectedArticles; found $($found.Count) on the first page of 50, and the outlets hold more than one page, so $($missing -join ', ') may be further down. Clear the news (Clear-DemoContent.ps1) and seed again" }
+    else { Add-ReadyResult 12 'News articles' FAIL "$expectedArticles; got $($found.Count): not published: $($missing -join ', '). $seedHint" }
+
+    # The featured lead: the lowest rank in the pack, first on its outlet's list.
+    $lead = $articles | Where-Object { $null -ne $_['featuredRank'] -and $_['retract'] -ne $true } | Sort-Object { [int] $_['featuredRank'] } | Select-Object -First 1
+    if ($lead) {
+        $first = @($listed[[string] $lead['outlet']])[0]
+        $expectedLead = "expected '$($lead['key'])' featured and first on $($lead['outlet'])"
+        $isLead = $first -and @(Find-NewsItem -Article $lead -Items @($first)).Count -eq 1
+        if ($isLead -and $first['featured'] -eq $true) { Add-ReadyResult 12 'News lead' PASS "$expectedLead; got it ($($first['slug']), featured)" }
+        elseif ($first) { Add-ReadyResult 12 'News lead' FAIL "$expectedLead; got '$(Get-PrintableText $first['slug'] -Max 80)' first (featured: $($first['featured'] -eq $true)). $seedHint" }
+        else { Add-ReadyResult 12 'News lead' FAIL "$expectedLead; got an empty list. $seedHint" }
+    }
+
+    # The participant article read: the correction, the update and the breaking text.
+    $special = @($wanted | Where-Object { $_['revision'] -is [System.Collections.IDictionary] -and [string] $_['revision']['kind'] -cin 'update', 'correction' -or ($_['payload'] -is [System.Collections.IDictionary] -and $_['payload']['breaking'] -is [System.Collections.IDictionary]) })
+    if ($special.Count) {
+        $good = @()
+        $bad = @()
+        foreach ($article in $special) {
+            $key = [string] $article['key']
+            $item = $found[$key]
+            if (-not $item) { $bad += "$key is not published"; continue }
+            $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content/$([string] $article['outlet'])/$([string] $item['slug'])" -Token $Token
+            if ($read.Status -ne 200 -or $read.Json -isnot [System.Collections.IDictionary]) { $bad += "$key answered $($read.Status)"; continue }
+            if ($article['revision'] -is [System.Collections.IDictionary] -and [string] $article['revision']['kind'] -cin 'update', 'correction') {
+                $kind = [string] $article['revision']['kind']
+                $has = @(Get-JsonList $read.Json['revisions'] | Where-Object { $_ -is [System.Collections.IDictionary] -and [string] $_['kind'] -ceq $kind }).Count -gt 0
+                if (-not $has) { $bad += "$key shows no $kind"; continue }
+                if (-not $read.Json['updatedScenarioTime']) { $bad += "$key has no Updated time"; continue }
+                $good += "$key $kind"
+            }
+            if ($article['payload'] -is [System.Collections.IDictionary] -and $article['payload']['breaking'] -is [System.Collections.IDictionary]) {
+                $payload = $read.Json['payload']
+                $text = if ($payload -is [System.Collections.IDictionary] -and $payload['breaking'] -is [System.Collections.IDictionary]) { [string] $payload['breaking']['text'] } else { '' }
+                if ($text -cne [string] $article['payload']['breaking']['text']) { $bad += "$key has no (or another) breaking text"; continue }
+                $good += "$key breaking"
+            }
+        }
+        $expectedDetail = "expected the pack's correction, update and breaking text on the participant read ($(($special | ForEach-Object { $_['key'] }) -join ', '))"
+        if ($bad.Count) { Add-ReadyResult 12 'News article details' FAIL "$expectedDetail; $($bad -join '; '). $seedHint" }
+        else { Add-ReadyResult 12 'News article details' PASS "$expectedDetail; got $($good -join ', ')" }
+    }
+
+    # The retracted article: its slug comes from the staff list (a participant list never holds it); the proof is
+    # the participant read, which must answer the notice and nothing of the story.
+    $retracted = @($articles | Where-Object { $_['retract'] -eq $true })
+    if ($retracted.Count) {
+        $staff = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=news&status=retracted&limit=200' -Token $Token
+        $staffItems = if ($staff.Status -eq 200) { @(Get-JsonList $staff.Json | Where-Object { $_ -is [System.Collections.IDictionary] }) } else { @() }
+        $good = @()
+        $bad = @()
+        foreach ($article in $retracted) {
+            $key = [string] $article['key']
+            $item = @(Find-NewsItem -Article $article -Items $staffItems) | Select-Object -First 1
+            if (-not $item) { $bad += "$key is not retracted (or not seeded)"; continue }
+            $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content/$([string] $article['outlet'])/$([string] $item['slug'])" -Token $Token
+            $state = if ($read.Json -is [System.Collections.IDictionary]) { [string] $read.Json['state'] } else { '' }
+            if ($read.Status -eq 200 -and $state -ceq 'retracted' -and -not $read.Json.Contains('headline')) { $good += $key }
+            else { $bad += "$key answered $($read.Status) $(Get-PrintableText $state -Max 20)" }
+        }
+        $expectedNotice = "expected a retraction notice, without the story, for $(($retracted | ForEach-Object { $_['key'] }) -join ', ')"
+        if ($bad.Count) { Add-ReadyResult 12 'News retraction' FAIL "$expectedNotice; $($bad -join '; '). $seedHint" }
+        else { Add-ReadyResult 12 'News retraction' PASS "$expectedNotice; got state retracted for $($good -join ', ')" }
+    }
+}
+
 function Invoke-ReadyStep {
     <# Runs one check; a thrown error (no answer from the API) becomes that check's FAIL, and the run goes on. #>
     param([string] $Number, [string] $Name, [scriptblock] $Body)
@@ -710,6 +890,8 @@ function Invoke-DemoReadyCheck {
         [string] $SiteUrl,
         [Parameter(Mandatory)] [string] $StaffUsername,
         [string] $PackPath,
+        [string] $NewsPackPath,
+        [switch] $SkipNews,
         [switch] $Json,
         [string] $JsonPath,
         [switch] $AllowLiveProvider,
@@ -765,6 +947,8 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 8 'Media' { Test-Media -BaseUrl $baseUrl -Feed $feed -Pack $pack }
             Invoke-ReadyStep 9 'Scenario clock' { Test-ScenarioWindow -Found $found -TierState $tierState }
             Invoke-ReadyStep 10 'Wave 3/4 routes' { Test-NewRoutes -BaseUrl $baseUrl -Token $token -PinnedStatus ([int] $pinnedStatus) -Found $found }
+            if ($SkipNews) { Add-ReadyResult 12 'News channel' SKIP 'expected news enabled and seeded; not checked (-SkipNews)' }
+            else { Invoke-ReadyStep 12 'News channel' { Test-NewsChannel -BaseUrl $baseUrl -Token $token -PackPath $NewsPackPath } }
         }
     }
     catch { Add-ReadyResult 0 'Sign-in' FAIL $_.Exception.Message }
@@ -792,6 +976,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 $runArguments = @{
     ExerciseId = $ExerciseId; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; PackPath = $PackPath
+    NewsPackPath = $NewsPackPath; SkipNews = $SkipNews
     Json = $Json; JsonPath = $JsonPath; AllowLiveProvider = $AllowLiveProvider
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName
 }
