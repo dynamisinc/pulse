@@ -23,8 +23,9 @@ using Pulse.WebApi.Features.Media;
 /// </para>
 /// <para>
 /// <b>Payload.</b> The stored payload reaches a participant only through the kind's
-/// <see cref="IContentKindDescriptor.ProjectPayload"/>. A kind with no registered descriptor projects to <c>{}</c>:
-/// fail closed, never the raw staff payload.
+/// <see cref="IContentKindDescriptor.ProjectPayload"/> (<see cref="ParticipantPayloadProjection"/>, the rule the publish
+/// frames share), on the permalink read AND every list row. A kind with no registered descriptor projects to <c>{}</c>:
+/// fail closed, never the raw staff payload. The projection is in memory from the loaded item: no query per row.
 /// </para>
 /// <para>
 /// <b>Batched.</b> The list projects a whole page with one media-row read, one asset read and one signer call (list
@@ -172,7 +173,7 @@ public sealed class ParticipantContentProjector
         };
     }
 
-    private static ChannelContentSummaryDto Summary(ContentItem item, Outlet outlet, ContentMediaDto? hero) => new()
+    private ChannelContentSummaryDto Summary(ContentItem item, Outlet outlet, ContentMediaDto? hero) => new()
     {
         Id = item.Id.ToString(),
         ChannelId = item.ChannelId,
@@ -188,6 +189,7 @@ public sealed class ParticipantContentProjector
         PublishedScenarioTime = PublishedAt(item),
         UpdatedScenarioTime = item.UpdatedScenarioTime is { } updated ? ContentProjector.Iso(updated) : null,
         Featured = item.FeaturedRank is not null,
+        Payload = ProjectPayload(item),
     };
 
     private static OutletRefDto OutletRef(Outlet outlet) => new()
@@ -202,30 +204,7 @@ public sealed class ParticipantContentProjector
     private static string PublishedAt(ContentItem item) => ContentProjector.Iso(item.PublishedScenarioTime
         ?? throw new InvalidOperationException($"Content item {item.Id} is published without a publish instant."));
 
-    private JsonObject ProjectPayload(ContentItem item)
-    {
-        var descriptor = _descriptors.FirstOrDefault(d =>
-            string.Equals(d.Kind, item.Kind, StringComparison.Ordinal)
-            && string.Equals(d.ChannelId, item.ChannelId, StringComparison.Ordinal));
-        if (descriptor is null)
-        {
-            return [];
-        }
-
-        JsonObject stored;
-        try
-        {
-            stored = JsonNode.Parse(item.PayloadJson) as JsonObject ?? [];
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            stored = [];
-        }
-
-        // Deep-clone the projection: a descriptor returning (part of) its input must not tie the DTO to a parsed tree
-        // anything else holds.
-        return descriptor.ProjectPayload(stored).DeepClone() as JsonObject ?? [];
-    }
+    private JsonObject ProjectPayload(ContentItem item) => ParticipantPayloadProjection.Project(_descriptors, item);
 
     private async Task<MediaSet> LoadMediaAsync(IReadOnlyCollection<ContentItem> items, CancellationToken cancellationToken)
     {

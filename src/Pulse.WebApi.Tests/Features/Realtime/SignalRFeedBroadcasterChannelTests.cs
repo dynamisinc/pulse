@@ -100,7 +100,7 @@ public class SignalRFeedBroadcasterChannelTests
     public void Wire_ContentRevised_HasExactlyTheFc5Keys_AndNoBody()
     {
         Keys(ChannelFrames.Revised()).Should().BeEquivalentTo(
-            "id", "channelId", "permalink", "updatedScenarioTime", "revisions", "headline", "dek");
+            "id", "channelId", "permalink", "updatedScenarioTime", "revisions", "headline", "dek", "payload");
     }
 
     [Fact]
