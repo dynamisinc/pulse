@@ -61,14 +61,15 @@ describe('weather-desk token file', () => {
     expect(tokens.layout.rail).toBe(true)
   })
 
-  it('uses a plain sans for chrome and a monospace stack for product text', () => {
+  it('uses a plain sans for every family slot; ProductText owns the monospace stack', () => {
     const { mastheadFamily, hedFamily, bodyFamily, kickerFamily, dekFamily } = tokens.type
     for (const stack of [mastheadFamily, hedFamily, bodyFamily, kickerFamily]) {
       expect(stack.split(',').at(-1)?.trim()).toBe('sans-serif')
       expect(stack).not.toMatch(/serif'|Georgia|Times/)
     }
-    expect(dekFamily.split(',').at(-1)?.trim()).toBe('monospace')
-    expect(dekFamily).toMatch(/^ui-monospace/)
+    // Monospace is ProductText's own (Q7), never a token: a dek in the staff preview stays sans.
+    expect(dekFamily.split(',').at(-1)?.trim()).toBe('sans-serif')
+    expect(JSON.stringify(tokens.type)).not.toMatch(/mono/i)
   })
 
   it('names no third-party font host and no real agency identifier (fictional identity)', () => {
@@ -77,17 +78,18 @@ describe('weather-desk token file', () => {
     expect(json).not.toMatch(/\bNWS\b|NOAA|National Weather|\bWFO\b/i)
   })
 
-  it('supplies the severity icon set as FontAwesome names matching the product table', () => {
-    expect(ext.warningIcon).toBe(WEATHER_SEVERITY.warning.icon.iconName)
-    expect(ext.watchIcon).toBe(WEATHER_SEVERITY.watch.icon.iconName)
-    expect(ext.advisoryIcon).toBe(WEATHER_SEVERITY.advisory.icon.iconName)
+  it('has no icon keys: severity.ts owns the icon set and a skin cannot swap it', () => {
+    expect(Object.keys(ext).some(key => /icon/i.test(key))).toBe(false)
+    expect(Object.keys(WEATHER_SKIN_EXTENSION.keys).some(key => /icon/i.test(key))).toBe(false)
+    for (const type of ['warning', 'watch', 'advisory'] as const) {
+      expect(WEATHER_SEVERITY[type].icon.iconName).toBeTruthy()
+    }
   })
 
   it('declares every ext.weather key it uses, with matching types', () => {
     for (const [key, value] of Object.entries(ext)) {
       const spec = WEATHER_SKIN_EXTENSION.keys[key]
       expect(spec, `ext.weather.${key}`).toBeDefined()
-      if (spec?.type === 'enum') expect(spec.values).toContain(value)
       if (spec?.type === 'color') expect(value).toMatch(/^#[0-9a-f]{6}$/i)
     }
     expect(Object.keys(WEATHER_SKIN_EXTENSION.keys).sort()).toEqual(Object.keys(ext).sort())
@@ -106,8 +108,9 @@ describe('weather-desk a11y floor (NFR-001)', () => {
     const r = (a: string, b: string) => Number(contrastRatio(a, b).toFixed(2))
     expect(r(tokens.palette.text, tokens.palette.bg)).toBe(15.17)
     expect(r(tokens.palette.text, tokens.palette.surface)).toBe(13.62)
-    expect(r(tokens.palette.link, tokens.palette.bg)).toBe(8.3)
-    expect(r(tokens.palette.link, tokens.palette.surface)).toBe(7.46)
+    expect(tokens.palette.link).toBe('#1a4480')
+    expect(r(tokens.palette.link, tokens.palette.bg)).toBe(9.62)
+    expect(r(tokens.palette.link, tokens.palette.surface)).toBe(8.64)
     expect(r(WEATHER_NAVY, WHITE)).toBe(13.69)
     expect(r(WEATHER_WARNING_HUE, WHITE)).toBe(10.01)
     expect(r(WEATHER_WATCH_HUE, WHITE)).toBe(6.3)
@@ -142,19 +145,27 @@ describe('overrides are validated against the schema', () => {
     expect(finalized.ext?.weather?.watch).toBe('#1f5c3f')
   })
 
-  it('a low-contrast severity hue override is clamped, never rendered', () => {
-    const merged = mergeSkinTokens('weather-desk', { ext: { weather: { warning: '#ffff00' } } })
-    const finalized = finalizeSkinTokens(merged.tokens, merged.skinKey)
-    expect(finalized.ext?.weather?.warning).not.toBe('#ffff00')
+  it.each(['#ffff00', '#e05050'])(
+    'a severity hue override %s below 4.5:1 on the page is clamped (hues may be used as text)',
+    hue => {
+      const merged = mergeSkinTokens('weather-desk', { ext: { weather: { warning: hue } } })
+      const finalized = finalizeSkinTokens(merged.tokens, merged.skinKey)
+      expect(finalized.ext?.weather?.warning).not.toBe(hue)
+    },
+  )
+
+  it('the tagline tint (on-band text at 80%) stays AA on the band', () => {
+    const blended = '#cfd5dc' // 0.8 * white + 0.2 * #112e51
+    expect(contrastRatio(blended, WEATHER_NAVY)).toBeGreaterThanOrEqual(7)
   })
 
-  it('an unknown ext.weather key and a non-enum icon are dropped', () => {
+  it('an unknown ext.weather key and an icon key (not in the schema) are dropped', () => {
     const merged = mergeSkinTokens('weather-desk', {
-      ext: { weather: { sparkle: '#123456', warningIcon: 'skull' } },
+      ext: { weather: { sparkle: '#123456', warningIcon: 'eye' } },
     })
     const finalized = finalizeSkinTokens(merged.tokens, merged.skinKey)
     expect(finalized.ext?.weather?.sparkle).toBeUndefined()
-    expect(finalized.ext?.weather?.warningIcon).not.toBe('skull')
+    expect(finalized.ext?.weather?.warningIcon).toBeUndefined()
   })
 
   it('a structurally invalid token file is rejected by the schema', () => {

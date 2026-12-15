@@ -15,16 +15,16 @@
  * default, the proposed AA amber `#8a4b00` with the info-circle icon, pending design confirmation.
  * Story 07's `severity.ts` carries the same three defaults.
  *
- * TYPE. The token set has five family slots and no "product text" slot, so: `mastheadFamily`,
- * `hedFamily`, `bodyFamily`, `kickerFamily` are the plain-sans CHROME stack, and `dekFamily` is
- * the MONOSPACE stack (the weather channel has no dek; the slot carries the monospace stack as
- * the skin's single token-level declaration of it). `ProductText` (story 07) still sets its own
- * identical monospace stack, which is why it needs no token. No webfont is shipped: Public Sans
+ * TYPE. Every family slot is the plain-sans CHROME stack. The monospace stack for product text is
+ * NOT a token: `ProductText` (story 07) owns it (Q7: monospace for `ProductText` only), so a
+ * weather item's dek or any other skin-driven text never renders in monospace (the staff
+ * participant preview reads `--pulse-skin-font-dek`). No webfont is shipped: Public Sans
  * (the mockup's face) is named first so a visitor who has it gets it, and every stack falls
  * through to system faces (no third-party host, Out of Scope).
  *
- * Every text/background pair here is AA (pinned by `weatherDeskTokens.test.ts`); a failing pair
- * is fixed by tuning the token, never by exempting it.
+ * The link is the mockup's `#1a4480`.
+ * Every text/background pair here is AA (pinned by `weatherDeskTokens.test.ts`); a failing
+ * pair is fixed by tuning the token, never by exempting it.
  *
  * World: participant. Data only.
  */
@@ -42,21 +42,20 @@ export const WEATHER_ADVISORY_HUE = '#8a4b00'
 export const WEATHER_NAVY = '#112e51'
 
 const SANS = "'Public Sans', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-const MONO = "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace"
 
 export const weatherDeskTokens: OutletSkinTokens = {
   schemaVersion: 1,
   type: {
     mastheadFamily: SANS,
     hedFamily: SANS,
-    dekFamily: MONO,
+    dekFamily: SANS,
     bodyFamily: SANS,
     kickerFamily: SANS,
     hedCase: 'none',
   },
   palette: {
     accent: WEATHER_NAVY,
-    link: '#0b4f8f',
+    link: '#1a4480',
     bg: '#ffffff',
     surface: '#f0f3f6',
     text: '#1b2733',
@@ -76,9 +75,6 @@ export const weatherDeskTokens: OutletSkinTokens = {
       warning: WEATHER_WARNING_HUE,
       watch: WEATHER_WATCH_HUE,
       advisory: WEATHER_ADVISORY_HUE,
-      warningIcon: 'triangle-exclamation',
-      watchIcon: 'eye',
-      advisoryIcon: 'circle-info',
       mastheadFill: WEATHER_NAVY,
     },
   },

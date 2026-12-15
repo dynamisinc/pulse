@@ -27,12 +27,13 @@ export interface WeatherMastheadProps {
 
 export function WeatherMasthead({ outlet }: WeatherMastheadProps) {
   const { tokens } = useSkin()
-  const [logoFailed, setLogoFailed] = useState(false)
+  // Keyed on the URL that failed: a refreshed (re-signed) URL gets a fresh try.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const configured = tokens.ext?.weather?.mastheadFill
   const fill = typeof configured === 'string' ? configured : tokens.palette.accent
   const style = { '--wx-band': fill, '--wx-on-band': onColor(fill) } as CSSProperties
   const tagline = outlet.tagline?.trim() ?? ''
-  const logo = logoFailed ? null : outlet.logo
+  const logo = outlet.logo !== null && outlet.logo.url === failedUrl ? null : outlet.logo
 
   return (
     <section className={styles.masthead} style={style} aria-label={outlet.name} data-testid="weather-masthead">
@@ -47,7 +48,7 @@ export function WeatherMasthead({ outlet }: WeatherMastheadProps) {
                   alt={outlet.name}
                   width={logo.width ?? undefined}
                   height={logo.height ?? undefined}
-                  onError={() => setLogoFailed(true)}
+                  onError={() => setFailedUrl(logo.url)}
                 />
               )
               : <span data-testid="weather-wordmark">{outlet.name}</span>}

@@ -8,6 +8,9 @@ describe('matchWeatherRoute', () => {
     ['/weather', { kind: 'site' }],
     ['/weather/', { kind: 'site' }],
     ['/weather/zones/north-county', { kind: 'zone', zoneSlug: 'north-county' }],
+    ['/weather/weather-desk', { kind: 'outletHome', outletSlug: 'weather-desk' }],
+    // A bare `zones` is an outlet-home candidate; the frame rejects it (not a real outlet).
+    ['/weather/zones', { kind: 'outletHome', outletSlug: 'zones' }],
     ['/weather/weather-desk/flash-flood-warning', {
       kind: 'product', outletSlug: 'weather-desk', contentSlug: 'flash-flood-warning',
     }],
@@ -17,8 +20,6 @@ describe('matchWeatherRoute', () => {
   })
 
   it.each([
-    '/weather/zones',
-    '/weather/weather-desk',
     '/weather/a/b/c',
     '/weather/zones/x/y',
     '/news/weather-desk',

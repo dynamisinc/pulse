@@ -8,7 +8,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
 import { api } from '@/core/services/api'
@@ -73,6 +73,7 @@ function renderAt(path: string, extra?: ReactNode, strict = false) {
       <MemoryRouter initialEntries={[path]}>
         <div data-testid="shell" style={{ '--pulse-brand-primary': '#0b3d91' } as React.CSSProperties}>
           {extra}
+          <LocationProbe />
           <ChannelRouter />
         </div>
       </MemoryRouter>
@@ -82,6 +83,28 @@ function renderAt(path: string, extra?: ReactNode, strict = false) {
 }
 
 const scopeOf = (node: Element) => node.closest('[data-skin-scope]')
+
+/** Records whether the masthead is EVER inserted into the document, in any commit. */
+function watchMasthead() {
+  let found = false
+  const check = () => {
+    if (document.querySelector('[data-testid="weather-masthead"]') !== null) found = true
+  }
+  const observer = new MutationObserver(check)
+  observer.observe(document.body, { childList: true, subtree: true })
+  return {
+    ever: () => {
+      check()
+      return found
+    },
+    stop: () => observer.disconnect(),
+  }
+}
+
+function LocationProbe() {
+  const { pathname } = useLocation()
+  return <output data-testid="location">{pathname}</output>
+}
 
 describe('AC Registration', () => {
   it('registers weather ONCE at /weather with a pass-through theme scope', () => {
@@ -123,8 +146,38 @@ describe('AC Registration', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
   })
 
+  it('an unknown OUTLET slug on a permalink is the not-found, never the skinned frame (H-1)', async () => {
+    const seen = watchMasthead()
+    renderAt('/weather/not-an-outlet/some-product')
+    const notFound = await screen.findByTestId('channel-not-found')
+    expect(scopeOf(notFound)).toBeNull()
+    expect(screen.queryByTestId('weather-channel-frame')).toBeNull()
+    expect(seen.ever()).toBe(false)
+    seen.stop()
+  })
+
+  it('a known outlet slug on a permalink renders the product slot', async () => {
+    renderAt('/weather/' + WEATHER.slug + '/flash-flood-warning')
+    expect(await screen.findByTestId('weather-slot-product')).toBeInTheDocument()
+  })
+
+  it('the outlet slug is matched exactly, like news (a different case is unknown)', async () => {
+    renderAt('/weather/' + WEATHER.slug.toUpperCase() + '/x')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+  })
+
+  it('the server homeRoute (/weather/<outlet slug>) redirects to /weather; an unknown slug is not-found', async () => {
+    const first = renderAt('/weather/' + WEATHER.slug)
+    expect(await screen.findByTestId('weather-slot-site')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/weather$/)
+    first.unmount()
+    renderAt('/weather/not-an-outlet')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(screen.queryByTestId('weather-masthead')).toBeNull()
+  })
+
   it('an unknown path needs no outlet read at all', async () => {
-    renderAt('/weather/zones')
+    renderAt('/weather/a/b/c')
     await screen.findByTestId('channel-not-found')
     expect(outletCalls).toBe(0)
   })

@@ -12,4 +12,4 @@ import { WEATHER_DESK_SKIN_KEY, weatherDeskTokens } from './weatherDeskTokens'
 registerSkinTokens(WEATHER_DESK_SKIN_KEY, weatherDeskTokens)
 
 export { WEATHER_DESK_SKIN_KEY, weatherDeskTokens } from './weatherDeskTokens'
-export { WEATHER_SKIN_EXTENSION, WEATHER_SEVERITY_ICON_NAMES } from './weatherExtension'
+export { WEATHER_SKIN_EXTENSION } from './weatherExtension'

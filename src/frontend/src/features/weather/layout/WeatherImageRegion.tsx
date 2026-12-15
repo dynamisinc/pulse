@@ -1,32 +1,38 @@
 /**
  * features/weather/layout/WeatherImageRegion.tsx
  * ---------------------------------------------------------------------------
- * The imagery region frame (weather-source story 06, AC "Watermark and chrome"; NFR-008, D4-012).
- * A positioned box around any weather imagery that ALWAYS reserves F14's bottom-right EXERCISE
- * `WatermarkSlot`: the chip shows when `isWatermarkRequired(chromeConfig)` (watermark on OR
- * chrome off: the two are never both off), and the slot occupies no layout when hidden, so
- * toggling shifts nothing. Weather imagery (radar, cone) is the highest-risk leak class.
+ * A plain weather image with its EXERCISE watermark slot reserved (weather-source story 06, AC
+ * "Watermark and chrome"; NFR-008, D4-012). A positioned box around an `<img>` that ALWAYS
+ * renders F14's bottom-right `WatermarkSlot`: the chip shows when
+ * `isWatermarkRequired(chromeConfig)`
+ * (watermark on OR chrome off: never both off), and the hidden slot occupies no layout, so toggling
+ * shifts nothing.
  *
- * This frame never reads, sets or hides the shell's exercise chrome; that stays the shell's.
- * Story 07's `ProductImagery` already reserves its own slot inside `ContentMedia`; use THIS frame
- * for imagery that does not go through `ContentMedia` (a site-page graphic, a placeholder).
- * Do not nest it around `ProductImagery`: that would draw two chips.
+ * It takes `src` and `alt`, NOT arbitrary children, on purpose: story 07's `ProductImagery` /
+ * F14's `ContentMedia` already carry their own watermark slot, and wrapping them here would draw
+ * two chips. Product and forecast imagery (stories 08, 09) uses `ProductImagery`; use this only
+ * for a bare image that does not go through `ContentMedia`. `alt` is required.
+ *
+ * This frame never reads, sets or hides the shell's exercise chrome.
  *
  * World: participant. No COBRA, no MUI.
  */
 
-import type { ReactNode } from 'react'
 import { WatermarkSlot } from '@/features/channels/primitives'
 import styles from './layout.module.css'
 
 export interface WeatherImageRegionProps {
-  readonly children: ReactNode
+  readonly src: string
+  /** Required: the image's text alternative. */
+  readonly alt: string
+  readonly width?: number
+  readonly height?: number
 }
 
-export function WeatherImageRegion({ children }: WeatherImageRegionProps) {
+export function WeatherImageRegion({ src, alt, width, height }: WeatherImageRegionProps) {
   return (
     <div className={styles.imageRegion} data-testid="weather-image-region">
-      {children}
+      <img src={src} alt={alt} width={width} height={height} />
       <WatermarkSlot />
     </div>
   )

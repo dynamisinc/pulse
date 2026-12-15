@@ -66,6 +66,26 @@ describe('AC Fictional identity: masthead', () => {
     expect(screen.getByTestId('weather-wordmark')).toHaveTextContent('The Weather Desk')
   })
 
+  it('retries a logo whose URL was refreshed after a load failure', () => {
+    const view = renderMasthead(LOGO)
+    fireEvent.error(screen.getByRole('img'))
+    expect(screen.queryByRole('img')).toBeNull()
+    view.unmount()
+    // Same component instance, new signed URL: rerender in place.
+    const tree = (logo: ContentMediaDto) => (
+      <MemoryRouter>
+        <SkinScope scopeId="t" tokens={weatherDeskTokens} skinKey="weather-desk">
+          <WeatherMasthead outlet={{ name: 'The Weather Desk', tagline: null, logo }} />
+        </SkinScope>
+      </MemoryRouter>
+    )
+    const second = render(tree(LOGO))
+    fireEvent.error(screen.getByRole('img'))
+    expect(screen.queryByRole('img')).toBeNull()
+    second.rerender(tree({ ...LOGO, url: '/media/logo.png?sig=2' }))
+    expect(screen.getByRole('img')).toHaveAttribute('src', '/media/logo.png?sig=2')
+  })
+
   it('omits an empty tagline and is not a heading (each page owns the h1)', () => {
     renderMasthead(null, '  ')
     expect(screen.queryByRole('heading')).toBeNull()
@@ -91,7 +111,7 @@ describe('AC Fictional identity: masthead', () => {
 })
 
 describe('AC Layout is mobile-first', () => {
-  it('renders alerts rail first then main in the DOM (one column at 320 px)', () => {
+  it('renders the alerts rail first, then main, in the DOM (alerts lead at every width)', () => {
     render(<WeatherSiteLayout main={<p>main</p>} rail={<p>rail</p>} />)
     const layout = screen.getByTestId('weather-site-layout')
     expect(layout.children[0]).toHaveTextContent('rail')
@@ -102,9 +122,10 @@ describe('AC Layout is mobile-first', () => {
     expect(css).toMatch(/\.siteGrid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/)
     const media = /@media\s*\(min-width:\s*900px\)\s*\{([\s\S]*?)\n\}\n/.exec(css)?.[1] ?? ''
     expect(media).toMatch(
-      /\.siteGrid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*2fr\)\s*minmax\(0,\s*1fr\)/,
+      /\.siteGrid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*2fr\)/,
     )
-    expect(media).toMatch(/\.railColumn\s*\{[^}]*grid-column:\s*2/)
+    // DOM order == visual order: no explicit column / row placement that would reorder.
+    expect(css).not.toMatch(/grid-column:|grid-row:|\border:\s*-?\d/)
   })
 
   it('wraps long product text instead of scrolling sideways', () => {
@@ -130,7 +151,7 @@ describe('AC Watermark and chrome (NFR-008)', () => {
   it('always reserves the EXERCISE slot on an imagery region, hidden when not required', () => {
     chrome.enabled = true
     chrome.watermark = false
-    render(<WeatherImageRegion><img alt="radar" src="/r.png" /></WeatherImageRegion>)
+    render(<WeatherImageRegion src="/r.png" alt="radar" />)
     const region = screen.getByTestId('weather-image-region')
     const slot = screen.getByTestId('watermark-slot')
     expect(region).toContainElement(slot)
@@ -146,14 +167,14 @@ describe('AC Watermark and chrome (NFR-008)', () => {
     (watermark, enabled) => {
       chrome.watermark = watermark
       chrome.enabled = enabled
-      render(<WeatherImageRegion><img alt="cone" src="/c.png" /></WeatherImageRegion>)
+      render(<WeatherImageRegion src="/c.png" alt="cone" />)
       expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'true')
       expect(screen.getByText('EXERCISE')).toBeInTheDocument()
     })
 
   it('renders its slot outside the shell providers too (fails toward marking)', () => {
     chrome.available = false
-    render(<WeatherImageRegion><img alt="x" src="/x.png" /></WeatherImageRegion>)
+    render(<WeatherImageRegion src="/x.png" alt="x" />)
     expect(screen.getByTestId('watermark-slot')).toHaveAttribute('data-watermark-shown', 'true')
     chrome.available = true
   })

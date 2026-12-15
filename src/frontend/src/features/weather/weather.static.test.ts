@@ -1,32 +1,54 @@
 /**
- * Weather story 06 AC "Scope, not leak": the channel frame (index, WeatherChannel, skin, routes,
- * layout) stays in the participant world. No COBRA theme, no MUI component package and no MUI
- * icons; icons stay FontAwesome; no wall-clock reads (COR-053); no raw HTML; stylesheet colours
- * are skin variables with fallbacks only. `components/product` has its own scan, and the repo-wide
- * `twoWorldsSeparation.test.ts` covers the whole feature as text. Fixture lines are built, never
- * written out as imports, for the same reason.
+ * Weather story 06 AC "Scope, not leak": EVERYTHING under `features/weather` (the frame, and any
+ * later `pages/`, `components/site/`, `widget/`, `hooks/` folder) stays in the participant world:
+ * no COBRA theme, no MUI component package, no MUI icons (icons stay FontAwesome), no wall-clock
+ * reads (COR-053), no raw HTML, and stylesheet colours are skin / exercise-brand variables only.
+ *
+ * The one folder skipped is `components/product/`: it carries its own, stricter scan
+ * (`product.static.test.ts`: same import and clock bans plus text-transform rules), so scanning it
+ * here too would only double the work. `staff/**` (story 11 onward) is the COBRA world and is
+ * intentionally NOT globbed. The glob is by path, so a new folder is covered with no edit here.
+ * Fixture lines are built, never written out as imports, because `twoWorldsSeparation.test.ts`
+ * reads this feature as text too.
  */
 import { describe, expect, it } from 'vitest'
 import { readSrcFile } from '@/test/readSource'
 import { extractImportSpecifiers, FORBIDDEN_SPECIFIER_PATTERNS } from '@/test/twoWorlds'
 
 const SOURCES = import.meta.glob([
-  './*.{ts,tsx}',
-  './{skin,routes,layout}/**/*.{ts,tsx}',
+  './**/*.{ts,tsx}',
   '!./**/*.test.{ts,tsx}',
+  '!./components/product/**',
+  '!./staff/**',
 ], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 const files = Object.entries(SOURCES)
 const code = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 
-describe('weather channel frame: static rules', () => {
-  it('covers the frame files', () => {
+/** `./layout/X.tsx` + `./layout.module.css` -> `features/weather/layout/layout.module.css`. */
+function stylesheetPath(file: string, specifier: string): string {
+  const stack = ['features', 'weather', ...file.split('/').slice(1, -1)]
+  for (const part of specifier.split('/')) {
+    if (part === '..') stack.pop()
+    else if (part !== '.') stack.push(part)
+  }
+  return stack.join('/')
+}
+
+const stylesheets = [...new Set(files.flatMap(([file, source]) => extractImportSpecifiers(source)
+  .filter(specifier => specifier.endsWith('.module.css'))
+  .map(specifier => stylesheetPath(file, specifier))))]
+
+describe('weather feature: static rules', () => {
+  it('covers the frame files and every sub-folder', () => {
     expect(files.map(([path]) => path)).toEqual(expect.arrayContaining([
       './index.ts', './WeatherChannel.tsx', './skin/weatherDeskTokens.ts',
       './skin/weatherExtension.ts', './routes/routeTable.ts', './routes/pageSlots.tsx',
-      './layout/WeatherMasthead.tsx',
+      './layout/WeatherMasthead.tsx', './layout/WeatherPageShell.tsx', './contract/guards.ts',
     ]))
+    expect(files.map(([path]) => path).filter(path => path.startsWith('./components/product')))
+      .toEqual([])
   })
 
   it.each(files)('%s imports no COBRA, no MUI and no MUI icons', (_path, source) => {
@@ -46,8 +68,12 @@ describe('weather channel frame: static rules', () => {
     expect(code(source)).not.toMatch(/dangerouslySetInnerHTML|innerHTML|outerHTML/)
   })
 
-  it('the layout stylesheet colours are skin or exercise-brand variables only, no MUI classes', () => {
-    const css = readSrcFile('features/weather/layout/layout.module.css').replace(/\/\*[\s\S]*?\*\//g, '')
+  it('finds the layout stylesheet', () => {
+    expect(stylesheets).toContain('features/weather/layout/layout.module.css')
+  })
+
+  it.each(stylesheets)('%s: skin or exercise-brand variable colours, no MUI classes', path => {
+    const css = readSrcFile(path).replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).not.toMatch(/\.Mui[A-Z]/)
     const declarations =
       /(?:^|[;{\s])(color|background(?:-color)?|border(?:-[a-z]+)?|outline):\s*([^;]+);/g
@@ -56,13 +82,5 @@ describe('weather channel frame: static rules', () => {
       if (!/#[0-9a-f]{3,8}\b|rgb|hsl/i.test(value)) continue
       expect(value, match[1]).toMatch(/var\(--(?:pulse-skin|pulse-brand|wx)-/)
     }
-  })
-
-  it('the stylesheet list matches the CSS Modules the frame imports', () => {
-    const imported = files
-      .flatMap(([, source]) => extractImportSpecifiers(source))
-      .filter(specifier => specifier.endsWith('.module.css'))
-      .map(specifier => specifier.split('/').pop())
-    expect([...new Set(imported)]).toEqual(['layout.module.css'])
   })
 })
