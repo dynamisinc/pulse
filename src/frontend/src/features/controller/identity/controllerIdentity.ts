@@ -22,12 +22,15 @@
  *    dev mock mints): the fixed Phase-1 mock (`SIMCELL-1`, controller), so
  *    `npm run dev` and the existing suites keep a console to render.
  *
- * ## There is no person NAME yet
- * The session projection (`SessionDto`) carries no display name, and no staff
- * endpoint the client reads does either. So for a real session `callSign` is
- * EMPTY and `operatorLabel` falls back to the role label. When the server adds
- * a display name to the session, set `callSign` from it here and every
- * consumer (header badge, console chrome, composer origin line) follows.
+ * ## The person's NAME (#886)
+ * The session projection (`SessionDto`) carries no display name; the person's
+ * own profile (`GET /api/staff/me`, `features/staffAccount`) does. For a real
+ * session `callSign` is that name (`useStaffDisplayName`), so every consumer
+ * (header badge "PLANNER · Jane Doe", console chrome, composer origin line)
+ * shows it, and follows an "Edit my name" save at once (the save writes the
+ * profile cache). While the name is unknown (loading, failed, or no
+ * `QueryClientProvider`) `callSign` is EMPTY and `operatorLabel` falls back to
+ * the role label, as before.
  *
  * ## Server attribution does not depend on this
  * `actingHumanId` is sent in several request bodies, but the server derives the
@@ -57,6 +60,7 @@ import type { SessionRole } from '@/core/auth/roles'
 import { STAFF_ROLE_WORDS } from '@/features/app-shell/staffRoleWords'
 import { useOptionalSession } from '@/core/auth/session'
 import type { Session } from '@/core/auth/sessionResolver'
+import { useStaffDisplayName } from '@/features/staffAccount/hooks/useStaffProfile'
 
 /**
  * The operating staff member's identity for a given exercise (COR-018). `role`
@@ -161,11 +165,12 @@ export function resolveMockControllerIdentity(exerciseId: string): ControllerIde
  */
 export function resolveSessionControllerIdentity(
   session: Session | undefined,
+  displayName = '',
 ): ControllerIdentity | null {
   if (session === undefined || isParticipantRole(session.role)) {
     return null
   }
-  return buildIdentity(session.actingHumanId, '', session.role, session.isLead === true)
+  return buildIdentity(session.actingHumanId, displayName, session.role, session.isLead === true)
 }
 
 /**
@@ -176,8 +181,11 @@ export function resolveSessionControllerIdentity(
 export function useControllerIdentity(): ControllerIdentity {
   const { exerciseId } = useExerciseContext()
   const session = useOptionalSession()
+  const displayName = useStaffDisplayName()
   return useMemo(
-    () => resolveSessionControllerIdentity(session) ?? resolveMockControllerIdentity(exerciseId),
-    [exerciseId, session],
+    () =>
+      resolveSessionControllerIdentity(session, displayName)
+      ?? resolveMockControllerIdentity(exerciseId),
+    [exerciseId, session, displayName],
   )
 }

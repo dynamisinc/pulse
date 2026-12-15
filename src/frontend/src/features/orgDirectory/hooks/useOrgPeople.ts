@@ -35,6 +35,7 @@ import type {
   OrgPerson,
   OrgPersonPatch,
 } from '../types'
+import { STAFF_PROFILE_QUERY_KEY } from '@/features/staffAccount/hooks/useStaffProfile'
 
 /** Prefix of every directory query; invalidating it refetches the visible page. */
 export const ORG_PEOPLE_QUERY_KEY = ['org', 'people'] as const
@@ -131,7 +132,11 @@ export function useEditOrgPersonField(): UseMutationResult<
       field === 'displayName'
         ? updateOrgPersonName(personId, value)
         : updateOrgPersonEmail(personId, value),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ORG_PEOPLE_QUERY_KEY })
+      // #886: an admin editing their OWN name here must see it in the header too.
+      void queryClient.invalidateQueries({ queryKey: STAFF_PROFILE_QUERY_KEY })
+    },
   })
 }
 

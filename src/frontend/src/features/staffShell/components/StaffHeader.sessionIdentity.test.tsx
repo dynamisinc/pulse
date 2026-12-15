@@ -21,6 +21,11 @@ vi.mock('@/core/auth/session', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/auth/session')>()),
   useOptionalSession: (await import('@/core/auth/rolePermissions.testUtils')).stubbedSession,
 }))
+// #886: the person's own profile (name) for the badge and the account menu.
+vi.mock('@/features/staffAccount/services/staffProfileService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/staffAccount/services/staffProfileService')>()),
+  getStaffProfile: vi.fn(() => Promise.resolve({ displayName: 'Jane Doe', dynamisLinked: false })),
+}))
 vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/staff/services/staffAssignmentsService')>()),
   getStaffAssignments: () => Promise.resolve([]),
@@ -77,5 +82,13 @@ describe('StaffHeader identity badge reads the signed-in session', () => {
     expect(
       within(screen.getByTestId('staff-header-identity-badge')).getByText('CONTROLLER · SIMCELL-1'),
     ).toBeInTheDocument()
+  })
+
+  it('shows the signed-in person\'s name beside the role once the profile loads (#886)', async () => {
+    setStubSession({ role: 'planner', isLead: false })
+    renderHeader()
+    const badge = screen.getByTestId('staff-header-identity-badge')
+    expect(await within(badge).findByText('PLANNER · Jane Doe')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Account menu for Jane Doe' })).toBeInTheDocument()
   })
 })
