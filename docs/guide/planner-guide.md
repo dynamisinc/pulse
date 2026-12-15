@@ -198,6 +198,31 @@ and any earlier link stops working.
 > they control and receive the link, even once Pulse emails invites. This is accepted: org admins
 > already manage everyone in their organization. Check the address carefully.
 
+### Correcting a person's name or email
+
+Select **Edit details** on a person's row to correct their **Display name** or **Email**, then select
+**Save**.
+
+- **Display name.** Required, up to 200 characters. The new name shows everywhere Pulse names them,
+  including exercise reports. Nobody is signed out. (Staff who sign in through a Dynamis account,
+  not a Pulse password, may have the name in exercise reports reset by Dynamis at their next sign-in.)
+- **Email.** The email is the person's sign-in name, so changing it:
+  - signs them out everywhere, at once;
+  - cancels any unused invite or reset link they hold (send a new one if they still need it);
+  - keeps their password. They sign in with the new email and the same password.
+
+  Pulse does not check the new address with the person first, so type it carefully. It refuses an
+  email that another person in your organization already has, and it cannot be left blank.
+- **Another org admin.** You can correct their display name but not their email: only they can
+  change their own. Their row explains why the email field is unavailable.
+- **Your own email.** You can change it. You are signed out straight away; sign back in with the new
+  email and your usual password.
+
+- **Someone with no email.** You can add one here, but **Invite** is usually better: it saves the email
+  and gives you their invite link in one step. After you add an email here, the row shows **Send invite**.
+
+Staff cannot yet change their own display name; an org admin does it for them here.
+
 ---
 
 ## Exercise settings

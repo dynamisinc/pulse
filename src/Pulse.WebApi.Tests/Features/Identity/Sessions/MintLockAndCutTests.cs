@@ -62,7 +62,7 @@ public sealed class MintLockAndCutTests
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             (await PersonSessionLock.TryLockForMintAsync(
-                    context, personOfB, orgA, verifiedPasswordHash: null, requireOrgAdmin: false))
+                    context, personOfB, orgA, verifiedPasswordHash: null, verifiedEmail: null, requireOrgAdmin: false))
                 .Should().BeFalse("the id names a person of another organization, never a legacy staff facet");
             await transaction.RollbackAsync();
         }
@@ -70,10 +70,10 @@ public sealed class MintLockAndCutTests
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             (await PersonSessionLock.TryLockForMintAsync(
-                    context, Guid.NewGuid(), orgA, verifiedPasswordHash: null, requireOrgAdmin: false))
+                    context, Guid.NewGuid(), orgA, verifiedPasswordHash: null, verifiedEmail: null, requireOrgAdmin: false))
                 .Should().BeTrue("no person row anywhere: a legacy staff facet with nothing a change could sweep");
             (await PersonSessionLock.TryLockForMintAsync(
-                    context, Guid.NewGuid(), orgA, verifiedPasswordHash: null, requireOrgAdmin: true))
+                    context, Guid.NewGuid(), orgA, verifiedPasswordHash: null, verifiedEmail: null, requireOrgAdmin: true))
                 .Should().BeFalse("an org-scope session always needs its person");
             await transaction.RollbackAsync();
         }

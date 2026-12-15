@@ -118,14 +118,19 @@ public static class PersonSessionLock
 
     /// <summary>
     /// The MINT side: locks <paramref name="personId"/>'s row ONLY while it still holds what the sign-in verified — the
-    /// same password hash (a null hash for a sign-in that verified no Pulse password), not disabled, and, for an
-    /// org-scope session, the org-admin grant. Call it inside the mint's transaction before the grant read and the
-    /// session insert.
+    /// same password hash (a null hash for a sign-in that verified no Pulse password), the same email when the sign-in
+    /// identified the person by email (#884: an email change keeps the password, so the hash alone would let a sign-in
+    /// that verified the OLD address mint after the change's sweep), not disabled, and, for an org-scope session, the
+    /// org-admin grant. Call it inside the mint's transaction before the grant read and the session insert.
     /// </summary>
     /// <param name="dbContext">The sign-in's unit of work (with its transaction open).</param>
     /// <param name="personId">The person signing in.</param>
     /// <param name="organizationId">The organization the sign-in is for.</param>
     /// <param name="verifiedPasswordHash">The hash the password was verified against; <c>null</c> when none was.</param>
+    /// <param name="verifiedEmail">
+    /// The (normalized) email the sign-in identified the person by, or <c>null</c> when it identified them some other way
+    /// (an IdP subject, the staff allowlist, a consumed org choice): then the email is not compared.
+    /// </param>
     /// <param name="requireOrgAdmin">Whether the session is org scope (needs the org-admin grant).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -138,17 +143,20 @@ public static class PersonSessionLock
         Guid personId,
         Guid organizationId,
         string? verifiedPasswordHash,
+        string? verifiedEmail,
         bool requireOrgAdmin,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 
         var noVerifiedHash = verifiedPasswordHash is null;
+        var noVerifiedEmail = verifiedEmail is null;
         var locked = await dbContext.People
             .InOrganization(organizationId)
             .Where(p => p.Id == personId
                 && p.DisabledAt == null
                 && (p.PasswordHash == verifiedPasswordHash || (noVerifiedHash && p.PasswordHash == string.Empty))
+                && (noVerifiedEmail || p.Email == verifiedEmail)
                 && (!requireOrgAdmin || p.OrgRole == Person.OrgAdminRole))
             .ExecuteUpdateAsync(set => set.SetProperty(p => p.PasswordHash, p => p.PasswordHash), cancellationToken);
 

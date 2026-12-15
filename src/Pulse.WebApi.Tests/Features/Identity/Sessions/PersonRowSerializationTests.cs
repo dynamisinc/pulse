@@ -28,7 +28,8 @@ using Xunit;
 
 /// <summary>
 /// #839 (CR-001) — a REAL staff sign-in (<see cref="OrgStaffLoginService"/>) racing each change that sweeps a person's
-/// sessions: a password reset, a disable, an org-admin demote, an enrollment removal and an enrollment role change. Both
+/// sessions: a password reset, a disable, an org-admin demote, an enrollment removal, an enrollment role change and an
+/// email change (#884). Both
 /// sides take the person-row lock (<see cref="PersonSessionLock"/>) before reading what the other writes, so whichever
 /// locks first wins and the other WAITS. Each arm is staged in both orders, deterministically by command hooks:
 /// <list type="bullet">
@@ -59,7 +60,7 @@ public abstract class PersonRowSerializationTestsBase
         _enrollments = new EnrollmentTestKit(fixture);
     }
 
-    public static TheoryData<string> Arms => new() { "reset", "disable", "demote", "enrollment-revoke", "role-change" };
+    public static TheoryData<string> Arms => new() { "reset", "disable", "demote", "enrollment-revoke", "role-change", "email-change" };
 
     [RequiresDockerTheory]
     [MemberData(nameof(Arms), MemberType = typeof(PersonRowSerializationTestsBase))]
@@ -192,13 +193,19 @@ public abstract class PersonRowSerializationTestsBase
 
             case "disable":
             case "demote":
+            case "email-change":
             {
                 var (service, _, context) = OrgPeopleServiceKit.For(_fixture, world.AdminSession, world.Admin, world.Org, interceptor);
                 await using (context)
                 {
-                    var request = arm == "disable"
-                        ? new UpdateOrgPersonRequest { Disabled = true }
-                        : new UpdateOrgPersonRequest { IsOrgAdmin = false };
+                    // #884: an email change keeps the password, so only the mint's email condition can refuse a sign-in
+                    // that verified the OLD address.
+                    var request = arm switch
+                    {
+                        "disable" => new UpdateOrgPersonRequest { Disabled = true },
+                        "demote" => new UpdateOrgPersonRequest { IsOrgAdmin = false },
+                        _ => new UpdateOrgPersonRequest { Email = $"moved.{Guid.NewGuid():N}@example.com" },
+                    };
                     return (await service.UpdateAsync(world.Target, request)).Outcome == OrgPeopleOutcome.Ok;
                 }
             }
@@ -235,6 +242,9 @@ public abstract class PersonRowSerializationTestsBase
                 break;
             case "disable":
                 live.Should().BeEmpty("no session survives the disable");
+                break;
+            case "email-change":
+                live.Should().BeEmpty("no session signed in under the old address survives the email change");
                 break;
             case "demote":
                 live.Where(s => s.ExerciseId == null).Should().BeEmpty("no org-scope session survives losing the grant");

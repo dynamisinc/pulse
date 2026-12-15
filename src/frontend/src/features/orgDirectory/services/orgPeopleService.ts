@@ -6,8 +6,12 @@
  *
  *   GET   /api/org/people?search=&page=&pageSize=   -> { items, page, pageSize, total }
  *         400 { error: 'invalid-paging' | 'search-too-long' }
- *   PATCH /api/org/people/{id}  { isOrgAdmin } | { disabled }  -> OrgPerson
- *         400 invalid-request; 404 bare; 409 last-org-admin | cannot-disable-self |
+ *   PATCH /api/org/people/{id}
+ *         { isOrgAdmin } | { disabled } | { displayName } | { email } -> OrgPerson
+ *         (#884: a name or email edit; an email change signs the person out and voids unused links)
+ *         400 invalid-request | invalid-display-name | invalid-email; 409 email-in-use |
+ *         target-is-org-admin (another admin's email) | concurrent-change; 404 bare;
+ *         409 last-org-admin | cannot-disable-self |
  *         person-has-no-password (#848: a grant waits until the person has set a password)
  *   POST  /api/org/people/{id}/password-reset (#576)           -> { resetUrl }
  *         404 bare; 409 target-is-org-admin | person-disabled; 503 reset-link-unavailable
@@ -96,6 +100,22 @@ export async function updateOrgPerson(personId: string, patch: OrgPersonPatch): 
   } catch (error) {
     throw toError(error, 'Updating the person')
   }
+}
+
+/** Renames one person (#884). A name change revokes nothing. Returns the updated person. */
+export async function updateOrgPersonName(
+  personId: string,
+  displayName: string,
+): Promise<OrgPerson> {
+  return updateOrgPerson(personId, { displayName })
+}
+
+/**
+ * Changes one person's sign-in email (#884). The server signs them out everywhere and cancels any
+ * unused invite or reset link; the password is kept. Returns the updated person.
+ */
+export async function updateOrgPersonEmail(personId: string, email: string): Promise<OrgPerson> {
+  return updateOrgPerson(personId, { email })
 }
 
 /** Issues a one-time password-reset link for a person (copy-link flow; email is off). */

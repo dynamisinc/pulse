@@ -92,3 +92,38 @@ public sealed class AfterPersonLockHook : DbCommandInterceptor
         return result;
     }
 }
+
+/// <summary>
+/// #884: runs ONE competing action just BEFORE the first <c>UPDATE</c> of <c>[People]</c> a sign-in issues — its
+/// person-row lock — so the competitor commits after everything the sign-in read and verified, but before it locks.
+/// </summary>
+public sealed class BeforePersonLockHook : DbCommandInterceptor
+{
+    private readonly Func<Task> _competing;
+
+    /// <summary>Creates the hook.</summary>
+    /// <param name="competing">The action, on its own connection.</param>
+    public BeforePersonLockHook(Func<Task> competing) => _competing = competing;
+
+    /// <summary>Whether the competing action ran.</summary>
+    public bool Fired { get; private set; }
+
+    /// <inheritdoc />
+    public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!Fired
+            && command.CommandText.Contains("UPDATE", StringComparison.Ordinal)
+            && command.CommandText.Contains("[People]", StringComparison.Ordinal))
+        {
+            Fired = true;
+            await _competing();
+        }
+
+        return result;
+    }
+}
