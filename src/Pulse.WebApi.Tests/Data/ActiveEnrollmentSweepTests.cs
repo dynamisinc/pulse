@@ -81,16 +81,19 @@ public sealed class ActiveEnrollmentSweepTests
     [Fact]
     public void NoProductionCodeReachesEnrollmentsThroughSetOrRawSql()
     {
-        var pattern = new Regex(@"\bSet\s*<\s*(?:[\w.]+\.)?Enrollment\s*>|\bFromSql(?:Raw|Interpolated)\b|\bSqlQuery(?:Raw)?\b", RegexOptions.CultureInvariant);
-        var offenders = new List<string>();
-        foreach (var (relativePath, lines) in ProductionSourceFiles())
+        // Set<Enrollment>() is banned outright. Raw SQL (every EF Core 10 entry point, RawSqlExemptions.RawSqlCall) is
+        // banned unless it carries a reasoned, inventoried raw-sql-exempt marker (RawSqlExemptions, PO decision 2026-12-15).
+        var pattern = new Regex(@"\bSet\s*<\s*(?:[\w.]+\.)?Enrollment\s*>", RegexOptions.CultureInvariant);
+        var files = ProductionSourceFiles();
+        var offenders = RawSqlExemptions.Violations(files, IsSqlApplicationLock);
+        foreach (var (relativePath, lines) in files)
         {
             if (relativePath.EndsWith("PulseDbContext.cs", StringComparison.OrdinalIgnoreCase))
             {
                 continue; // the DbSet property itself is declared as Set<Enrollment>().
             }
 
-            if (relativePath.Replace('\\', '/').EndsWith("Data/SqlApplicationLock.cs", StringComparison.OrdinalIgnoreCase))
+            if (IsSqlApplicationLock(relativePath))
             {
                 // sp_getapplock only (a named transaction lock): it reads no table. The exemption holds only while the
                 // file never names enrollments; if it ever does, it is swept like any other raw SQL.
@@ -111,9 +114,14 @@ public sealed class ActiveEnrollmentSweepTests
         }
 
         offenders.Should().BeEmpty(
-            "reaching enrollments through Set<Enrollment>() or raw SQL bypasses this sweep, so a revoked row read there "
-            + "would be invisible to every guard. Offending site(s): " + string.Join(" | ", offenders));
+            "reaching enrollments through Set<Enrollment>() or unexempted raw SQL bypasses this sweep, so a revoked row read "
+            + "there would be invisible to every guard (raw SQL needs a `// raw-sql-exempt(<Reason>): <why>` marker and an "
+            + "inventory entry, see RawSqlExemptions). Offending site(s): " + string.Join(" | ", offenders));
     }
+
+    /// <summary>The existing carve-out: <c>Data/SqlApplicationLock.cs</c> (sp_getapplock only, it reads no table).</summary>
+    private static bool IsSqlApplicationLock(string relativePath) =>
+        relativePath.Replace('\\', '/').EndsWith("Data/SqlApplicationLock.cs", StringComparison.OrdinalIgnoreCase);
 
     private static List<CallSite> SweepCallSites()
     {

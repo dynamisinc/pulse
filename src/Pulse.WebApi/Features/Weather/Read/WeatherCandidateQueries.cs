@@ -54,6 +54,7 @@ internal static class WeatherCandidateQueries
             return db.ContentItems;
         }
 
+        // raw-sql-exempt(ExerciseFilteredComposable): composable FromSql over ContentItems only (no LINQ JSON_VALUE in EF Core 10); EF wraps it, so the exercise + soft-delete filter applies; values are parameters (WeatherRawSqlFilterGuardTests).
         return db.ContentItems.FromSql($"""
             SELECT c.* FROM [ContentItems] AS c
             CROSS APPLY (SELECT
@@ -82,6 +83,7 @@ internal static class WeatherCandidateQueries
         }
 
         var permalinksJson = JsonSerializer.Serialize(permalinks);
+        // raw-sql-exempt(ExerciseFilteredComposable): composable FromSql over ContentItems only (no LINQ JSON_VALUE in EF Core 10); EF wraps it, so the exercise + soft-delete filter applies; values are parameters (WeatherRawSqlFilterGuardTests).
         return db.ContentItems.FromSql($"""
             SELECT c.* FROM [ContentItems] AS c
             WHERE c.[Kind] = N'weather_product'
@@ -106,6 +108,7 @@ internal static class WeatherCandidateQueries
             return db.ContentItems;
         }
 
+        // raw-sql-exempt(ExerciseFilteredComposable): composable FromSql over ContentItems only (no LINQ JSON_VALUE in EF Core 10); EF wraps it, so the exercise + soft-delete filter applies; values are parameters (WeatherRawSqlFilterGuardTests).
         return db.ContentItems.FromSql($"""
             SELECT c.* FROM [ContentItems] AS c
             WHERE c.[Kind] = N'forecast'

@@ -53,7 +53,8 @@ using Xunit;
 /// </para>
 /// <para>
 /// <b>What this does NOT cover</b>, stated rather than papered over: a query built through a local alias
-/// (<c>var q = db.Exercises; ... q.Where(...)</c>), raw SQL (<c>FromSqlRaw</c>), or <c>Set&lt;Exercise&gt;()</c>
+/// (<c>var q = db.Exercises; ... q.Where(...)</c>), raw SQL (any EF Core raw-SQL entry point; allowed only behind a
+/// reasoned, inventoried <c>raw-sql-exempt</c> marker, see <c>RawSqlExemptions</c>), or <c>Set&lt;Exercise&gt;()</c>
 /// instead of the DbSet property. <see cref="NoProductionCodeReachesAnOrgOwnedEntityThroughSetOrRawSql"/>
 /// closes the second and third; the local-alias form is not used anywhere in the tree today and would be
 /// caught by review. Model-only (no host, no SQL), so it runs on every machine and in every CI job.
@@ -289,17 +290,28 @@ public sealed class OrganizationScopeSweepTests
     public void NoProductionCodeReachesAnOrgOwnedEntityThroughSetOrRawSql()
     {
         // The two ways to reach the same table without naming the DbSet property, which the main sweep
-        // therefore cannot see. Neither is used today; this keeps it that way rather than discovering it
-        // after the fact.
+        // therefore cannot see. Set<T>() of a swept entity is banned outright. Raw SQL (every EF Core 10 entry point,
+        // RawSqlExemptions.RawSqlCall) is banned unless it carries a reasoned, inventoried
+        // `raw-sql-exempt(<Reason>)` marker (RawSqlExemptions; product-owner decision 2026-12-15). The one file
+        // carve-out is the same one ActiveEnrollmentSweepTests has always had: Data/SqlApplicationLock.cs, whose
+        // sp_getapplock reads no table, and only while that file names none of the swept entities.
         var entityNames = UnfilteredOrgOwnedEntityNames();
         var pattern = new Regex(
-            @"\bSet\s*<\s*(?:[\w.]+\.)?(?:" + string.Join("|", entityNames.Select(Regex.Escape)) + @")\s*>"
-            + @"|\bFromSql(?:Raw|Interpolated)\b",
+            @"\bSet\s*<\s*(?:[\w.]+\.)?(?:" + string.Join("|", entityNames.Select(Regex.Escape)) + @")\s*>",
             RegexOptions.CultureInvariant);
 
-        var offenders = new List<string>();
-        foreach (var (relativePath, lines) in ProductionSourceFiles())
+        var files = ProductionSourceFiles();
+        var offenders = RawSqlExemptions.Violations(files, IsSqlApplicationLock);
+        foreach (var (relativePath, lines) in files)
         {
+            if (IsSqlApplicationLock(relativePath))
+            {
+                lines.Should().NotContain(
+                    line => entityNames.Any(name => line.Contains(name, StringComparison.Ordinal)),
+                    "SqlApplicationLock is exempt only because its raw SQL reaches no table");
+                continue;
+            }
+
             for (var i = 0; i < lines.Length; i++)
             {
                 var code = StripLineComment(lines[i]);
@@ -319,11 +331,16 @@ public sealed class OrganizationScopeSweepTests
         }
 
         offenders.Should().BeEmpty(
-            "reaching an org-owned entity through Set<T>() or raw SQL bypasses the DbSet-property sweep that "
-            + "enforces the customer-tenant bound, so a cross-tenant read there would be invisible to every "
-            + "guard in this file. Use the DbSet property (and .InOrganization(...) or a reasoned exemption). "
+            "reaching an org-owned entity through Set<T>() or unexempted raw SQL bypasses the DbSet-property sweep "
+            + "that enforces the customer-tenant bound, so a cross-tenant read there would be invisible to every "
+            + "guard in this file. Use the DbSet property (and .InOrganization(...) or a reasoned exemption); raw SQL "
+            + "needs a `// raw-sql-exempt(<Reason>): <why>` marker and an inventory entry (RawSqlExemptions). "
             + "Offending site(s): " + string.Join(" | ", offenders));
     }
+
+    /// <summary>The carve-out shared with <c>ActiveEnrollmentSweepTests</c>: <c>Data/SqlApplicationLock.cs</c> reads no table.</summary>
+    private static bool IsSqlApplicationLock(string relativePath) =>
+        relativePath.Replace('\\', '/').EndsWith("Data/SqlApplicationLock.cs", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
     public void TheSweptEntitySet_IsTheUnfilteredOrgOwnedOne_SoTheGuardCannotQuietlyCoverNothing()

@@ -44,7 +44,8 @@ internal static class WeatherSiteResolver
 
     /// <summary>
     /// Newest first, with a tie-break that means something and is the same on every provider: publish instant, then the
-    /// later-authored item (creation instant), then slug and id (ordinal, in memory). The foundation list orders by publish
+    /// later-authored item (creation instant), then slug (ordinal string comparison), then id (<see cref="Guid.CompareTo(Guid)"/>,
+    /// deterministic in memory; neither an ordinal string comparison of the id nor SQL Server's uniqueidentifier order). The foundation list orders by publish
     /// instant then the database's id order, which differs between SQL Server and the in-memory store, so the final order
     /// is always taken here, in memory.
     /// </summary>
@@ -91,7 +92,8 @@ internal static class WeatherSiteResolver
     /// Stamps every <paramref name="listed"/> product with its state and supersession. A superseder is any candidate (listed
     /// or in <paramref name="supersedersOnly"/>) whose action is <c>update</c>, <c>upgrade</c> or <c>cancel</c>, whose
     /// <c>supersedesPermalink</c> is the product's permalink, AND which is strictly NEWER than the product in
-    /// <see cref="NewestFirst"/> order (publish instant, then creation instant, then slug, then id). That order is total over
+    /// <see cref="NewestFirst"/> order (publish instant, then creation instant, then slug, then id by <see cref="Guid.CompareTo(Guid)"/>).
+    /// That order is total over
     /// distinct items, so two items can never retire each other: a cycle, a self-link or a link from an older item to a
     /// newer one retires nothing.
     /// </summary>

@@ -44,6 +44,18 @@
     `OrganizationScopeSweepTests` enforces this over the whole production tree: an unconstrained read must
     either take the constraint or carry an `// org-scope-exempt(<Reason>): <why>` marker from a fixed
     vocabulary, and the exemption count is pinned so a new one cannot land unreviewed.
+  - **Raw SQL (product-owner decision 2026-12-15).** `OrganizationScopeSweepTests` and `ActiveEnrollmentSweepTests`
+    reject every EF Core raw-SQL entry point (`FromSql`, `FromSqlRaw`, `FromSqlInterpolated`, `SqlQuery`, `SqlQueryRaw`,
+    `ExecuteSql`, `ExecuteSqlRaw`, `ExecuteSqlInterpolated`, and their async forms). A call is accepted only when all of
+    these hold:
+    - It carries `// raw-sql-exempt(<Reason>): <why>` on its line or in the comment lines directly above it.
+    - The reason comes from a closed vocabulary. Today that is only `ExerciseFilteredComposable`: a composable `FromSql`
+      over an `IExerciseScoped` entity's own table, so EF keeps the central filter and every value is a parameter.
+    - The file's call count matches the pinned inventory in `src/Pulse.WebApi.Tests/Data/RawSqlExemptions.cs`.
+
+    A marker with no call fails, and so does an unknown reason. A new `ExerciseFilteredComposable` site also needs a
+    `ToQueryString()` guard like `WeatherRawSqlFilterGuardTests`. The only carve-out is `Data/SqlApplicationLock.cs`,
+    whose `sp_getapplock` reads no table; it predates the marker.
   - Scope comes from `IOrganizationContext`, the authenticated staff user's own `StaffUser.OrganizationId`,
     or the server-resolved exercise's `OrganizationId` — **never** a request body, route or query value.
   - `Data/Extensions/ExerciseScopingServiceCollectionExtensions.cs` — `AddExerciseScoping()` (wired).
