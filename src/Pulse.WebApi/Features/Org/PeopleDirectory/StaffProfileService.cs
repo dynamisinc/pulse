@@ -34,7 +34,8 @@ using Pulse.WebApi.Features.Identity.Enrollments;
 /// against a change that sweeps the person's sessions; a display name is neither read by the mint's conditional lock
 /// (password hash, email, disable, org-admin grant) nor a reason to sweep anything, so a name change revokes nothing and
 /// needs no part in that protocol. Instead the person's row is written by ONE conditional <c>UPDATE</c> that matches only
-/// while the person is still enabled and not deleted: a disable or delete that committed after the session was resolved
+/// while the person is still enabled and not deleted (the no-op test before it is ordinal, in C#: the collation is
+/// case-insensitive, and a case-only correction is a real change): a disable or delete that committed after the session was resolved
 /// matches nothing and the request is <c>403</c> with nothing written; one still in flight holds the row, and this waits
 /// for it and then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land
 /// with it or not at all.
@@ -144,25 +145,31 @@ public sealed class StaffProfileService
 
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
-            // The conditional write (see the type remarks): the caller's OWN person, in their OWN organization, only while
-            // still enabled and not deleted, and only when the name actually changes. 0 rows is either a no-op or a
-            // refusal, told apart below under this transaction.
-            var written = await _dbContext.People
+            // The no-op test is ORDINAL and in C#, never in SQL: the database collation is case-insensitive, so a SQL
+            // comparison would swallow a case-only correction ("tom bull" -> "Tom Bull") as "no change" (Sonnet review 1).
+            var current = await _dbContext.People
+                .AsNoTracking()
                 .InOrganization(tenant)
-                .Where(p => p.Id == personId && p.DisabledAt == null && p.DeletedAt == null && p.DisplayName != newName)
-                .ExecuteUpdateAsync(set => set.SetProperty(p => p.DisplayName, newName), cancellationToken);
+                .Where(p => p.Id == personId && p.DisabledAt == null && p.DeletedAt == null)
+                .Select(p => p.DisplayName)
+                .FirstOrDefaultAsync(cancellationToken);
 
-            if (written == 0)
+            // The conditional write (see the type remarks): the caller's OWN person, in their OWN organization, only while
+            // still enabled and not deleted. 0 rows means the person is disabled, deleted or missing (now, under the row
+            // lock this statement takes): refused, nothing written.
+            var written = current is null || string.Equals(current, newName, StringComparison.Ordinal)
+                ? -1
+                : await _dbContext.People
+                    .InOrganization(tenant)
+                    .Where(p => p.Id == personId && p.DisabledAt == null && p.DeletedAt == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(p => p.DisplayName, newName), cancellationToken);
+
+            if (written <= 0)
             {
                 await transaction.RollbackAsync(cancellationToken);
 
-                // Same name on an enabled, live person: a no-op, answered with the profile. Anything else (disabled or
-                // deleted since the session was resolved, or no person row of their own) is refused, nothing written.
-                var unchanged = await _dbContext.People
-                    .AsNoTracking()
-                    .InOrganization(tenant)
-                    .AnyAsync(p => p.Id == personId && p.DisabledAt == null && p.DeletedAt == null && p.DisplayName == newName, cancellationToken);
-                if (!unchanged)
+                // -1 with a live person: the same name, a no-op answered with the profile. Anything else is refused.
+                if (current is null || written == 0)
                 {
                     return StaffProfileResult.Forbidden();
                 }

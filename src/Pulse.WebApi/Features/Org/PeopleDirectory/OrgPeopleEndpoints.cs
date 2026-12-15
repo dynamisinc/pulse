@@ -133,8 +133,11 @@ public static class OrgPeopleEndpoints
         // #886: every staff-world session (planner, controller, evaluator, org admin) reads and edits its OWN name. The
         // service resolves the staff caller itself: a participant or read-only session resolves none and is a 401, like
         // StaffWorldSessionFilter's answer on the other self-service staff routes.
-        endpoints.MapGet(StaffProfileRoute, GetStaffProfileAsync);
-        endpoints.MapPatch(StaffProfileRoute, UpdateStaffProfileAsync);
+        // no-store: the answer is the caller's personal data (Sonnet review 4).
+        endpoints.MapGet(StaffProfileRoute, GetStaffProfileAsync)
+            .AddEndpointFilter<NoStoreEndpointFilter>();
+        endpoints.MapPatch(StaffProfileRoute, UpdateStaffProfileAsync)
+            .AddEndpointFilter<NoStoreEndpointFilter>();
 
         return endpoints;
     }

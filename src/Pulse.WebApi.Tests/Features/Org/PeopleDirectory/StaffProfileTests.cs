@@ -137,6 +137,36 @@ public sealed class StaffProfileTests
     }
 
     [RequiresDockerFact]
+    public async Task ACaseOnlyCorrection_IsARealChange_WrittenAndAudited()
+    {
+        // Sonnet review 1: the database collation is case-insensitive; the no-op test must not be.
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var exercise = await _world.SeedExerciseAsync(org);
+        var (me, _) = await _world.SeedPersonAsync(org);
+        await _world.SeedEnrollmentAsync(exercise, me, "controller");
+        var (_, token, _) = await _world.SeedStaffSessionAsync(me, exercise, "controller");
+
+        await using var factory = new CredentialProbeFactory(_fixture.ConnectionString!);
+        using var client = CredentialTestWorld.CreateClient(factory, token);
+        using (var lower = await client.PatchAsJsonAsync(MeUri, new { displayName = "tom bull" }))
+        {
+            lower.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var cased = await client.PatchAsJsonAsync(MeUri, new { displayName = "Tom Bull" }))
+        {
+            cased.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await cased.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("displayName").GetString().Should().Be("Tom Bull");
+        }
+
+        await using var db = _world.ReadContext();
+        (await db.People.AsNoTracking().SingleAsync(p => p.Id == me)).DisplayName.Should().Be("Tom Bull");
+        (await db.StaffUsers.AsNoTracking().SingleAsync(u => u.Id == me)).DisplayName.Should().Be("Tom Bull");
+        (await db.OrgAuditEvents.IgnoreQueryFilters().AsNoTracking().CountAsync(a => a.SubjectPersonId == me))
+            .Should().Be(2, "both changes were real and audited");
+    }
+
+    [RequiresDockerFact]
     public async Task TheRoute_OnlyEverTouchesTheCallersOwnPerson_AnIdInTheBodyIsIgnored()
     {
         var (org, _) = await _world.SeedOrganizationAsync();

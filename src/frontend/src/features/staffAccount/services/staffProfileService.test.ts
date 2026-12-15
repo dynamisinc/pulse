@@ -1,4 +1,6 @@
-/** staffProfileService.test.ts — story 31 (#886): the own-profile seam's wire shape and error mapping. */
+/**
+ * staffProfileService.test.ts — story 31 (#886): the own-profile seam's wire shape and error mapping.
+ */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { api } from '@/core/services/api'

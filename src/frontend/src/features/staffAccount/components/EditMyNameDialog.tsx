@@ -17,7 +17,7 @@
  * STAFF world: COBRA components, FontAwesome only, MUI 9 sx-only.
  */
 
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
@@ -52,6 +52,13 @@ export function EditMyNameDialog({ profile, onClose, onSaved }: EditMyNameDialog
   const [displayName, setDisplayName] = useState(profile.displayName)
   const [failure, setFailure] = useState<string | null>(null)
   const [invalid, setInvalid] = useState(false)
+  // Bumped to move focus to the field AFTER the re-render that re-enables it (a disabled input
+  // cannot take focus, and it is disabled while a save is pending; Sonnet review 2).
+  const [focusRequest, setFocusRequest] = useState(0)
+
+  useEffect(() => {
+    if (focusRequest > 0) inputRef.current?.focus()
+  }, [focusRequest])
 
   const pending = update.isPending
   const changed = displayName.trim() !== profile.displayName
@@ -67,7 +74,7 @@ export function EditMyNameDialog({ profile, onClose, onSaved }: EditMyNameDialog
     if (problem !== null) {
       setFailure(problem)
       setInvalid(true)
-      inputRef.current?.focus()
+      setFocusRequest(n => n + 1)
       return
     }
     setFailure(null)
@@ -80,7 +87,7 @@ export function EditMyNameDialog({ profile, onClose, onSaved }: EditMyNameDialog
       const failed = error as Partial<StaffProfileError>
       setFailure(saveErrorMessage(failed.status, failed.code))
       setInvalid(failed.code === 'invalid-display-name' || failed.code === 'invalid-request')
-      inputRef.current?.focus()
+      setFocusRequest(n => n + 1)
     }
   }
 

@@ -162,6 +162,7 @@ describe('StaffAccountMenu', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(text)
     expect(screen.getByTestId('edit-my-name-dialog')).toBeInTheDocument()
     expect(screen.getByTestId('staff-account-menu-name')).toHaveTextContent('Jane Doe')
+    await waitFor(() => expect(screen.getByTestId('edit-my-name-input')).toHaveFocus())
   })
 
   it('shows the Dynamis note only for a Dynamis-linked staff record', async () => {
