@@ -37,7 +37,8 @@ exercise id and params. A render throw is caught by `WeatherRouteBoundary` (chan
 
 Layout: `WeatherSiteLayout` has `rail` (alerts) and `main`. DOM order == visual order at every
 width: alerts lead (column 1 on desktop). The D4 mockup puts alerts on the right; this is a
-deliberate difference so reading and keyboard order never diverge. Imagery: product and forecast
+deliberate difference so reading and keyboard order never diverge. Confirmed by the product
+owner on 2026-12-15: alerts stay in the left column on desktop. Imagery: product and forecast
 images use `ProductImagery` (it carries its own EXERCISE watermark slot). `WeatherImageRegion`
 takes `src`/`alt` only, for a bare image; never wrap `ProductImagery` in it.
 
