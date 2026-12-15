@@ -32,6 +32,7 @@ import { api } from '@/core/services/api'
 import {
   isChannelContentListDto,
   isChannelContentReadDto,
+  normalizeContentList,
   isOutletDto,
   type ChannelContentReadDto,
   type ChannelId,
@@ -141,7 +142,8 @@ export async function fetchContentPage(
   if (!isChannelContentListDto(body)) {
     throw new Error(`fetchContentPage: invalid content list for channel "${channelId}"`)
   }
-  return body
+  // The one place list rows enter: a server that predates `payload` gets `{}` here.
+  return normalizeContentList(body)
 }
 
 /** `GET /api/channels/{channelId}/content/{outletSlug}/{contentSlug}`; a bare 404 = not-found. */

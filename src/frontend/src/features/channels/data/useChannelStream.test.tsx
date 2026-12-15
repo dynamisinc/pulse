@@ -129,6 +129,7 @@ function published(overrides: Partial<ChannelContentSummaryDto> = {}): ChannelCo
     publishedScenarioTime: '2026-12-02T14:05:00Z',
     updatedScenarioTime: null,
     featured: false,
+    payload: {},
     ...overrides,
   }
 }
@@ -142,6 +143,7 @@ function revised(id: string, permalink = '/news/newsline-7/story'): ContentRevis
     revisions: [],
     headline: 'Rewritten headline',
     dek: null,
+    payload: {},
   }
 }
 

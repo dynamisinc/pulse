@@ -93,6 +93,7 @@ function summary(input: SummaryInput): ChannelContentSummaryDto {
     publishedScenarioTime: input.publishedScenarioTime,
     updatedScenarioTime: null,
     featured: input.featured ?? false,
+    payload: {},
   }
 }
 

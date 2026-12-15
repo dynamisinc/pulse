@@ -50,10 +50,11 @@ import {
   isChannelContentSummaryDto,
   isContentRetractedDto,
   isContentRevisedDto,
+  normalizeSummary,
   type ChannelContentSummaryDto,
   type ChannelId,
   type ContentRetractedDto,
-  type ContentRevisedDto,
+  type ContentRevisedWire,
 } from '../contract'
 
 /** The coalescing window for live-region announcements (NFR-001/NFR-002). */
@@ -91,7 +92,7 @@ export interface UseChannelStreamOptions {
   /** A published item (publish-now, scheduled runner, restore). */
   readonly onPublished?: (item: ChannelContentSummaryDto) => void
   /** A revise (no body: refetch the item if it is open). A `silent_rewrite` has no new revision. */
-  readonly onRevised?: (frame: ContentRevisedDto) => void
+  readonly onRevised?: (frame: ContentRevisedWire) => void
   /** A retraction (or soft delete of a published item). */
   readonly onRetracted?: (frame: ContentRetractedDto) => void
   /** The hub came back after a gap in which pushes may have been missed: refetch. */
@@ -124,7 +125,7 @@ export interface UseChannelStreamResult {
 
 type QueuedFrame =
   | { readonly kind: 'published'; readonly item: ChannelContentSummaryDto }
-  | { readonly kind: 'revised'; readonly frame: ContentRevisedDto }
+  | { readonly kind: 'revised'; readonly frame: ContentRevisedWire }
   | { readonly kind: 'retracted'; readonly frame: ContentRetractedDto }
 
 /** The outlet slug segment of a content permalink, or null when it is not one. */
@@ -265,7 +266,7 @@ export function useChannelStream(options: UseChannelStreamOptions): UseChannelSt
       if (!isChannelContentSummaryDto(payload)) return
       if (payload.channelId !== channelId) return
       if (outletSlug !== undefined && payload.outlet.slug !== outletSlug) return
-      enqueue({ kind: 'published', item: payload })
+      enqueue({ kind: 'published', item: normalizeSummary(payload) })
     })
     const offRevised = connection.subscribe('ContentRevised', payload => {
       if (!isContentRevisedDto(payload)) return
