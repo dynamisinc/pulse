@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Channels.Contracts;
 
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 // FROZEN FC-3 alert shape and FC-4/FC-5 frame payloads (channels-foundation story 02, #698). Same
@@ -64,8 +65,8 @@ public sealed record AlertDto
 }
 
 /// <summary>
-/// <c>ContentRevised</c> frame: enough to move the Updated stamp and the headline in place; no body (the
-/// client refetches the item).
+/// <c>ContentRevised</c> frame: enough to move the Updated stamp, the headline and the payload-driven treatment (a news
+/// breaking banner) in place; no body (the client refetches the item).
 /// </summary>
 public sealed record ContentRevisedDto
 {
@@ -96,6 +97,14 @@ public sealed record ContentRevisedDto
     /// <summary>The dek after the revise, or null.</summary>
     [JsonPropertyName("dek")]
     public string? Dek { get; init; }
+
+    /// <summary>
+    /// The kind's participant-safe payload projection AFTER the revise (<c>IContentKindDescriptor.ProjectPayload</c>): the
+    /// same value <see cref="ChannelContentDto.Payload"/> and <see cref="ChannelContentSummaryDto.Payload"/> carry. <c>{}</c>
+    /// for a kind with no registered descriptor; never the stored (staff) payload (XC-002).
+    /// </summary>
+    [JsonPropertyName("payload")]
+    public JsonObject Payload { get; init; } = [];
 }
 
 /// <summary><c>ContentRetracted</c> frame: identity and the retraction instant only.</summary>

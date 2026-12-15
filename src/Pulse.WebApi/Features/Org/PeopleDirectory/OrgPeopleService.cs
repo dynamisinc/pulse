@@ -284,8 +284,8 @@ public sealed partial class OrgPeopleService
         string? newEmail = null;
         if (request.DisplayName is { } rawName)
         {
-            newDisplayName = rawName.Trim();
-            if (newDisplayName.Length == 0 || newDisplayName.Length > Person.MaxDisplayNameLength)
+            newDisplayName = OrgInviteService.NormalizeDisplayName(rawName);
+            if (newDisplayName is null)
             {
                 return OrgPeopleResult.Invalid(InvalidDisplayNameError);
             }

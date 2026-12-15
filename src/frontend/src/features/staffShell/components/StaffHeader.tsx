@@ -114,6 +114,7 @@ import { STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
 import { SurfaceLauncher } from './SurfaceLauncher'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
 import { useSwitchUnconfirmedNotice } from '@/features/staff/hooks/useSwitchUnconfirmedNotice'
+import { StaffAccountMenu } from '@/features/staffAccount/components/StaffAccountMenu'
 
 /**
  * Classification marking shown in every staff header (SHELL-CONTRACT §1
@@ -680,6 +681,8 @@ export function StaffHeader({
           </Stack>
         </Popover>
 
+        {/* #886: the account menu (name + "Edit my name"); icon only in portrait. */}
+        <StaffAccountMenu iconOnly={portrait} />
         {signOutButton}
       </Box>
     )
@@ -732,7 +735,10 @@ export function StaffHeader({
       {/* 7. Preview-as-participant button (handler-gated). */}
       {previewButton}
 
-      {/* 8. Sign-out control. */}
+      {/* 8. Account menu (#886): the person's name and "Edit my name". */}
+      <StaffAccountMenu />
+
+      {/* 9. Sign-out control. */}
       {signOutButton}
     </Box>
   )

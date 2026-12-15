@@ -64,7 +64,9 @@ and the alert `scenarioTime`), rendered with `formatScenarioTime` / `useScenario
 { "id": "guid", "channelId": "news", "kind": "article", "outlet": { /* OutletRefDto */ }, "slug": "emergency-call-delays",
   "permalink": "/news/newsline-7/emergency-call-delays", "state": "published",
   "headline": "…", "dek": "…|null", "kicker": "…|null", "category": "…|null", "hero": { /* ContentMediaDto */ } | null,
-  "publishedScenarioTime": "2026-…", "updatedScenarioTime": "…|null", "featured": false }
+  "publishedScenarioTime": "2026-…", "updatedScenarioTime": "…|null", "featured": false,
+  "payload": { /* the kind's ProjectPayload output; {} when no descriptor; always present, never null */ } }
+// Amended 2026-12-14: `payload` added so list rows (and the ContentPublished frame) can carry a kind's participant-safe payload, e.g. the news breaking banner.
 
 // ChannelContentDto — GET permalink; extends Summary
 { /* …Summary fields… */ "byline": { "name": "Staff", "personaId": "guid|null" } | null, "bodyHtml": "<sanitized>",
@@ -124,7 +126,7 @@ Added as **default-interface no-op methods** on `IFeedBroadcaster` (story 02), i
 | Event | Payload | When |
 |---|---|---|
 | `ContentPublished` | `ChannelContentSummaryDto` | item becomes `published` (publish-now, scheduled runner, restore) |
-| `ContentRevised` | `{ id, channelId, permalink, updatedScenarioTime, revisions[], headline, dek }` (no body; client refetches the item) | `update` / `correction` / `silent_rewrite` |
+| `ContentRevised` | `{ id, channelId, permalink, updatedScenarioTime, revisions[], headline, dek, payload }` (no body; client refetches the item; `payload` is the kind's `ProjectPayload` output after the revise, `{}` when no descriptor, always present, never null. *Amended 2026-12-14: added so the revise frame can carry a kind's participant-safe payload, e.g. the news breaking banner.*) | `update` / `correction` / `silent_rewrite` |
 | `ContentRetracted` | `{ id, channelId, permalink, retractedScenarioTime }` | retract (and soft delete of a published item) |
 | `AlertsChanged` | `{ alerts: AlertDto[] }` (the full active set, so late/reconnecting clients converge) | alert raised, cleared, expired |
 `ScenarioClockChanged` is unchanged and remains the only time source.

@@ -55,7 +55,7 @@
     "ContentRevisionDto": ["number", "kind", "scenarioTime", "note"],
     "ChannelContentSummaryDto": [
       "id", "channelId", "kind", "outlet", "slug", "permalink", "state", "headline", "dek", "kicker", "category",
-      "hero", "publishedScenarioTime", "updatedScenarioTime", "featured"
+      "hero", "publishedScenarioTime", "updatedScenarioTime", "featured", "payload"
     ],
     "ChannelContentDto": [
       "id", "channelId", "kind", "outlet", "slug", "permalink", "state", "headline", "dek", "kicker", "category",
@@ -79,7 +79,7 @@
     ],
     "AlertDto": ["id", "severity", "message", "scenarioTime", "href", "sourceChannel", "contentId", "expiresScenarioTime"],
     "AlertsChangedDto": ["alerts"],
-    "ContentRevisedDto": ["id", "channelId", "permalink", "updatedScenarioTime", "revisions", "headline", "dek"],
+    "ContentRevisedDto": ["id", "channelId", "permalink", "updatedScenarioTime", "revisions", "headline", "dek", "payload"],
     "ContentRetractedDto": ["id", "channelId", "permalink", "retractedScenarioTime"],
     "LinkPreviewDto": ["title", "description", "image", "sourceName", "permalink"],
     "PublishOptions": ["pairedPost", "alert"],
