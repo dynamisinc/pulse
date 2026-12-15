@@ -14,8 +14,10 @@ using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.News;
+using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Press;
 using Pulse.WebApi.Tests.Features.Weather.Kinds;
 using Xunit;
 
@@ -165,6 +167,60 @@ public sealed class SummaryPayloadProjectionTests
         full.Should().NotBe("{}", "the fixture is a valid stored payload, so the projection is not trivially empty");
         new[] { row, published, revised }.Should().AllBeEquivalentTo(full, "every participant payload is the full read's projection");
         full.Should().NotContain("delivery").And.NotContain("STAFF", "the delivery block is staff-only (XC-002)");
+    }
+
+    [Fact]
+    public async Task APressRelease_RowAndFrames_CarryTheReleaseProjection_WithoutItsStaffOnlyKeys()
+    {
+        using var harness = FunnelHarness.Create();
+        var stored = PressHarness.Payload(Guid.NewGuid());
+        stored["org"] = new JsonObject { ["name"] = "Fulton County EM", ["outletId"] = harness.PressOutletId.ToString() };
+        var item = await SeedPublishedAsync(harness, harness.PressOutletId, "press", "release", stored.ToJsonString());
+
+        using var scope = harness.InA();
+        IContentKindDescriptor[] descriptors = [new ReleaseKindDescriptor()];
+        var outlets = await scope.Db.Outlets.AsNoTracking().ToDictionaryAsync(outlet => outlet.Id);
+        var reads = new ParticipantContentProjector(scope.Db, descriptors);
+        var frames = new ContentProjector(scope.Db, descriptors);
+
+        var full = (await reads.ToContentAsync(item, outlets[harness.PressOutletId])).Payload;
+        var row = (await reads.ToSummariesAsync([item], outlets)).Single().Payload;
+        var published = (await frames.ToSummaryAsync(item)).Payload;
+        var revised = (await frames.ToRevisedAsync(item)).Payload;
+
+        full.Select(p => p.Key).Should().BeEquivalentTo(["org", "contact", "dateline", "document"], "the release projection's key set");
+        foreach (var payload in new[] { row, published, revised })
+        {
+            payload.ToJsonString().Should().Be(full.ToJsonString(), "every participant payload is the full read's projection");
+            payload.Select(p => p.Key).Should().NotContain(
+                ["approval", "inputPath", "orgPersonaId", "boilerplate", "crossPost"], "they are staff-only (XC-002)");
+            payload.ToJsonString().Should().NotContain("Shelters are open.", "the cross-post text never leaves the store");
+        }
+    }
+
+    [Fact]
+    public async Task AThrowingProjection_FailsClosedToEmpty_ForThatRowOnly_AndThePublishFrameIsStillSent()
+    {
+        using var harness = FunnelHarness.Create();
+        harness.Article.Project = _ => throw new InvalidOperationException("projection broke");
+        var bad = await SeedPublishedAsync(harness, harness.OutletId, "news", "article", """{"breaking":{"text":"x"}}""");
+        var good = await SeedPublishedAsync(harness, harness.PressOutletId, "press", "release", """{"dateline":"ATLANTA"}""");
+
+        using (var scope = harness.InA())
+        {
+            var outlets = await scope.Db.Outlets.AsNoTracking().ToDictionaryAsync(outlet => outlet.Id);
+            var rows = await new ParticipantContentProjector(scope.Db, scope.Services.GetServices<IContentKindDescriptor>())
+                .ToSummariesAsync([bad, good], outlets);
+
+            rows.Should().HaveCount(2, "one bad projection never fails the whole page");
+            rows[0].Payload.ToJsonString().Should().Be("{}", "a throwing projection fails closed, never the stored payload");
+            rows[1].Payload.ToJsonString().Should().Be("""{"dateline":"ATLANTA"}""");
+        }
+
+        await harness.CreatePublishedAsync();
+
+        harness.Broadcaster.Published.Should().ContainSingle("the post-commit frame is not lost to the projection fault")
+            .Which.Payload.ToJsonString().Should().Be("{}");
     }
 
     private static FunnelHarness NewsHarness() => FunnelHarness.Create(services =>

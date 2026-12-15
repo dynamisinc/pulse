@@ -512,7 +512,11 @@ public sealed record ChannelContentStaffDto
     [JsonPropertyName("alertId")]
     public string? AlertId { get; init; }
 
-    /// <summary>The participant-safe payload projection (what preview-as-participant renders).</summary>
+    /// <summary>
+    /// The STORED (staff) payload, staff-only keys included: what the editor reads back. Not participant-safe; every
+    /// participant shape gets its payload from <c>ParticipantPayloadProjection</c>, and preview-as-participant re-projects
+    /// through the kind's descriptor (<c>ContentPreviewMapper</c>).
+    /// </summary>
     [JsonPropertyName("payload")]
     public JsonObject Payload { get; init; } = [];
 

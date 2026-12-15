@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Channels.Content.Publish;
 
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 
@@ -13,7 +14,9 @@ using Pulse.WebApi.Features.Channels.Contracts;
 /// <remarks>
 /// <para>
 /// <b>Fail closed.</b> A kind with no registered descriptor projects to <c>{}</c>, never the raw stored payload. A stored
-/// payload that is not a JSON object (or not JSON) is read as <c>{}</c> before projection.
+/// payload that is not a JSON object (or not JSON) is read as <c>{}</c> before projection. A descriptor whose
+/// <c>ProjectPayload</c> throws also yields <c>{}</c> (logged as a warning with the item id and kind, never the payload),
+/// so one bad item cannot fail a whole list page or drop a post-commit frame.
 /// </para>
 /// <para>
 /// <b>One instance per call.</b> Every call parses the stored JSON afresh and deep-clones the descriptor's result, so each
@@ -21,13 +24,14 @@ using Pulse.WebApi.Features.Channels.Contracts;
 /// database read.
 /// </para>
 /// </remarks>
-public static class ParticipantPayloadProjection
+public static partial class ParticipantPayloadProjection
 {
     /// <summary>Projects <paramref name="item"/>'s stored payload to its participant-safe form.</summary>
     /// <param name="descriptors">The registered content kinds.</param>
     /// <param name="item">The item (its <c>Kind</c>, <c>ChannelId</c> and <c>PayloadJson</c> are read).</param>
-    /// <returns>A new, participant-safe object; <c>{}</c> when the kind has no descriptor.</returns>
-    public static JsonObject Project(IEnumerable<IContentKindDescriptor> descriptors, ContentItem item)
+    /// <param name="logger">Where a throwing descriptor is reported; optional.</param>
+    /// <returns>A new, participant-safe object; <c>{}</c> when the kind has no descriptor or its projection throws.</returns>
+    public static JsonObject Project(IEnumerable<IContentKindDescriptor> descriptors, ContentItem item, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(descriptors);
         ArgumentNullException.ThrowIfNull(item);
@@ -50,8 +54,27 @@ public static class ParticipantPayloadProjection
             stored = [];
         }
 
-        // Deep-clone the projection: a descriptor returning (part of) its input must not tie the DTO to a parsed tree
-        // anything else holds.
-        return descriptor.ProjectPayload(stored).DeepClone() as JsonObject ?? [];
+        try
+        {
+            // Deep-clone the projection: a descriptor returning (part of) its input must not tie the DTO to a parsed tree
+            // anything else holds.
+            return descriptor.ProjectPayload(stored).DeepClone() as JsonObject ?? [];
+        }
+#pragma warning disable CA1031 // Any projection fault fails closed to {}: never the stored payload, never a failed page.
+        catch (Exception ex)
+        {
+            if (logger is not null)
+            {
+                LogProjectionFailed(logger, ex, item.Id, item.Kind);
+            }
+
+            return [];
+        }
+#pragma warning restore CA1031
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "The payload projection of content item {ItemId} (kind {Kind}) threw; it projects to an empty payload.")]
+    private static partial void LogProjectionFailed(ILogger logger, Exception exception, Guid itemId, string kind);
 }

@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Channels.Content.Read;
 
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
@@ -37,21 +38,25 @@ public sealed class ParticipantContentProjector
     private readonly PulseDbContext _db;
     private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
     private readonly IMediaUrlSigner? _signer;
+    private readonly ILogger? _logger;
 
     /// <summary>Creates the projector.</summary>
     /// <param name="db">The scoped context.</param>
     /// <param name="descriptors">The registered content kinds (their <c>ProjectPayload</c>).</param>
     /// <param name="signer">Mints media read URLs; optional (a hand-built test).</param>
+    /// <param name="logger">Reports a payload projection that threw (it fails closed to <c>{}</c>); optional.</param>
     public ParticipantContentProjector(
         PulseDbContext db,
         IEnumerable<IContentKindDescriptor> descriptors,
-        IMediaUrlSigner? signer = null)
+        IMediaUrlSigner? signer = null,
+        ILogger<ParticipantContentProjector>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(descriptors);
         _db = db;
         _descriptors = descriptors.ToList();
         _signer = signer;
+        _logger = logger;
     }
 
     /// <summary>Projects a page of PUBLISHED items to list rows, preserving order.</summary>
@@ -204,7 +209,7 @@ public sealed class ParticipantContentProjector
     private static string PublishedAt(ContentItem item) => ContentProjector.Iso(item.PublishedScenarioTime
         ?? throw new InvalidOperationException($"Content item {item.Id} is published without a publish instant."));
 
-    private JsonObject ProjectPayload(ContentItem item) => ParticipantPayloadProjection.Project(_descriptors, item);
+    private JsonObject ProjectPayload(ContentItem item) => ParticipantPayloadProjection.Project(_descriptors, item, _logger);
 
     private async Task<MediaSet> LoadMediaAsync(IReadOnlyCollection<ContentItem> items, CancellationToken cancellationToken)
     {
