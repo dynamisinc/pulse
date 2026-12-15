@@ -208,8 +208,20 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   mounts with confirmed data, so its first-render baseline is safe (no "Correction added" on
   re-open). Corrections are ordered by revision number, not scenario time. Offline, re-opening a
   cached article waits on loading until the network returns (fail closed, intended).
-- **Known gap (product decision, not fixed here):** `useContentList` has the same class: a cached
-  home/section list shows a retracted story's headline and dek until the list refetch returns.
+- **Fail closed on return to a list.** `useContentList` follows the same rule (the recorded gap is
+  closed): a cached home or section list is not exposed until a list read that started after the
+  mount (or key change, or recreated query) has succeeded; the page is `NewsLoading` until then,
+  and a failed read is `OutletError`, never the cached rows. Confirmation is a read, not a cache
+  write: stream merges (publish, revise, retract) also write the list cache, so they cannot
+  "confirm" stale rows (`features/channels/data/readConfirmation.ts`, shared with the item hook).
+  Once confirmed the list stays on screen through refetches, merges, load-more and bursts.
+  **Cost:** every return to a home or section page shows `NewsLoading` first (one read; it
+  refetches every page the reader had loaded, so it grows with "Load more" depth) and offline it
+  stays loading/error. Arrivals: the page remounts, so `useHomeArrivals` takes its baseline from
+  the first confirmed rows, exactly like a first visit: no "N new stories" for rows the reader had
+  already seen. Scroll: the app has no scroll restoration on news pages, so only the browser's
+  own restore on Back could ever have worked, and it needs the rows in the first paint; that is
+  now lost (the page is short while loading), so a Back lands at the top. Not built here.
 
 ## Follow-up for the backend validator (skin overrides, story 08 keys)
 

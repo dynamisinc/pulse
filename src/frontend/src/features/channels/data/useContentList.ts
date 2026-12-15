@@ -52,14 +52,27 @@
  *   `status` is `loading | ready | not-found | error`: the server's genuine 404
  *   (unknown / disabled channel or outlet) is `not-found` (never with items);
  *   `error` only when there is nothing to show.
- * - FRESHNESS (LOW-1). `refetchOnMount: 'always'`: re-opening a list shows the
- *   cached rows but always revalidates, because frames only reach MOUNTED hooks
- *   and a row retracted while the list was closed must not survive in the cache.
+ * - FRESHNESS, FAIL CLOSED (LOW-1; Critical). `refetchOnMount: 'always'`: re-opening a list
+ *   always revalidates, because frames only reach MOUNTED hooks and a row retracted while the
+ *   list was closed (or while another channel was open, or in a stream gap) must not survive
+ *   in the cache. And the CACHED rows are NOT SHOWN meanwhile: until a read that started
+ *   after this baseline (a mount, a key change, a recreated query) has SUCCEEDED the hook is
+ *   `loading` (no rows), or `error` if that read failed, never the cached rows. Confirmation
+ *   is "a server read succeeded", not "the cache was written" (a frame merge also writes the
+ *   cache): see `readConfirmation.ts`. Frames that arrive meanwhile still merge into the cache
+ *   (nothing shows; the confirming read's result wins). Once confirmed the rows stay through
+ *   background refetches (also failed ones), merges, load-more and bursts: a mounted, confirmed
+ *   list never drops back to loading (NFR-002). PAGING: the confirming read refetches EVERY
+ *   cached page in sequence, so the reader sees loading until all of them have landed, then all
+ *   of them; a retracted row on a later cached page is withheld with the rest, and a failing
+ *   page is the error state. `hasNextPage` / `fetchNextPage` are inert until confirmed. Cost:
+ *   a return to a list always passes through loading (a short wait that grows with the pages
+ *   loaded; offline it stays loading/error by design).
  * - `options.stream` lets a page turn the subscription off or inject a
  *   connection (tests); it never changes what is fetched.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ChannelContentSummaryDto, ChannelId } from '../contract'
@@ -80,6 +93,7 @@ import {
   type ContentListData,
   type ContentListPage,
 } from './streamMerge'
+import { stampRead, useReadConfirmation } from './readConfirmation'
 import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
 import { useExerciseBoundFrames } from './useExerciseBoundFrames'
 import { useNewItemTracker } from './useNewItemTracker'
@@ -143,7 +157,12 @@ export function useContentList(
     string | null
   >({
     queryKey,
-    queryFn: ({ pageParam, signal }) => fetchContentPage(channelId, filters, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => {
+      // A read from the first page (cursor null) refetches every cached page: a FULL read, the
+      // only kind that can confirm a baseline. "Load more" (a cursor) is not.
+      stampRead(queryClient, queryKey, signal, pageParam === null)
+      return fetchContentPage(channelId, filters, pageParam, signal)
+    },
     initialPageParam: null,
     getNextPageParam: lastPage => lastPage.nextCursor,
     refetchOnMount: 'always',
@@ -223,8 +242,14 @@ export function useContentList(
     },
   })
 
-  const pages = query.data?.pages
-  const notFound = pages?.[0]?.notFound === true
+  // FAIL CLOSED (see `readConfirmation.ts`): cached rows are not exposed until a read that started
+  // after this baseline (mount, key change, recreated query) has SUCCEEDED. Frames merged
+  // meanwhile still write the cache, but nothing shows and the confirming read's result wins.
+  const confirmed = useReadConfirmation({ queryClient, queryKey, keyId, enabled: true })
+  const cachedPages = query.data?.pages
+  const notFound = cachedPages?.[0]?.notFound === true
+  // A cached 404 carries no rows, so it is not withheld; every cached row is.
+  const pages = confirmed || notFound ? cachedPages : undefined
   const items = useMemo(() => {
     if (pages === undefined || notFound) return []
     const seen = new Set<string>()
@@ -243,7 +268,16 @@ export function useContentList(
   if (pages !== undefined) status = notFound ? 'not-found' : 'ready'
   else if (query.isError) status = 'error'
 
-  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = query
+  const exposed = pages !== undefined
+  const hasNextPage = exposed && query.hasNextPage
+  const isFetchingNextPage = exposed && query.isFetchingNextPage
+  const isFetchNextPageError = exposed && query.isFetchNextPageError
+  const rawFetchNextPage = query.fetchNextPage
+  // A "Load more" on an unconfirmed list would cancel the confirming read: a no-op until then.
+  const fetchNextPage = useCallback(
+    (): Promise<unknown> => (exposed ? rawFetchNextPage() : Promise.resolve()),
+    [exposed, rawFetchNextPage],
+  )
   const { isFetching, error, refetch } = query
   const { newItemCount, clearNewItems, announcement, announcementSeq } = tracker
   return useMemo(
