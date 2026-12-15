@@ -2,9 +2,11 @@ namespace Pulse.WebApi.Features.Weather;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Kinds;
+using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
@@ -30,6 +32,11 @@ public static class WeatherServiceCollectionExtensions
         services.TryAddScoped<IWeatherZoneCatalog, WeatherZoneCatalog>();
         services.TryAddScoped<ExerciseFactsReader>();
         services.TryAddScoped<WeatherZoneService>();
+
+        // Story 03: the site read model behind /api/weather/{site,summary}. It projects list rows through the foundation's
+        // ParticipantContentProjector (AddContentRead()'s, TryAdd: no double) and reads the zones through WeatherZoneService.
+        services.TryAddScoped<ParticipantContentProjector>();
+        services.TryAddScoped<WeatherReadService>();
         return services;
     }
 }

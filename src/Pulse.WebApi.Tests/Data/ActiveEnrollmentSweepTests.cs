@@ -21,7 +21,7 @@ using Xunit;
 /// <remarks>
 /// Same shape as <c>OrganizationScopeSweepTests</c> (and the same stated limits: a local alias of the DbSet, raw SQL or
 /// <c>Set&lt;Enrollment&gt;()</c> would not be seen — <see cref="NoProductionCodeReachesEnrollmentsThroughSetOrRawSql"/>
-/// covers the last two). Navigation reads through <c>Account.Enrollment</c> are covered by the database instead:
+/// covers the last two; raw SQL is allowed only behind <c>RawSqlExemptions</c>). Navigation reads through <c>Account.Enrollment</c> are covered by the database instead:
 /// <c>CK_Enrollments_DeletedAt_StaffOnly</c> means an account's (participant-world) enrollment can never be revoked.
 /// </remarks>
 public sealed class ActiveEnrollmentSweepTests
@@ -81,23 +81,18 @@ public sealed class ActiveEnrollmentSweepTests
     [Fact]
     public void NoProductionCodeReachesEnrollmentsThroughSetOrRawSql()
     {
-        var pattern = new Regex(@"\bSet\s*<\s*(?:[\w.]+\.)?Enrollment\s*>|\bFromSql(?:Raw|Interpolated)\b|\bSqlQuery(?:Raw)?\b", RegexOptions.CultureInvariant);
-        var offenders = new List<string>();
-        foreach (var (relativePath, lines) in ProductionSourceFiles())
+        // Set<Enrollment>() is banned outright. Raw SQL (every EF Core 10 entry point, RawSqlExemptions.RawSqlCall) is
+        // banned unless it carries a reasoned, inventoried raw-sql-exempt marker (RawSqlExemptions, PO decision 2026-12-15).
+        // No file carve-out: the application lock passes as NoTableAccess, whose SQL is checked to name no table at all
+        // (which keeps the old "it never names enrollments" intent).
+        var pattern = new Regex(@"\bSet\s*<\s*(?:[\w.]+\.)?Enrollment\s*>", RegexOptions.CultureInvariant);
+        var files = ProductionSourceFiles();
+        var offenders = RawSqlExemptions.Violations(files);
+        foreach (var (relativePath, lines) in files)
         {
             if (relativePath.EndsWith("PulseDbContext.cs", StringComparison.OrdinalIgnoreCase))
             {
                 continue; // the DbSet property itself is declared as Set<Enrollment>().
-            }
-
-            if (relativePath.Replace('\\', '/').EndsWith("Data/SqlApplicationLock.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                // sp_getapplock only (a named transaction lock): it reads no table. The exemption holds only while the
-                // file never names enrollments; if it ever does, it is swept like any other raw SQL.
-                lines.Should().NotContain(
-                    line => line.Contains("Enrollment", StringComparison.Ordinal),
-                    "SqlApplicationLock is exempt only because its raw SQL reaches no table");
-                continue;
             }
 
             for (var i = 0; i < lines.Length; i++)
@@ -111,9 +106,11 @@ public sealed class ActiveEnrollmentSweepTests
         }
 
         offenders.Should().BeEmpty(
-            "reaching enrollments through Set<Enrollment>() or raw SQL bypasses this sweep, so a revoked row read there "
-            + "would be invisible to every guard. Offending site(s): " + string.Join(" | ", offenders));
+            "reaching enrollments through Set<Enrollment>() or unexempted raw SQL bypasses this sweep, so a revoked row read "
+            + "there would be invisible to every guard (raw SQL needs a `// raw-sql-exempt(<Reason>): <why>` marker and an "
+            + "inventory entry, see RawSqlExemptions). Offending site(s): " + string.Join(" | ", offenders));
     }
+
 
     private static List<CallSite> SweepCallSites()
     {

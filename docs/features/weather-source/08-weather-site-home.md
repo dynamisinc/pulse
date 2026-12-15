@@ -26,3 +26,9 @@ Files: `src/frontend/src/features/weather/{pages/WeatherHomePage.tsx, components
 
 ## Dependencies
 06 (mount), 07 (components), 03 (DTO types/fixtures; route may be mock), F15 (hooks, telemetry), F09 (stream). Can run with 09, 10, 11, 12, 13.
+
+## Note from story 03 (gate-1 review)
+`/api/weather/site` product rows are `{ summary, state, supersededBy }`. Follow "Rules the client mirrors" in [03](03-weather-site-read-api.md):
+- `supersededBy != null` and `state == "cancelled"` are sticky.
+- A `cancel` product is a notice, never an active alert.
+- Only the window states (`pending` / `active` / `expired`) are recomputed from `scenarioNow`.
