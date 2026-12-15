@@ -77,3 +77,18 @@ or cancelled while the reader was away), 08 does what `useContentItem` does:
 `useWeatherSite(zone, { onRead: (signal, key) => stampRead(qc, key, signal, true), refetchOnMount: 'always' })`
 (`stampRead` from `channels/data/readConfirmation`), and gates its rendering on the confirmation hook
 exactly as `useContentItem` does, using `weatherSiteKey(exerciseId, zone || null)`. `''` means the default zone.
+
+## Site home (story 08)
+`/weather` and `/weather/zones/:zoneSlug` render `pages/WeatherSiteContainer` (data and the page seam)
+over `pages/WeatherHomePage` (presentation of one `WeatherSiteDto`). Parts live in
+`components/site/`: `AlertsPanel` (+ pure `alertsModel`, the story 03 "rules the client mirrors"),
+`CurrentConditions`, `ForecastPeriods`, `ZoneSelector`, `ConditionIcon`.
+
+- Data: `hooks/useWeatherSiteLive.ts` owns the query (same `weatherSiteKey` as `useWeatherSite`) so
+  it can stamp reads for the foundation read confirmation: a cached site response is never shown
+  until a read that started after the mount has succeeded (a retracted warning cannot reappear from
+  cache). Weather-channel frames and `ScenarioClockChanged` revalidate through `createRefetchScheduler`.
+- The zone is remembered for the session in memory (`hooks/weatherZoneMemory.ts`), client-side only.
+- Product states are recomputed from one scenario-now snapshot; `supersededBy` and `cancelled` are
+  sticky; a `cancel` product is shown as a notice, never as in force.
+
