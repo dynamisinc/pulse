@@ -57,6 +57,7 @@ import {
 import { fetchContentItem, type ContentReadResult } from './contentApi'
 import { contentItemKey } from './queryKeys'
 import { retractContent, toTombstone } from './streamMerge'
+import { stampRead, useReadConfirmation } from './readConfirmation'
 import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
 import { useExerciseBoundFrames } from './useExerciseBoundFrames'
 
@@ -96,7 +97,10 @@ export function useContentItem(
 
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => fetchContentItem(channelId, outletSlug, contentSlug, signal),
+    queryFn: ({ signal }) => {
+      stampRead(queryClient, queryKey, signal, true)
+      return fetchContentItem(channelId, outletSlug, contentSlug, signal)
+    },
     enabled,
     refetchOnMount: 'always',
   })
@@ -172,40 +176,23 @@ export function useContentItem(
     },
   })
 
-  // FAIL CLOSED on a published item this mount has not confirmed. A retraction that arrived while
-  // no hook for this permalink was mounted (reader on another article, the home, another channel,
-  // or a stream gap) was never heard, so the CACHED published copy may be of a retracted story.
-  // Until a read that started after this mount has SUCCEEDED, a cached published item is not
-  // exposed at all. "Succeeded" is a data write past the count this mount began with
-  // (`dataUpdateCount`; NOT `isFetchedAfterMount`, which also turns true after a failed fetch).
-  // A cached tombstone, a cached not-found and data this mount has confirmed (a background
-  // refetch on a mounted page) are unaffected.
-  const baseline = useMountBaseline(queryClient, queryKey, keyId)
-  // `isFetchedAfterMount` is read only to SUBSCRIBE this render to the settle of the first read
-  // (React Query re-renders on tracked props); the decision is the data-update count.
-  void query.isFetchedAfterMount
-  const confirmedSinceMount = dataUpdateCountOf(queryClient, queryKey) > baseline.count
-
-  // EVERY baseline (a mount, a key change, a recreated query) must get its own confirming read.
-  // `refetchOnMount: 'always'` covers a MOUNT only: on a key change React Query refetches just a
-  // STALE query, so a cached published item younger than `staleTime` would start no read and
-  // stay withheld forever. So when a baseline holds an unconfirmed published item and no read is
-  // in flight, start one. On an ordinary mount the mount's own read is already running (or, if
-  // this effect runs first, the observer's mount fetch joins it: one query never runs two
-  // fetches), so there is no double read; the effect re-runs only on a NEW baseline, and the
-  // read it starts confirms that baseline, so it cannot loop. `staleTime: 0` was rejected: it
-  // would refetch every key change and every focus/mount for every caller.
-  useEffect(() => {
-    if (!enabled) return
-    const current = findQuery(queryClient, queryKey)
-    const cached = current?.state.data as ContentReadResult | undefined
-    const unconfirmed = cached?.status === 'found'
-      && cached.content.state === 'published'
-      && (current?.state.dataUpdateCount ?? 0) <= baseline.count
-    if (unconfirmed && !isFetchingKey(queryClient, queryKey)) {
-      void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false })
-    }
-  }, [baseline, enabled, queryClient, queryKey])
+  // FAIL CLOSED on a published item this baseline has not confirmed. A retraction that arrived
+  // while no hook for this permalink was mounted (reader on another article, the home, another
+  // channel, or a stream gap) was never heard, so the CACHED published copy may be of a retracted
+  // story. Until a read that started after this baseline has SUCCEEDED, a cached published item
+  // is not exposed at all. The mechanism (a read ledger, NOT `dataUpdateCount`, which any
+  // `setQueryData` advances) and the per-baseline confirming read live in `readConfirmation.ts`.
+  // A cached tombstone, a cached not-found and data this baseline has confirmed (a background
+  // refetch on a mounted page) are unaffected. The only non-read writer to an item cache is the
+  // tombstone above (published -> retracted), so the old count could not be fooled by a write;
+  // it COULD be by a read begun before the baseline that landed after it, which the ledger fixes.
+  const { confirmed: confirmedSinceMount, failed } = useReadConfirmation({
+    queryClient,
+    queryKey,
+    keyId,
+    enabled,
+    needsRead: needsConfirmingRead,
+  })
 
   const { data, isError, isFetching, error, refetch } = query
   return useMemo(() => {
@@ -219,7 +206,8 @@ export function useContentItem(
     if (withheld) content = undefined
     let status: ContentItemStatus = 'loading'
     if (data === undefined || withheld) {
-      if (isError) status = 'error'
+      // While withheld, `error` only for THIS baseline's own failed read (readConfirmation.ts).
+      if (isError && (data === undefined || failed)) status = 'error'
     } else if (data.status === 'not-found') {
       status = 'not-found'
     } else {
@@ -233,44 +221,11 @@ export function useContentItem(
       error,
       refetch,
     }
-  }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount])
+  }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount, failed])
 }
 
-type QueryClientLike = ReturnType<typeof useQueryClient>
-
-function findQuery(queryClient: QueryClientLike, queryKey: readonly unknown[]) {
-  return queryClient.getQueryCache().find({ queryKey, exact: true })
-}
-
-const dataUpdateCountOf = (queryClient: QueryClientLike, queryKey: readonly unknown[]): number =>
-  findQuery(queryClient, queryKey)?.state.dataUpdateCount ?? 0
-
-interface MountBaseline {
-  readonly key: string
-  /** The query object the count belongs to: a query removed and recreated is a NEW baseline. */
-  readonly query: unknown
-  readonly count: number
-}
-
-/**
- * The query's `dataUpdateCount` as this mount (this key, this query object) first saw it. Reset
- * when the key changes or the query is recreated (a removed query restarts its count at 0, which
- * a stale higher baseline would never exceed). State, set during render (the supported "adjust
- * state on prop change" pattern), so StrictMode's double render and effects read the same value.
- */
-function useMountBaseline(
-  queryClient: QueryClientLike,
-  queryKey: readonly unknown[],
-  keyId: string,
-): MountBaseline {
-  const read = (): MountBaseline => ({
-    key: keyId,
-    query: findQuery(queryClient, queryKey),
-    count: dataUpdateCountOf(queryClient, queryKey),
-  })
-  const [baseline, setBaseline] = useState(read)
-  if (baseline.key === keyId && baseline.query === findQuery(queryClient, queryKey)) return baseline
-  const next = read()
-  setBaseline(next)
-  return next
+/** A cached published item (or nothing cached yet) needs this baseline's own confirming read. */
+function needsConfirmingRead(cached: ContentReadResult | undefined): boolean {
+  if (cached === undefined) return true
+  return cached.status === 'found' && cached.content.state === 'published'
 }
