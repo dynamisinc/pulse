@@ -116,9 +116,26 @@ describe('StaffAccountMenu', () => {
     expect(screen.getByTestId('staff-account-menu-name')).toHaveTextContent('Jordan Self')
     expect(screen.getByTestId('name-reader')).toHaveTextContent('Jordan Self')
     expect(getStaffProfile).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('status')).toHaveTextContent('Your name is now Jordan Self.')
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Account menu for Jordan Self' })).toHaveFocus())
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Your name is now Jordan Self.'))
+  })
+
+  it('treats a case-only correction as a change, sent and shown in the new casing', async () => {
+    vi.mocked(updateStaffDisplayName).mockResolvedValue({ displayName: 'jane doe', dynamisLinked: false })
+    renderMenu()
+    const user = await openEditor()
+    const input = screen.getByTestId('edit-my-name-input')
+    await user.clear(input)
+    await user.type(input, 'jane doe')
+    const save = screen.getByTestId('edit-my-name-save')
+    expect(save).toBeEnabled()
+    await user.click(save)
+
+    await waitFor(() => expect(screen.queryByTestId('edit-my-name-dialog')).not.toBeInTheDocument())
+    expect(updateStaffDisplayName).toHaveBeenCalledWith('jane doe')
+    expect(screen.getByTestId('staff-account-menu-name')).toHaveTextContent('jane doe')
   })
 
   it('keeps Save disabled until the name really changes', async () => {

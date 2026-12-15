@@ -63,10 +63,11 @@ name now comes from the person's own profile. Staff world only.
   console chrome and composer origin line show it too.
 - **D-886-3 Locking: decided, no person-row lock.** `PersonSessionLock` serializes a session mint against a change
   that sweeps sessions. A display name is not read by the mint's conditional lock (password hash, email, disable,
-  org-admin grant) and sweeps nothing, so a name change takes no part in that protocol. The person's row is written
-  by one conditional `UPDATE … WHERE Id = @me AND DisabledAt IS NULL AND DeletedAt IS NULL AND DisplayName <> @new`:
-  a disable or delete that committed first matches nothing (403); one in flight holds the row, so this waits and
-  then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land with it
+  org-admin grant) and sweeps nothing, so a name change takes no part in that protocol. The current name is read
+  and compared **ordinally in C#** (the database collation is case-insensitive, so a SQL comparison would swallow a
+  case-only correction; found by the Sonnet review). A real change is written by one conditional
+  `UPDATE … WHERE Id = @me AND DisabledAt IS NULL AND DeletedAt IS NULL`: a disable or delete that committed first
+  matches nothing (403); one in flight holds the row, so this waits and then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land with it
   or not at all. A deadlock (for example against an org admin's edit of the same person) is retried once, then
   `409 concurrent-change`.
 - **D-886-4 Participant and read-only sessions: decided, 401.** They resolve no staff caller, as on every other
@@ -83,6 +84,9 @@ projection; participant-world profiles.
   `StaffProfileDto` / `UpdateStaffProfileRequest` in `OrgPeopleDtos.cs`. The name rule is shared:
   `OrgInviteService.NormalizeDisplayName`, used by the invite, the admin edit and this route. Not on
   `PersonIdRoutes` (takes no id).
+- Follow-up (code review S-004, not in scope): the shared name rule accepts control, zero-width and bidi-override
+  characters, so a name can be invisible or mirrored. A fix belongs in `OrgInviteService.NormalizeDisplayName` for
+  the invite, the admin edit and this route together.
 - A person with no `Person` row of their own (a legacy staff facet that predates story 16) gets `403` from both
   routes; every facet created since story 16 shares its person's key.
 - Frontend: `features/staffAccount/` (`services/staffProfileService.ts`, `hooks/useStaffProfile.ts`,
@@ -101,6 +105,7 @@ projection; participant-world profiles.
   - `EveryStaffRole_ChangesItsOwnName_OnThePersonAndTheFacet_Audited_AndStaysSignedIn` (planner, controller,
     evaluator, org admin; ACs Edit my name, Read my profile, Telemetry)
   - `InvalidNames_AreA400_AMissingNameIsInvalidRequest_AndANoOpWritesNothing` (AC Validation)
+  - `ACaseOnlyCorrection_IsARealChange_WrittenAndAudited` (AC Validation: a case-only change is a change)
   - `TheRoute_OnlyEverTouchesTheCallersOwnPerson_AnIdInTheBodyIsIgnored` (AC Own person only)
   - `ADisabledOrDeletedPerson_IsRefused_AndNothingIsWritten` (AC Disabled or deleted)
   - `DynamisLinked_IsTrueForAProviderSubject_AndFalseForAPulseLocalOne` (AC Dynamis note)

@@ -34,9 +34,9 @@ using Pulse.WebApi.Features.Identity.Enrollments;
 /// against a change that sweeps the person's sessions; a display name is neither read by the mint's conditional lock
 /// (password hash, email, disable, org-admin grant) nor a reason to sweep anything, so a name change revokes nothing and
 /// needs no part in that protocol. Instead the person's row is written by ONE conditional <c>UPDATE</c> that matches only
-/// while the person is still enabled and not deleted (the no-op test before it is ordinal, in C#: the collation is
-/// case-insensitive, and a case-only correction is a real change): a disable or delete that committed after the session was resolved
-/// matches nothing and the request is <c>403</c> with nothing written; one still in flight holds the row, and this waits
+/// while the person is still enabled and not deleted. (The no-op test before it is ordinal, in C#: the collation is
+/// case-insensitive, and a case-only correction is a real change.) A disable or delete that committed after the session
+/// was resolved matches nothing and the request is <c>403</c> with nothing written; one still in flight holds the row, and this waits
 /// for it and then matches nothing. The update's own row lock is held to commit, so the facet write and the audit land
 /// with it or not at all.
 /// </para>
@@ -143,6 +143,14 @@ public sealed class StaffProfileService
         var personId = caller.StaffUserId;
         var now = _timeProvider.GetUtcNow();
 
+        // Read before the write, so the answer never needs a read AFTER the commit (code review S-005: a deadlock there
+        // would 500 a change that was saved). The facet's subject does not change here.
+        var before = await ReadAsync(caller, cancellationToken);
+        if (before is null)
+        {
+            return StaffProfileResult.Forbidden();
+        }
+
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             // The no-op test is ORDINAL and in C#, never in SQL: the database collation is case-insensitive, so a SQL
@@ -196,8 +204,7 @@ public sealed class StaffProfileService
             }
         }
 
-        var profile = await ReadAsync(caller, cancellationToken);
-        return profile is null ? StaffProfileResult.Forbidden() : StaffProfileResult.Ok(profile);
+        return StaffProfileResult.Ok(new StaffProfileDto { DisplayName = newName, DynamisLinked = before.DynamisLinked });
     }
 
     /// <summary>

@@ -10,8 +10,9 @@
  *   participant, a shared read-only view): the route refuses those, so there is nothing to edit.
  * - The name comes from the own-profile cache (`useStaffProfile`); the dialog's save writes the
  *   answer back into it, so this button and the identity badge change at once.
- * - After a save, a polite status region in this component announces "Your name is now …", and
- *   focus goes back to the menu button (the menu item that opened the dialog no longer exists).
+ * - After a save, focus goes back to the menu button (the menu item that opened the dialog no
+ *   longer exists) and then a polite status region announces "Your name is now …" (set after the
+ *   dialog has unmounted, so the region is no longer aria-hidden).
  *
  * STAFF world: COBRA dialog, FontAwesome only, MUI 9 sx-only. The header's own button look
  * (navy pill, 1px light border) is reused so the control sits with its neighbours.
@@ -62,6 +63,10 @@ function StaffAccountMenuInner({ iconOnly }: { readonly iconOnly: boolean }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [editing, setEditing] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  // The name just saved, announced only AFTER the dialog has unmounted: while the modal is open the
+  // rest of the page (this status region included) is aria-hidden, and a change there is not read
+  // out (code review W-001).
+  const savedNameRef = useRef<string | null>(null)
 
   const name = profile.data?.displayName ?? ''
   const open = anchor !== null
@@ -76,7 +81,12 @@ function StaffAccountMenuInner({ iconOnly }: { readonly iconOnly: boolean }) {
   const closeEditor = () => {
     setEditing(false)
     // The menu item that opened the dialog is gone; hand focus back to the button.
-    requestAnimationFrame(() => buttonRef.current?.focus())
+    requestAnimationFrame(() => {
+      buttonRef.current?.focus()
+      const saved = savedNameRef.current
+      savedNameRef.current = null
+      if (saved !== null) setAnnouncement(savedMessage(saved))
+    })
   }
 
   return (
@@ -156,7 +166,7 @@ function StaffAccountMenuInner({ iconOnly }: { readonly iconOnly: boolean }) {
         <EditMyNameDialog
           profile={profile.data}
           onClose={closeEditor}
-          onSaved={saved => setAnnouncement(savedMessage(saved))}
+          onSaved={saved => { savedNameRef.current = saved }}
         />
       )}
 
