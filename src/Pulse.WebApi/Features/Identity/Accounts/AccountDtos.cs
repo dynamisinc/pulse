@@ -181,3 +181,24 @@ public sealed class AccountImportRowResultDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Message { get; init; }
 }
+
+/// <summary>
+/// identity-auth-roles/21 (decision 8): the <c>POST /api/auth/login</c> answer when the participant signed in with a
+/// one-time TEMPORARY password — <c>200 {"passwordChangeRequired":true,"resetToken":"…"}</c>, no-store. No session was
+/// minted and the temporary password is spent; the client posts <see cref="ResetToken"/> with the new password to
+/// <c>POST /api/auth/password/reset</c> (participant policy, 8+). The token lives 15 minutes; abandoning the change needs
+/// a new temporary password. <see cref="ToString"/> withholds the token.
+/// </summary>
+public sealed class ParticipantPasswordChangeRequiredDto
+{
+    /// <summary>Always <c>true</c>: the discriminator a client tests before reading a session.</summary>
+    [JsonPropertyName("passwordChangeRequired")]
+    public bool PasswordChangeRequired { get; init; } = true;
+
+    /// <summary>The raw single-use reset token. A bearer credential: never log or persist it client-side.</summary>
+    [JsonPropertyName("resetToken")]
+    public required string ResetToken { get; init; }
+
+    /// <inheritdoc />
+    public override string ToString() => "ParticipantPasswordChangeRequiredDto (contents withheld: a single-use reset token)";
+}

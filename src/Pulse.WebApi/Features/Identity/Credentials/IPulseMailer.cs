@@ -44,11 +44,32 @@ public sealed class CredentialMail
     /// <summary>The one recipient address.</summary>
     public required string RecipientAddress { get; init; }
 
-    /// <summary>The single-use link (its token is in the URL fragment).</summary>
+    /// <summary>The single-use link (its token is in the URL fragment). With several <see cref="Links"/>, the first one.</summary>
     public required string Link { get; init; }
+
+    /// <summary>
+    /// identity-auth-roles/21 (forgot password): every labelled link this ONE email carries, in order, or <c>null</c> for a
+    /// single-link email (then <see cref="Link"/> is the only one). A person whose email has a Pulse password in several
+    /// organizations gets one email listing one link per organization, each labelled with that organization's name; a
+    /// participant whose email is on several accounts of one exercise gets one link per account, labelled with its sign-in
+    /// name. A sender renders each label beside its link; when this is set, <see cref="Link"/> equals its first entry.
+    /// </summary>
+    public IReadOnlyList<CredentialMailLink>? Links { get; init; }
 
     /// <inheritdoc />
     public override string ToString() => "CredentialMail (contents withheld: it carries a single-use credential link)";
+}
+
+/// <summary>
+/// One labelled link of a multi-link <see cref="CredentialMail"/>. Carries a bearer credential, so <see cref="ToString"/>
+/// withholds both members.
+/// </summary>
+/// <param name="Label">What the link is for: an organization name (staff) or a sign-in name (participant).</param>
+/// <param name="Link">The single-use link (its token is in the URL fragment). Never log it.</param>
+public sealed record CredentialMailLink(string Label, string Link)
+{
+    /// <inheritdoc />
+    public override string ToString() => "CredentialMailLink (contents withheld: it carries a single-use credential link)";
 }
 
 /// <summary>

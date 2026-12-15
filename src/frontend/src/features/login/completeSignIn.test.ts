@@ -112,7 +112,14 @@ describe('completeSignIn - the three pages all finish through it', () => {
     // The pieces live in the helper only: a page that called these directly could skip one.
     expect(source).not.toMatch(/\bsetTokens\(/)
     expect(source).not.toMatch(/\bresetClientSession\(/)
-    expect(source).not.toMatch(/\bnavigate\(/)
+    // The only navigations a page may make itself are to the fixed password-recovery pages
+    // (#576): the forgot link, and the temporary-password hand-off to /reset with the token in
+    // router state. Neither path is built from anything typed, and neither creates a session.
+    const ownNavigations = Array.from(source.matchAll(/\bnavigate\(([^)]*)\)/g), m => m[1]?.trim())
+    expect(ownNavigations.filter(call => ![
+      'forgotPath',
+      'PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } }',
+    ].includes(call ?? ''))).toEqual([])
   })
 
   it('the participant pages persist and the staff page does not (read from the call itself)', () => {

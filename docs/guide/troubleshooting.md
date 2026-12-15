@@ -191,6 +191,20 @@ minutes. Ask your organization admin for a new one.
 **"Choose a different password."** or a similar message: the new password is too short (fewer than 12
 characters), too common, or contains your name, email or organization name. Try a longer phrase.
 
+**Forgot your password?** Staff: select **Forgot password?** on the Staff sign-in page and type your
+email. Pulse always answers "If that email has a Pulse account, we've sent a reset link." Email is not
+switched on everywhere yet, so if nothing arrives ask your organization admin for a **Reset link**.
+"Too many requests from here" means wait a minute. Players: select **Forgot password?** on the
+**Password** tab of the sign-in page; if nothing arrives, ask your exercise controller, who can create
+a **Reset link** on the roster (**Participants** > **Reset link** on the person's row).
+
+**A player has a temporary password (the card workflow)?** For a player with no email, the roster's
+**Temporary password** action creates a one-time password to hand over on their card. They sign in with
+their handle and that password, are asked to **Choose a new password to finish signing in**, set one
+(at least 8 characters) and then sign in again. It works for one sign-in only. If the player says it
+does not work, they probably used it already: create another. The action is missing from a row when the
+person has an email on file (use **Reset link**) or is disabled (select **Enable** first).
+
 **"You need the … role to open …"**: you are signed in, but your role cannot open that screen. See
 [Roles](getting-started.md#roles).
 

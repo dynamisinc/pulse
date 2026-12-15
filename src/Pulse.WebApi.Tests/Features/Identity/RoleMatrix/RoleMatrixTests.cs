@@ -198,6 +198,8 @@ public sealed class RoleMatrixTests
         PreAuth("POST /api/auth/staff/login");
         PreAuth("POST /api/auth/staff/login/choose"); // identity-auth-roles/15: org sign-in org choice (choice token)
         PreAuth("POST /api/auth/password/reset");     // identity-auth-roles/21: set a password from a single-use link
+        PreAuth("POST /api/auth/password/forgot");    // identity-auth-roles/21 (#576): staff forgot password (always 202)
+        PreAuth("POST /api/auth/participant/password/forgot"); // identity-auth-roles/21 (#576): participant forgot (always 202)
         PreAuth("POST /api/auth/shared");
         PreAuth("POST /api/auth/join");
         PreAuth("POST /api/auth/word");
@@ -255,6 +257,8 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/roster/{id:guid}/link/revoke", PlannerOrController);
         Probe("POST /api/staff/roster/{id:guid}/disable", PlannerOrController);
         Probe("POST /api/staff/roster/{id:guid}/enable", PlannerOrController);
+        Probe("POST /api/staff/roster/{id:guid}/password-reset", PlannerOrController);     // identity-auth-roles/21 decision 7 (fresh id: bare 404 / 503)
+        Probe("POST /api/staff/roster/{id:guid}/temporary-password", PlannerOrController); // identity-auth-roles/21 decision 8 (fresh id: bare 404)
         Probe("PUT /api/staff/day-word", PlannerOrController);
         Probe("DELETE /api/staff/day-word", PlannerOrController);
         Probe("POST /api/staff/accounts", PlannerOrController);

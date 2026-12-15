@@ -184,9 +184,14 @@ send email yet, so the admin copies the one-time invite link and gives it to you
 
 #### Setting or resetting your password
 
-If you forget your password, ask your **organization admin** for a reset link. Pulse does not send
-email yet, so the admin copies the link and gives it to you directly. Open it and choose a new
-password:
+If you forget your password, select **Forgot password?** on the Staff sign-in page (on your
+organization's address, it knows which organization you mean), type your email and select **Send reset
+link**. Pulse always shows the same message, whether or not the email has an account: "If that email
+has a Pulse account, we've sent a reset link."
+
+**Email is not switched on everywhere yet.** If nothing arrives, ask your **organization admin** for a
+reset link. The admin copies the link and gives it to you directly. If you see "Too many requests
+from here", wait a minute and try again. Open the link and choose a new password:
 
 - Use at least **12 characters**. There are no rules about numbers or symbols, so a long phrase works
   well. Pulse refuses very common passwords and ones that contain your name, your email or your

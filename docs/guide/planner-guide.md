@@ -591,6 +591,12 @@ Use the buttons in each row. Pulse asks you to confirm any action that signs som
 | **Revoke link** | Signs the person out everywhere and stops their link working. They can still sign in with today's word unless you also disable them. |
 | **Disable** | Signs the person out everywhere. Their link, today's word and password all stop working until you select **Enable**. |
 | **Enable** | Lets a disabled person sign in again. |
+| **Reset link** | Creates a one-time link for the person to choose a new password (password sign-in). Pulse shows it once with a **Copy link** button. Give it to them directly. Not offered for a disabled person. |
+| **Temporary password** | Only for a person **with no email on file**. Creates a one-time password you give them directly (for example on their card). Pulse shows it once, with a **Copy password** button and when it expires. It works for **one sign-in only**: the person signs in with it, is asked to choose a new password, then signs in again. |
+
+If **Reset link** says "Reset links aren't available right now", this site's address is not set up:
+contact Dynamis support. If **Temporary password** says the person has an email on file, use **Reset
+link** instead.
 
 > **If you see "Personal links are not configured on this server"**, people can still be added and
 > can sign in with today's word, but there are no links to copy or print. Contact Dynamis support.

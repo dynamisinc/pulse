@@ -122,6 +122,7 @@ import {
   CobraTextField,
 } from '@/theme/styledComponents'
 import { cobraTheme } from '@/theme/cobraTheme'
+import { STAFF_FORGOT_PATH } from '@/features/app-shell/constants'
 import { resolveExerciseContext, type ExerciseScope } from '@/core/exerciseContext'
 import { completeSignIn } from '../completeSignIn'
 import { rememberStaffSignInSlug } from '@/core/auth/staffSignInSlug'
@@ -457,6 +458,12 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
   const choiceHeading = useRef<HTMLHeadingElement>(null)
   const lastField = useRef<FocusField>('email')
 
+  // Carry the org address so the reset request names the right org (#576). A fixed path plus a
+  // validated slug: nothing typed in the form can reach it.
+  const forgotPath = orgSlug
+    ? `${STAFF_FORGOT_PATH}?org=${encodeURIComponent(orgSlug)}`
+    : STAFF_FORGOT_PATH
+
   const requestFocus = (field: FocusField) =>
     setFocusRequest(previous => ({ field, n: (previous?.n ?? 0) + 1 }))
 
@@ -718,6 +725,18 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
       <CobraLinkButton
         type="button"
         onClick={() => {
+          if (guard.busy()) return
+          navigate(forgotPath)
+        }}
+        aria-disabled={submitting}
+        sx={ARIA_DISABLED_SX}
+      >
+        Forgot password?
+      </CobraLinkButton>
+
+      <CobraLinkButton
+        type="button"
+        onClick={() => {
           if (!guard.busy()) onUseSecret()
         }}
         aria-disabled={submitting}
@@ -730,7 +749,7 @@ function OrgSignInForm({ orgSlug, invalidSlug, onUseSecret }: OrgSignInFormProps
 }
 
 /** A `/o/:slug` value is trimmed and lower-cased, then shown and sent only if it looks like one. */
-const ORG_SLUG_PATTERN = /^[a-z0-9-]{1,63}$/
+export const ORG_SLUG_PATTERN = /^[a-z0-9-]{1,63}$/
 
 /** How long the page waits for the host's exercise context before falling back to email. */
 const CONTEXT_WAIT_MS = 3000

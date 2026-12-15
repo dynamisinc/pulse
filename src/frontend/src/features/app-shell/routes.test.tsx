@@ -37,6 +37,9 @@ import type { RoleAwareEntryProps } from './RoleAwareEntry'
 import {
   JOIN_PATH,
   LOGIN_PATH,
+  PARTICIPANT_FORGOT_PATH,
+  PARTICIPANT_RESET_PATH,
+  STAFF_FORGOT_PATH,
   STAFF_INVITE_PATH,
   STAFF_LOGIN_PATH,
   STAFF_ORG_LOGIN_PATH,
@@ -131,6 +134,9 @@ describe('createRoleAwareRoutes', () => {
       STAFF_ORG_LOGIN_PATH, // #835
       STAFF_RESET_PATH, // #576
       STAFF_INVITE_PATH, // #575b
+      STAFF_FORGOT_PATH, // #576
+      PARTICIPANT_FORGOT_PATH, // #576
+      PARTICIPANT_RESET_PATH, // #576
       `${JOIN_PATH}/:token`,
       JOIN_PATH,
       '*',

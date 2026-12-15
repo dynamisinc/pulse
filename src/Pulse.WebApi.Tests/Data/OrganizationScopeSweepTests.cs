@@ -182,7 +182,11 @@ public sealed class OrganizationScopeSweepTests
         // identity-auth-roles/27 (#835): +1 for OrgStaffLoginService.FindHostOrganizationAsync — the host-resolved exercise
         // (the middleware's Host header → exercise resolution) to its organization, one row by id, standing in for the
         // slug when none is sent; every later read is bounded .InOrganization(that organization).
-        ["ResolutionRoot"] = 16,
+        // identity-auth-roles/21 (#576 forgot password): +2 for StaffForgotPasswordService — the slug → organization
+        // resolution (one row by its unique slug, the org sign-in's read) and the slugless email-first candidate read
+        // (People by email across orgs, capped at 5); nothing is disclosed to the caller (always 202), the links go only to
+        // the address itself, and every later read is bounded .InOrganization(the candidate's organization).
+        ["ResolutionRoot"] = 18,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their
@@ -212,7 +216,10 @@ public sealed class OrganizationScopeSweepTests
         // #602 L-5: +1 for OrganizationSlugAllocator.IsTakenAsync (moved out of BootstrapService by #575b and shared with
         // POST /api/ops/organizations; still one site) — an EXISTENCE probe (AnyAsync, no row returned) by the unique
         // slug, so a re-created default organization takes the backfill's -2/-3 suffix instead of tripping the index.
-        ["TenantRoot"] = 3,
+        // identity-auth-roles/21 (#576 forgot password): +1 for StaffForgotPasswordService — the names of ONLY the (at most
+        // five) organizations the matched people belong to, by those known ids, to label the links of an email sent to that
+        // same address. A by-known-id lookup, never an enumeration.
+        ["TenantRoot"] = 4,
     };
 
     [Fact]
