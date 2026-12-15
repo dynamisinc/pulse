@@ -85,8 +85,8 @@ export interface CompleteSignInOptions {
   readonly returnTo?: string | null
   /**
    * Staff sign-ins only (`persist: false`): the `/o/{slug}` org address this sign-in was made at,
-   * so sign-out returns there (#835). Omitted forgets any slug an earlier sign-in in this tab stored,
-   * so every staff sign-in path (sign-in page, invite landing, any later flow) keeps it accurate.
+   * so sign-out returns there (#835). Omitted forgets any slug an earlier sign-in in this tab
+   * stored, so every staff sign-in path (sign-in page, invite landing, later flows) stays accurate.
    */
   readonly staffSignInSlug?: string
 }
