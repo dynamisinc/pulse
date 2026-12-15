@@ -1,0 +1,147 @@
+/**
+ * Weather-source story 03 (#754), frontend half: the mock adapter, the service
+ * (404 vs error vs bad shape) and the three read hooks, plus isolation (the
+ * exercise id keys the cache and is never sent).
+ */
+
+import { renderHook, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import type { AxiosResponse } from 'axios'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { api } from '@/core/services/api'
+import { axiosError, makeWrapper } from '@/features/channels/data/dataTestUtils'
+import {
+  WEATHER_SITE_EMPTY_ZONE_FIXTURE,
+  WEATHER_SITE_FIXTURE,
+  WEATHER_SUMMARY_FIXTURE,
+  WEATHER_SUMMARY_QUIET_FIXTURE,
+  WEATHER_ZONE_FIXTURES,
+} from '../contract'
+import { USE_MOCK_WEATHER, weatherSiteMockAdapter } from '../mocks'
+import { fetchWeatherSite, fetchWeatherSummary, fetchWeatherZones } from '../services'
+import { useWeatherSite, useWeatherSummary, useZones, weatherSiteKey, weatherZonesKey } from '.'
+
+vi.mock('@/core/exerciseContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
+  return { ...actual, useExerciseContext: vi.fn() }
+})
+
+beforeEach(() => {
+  ;(useExerciseContext as Mock).mockReturnValue({ exerciseId: 'ex-1', timeZone: 'America/Chicago' })
+})
+afterEach(() => vi.restoreAllMocks())
+
+const ok = (data: unknown) => Promise.resolve({ data, status: 200 } as AxiosResponse)
+
+describe('weather mock adapter (mock mode)', () => {
+  it('is on under test, and ?zone= selects a zone (default when omitted)', async () => {
+    expect(USE_MOCK_WEATHER).toBe(true)
+    expect(await fetchWeatherSite()).toEqual({ status: 'found', data: WEATHER_SITE_FIXTURE })
+    expect(await fetchWeatherSite('harbor-point')).toEqual({
+      status: 'found',
+      data: WEATHER_SITE_EMPTY_ZONE_FIXTURE,
+    })
+    expect(await fetchWeatherSummary()).toEqual({ status: 'found', data: WEATHER_SUMMARY_FIXTURE })
+    expect(await fetchWeatherSummary('harbor-point')).toEqual({
+      status: 'found',
+      data: WEATHER_SUMMARY_QUIET_FIXTURE,
+    })
+    expect(await fetchWeatherZones()).toEqual({ status: 'found', data: WEATHER_ZONE_FIXTURES })
+  })
+
+  it('an unknown zone answers a bare 404, on both reads', async () => {
+    expect(await fetchWeatherSite('nowhere')).toEqual({ status: 'not-found' })
+    expect(await fetchWeatherSummary('nowhere')).toEqual({ status: 'not-found' })
+    expect(await fetchWeatherSite('__proto__')).toEqual({ status: 'not-found' })
+  })
+
+  it('anything else rejects 404 with a null body, and never aliases the fixtures', async () => {
+    const config = { url: '/weather/other', method: 'get', headers: {} } as never
+    await expect(weatherSiteMockAdapter(config)).rejects.toMatchObject({
+      response: { status: 404, data: null },
+    })
+    const first = await fetchWeatherSite()
+    if (first.status === 'found') (first.data as unknown as { products: unknown[] }).products.length = 0
+    expect(WEATHER_SITE_FIXTURE.products.length).toBeGreaterThan(0)
+  })
+})
+
+describe('service: 404 vs error vs bad shape', () => {
+  it('a bare 404 is not-found; a 404 with a body is an error', async () => {
+    vi.spyOn(api, 'get').mockRejectedValueOnce(axiosError(404, null))
+    expect(await fetchWeatherSite('x')).toEqual({ status: 'not-found' })
+    vi.spyOn(api, 'get').mockRejectedValueOnce(axiosError(404, '<html>bad gateway</html>'))
+    await expect(fetchWeatherSite('x')).rejects.toBeDefined()
+    vi.spyOn(api, 'get').mockRejectedValueOnce(axiosError(500))
+    await expect(fetchWeatherSummary()).rejects.toBeDefined()
+  })
+
+  it('a wrong-shape body throws, on every read', async () => {
+    vi.spyOn(api, 'get').mockImplementation(() => ok({ zone: 'north' }))
+    await expect(fetchWeatherSite()).rejects.toThrow(/shape guard/)
+    await expect(fetchWeatherSummary()).rejects.toThrow(/shape guard/)
+    await expect(fetchWeatherZones()).rejects.toThrow(/shape guard/)
+  })
+
+  it('sends only the zone slug: no exercise id in the path or params (XC-001)', async () => {
+    const get = vi.spyOn(api, 'get')
+    await fetchWeatherSite('harbor-point')
+    await fetchWeatherZones()
+    for (const [path, config] of get.mock.calls) {
+      expect(path).toMatch(/^\/weather\/(site|summary|zones)$/)
+      expect(JSON.stringify([path, (config as { params?: unknown } | undefined)?.params])).not.toMatch(/ex-1|exercise/i)
+    }
+  })
+})
+
+describe('hooks', () => {
+  it('useWeatherSite: loading, then ready with the site', async () => {
+    const { Wrapper } = makeWrapper()
+    const { result } = renderHook(() => useWeatherSite(), { wrapper: Wrapper })
+    expect(result.current.status).toBe('loading')
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current.site).toEqual(WEATHER_SITE_FIXTURE)
+  })
+
+  it('useWeatherSite: an unknown zone is not-found, with no site', async () => {
+    const { Wrapper } = makeWrapper()
+    const { result } = renderHook(() => useWeatherSite('nowhere'), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.status).toBe('not-found'))
+    expect(result.current.site).toBeUndefined()
+  })
+
+  it('a server error and a bad-shape body are error, never ready', async () => {
+    vi.spyOn(api, 'get').mockRejectedValueOnce(axiosError(500))
+    const a = makeWrapper()
+    const failed = renderHook(() => useWeatherSite(), { wrapper: a.Wrapper })
+    await waitFor(() => expect(failed.result.current.status).toBe('error'))
+    expect(failed.result.current.site).toBeUndefined()
+
+    vi.spyOn(api, 'get').mockImplementation(() => ok({ nope: true }))
+    const b = makeWrapper()
+    const bad = renderHook(() => useWeatherSummary(), { wrapper: b.Wrapper })
+    await waitFor(() => expect(bad.result.current.status).toBe('error'))
+    expect(bad.result.current.summary).toBeUndefined()
+    expect(bad.result.current.error?.message).toMatch(/shape guard/)
+  })
+
+  it('useWeatherSummary and useZones read ready', async () => {
+    const { Wrapper } = makeWrapper()
+    const summary = renderHook(() => useWeatherSummary('harbor-point'), { wrapper: Wrapper })
+    const zones = renderHook(() => useZones(), { wrapper: Wrapper })
+    await waitFor(() => expect(summary.result.current.status).toBe('ready'))
+    await waitFor(() => expect(zones.result.current.status).toBe('ready'))
+    expect(summary.result.current.summary).toEqual(WEATHER_SUMMARY_QUIET_FIXTURE)
+    expect(zones.result.current.zones).toEqual(WEATHER_ZONE_FIXTURES)
+  })
+
+  it('caches per exercise and per zone (the exercise id keys only)', async () => {
+    const { Wrapper, client } = makeWrapper()
+    const { result } = renderHook(() => useWeatherSite('harbor-point'), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(client.getQueryData(weatherSiteKey('ex-1', 'harbor-point'))).toBeDefined()
+    expect(client.getQueryData(weatherSiteKey('ex-2', 'harbor-point'))).toBeUndefined()
+    expect(client.getQueryData(weatherSiteKey('ex-1', null))).toBeUndefined()
+    expect(weatherZonesKey('ex-1')).not.toEqual(weatherZonesKey('ex-2'))
+  })
+})

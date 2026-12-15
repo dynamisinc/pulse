@@ -54,3 +54,16 @@ by design). There are no icon keys: `components/product/severity.ts` owns the se
   on the server side.
 - The client and server skin-override validators are separate and may differ (as for news).
 - No webfont is shipped: Public Sans is named first and falls back to system faces.
+
+## Site, summary and zones reads (story 03 frontend half, #754)
+Plain read hooks over the shared axios client, guarded (`contract/site.ts`, `contract/zones.ts`),
+with fixtures answering in mock mode (`mocks/weatherSiteMock.ts`, same `USE_MOCK_DATA` flip as
+channels). `useWeatherSite(zone?)` (story 08), `useWeatherSummary(zone?)` (story 10) and `useZones()`
+return `{ status, <data>, isFetching, error, refetch }`; `status` is `loading` | `ready` |
+`not-found` (the server's bare 404: unknown zone, disabled channel; render the not-found state) |
+`error` (network, 5xx, a 404 that carries a body, or a body that fails its guard: never rendered).
+Keys are `weatherSiteKey` / `weatherSummaryKey` / `weatherZonesKey` (exercise id keys the cache only;
+`weatherReadKey(exerciseId)` invalidates all). Fixtures for 08 / 10 are in `contract/site.fixtures.ts`
+(`WEATHER_SITE_FIXTURE`, `WEATHER_SITE_EMPTY_ZONE_FIXTURE`, `WEATHER_SITE_NO_CLOCK_FIXTURE`,
+`WEATHER_SUMMARY_FIXTURE`, ...). Rules for recomputing state from `supersededBy` / `cancelled` are in
+story 03, "Rules the client mirrors".
