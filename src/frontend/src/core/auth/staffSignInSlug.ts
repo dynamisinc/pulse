@@ -6,10 +6,11 @@
  * every other staff session returns to the staff sign-in page.
  *
  * The slug is kept in `sessionStorage`, the same tab scope as the staff token (one tab, one staff
- * sign-in). It is written by the email sign-in form on success (the `/o/{slug}` slug, or cleared
- * when the sign-in had none, including an org picked from the choice list) and cleared by the
- * exercise-bound form. Sign-out does NOT clear it: it is read after the session has ended, to pick
- * the destination, and stays so the same tab keeps returning to the same org address.
+ * sign-in). The shared `completeSignIn` writes it for every staff sign-in: the `/o/{slug}` slug
+ * the email form passes, or (no slug: the bare host, an org picked from the choice list, the
+ * exercise-bound form, the invite landing) clears it. Sign-out does NOT clear it: it is read
+ * after the session has ended, to pick the destination, and stays so the same tab keeps returning
+ * to the same org address.
  *
  * Not secret: a slug is the public part of an org address. It is re-validated on read (the same
  * shape the sign-in page accepts), so a tampered value can only ever produce `/o/<valid-slug>`.
