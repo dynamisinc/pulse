@@ -15,14 +15,17 @@ using Xunit;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>What is swept.</b> Hand-written production source (migrations and build output excluded), lexed by
-/// <see cref="CSharpSourceLexer"/> so string literals and comments are never mistaken for code and a marker counts only in a
-/// real <c>//</c> comment. (1) Every EF Core 10 raw-SQL entry point (<see cref="RawSqlCall"/>): <c>FromSql</c>,
-/// <c>FromSqlRaw</c>, <c>FromSqlInterpolated</c>, <c>SqlQuery</c>, <c>SqlQueryRaw</c>, <c>ExecuteSql</c>,
-/// <c>ExecuteSqlRaw</c>, <c>ExecuteSqlInterpolated</c> and their <c>Async</c> forms, counted per call (two on one line are
-/// two). (2) Raw ADO.NET (<see cref="RawAdoNet"/>): <c>GetDbConnection</c>, <c>CreateCommand</c>, <c>DbCommand</c>,
-/// <c>SqlCommand</c>, <c>new SqlConnection</c>, <c>ExecuteReader</c> / <c>ExecuteNonQuery</c> / <c>ExecuteScalar</c>, and
-/// Dapper-style <c>Query*</c> / <c>Execute*</c> on a receiver named like a connection. Raw ADO.NET has NO exemption.
+/// <b>What is swept.</b> Hand-written production source, lexed by <see cref="CSharpSourceLexer"/> so string literals and
+/// comments are never mistaken for code and a marker counts only in a real <c>//</c> comment. <c>Migrations/</c> and build
+/// output are excluded BY DESIGN, so <c>migrationBuilder.Sql</c> is not swept. (1) These raw-SQL entry points
+/// (<see cref="RawSqlCall"/>): <c>FromSql</c>, <c>FromSqlRaw</c>, <c>FromSqlInterpolated</c>, <c>SqlQuery</c>,
+/// <c>SqlQueryRaw</c>, <c>ExecuteSql</c>, <c>ExecuteSqlRaw</c>, <c>ExecuteSqlInterpolated</c> (and the <c>Async</c> forms
+/// of the <c>ExecuteSql*</c> calls), and the model-level <c>ToSqlQuery</c> and <c>ToFunction</c>; counted per call (two on
+/// one line are two). (<c>HasDefiningQuery</c> does not exist in EF Core 10.) (2) Raw ADO.NET (<see cref="RawAdoNet"/>):
+/// <c>GetDbConnection</c>, <c>CreateCommand</c>, <c>DbCommand</c>, <c>SqlCommand</c>, <c>IDbCommand</c>,
+/// <c>SqlBulkCopy</c>, <c>new SqlConnection</c> / <c>SqlConnection x = new(</c>, <c>ExecuteReader</c> /
+/// <c>ExecuteNonQuery</c> / <c>ExecuteScalar</c>, and Dapper-style <c>Query*</c> / <c>Execute*</c> on a receiver named like
+/// a connection. Raw ADO.NET has NO exemption.
 /// </para>
 /// <para>
 /// <b>The rule.</b> A raw-SQL call is accepted only when: it claims a marker
@@ -35,13 +38,16 @@ using Xunit;
 /// <para>
 /// <b>The reasons and what each enforces automatically.</b>
 /// <c>ExerciseFilteredComposable</c>: the call is <c>FromSql</c> or <c>FromSqlInterpolated</c> (parameterized, composable);
-/// its receiver is <c>&lt;x&gt;.&lt;DbSet property&gt;</c> or <c>Set&lt;T&gt;()</c> whose entity implements
-/// <c>IExerciseScoped</c> (resolved from <see cref="PulseDbContext"/>'s DbSet properties); the statement has no
-/// <c>IgnoreQueryFilters</c>; and the inventory entry names <c>ToQueryString</c> guard test(s) that exist as xUnit facts.
-/// <c>NoTableAccess</c>: the SQL argument is ONE string literal (no concatenation, no variable; holes only in the
-/// parameterized forms) whose text invokes only <c>sp_getapplock</c> / <c>sp_releaseapplock</c> and contains no
-/// <c>FROM</c>, <c>JOIN</c>, <c>INTO</c>, <c>UPDATE</c>, <c>DELETE</c>, <c>INSERT</c>, <c>MERGE</c>, <c>sp_executesql</c> or
-/// <c>EXEC</c> of anything else.
+/// its receiver is <c>root.&lt;DbSet property&gt;</c> or <c>root.Set&lt;T&gt;()</c> whose entity implements
+/// <c>IExerciseScoped</c> (resolved from <see cref="PulseDbContext"/>'s DbSet properties), and <c>root</c> is declared as
+/// <c>PulseDbContext</c> (field or parameter) in the same file; the FILE contains no <c>IgnoreQueryFilters</c> in code at
+/// all; and the inventory entry names a guard class whose source uses the production class (<c>File.</c> with the file's
+/// name) and whose listed methods exist as xUnit facts.
+/// <c>NoTableAccess</c>: the call is <c>SqlQuery*</c> or <c>ExecuteSql*</c>; the SQL argument is ONE string literal (no
+/// concatenation, no variable; holes only in the parameterized forms); the text contains no <c>--</c> or <c>/*</c>; and,
+/// after normalising, EVERY <c>;</c>-separated statement fully matches an ALLOWLIST of statement shapes
+/// (<see cref="LockStatementShapes"/>: <c>DECLARE @x int</c>, <c>EXEC [@x =] sp_getapplock|sp_releaseapplock @Name = value, ...</c>
+/// with values a parameter, a quoted word or an integer, and <c>SELECT @x AS [Value]</c>), at least one being the lock call.
 /// </para>
 /// <para>
 /// <b>Known limit.</b> A source sweep cannot see a method invoked by a string-built name or through reflection; review must.
@@ -78,24 +84,26 @@ internal static class RawSqlExemptions
             "src/Pulse.WebApi/Features/Weather/Read/WeatherCandidateQueries.cs",
             ExerciseFilteredComposable,
             3,
+            "Pulse.WebApi.Tests.Features.Weather.Read.WeatherRawSqlFilterGuardTests",
             [
-                "Pulse.WebApi.Tests.Features.Weather.Read.WeatherRawSqlFilterGuardTests.TheProductsInForceQuery_KeepsTheCentralFilter_AndParameterizesNow",
-                "Pulse.WebApi.Tests.Features.Weather.Read.WeatherRawSqlFilterGuardTests.TheSupersedersQuery_KeepsTheCentralFilter_AndParameterizesThePermalinks",
-                "Pulse.WebApi.Tests.Features.Weather.Read.WeatherRawSqlFilterGuardTests.TheZoneForecastsQuery_KeepsTheCentralFilter_AndParameterizesTheZone",
+                "TheProductsInForceQuery_KeepsTheCentralFilter_AndParameterizesNow",
+                "TheSupersedersQuery_KeepsTheCentralFilter_AndParameterizesThePermalinks",
+                "TheZoneForecastsQuery_KeepsTheCentralFilter_AndParameterizesTheZone",
             ]),
 
         // The transaction-owned application lock (sp_getapplock), formerly a whole-file carve-out in both sweeps.
-        new("src/Pulse.WebApi/Data/SqlApplicationLock.cs", NoTableAccess, 1, []),
+        new("src/Pulse.WebApi/Data/SqlApplicationLock.cs", NoTableAccess, 1, null, []),
     ];
 
     /// <summary>Every EF Core 10 raw-SQL entry point.</summary>
     public static readonly Regex RawSqlCall = new(
-        @"\b(?<method>FromSql(?:Raw|Interpolated)?|SqlQuery(?:Raw)?|ExecuteSql(?:Raw|Interpolated)?(?:Async)?)\b",
+        @"\b(?<method>FromSql(?:Raw|Interpolated)?|SqlQuery(?:Raw)?|ExecuteSql(?:Raw|Interpolated)?(?:Async)?|ToSqlQuery|ToFunction)\b",
         RegexOptions.CultureInvariant);
 
     /// <summary>Raw ADO.NET and Dapper-style access: never exempt.</summary>
     public static readonly Regex RawAdoNet = new(
-        @"\bGetDbConnection\b|\bCreateCommand\b|\b(?:Db|Sql)Command\b|\bnew\s+SqlConnection\b|\bSqlConnection\s*\("
+        @"\bGetDbConnection\b|\bCreateCommand\b|\b(?:Db|Sql|IDb)Command\b|\bSqlBulkCopy\b|\bnew\s+SqlConnection\b|\bSqlConnection\s*\("
+        + @"|\bSqlConnection\s+\w+\s*=\s*new\s*\("
         + @"|\b(?:ExecuteReader|ExecuteNonQuery|ExecuteScalar)(?:Async)?\b"
         + @"|\b(?i:\w*conn\w*)\s*\.\s*(?:Query|Execute)\w*\s*(?:<[^<>()]*>)?\s*\(",
         RegexOptions.CultureInvariant);
@@ -105,16 +113,33 @@ internal static class RawSqlExemptions
         RegexOptions.CultureInvariant);
 
     private static readonly Regex Receiver = new(
-        @"(?:\bSet\s*<\s*(?<type>[\w.]+)\s*>\s*\(\s*\)|\b(?<set>\w+))\s*\.\s*$",
+        @"\b(?<root>\w+)\s*\.\s*(?:Set\s*<\s*(?<type>[\w.]+)\s*>\s*\(\s*\)|(?<set>\w+))\s*\.\s*$",
         RegexOptions.CultureInvariant);
 
-    private static readonly Regex TableAccess = new(
-        @"\b(?:FROM|JOIN|INTO|UPDATE|DELETE|INSERT|MERGE|sp_executesql)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex ContextDeclaration = new(
+        @"\b(?:[\w.]+\.)?PulseDbContext\s+(?<name>\w+)\b", RegexOptions.CultureInvariant);
 
-    private static readonly Regex AnyExec = new(@"\bEXEC(?:UTE)?\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    /// <summary>
+    /// The CLOSED allowlist of <c>NoTableAccess</c> statement shapes, matched against each normalised statement (holes as
+    /// <c>@p</c>, whitespace collapsed, spaces around <c>=</c> and <c>,</c> normalised). Values are a hole, a simple quoted
+    /// word or an integer; nothing else.
+    /// </summary>
+    private static readonly Regex[] LockStatementShapes =
+    [
+        new(@"\ADECLARE @\w+ int\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
+        new(
+            @"\AEXEC(?:UTE)? (?:@\w+ = )?sp_(?:get|release)applock @\w+ = (?:@p|'[A-Za-z]+'|-?\d+)(?:, @\w+ = (?:@p|'[A-Za-z]+'|-?\d+))*\z",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
+        new(@"\ASELECT @\w+ AS \[Value\]\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
+    ];
 
-    private static readonly Regex LockExec = new(
-        @"\bEXEC(?:UTE)?\s+(?:@\w+\s*=\s*)?sp_(?:get|release)applock\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex LockCall = new(@"\AEXEC(?:UTE)? ", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    private static readonly HashSet<string> NoTableAccessMethods = new(StringComparer.Ordinal)
+    {
+        "SqlQuery", "SqlQueryRaw", "ExecuteSql", "ExecuteSqlAsync", "ExecuteSqlRaw", "ExecuteSqlRawAsync",
+        "ExecuteSqlInterpolated", "ExecuteSqlInterpolatedAsync",
+    };
 
     private static readonly Lazy<(HashSet<string> ScopedSets, HashSet<string> ScopedTypes)> Scoped = new(() =>
     {
@@ -195,6 +220,13 @@ internal static class RawSqlExemptions
                 counts[(path, reason)] = counts.GetValueOrDefault((path, reason)) + 1;
             }
 
+            var holdsComposable = counts.ContainsKey((path, ExerciseFilteredComposable))
+                || inventory.Any(entry => entry.Path == path && entry.Reason == ExerciseFilteredComposable);
+            if (holdsComposable && source.Code.Contains("IgnoreQueryFilters", StringComparison.Ordinal))
+            {
+                violations.Add($"{path}: a file holding {ExerciseFilteredComposable} raw SQL may not use IgnoreQueryFilters anywhere");
+            }
+
             for (var m = 0; m < markers.Count; m++)
             {
                 if (!claimed[m])
@@ -229,12 +261,16 @@ internal static class RawSqlExemptions
                 yield return $"{entry.Path}: an {ExerciseFilteredComposable} entry must name its ToQueryString guard test(s)";
             }
 
+            var guardClass = entry.GuardClass is null ? null : typeof(RawSqlExemptions).Assembly.GetType(entry.GuardClass);
+            var productionClass = System.IO.Path.GetFileNameWithoutExtension(entry.Path);
+            if (guardClass is null || !GuardSourceNames(guardClass.Name, productionClass))
+            {
+                yield return $"{entry.Path}: guard class `{entry.GuardClass}` must exist and its source must use `{productionClass}`";
+            }
+
             foreach (var guard in entry.Guards)
             {
-                var split = guard.LastIndexOf('.');
-                var method = split < 0
-                    ? null
-                    : typeof(RawSqlExemptions).Assembly.GetType(guard[..split])?.GetMethod(guard[(split + 1)..]);
+                var method = guardClass?.GetMethod(guard);
                 if (method?.GetCustomAttribute<FactAttribute>(inherit: true) is null)
                 {
                     yield return $"{entry.Path}: guard test `{guard}` does not exist as an xUnit fact";
@@ -242,6 +278,35 @@ internal static class RawSqlExemptions
             }
         }
     }
+
+    /// <summary>Whether the test source file declaring <paramref name="guardClass"/> names <paramref name="productionClass"/> in code.</summary>
+    private static bool GuardSourceNames(string guardClass, string productionClass)
+    {
+        var declaration = new Regex($@"\bclass\s+{Regex.Escape(guardClass)}\b", RegexOptions.CultureInvariant);
+        var uses = new Regex($@"\b{Regex.Escape(productionClass)}\s*\.", RegexOptions.CultureInvariant);
+        return TestSources.Value
+            .Select(text => CSharpSourceLexer.Lex(text).Code)
+            .Any(code => declaration.IsMatch(code) && uses.IsMatch(code));
+    }
+
+    private static readonly Lazy<List<string>> TestSources = new(() =>
+    {
+        var directory = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !System.IO.File.Exists(System.IO.Path.Combine(directory.FullName, "pulse.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        if (directory is null)
+        {
+            return [];
+        }
+
+        return System.IO.Directory.EnumerateFiles(System.IO.Path.Combine(directory.FullName, "src", "Pulse.WebApi.Tests"), "*.cs", System.IO.SearchOption.AllDirectories)
+            .Where(path => !path.Replace('\\', '/').Contains("/obj/", StringComparison.Ordinal) && !path.Replace('\\', '/').Contains("/bin/", StringComparison.Ordinal))
+            .Select(System.IO.File.ReadAllText)
+            .ToList();
+    });
 
     private static string? CheckComposable(LexedSource source, Match call, int statementStart, int statementEnd)
     {
@@ -260,7 +325,13 @@ internal static class RawSqlExemptions
                 : scoped.ScopedSets.Contains(receiver.Groups["set"].Value));
         if (!ok)
         {
-            return $"{ExerciseFilteredComposable} needs a receiver that is an IExerciseScoped DbSet (`db.<Set>.` or `Set<T>()`), found `{prefix.Trim()}`";
+            return $"{ExerciseFilteredComposable} needs a receiver that is an IExerciseScoped DbSet (`db.<Set>.` or `db.Set<T>()`), found `{prefix.Trim()}`";
+        }
+
+        var root = receiver.Groups["root"].Value;
+        if (!ContextDeclaration.Matches(source.Code).Any(declaration => declaration.Groups["name"].Value == root))
+        {
+            return $"{ExerciseFilteredComposable} needs the receiver root `{root}` to be a field or parameter declared as PulseDbContext in this file";
         }
 
         return source.Code[statementStart..statementEnd].Contains("IgnoreQueryFilters", StringComparison.Ordinal)
@@ -270,6 +341,11 @@ internal static class RawSqlExemptions
 
     private static string? CheckNoTableAccess(LexedSource source, Match call)
     {
+        if (!NoTableAccessMethods.Contains(call.Groups["method"].Value))
+        {
+            return $"{NoTableAccess} covers only SqlQuery / ExecuteSql calls, not {call.Groups["method"].Value}";
+        }
+
         var code = source.Code;
         var k = SkipWhitespace(code, call.Index + call.Length);
         if (k < code.Length && code[k] == '<')
@@ -325,20 +401,35 @@ internal static class RawSqlExemptions
             return $"{NoTableAccess}: a *Raw call would inline its interpolation holes; use the parameterized form";
         }
 
-        var sql = literal.Content;
-        if (!sql.Contains("sp_getapplock", StringComparison.OrdinalIgnoreCase) && !sql.Contains("sp_releaseapplock", StringComparison.OrdinalIgnoreCase))
+        return CheckLockSql(literal.Content);
+    }
+
+    /// <summary>
+    /// The <c>NoTableAccess</c> allowlist: no comment markers at all; after normalising, EVERY statement must fully match
+    /// one of <see cref="LockStatementShapes"/>, and at least one must be the lock call itself.
+    /// </summary>
+    private static string? CheckLockSql(string sql)
+    {
+        if (sql.Contains("--", StringComparison.Ordinal) || sql.Contains("/*", StringComparison.Ordinal))
         {
-            return $"{NoTableAccess}: the SQL must invoke sp_getapplock or sp_releaseapplock";
+            return $"{NoTableAccess}: the SQL may not contain a comment (`--` or `/*`)";
         }
 
-        if (TableAccess.Match(sql) is { Success: true } table)
+        var normalised = Regex.Replace(sql, @"\s+", " ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Trim();
+        normalised = Regex.Replace(normalised, @"\s*=\s*", " = ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        normalised = Regex.Replace(normalised, @"\s*,\s*", ", ", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).TrimEnd(';', ' ');
+        var statements = normalised.Split(';').Select(statement => statement.Trim()).ToList();
+        foreach (var statement in statements)
         {
-            return $"{NoTableAccess}: the SQL contains `{table.Value}`";
+            if (!LockStatementShapes.Any(shape => shape.IsMatch(statement)))
+            {
+                return $"{NoTableAccess}: `{statement}` is not an allowed application-lock statement shape";
+            }
         }
 
-        return AnyExec.Matches(sql).Count != LockExec.Matches(sql).Count
-            ? $"{NoTableAccess}: the SQL may EXEC only sp_getapplock / sp_releaseapplock"
-            : null;
+        return statements.Any(statement => LockCall.IsMatch(statement))
+            ? null
+            : $"{NoTableAccess}: the SQL must EXEC sp_getapplock or sp_releaseapplock";
     }
 
     /// <summary>Where the statement holding <paramref name="index"/> starts: after the previous <c>;</c>, <c>{</c> or <c>}</c> in code.</summary>
@@ -381,5 +472,6 @@ internal static class RawSqlExemptions
 /// <param name="Path">The exact repository-relative path (forward slashes).</param>
 /// <param name="Reason">The reason the calls are accepted under.</param>
 /// <param name="Count">How many accepted calls the file holds for that reason.</param>
-/// <param name="Guards">The guard tests (<c>Namespace.Type.Method</c>) that keep the justification true.</param>
-internal sealed record RawSqlInventoryEntry(string Path, string Reason, int Count, string[] Guards);
+/// <param name="GuardClass">The full name of the test class holding the guards (null when the reason needs none).</param>
+/// <param name="Guards">The guard test methods of <paramref name="GuardClass"/> that keep the justification true.</param>
+internal sealed record RawSqlInventoryEntry(string Path, string Reason, int Count, string? GuardClass, string[] Guards);

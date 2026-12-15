@@ -49,11 +49,12 @@
     - **What is swept.** Production source is read through a small C# lexer (`CSharpSourceLexer`). The lexer ignores
       string literals of every form (regular, verbatim, interpolated, raw, char) and block comments, so `"http://x"` cannot
       hide code, and a marker counts only inside a real `//` comment.
-    - **Raw SQL** means every EF Core raw-SQL entry point: `FromSql`, `FromSqlRaw`, `FromSqlInterpolated`, `SqlQuery`,
-      `SqlQueryRaw`, `ExecuteSql`, `ExecuteSqlRaw`, `ExecuteSqlInterpolated`, and their async forms. Each call is counted,
-      even when two share a line.
+    - **Raw SQL** means this list: `FromSql`, `FromSqlRaw`, `FromSqlInterpolated`, `SqlQuery`, `SqlQueryRaw`, `ExecuteSql`,
+      `ExecuteSqlRaw`, `ExecuteSqlInterpolated`, the async forms of the `ExecuteSql*` calls, and the model-level `ToSqlQuery`
+      and `ToFunction`. Each call is counted, even when two share a line.
+    - **Not swept, by design:** `Migrations/` (and build output) are excluded, so `migrationBuilder.Sql` is not swept.
     - **Raw ADO.NET** is banned outright, with no exemption: `GetDbConnection`, `CreateCommand`, `DbCommand`, `SqlCommand`,
-      `new SqlConnection`, `ExecuteReader` / `ExecuteNonQuery` / `ExecuteScalar`, and Dapper-style `Query*` / `Execute*` on a
+      `IDbCommand`, `SqlBulkCopy`, `new SqlConnection` or `SqlConnection x = new(...)`, `ExecuteReader` / `ExecuteNonQuery` / `ExecuteScalar`, and Dapper-style `Query*` / `Execute*` on a
       receiver whose name looks like a connection. The project must also reference no Dapper.
     - **When a raw-SQL call is accepted.** All of these must hold:
       - It claims its own `// raw-sql-exempt(<Reason>): <why, 20+ characters>` marker. The marker goes on the call's line,
@@ -64,20 +65,29 @@
       carve-out.
     - **`ExerciseFilteredComposable` enforces automatically:**
       - The method is `FromSql` or `FromSqlInterpolated`.
-      - The receiver is `<x>.<DbSet>` or `Set<T>()` whose entity implements `IExerciseScoped`, resolved from
-        `PulseDbContext`'s DbSet properties.
-      - The statement contains no `IgnoreQueryFilters`.
-      - The inventory entry names `ToQueryString` guard tests that exist as xUnit facts. For weather, these are
-        `WeatherRawSqlFilterGuardTests`, which assert that the filter predicates are present and that no value is a literal.
-    - **`NoTableAccess` enforces automatically:**
+      - The receiver is `root.<DbSet>` or `root.Set<T>()` whose entity implements `IExerciseScoped`, resolved from
+        `PulseDbContext`'s DbSet properties. `root` must be a field or parameter declared as `PulseDbContext` in the same file.
+      - The file contains no `IgnoreQueryFilters` in code anywhere, not just in the statement.
+      - The inventory entry names a guard class and its guard methods. The methods must exist as xUnit facts, and the class's
+        source must use the production class (`<FileName>.`). For weather, the guard class is `WeatherRawSqlFilterGuardTests`,
+        which asserts that the filter predicates are present and that no value is a literal.
+    - **`NoTableAccess` enforces automatically (an allowlist of statement shapes, not a denylist):**
+      - The call is `SqlQuery*` or `ExecuteSql*`.
       - The SQL argument is one string literal: no concatenation or variable, and holes only in the parameterized forms.
-      - The literal only EXECs `sp_getapplock` / `sp_releaseapplock`.
-      - The literal contains no `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE`, `INSERT`, `MERGE` or `sp_executesql`.
+      - The SQL contains no `--` and no `/*`.
+      - After normalising (holes as `@p`, whitespace collapsed, a trailing `;` trimmed), every `;`-separated statement must
+        fully match one of exactly three shapes:
+        - `DECLARE @x int`
+        - `EXEC [@x =] sp_getapplock|sp_releaseapplock @Name = value[, @Name = value]...`, where each value is a parameter,
+          a quoted word or an integer
+        - `SELECT @x AS [Value]`
+      - At least one statement must be the lock call.
       - Used by `Data/SqlApplicationLock.cs`.
     - **What a human reviewer of a new exemption must still check:**
-      - The receiver really is the `IExerciseScoped` DbSet, not a local variable that happens to share its name.
+      - The receiver really is the request's `PulseDbContext` (the sweep checks the declared type by name only), and the set is
+        the `IExerciseScoped` DbSet.
       - Nothing is concatenated into the SQL or built outside the literal.
-      - No `IgnoreQueryFilters` is applied later through another variable.
+      - No `IgnoreQueryFilters` is applied to the result in another file (the sweep bans it only in the same file).
       - A `ToQueryString` guard exists for the new site and actually asserts the filter.
     - **Known limit.** A method invoked by a string-built name or through reflection is out of reach of a source sweep.
   - Scope comes from `IOrganizationContext`, the authenticated staff user's own `StaffUser.OrganizationId`,
