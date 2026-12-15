@@ -65,11 +65,11 @@ export function summaryOf(
 ): ChannelContentSummaryDto {
   const {
     id, channelId, kind, outlet, slug, permalink, state, headline, dek, kicker, category, hero,
-    publishedScenarioTime, updatedScenarioTime, featured,
+    publishedScenarioTime, updatedScenarioTime, featured, payload,
   } = dto
   return {
     id, channelId, kind, outlet, slug, permalink, state, headline, dek, kicker, category, hero,
-    publishedScenarioTime, updatedScenarioTime, featured, ...over,
+    publishedScenarioTime, updatedScenarioTime, featured, payload, ...over,
   }
 }
 

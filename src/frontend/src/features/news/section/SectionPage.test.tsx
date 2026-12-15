@@ -66,6 +66,7 @@ function story(n: number, over: Partial<ChannelContentSummaryDto> = {}): Channel
     publishedScenarioTime: `2026-12-02T${hour}:${minute}:00Z`,
     updatedScenarioTime: null,
     featured: false,
+    payload: {},
     ...over,
   }
 }

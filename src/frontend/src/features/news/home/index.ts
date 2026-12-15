@@ -3,8 +3,8 @@
  * and the shared `useLoadMoreReveal` / `useLiveMerge` hooks are exported for the section pages
  * (story 16).
  *
- * HANDOFF (story 02 container): pass `HomeItem[]` (the wire summary + optional `payload`). The
- * summary has no `payload`, so a breaking lead needs rows that carry `payload.breaking`.
+ * HANDOFF (story 02 container): pass `HomeItem[]` (the wire summary; its `payload.breaking`
+ * draws the lead's banner).
  */
 
 export { OutletHome } from './OutletHome'
