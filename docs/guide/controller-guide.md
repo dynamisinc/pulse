@@ -108,7 +108,7 @@ From top to bottom, left to right:
 
 | Area | What it is |
 |---|---|
-| **Staff header** (navy bar) | Surface menu, exercise name with your role beneath it (for example **CONTROLLER**), **SCENARIO** and **LOCAL** clocks, the exercise **state pill**, **Preview as participant**, **Sign out** |
+| **Staff header** (navy bar) | Surface menu, exercise name with your role beneath it (for example **CONTROLLER**), **SCENARIO** and **LOCAL** clocks, the exercise **state pill**, **Preview as participant**, your name on the account button (**Edit my name**), **Sign out** |
 | **Engine bar** | The always-visible engine switch (**ENGINE · LIVE** / **ENGINE · SUGGEST-ONLY** / **ENGINE · STOPPED**), the demand meter, the "need review" count and **Swamped mode** (see [section 10](#10-the-ai-engine)) |
 | **Title row** | **CONTROLLER CONSOLE**, **Start exercise** / **End exercise**, **Export posts**, **Exercise report**, your role |
 | **Shortcut strip** | A reminder: <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> **Post as a persona** |
@@ -969,7 +969,8 @@ queue is docked below them.*
 - **The ⋯ (More header options) button:** below 1280 px the **LOCAL** wall clock, the staff presence
   avatars (with their names listed) and **Preview as participant** live behind this button. While a
   preview is on, the button reads **PREVIEW** so you can see it from the header. In portrait,
-  **Sign out** shows as an icon only; its name is still "Sign out".
+  **Sign out** and the account button show as icons only; their names are still "Sign out" and
+  "Account menu for" your name.
 - **Preview as participant** is still framed by the **PREVIEW AS PARTICIPANT - READ-ONLY** bar
   and an **Exit preview** button. On a narrow window the participant view scrolls inside its frame.
 - **Toolstrip (right edge):** each tool is at least 44 x 44 px on touch and has its name under it.

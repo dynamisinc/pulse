@@ -211,6 +211,7 @@ public sealed class RoleMatrixTests
 
         // ---- Self-service, staff world only (evaluators and org admins included). ----
         Probe("POST /api/staff/active-exercise", StaffWorld);
+        Probe("PATCH /api/staff/me", StaffWorld); // #886: edit my own display name ({} is a 400 invalid-request: writes nothing)
 
         // ---- Measurement: client telemetry from any exercise-bound session (not exercise content). An org-scope
         //      session has no exercise to attribute an event to, so it is refused. ----

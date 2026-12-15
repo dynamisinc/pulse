@@ -54,6 +54,7 @@ non-negotiables (staff vs participant worlds).
 | 26 | Cache-Control: no-store on auth routes (#485) — A5 | NFR-009, COR-012 | Not Started | #485 |
 | 27 | Org sign-in page (email + password, org choice, lands org admins on Exercise Management) — priority, Tier-2 | COR-077, COR-074, COR-076 | Not Started | #835 |
 | 28 | Staff console host (`console.<domain>` with `/o/{slug}`: config, DNS, hosting, UAT) — priority, Tier-2 | COR-077, COR-008, COR-009 | Not Started | #836 |
+| 31 | [Staff self-service: edit my own display name](31-edit-my-name.md) — A2 follow-up, Tier-2 | COR-010, COR-018, COR-077 | In Review | #886 |
 
 ## Dependencies
 

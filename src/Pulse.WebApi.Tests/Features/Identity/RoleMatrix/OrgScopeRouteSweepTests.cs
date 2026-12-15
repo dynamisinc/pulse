@@ -60,6 +60,8 @@ public sealed class OrgScopeRouteSweepTests
         ["GET /api/session"] = "the caller's OWN session projection — how an org-scope client learns it is org scope",
         ["GET /api/staff/assignments"] = "the caller's OWN enrollments across exercises — the switcher's list, read by person, not by exercise",
         ["POST /api/staff/active-exercise"] = "the switcher itself: binds the session to an exercise the caller is enrolled in (or an org admin's own org)",
+        ["GET /api/staff/me"] = "the caller's OWN profile (#886): their own person's display name, keyed by the session, no id",
+        ["PATCH /api/staff/me"] = "the caller's OWN display name (#886): their own person, keyed by the session and InOrganization, no id",
         ["GET /api/org/exercises"] = "the org admin's exercise list, bounded by the caller's organization (InOrganization)",
         ["GET /api/org/staff-assignments"] = "the org staff directory (COR-076): the caller's organization's staff and their enrollments, org-bounded",
         ["POST /api/org/exercises"] = "org-admin exercise creation in the caller's organization",

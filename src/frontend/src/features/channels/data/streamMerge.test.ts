@@ -100,6 +100,38 @@ describe('applyRevised / removeRetracted', () => {
     })
   })
 
+  describe('payload (breaking) on a revise', () => {
+    const payloadOf = (d: ContentListData) => d.pages[0]?.items[0]?.payload
+    const breaking = (text: string | null) => ({ breaking: text === null ? null : { text } })
+
+    it('sets breaking on a row that had none', () => {
+      const a = newer({ payload: breaking(null) })
+      const next = applyRevised(data([[a]]), revisedFrame(a, { payload: breaking('Levee breach') }))
+      expect(payloadOf(next)).toEqual({ breaking: { text: 'Levee breach' } })
+    })
+
+    it('changes breaking text', () => {
+      const a = newer({ payload: breaking('Levee breach') })
+      const next = applyRevised(data([[a]]), revisedFrame(a, { payload: breaking('Levee holding') }))
+      expect(payloadOf(next)).toEqual({ breaking: { text: 'Levee holding' } })
+    })
+
+    it('clears breaking (breaking: null), by id on a later page too', () => {
+      const a = newer({ payload: breaking('Levee breach') })
+      const d = data([[newer()], [a]], null)
+      const next = applyRevised(d, revisedFrame(a, { payload: breaking(null) }))
+      expect(next.pages[1]?.items[0]?.payload).toEqual({ breaking: null })
+    })
+
+    it('a frame WITHOUT payload (an API that predates it) leaves the row payload alone', () => {
+      const a = newer({ payload: breaking('Levee breach') })
+      const { payload: _omitted, ...bare } = revisedFrame(a)
+      const next = applyRevised(data([[a]]), bare)
+      expect(payloadOf(next)).toEqual({ breaking: { text: 'Levee breach' } })
+      expect(next.pages[0]?.items[0]?.headline).toBe('Rewritten headline')
+    })
+  })
+
   it('returns the same reference when the id is not in the list', () => {
     const d = data([[newer()]])
     expect(applyRevised(d, revisedFrame(newer()))).toBe(d)

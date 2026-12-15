@@ -5,10 +5,10 @@
  * story 15's `renderBreaking`). It reads the enclosing outlet scope's skin itself, so the home
  * container can hand `OutletHome` a plain render function that sits outside the scope.
  *
- * Renders nothing unless the lead row carries `payload.breaking.text`. NOTE (README, "Breaking
- * on the home"): list rows do not carry `payload` today, so on the live wire this stays empty
- * until the server adds it. No announcement here: a home that is open is not a live-change
- * surface for this story, and the article slot owns the polite announcement.
+ * Renders nothing unless the lead row's `payload.breaking.text` is real text (list rows carry
+ * `payload`; a live `ContentRevised` frame patches it). No announcement here, by design: the
+ * article's `BreakingSlot` owns the polite announcement, and the home's one live region is the
+ * "N new stories" arrivals count (README, "Breaking on the home").
  *
  * World: participant. No COBRA, no MUI.
  */
