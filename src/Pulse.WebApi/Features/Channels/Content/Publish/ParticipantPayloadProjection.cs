@@ -16,7 +16,8 @@ using Pulse.WebApi.Features.Channels.Contracts;
 /// <b>Fail closed.</b> A kind with no registered descriptor projects to <c>{}</c>, never the raw stored payload. A stored
 /// payload that is not a JSON object (or not JSON) is read as <c>{}</c> before projection. A descriptor whose
 /// <c>ProjectPayload</c> throws also yields <c>{}</c> (logged as a warning with the item id and kind, never the payload),
-/// so one bad item cannot fail a whole list page or drop a post-commit frame.
+/// so one bad item cannot fail a whole list page or drop a post-commit frame. Cancellation and out-of-memory still propagate.
+/// Descriptor implementations must keep payload values out of their exception messages: the exception is logged.
 /// </para>
 /// <para>
 /// <b>One instance per call.</b> Every call parses the stored JSON afresh and deep-clones the descriptor's result, so each
@@ -60,9 +61,13 @@ public static partial class ParticipantPayloadProjection
             // anything else holds.
             return descriptor.ProjectPayload(stored).DeepClone() as JsonObject ?? [];
         }
-#pragma warning disable CA1031 // Any projection fault fails closed to {}: never the stored payload, never a failed page.
-        catch (Exception ex)
+#pragma warning disable CA1031 // Any projection fault but cancellation/OOM fails closed to {} (the DocumentReadService pattern).
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+#pragma warning restore CA1031
         {
+            // Any other projection fault fails closed to {}: never the stored payload, never a failed page. The exception
+            // is logged, so a descriptor's exceptions must NOT embed payload values in their message (XC-002: the log is
+            // not a participant surface, but staff-only payload content does not belong in it either).
             if (logger is not null)
             {
                 LogProjectionFailed(logger, ex, item.Id, item.Kind);
@@ -70,7 +75,6 @@ public static partial class ParticipantPayloadProjection
 
             return [];
         }
-#pragma warning restore CA1031
     }
 
     [LoggerMessage(

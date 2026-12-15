@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Channels.Publish;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -9,6 +10,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
@@ -223,6 +225,44 @@ public sealed class SummaryPayloadProjectionTests
             .Which.Payload.ToJsonString().Should().Be("{}");
     }
 
+    [Fact]
+    public async Task AThrowingProjection_FailsClosedOnTheFullReadAndBothFrames_AndLogsOneWarningWithoutPayloadContent()
+    {
+        const string Secret = "SECRET-7731";
+        using var harness = FunnelHarness.Create();
+        // The test descriptor's exception carries no payload content, as every descriptor's must (see the helper).
+        harness.Article.Project = _ => throw new InvalidOperationException("projection broke");
+        var item = await SeedPublishedAsync(
+            harness, harness.OutletId, "news", "article",
+            $$"""{"breaking":{"text":"{{Secret}}-banner"},"storyType":"{{Secret}}-staff"}""");
+
+        using var scope = harness.InA();
+        var descriptors = scope.Services.GetServices<IContentKindDescriptor>().ToList();
+        var outlets = await scope.Db.Outlets.AsNoTracking().ToDictionaryAsync(outlet => outlet.Id);
+        var readLog = new SpyLogger<ParticipantContentProjector>();
+        var frameLog = new SpyLogger<ContentProjector>();
+        var reads = new ParticipantContentProjector(scope.Db, descriptors, logger: readLog);
+        var frames = new ContentProjector(scope.Db, descriptors, logger: frameLog);
+
+        var full = await reads.ToContentAsync(item, outlets[harness.OutletId]);
+        full.Id.Should().Be(item.Id.ToString(), "the permalink read still returns the item");
+        full.Payload.ToJsonString().Should().Be("{}", "the full read fails closed too");
+        readLog.Entries.Should().ContainSingle("one warning per failed projection");
+
+        var revised = await frames.ToRevisedAsync(item);
+        revised.Payload.ToJsonString().Should().Be("{}", "the revise frame fails closed and is still built");
+        frameLog.Entries.Should().ContainSingle("one warning per failed projection");
+
+        foreach (var entry in readLog.Entries.Concat(frameLog.Entries))
+        {
+            entry.Level.Should().Be(LogLevel.Warning);
+            entry.Message.Should().Contain(item.Id.ToString()).And.Contain("article");
+            entry.Properties.Should().Contain(new KeyValuePair<string, object?>("ItemId", item.Id));
+            entry.Properties.Should().Contain(new KeyValuePair<string, object?>("Kind", "article"));
+            entry.Rendered.Should().NotContain(Secret, "nothing from the stored payload reaches the log (message, properties, exception)");
+        }
+    }
+
     private static FunnelHarness NewsHarness() => FunnelHarness.Create(services =>
     {
         // The real article kind replaces the harness's test kinds.
@@ -306,4 +346,29 @@ public sealed class SummaryPayloadProjectionTests
     }
 
     private static string Serialized(object value) => JsonSerializer.Serialize(value, value.GetType());
+}
+
+/// <summary>Records every log entry: level, rendered message, structured properties and the exception text.</summary>
+internal sealed class SpyLogger<T> : ILogger<T>
+{
+    public List<SpyLogEntry> Entries { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        var properties = state as IEnumerable<KeyValuePair<string, object?>> ?? [];
+        Entries.Add(new SpyLogEntry(logLevel, formatter(state, exception), properties.ToList(), exception?.ToString()));
+    }
+}
+
+/// <summary>One recorded log entry.</summary>
+internal sealed record SpyLogEntry(LogLevel Level, string Message, IReadOnlyList<KeyValuePair<string, object?>> Properties, string? Exception)
+{
+    /// <summary>Everything the entry would write anywhere: message, every property value and the exception text.</summary>
+    public string Rendered => string.Join(
+        "\n", [Message, .. Properties.Select(p => $"{p.Key}={p.Value}"), Exception ?? string.Empty]);
 }
