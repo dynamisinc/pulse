@@ -186,7 +186,7 @@ export function useContentItem(
   // refetch on a mounted page) are unaffected. The only non-read writer to an item cache is the
   // tombstone above (published -> retracted), so the old count could not be fooled by a write;
   // it COULD be by a read begun before the baseline that landed after it, which the ledger fixes.
-  const confirmedSinceMount = useReadConfirmation({
+  const { confirmed: confirmedSinceMount, failed } = useReadConfirmation({
     queryClient,
     queryKey,
     keyId,
@@ -206,7 +206,8 @@ export function useContentItem(
     if (withheld) content = undefined
     let status: ContentItemStatus = 'loading'
     if (data === undefined || withheld) {
-      if (isError) status = 'error'
+      // While withheld, `error` only for THIS baseline's own failed read (readConfirmation.ts).
+      if (isError && (data === undefined || failed)) status = 'error'
     } else if (data.status === 'not-found') {
       status = 'not-found'
     } else {
@@ -220,7 +221,7 @@ export function useContentItem(
       error,
       refetch,
     }
-  }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount])
+  }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount, failed])
 }
 
 /** A cached published item (or nothing cached yet) needs this baseline's own confirming read. */

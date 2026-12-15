@@ -245,7 +245,9 @@ export function useContentList(
   // FAIL CLOSED (see `readConfirmation.ts`): cached rows are not exposed until a read that started
   // after this baseline (mount, key change, recreated query) has SUCCEEDED. Frames merged
   // meanwhile still write the cache, but nothing shows and the confirming read's result wins.
-  const confirmed = useReadConfirmation({ queryClient, queryKey, keyId, enabled: true })
+  const { confirmed, failed } = useReadConfirmation({
+    queryClient, queryKey, keyId, enabled: true,
+  })
   const cachedPages = query.data?.pages
   const notFound = cachedPages?.[0]?.notFound === true
   // A cached 404 carries no rows, so it is not withheld; every cached row is.
@@ -266,7 +268,8 @@ export function useContentList(
 
   let status: ChannelReadStatus = 'loading'
   if (pages !== undefined) status = notFound ? 'not-found' : 'ready'
-  else if (query.isError) status = 'error'
+  // While withheld, `error` only for THIS baseline's own failed read (readConfirmation.ts).
+  else if (query.isError && (confirmed || failed)) status = 'error'
 
   const exposed = pages !== undefined
   const hasNextPage = exposed && query.hasNextPage

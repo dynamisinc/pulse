@@ -67,7 +67,7 @@
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import type { Query, QueryClient, QueryKey } from '@tanstack/react-query'
+import { CancelledError, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query'
 
 interface FetchRecord {
   readonly ticket: number
@@ -84,6 +84,12 @@ interface Ledger {
   started: { readonly ticket: number; readonly loadMore: boolean } | null
   /** The newest FULL read ticket that succeeded (0: none). */
   confirmedTicket: number
+  /**
+   * The ticket of the latest FULL read that FAILED (0: none, or a newer read has started since).
+   * Ownership of an error: `status: 'error'` is kept by React Query while a later read runs, so
+   * the query's own flag cannot tell this baseline's failure from an earlier one.
+   */
+  failedTicket: number
   readonly listeners: Set<() => void>
 }
 
@@ -95,7 +101,9 @@ const listening = new WeakSet<QueryClient>()
 function ledgerOf(query: object): Ledger {
   let ledger = ledgers.get(query)
   if (ledger === undefined) {
-    ledger = { current: null, started: null, confirmedTicket: 0, listeners: new Set() }
+    ledger = {
+      current: null, started: null, confirmedTicket: 0, failedTicket: 0, listeners: new Set(),
+    }
     ledgers.set(query, ledger)
   }
   return ledger
@@ -103,6 +111,10 @@ function ledgerOf(query: object): Ledger {
 
 function findQuery(queryClient: QueryClient, queryKey: QueryKey): Query | undefined {
   return queryClient.getQueryCache().find({ queryKey, exact: true })
+}
+
+function notifyAll(ledger: Ledger): void {
+  for (const listener of [...ledger.listeners]) listener()
 }
 
 /** One cache listener per client: tracks the running fetch and credits a FULL read's ticket. */
@@ -116,9 +128,26 @@ function ensureListening(queryClient: QueryClient): void {
       lastTicket += 1
       const ledger = ledgerOf(event.query)
       ledger.current = null
+      if (ledger.failedTicket !== 0) {
+        ledger.failedTicket = 0
+        notifyAll(ledger)
+      }
       ledger.started = {
         ticket: lastTicket,
         loadMore: event.action.meta?.fetchMore !== undefined,
+      }
+      return
+    }
+    if (event.action.type === 'error') {
+      // A cancelled read is not a failure. A failed FULL read that reached its queryFn is.
+      const failing = ledgers.get(event.query)
+      const running = failing?.current
+      if (
+        failing !== undefined && running !== null && running !== undefined && running.full
+        && !(event.action.error instanceof CancelledError)
+      ) {
+        failing.failedTicket = running.ticket
+        notifyAll(failing)
       }
       return
     }
@@ -127,9 +156,15 @@ function ensureListening(queryClient: QueryClient): void {
     const current = ledger?.current
     if (ledger === undefined || current === null || current === undefined || !current.full) return
     if (event.query.state.fetchMeta?.fetchMore !== undefined) return
+    // Tickets only grow, so confirmation only moves forward: an older read that settles late
+    // (after a newer one was credited) must not lower `confirmedTicket`. Tickets are taken at a
+    // fetch's first queryFn call and a cancelled read cannot succeed, so a late OLDER success
+    // cannot happen through React Query today; the guard is kept as a cheap invariant, and it
+    // is covered by no test because no sequence reaches it.
     if (current.ticket <= ledger.confirmedTicket) return
     ledger.confirmedTicket = current.ticket
-    for (const listener of [...ledger.listeners]) listener()
+    ledger.failedTicket = 0
+    notifyAll(ledger)
   })
 }
 
@@ -151,7 +186,14 @@ export function stampRead(
     fetchRecords.set(signal, record)
   }
   const query = findQuery(queryClient, queryKey)
-  if (query !== undefined) ledgerOf(query).current = record
+  if (query !== undefined) {
+    const ledger = ledgerOf(query)
+    if (ledger.current !== record && ledger.failedTicket !== 0) {
+      ledger.failedTicket = 0 // a new read started: an earlier failure is no longer the state
+      notifyAll(ledger)
+    }
+    ledger.current = record
+  }
 }
 
 interface Baseline {
@@ -178,6 +220,17 @@ export interface ReadConfirmationOptions<TData = unknown> {
 
 const always = (): boolean => true
 
+export interface ReadConfirmation {
+  /** A read that started after the baseline has succeeded: the cache may be shown. */
+  readonly confirmed: boolean
+  /**
+   * A read that started after the baseline FAILED, and no newer read has started: the error
+   * state is this baseline's. While unconfirmed and not `failed`, an `isError` query is showing an
+   * EARLIER failure (React Query keeps `status: 'error'` through the next read): report loading.
+   */
+  readonly failed: boolean
+}
+
 /**
  * `true` once a read that started after this baseline has succeeded. Also guarantees every
  * baseline gets its own confirming read (see SELF-HEALING in the header): `refetchOnMount:
@@ -188,7 +241,7 @@ const always = (): boolean => true
  */
 export function useReadConfirmation<TData = unknown>(
   options: ReadConfirmationOptions<TData>,
-): boolean {
+): ReadConfirmation {
   const { queryClient, queryKey, keyId, enabled, needsRead = always } = options
   ensureListening(queryClient)
 
@@ -215,11 +268,15 @@ export function useReadConfirmation<TData = unknown>(
       listeners.delete(notify)
     }
   }, [baselineQuery])
-  const confirmedTicket = useSyncExternalStore(
-    subscribe,
-    () => (baselineQuery === undefined ? 0 : ledgerOf(baselineQuery).confirmedTicket),
-  )
+  const snapshot = useSyncExternalStore(subscribe, () => {
+    if (baselineQuery === undefined) return '0:0'
+    const ledger = ledgerOf(baselineQuery)
+    return `${ledger.confirmedTicket}:${ledger.failedTicket}`
+  })
+  const [confirmedTicket = 0, failedTicket = 0] = snapshot.split(':').map(Number)
   const confirmed = confirmedTicket > baseline.ticket
+  // THIS baseline's own read failed (and none has started since).
+  const failed = !confirmed && failedTicket > baseline.ticket
 
   useEffect(() => {
     if (!enabled) return
@@ -271,5 +328,5 @@ export function useReadConfirmation<TData = unknown>(
     }
   }, [baseline, enabled, needsRead, queryClient, queryKey])
 
-  return confirmed
+  return { confirmed, failed }
 }

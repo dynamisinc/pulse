@@ -637,3 +637,47 @@ describe('self-healing: a cancelled confirming read is re-read, a failed one is 
     }
   })
 })
+
+describe('error ownership: while withheld, `error` is only THIS baseline\'s own failed read', () => {
+  it('an EARLIER failed background refetch does not show error during the next confirming read', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A'), row('B')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    w.server.hold = true
+    act(() => { void first.result.current.refetch() })
+    await w.wait(1)
+    await w.fail(0) // the query is now error-with-data (React Query keeps status 'error')
+    expect(first.result.current.status).toBe('ready')
+    first.unmount()
+    const mark = w.log.length
+    const second = w.mount()
+    await w.wait(2)
+    expect(second.result.current.status).toBe('loading')
+    expect(w.log.slice(mark).every(r => r.status === 'loading')).toBe(true)
+    await w.settle(1)
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(w.log.slice(mark).every(r => r.status !== 'error')).toBe(true)
+  })
+
+  it('this baseline\'s own failure is error; the retry goes loading, then rows', async () => {
+    const w = world()
+    w.truth['newsline-7'] = [[row('A')]]
+    const first = w.mount()
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+    first.unmount()
+    w.server.hold = true
+    const second = w.mount()
+    await w.wait(1)
+    await w.fail(0)
+    await waitFor(() => expect(second.result.current.status).toBe('error'))
+    const mark = w.log.length
+    act(() => { void second.result.current.refetch() }) // the retry button
+    await w.wait(2)
+    expect(second.result.current.status).toBe('loading')
+    expect(second.result.current.items).toEqual([])
+    await w.settle(1)
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(w.log.slice(mark).every(r => r.status !== 'error')).toBe(true)
+  })
+})
