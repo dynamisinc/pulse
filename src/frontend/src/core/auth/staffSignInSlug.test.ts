@@ -32,3 +32,11 @@ describe('staffSignInSlug (#835)', () => {
     expect(staffSignOutPath()).toBe('/staff/login')
   })
 })
+
+describe('staffSignInSlug fallback (#835 review S-004)', () => {
+  it('matches the app-shell staff sign-in path (core cannot import it, so pin it here)', async () => {
+    const { STAFF_LOGIN_PATH } = await import('@/features/app-shell/constants')
+    const { STAFF_SIGN_IN_FALLBACK_PATH } = await import('./staffSignInSlug')
+    expect(STAFF_SIGN_IN_FALLBACK_PATH).toBe(STAFF_LOGIN_PATH)
+  })
+})

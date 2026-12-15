@@ -18,6 +18,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetClientSession, setTokens } from '@/core/auth'
+import { STAFF_SIGN_IN_SLUG_KEY, staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { completeSignIn, SIGNED_IN_PATH } from './completeSignIn'
 
 vi.mock('@/core/auth', () => ({
@@ -188,5 +189,27 @@ describe('completeSignIn - the invite page (#575b) finishes through it too', () 
     expect(source).not.toMatch(/\bpersist:\s*true\b/)
     expect(source).not.toMatch(/\bsetTokens\(/)
     expect(source).not.toMatch(/\bresetClientSession\(/)
+  })
+})
+
+describe('completeSignIn - the staff sign-out slug (#835)', () => {
+  const pair = { token: 't', refreshToken: 'r' }
+  beforeEach(() => window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY))
+
+  it('stores the org address slug of a staff sign-in', () => {
+    completeSignIn(pair, { persist: false, navigate: vi.fn(), staffSignInSlug: 'acme' })
+    expect(staffSignOutPath()).toBe('/o/acme')
+  })
+
+  it('forgets a stored slug on a staff sign-in without one (e.g. the invite landing)', () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'old-org')
+    completeSignIn(pair, { persist: false, navigate: vi.fn() })
+    expect(staffSignOutPath()).toBe('/staff/login')
+  })
+
+  it('leaves the staff slug alone on a participant sign-in', () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'old-org')
+    completeSignIn(pair, { persist: true, navigate: vi.fn() })
+    expect(window.sessionStorage.getItem(STAFF_SIGN_IN_SLUG_KEY)).toBe('old-org')
   })
 })

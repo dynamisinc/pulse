@@ -52,7 +52,7 @@ describe('useSwitchUnconfirmedNotice', () => {
 
   it('the message tells the human what to check', () => {
     expect(SWITCH_UNCONFIRMED_MESSAGE).toBe(
-      "We couldn't confirm the exercise switch. Check the exercise shown in the header.",
+      "We couldn't confirm the change. Check the exercise or organization shown in the header.",
     )
   })
 })

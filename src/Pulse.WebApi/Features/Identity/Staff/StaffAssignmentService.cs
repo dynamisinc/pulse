@@ -338,7 +338,7 @@ public sealed class StaffAssignmentService
             .AsNoTracking()
             .InOrganization(callerOrganizationId)
             .AnyAsync(
-                p => p.Id == current.StaffUserId && p.DisabledAt == null && p.OrgRole == Person.OrgAdminRole,
+                p => p.Id == current.StaffUserId && p.DisabledAt == null && p.DeletedAt == null && p.OrgRole == Person.OrgAdminRole,
                 cancellationToken);
     }
 
@@ -389,6 +389,8 @@ public sealed class StaffAssignmentService
             return ReturnToOrgScopeOutcome.Unauthenticated;
         }
 
+        // ORDERING (keep it): this check must stay AFTER the conditional lock above. Moved before it, a non-admin's
+        // org-scope probe would answer 204 without the grant check (an org-admin oracle, and a no-op that skips it).
         if (session.ExerciseId is null)
         {
             // Already org scope: idempotent, nothing to change or audit.

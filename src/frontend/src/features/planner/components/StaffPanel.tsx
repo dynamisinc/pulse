@@ -21,8 +21,9 @@
  *    turns off (W-003); that sentence joins whichever confirm applies.
  *  - Removing or demoting YOURSELF warns you are signed out of it (demoting also says you keep the
  *    new staff role but lose planner access). The server revokes the sessions; on success, an
- *    exercise-bound session is then ended through the shared sign-out path (`endSession()` + the
- *    login route), so the page never sits on stale planner controls backed by a revoked token. An
+ *    exercise-bound session is then ended through the shared sign-out path (`endSession()` +
+ *    `staffSignOutPath()`, #835), so the page never sits on stale planner controls backed by a
+ *    revoked token. An
  *    org-scope session is not revoked by the server (it is not minted from the exercise grant), so
  *    it stays.
  *  - Successes are announced in a page-level polite `role="status"` region (W-001); failures show
@@ -43,7 +44,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import CobraStyles from '@/theme/CobraStyles'
 import { endSession, useOptionalSession, usePermissions } from '@/core/auth'
-import { LOGIN_PATH } from '@/features/app-shell/constants'
+import { staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { useOptionalExerciseContext } from '@/core/exerciseContext'
 import { CobraLinkButton, CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import { useStaffMutations, useStaffRoster } from '../hooks/useStaffAssignment'
@@ -206,7 +207,7 @@ export function StaffPanel() {
     const selfChange = p.kind !== 'lead' && p.self
     if (ok && selfChange && session?.scope === 'exercise') {
       void endSession()
-      navigate(LOGIN_PATH)
+      navigate(staffSignOutPath())
     }
   }
 

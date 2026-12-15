@@ -55,6 +55,7 @@
 
 import type { TokenPair } from '@/core/auth'
 import { resetClientSession, setTokens } from '@/core/auth'
+import { rememberStaffSignInSlug } from '@/core/auth/staffSignInSlug'
 
 /**
  * Where every successful sign-in hands off: the role-aware entry, which resolves the
@@ -82,6 +83,12 @@ export interface CompleteSignInOptions {
    * checked to be a safe participant path). `null`/omitted goes to `/`.
    */
   readonly returnTo?: string | null
+  /**
+   * Staff sign-ins only (`persist: false`): the `/o/{slug}` org address this sign-in was made at,
+   * so sign-out returns there (#835). Omitted forgets any slug an earlier sign-in in this tab
+   * stored, so every staff sign-in path (sign-in page, invite landing, later flows) stays accurate.
+   */
+  readonly staffSignInSlug?: string
 }
 
 /**
@@ -96,6 +103,7 @@ export function completeSignIn(pair: TokenPair, options: CompleteSignInOptions):
     setTokens(pair)
   }
   resetClientSession()
+  if (!options.persist) rememberStaffSignInSlug(options.staffSignInSlug)
   options.queryClient?.clear()
   options.navigate(options.returnTo ?? SIGNED_IN_PATH, { replace: true })
 }
