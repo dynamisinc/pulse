@@ -29,10 +29,18 @@
          restarts the clock, so without this noise could publish into the opening feed. If noise cannot be
          turned off or does not settle, the run stops.
       2. Reset-DemoState.ps1: the engine loop re-seed (with -AutoConfirmResponses if you pass it).
-      3. Clear-DemoContent.ps1: archives old posts and the MSEL-imported run-sheet items, vetoes stale drafts.
+      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items and the news articles,
+         vetoes stale drafts.
       4. Seed-DemoContent.ps1 -RunSheet exceptMsel: the opening feed, pins, noise pool, media marking, the run
          sheet without the msel items (DF-16), and pause tier engine (DF-38).
-      5. Test-DemoReady.ps1: the pre-flight.
+      5. Seed-DemoNews.ps1: the news outlets and the opening articles from docs/demo/pack/news-pack.json. It
+         runs after step 3 (which archives the old articles) and after step 4, so the articles are stamped
+         after the opening feed. It does not turn the news channel on: a planner does that once, in Exercise
+         Settings (README-seed.md, News); step 6 fails until it is on.
+      6. Test-DemoReady.ps1: the pre-flight (its check 12 is the news).
+
+    -SkipNews leaves news out, for a demo that does not use the channel: step 3 gets -KeepNews, step 5 is not
+    run, and step 6 gets -SkipNews.
 
     If a step after step 1 fails, the script makes a best-effort POST /api/steering/pause-tier { tier: engine }
     before it exits, so a half-reset world (step 1 left the tier at running) does not leave the engine reacting,
@@ -41,7 +49,8 @@
 
     -WhatIf prints the plan and each script's own preview, and writes nothing: no runtime reset and no restart
     (step 1 is described, not run), Reset-DemoState.ps1 -CheckOnly (its read-only mode; it has no -WhatIf),
-    Clear-DemoContent.ps1 -WhatIf, Seed-DemoContent.ps1 -RunSheet exceptMsel -WhatIf. Step 5 is not run (it
+    Clear-DemoContent.ps1 -WhatIf, Seed-DemoContent.ps1 -RunSheet exceptMsel -WhatIf, Seed-DemoNews.ps1 -WhatIf
+    (which checks the news pack and prints its plan without any network call). Step 6 is not run (it
     would only report the state before the reset). A -WhatIf run goes through every preview even if one fails.
 
     A transcript of the whole run goes to scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log (git-ignored).
@@ -50,8 +59,9 @@
     Step 1 reads the staff secret like Import-Roster.ps1 ($env:PULSE_STAFF_SECRET, else the App Service setting
     through YOUR az login); the other scripts get their own: Reset-DemoState.ps1 the bootstrap secret
     (PULSE_BOOTSTRAP_SECRET or az), Clear-DemoContent.ps1 an Entra token from your az login, Seed-DemoContent.ps1
-    the staff secret from PULSE_STAFF_SECRET or a hidden prompt, which you answer in this window. A hidden
-    prompt's answer is not echoed, so the transcript never holds it, and no script prints a secret or a token.
+    and Seed-DemoNews.ps1 the staff secret from PULSE_STAFF_SECRET or a hidden prompt, which you answer in this
+    window (once each: set PULSE_STAFF_SECRET to be asked nothing). A hidden prompt's answer is not echoed, so
+    the transcript never holds it, and no script prints a secret or a token.
 
     Needs: az login (Shared SandBox subscription) and the SQL firewall rule for Clear-DemoContent.ps1.
 
@@ -75,11 +85,15 @@
     Passed to Reset-DemoState.ps1 (step 2): demo beat 4's setting.
 
 .PARAMETER AllowLiveProvider
-    Passed to Test-DemoReady.ps1 (step 5): its check 4 then accepts a live generation provider (AzureOpenAI or ClaudeFoundry), for a
+    Passed to Test-DemoReady.ps1 (step 6): its check 4 then accepts a live generation provider (AzureOpenAI or ClaudeFoundry), for a
     demo that runs the live AI on purpose instead of DF-38's Fake provider.
 
 .PARAMETER ReloadFiredRunSheet
     Passed to Seed-DemoContent.ps1 (step 4): after a rehearsal that fired the run sheet (README-seed.md).
+
+.PARAMETER SkipNews
+    Leave the news channel out of the reset: Clear-DemoContent.ps1 -KeepNews, no Seed-DemoNews.ps1, and
+    Test-DemoReady.ps1 -SkipNews.
 
 .PARAMETER RestartTimeoutMinutes
     The fallback's longest wait for the new process (step 1c). Default 15.
@@ -112,6 +126,7 @@ param(
     [switch] $AutoConfirmResponses,
     [switch] $ReloadFiredRunSheet,
     [switch] $AllowLiveProvider,
+    [switch] $SkipNews,
     [ValidateRange(1, 120)] [int] $RestartTimeoutMinutes = 15,
     [ValidateRange(1, 600)] [int] $PollSeconds = 20,
     [string] $LogDirectory = (Join-Path $PSScriptRoot 'logs'),
@@ -395,7 +410,7 @@ function Connect-DemoStaff {
 function Set-EngineTierAfterFailure {
     <#
     .SYNOPSIS
-        After a failed step 2 to 5: best effort POST /api/steering/pause-tier { tier: engine }, so a half-reset world
+        After a failed step 2 to 6: best effort POST /api/steering/pause-tier { tier: engine }, so a half-reset world
         never leaves the engine reacting. Never throws; prints the tier it ended on in red.
     #>
     param([string] $BaseUrl, [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
@@ -519,7 +534,7 @@ function Get-DemoResetPlan {
     param(
         [string] $ApiHost, [string] $SiteUrl, [string] $StaffUsername, [string] $ExerciseId, [switch] $AutoConfirmResponses,
         [switch] $ReloadFiredRunSheet, [switch] $AllowLiveProvider, [switch] $WhatIf, [string] $Subscription, [string] $ResourceGroup,
-        [string] $WebAppName, [string] $ReadyJsonPath
+        [string] $WebAppName, [string] $ReadyJsonPath, [switch] $SkipNews
     )
     $resetArguments = @{ ApiHost = $ApiHost; SiteUrl = $SiteUrl; Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName }
     if ($WhatIf) { $resetArguments['CheckOnly'] = $true }
@@ -527,20 +542,28 @@ function Get-DemoResetPlan {
 
     $clearArguments = @{ ApiHost = $ApiHost; Subscription = $Subscription }
     if ($WhatIf) { $clearArguments['WhatIf'] = $true }
+    if ($SkipNews) { $clearArguments['KeepNews'] = $true }
 
     $seedArguments = @{ ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; RunSheet = 'exceptMsel' }
     if ($ReloadFiredRunSheet) { $seedArguments['ReloadFiredRunSheet'] = $true }
     if ($WhatIf) { $seedArguments['WhatIf'] = $true }
 
+    # -NoTranscript: this script's transcript already holds the news seed's output.
+    $newsArguments = @{ ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; NoTranscript = $true }
+    if ($WhatIf) { $newsArguments['WhatIf'] = $true }
+
     $readyArguments = @{ ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName; Json = $true; JsonPath = $ReadyJsonPath }
     if ($ExerciseId) { $readyArguments['ExerciseId'] = $ExerciseId }
     if ($AllowLiveProvider) { $readyArguments['AllowLiveProvider'] = $true }
+    if ($SkipNews) { $readyArguments['SkipNews'] = $true }
 
+    # The step numbers are fixed: with -SkipNews there is no step 5, and the pre-flight is still step 6.
     @(
         [pscustomobject]@{ Number = 2; Name = 'Engine re-seed'; Script = 'Reset-DemoState.ps1'; Arguments = $resetArguments; Run = $true }
         [pscustomobject]@{ Number = 3; Name = 'Clear old content'; Script = 'Clear-DemoContent.ps1'; Arguments = $clearArguments; Run = $true }
         [pscustomobject]@{ Number = 4; Name = 'Seed the demo'; Script = 'Seed-DemoContent.ps1'; Arguments = $seedArguments; Run = $true }
-        [pscustomobject]@{ Number = 5; Name = 'Pre-flight'; Script = 'Test-DemoReady.ps1'; Arguments = $readyArguments; Run = (-not $WhatIf) }
+        if (-not $SkipNews) { [pscustomobject]@{ Number = 5; Name = 'Seed the news'; Script = 'Seed-DemoNews.ps1'; Arguments = $newsArguments; Run = $true } }
+        [pscustomobject]@{ Number = 6; Name = 'Pre-flight'; Script = 'Test-DemoReady.ps1'; Arguments = $readyArguments; Run = (-not $WhatIf) }
     )
 }
 
@@ -556,6 +579,7 @@ function Invoke-DemoReset {
         [switch] $AutoConfirmResponses,
         [switch] $ReloadFiredRunSheet,
         [switch] $AllowLiveProvider,
+        [switch] $SkipNews,
         [int] $RestartTimeoutMinutes = 15,
         [int] $PollSeconds = 20,
         [Parameter(Mandatory)] [string] $LogDirectory,
@@ -584,7 +608,7 @@ function Invoke-DemoReset {
         $planArguments = @{
             ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; ExerciseId = $ExerciseId
             AutoConfirmResponses = $AutoConfirmResponses; ReloadFiredRunSheet = $ReloadFiredRunSheet
-            AllowLiveProvider = $AllowLiveProvider; WhatIf = $WhatIf
+            AllowLiveProvider = $AllowLiveProvider; WhatIf = $WhatIf; SkipNews = $SkipNews
             Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName; ReadyJsonPath = $readyJson
         }
         $plan = @(Get-DemoResetPlan @planArguments)
@@ -667,6 +691,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 $runArguments = @{
     WhatIf = $WhatIf; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; ExerciseId = $ExerciseId
     AutoConfirmResponses = $AutoConfirmResponses; ReloadFiredRunSheet = $ReloadFiredRunSheet; AllowLiveProvider = $AllowLiveProvider
+    SkipNews = $SkipNews
     RestartTimeoutMinutes = $RestartTimeoutMinutes; PollSeconds = $PollSeconds; LogDirectory = $LogDirectory
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName
 }

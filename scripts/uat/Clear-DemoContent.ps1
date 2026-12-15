@@ -5,13 +5,16 @@
     Clears old rehearsal content from Pulse UAT so the demo opens fresh. Reversible.
 
 .DESCRIPTION
-    Three things a rehearsal leaves behind get in the way of the show:
+    Four things a rehearsal leaves behind get in the way of the show:
       - Posts. The participant feed shows every post ever made in the exercise, newest first.
       - Engine drafts. The review queue keeps every queued or held draft across restarts, and "Batch approve"
         would publish them.
       - Imported run-sheet items. The MSEL import (Import MSEL in the controller console) keys each item on its
         Inject # and leaves an item that already exists alone. So once a rehearsal has imported the MSEL, and
         perhaps fired it, the show's import creates nothing. The console cannot delete a fired item.
+      - News articles. The news pages show every published article of the exercise, and a retracted one keeps
+        its notice. Seed-DemoNews.ps1 matches an article by its outlet and slug, so a rehearsal's edited or
+        retracted copies would be kept as they are instead of seeded fresh.
 
     This script:
       1. ARCHIVES posts created (wall clock) before -Before (default: now) by setting Posts.DeletedAt. The
@@ -32,14 +35,32 @@
          seconds later. If that claim is older than the run sheet's 60-second lease it is stuck (a crash between
          publishing and recording); the script says so: Release or Retry the item in the console (a firing item
          settles by itself once PAUSE INJECTS and FREEZE are off), then run again.
-      4. Writes a restore manifest (the database it ran on, the archive stamp, and the ids of the drafts it
-         vetoed and the items it archived) under $env:LOCALAPPDATA\Pulse\demo-restore\. Pass it to
+      4. ARCHIVES the exercise's NEWS articles (ContentItems with ChannelId 'news') created (wall clock) before
+         -Before, whatever their status (draft, scheduled, published or retracted) and whoever wrote them (the
+         seed or a person). It soft-deletes them the way the staff page's Delete does: DeletedAt set to the
+         archive stamp and the item's Version bumped; revisions and media rows are kept. Only this exercise
+         and only the news channel: press, weather and portal content, and every outlet, are never read or
+         written. -KeepNews leaves news alone. Three things to know. An archived article still holds its slug
+         (the unique index covers archived rows), so the article Seed-DemoNews.ps1 writes next gets the same
+         slug with -2, then -3: the seed and the pre-flight match on that, but a bookmarked article link
+         from before the clear answers 404. A run-sheet item that publishes an archived article is not looked
+         for (this script reads only MSEL-imported run-sheet items) and would fail if fired: delete it in the
+         console. And, unlike the staff page's Delete, SQL sends no live "retracted" push: a news page that
+         is already open keeps showing the article until it is refreshed.
+      5. Writes a restore manifest (the database it ran on, the archive stamp, the ids of the drafts it
+         vetoed and the items it archived, and the number of news articles) under
+         $env:LOCALAPPDATA\Pulse\demo-restore\. Pass it to
          -RestoreManifest to put everything back. A restore refuses a manifest from another database. An
          archived item whose Inject # a live item holds by then (a newer import) stays archived and is
          reported, because two live items can never share an Inject #. A restored item that was firing is
          put back firing by SQL, which does not wake the API's sleeping burst runner: Hold it, then Release it
          in the console to resume its remaining posts (or wait for the runner's safety sweep, every 12 h by
-         default). The restore names each one.
+         default). The restore names each one. The NEWS part of a restore is refused while the exercise holds
+         any live news article (one seeded or written since that clear): restoring over them would put two
+         copies of each story on the page, with two leads, and the next Seed-DemoNews.ps1 would stop on every
+         one. The posts, drafts and run-sheet items are restored and committed as always, the script says how
+         to restore the news too, and it ends with exit code 2 (not a clean restore).
+         -RestoreNewsOverLive restores the news anyway.
 
     All of it is one transaction: everything is cleared and the manifest written, or nothing changes. The
     manifest is written just before the commit. If the commit itself fails, whether it landed is unknown, so
@@ -52,6 +73,14 @@
     previews the counts and changes nothing.
 
     Rehearsal order: Clear-DemoContent.ps1, then Reset-DemoState.ps1 (which seeds a new storyline).
+
+.PARAMETER KeepNews
+    Leave the news articles alone: no news statement is run, neither a count nor a write.
+
+.PARAMETER RestoreNewsOverLive
+    With -RestoreManifest: restore the manifest's news articles even though the exercise holds live news
+    articles. Both the restored and the live copies are then live; delete the ones you do not want in
+    /staff/content before seeding again.
 
 .EXAMPLE
     pwsh scripts/uat/Clear-DemoContent.ps1 -WhatIf
@@ -70,7 +99,9 @@ param(
     [switch] $WhatIf,
     [DateTimeOffset] $Before = [DateTimeOffset]::UtcNow,
     [Guid] $KeepStorylineId,
+    [switch] $KeepNews,
     [string] $RestoreManifest,
+    [switch] $RestoreNewsOverLive,
     [string] $ApiHost = 'app-pulse-api-uat-dynamis.azurewebsites.net',
     [string] $Subscription = '2a127d53-c9bf-471a-8196-3155eae6cb1b',
     [string] $SqlServer = 'sql-pulse-uat.database.windows.net',
@@ -136,6 +167,24 @@ $BumpQueueSql = 'UPDATE InjectQueueStates SET Version = Version + 1 WHERE Exerci
 # The drafts this statement vetoes, by its OUTPUT: the manifest names exactly those. Vetoed is final in the app, so
 # a listed draft that is still Vetoed at restore time was vetoed by this run.
 $VetoDraftsSql = "UPDATE EngineReviewItems SET Disposition = @vetoed OUTPUT deleted.DraftId, deleted.Disposition WHERE ExerciseId = @ex AND Disposition IN ($($Clearable -join ',')) AND StorylineId <> @current"
+
+# News articles. Every statement keeps "this exercise" and "ChannelId = news", so no other exercise and no other
+# channel's content (press, weather, portal) is ever read or written. The archive mirrors the app's own soft
+# delete (ContentPublishService.SoftDeleteAsync: DeletedAt stamped, Version bumped, revisions kept), so an editor
+# holding the old version gets a 409 instead of writing to an archived row.
+$NewsChannel = 'news'
+$NewsCountsSql = @'
+SELECT Status, COUNT(*) AS Items
+FROM ContentItems
+WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before
+GROUP BY Status
+ORDER BY Status
+'@
+$NewsKeptSql = 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock >= @before'
+$ArchiveNewsSql = 'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
+$RestoreNewsSql = 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
+# The restore's guard: the news articles live in this exercise right now (a read, same exercise and channel).
+$LiveNewsSql = 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL'
 
 function Open-DemoDatabase {
     <# Opens the connection: an Entra token from your az login, or -ConnectionString as given. #>
@@ -218,9 +267,43 @@ try {
             $notes.Add("Not restored: Inject # $($item.externalRef) (item $($item.id)): $why.")
         }
         if ($items -gt 0) { [void] (Invoke-Sql $BumpQueueSql @{ '@ex' = $exerciseId } -Transaction $transaction -NonQuery) }
+        # A manifest written before this script archived news, or by a -KeepNews run, has no newsArchived: none
+        # to restore, and no news statement is run. The rows are found by this exercise, the news channel and the
+        # run's own archive stamp, so an article archived by another run, or deleted in the staff page, stays so.
+        # Guard: news is restored only into an exercise with NO live news article, unless -RestoreNewsOverLive. A
+        # seed (or a person) since that clear has put the same stories back; restoring the old copies beside
+        # them would leave two of each live. The count is read inside the transaction, just before the write.
+        $news = 0
+        $liveNews = 0
+        $newsRefused = $false
+        if ([int] $manifest.newsArchived -gt 0 -and -not $KeepNews) {
+            $liveNews = [int] (Invoke-Sql $LiveNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel } -Transaction $transaction -Scalar)
+            if ($liveNews -eq 0 -or $RestoreNewsOverLive) {
+                $news = Invoke-Sql $RestoreNewsSql @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@stamp' = $archiveStamp } -Transaction $transaction -NonQuery
+            }
+        }
         $transaction.Commit()
         Write-Host "Restored $posts post(s), $drafts draft(s) and $items imported run-sheet item(s) from $RestoreManifest." -ForegroundColor Green
+        if ([int] $manifest.newsArchived -gt 0) {
+            if ($KeepNews) { Write-Host "  News: the manifest archived $([int] $manifest.newsArchived) article(s); left archived (-KeepNews)." -ForegroundColor Yellow }
+            elseif ($liveNews -gt 0 -and -not $RestoreNewsOverLive) {
+                $newsRefused = $true
+                Write-Host "  News: NOT restored. The manifest archived $([int] $manifest.newsArchived) article(s), but $liveNews news article(s) are live in this exercise now (seeded or written since that clear). Restoring over them would leave two copies of each story live, with two leads, and the next Seed-DemoNews.ps1 would stop." -ForegroundColor Red
+                Write-Host '  To restore the news too: delete the live articles in /staff/content (retract a published one first), then run this same restore again (what is already restored is left as it is). Or pass -RestoreNewsOverLive to restore them beside the live ones.' -ForegroundColor Yellow
+            }
+            else {
+                Write-Host "  Restored $news of $([int] $manifest.newsArchived) news article(s)." -ForegroundColor $(if ($news -eq [int] $manifest.newsArchived) { 'Green' } else { 'Yellow' })
+                if ($liveNews -gt 0) { Write-Host "  $liveNews news article(s) were already live (-RestoreNewsOverLive): a story may now be live twice. Delete the copies you do not want in /staff/content before seeding again." -ForegroundColor Yellow }
+            }
+        }
         foreach ($line in $notes) { Write-Host "  $line" -ForegroundColor Yellow }
+        if ($newsRefused) {
+            # Not a clean restore: the posts are back (committed above) but the news is not. Exit 2, so a
+            # transcript or a calling script cannot read this run as a full restore. The finally block still
+            # closes the connection.
+            Write-Host 'RESTORE INCOMPLETE: the news was not restored (exit code 2). Everything else above was restored and committed.' -ForegroundColor Red
+            exit 2
+        }
         return
     }
 
@@ -239,6 +322,15 @@ try {
     $itemsPublishing = @($importedRows | Where-Object { $_.CreatedBefore -eq 1 -and $_.Publishing -eq 1 -and $_.ClaimStuck -eq 0 })
     $itemsStuck = @($importedRows | Where-Object { $_.CreatedBefore -eq 1 -and $_.ClaimStuck -eq 1 })
     $keptItems = @($importedRows | Where-Object { $_.CreatedBefore -eq 0 }).Count
+    $newsRows = @()
+    $newsCount = 0
+    $keptNews = 0
+    if (-not $KeepNews) {
+        $newsParameters = @{ '@ex' = $exerciseId; '@channel' = $NewsChannel; '@before' = $Before }
+        $newsRows = @(Invoke-Sql $NewsCountsSql $newsParameters)
+        $newsCount = [int] (($newsRows | Measure-Object -Property Items -Sum).Sum)
+        $keptNews = Invoke-Sql $NewsKeptSql $newsParameters -Scalar
+    }
 
     Write-Host "Exercise $exerciseId ($ApiHost) on $here; current storyline $current"
     Write-Host "  Posts to archive (created before $($Before.ToString('u'))): $postCount   (kept: $keptPosts)"
@@ -258,8 +350,14 @@ try {
         Write-Host "    claim stuck (over $ClaimLeaseSeconds s): Release/Retry it in the console, then run again. A firing item settles by itself once PAUSE INJECTS and FREEZE are off." -ForegroundColor Yellow
     }
 
+    if ($KeepNews) { Write-Host '  News articles: left alone (-KeepNews).' }
+    else {
+        Write-Host "  News articles to archive (channel news, any status):       $newsCount   (kept, created since: $keptNews)"
+        if ($newsCount -gt 0) { Write-Host "    by status: $(($newsRows | ForEach-Object { "$($_.Status) $($_.Items)" }) -join ', ')" }
+    }
+
     if ($WhatIf) { Write-Host 'WhatIf: nothing changed.' -ForegroundColor Cyan; return }
-    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
+    if ($postCount -eq 0 -and @($draftRows).Count -eq 0 -and $itemsToArchive.Count -eq 0 -and $newsCount -eq 0) { Write-Host 'Nothing to clear.' -ForegroundColor Green; return }
 
     # Microsecond-truncated so the stamp round-trips exactly through datetimeoffset(7) and the manifest.
     $stamp = [DateTimeOffset]::FromUnixTimeMilliseconds([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
@@ -269,6 +367,11 @@ try {
     # The manifest names the rows this statement changed (its OUTPUT), not the preview's.
     $itemRows = @(Invoke-Sql $ArchiveItemsSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@before' = $Before } -Transaction $transaction)
     if ($itemRows.Count -gt 0) { [void] (Invoke-Sql $BumpQueueSql @{ '@ex' = $exerciseId } -Transaction $transaction -NonQuery) }
+    # The count is the statement's own (rows affected), not the preview's.
+    $newsArchived = 0
+    if (-not $KeepNews -and $newsCount -gt 0) {
+        $newsArchived = Invoke-Sql $ArchiveNewsSql @{ '@stamp' = $stamp; '@ex' = $exerciseId; '@channel' = $NewsChannel; '@before' = $Before } -Transaction $transaction -NonQuery
+    }
 
     $folder = Join-Path $env:LOCALAPPDATA 'Pulse\demo-restore'
     New-Item -ItemType Directory -Force $folder | Out-Null
@@ -280,6 +383,7 @@ try {
         postsArchived = $archived
         vetoedDrafts  = @($vetoedRows | ForEach-Object { [ordered]@{ id = "$($_.DraftId)"; from = [int] $_.Disposition } })
         importedItems = @($itemRows | ForEach-Object { [ordered]@{ id = "$($_.Id)"; externalRef = "$($_.ExternalRef)"; status = "$($_.Status)" } })
+        newsArchived  = [int] $newsArchived
     } | ConvertTo-Json -Depth 4 | Set-Content $manifestPath
     $committing = $true
     $transaction.Commit()
@@ -291,6 +395,7 @@ try {
     if ($ConnectionString) { $undo += ' -ConnectionString <the same -ConnectionString as this run>' }
 
     Write-Host "Archived $archived post(s) and $($itemRows.Count) imported run-sheet item(s); vetoed $($vetoedRows.Count) stale draft(s)." -ForegroundColor Green
+    if (-not $KeepNews) { Write-Host "Archived $newsArchived news article(s). Seed them again with Seed-DemoNews.ps1." -ForegroundColor Green }
     Write-Host "Undo with:  $undo"
     Write-Host 'Refresh the participant and console tabs to see the cleared state.'
 }
