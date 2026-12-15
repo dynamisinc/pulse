@@ -59,6 +59,23 @@ Staff world (COBRA).
       on a screen"), as is `planner-guide.md` "Creating an exercise", plus the screenshot list in
       `tools/guide-screenshots`.
 
+### Decisions (Tom, 2026-12-15; signin-polish)
+1. **Host-implied org also picks the landing exercise.** With no `orgSlug`, a host that resolves to an exercise
+   scopes the sign-in to that exercise's organization (it works like a slug). A non-org-admin who holds a staff
+   enrollment in THAT exercise lands on it; otherwise the most recently used enrollment, as before. Org admins still
+   land at org scope. Accepted UAT effect: UAT's API host resolves the UAT exercise for every request, so slugless
+   email sign-ins on UAT scope to its org; a person of another org uses `/o/{slug}` until #836.
+2. **Returning to org scope** is a new `POST /api/staff/org-scope`, re-checking the org-admin grant under the
+   person-row lock (`PersonSessionLock.LockIfAuthorizedAsync`, `requireOrgAdmin`). The session read gains a live
+   `isOrgAdmin` flag so the console can offer it from inside an exercise.
+3. **The header badge is the switcher.** At org scope it is always a menu of the person's enrollments (even one);
+   inside an exercise an org admin's menu also has **Back to organization**. Both keep the #859 full-page reload.
+4. **Sign-out** returns to `/o/{slug}` when the session was signed in there (a tab-scoped stored slug; org-choice
+   picks are not stored), otherwise to `/staff/login`.
+5. **Exercise-bound form errors.** The 401/403 split stays (a 403 is reachable only with verified credentials). The
+   form no longer echoes the server's text for statuses other than 400: a 429 has fixed "too many attempts" copy
+   and anything else the generic message.
+
 ## Out of Scope
 - The shared staff console address `console.<domain>` and its infrastructure (story 28, #836).
 - Password reset and invites (stories 20 and 21).
