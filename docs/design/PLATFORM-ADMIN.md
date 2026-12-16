@@ -8,7 +8,7 @@ platform scope only.
 so organizations are created and managed from a screen instead of the bootstrap-secret ops route. The ops
 routes stay as break-glass.
 **Stories:** [`docs/features/platform-admin/`](../features/platform-admin/feature.md).
-**Reviews folded:** the `code-review` agent, a Sonnet cold review, and a Sonnet re-review of the folds, all 2026-12-16 (§12).
+**Reviews folded:** the `code-review` agent, a Sonnet cold review, and the Sonnet re-reviews of the folds, all 2026-12-16 (§12).
 **Decisions:** §13 (all accepted, Tom, 2026-12-16).
 
 > **How to read this.** §1 says what exists today. §2 to §10 each make a decision and give the reason.
@@ -276,9 +276,10 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   allow-list** (with its own per-IP limiter, since `UseRateLimiter` runs after authorization) → exercise
   resolution (skipped on the platform host) → session authentication → `UseOrganizationResolution` (a no-op for
   a `platform` principal: it resolves only staff, so the tenant stays unset) → platform pre-authorization 404 →
-  `UseAuthorization` → `UseRateLimiter` → `UseExerciseLifecycleGating` (a no-op with no exercise scope). Story
+  `UseAuthorization` → `UseExerciseLifecycleGating` (a no-op with no exercise scope) → `UseRateLimiter`, the
+  order `Program.cs` has today (the gate deliberately sits before the limiter; unchanged). Story
   03's pipeline test pins the order and the two no-ops. The platform-host limiter allows 120 requests a minute
-  per IP across the platform host (the exchange keeps its own 10/min); its 429 is answered before
+  per IP by default (configurable, `PlatformConsole:HostRateLimitPerMinute`) across the platform host (the exchange keeps its own 10/min); its 429 is answered before
   authentication and carries no body. (With no CORS for the platform origin
   there is no preflight to let through.)
 - **Ordering.** The API stories are inert until `PlatformConsole:Host` is set; the console deploys only after

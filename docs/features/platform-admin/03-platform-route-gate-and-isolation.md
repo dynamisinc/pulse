@@ -22,7 +22,7 @@ and the tests that prove the boundary both ways.
       404 and a startup error logged (test).
 - [ ] **Platform-host path allow-list:** on `PlatformConsole:Host`, every path except `/api/platform/*`,
       `/api/auth/platform/exchange`, `/api/platform-config`, `GET /api/session` and `POST /api/auth/logout` → bare 404,
-      before exercise resolution and authentication, with its own per-IP limiter (120/min; test: the 429 comes before
+      before exercise resolution and authentication, with its own per-IP limiter (120/min default, configurable; test: the 429 comes before
       authentication with no body); exercise resolution is skipped on the platform host. `UseOrganizationResolution`
       and `UseExerciseLifecycleGating` are no-ops for a platform principal (tests). Test: a valid staff token to `/api/org/people` on the platform host → 404.
 - [ ] **Pre-authorization middleware** for `/api/platform` and `/api/auth/platform`, before `UseAuthorization`: wrong
@@ -48,7 +48,7 @@ and the tests that prove the boundary both ways.
 - [ ] **Identity separation:** a `Person` whose email equals a `PlatformAdmin.Email` gets 404 on every platform route.
 - [ ] **No CORS for the platform origin** (same-origin after #322; before it the platform is unreachable). Test that
       the platform origin gets no CORS grant on any route.
-- [ ] **Middleware order** as design §5.2, asserted by a pipeline test.
+- [ ] **Middleware order** as design §5.2 (lifecycle gating stays before `UseRateLimiter`, as today), asserted by a pipeline test.
 - [ ] **`GET /api/platform-config`** (public: a `PreAuthAllowlist` entry; host-bound) returns only `{host, spaClientId, tenantId, apiScope}`, so
       the SPA can check its build-time values match the backend's.
 - [ ] User guide: no guide impact.

@@ -3,8 +3,8 @@
 **Epic:** E1 — Platform Core & Exercise Isolation  ·  **Phase:** 1  ·  **Feature ref:** F1.8 (new)
 **World:** staff (a third, platform scope above organizations)  ·  **Issue:** #896
 **Status:** Design decided: Tom accepted all [`PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md) §13
-decisions (D1–D14) as recommended on 2026-12-16. Stories are mirrored to GitHub (`docs/GITHUB_TRACKER.md`) and
-become buildable once Tom gives the go-ahead to merge the design PR.
+decisions (D1–D14) as recommended on 2026-12-16. Stories will be mirrored to GitHub (`docs/GITHUB_TRACKER.md`)
+and become buildable once Tom gives the go-ahead to merge the design PR.
 
 ## Summary
 Dynamis staff get a console of their own, above every customer organization, to list organizations, create
@@ -45,7 +45,7 @@ resistance).
 
 **Estimate:** about **52 developer-days** (≈ 10–11 developer-weeks, ±25%), excluding Dynamis IT's Entra and DNS
 lead time. With the waves in `implementation.md` fanned out over two builders, about **6 calendar weeks**
-from sign-off, of which the console waves wait on #322 being live on UAT. Per-story sizes are in
+from the design PR's merge, of which the console waves wait on #322 being live on UAT. Per-story sizes are in
 `implementation.md`.
 
 ## Dependencies
