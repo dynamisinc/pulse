@@ -1,0 +1,46 @@
+/*
+ * features/weather/components/preview/preview.module.css
+ * The participant-world stage the staff editors' live preview draws (weather-source story 11).
+ * Styled ONLY from skin variables (with neutral fallbacks); it sets its own font, colours and
+ * background so nothing from the staff frame around it can leak in. The headline is shown exactly
+ * as stored (D4-010): no case transform, no truncation.
+ */
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pulse-skin-space, 8px) * 1.5);
+  padding: calc(var(--pulse-skin-space, 8px) * 2);
+  box-sizing: border-box;
+  min-width: 0;
+  background-color: var(--pulse-skin-page, #ffffff);
+  color: var(--pulse-skin-text, #1f2329);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  font-size: var(--pulse-skin-body-size, 1rem);
+  line-height: 1.5;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--pulse-skin-font-head, system-ui, sans-serif);
+  font-size: 1.35rem;
+  line-height: 1.25;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.placeholder {
+  margin: 0;
+  color: var(--pulse-skin-text-muted, #4a5260);
+  font-style: italic;
+}
+
+.hint {
+  margin: 0;
+  padding: calc(var(--pulse-skin-space, 8px) * 1.5);
+  border: var(--pulse-skin-rule-weight, 1px) dashed var(--pulse-skin-rule, #c9ced6);
+  border-radius: var(--pulse-skin-radius, 4px);
+  color: var(--pulse-skin-text-muted, #4a5260);
+}

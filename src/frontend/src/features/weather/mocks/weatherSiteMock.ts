@@ -10,6 +10,7 @@
  *   GET /weather/site?zone=     -> site fixture of that zone (default zone when omitted)
  *   GET /weather/summary?zone=  -> summary fixture of that zone (same rule)
  *   GET /weather/zones          -> the zone list
+ *   GET /weather/zones/staff    -> the staff zone list (story 11 editors)
  *
  * An unknown zone, or any other path, answers a BARE 404 (null body), exactly
  * as the live routes do (XC-001: no oracle between "unknown" and "not yours").
@@ -53,6 +54,14 @@ function route(config: InternalAxiosRequestConfig): [number, unknown] {
   const path = url.pathname.replace(/\/+$/, '')
 
   if (path === '/weather/zones') return [200, WEATHER_ZONE_FIXTURES]
+  if (path === '/weather/zones/staff') {
+    // The staff route: not channel-gated, the zones in the staff shape (id, order, version).
+    const zones = WEATHER_ZONE_FIXTURES.map((zone, index) => ({
+      ...zone, id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+      description: null, sortOrder: index, version: 1,
+    }))
+    return [200, { zones, canAuthor: zones.length > 0, authoringBlockedReason: null }]
+  }
 
   if (path === '/weather/site' || path === '/weather/summary') {
     const requested = zoneParam(config, url)

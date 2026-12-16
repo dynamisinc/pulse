@@ -1,0 +1,97 @@
+/**
+ * features/weather/staff/services/issueUpdate.ts
+ * ---------------------------------------------------------------------------
+ * The issue-update helper's client seam (weather-source story 11 -> story 05).
+ * STAFF world, no UI.
+ *
+ *   POST /api/weather/products/{id}/issue-update   body { action: update | upgrade | cancel }
+ *   -> 200 ChannelContentStaffDto   a DRAFT pre-filled from the original; it never publishes
+ *   -> 409                          an invalid transition (upgrade of a warning; any action on an
+ *                                   expired, cancelled or retracted product)
+ *
+ * The story-05 server route is not live yet, so with mock data on (`USE_MOCK_DATA`, the one flip
+ * point every service uses) the helper is answered by the in-memory content mock: it applies the
+ * same transition rules and creates the draft through the content service's `create`, exactly as
+ * the server does through `IContentPublishService.CreateDraftAsync`. With mock data off the call
+ * goes to the real route through the shared axios client. Neither path sends an exercise id or an
+ * acting human (the session supplies both, XC-001, COR-018). A 2xx body that is not a staff
+ * content DTO is rejected (fail closed).
+ */
+
+import axios from 'axios'
+import { api } from '@/core/services/api'
+import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { scenarioNow } from '@/core/clock'
+import { isChannelContentStaffDto, type ChannelContentStaffDto } from '@/features/channels/contract'
+import { getContentService } from '@/features/controller/content/contentService'
+import { availableFollowUps, buildFollowUpDraft, type FollowUpAction } from '../model/followUp'
+
+export type IssueUpdateErrorKind = 'conflict' | 'not-found' | 'forbidden' | 'failed'
+
+export class IssueUpdateError extends Error {
+  readonly kind: IssueUpdateErrorKind
+
+  constructor(kind: IssueUpdateErrorKind, message: string) {
+    super(message)
+    this.name = 'IssueUpdateError'
+    this.kind = kind
+  }
+}
+
+const MESSAGES: Readonly<Record<IssueUpdateErrorKind, string>> = {
+  conflict: 'That follow-up no longer applies to this product (it may be expired, cancelled or already replaced).',
+  'not-found': 'That product could not be found.',
+  forbidden: 'Only a controller can issue a follow-up.',
+  failed: 'The follow-up could not be created. Try again.',
+}
+
+function problemDetail(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null
+  const body: unknown = error.response?.data
+  if (typeof body === 'object' && body !== null && 'detail' in body) {
+    const detail = (body as { detail?: unknown }).detail
+    if (typeof detail === 'string' && detail.trim() !== '') return detail
+  }
+  return null
+}
+
+function toError(error: unknown): IssueUpdateError {
+  if (error instanceof IssueUpdateError) return error
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined
+  const kind: IssueUpdateErrorKind = status === 409 ? 'conflict'
+    : status === 404 ? 'not-found'
+      : status === 401 || status === 403 ? 'forbidden' : 'failed'
+  return new IssueUpdateError(kind, problemDetail(error) ?? MESSAGES[kind])
+}
+
+type Created = Promise<ChannelContentStaffDto>
+
+async function issueUpdateMock(id: string, action: FollowUpAction): Created {
+  const content = getContentService()
+  const original = await content.get(id)
+  const now = scenarioNow()
+  if (!availableFollowUps(original, now).some(option => option.action === action)) {
+    throw new IssueUpdateError('conflict', MESSAGES.conflict)
+  }
+  return content.create(buildFollowUpDraft(original, action, now))
+}
+
+async function issueUpdateLive(id: string, action: FollowUpAction): Created {
+  const response = await api.post<unknown>(
+    `/weather/products/${encodeURIComponent(id)}/issue-update`,
+    { action },
+  )
+  if (!isChannelContentStaffDto(response.data)) {
+    throw new IssueUpdateError('failed', 'The server answered with something this screen cannot read.')
+  }
+  return response.data
+}
+
+/** Creates the follow-up DRAFT for a published product and returns it. Never publishes. */
+export async function issueUpdate(id: string, action: FollowUpAction): Created {
+  try {
+    return USE_MOCK_DATA ? await issueUpdateMock(id, action) : await issueUpdateLive(id, action)
+  } catch (error) {
+    throw toError(error)
+  }
+}
