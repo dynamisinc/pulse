@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Pulse.WebApi.Features.Channels.Alerts;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Tests.Features.Weather.Kinds;
@@ -85,6 +87,73 @@ public sealed class WeatherDeliveryChainHoldTests
         revised.SideEffectWarnings.Should().Contain(WeatherPublishedObserver.SupersededAlertKeptMessage);
     }
 
+    [Fact]
+    public async Task AChainLongerThanTheSnapshotFollows_KeepsTheFirstAlertUp_WhenAMiddleLinkIsRevised()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var chain = await ChainAsync(harness, script, links: 20, failFrom: 1);
+        (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle();
+
+        var revised = await WeatherDeliveryFunnelTests.TryReviseAsync(harness, chain[1], "correction", "Tornado Warning link 2 (corrected)");
+
+        revised.Outcome.Should().Be(ContentPublishOutcome.Ok);
+        (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle(
+            "the head is beyond the snapshot's reach and cannot be judged, so the chain's only alert stays");
+        harness.Logs.Entries.Should().Contain(entry => entry.Event.Id == 7555 && entry.Level == LogLevel.Warning);
+    }
+
+    // ---- M-1: a raise from the preloaded set re-reads first -----------------------------------------------------
+
+    [Fact]
+    public async Task AFunnelRaiseLandingAfterThePreload_IsNotRaisedAgainByTheSweep()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var first = await harness.DraftAsync(WeatherPayloads.Warning(), WarningHeadline);
+        var second = await harness.DraftAsync(WeatherPayloads.Warning(), WarningHeadline);
+        script.FailAllRaises = true;
+        harness.Jump(TimeSpan.FromMinutes(1));
+        await harness.PublishAsync(first);
+        await harness.PublishAsync(second);
+        script.FailAllRaises = false;
+        (await ActiveAsync(harness)).Should().BeEmpty();
+
+        // While the sweep raises the first product it converges, the OTHER product's alert lands from outside the gate (as
+        // the funnel's own raise does): after the sweep's preload, before the sweep reaches that product.
+        var landed = false;
+        script.BeforeRaise = async raise =>
+        {
+            if (landed)
+            {
+                return;
+            }
+
+            landed = true;
+            var other = raise.SourceContentId == first ? second : first;
+            using var scope = harness.InA();
+            await scope.Services.GetRequiredService<AlertService>().RaiseAsync(
+                new AlertRaise
+                {
+                    Severity = raise.Severity,
+                    Headline = raise.Headline,
+                    Href = raise.Href,
+                    SourceChannel = raise.SourceChannel,
+                    SourceContentId = other,
+                    ExpiresScenarioTime = raise.ExpiresScenarioTime,
+                },
+                WeatherDeliveryHarness.Controller);
+        };
+        var issuedBefore = (await harness.EventsAsync()).Count(e => e.EventType == "alert_issued");
+
+        (await harness.Sweeper.SweepAsync()).Should().Be(1, "only the product without an alert is raised");
+
+        landed.Should().BeTrue();
+        (await harness.ActiveAlertsForAsync(first)).Should().ContainSingle();
+        (await harness.ActiveAlertsForAsync(second)).Should().ContainSingle("the landed alert is seen, never doubled");
+        (await harness.EventsAsync()).Count(e => e.EventType == "alert_issued").Should().Be(issuedBefore + 2);
+    }
+
     // ---- W-3: the sweep waits on a held gate, and leaves a disabled outlet alone --------------------------------
 
     [Fact]
@@ -98,7 +167,7 @@ public sealed class WeatherDeliveryChainHoldTests
             services.AddSingleton(gate);
             services.RemoveAll<IAlertRaiser>();
             services.AddScoped<IAlertRaiser>(provider =>
-                new ScriptedAlertRaiser(provider.GetRequiredService<Pulse.WebApi.Features.Channels.Alerts.AlertService>(), script));
+                new ScriptedAlertRaiser(provider.GetRequiredService<AlertService>(), script));
         });
         var warning = await harness.DraftAsync(WeatherPayloads.Warning(), WarningHeadline);
         script.FailRaisesFor.Add(warning);

@@ -211,6 +211,12 @@ internal sealed partial class WeatherAlertConverger
     /// use.</b> Walks <c>SupersededBy</c> from <paramref name="productId"/> towards the in-force head of its chain and returns the
     /// first product on that path that still lacks the alert it should carry. While one exists, <paramref name="productId"/>'s
     /// alert must stay up: it may be the last alert the chain has. Null when nothing on the path lacks its alert.
+    /// <para>
+    /// <b>Fails safe when the chain is longer than the snapshot follows</b> (third fresh review, H-1): if the walk reaches a
+    /// superseder the snapshot did not resolve (the <see cref="MaxChainRounds"/> cap), the head cannot be judged, so the clear
+    /// is held (that superseder is returned) and one Warning is logged (event 7555). An alert kept too long is repaired later;
+    /// a warning dropped is not.
+    /// </para>
     /// </summary>
     /// <param name="snapshot">The site's view.</param>
     /// <param name="productId">The not-in-force product whose alert would be cleared.</param>
@@ -234,6 +240,12 @@ internal sealed partial class WeatherAlertConverger
             }
 
             next = link.SupersededBy?.Source.Item.Id;
+        }
+
+        if (next is { } unresolved && !byId.ContainsKey(unresolved))
+        {
+            LogChainBeyondSnapshot(productId, unresolved, MaxChainRounds);
+            return unresolved;
         }
 
         return null;
@@ -289,6 +301,13 @@ internal sealed partial class WeatherAlertConverger
             : _active.GetValueOrDefault(productId) ?? [];
 
         var keep = Matching(active, desired, row);
+        if (_active is not null && desired is not null && row is not null && keep is null)
+        {
+            // About to raise from the sweep's preloaded set: re-read this one product first (third fresh review, M-1). The
+            // funnel's own raise runs outside the gate and may have landed since the preload; raising again would double it.
+            active = await ReadActiveAsync(productId, now);
+            keep = Matching(active, desired, row);
+        }
 
         // Raise FIRST (CR-A): the wrong or superseded alerts are cleared only once the right one exists.
         var outcome = Outcome.Settled;
@@ -517,6 +536,12 @@ internal sealed partial class WeatherAlertConverger
         Level = LogLevel.Error,
         Message = "Weather alert for product {ProductId} was kept: its superseder {SupersederId} has no alert yet, so an active warning is not left without one.")]
     private partial void LogSupersededAlertKept(Guid productId, Guid supersederId);
+
+    [LoggerMessage(
+        EventId = 7555,
+        Level = LogLevel.Warning,
+        Message = "Weather alert for product {ProductId} was kept: its supersession chain runs past {SupersederId}, beyond the {MaxRounds} extra reads the snapshot follows, so the head could not be checked.")]
+    private partial void LogChainBeyondSnapshot(Guid productId, Guid supersederId, int maxRounds);
 
     [LoggerMessage(
         EventId = 7554,

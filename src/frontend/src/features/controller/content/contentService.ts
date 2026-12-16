@@ -23,7 +23,8 @@
  *   POST   /content-items/{id}/publish      body PublishOptions? -> { item, sideEffectWarnings }
  *   POST   /content-items/{id}/schedule     body { scenarioTime, options? }
  *   POST   /content-items/{id}/unschedule | retract | restore
- *          (retract / restore / revise: the item, plus `sideEffectWarnings` when there are some)
+ *          (schedule / unschedule / retract / restore / revise: the item, plus `sideEffectWarnings`
+ *          when there are some)
  *   POST   /content-items/{id}/revise       body { kind, note?, fields, touchUpdatedStamp? }
  *   POST   /content-items/{id}/feature      body { rank }  (published items only)
  *   GET    /outlets/staff                                       -> StaffOutletDto[]
