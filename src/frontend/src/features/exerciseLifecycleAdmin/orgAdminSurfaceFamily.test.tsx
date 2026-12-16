@@ -155,6 +155,9 @@ beforeEach(() => {
   setStubSession({ role: 'orgAdmin', isLead: false })
   vi.mocked(useSession).mockReset()
   vi.mocked(useRole).mockReset()
+  // #967: no org-scope answer carries over from an earlier case.
+  vi.mocked(isMockSessionOrgScope).mockReset().mockReturnValue(false)
+  vi.mocked(resolveSession).mockReset()
   resetOrgExerciseMocks()
 })
 

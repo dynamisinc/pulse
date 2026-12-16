@@ -381,7 +381,8 @@ export function ExerciseContextProvider({ children }: ExerciseContextProviderPro
       // Only the server's own `/session` can say so; a refresh never takes this path.
       if (origin === 'mount' && mayCommit() && await confirmOrgScope(error)) {
         if (mayCommit()) setState({ kind: 'org' })
-        // Still a rejection: the only mount caller swallows it, and a refresh never gets here.
+        // Still a rejection: both mount callers (the effect and Try again) swallow it, and a
+        // refresh never gets here.
         // The org state is read from the provider's state, never from this promise.
         throw error
       }
