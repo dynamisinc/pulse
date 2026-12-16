@@ -1,7 +1,8 @@
 # Implementation: Platform administration
 
-> Bridge between the stories and orchestration (`docs/FEATURE_ORCHESTRATION_PLAYBOOK.md`). **Not
-> orchestration-ready until `PLATFORM-ADMIN.md` is signed off.** Section references (§n) are to
+> Bridge between the stories and orchestration (`docs/FEATURE_ORCHESTRATION_PLAYBOOK.md`). Its §13
+> decisions were accepted by Tom on 2026-12-16; orchestration-ready once the design PR is merged and the stories
+> are mirrored. Section references (§n) are to
 > [`docs/design/PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md).
 
 ## Per-story tech notes
@@ -43,8 +44,8 @@ Sizes: **S** ≈ 1–2 days, **M** ≈ 3–4 days, **L** ≈ 5–7 days (build +
 
 | Story | Stack | Files it owns | Depends-on | Can-run-with | Wave | Effort |
 |-------|-------|---------------|------------|--------------|------|--------|
-| 01 Foundation + closed-by-default guards **[Tier-2]** | backend + frozen types | entities, migration, `Session.cs`, `PlatformAuditWriter`, `SessionAuthorizationExtensions.cs`, `SessionHolderStanding.cs`, `SessionIssuer.cs`, `SessionDto.cs`, `ExerciseRealtimeHub.cs` (kind allow-list), `sessionResolver.ts` arm | sign-off, orchestrator clearance (§9) | 13 | P1 | L (6d) |
-| 13 Host + Entra setup **[Tier-2]** | infra + docs | `infrastructure/*`, runbooks | sign-off; Dynamis IT | 01, 02, 03 | P1 | M (4d + IT lead time) |
+| 01 Foundation + closed-by-default guards **[Tier-2]** | backend + frozen types | entities, migration, `Session.cs`, `PlatformAuditWriter`, `SessionAuthorizationExtensions.cs`, `SessionHolderStanding.cs`, `SessionIssuer.cs`, `SessionDto.cs`, `ExerciseRealtimeHub.cs` (kind allow-list), `sessionResolver.ts` arm | design PR merged, orchestrator clearance (§9) | 13 | P1 | L (6d) |
+| 13 Host + Entra setup **[Tier-2]** | infra + docs | `infrastructure/*`, runbooks | design PR merged; Dynamis IT | 01, 02, 03 | P1 | M (4d + IT lead time) |
 | 02 Entra exchange **[Tier-2]** | backend | `Features/Platform/SignIn/*` | 01 | 03 | P2 | M (4d) |
 | 03 Gate + isolation **[Tier-2]** | backend + infra | `Features/Platform/PlatformAdminAuthorizationFilter.cs`, `PlatformCallerContext.cs`, platform pre-auth middleware, host branch in `SessionAuthenticationMiddleware`, `PulseForwardedHeadersExtensions.cs` (host), reserved hosts in `ExerciseHostName`/`HostExerciseResolver`, arch + matrix tests | 01 | 02 | P2 | L (5d) |
 | 04 Org reads | backend | `Features/Platform/Organizations/PlatformOrganizationQueries.cs` + DTOs | 03 | 05, 06, 07 | P3 | M (3d) |

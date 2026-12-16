@@ -2,9 +2,9 @@
 
 **Epic:** E1 — Platform Core & Exercise Isolation  ·  **Phase:** 1  ·  **Feature ref:** F1.8 (new)
 **World:** staff (a third, platform scope above organizations)  ·  **Issue:** #896
-**Status:** Design draft for Tier-2 sign-off. **No story is ready to build until Tom signs off
-[`PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md) and its §13 decisions.** Stories are mirrored to GitHub
-only after that (`docs/GITHUB_TRACKER.md`).
+**Status:** Design decided: Tom accepted all [`PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md) §13
+decisions (D1–D14) as recommended on 2026-12-16. Stories are mirrored to GitHub (`docs/GITHUB_TRACKER.md`) and
+become buildable once Tom gives the go-ahead to merge the design PR.
 
 ## Summary
 Dynamis staff get a console of their own, above every customer organization, to list organizations, create
@@ -20,7 +20,7 @@ new in E1 §F1.8. Closes the gap COR-077 left open (first org admin in productio
 resistance).
 
 ## Design references
-- [`docs/design/PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md) — this feature's design (draft). Section
+- [`docs/design/PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md) — this feature's design (decisions accepted 2026-12-16). Section
   numbers below (§n) refer to it.
 - [`docs/design/ADMIN-IDENTITY-MODEL.md`](../../design/ADMIN-IDENTITY-MODEL.md) §1.2, §7, §8.2 (amended with
   pointers to the above).
@@ -49,8 +49,8 @@ from sign-off, of which the console waves wait on #322 being live on UAT. Per-st
 `implementation.md`.
 
 ## Dependencies
-- **Sign-off** of `PLATFORM-ADMIN.md` and its §13 decisions (D1 changes stories 02, 10 and 13 substantially
-  if Tom picks password + TOTP instead of Entra).
+- ~~Sign-off of the §13 decisions~~ **done:** D1–D14 accepted as recommended (Tom, 2026-12-16), including
+  D1 Entra SSO, so stories 02, 10 and 13 stand as written. The design PR's merge go-ahead is still pending.
 - **#322** (same-origin) before stories 10–12 deploy anywhere: the host binding (§5.2) needs the API to see the
   real host, safely (story 03 adds the trusted forwarded host on top of identity-auth-roles 18 / #480).
 - **#895** (staff email through ACS) before any *production* organization is provisioned through the console

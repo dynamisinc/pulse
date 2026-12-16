@@ -1,6 +1,6 @@
 # PLATFORM-ADMIN — the Dynamis platform scope above organizations
 
-**Status:** **DRAFT for Tier-2 sign-off (Tom)**. Nothing here is built. · **Date:** 2026-12-16 · **Issue:** #896
+**Status:** **DECIDED (Tier-2, Tom, 2026-12-16): all §13 decisions D1–D14 accepted as recommended.** Merge of the design PR waits for Tom's go-ahead. Nothing here is built. · **Date:** 2026-12-16 · **Issue:** #896
 **Amends:** [`ADMIN-IDENTITY-MODEL.md`](ADMIN-IDENTITY-MODEL.md) §1.2 (session kinds), §7 (route families,
 provisioning) and §8.2 (role matrix). That doc links here; where the two disagree, this doc wins for the
 platform scope only.
@@ -9,12 +9,12 @@ so organizations are created and managed from a screen instead of the bootstrap-
 routes stay as break-glass.
 **Stories:** [`docs/features/platform-admin/`](../features/platform-admin/feature.md).
 **Reviews folded:** the `code-review` agent, a Sonnet cold review, and a Sonnet re-review of the folds, all 2026-12-16 (§12).
-**Open decisions:** §13.
+**Decisions:** §13 (all accepted, Tom, 2026-12-16).
 
 > **How to read this.** §1 says what exists today. §2 to §10 each make a decision and give the reason.
 > §11 is the threat model and §12 the review record. §13 lists what Tom still has to decide, each with a
-> recommendation. The text assumes the recommended answer to every §13 item; a different answer changes
-> only the sections that item names.
+> recommendation. Tom accepted every recommendation on 2026-12-16, so the text, which was written assuming
+> them, stands as decided.
 
 ---
 
@@ -641,9 +641,13 @@ the all-hosts claim scoped to after #322, and the SWA overwrite check (story 13)
 
 ---
 
-## 13. Open decisions for Tom
+## 13. Decisions — record (Tom, 2026-12-16)
 
-| # | Decision | Options | Recommendation |
+**All fourteen accepted as recommended.** Tom, 2026-12-16: "accept all the platform-admin recommendations"
+(relayed by the orchestrating session; noted on #896). The *Recommendation* column below is therefore the
+decision.
+
+| # | Decision | Options | Recommendation (**accepted**, Tom, 2026-12-16) |
 |---|---|---|---|
 | **D1** | **Sign-in for platform admins** | (a) Entra ID SSO in the Dynamis tenant, MFA by conditional access, grant by app role; (b) Pulse password + mandatory TOTP, grant by a Pulse table; (c) keep the Dynamis allowlist provider | **(a).** Offboarding, MFA and PIM come from Entra; Pulse has no MFA to reuse. Needs Dynamis IT for registrations and two conditional-access policies per environment. **Also:** no production organization is provisioned through the console until #895's mailer is on |
 | **D2** | **Recover an org with no working admin** | (a) no route in v1, console or ops; (b) in the console, only when no org admin is active, with reason, step-up and dual audit | **(a).** It is the action that lets a platform admin appoint an org admin of a used customer org, i.e. reach their content. Handle the first real case as its own story, with the customer's written request |

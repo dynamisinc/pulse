@@ -4,7 +4,7 @@
 **Source:** [`NEXT-WAVE-SESSION-BRIEF.md`](../NEXT-WAVE-SESSION-BRIEF.md) Part B1 decisions and Part C2 "Phase A".
 **Consumers:** `identity-auth-roles`, `exercise-build-golive`, `persona-management`, `exercise-lifecycle-admin`,
 `easy-login`. Sessions B (tablet role guards) and C (engine schema timing) read §9.
-**Amended 2026-12-16 (#896, draft for sign-off):** a **platform scope above organizations** for Dynamis staff
+**Amended 2026-12-16 (#896; decisions accepted by Tom, 2026-12-16):** a **platform scope above organizations** for Dynamis staff
 is designed in [`PLATFORM-ADMIN.md`](PLATFORM-ADMIN.md). It adds a fourth session kind (`platform`), a
 `PlatformAdmin` principal outside every tenant, an `/api/platform/*` route family on its own host, and a
 `platformAdmin` column in the role matrix (§1.2, §7, §8.2 below each carry a pointer). It changes nothing

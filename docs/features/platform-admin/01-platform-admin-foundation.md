@@ -67,7 +67,7 @@ Sign-in (02), routes and host binding (03), org standing in `HolderPermits` (06 
 `ExerciseRealtimeHub.cs:180`. Keep `platformAdmin` out of `ExerciseRole` and `OrgRole` in C# and TS.
 
 ## Dependencies
-Sign-off; orchestrator clearance of §9.
+Design decisions accepted (Tom, 2026-12-16); design PR merged; orchestrator clearance of §9.
 
 ## Tests
 `PlatformAdminSchemaTests`, `PlatformAuditWriterTests`, `FallbackPolicyKindTests`, `EndpointPolicyTableTests`,

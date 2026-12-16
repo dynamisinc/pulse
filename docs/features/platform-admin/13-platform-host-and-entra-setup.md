@@ -42,7 +42,7 @@ it is Dynamis IT's work with lead time, so it starts in the first wave.
 Production go-live (its own checklist once #895's mailer is on, D1).
 
 ## Dependencies
-Sign-off; Dynamis IT; #322 for hosting.
+Design decisions accepted (Tom, 2026-12-16); design PR merged; Dynamis IT; #322 for hosting.
 
 ## Tests
 The smoke test above; bicep what-if in CI.
