@@ -184,6 +184,12 @@ sent" (`emailed: false`). On the CR-001 paths the link was not returned either, 
 identity's send role takes about 10 minutes to propagate after the first deploy; until then every send fails with a
 `credential` status in the log.
 
+**Forgot password under throttling (accepted, follow-up tracked).** Each forgot-password request issues a new link and
+voids the earlier one. A person who presses it several times while the sender is throttled can be left with no working
+link: the earlier emails were voided and the last one was not sent. It is bounded: forgot-password allows **3 requests
+per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request. The admin **Reset
+link** works as a fallback. A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
+
 **Logs.** A failed send logs the template and the outcome (`Credential email not sent (template StaffInvite, outcome
 RateLimited)`) and the transport's status (`Link email send failed: acs-email-send -> 429`). Never the recipient, the
 subject, the body, the link or the token.
