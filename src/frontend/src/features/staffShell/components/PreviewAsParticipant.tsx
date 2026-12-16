@@ -215,6 +215,8 @@ export function PreviewAsParticipant() {
           component="section"
           aria-label={PREVIEW_REGION_LABEL}
           data-testid="preview-frame"
+          // The participant world starts here: the staff shell's focus rule stops at this edge.
+          data-participant-preview=""
           sx={{
             width: '100%',
             maxWidth: PREVIEW_FRAME_FULL_WIDTH_PX,

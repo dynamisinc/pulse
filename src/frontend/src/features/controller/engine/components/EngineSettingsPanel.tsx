@@ -94,6 +94,7 @@ import {
 } from '../hooks/useEngineSettings'
 // D5 dark operator-chrome tokens (matches `ReviewQueue`'s/`EngineControlBar`'s `chrome`).
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { staffFlyoutCloseButtonSx, staffFlyoutPanelSx } from '@/features/staffShell/staffFlyout'
 import { useCanControl } from '../../access'
 import { LEAD_ONLY_RAISE_REASON, usePermissions } from '@/core/auth'
@@ -335,6 +336,7 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
       sx={{
         ...staffFlyoutPanelSx(PANEL_WIDTH_PX),
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         borderLeft: `1px solid ${chrome.line}`,
         fontFamily: "'Figtree', system-ui, sans-serif",
@@ -647,6 +649,7 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
                     fontWeight: 700,
                     color: chrome.ink,
                     bgcolor: chrome.card,
+                    ...darkChromeFocusScope,
                     border: `1px solid ${chrome.blue}`,
                     borderRadius: '7px',
                     cursor: providerLeverControlsDisabled || !isLead ? 'not-allowed' : 'pointer',
@@ -675,6 +678,7 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
                     fontWeight: 700,
                     color: chrome.ink,
                     bgcolor: chrome.card,
+                    ...darkChromeFocusScope,
                     border: `1px solid ${chrome.line}`,
                     borderRadius: '7px',
                     cursor: providerLeverControlsDisabled || settings.alreadyFake ? 'not-allowed' : 'pointer',

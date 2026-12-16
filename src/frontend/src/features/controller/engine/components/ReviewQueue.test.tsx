@@ -27,6 +27,7 @@ import { resetTelemetryBuffer } from '@/core/telemetry'
 import { listPosts } from '@/features/social'
 import { postStore } from '@/features/social/services/postStore'
 import { reviewStore } from '../services/reviewStore'
+import { staffFocusOutline } from '@/theme/focusRing'
 import { ReviewQueue, type ReviewQueueEditSlotProps } from './ReviewQueue'
 
 // Demo-feedback story 11 (DF-14): the console's write controls render only for a controller
@@ -230,3 +231,25 @@ function renderTestEditSlot({ initialText, onSubmit }: ReviewQueueEditSlotProps)
     </div>
   )
 }
+
+describe('ReviewQueue — keyboard focus is an outline, not a shadow (#932)', () => {
+  it('the card carries the staff ring on :focus-visible and no focus shadow', async () => {
+    await renderQueue(<ReviewQueue />)
+    const card = cardById('draft-fulco-reassure')
+    expect(card).toHaveAttribute('tabindex', '0')
+
+    // The old cue was a 2px translucent box-shadow on the current card.
+    expect(getComputedStyle(card).boxShadow).toMatch(/^(none)?$/)
+
+    // jsdom does not match :focus-visible, so read the rule emotion emitted for the card's class.
+    const cardClass = Array.from(card.classList).find(name => name.startsWith('css-'))
+    expect(cardClass).toBeDefined()
+    const css = Array.from(document.querySelectorAll('style'))
+      .map(tag => tag.textContent ?? '')
+      .join('\n')
+      .replace(/\s+/g, '')
+    expect(css).toContain(
+      `.${cardClass}:focus-visible{outline:${staffFocusOutline.replace(/\s+/g, '')};outline-offset:2px;}`,
+    )
+  })
+})

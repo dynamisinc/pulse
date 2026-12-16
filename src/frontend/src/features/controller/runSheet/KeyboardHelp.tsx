@@ -9,6 +9,7 @@
 
 import { Box } from '@mui/material'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RUN_SHEET_SHORTCUTS } from './runSheetShortcuts'
 import { useCanControl } from '../access'
 
@@ -35,6 +36,7 @@ export function KeyboardHelp({ id }: KeyboardHelpProps) {
         border: `1px solid ${chrome.cardBorder}`,
         borderRadius: '8px',
         bgcolor: chrome.card,
+        ...darkChromeFocusScope,
         fontSize: 12,
         color: chrome.inkMuted,
       }}

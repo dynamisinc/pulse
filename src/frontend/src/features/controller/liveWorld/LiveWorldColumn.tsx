@@ -150,6 +150,7 @@ import { useLiveWorldUnread, useMarkReadWhenSeen } from './useLiveWorldUnread'
 import { usePublishPaneBadge } from '../console/paneBadges'
 import { useCanControl } from '../access'
 import { COARSE_TARGET_SX } from '../consoleTouch'
+import { navyFocusScope } from '@/theme/focusRing'
 
 /** A scroll offset (px) at or below which the list counts as "at the top". */
 const TOP_THRESHOLD_PX = 4
@@ -586,6 +587,8 @@ function LiveWorldPanel({
           bgcolor: liveWorldTokens.barBackground,
           borderBottom: `1px solid ${liveWorldTokens.barBorder}`,
           color: liveWorldTokens.barText,
+          // Navy bar: the staff focus ring goes white here (#932).
+          ...navyFocusScope,
         }}
       >
         <FontAwesomeIcon icon={faTowerBroadcast} aria-hidden="true" />

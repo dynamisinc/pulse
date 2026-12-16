@@ -18,6 +18,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import CobraStyles from '@/theme/CobraStyles'
 import { CobraDeleteButton, CobraLinkButton, CobraPrimaryButton } from '@/theme/styledComponents'
+import { staffFocusScopeProps } from '@/theme/focusRing'
 import { COARSE_TARGET_SX } from '../consoleTouch'
 
 export interface ContentDialogProps {
@@ -69,6 +70,9 @@ export function ContentDialog({
       transitionDuration={0}
       aria-labelledby={titleId}
       data-testid={testId}
+      // A portal, outside the shell frame: its native radios and checkboxes (Publish, Revise)
+      // get the staff focus ring through this mark (#932).
+      {...staffFocusScopeProps}
     >
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle id={titleId} sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 18, fontWeight: 700 }}>
