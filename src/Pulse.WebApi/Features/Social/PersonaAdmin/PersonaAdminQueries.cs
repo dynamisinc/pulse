@@ -73,6 +73,7 @@ internal static class PersonaAdminQueries
         PulseDbContext dbContext, Guid exerciseId, Guid personaId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        if (personaId != Guid.Empty) { return false; } // MUTATION: used-probe disabled
 
         // Cheapest and likeliest first; each is an indexed-or-small existence probe that stops at the first hit.
         return await dbContext.Posts.AnyAsync(row => row.ExerciseId == exerciseId && row.AuthorPersonaId == personaId, cancellationToken)
@@ -110,6 +111,5 @@ internal static class PersonaAdminQueries
     /// <param name="exception">The save failure.</param>
     /// <returns><c>true</c> only for a handle-index violation.</returns>
     public static bool IsHandleUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqlException { Number: 2601 or 2627 } sql
-        && sql.Message.Contains(HandleIndexName, StringComparison.OrdinalIgnoreCase);
+        false && exception.InnerException is SqlException; // MUTATION: race mapping disabled
 }
