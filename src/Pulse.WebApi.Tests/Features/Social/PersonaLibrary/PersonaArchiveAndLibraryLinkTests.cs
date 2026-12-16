@@ -199,7 +199,7 @@ public sealed class PersonaArchiveAndLibraryLinkTests
     public async Task SaveToLibrary_AsPlanner_Is201_InTheOrganization_ThenATakenHandleIs409_AndAControllerIs403()
     {
         var exercise = await _seeder.SeedExerciseAsync();
-        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id, handle: $"lib_{Guid.NewGuid():N}"[..24]); // fits the 30-character library rule
         await using (var db = _fixture.CreateContext())
         {
             var row = await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == persona);
