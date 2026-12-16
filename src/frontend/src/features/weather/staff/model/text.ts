@@ -45,7 +45,15 @@ export function cleanBlock(value: string): string {
   return value.replace(/\r\n?/g, '\n').replace(INVISIBLE_BLOCK, '')
 }
 
-/** Length in code points, the unit the server's limits use. */
+/**
+ * Length in UTF-16 units: what the server's weather payload reader counts for every cleaned
+ * string (`cleaned.Length`), so an emoji is 2 here. Only the post text is counted in code points.
+ */
+export function units(value: string): number {
+  return value.length
+}
+
+/** Length in code points: the unit the server uses for the post text only. */
 export function codePoints(value: string): number {
   return Array.from(value).length
 }

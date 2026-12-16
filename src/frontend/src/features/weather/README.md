@@ -131,7 +131,7 @@ The participant half of the live preview lives OUTSIDE it, in `components/previe
 | `staff/ProductEditor.tsx`, `ForecastEditor.tsx` | The two kind editors (F17's `ContentKindEditorProps` contract; read-only = controls absent; remounted per `draftEpoch`). |
 | `staff/model/productModel.ts`, `forecastModel.ts` | Form <-> payload and client validation that MATCHES story 01 (parity tables against the contract guards). Payloads are exactly story 01's staff key list. |
 | `staff/model/deliveryModel.ts`, `staff/deliveryOptions/` | Alert band text (read-only, from the type), locked alert for a warning, `@WeatherDesk` post (default = headline verbatim, 280 cap, Q2 default). Persisted in the payload `delivery` block. |
-| `staff/components/` | `ImageryField` (alt text first; image/video only), `ZonePicker` (over `useZones`), `ScenarioTimeField` (scenario / wall pair), `ConditionPicker` (icon + text), `PreviewFrame`, `FollowUpActions`. |
+| `staff/components/` | `ImageryField` (alt text first; image/video only), `ZonePicker` (over `useStaffZones`, the staff zone route), `ScenarioTimeField` (scenario / wall pair), `ConditionPicker` (icon + text), `PreviewFrame`, `FollowUpActions`. |
 | `staff/model/followUp.ts`, `services/issueUpdate.ts`, `hooks/useIssueUpdate.ts` | Follow-up actions (Update, Upgrade to warning, Cancel) over story 05's `POST /api/weather/products/{id}/issue-update`; answered by the in-memory content mock until that route is live (`USE_MOCK_DATA`). |
 
 Rules worth knowing:

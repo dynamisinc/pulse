@@ -202,6 +202,49 @@ describe('the write-side alert lock (D4-011)', () => {
   })
 })
 
+describe('a disabled post (cold review M1)', () => {
+  it('writes no post text, even an over-long one, and keeps it in the form', () => {
+    const long = 'x'.repeat(WEATHER_LIMITS.postTextMaxCodePoints + 20)
+    const form = readProductForm(
+      basePayload({ delivery: { raiseAlert: true, post: { enabled: true, text: long } } }), TZ)
+    const off = writeProductPayload({ ...form, postEnabled: false }, TZ)
+    expect((off.delivery as { post: { text: string | null } }).post.text).toBeNull()
+    expect(form.postText).toBe(long)
+    const on = writeProductPayload({ ...form, postEnabled: true }, TZ)
+    expect((on.delivery as { post: { text: string | null } }).post.text).toBe(long)
+  })
+})
+
+describe('an all-tags IBW on a non-warning (cold review M2)', () => {
+  it('is written as null, not as a block the server rejects as empty', () => {
+    const form = readProductForm(basePayload({
+      productType: 'watch', ibw: { what: '<b></b>', where: '<i> </i>', when: '<b></b>', impacts: '<u></u>' },
+    }), TZ)
+    expect(writeProductPayload(form, TZ).ibw).toBeNull()
+  })
+})
+
+describe('lengths in the server\'s units (cold review L1)', () => {
+  const emoji = '\u{1F32A}'
+  it('an IBW field counts UTF-16 units: 500 emoji is 1000 units (ok), 501 is not', () => {
+    const at = (n: number) => validateProduct(subject(basePayload({
+      ibw: { what: emoji.repeat(n), where: 'x', when: 'x', impacts: 'x' },
+    })))
+    expect(at(WEATHER_LIMITS.ibwFieldMaxLength / 2).some(p => p.field === 'ibw.what')).toBe(false)
+    expect(at(WEATHER_LIMITS.ibwFieldMaxLength / 2 + 1).some(p => p.field === 'ibw.what')).toBe(true)
+  })
+
+  it('the post text still counts code points: 280 emoji is fine', () => {
+    const ok = validateProduct(subject(basePayload({
+      delivery: {
+        raiseAlert: true,
+        post: { enabled: true, text: emoji.repeat(WEATHER_LIMITS.postTextMaxCodePoints) },
+      },
+    })))
+    expect(ok.some(p => p.field === 'delivery.post')).toBe(false)
+  })
+})
+
 describe('measuring like the server (tags stripped, then trimmed)', () => {
   it('an IBW field that is only a tag is empty, so a warning is not ready', () => {
     const tagged = basePayload({ ibw: { what: '<b></b>', where: 'x', when: 'x', impacts: 'x' } })

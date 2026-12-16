@@ -42,7 +42,7 @@ import {
 } from '@/features/weather/contract'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { alertLocked, alertSkipped, defaultDelivery, POST_TEXT_MAX } from './deliveryModel'
-import { codePoints, measured } from './text'
+import { codePoints, measured, units } from './text'
 
 export interface ProductForm {
   readonly productType: WeatherProductType | ''
@@ -118,7 +118,7 @@ export function actionLines(actionsText: string): string[] {
 }
 
 const ibwBlank = (ibw: WeatherIbw): boolean =>
-  [ibw.what, ibw.where, ibw.when, ibw.impacts].every(part => part.trim() === '')
+  [ibw.what, ibw.where, ibw.when, ibw.impacts].every(part => measured(part) === '')
 
 function isoOf(local: string, timeZone: string): string {
   const instant = zonedLocalToInstant(local, timeZone)
@@ -130,7 +130,10 @@ export function deliveryOf(form: ProductForm): WeatherDelivery {
   const raise = alertSkipped(form.action)
     ? false
     : alertLocked(form.productType, form.action) ? true : form.raiseAlert
-  return { raiseAlert: raise, post: { enabled: form.postEnabled, text: form.postText } }
+  // A disabled post sends no text (the server checks the length either way, and a hidden field
+  // cannot be fixed); the typed text stays in the form, so ticking the post again restores it.
+  const text = form.postEnabled ? form.postText : null
+  return { raiseAlert: raise, post: { enabled: form.postEnabled, text } }
 }
 
 /** The staff payload for a form (see the header: exactly story 01's key list). */
@@ -269,7 +272,7 @@ export function validateProduct(
   for (const key of IBW_KEYS) {
     const value = ibwText(key)
     const field = `ibw.${key}`
-    if (codePoints(value) > WEATHER_LIMITS.ibwFieldMaxLength) {
+    if (units(value) > WEATHER_LIMITS.ibwFieldMaxLength) {
       add(field, `${IBW_LABELS[key]} is over ${WEATHER_LIMITS.ibwFieldMaxLength} characters.`)
     } else if (value === '' && type === 'warning') {
       add(field, `A warning needs ${IBW_LABELS[key]}.`)
@@ -282,7 +285,7 @@ export function validateProduct(
   if (actions.length > WEATHER_LIMITS.maxActions) add('actions', PRODUCT_MESSAGES.actionsTooMany)
   actions.forEach((entry, index) => {
     const text = typeof entry === 'string' ? measured(entry) : ''
-    if (text === '' || codePoints(text) > WEATHER_LIMITS.actionMaxLength) {
+    if (text === '' || units(text) > WEATHER_LIMITS.actionMaxLength) {
       add('actions', `Action ${index + 1} must be 1 to ${WEATHER_LIMITS.actionMaxLength} characters.`)
     }
   })

@@ -41,7 +41,7 @@
  * `features/staffShell` is the staff frame and legitimately imports all of this.
  */
 import { describe, expect, it } from 'vitest'
-import { findViolations } from '@/test/twoWorlds'
+import { extractImportSpecifiers, findViolations } from '@/test/twoWorlds'
 
 // The forbidden-specifier list, the specifier parser and `findViolations` live in the
 // test-only `@/test/twoWorlds` so `theme/cobraTheme.contrast.test.ts` (demo-feedback 25)
@@ -106,6 +106,21 @@ describe('Two-worlds separation — the participantAdmin forbidden specifier (ea
     './components/ParticipantAdminFlyout',
   ])('does not flag the unrelated shell module %s', specifier => {
     expect(violationsFor(specifier)).toEqual([])
+  })
+})
+
+describe('Two-worlds separation — re-exports are imports (cold review L2)', () => {
+  it.each([
+    ["export { Button } from '@/theme/styledComponents'", '@/theme/styledComponents'],
+    ["export * from '../staff/ProductEditor'", '../staff/ProductEditor'],
+    ["export * as Staff from '@/theme/cobraTheme'", '@/theme/cobraTheme'],
+    ["export type { T } from '@/features/weather/staff/model/text'", '@/features/weather/staff/model/text'],
+  ])('finds the specifier in %s', (source, specifier) => {
+    expect(extractImportSpecifiers(source)).toEqual([specifier])
+  })
+
+  it('does not match an export with no from clause', () => {
+    expect(extractImportSpecifiers('export const a = 1\nexport { a as b }')).toEqual([])
   })
 })
 

@@ -69,8 +69,8 @@ import {
   type ProductForm,
 } from './model/productModel'
 import { humanize, zoneSlugsOf } from './model/lookups'
-import { PLAIN_TEXT_HINT, cleanBlock, codePoints, measured } from './model/text'
-import { useZones } from '../hooks/useZones'
+import { PLAIN_TEXT_HINT, cleanBlock, codePoints, measured, units } from './model/text'
+import { useStaffZones } from './hooks/useStaffZones'
 
 const ACTION_LABELS: Readonly<Record<WeatherProductAction, string>> = {
   new: 'New product',
@@ -84,7 +84,7 @@ const FALLBACK_OUTLET = { slug: 'weather-desk', skinKey: WEATHER_DESK_SKIN_KEY, 
 function ProductEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, mode, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
-  const zones = useZones()
+  const zones = useStaffZones()
   const lookup = useLibraryAssetLookup()
   const published = useContentList({ channel: 'weather', outletId: '', status: 'published', kind: 'weather_product' })
   const [form, setForm] = useState<ProductForm>(() => readProductForm(draft.payload, timeZone))
@@ -322,7 +322,7 @@ function ProductEditorForm(props: ContentKindEditorProps) {
                   error={message !== null}
                   helperText={message
                     ? <ProblemText message={message} />
-                    : `${codePoints(measured(form.ibw[key]))} of ${WEATHER_LIMITS.ibwFieldMaxLength}. ${PLAIN_TEXT_HINT}`}
+                    : `${units(measured(form.ibw[key]))} of ${WEATHER_LIMITS.ibwFieldMaxLength}. ${PLAIN_TEXT_HINT}`}
                   onChange={event => {
                     commit({ ibw: { ...form.ibw, [key]: cleanBlock(event.target.value) } })
                   }}

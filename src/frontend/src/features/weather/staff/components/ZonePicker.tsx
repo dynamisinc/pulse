@@ -1,7 +1,7 @@
 /**
  * features/weather/staff/components/ZonePicker.tsx
  * ---------------------------------------------------------------------------
- * Zone choice for the weather editors (weather-source story 11; zones come from `useZones`,
+ * Zone choice for the weather editors (weather-source story 11; zones come from `useStaffZones`,
  * story 03, over story 02's `GET /api/weather/zones`). STAFF world.
  *
  *  - `ZoneChecklist` (product): 1..12 zones, a labelled checkbox group; a chosen slug that is no
@@ -22,9 +22,12 @@ import type { UseZonesResult } from '../../hooks/useZones'
 import { NativeSelect } from './NativeSelect'
 import { ProblemText } from './FieldProblem'
 
-/** Zones and the forecast read sit behind the weather channel: a bare 404 means it is off. */
+/**
+ * The clone reads the participant site, which sits behind the weather channel: a bare 404 means it
+ * is off. (Zones do NOT: they come from the staff route.)
+ */
 export const CHANNEL_OFF_HINT =
-  'Turn on the weather channel to load zones and forecasts. They cannot be read while it is off.'
+  'Turn on the weather channel to copy a forecast. The current forecast cannot be read while it is off.'
 
 export const ADD_ZONE_FIRST =
   'There are no weather zones yet. Add a zone first: a product or forecast needs at least one.'
@@ -32,15 +35,6 @@ export const ADD_ZONE_FIRST =
 function ZoneState({ zones }: { readonly zones: UseZonesResult }) {
   if (zones.status === 'loading') {
     return <Box role="status" sx={{ fontSize: 13 }}>Loading zones</Box>
-  }
-  if (zones.status === 'not-found') {
-    return (
-      <Box role="alert" data-testid="weather-zones-channel-off" sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
-        <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
-        {CHANNEL_OFF_HINT}
-        <ContentButton label="Retry" icon={faRotateRight} onClick={() => void zones.refetch()} />
-      </Box>
-    )
   }
   if (zones.status === 'error') {
     return (

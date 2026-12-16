@@ -1,5 +1,5 @@
 /**
- * Weather story 11, AC "Product editor": zones from `useZones`, "add a zone first" when the
+ * Weather story 11, AC "Product editor": zones from `useStaffZones`, "add a zone first" when the
  * exercise has none, a retry when the zone read fails, and a stale slug is shown, not dropped.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,21 +15,14 @@ import { EditorHost, blank, heldPayload, weatherOutlet } from './staffTestKit'
 const zones = vi.hoisted(() => ({
   next: { kind: 'zones', list: [] as WeatherZoneDto[] } as
     | { kind: 'zones', list: WeatherZoneDto[] }
-    | { kind: 'fail' }
-    | { kind: 'missing' },
+    | { kind: 'fail' },
 }))
 
-vi.mock('../services/weatherSiteService', async importOriginal => {
-  const original = await importOriginal<typeof import('../services/weatherSiteService')>()
-  return {
-    ...original,
-    fetchWeatherZones: () => {
-      if (zones.next.kind === 'fail') return Promise.reject(new Error('down'))
-      if (zones.next.kind === 'missing') return Promise.resolve({ status: 'not-found' as const })
-      return Promise.resolve({ status: 'found' as const, data: zones.next.list })
-    },
-  }
-})
+vi.mock('./services/staffZones', () => ({
+  fetchStaffZones: () => (zones.next.kind === 'fail'
+    ? Promise.reject(new Error('down'))
+    : Promise.resolve(zones.next.list)),
+}))
 
 beforeEach(() => {
   resetContentMock()
@@ -69,16 +62,6 @@ describe('a zone typed in by the controller that is not listed', () => {
     await open('weather_product')
     await screen.findByTestId('zone-harbor-point')
     expect(screen.getByTestId('product-readiness')).not.toHaveTextContent('Not a zone')
-  })
-})
-
-describe('when the weather channel is off (the zone read is a bare 404)', () => {
-  it('says to turn the channel on, in plain words, with a retry (L-5)', async () => {
-    zones.next = { kind: 'missing' }
-    await open('weather_product')
-    expect(await screen.findByTestId('weather-zones-channel-off'))
-      .toHaveTextContent('Turn on the weather channel to load zones and forecasts.')
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 })
 

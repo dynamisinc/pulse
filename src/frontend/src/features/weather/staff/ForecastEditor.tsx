@@ -6,7 +6,7 @@
  * read-only rule, `draftEpoch` handling and validation display as `ProductEditor` (read that
  * header; this one only notes the differences).
  *
- *  - ZONE: one zone per forecast (from `useZones`, "add a zone first" when none).
+ *  - ZONE: one zone per forecast (from `useStaffZones`, "add a zone first" when none).
  *  - CURRENT CONDITIONS and 1..14 PERIODS: numbers are held as text while typing; a period is a
  *    single temperature or a high / low pair; the condition code is picked with icon + text
  *    (`ConditionPicker`). Observed time is scenario time with the scenario / wall pair.
@@ -44,7 +44,7 @@ import { WEATHER_LIMITS } from '@/features/weather/contract'
 import { ForecastPreview } from '../components/preview'
 import { WEATHER_DESK_SKIN_KEY } from '../skin/weatherDeskTokens'
 import { fetchWeatherSite } from '../services/weatherSiteService'
-import { useZones } from '../hooks/useZones'
+import { useStaffZones } from './hooks/useStaffZones'
 import { ConditionPicker } from './components/ConditionPicker'
 import { ProblemText, ReadinessSummary, ServerValidation } from './components/FieldProblem'
 import { ImageryField } from './components/ImageryField'
@@ -63,7 +63,7 @@ import {
   type PeriodForm,
 } from './model/forecastModel'
 import { zoneSlugsOf } from './model/lookups'
-import { PLAIN_TEXT_HINT, cleanBlock, cleanLine, codePoints } from './model/text'
+import { PLAIN_TEXT_HINT, cleanBlock, cleanLine, codePoints, measured, units } from './model/text'
 
 const FALLBACK_OUTLET = { slug: 'weather-desk', skinKey: WEATHER_DESK_SKIN_KEY, skinOverrides: null } as const
 
@@ -86,7 +86,7 @@ function isBlankForm(form: ForecastForm): boolean {
 function ForecastEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
-  const zones = useZones()
+  const zones = useStaffZones()
   const [form, setForm] = useState<ForecastForm>(() => readForecastForm(draft.payload, timeZone))
   const [storedZones] = useState<readonly string[]>(() => (form.zoneSlug === '' ? [] : [form.zoneSlug]))
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
@@ -399,7 +399,7 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
             error={error('discussion') !== null}
             helperText={error('discussion')
               ? <ProblemText message={error('discussion') ?? ''} />
-              : `${codePoints(form.discussion.trim())} of ${WEATHER_LIMITS.discussionMaxLength}. ${PLAIN_TEXT_HINT}`}
+              : `${units(measured(form.discussion))} of ${WEATHER_LIMITS.discussionMaxLength}. ${PLAIN_TEXT_HINT}`}
             onChange={event => commit({ ...form, discussion: cleanBlock(event.target.value) })}
             onBlur={touch('discussion')}
             slotProps={{ htmlInput: { readOnly, 'data-testid': 'forecast-discussion' } }}
@@ -414,7 +414,7 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
             error={error('uncertaintyNote') !== null}
             helperText={error('uncertaintyNote')
               ? <ProblemText message={error('uncertaintyNote') ?? ''} />
-              : `${codePoints(form.uncertaintyNote.trim())} of ${WEATHER_LIMITS.uncertaintyNoteMaxLength}. Say what could change this outlook. ${PLAIN_TEXT_HINT}`}
+              : `${units(measured(form.uncertaintyNote))} of ${WEATHER_LIMITS.uncertaintyNoteMaxLength}. Say what could change this outlook. ${PLAIN_TEXT_HINT}`}
             onChange={event => commit({ ...form, uncertaintyNote: cleanBlock(event.target.value) })}
             onBlur={touch('uncertaintyNote')}
             slotProps={{ htmlInput: { readOnly, 'data-testid': 'forecast-uncertainty' } }}

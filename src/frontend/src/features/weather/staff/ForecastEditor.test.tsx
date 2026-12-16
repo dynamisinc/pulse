@@ -122,16 +122,24 @@ describe('the forecast form', () => {
     })
   })
 
-  it('has 1 to 14 periods: the last cannot be removed, the 15th cannot be added', async () => {
-    await open()
-    expect(screen.queryByTestId('period-1-remove')).not.toBeInTheDocument()
-    for (let i = 1; i < WEATHER_LIMITS.maxPeriods; i += 1) fireEvent.click(screen.getByTestId('forecast-add-period'))
+  it('has 1 to 14 periods: the last cannot be removed, the 14th is the cap', async () => {
+    // Start from 13 stored periods so the cap is reached with one click, not thirteen.
+    const outlet = await weatherOutlet()
+    const periods = Array.from({ length: WEATHER_LIMITS.maxPeriods - 1 }, (_, i) => ({ label: `P${i + 1}` }))
+    await open({ initial: blank('forecast', outlet, { payload: { periods } }) })
+    expect(screen.getAllByTestId('forecast-period')).toHaveLength(13)
+    expect(screen.getByTestId('forecast-add-period')).not.toBeDisabled()
+    fireEvent.click(screen.getByTestId('forecast-add-period'))
     expect(screen.getAllByTestId('forecast-period')).toHaveLength(14)
     expect(screen.getByTestId('forecast-add-period')).toBeDisabled()
     expect(screen.getByTestId('forecast-add-period')).toHaveAttribute('title', expect.stringContaining('at most 14'))
     fireEvent.click(screen.getByTestId('period-14-remove'))
-    expect(screen.getAllByTestId('forecast-period')).toHaveLength(13)
     expect((heldPayload().periods as unknown[]).length).toBe(13)
+  })
+
+  it('a single period has no remove button', async () => {
+    await open()
+    expect(screen.queryByTestId('period-1-remove')).not.toBeInTheDocument()
   })
 
   it('keeps a half-typed number as typed and writes null until it is a number', async () => {

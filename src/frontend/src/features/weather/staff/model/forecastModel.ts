@@ -25,7 +25,7 @@ import {
   type WeatherConditionCode,
 } from '@/features/weather/contract'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
-import { codePoints, measured } from './text'
+import { codePoints, measured, units } from './text'
 import { imageryProblem, type Problem } from './productModel'
 
 export interface PeriodForm {
@@ -182,7 +182,7 @@ const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
 
 const text = (value: unknown, max: number): boolean =>
-  typeof value === 'string' && measured(value).length > 0 && codePoints(measured(value)) <= max
+  typeof value === 'string' && measured(value).length > 0 && units(measured(value)) <= max
 
 /** Every problem with a forecast draft (empty = ready). Mirrors story 01's forecast validator. */
 export function validateForecast(
