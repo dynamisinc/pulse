@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Social;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Turns a read <see cref="MselTable"/> into one planned outcome per data row (demo-feedback story 03): the header check,
@@ -728,7 +729,7 @@ public static class MselImportPlanner
     /// <summary>The row refusal for an archived persona (#53).</summary>
     /// <param name="handle">The persona's handle, without a leading <c>@</c>.</param>
     /// <returns>The message, e.g. <c>persona '@x' is archived.</c></returns>
-    public static string ArchivedPersonaMessage(string handle) => "persona '@" + handle + "' is archived.";
+    public static string ArchivedPersonaMessage(string handle) => PersonaAdminMessages.PersonaArchived(handle);
 }
 
 /// <summary>The in-scope facts the planner maps a row against. Every list holds rows of the resolved exercise only.</summary>

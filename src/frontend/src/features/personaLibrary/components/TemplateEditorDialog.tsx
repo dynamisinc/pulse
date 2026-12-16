@@ -146,7 +146,7 @@ function TemplateEditorForm({ template, onClose, onSaved }: Omit<TemplateEditorD
   } | null>(null)
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
-  const problems = validateTemplateDraft(draft)
+  const problems = validateTemplateDraft(draft, template?.handle)
   const show = (field: keyof typeof problems) =>
     attempted || touched.has(field) ? problems[field] : undefined
   const touch = (field: string) => setTouched(previous => new Set(previous).add(field))

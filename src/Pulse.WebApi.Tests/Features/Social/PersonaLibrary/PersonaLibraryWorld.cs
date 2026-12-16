@@ -58,9 +58,10 @@ public sealed class PersonaLibraryWorld
         return world;
     }
 
-    /// <summary>Seeds another live exercise in this organization.</summary>
+    /// <summary>Seeds another exercise in this organization.</summary>
+    /// <param name="status">The exercise status (default <c>live</c>).</param>
     /// <returns>The exercise id (its host is <c>pl-{id:N}.example.com</c>).</returns>
-    public async Task<Guid> SeedExerciseAsync()
+    public async Task<Guid> SeedExerciseAsync(string status = "live")
     {
         var id = Guid.NewGuid();
         await using var seed = _fixture.CreateContext();
@@ -71,7 +72,7 @@ public sealed class PersonaLibraryWorld
             Name = $"Library exercise {id:N}",
             Hostname = $"pl-{id:N}.example.com",
             TimeZone = "UTC",
-            Status = "live",
+            Status = status,
         });
         await seed.SaveChangesAsync();
         return id;

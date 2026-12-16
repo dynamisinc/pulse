@@ -429,6 +429,12 @@ says what will happen:
 To bring it back, turn on **Show archived** (the list hides archived personas by default), then select
 **Restore** on its row. Archived personas are marked **Archived** in words.
 
+Run-sheet items already scheduled for an archived persona still fire, and archived personas still show on the
+run sheet (marked **Archived** where you choose a persona), so nothing on the sheet goes blank.
+
+**Running engine:** restoring a persona, and any edit to its voice notes or backstory, reach an engine that is
+already running at the **next engine seed**, not instantly. Restore before you start the exercise if you can.
+
 Pulse refuses to archive a persona that a participant is signed in as: "This persona is a participant's account
 and cannot be archived." Change or remove the participant's enrollment first.
 

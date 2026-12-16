@@ -29,7 +29,7 @@
  *                         ("This handle can no longer change: ...") or a taken handle
  *   kind, personaType, exerciseId, any unknown field   400 (never ignored)
  *   `{}`                  valid, 200, no change
- *   body > 16384 bytes    400
+ *   body > 65536 bytes    400
  *   unknown persona       404 with an empty body
  *   Content-Type          application/merge-patch+json or application/json, else 415
  *
@@ -94,7 +94,7 @@ import {
 export const PERSONA_ADMIN_MESSAGES = {
   bodyNotObject:
     'The request body must be a JSON object naming the fields to change (JSON merge-patch).',
-  bodyTooLarge: 'The request body must be at most 16384 bytes.',
+  bodyTooLarge: 'The request body must be at most 65536 bytes.',
   displayNameNull: 'displayName cannot be null.',
   displayNameNotString: 'displayName must be a string.',
   displayNameLength: 'displayName must be 1 to 100 characters.',
@@ -145,10 +145,10 @@ export const PERSONA_ADMIN_MESSAGES = {
   handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
   unknownField: (field: string) =>
     `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, ` +
-    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.',
+    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.',
 } as const
 
-const MAX_BODY_BYTES = 16384
+const MAX_BODY_BYTES = 65536
 /** Raw text longer than this many times a field's bound is refused before sanitizing. */
 const RAW_LENGTH_FACTOR = 4
 const IMMUTABLE_FIELDS: readonly string[] = ['kind', 'personaType', 'exerciseId']

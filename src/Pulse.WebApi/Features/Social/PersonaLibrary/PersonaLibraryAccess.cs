@@ -108,6 +108,20 @@ public sealed class PersonaLibraryAccess
     /// Whether <paramref name="staffUserId"/> holds an ACTIVE planner enrollment on any exercise of
     /// <paramref name="organizationId"/>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>IgnoreQueryFilters()</c> drops every global filter in the query, including on the <c>Exercises</c> subquery.
+    /// Today that removes nothing there: <see cref="Exercise"/> is org-owned but not org-scoped, so it has no global
+    /// filter, and it has no soft delete. Exercises are never deleted. The predicates that matter are explicit here:
+    /// <c>.Active()</c> (a revoked or soft-deleted enrollment grants nothing), the caller's own person id, and the
+    /// <c>InOrganization</c> bound on the exercise ids. If <see cref="Exercise"/> ever gains a soft delete, add its
+    /// predicate to the subquery explicitly, because this query will not pick up a new filter.
+    /// </para>
+    /// <para>
+    /// Exercise status does not matter. A planner of a <c>completed</c> or <c>archived</c> exercise still writes the
+    /// library: the library belongs to the organization and outlives any one exercise.
+    /// </para>
+    /// </remarks>
     private Task<bool> HoldsPlannerInOrganizationAsync(Guid staffUserId, Guid organizationId, CancellationToken cancellationToken)
     {
         var organizationExercises = _dbContext.Exercises.InOrganization(organizationId).Select(exercise => exercise.Id);

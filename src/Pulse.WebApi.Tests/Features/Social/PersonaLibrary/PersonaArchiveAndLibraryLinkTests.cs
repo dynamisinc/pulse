@@ -229,6 +229,55 @@ public sealed class PersonaArchiveAndLibraryLinkTests
     }
 
     [RequiresDockerFact]
+    public async Task SaveToLibrary_APersonaWhoseHandleBreaksTheLibraryRule_Is400_InPlainWords_AndWritesNothing()
+    {
+        // A seeded catalog persona with a legacy handle (from before the 30-character rule).
+        var exercise = await _seeder.SeedExerciseAsync();
+        var seeded = (await SeedCastAsync(exercise.Id))[0].InstanceId;
+        var legacyHandle = $"Fairhaven-Water-{Guid.NewGuid():N}";
+        await using (var db = _fixture.CreateContext())
+        {
+            var row = await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == seeded);
+            row.Handle = legacyHandle;
+            await db.SaveChangesAsync();
+        }
+
+        using var factory = _seeder.CreateFactory();
+        using var planner = factory.CreateClientFor(exercise.Host, await _seeder.SeedStaffSessionAsync(exercise.Id, [(exercise.Id, "planner")]));
+
+        var response = await SendAsync(planner, HttpMethod.Post, $"/api/staff/personas/{seeded}/save-to-library");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await PersonaAdminHttp.ReadMessageAsync(response)).Should().Be(PersonaAdminMessages.SaveToLibraryHandleUnfit(legacyHandle));
+        await using var read = _fixture.CreateContext();
+        (await read.PersonaTemplates.IgnoreQueryFilters().AnyAsync(t => t.Handle == legacyHandle)).Should().BeFalse();
+    }
+
+    [RequiresDockerFact]
+    public async Task SaveToLibrary_AnotherExercisesPersona_IsTheBare404_AndWritesNothing()
+    {
+        var exercise = await _seeder.SeedExerciseAsync();
+        var other = await _seeder.SeedExerciseAsync();
+        var foreign = await _seeder.SeedPersonaAsync(other.Id);
+        await using (var db = _fixture.CreateContext())
+        {
+            var row = await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == foreign);
+            row.VoiceNotes = "Would be saved.";
+            await db.SaveChangesAsync();
+        }
+
+        var foreignHandle = (await _seeder.ReadPersonaAsync(foreign)).Handle;
+        using var factory = _seeder.CreateFactory();
+        using var planner = factory.CreateClientFor(exercise.Host, await _seeder.SeedStaffSessionAsync(exercise.Id, [(exercise.Id, "planner")]));
+
+        var response = await SendAsync(planner, HttpMethod.Post, $"/api/staff/personas/{foreign}/save-to-library");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, "COR-001: another exercise's persona reads exactly like an unknown id");
+        await using var read = _fixture.CreateContext();
+        (await read.PersonaTemplates.IgnoreQueryFilters().AnyAsync(t => t.Handle == foreignHandle)).Should().BeFalse();
+    }
+
+    [RequiresDockerFact]
     public async Task Seeder_BackfillsCatalogVoiceNotesOnlyWhenNull_VoicesStaffNotes_AndNeverCastsAnArchivedPersona()
     {
         var exerciseId = (await _seeder.SeedExerciseAsync()).Id;

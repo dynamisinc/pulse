@@ -48,7 +48,12 @@ export const VOICE_NOTES_PLACEHOLDER = '(none yet)'
 export const TEMPLATE_MESSAGES = {
   /** 409 - verbatim from the contract. */
   handleTaken: (handle: string) => `@${handle} is already used in this organization's library.`,
-  bodyNotObject: 'The request body must be a JSON object.',
+  /** Create body (`PersonaTemplateMessages.CreateBodyNotObject`). */
+  createBodyNotObject:
+    'The request body must be a JSON object with displayName, handle, personaType and voiceNotes.',
+  /** Patch body (`PersonaAdminMessages.BodyNotObject`, shared with the persona merge-patch). */
+  patchBodyNotObject:
+    'The request body must be a JSON object naming the fields to change (JSON merge-patch).',
   displayNameRequired: 'displayName is required.',
   displayNameLength: 'displayName must be 1 to 100 characters.',
   handleRequired: 'handle is required.',
@@ -60,10 +65,20 @@ export const TEMPLATE_MESSAGES = {
   audienceBand: 'audienceBand must be one of: nano, micro, mid, large, mega.',
   verified: 'verified must be true or false.',
   bioTooLong: 'bio must be at most 512 characters.',
-  voiceNotesRequired: 'voiceNotes is required.',
+  voiceNotesRequired: 'voiceNotes is required and must not be blank.',
+  /** Save to library, no voice notes of its own (`SaveToLibraryNeedsVoiceNotes`). */
+  saveHandleDoesNotFit: (handle: string) =>
+    `This persona's handle @${handle} doesn't fit the library's handle rule `
+    + '(1 to 30 letters, digits or underscores). Create the template by hand instead.',
+  saveTypeDoesNotFit:
+    'This persona\'s type can\'t be used in the library. Create the template by hand instead.',
+  saveNeedsVoiceNotes:
+    'This persona has no voice notes yet. Add voice notes before saving it to the library.',
   voiceNotesTooLong: 'voiceNotes must be at most 4000 characters.',
   backstoryTooLong: 'backstory must be at most 4000 characters.',
-  unknownField: (field: string) => `Unknown field '${field}'.`,
+  unknownField: (field: string) =>
+    `Unknown field '${field}'. Allowed fields: displayName, handle, personaType, audienceBand, `
+    + 'verified, bio, voiceNotes, backstory.',
 } as const
 
 // ---------------------------------------------------------------------------
@@ -138,9 +153,21 @@ export function addMockTemplateFromPersona(persona: {
   readonly voiceNotes?: string
   readonly backstory?: string
 }): { readonly ok: true; readonly template: PersonaLibraryTemplate }
-  | { readonly ok: false; readonly message: string } {
+  | { readonly ok: false; readonly status: 400 | 409; readonly message: string } {
+  // 400: a persona with no voice notes of its own cannot become a template (they are required).
+  if (!persona.voiceNotes?.trim()) {
+    return { ok: false, status: 400, message: TEMPLATE_MESSAGES.saveNeedsVoiceNotes }
+  }
+  // 400: the template handle / type rules, with the save-to-library texts (not a create's).
+  if (!HANDLE_PATTERN.test(persona.handle)) {
+    const message = TEMPLATE_MESSAGES.saveHandleDoesNotFit(persona.handle)
+    return { ok: false, status: 400, message }
+  }
+  if (!isPersonaType(persona.personaType)) {
+    return { ok: false, status: 400, message: TEMPLATE_MESSAGES.saveTypeDoesNotFit }
+  }
   if (mockTemplateHandleTaken(persona.handle)) {
-    return { ok: false, message: TEMPLATE_MESSAGES.handleTaken(persona.handle) }
+    return { ok: false, status: 409, message: TEMPLATE_MESSAGES.handleTaken(persona.handle) }
   }
   const template: PersonaLibraryTemplate = {
     id: newId(),
@@ -151,7 +178,7 @@ export function addMockTemplateFromPersona(persona: {
     verified: persona.verified,
     audienceBand: persona.audienceBand,
     ...(persona.bio !== undefined ? { bio: persona.bio } : {}),
-    voiceNotes: persona.voiceNotes?.trim() ? persona.voiceNotes : VOICE_NOTES_PLACEHOLDER,
+    voiceNotes: persona.voiceNotes ?? VOICE_NOTES_PLACEHOLDER,
     ...(persona.backstory !== undefined ? { backstory: persona.backstory } : {}),
     archived: false,
     createdAt: new Date(0).toISOString(),
@@ -216,7 +243,12 @@ function parseFields(
   isCreate: boolean,
 ): { readonly ok: true; readonly fields: ParsedFields } | Failure {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    return { ok: false, message: TEMPLATE_MESSAGES.bodyNotObject }
+    return {
+      ok: false,
+      message: isCreate
+        ? TEMPLATE_MESSAGES.createBodyNotObject
+        : TEMPLATE_MESSAGES.patchBodyNotObject,
+    }
   }
   const record = body as Record<string, unknown>
   for (const key of Object.keys(record)) {

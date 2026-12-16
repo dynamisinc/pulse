@@ -214,6 +214,21 @@ public sealed class RosterWorkspaceTests
     }
 
     [Fact]
+    public void Add_AnArchivedOrgPersona_IsInvalid_NamingTheArchive_AndBindsNothing()
+    {
+        // persona-management 01 (#53): an archived persona keeps its handle, so it matches, but a roster row never binds it.
+        var roster = new Roster();
+        var index = roster.Personas.FindIndex(p => p.Handle == "RegionalHealth");
+        roster.Personas[index] = roster.Personas[index] with { Archived = true };
+
+        var outcome = roster.Add(Row("A B", personaHandle: "@RegionalHealth"));
+
+        outcome.Failure.Should().Be(RosterRowFailure.Invalid);
+        outcome.Message.Should().Be("persona '@RegionalHealth' is archived.");
+        roster.Participants.Should().NotContain(p => p.Name == "A B", "a refused row writes nothing");
+    }
+
+    [Fact]
     public void Add_AnUnknownHandle_ANonOrgPersona_AndAnotherExercisesHandle_FailWithTheSameMessage()
     {
         var roster = new Roster();

@@ -501,7 +501,7 @@ public sealed class PersonaCastSeeder
             // (NFR-004), so the stored value can never carry an executable payload regardless of its origin.
             var displayName = PostSanitizer.Sanitize(spec.DisplayName);
             var handle = PostSanitizer.Sanitize(spec.Handle);
-            var voiceNotes = PostSanitizer.Sanitize(spec.VoiceNotes);
+            var voiceNotes = FitVoiceNotes(PostSanitizer.Sanitize(spec.VoiceNotes));
             var bio = PostSanitizer.Sanitize(spec.Bio);
 
             var dossier = new PersonaDossier
@@ -598,6 +598,18 @@ public sealed class PersonaCastSeeder
     /// <returns>The notes for the dossier.</returns>
     public static string ResolveVoiceNotes(string? personaVoiceNotes, string catalogVoiceNotes) =>
         string.IsNullOrWhiteSpace(personaVoiceNotes) ? catalogVoiceNotes : personaVoiceNotes.Trim();
+
+    /// <summary>
+    /// Bounds catalog voice notes to the <see cref="Persona.VoiceNotes"/> column (#53), so a long catalog entry can never
+    /// fail the seed's save. Every entry fits today (a unit test pins that); this is the belt for a future edit.
+    /// </summary>
+    /// <param name="voiceNotes">The sanitized catalog notes.</param>
+    /// <returns>The notes, cut to <see cref="Persona.MaxVoiceNotesLength"/> characters.</returns>
+    internal static string FitVoiceNotes(string voiceNotes) =>
+        voiceNotes.Length <= Persona.MaxVoiceNotesLength ? voiceNotes : voiceNotes[..Persona.MaxVoiceNotesLength];
+
+    /// <summary>The longest sanitized catalog voice notes, in characters (for the column-bound test).</summary>
+    internal static int LongestCatalogVoiceNotes => Catalog.Max(spec => PostSanitizer.Sanitize(spec.VoiceNotes).Length);
 
     /// <summary>
     /// Renames, in place, every row in <paramref name="existing"/> whose handle is EXACTLY a retired handle
@@ -945,11 +957,16 @@ public sealed class PersonaCastSeeder
 /// the engine as a voice until a scenario opts in. Server-side only — never projected onto a
 /// participant-facing DTO.
 /// <para>
-/// On a CREATE this is the catalog's value; on a REUSE it is the persisted row's value AFTER the seeder's
-/// one-way reconciliation, and <c>false</c> for an ARCHIVED row (persona-management 01, #53: an archived persona is
-/// never cast, whatever its column says) (a row that is castable while the catalog says it must not be is closed first — see
-/// <c>PersonaCastSeeder.ReconcileCastableOneWay</c>). So this always reports the value the row actually
-/// carries after the call, and it can only ever be as restrictive as the catalog, never more permissive.
+/// On a CREATE this is the catalog's value. On a REUSE it is the persisted row's value AFTER the seeder's one-way
+/// reconciliation (a row that is castable while the catalog says it must not be is closed first — see
+/// <c>PersonaCastSeeder.ReconcileCastableOneWay</c>), so it can only ever be as restrictive as the catalog, never more
+/// permissive.
+/// </para>
+/// <para>
+/// One exception to "the value the row carries": an ARCHIVED row reports <c>false</c> whatever its
+/// <see cref="Persona.Castable"/> column says (persona-management 01, #53: an archived persona is never cast). The
+/// seeder does not write the column for it, so restoring the persona brings back its own castable value at the next
+/// seed.
 /// </para>
 /// </param>
 /// <param name="PresentationBackfilled">

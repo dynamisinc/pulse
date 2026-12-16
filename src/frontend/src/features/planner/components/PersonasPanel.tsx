@@ -406,6 +406,9 @@ export function PersonasPanel() {
               Its existing posts stay, and participants still see its profile.
             </Typography>
             <Typography component="li" variant="body2">
+              Run-sheet items already scheduled for this persona still fire.
+            </Typography>
+            <Typography component="li" variant="body2">
               It keeps its handle. You can restore it any time with &quot;Show archived&quot; and
               Restore.
             </Typography>

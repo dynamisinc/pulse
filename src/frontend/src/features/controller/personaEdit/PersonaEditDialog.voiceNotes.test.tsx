@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetTelemetryBuffer } from '@/core/telemetry'
 import { SEEDED_PERSONAS, type StaffPersona } from '@/features/personas'
+import { resolveVoiceNotes } from '../services/personaVoice'
 import { createPersona } from './personaCreateService'
 import { renderPersonaEdit } from './PersonaEditHarness.testUtils'
 import { resetMockPersonaEdits } from './personaEditMock'
@@ -46,6 +47,39 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('dialog', { name: 'Edit persona' })
 }
 const save = () => screen.getByRole('button', { name: /^Sav(e|ing…)$/ })
+
+describe('inherited voice notes', () => {
+  const seeded = (): StaffPersona => {
+    const found = SEEDED_PERSONAS.find(
+      persona => !persona.voiceNotes?.trim() && resolveVoiceNotes(persona) !== undefined,
+    )
+    if (found === undefined) throw new Error('no seed persona inherits notes')
+    return found
+  }
+
+  it('pre-fills the seed template notes with the hint, and an untouched save sends no patch', async () => {
+    const user = userEvent.setup()
+    const persona = seeded()
+    await renderPersonaEdit(persona)
+    await open(user)
+    expect(screen.getByTestId('persona-edit-voice-notes')).toHaveValue(resolveVoiceNotes(persona))
+    expect(screen.getByText(
+      'Inherited from the seed cast; saving keeps them as this persona\'s own.',
+    )).toBeInTheDocument()
+    expect(save()).toBeDisabled()
+    expect(mockedPatch).not.toHaveBeenCalled()
+  })
+
+  it('editing the inherited text sends it as the persona\'s own', async () => {
+    const user = userEvent.setup()
+    await renderPersonaEdit(seeded())
+    await open(user)
+    await user.type(screen.getByTestId('persona-edit-voice-notes'), ' Extra.')
+    await user.click(save())
+    await waitFor(() => expect(mockedPatch).toHaveBeenCalledTimes(1))
+    expect(Object.keys(mockedPatch.mock.calls[0]?.[1] ?? {})).toEqual(['voiceNotes'])
+  })
+})
 
 describe('the voice notes and backstory fields', () => {
   it('show the persona\'s own values; saving an untouched dialog is a no-op', async () => {

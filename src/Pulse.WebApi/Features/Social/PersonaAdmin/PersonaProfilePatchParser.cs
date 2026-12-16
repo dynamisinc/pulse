@@ -730,6 +730,32 @@ public static class PersonaAdminMessages
     public const string SaveToLibraryNeedsVoiceNotes =
         "This persona has no voice notes yet. Add voice notes before saving it to the library.";
 
+    /// <summary>
+    /// The 400 when save-to-library is asked for a persona whose stored handle breaks the library's handle rule (a
+    /// seeded or legacy handle; #53). A template's handle is only checked at creation, so it cannot be saved and fixed later.
+    /// </summary>
+    /// <param name="handle">The persona's stored handle, without a leading <c>@</c>.</param>
+    /// <returns>The message.</returns>
+    public static string SaveToLibraryHandleUnfit(string handle) =>
+        "This persona's handle @" + handle
+        + " doesn't fit the library's handle rule (1 to 30 letters, digits or underscores). Create the template by hand instead.";
+
+    /// <summary>The 400 when save-to-library is asked for a persona whose type the library does not accept (#53).</summary>
+    public const string SaveToLibraryTypeUnfit =
+        "This persona's type can't be used in the library. Create the template by hand instead.";
+
+    /// <summary>
+    /// The refusal for binding, scheduling or casting an ARCHIVED persona (#53): MSEL import rows, roster rows and the ops
+    /// participant-binding paths all use this text.
+    /// </summary>
+    /// <param name="handle">The persona's handle; a leading <c>@</c> is dropped so the text never doubles it.</param>
+    /// <returns>The message, e.g. <c>persona '@x' is archived.</c></returns>
+    public static string PersonaArchived(string handle)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        return "persona '@" + handle.TrimStart('@') + "' is archived.";
+    }
+
     /// <summary><c>location</c> was neither a string nor <c>null</c>.</summary>
     public const string LocationType = "location must be a string or null.";
 

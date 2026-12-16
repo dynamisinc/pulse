@@ -139,6 +139,9 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
   const nameRef = useRef<HTMLInputElement>(null)
   const handleRef = useRef<HTMLInputElement>(null)
   const typeRef = useRef<HTMLSelectElement>(null)
+  const bioRef = useRef<HTMLTextAreaElement>(null)
+  const voiceRef = useRef<HTMLTextAreaElement>(null)
+  const backstoryRef = useRef<HTMLTextAreaElement>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
 
   const [draft, setDraft] = useState<CreatePersonaDraft>(emptyCreateDraft)
@@ -188,8 +191,10 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
     if (problems.displayName !== undefined) return void nameRef.current?.focus()
     if (problems.handle !== undefined) return void handleRef.current?.focus()
     if (problems.personaType !== undefined) return void typeRef.current?.focus()
-    if (problems.bio !== undefined || problems.voiceNotes !== undefined
-      || problems.backstory !== undefined) return
+    // Only the optional long-text fields can be left invalid: focus the first.
+    if (problems.bio !== undefined) return void bioRef.current?.focus()
+    if (problems.voiceNotes !== undefined) return void voiceRef.current?.focus()
+    if (problems.backstory !== undefined) return void backstoryRef.current?.focus()
     const body = buildCreateBody(draft)
     if (body === undefined) return
     const created = await create(body)
@@ -492,7 +497,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                   ? <Problem message={problems.bio} />
                   : `Shown on the profile (${countedLength(draft.bio)}/${BIO_MAX}).`
               }
-              slotProps={{ input: readOnly, htmlInput: { 'data-testid': 'persona-create-bio' } }}
+              slotProps={{ input: readOnly, htmlInput: { ref: bioRef, 'data-testid': 'persona-create-bio' } }}
             />
 
             <CobraTextField
@@ -511,7 +516,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                   ? <Problem message={problems.voiceNotes} />
                   : `How this account sounds, so every controller writes in the same voice (${countedLength(draft.voiceNotes)}/${VOICE_NOTES_MAX}).`
               }
-              slotProps={{ input: readOnly, htmlInput: { 'data-testid': 'persona-create-voice-notes' } }}
+              slotProps={{ input: readOnly, htmlInput: { ref: voiceRef, 'data-testid': 'persona-create-voice-notes' } }}
             />
 
             <CobraTextField
@@ -530,7 +535,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                   ? <Problem message={problems.backstory} />
                   : `Staff-only history (${countedLength(draft.backstory)}/${BACKSTORY_MAX}).`
               }
-              slotProps={{ input: readOnly, htmlInput: { 'data-testid': 'persona-create-backstory' } }}
+              slotProps={{ input: readOnly, htmlInput: { ref: backstoryRef, 'data-testid': 'persona-create-backstory' } }}
             />
 
             <ImageChooser

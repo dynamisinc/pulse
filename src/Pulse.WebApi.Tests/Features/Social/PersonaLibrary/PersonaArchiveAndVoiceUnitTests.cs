@@ -32,6 +32,15 @@ public sealed class PersonaArchiveAndVoiceUnitTests
     }
 
     [Fact]
+    public void CatalogVoiceNotes_FitTheColumn_AndAnOverlongValueIsCut()
+    {
+        PersonaCastSeeder.LongestCatalogVoiceNotes.Should().BeLessThanOrEqualTo(
+            Persona.MaxVoiceNotesLength, "every catalog entry must fit Personas.VoiceNotes as written");
+        PersonaCastSeeder.FitVoiceNotes(new string('v', Persona.MaxVoiceNotesLength + 10)).Should().HaveLength(Persona.MaxVoiceNotesLength);
+        PersonaCastSeeder.FitVoiceNotes("short").Should().Be("short");
+    }
+
+    [Fact]
     public void LiveCast_ExcludePersona_RemovesItFromEveryEngineRead_AndIncludeRestoresIt_KeepingTheComparer()
     {
         var kept = new EnginePersona(Guid.NewGuid(), Dossier("KeptVoice"));
@@ -51,6 +60,28 @@ public sealed class PersonaArchiveAndVoiceUnitTests
 
         registration.IncludePersona(archived.InstanceId).Should().BeTrue();
         registration.PersonasByHandle.Should().HaveCount(2, "restore re-admits a persona the seed had cast");
+        registration.IncludePersona(archived.InstanceId).Should().BeFalse("idempotent");
+    }
+
+    [Fact]
+    public void LiveCast_ReadsAreASnapshot_RebuiltOnlyWhenTheWithdrawnSetChanges()
+    {
+        var kept = new EnginePersona(Guid.NewGuid(), Dossier("KeptVoice"));
+        var archived = new EnginePersona(Guid.NewGuid(), Dossier("ArchivedVoice"));
+        var cast = new Dictionary<string, EnginePersona>(StringComparer.OrdinalIgnoreCase) { ["KeptVoice"] = kept, ["ArchivedVoice"] = archived };
+        var registration = Registration(cast);
+
+        registration.PersonasByHandle.Should().BeSameAs(cast, "with nothing withdrawn the seeded cast is served as is");
+
+        registration.ExcludePersona(archived.InstanceId);
+        var filtered = registration.PersonasByHandle;
+        registration.PersonasByHandle.Should().BeSameAs(filtered, "the tick path reads a cached view, never a fresh copy");
+        registration.ExcludePersona(archived.InstanceId);
+        registration.PersonasByHandle.Should().BeSameAs(filtered, "a repeat withdraw changes nothing, so nothing is rebuilt");
+
+        registration.IncludePersona(archived.InstanceId);
+        registration.PersonasByHandle.Should().BeSameAs(cast, "with the set empty again the seeded cast is served");
+        filtered.Should().ContainSingle("a reader's earlier snapshot is never mutated under it");
     }
 
     [Fact]

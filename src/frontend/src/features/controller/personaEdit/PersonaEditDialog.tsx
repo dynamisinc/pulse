@@ -125,6 +125,7 @@ import {
   imitatesOptions,
   validateDraft,
 } from './personaEditForm'
+import { resolveVoiceNotes } from '../services/personaVoice'
 import { MUTED_TEXT, STAFF_FIELD_SX } from './personaEditStyles'
 import { usePersonaEdit } from './usePersonaEdit'
 import type { ImageChoice, PersonaEditDraft } from './types'
@@ -216,13 +217,25 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
   const verifiedHelpId = useId()
   const saveButtonRef = useRef<HTMLButtonElement>(null)
 
-  const [draft, setDraft] = useState<PersonaEditDraft>(() => draftFromPersona(persona))
+  // A persona with no voice notes of its own INHERITS its seed template's (the console's context
+  // panel shows those): the field is pre-filled with them, and the patch diffs against them, so
+  // an untouched field sends nothing and an edit saves the text as the persona's own.
+  const inheritedNotes = useMemo(
+    () => (persona.voiceNotes?.trim() ? undefined : resolveVoiceNotes(persona)),
+    [persona],
+  )
+  const basePersona = useMemo(
+    () => (inheritedNotes !== undefined ? { ...persona, voiceNotes: inheritedNotes } : persona),
+    [persona, inheritedNotes],
+  )
+  const [draft, setDraft] = useState<PersonaEditDraft>(() => draftFromPersona(basePersona))
   const [proposedVerified, setProposedVerified] = useState<boolean | null>(null)
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const avatarUpload = useMediaUpload()
   const bannerUpload = useMediaUpload()
   const { save, saving, error } = usePersonaEdit(persona)
-  const staffPersonas = useStaffPersonas()
+  // INCLUDING archived (#53): the stored imitation target is a lookup and must still resolve.
+  const staffPersonas = useStaffPersonas(true)
   const directory = staffPersonas.personas
   const directoryState = staffPersonas.loading ? 'loading' : staffPersonas.error ? 'error' : 'ready'
   const imitatesChoices = useMemo(
@@ -235,7 +248,7 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
   const handleEditable = persona.createdByStaff === true
   const problems = validateDraft(draft, handleEditable)
   const valid = Object.keys(problems).length === 0
-  const patch = useMemo(() => buildPersonaPatch(persona, draft), [persona, draft])
+  const patch = useMemo(() => buildPersonaPatch(basePersona, draft), [basePersona, draft])
   const dirty = !isPatchEmpty(patch)
   const uploading = avatarUpload.state === 'uploading' || bannerUpload.state === 'uploading'
   const canSave = valid && dirty && !uploading && !saving
@@ -483,8 +496,10 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                   <FieldHelp
                     problem={problems.voiceNotes}
                     hint={
-                      'How this account sounds: tone, vocabulary, habits, what it would never say. '
-                      + 'Controllers and the AI write in this voice.'
+                      inheritedNotes !== undefined && draft.voiceNotes === inheritedNotes
+                        ? 'Inherited from the seed cast; saving keeps them as this persona\'s own.'
+                        : 'How this account sounds: tone, vocabulary, habits, what it would never '
+                          + 'say. Controllers and the AI write in this voice.'
                     }
                     length={countedLength(draft.voiceNotes)}
                     max={VOICE_NOTES_MAX}

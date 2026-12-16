@@ -68,13 +68,14 @@ export const PERSONA_CREATE_MESSAGES = {
   avatarNotImage: 'avatarMediaId must name an image in this exercise, or be null to clear it.',
   // Persona-templates story (#53). ASSUMED wording (the contract fixes the behaviour, not the
   // text): a `templateId` must name a template of the caller's organization.
-  templateUnknown: 'templateId must name a template in your organization\'s persona library.',
+  templateUnknown:
+    'templateId must name a template in this organization\'s library, or be null.',
   bioTooLong: 'bio must be at most 512 characters.',
   voiceNotesTooLong: 'voiceNotes must be at most 4000 characters.',
   backstoryTooLong: 'backstory must be at most 4000 characters.',
   unknownField: (field: string) =>
     `Unknown field '${field}'. Allowed fields: displayName, handle, personaType, audienceBand, `
-    + 'verified, avatarMediaId.',
+    + 'verified, avatarMediaId, templateId, bio, voiceNotes, backstory.',
   /** 409 — `"@{handle} is already used in this exercise."` */
   handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
 } as const

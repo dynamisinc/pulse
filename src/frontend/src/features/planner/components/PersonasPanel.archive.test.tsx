@@ -173,6 +173,24 @@ describe('Save to library', () => {
     expect(steering()).toHaveLength(0)
   })
 
+  it('shows the server 400 when the persona has no voice notes of its own', async () => {
+    const user = userEvent.setup()
+    await renderInConsole(<PersonasPanel />)
+    await user.click(await screen.findByTestId('persona-create-button'))
+    await user.type(await screen.findByLabelText(/display name/i), 'Quiet Kestrel')
+    await user.type(screen.getByLabelText(/^handle/i), 'QuietKestrel')
+    await user.selectOptions(screen.getByLabelText(/persona type/i), 'agency')
+    await user.click(screen.getByRole('button', { name: 'Create persona' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    resetTelemetryBuffer()
+
+    await user.click(await screen.findByTestId('persona-row-save-template-persona-quietkestrel'))
+    await waitFor(() =>
+      expect(screen.getByTestId('personas-action-error')).toHaveTextContent(
+        'This persona has no voice notes yet. Add voice notes before saving it to the library.'))
+    expect(steering()).toHaveLength(0)
+  })
+
   it('saves a staff-created persona and announces it', async () => {
     const user = userEvent.setup()
     await renderInConsole(<PersonasPanel />)

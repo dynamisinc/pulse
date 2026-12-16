@@ -43,6 +43,17 @@ describe('validateTemplateDraft', () => {
   })
 })
 
+describe('legacy handles', () => {
+  it('a stored handle that breaks the rule does not block an unrelated edit, but a changed one is judged', () => {
+    const legacy = { ...template, handle: 'legacy handle!' }
+    const draft = { ...draftFromTemplate(legacy), displayName: 'Renamed' }
+    expect(validateTemplateDraft(draft, legacy.handle).handle).toBeUndefined()
+    expect(validateTemplateDraft(draft).handle).toBeDefined()
+    expect(validateTemplateDraft({ ...draft, handle: 'still bad!' }, legacy.handle).handle)
+      .toBeDefined()
+  })
+})
+
 describe('defaults', () => {
   it('type drives band and verified until the user touches them', () => {
     const agency = { ...emptyTemplateDraft(), personaType: 'agency' as const }

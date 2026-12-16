@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaLibrary;
 
 /// <summary>What a persona archive / restore / save-to-library did (#53).</summary>
@@ -109,6 +110,14 @@ public sealed partial class PersonaLifecycleService
     }
 
     /// <summary>Archives a persona in the caller's exercise.</summary>
+    /// <remarks>
+    /// The participant-bound guard has two halves. Here, archive refuses a persona that an active participant or PIO
+    /// enrollment holds (409). On the other side, every bind path (roster rows, <c>bind-participant-persona</c>,
+    /// <c>bootstrap-exercise</c>) refuses an archived persona. Neither half takes a lock, so one tiny window remains: an
+    /// archive and a bind of the same persona that both read before either commits can both succeed. The result is a
+    /// participant bound to an archived persona. That participant still posts normally (archive only hides the persona
+    /// from staff lists, MSEL import and the engine cast), and restoring the persona clears the state.
+    /// </remarks>
     /// <param name="personaId">The persona.</param>
     /// <param name="staffUserId">The acting staff user (log line only).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -206,6 +215,19 @@ public sealed partial class PersonaLifecycleService
         {
             return new PersonaLifecycleResult(
                 PersonaLifecycleOutcome.Invalid, Error: PersonaAdminMessages.SaveToLibraryNeedsVoiceNotes);
+        }
+
+        // A seeded or legacy persona may carry a handle or type the library refuses. Say so plainly here, rather than
+        // passing on a field error about a "handle" the caller never sent.
+        if (!PersonaHandleRule.TryNormalize(persona.Handle, out _, out _))
+        {
+            return new PersonaLifecycleResult(
+                PersonaLifecycleOutcome.Invalid, Error: PersonaAdminMessages.SaveToLibraryHandleUnfit(persona.Handle.TrimStart('@')));
+        }
+
+        if (!PersonaCastSeeder.IsKnownPersonaType(persona.PersonaType) || !PersonaTypeDefaults.TryGet(persona.PersonaType, out _))
+        {
+            return new PersonaLifecycleResult(PersonaLifecycleOutcome.Invalid, Error: PersonaAdminMessages.SaveToLibraryTypeUnfit);
         }
 
         var result = await _templateService.CreateAsync(

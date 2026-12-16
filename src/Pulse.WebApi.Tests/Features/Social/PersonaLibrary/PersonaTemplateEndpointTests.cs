@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Features.Social.PersonaLibrary;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
 using Xunit;
 using static Pulse.WebApi.Tests.Features.Social.PersonaLibrary.PersonaLibraryHttp;
@@ -222,6 +223,37 @@ public sealed class PersonaTemplateEndpointTests
             created.StatusCode.Should().Be(write, "{0} writing the library", who);
             (await SendAsync(client, HttpMethod.Get, PersonaLibraryEndpoints.TemplatesRoute)).StatusCode.Should().Be(read, "{0} reading it", who);
         }
+    }
+
+    [RequiresDockerTheory]
+    [InlineData("completed")]
+    [InlineData("archived")]
+    public async Task PlannerOfAFinishedExercise_StillWritesTheLibrary(string status)
+    {
+        // The library belongs to the organization, so a planner enrollment counts whatever the exercise's status.
+        var world = await PersonaLibraryWorld.SeedAsync(_fixture);
+        var finished = await world.SeedExerciseAsync(status);
+        var person = await world.SeedStaffAsync(null, (world.ExerciseId, "controller"), (finished, "planner"));
+        using var factory = new PersonaAdminSeeder(_fixture).CreateFactory();
+        using var client = world.Client(factory, await world.TokenAsync(person, world.ExerciseId, "controller"));
+
+        var response = await SendAsync(client, HttpMethod.Post, PersonaLibraryEndpoints.TemplatesRoute, CreateBody($"f_{Guid.NewGuid():N}"[..20]));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, "a {0} exercise's planner still writes the library", status);
+    }
+
+    [RequiresDockerFact]
+    public async Task PlannerOfAnotherOrganizationsExercise_GrantsNoWrite()
+    {
+        var world = await PersonaLibraryWorld.SeedAsync(_fixture);
+        var other = await PersonaLibraryWorld.SeedAsync(_fixture);
+        var person = await world.SeedStaffAsync(null, (world.ExerciseId, "controller"), (other.ExerciseId, "planner"));
+        using var factory = new PersonaAdminSeeder(_fixture).CreateFactory();
+        using var client = world.Client(factory, await world.TokenAsync(person, world.ExerciseId, "controller"));
+
+        var response = await SendAsync(client, HttpMethod.Post, PersonaLibraryEndpoints.TemplatesRoute, CreateBody($"x_{Guid.NewGuid():N}"[..20]));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "only a planner enrollment in the caller's own organization counts");
     }
 
     [RequiresDockerFact]

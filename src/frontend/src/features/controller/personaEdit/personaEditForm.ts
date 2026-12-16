@@ -304,9 +304,14 @@ export function imitatesOptions(
   listState: 'loading' | 'error' | 'ready',
 ): ImitatesOption[] {
   const options = directory
-    .filter(entry => entry.verified && entry.id !== persona.id)
+    // An ARCHIVED persona is not offered to pick, but the CURRENT target stays listed (marked).
+    .filter(entry => entry.verified && entry.id !== persona.id
+      && (entry.archived !== true || entry.id === current))
     .sort((a, b) => a.displayName.localeCompare(b.displayName))
-    .map(entry => ({ id: entry.id, label: `${entry.displayName} (@${entry.handle})` }))
+    .map(entry => ({
+      id: entry.id,
+      label: `${entry.displayName} (@${entry.handle})${entry.archived === true ? ' - Archived' : ''}`,
+    }))
   if (current !== null && !options.some(option => option.id === current)) {
     const label = listState === 'ready'
       ? 'Unavailable persona (no longer verified)'

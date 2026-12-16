@@ -357,6 +357,23 @@ describe('InjectItemEditor — the staff roster failed to load', () => {
     expect(options).toEqual(['Unassigned', 'Jordan Ames'])
   })
 
+  it('keeps an ARCHIVED persona as the current value, marked in words, and does not offer others', () => {
+    const archived = { ...SEEDED_PERSONAS[0], archived: true }
+    const others = SEEDED_PERSONAS.slice(1)
+    const item = makeItem({ id: 'inj-arch', posts: [makePost({ personaId: archived.id })] })
+    renderEditor({
+      mode: 'edit',
+      item,
+      items: [item],
+      personas: [archived, ...others, { ...others[0], id: 'persona-also-archived', archived: true }],
+    })
+    expect(field(/^Persona/)).toHaveValue(archived.id)
+    const labels = within(field(/^Persona/)).getAllByRole('option').map(o => o.textContent ?? '')
+    expect(labels.some(text => text.includes(archived.handle) && text.includes('Archived'))).toBe(true)
+    // A different archived persona is not offered to pick.
+    expect(labels.filter(text => text.includes('Archived'))).toHaveLength(1)
+  })
+
   it('shows no such hint when the roster loaded', () => {
     renderEditor()
     expect(screen.queryByTestId('assignee-roster-unavailable')).toBeNull()

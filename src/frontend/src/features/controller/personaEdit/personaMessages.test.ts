@@ -33,7 +33,7 @@ describe('create mock texts equal the server\'s', () => {
       .toBe('avatarMediaId must name an image in this exercise, or be null to clear it.')
     expect(PERSONA_CREATE_MESSAGES.unknownField('x')).toBe(
       "Unknown field 'x'. Allowed fields: displayName, handle, personaType, audienceBand, "
-      + 'verified, avatarMediaId.',
+      + 'verified, avatarMediaId, templateId, bio, voiceNotes, backstory.',
     )
     expect(PERSONA_CREATE_MESSAGES.handleTaken('Kestrel'))
       .toBe('@Kestrel is already used in this exercise.')
@@ -44,7 +44,7 @@ describe('edit mock texts equal the server\'s', () => {
   it('pins the handle-related and unknown-field messages', () => {
     expect(PERSONA_ADMIN_MESSAGES.unknownField('x')).toBe(
       "Unknown field 'x'. Editable fields: displayName, bio, location, verified, "
-      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.',
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.',
     )
     expect(PERSONA_ADMIN_MESSAGES.handleInvalid).toBe(PERSONA_CREATE_MESSAGES.handleFormat)
     expect(PERSONA_ADMIN_MESSAGES.handleLocked)
@@ -60,5 +60,31 @@ describe('persona templates story (#53): the contract\'s EXACT 409 texts', () =>
       .toBe('This persona is a participant\'s account and cannot be archived.')
     expect(TEMPLATE_MESSAGES.handleTaken('Kestrel'))
       .toBe('@Kestrel is already used in this organization\'s library.')
+  })
+
+  it('pins every other template / lifecycle / size text (PersonaTemplateMessages, PersonaAdminMessages)', () => {
+    expect(TEMPLATE_MESSAGES.createBodyNotObject).toBe(
+      'The request body must be a JSON object with displayName, handle, personaType and voiceNotes.',
+    )
+    expect(TEMPLATE_MESSAGES.patchBodyNotObject).toBe(PERSONA_ADMIN_MESSAGES.bodyNotObject)
+    expect(TEMPLATE_MESSAGES.voiceNotesRequired)
+      .toBe('voiceNotes is required and must not be blank.')
+    expect(TEMPLATE_MESSAGES.unknownField('x')).toBe(
+      "Unknown field 'x'. Allowed fields: displayName, handle, personaType, audienceBand, "
+      + 'verified, bio, voiceNotes, backstory.',
+    )
+    expect(TEMPLATE_MESSAGES.saveNeedsVoiceNotes).toBe(
+      'This persona has no voice notes yet. Add voice notes before saving it to the library.',
+    )
+    expect(TEMPLATE_MESSAGES.saveHandleDoesNotFit('bad handle')).toBe(
+      'This persona\'s handle @bad handle doesn\'t fit the library\'s handle rule '
+      + '(1 to 30 letters, digits or underscores). Create the template by hand instead.',
+    )
+    expect(TEMPLATE_MESSAGES.saveTypeDoesNotFit).toBe(
+      'This persona\'s type can\'t be used in the library. Create the template by hand instead.',
+    )
+    expect(PERSONA_CREATE_MESSAGES.templateUnknown)
+      .toBe('templateId must name a template in this organization\'s library, or be null.')
+    expect(PERSONA_ADMIN_MESSAGES.bodyTooLarge).toBe('The request body must be at most 65536 bytes.')
   })
 })

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Social;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Resolves ONE exercise's <see cref="Persona"/> from an operator-supplied handle (or id) for the ops/bootstrap
@@ -180,7 +181,11 @@ public sealed class OpsPersonaResolver
                     "personaId and personaHandle refer to different personas — supply one, or two that agree.");
             }
 
-            return PersonaBindingResolution.Resolved(byId.Id, byId.Handle);
+            // persona-management 01 (#53): an archived persona is never bound to a participant. This is the bind-side
+            // half of the archive guard (the archive route refuses a participant-bound persona); see ArchivedPersona.
+            return byId.ArchivedAt is null
+                ? PersonaBindingResolution.Resolved(byId.Id, byId.Handle)
+                : PersonaBindingResolution.ArchivedPersona(byId.Handle);
         }
 
         // Handle path: the CI collation makes this match case-insensitively. Ordered by Id so a duplicate-handle
@@ -205,9 +210,14 @@ public sealed class OpsPersonaResolver
             .OrderBy(p => p.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return byHandle is null
-            ? PersonaBindingResolution.NotFound()
-            : PersonaBindingResolution.Resolved(byHandle.Id, byHandle.Handle);
+        if (byHandle is null)
+        {
+            return PersonaBindingResolution.NotFound();
+        }
+
+        return byHandle.ArchivedAt is null
+            ? PersonaBindingResolution.Resolved(byHandle.Id, byHandle.Handle)
+            : PersonaBindingResolution.ArchivedPersona(byHandle.Handle);
     }
 }
 
@@ -257,6 +267,12 @@ public sealed class PersonaBindingResolution
     /// <summary>The reason — non-null only on <see cref="PersonaBindingOutcome.Invalid"/>.</summary>
     public string? Error { get; }
 
+    /// <summary>
+    /// Whether the <see cref="PersonaBindingOutcome.Invalid"/> is the archived-persona refusal (#53), so a caller whose
+    /// field errors carry a prefix can word this one as a sentence instead.
+    /// </summary>
+    public bool Archived { get; private init; }
+
     /// <summary>No binding was requested.</summary>
     /// <returns>A not-requested resolution.</returns>
     public static PersonaBindingResolution NotRequested() =>
@@ -277,6 +293,16 @@ public sealed class PersonaBindingResolution
     /// <returns>An invalid resolution.</returns>
     public static PersonaBindingResolution Invalid(string error) =>
         new(PersonaBindingOutcome.Invalid, null, null, error);
+
+    /// <summary>
+    /// The persona exists in the target exercise but is ARCHIVED (persona-management 01, #53): an
+    /// <see cref="PersonaBindingOutcome.Invalid"/> carrying <see cref="PersonaAdminMessages.PersonaArchived"/>, so every
+    /// caller that already fails closed on Invalid refuses it without a new branch.
+    /// </summary>
+    /// <param name="handle">The persona's stored handle.</param>
+    /// <returns>An invalid resolution flagged <see cref="Archived"/>.</returns>
+    public static PersonaBindingResolution ArchivedPersona(string handle) =>
+        new(PersonaBindingOutcome.Invalid, null, null, PersonaAdminMessages.PersonaArchived(handle)) { Archived = true };
 
     /// <summary>No persona in the target exercise matches (fail closed — including a cross-exercise persona).</summary>
     /// <returns>A not-found resolution.</returns>

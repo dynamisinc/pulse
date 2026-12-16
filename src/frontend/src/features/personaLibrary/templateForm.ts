@@ -92,7 +92,14 @@ export interface TemplateProblems {
 export const VOICE_NOTES_REQUIRED =
   'Voice notes are required. They tell controllers and the AI how this account sounds.'
 
-export function validateTemplateDraft(draft: TemplateDraft): TemplateProblems {
+/**
+ * @param storedHandle the template's CURRENT handle when editing: a handle left exactly as stored
+ *   is not re-judged (a legacy handle that predates the rule must not block an unrelated edit).
+ */
+export function validateTemplateDraft(
+  draft: TemplateDraft,
+  storedHandle?: string,
+): TemplateProblems {
   const text = validateDraft({
     handle: '',
     displayName: draft.displayName,
@@ -105,7 +112,9 @@ export function validateTemplateDraft(draft: TemplateDraft): TemplateProblems {
     avatar: { mode: 'keep' },
     banner: { mode: 'keep' },
   })
-  const handle = handleProblem(draft.handle)
+  const handle = storedHandle !== undefined && normalizeHandle(draft.handle) === storedHandle
+    ? undefined
+    : handleProblem(draft.handle)
   const voiceNotes = text.voiceNotes ?? (draft.voiceNotes.trim() === '' ? VOICE_NOTES_REQUIRED : undefined)
   return {
     ...(text.displayName !== undefined ? { displayName: text.displayName } : {}),

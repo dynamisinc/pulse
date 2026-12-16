@@ -25,7 +25,7 @@
  */
 
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
-import { personaIdForHandle } from '@/features/personas'
+import { personaIdForHandle, personaTemplateById } from '@/features/personas'
 import { addMockTemplateFromPersona } from '@/features/personaLibrary/services/templateMock'
 import { mockDirectory, updateMockPersona } from './personaEditMock'
 
@@ -50,7 +50,13 @@ function refuse(config: InternalAxiosRequestConfig, status: number, data: unknow
       AxiosError.ERR_BAD_REQUEST,
       config,
       null,
-      { data, status, statusText: status === 404 ? 'Not Found' : 'Conflict', headers: {}, config },
+      {
+        data,
+        status,
+        statusText: status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : 'Conflict',
+        headers: {},
+        config,
+      },
     ),
   )
 }
@@ -87,8 +93,14 @@ export const personaLifecycleMockAdapter: AxiosAdapter = async config => {
     return { data: rest, status: 200, statusText: 'OK', headers: {}, config }
   }
   if (action === 'save-to-library') {
-    const result = addMockTemplateFromPersona(current)
-    if (!result.ok) return refuse(config, 409, result.message)
+    // The server's cast seeder writes the seed catalog's notes onto a seeded persona, so a seeded
+    // persona has voice notes of its own; the mock reads them from the seed template.
+    const voiceNotes = current.voiceNotes ?? personaTemplateById(current.templateId)?.voiceNotes
+    const result = addMockTemplateFromPersona({
+      ...current,
+      ...(voiceNotes !== undefined ? { voiceNotes } : {}),
+    })
+    if (!result.ok) return refuse(config, result.status, result.message)
     return { data: result.template, status: 201, statusText: 'Created', headers: {}, config }
   }
   return refuse(config, 404, '')

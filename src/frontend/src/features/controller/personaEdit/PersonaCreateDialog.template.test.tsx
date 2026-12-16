@@ -173,5 +173,23 @@ describe('voice notes and backstory without a template', () => {
     expect(await screen.findByText(/Voice notes must be at most 4000 characters/))
       .toBeInTheDocument()
     expect(mockedCreate).not.toHaveBeenCalled()
+    // Only the long-text field is invalid, so focus lands on it (not left on the button).
+    expect(notes).toHaveFocus()
+  })
+
+  it('focuses the FIRST invalid long-text field (bio before backstory)', async () => {
+    const user = userEvent.setup()
+    await renderInConsole(<PersonaCreateButton />)
+    await openDialog(user)
+    await user.type(screen.getByLabelText(/display name/i), 'X')
+    await user.type(screen.getByLabelText(/^handle/i), 'x_focus')
+    await user.selectOptions(screen.getByLabelText(/persona type/i), 'citizen')
+    await user.click(screen.getByTestId('persona-create-backstory'))
+    await user.paste('b'.repeat(4001))
+    await user.click(screen.getByTestId('persona-create-bio'))
+    await user.paste('a'.repeat(513))
+    await user.click(screen.getByRole('button', { name: 'Create persona' }))
+    await waitFor(() => expect(screen.getByTestId('persona-create-bio')).toHaveFocus())
+    expect(mockedCreate).not.toHaveBeenCalled()
   })
 })

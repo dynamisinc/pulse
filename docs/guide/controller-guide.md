@@ -924,6 +924,12 @@ participants still see its profile. If it was your **active** persona, the conso
 To bring it back, turn on **Show archived** in the same list and select **Restore**. Pulse will not archive a
 persona that a participant is signed in as: "This persona is a participant's account and cannot be archived."
 
+Run-sheet items already scheduled for an archived persona still fire, and archived personas still show on the run
+sheet (marked **Archived** in the persona choice).
+
+**Running engine:** restoring a persona, and edits to a persona's voice notes or backstory, reach a running AI
+engine at the **next engine seed**, not immediately.
+
 **Save to library** on the same row keeps a copy of the persona as a template for future exercises (it needs
 permission to edit the library, which planners and organization admins have).
 

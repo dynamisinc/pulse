@@ -228,6 +228,16 @@ export function PersonaLibraryPage() {
           </Stack>
         ) : null}
       </Box>
+      <Box role="status" aria-live="polite" data-testid="library-refresh-error">
+        {error !== undefined && error !== null && templates.length > 0 ? (
+          <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center', mt: 0.5 }}>
+            <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
+            <Typography variant="body2">
+              Couldn&apos;t refresh the library. You are looking at the last list that loaded.
+            </Typography>
+          </Stack>
+        ) : null}
+      </Box>
       <Box role="alert" data-testid="library-action-error">
         {actionError !== undefined ? (
           <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center', color: 'notifications.errorText' }}>

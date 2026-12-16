@@ -8,12 +8,14 @@
  *   - clone, archive (confirmation first, says what happens) and restore;
  *   - read-only view: an evaluator gets the list and NO write control, plus a note.
  */
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeProvider } from '@mui/material/styles'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+import { invalidateTemplates } from '../hooks/usePersonaLibrary'
+import * as templateService from '../services/templateService'
 import { resetMockTemplates } from '../services/templateMock'
 import { PersonaLibraryPage } from './PersonaLibraryPage'
 
@@ -38,6 +40,18 @@ async function renderPage() {
   await screen.findByTestId('template-row-tmpl-fairhavenwater')
   return utils
 }
+
+describe('a failed refresh', () => {
+  it('keeps the rows and says "Couldn\'t refresh the library" without blocking', async () => {
+    await renderPage()
+    expect(screen.queryByText(/Couldn't refresh the library/)).not.toBeInTheDocument()
+    vi.spyOn(templateService, 'listTemplates').mockRejectedValueOnce(new Error('offline'))
+    act(() => invalidateTemplates())
+    expect(await screen.findByText(/Couldn't refresh the library/)).toBeInTheDocument()
+    expect(screen.getByTestId('template-row-tmpl-fairhavenwater')).toBeInTheDocument()
+    vi.restoreAllMocks()
+  })
+})
 
 describe('the list', () => {
   it('shows name, @handle, type, verified in words, band and a voice-notes excerpt under an h1', async () => {

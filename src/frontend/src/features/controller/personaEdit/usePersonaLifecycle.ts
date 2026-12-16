@@ -88,7 +88,10 @@ export function usePersonaLifecycle(): UsePersonaLifecycleResult {
 
   const emit = useCallback(
     (action: PersonaLifecycleAction, personaId: string) => {
-      if (exerciseId === undefined || timeZone === undefined || identity === null) return
+      if (exerciseId === undefined || timeZone === undefined || identity === null) {
+        console.warn(`usePersonaLifecycle: no exercise scope, so ${action} telemetry was skipped`)
+        return
+      }
       try {
         buildAndEmit({
           exerciseId,
