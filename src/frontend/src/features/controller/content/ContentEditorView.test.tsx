@@ -102,6 +102,42 @@ describe('side-effect warnings on every action (weather 04 CR-B)', () => {
     await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
       `Deleted "${scheduled.headline}". alert: lifecycle_failed.`))
   })
+
+  it('shows a revise\'s warnings', async () => {
+    registerContentKindEditor('article', TestEditor)
+    const revise = contentMock.revise.bind(contentMock)
+    vi.spyOn(contentMock, 'revise').mockImplementation(async (id, body) =>
+      ({ ...await revise(id, body), sideEffectWarnings: ['alert: kept_superseded.'] }))
+    const { onNotice } = await renderEditorView({ item: firstWithStatus('published') })
+    fireEvent.change(screen.getByLabelText('Test headline'), { target: { value: 'Corrected' } })
+    click('action-revise')
+    await screen.findByTestId('revise-dialog')
+    fireEvent.click(screen.getByTestId('revise-kind-silent_rewrite'))
+    fireEvent.click(screen.getByTestId('revise-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Revision published. alert: kept_superseded.'))
+  })
+
+  it('shows a schedule\'s and an unschedule\'s warnings (the owned-options note)', async () => {
+    const schedule = contentMock.schedule.bind(contentMock)
+    const unschedule = contentMock.unschedule.bind(contentMock)
+    vi.spyOn(contentMock, 'schedule').mockImplementation(async (id, body) =>
+      ({ ...await schedule(id, body), sideEffectWarnings: ['options: ignored.'] }))
+    vi.spyOn(contentMock, 'unschedule').mockImplementation(async id =>
+      ({ ...await unschedule(id), sideEffectWarnings: ['alert: lifecycle_failed.'] }))
+    const { onNotice } = await renderEditorView({ item: serverItem(DRAFT_ID) })
+
+    click('action-schedule')
+    fireEvent.change(await screen.findByTestId('schedule-time'), { target: { value: '2099-06-01T10:00' } })
+    fireEvent.click(screen.getByTestId('schedule-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Scheduled. It publishes at the scenario time you chose. options: ignored.'))
+
+    click('action-unschedule')
+    fireEvent.click(await screen.findByTestId('unschedule-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Unscheduled. It is a draft again. alert: lifecycle_failed.'))
+  })
 })
 
 describe('no editor registered (H-1)', () => {

@@ -842,7 +842,10 @@ export function ContentEditorView({
           onDone={scheduled => {
             editor.adopt(scheduled)
             close()
-            onNotice('Scheduled. It publishes at the scenario time you chose.')
+            onNotice(noticeWithWarnings(
+              'Scheduled. It publishes at the scenario time you chose.',
+              sideEffectWarningsOf(scheduled),
+            ))
           }}
         />
       ) : null}
@@ -926,9 +929,10 @@ export function ContentEditorView({
           confirmLabel="Unschedule"
           onClose={close}
           onConfirm={async () => {
-            editor.adopt(await actions.unschedule(item.id))
+            const unscheduled = await actions.unschedule(item.id)
+            editor.adopt(unscheduled)
             close()
-            onNotice('Unscheduled. It is a draft again.')
+            onNotice(noticeWithWarnings('Unscheduled. It is a draft again.', sideEffectWarningsOf(unscheduled)))
           }}
         >
           <strong>{item.headline}</strong> stops being scheduled and goes back to a draft; it will

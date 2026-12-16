@@ -2,9 +2,10 @@
  * features/controller/content/sideEffectWarnings.ts
  * ---------------------------------------------------------------------------
  * Side-effect warnings on the staff actions other than publish (weather story 04, fresh-review
- * CR-B). When a retract, restore, revise or delete commits but a follow-up step (for example the
- * weather alert lifecycle) could not finish, the server adds a top-level `sideEffectWarnings`
- * array: on the returned item for retract / restore / revise, and as a 200 body
+ * CR-B). When a retract, restore, revise, schedule, unschedule or delete commits but a follow-up
+ * step could not finish (for example the weather alert lifecycle), or the server ignored options
+ * the kind owns, the server adds a top-level `sideEffectWarnings` array: on the returned item for
+ * retract / restore / revise / schedule / unschedule, and as a 200 body
  * `{ sideEffectWarnings }` instead of the usual 204 for delete. With nothing to report the
  * responses are exactly as before, so these readers return an empty list.
  */
