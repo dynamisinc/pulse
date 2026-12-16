@@ -7,6 +7,7 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
@@ -37,6 +38,10 @@ public static class WeatherServiceCollectionExtensions
         // ParticipantContentProjector (AddContentRead()'s, TryAdd: no double) and reads the zones through WeatherZoneService.
         services.TryAddScoped<ParticipantContentProjector>();
         services.TryAddScoped<WeatherReadService>();
+
+        // Story 05: the staff timeline read and the issue-update helper (which drafts through the funnel, AddChannels()'s).
+        services.TryAddScoped<WeatherTimelineService>();
+        services.TryAddScoped<WeatherIssueUpdateService>();
         return services;
     }
 }

@@ -304,6 +304,9 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/weather/zones/{id:guid}", ControllerOnly);
         Probe("DELETE /api/weather/zones/{id:guid}", ControllerOnly);
 
+        // weather-source 05 (#756): the issue-update helper drafts a follow-up; controller-only (story AC "Isolation and auth").
+        Probe("POST /api/weather/products/{id:guid}/issue-update", ControllerOnly);
+
         // channels-foundation 07 (#703): the staff content API's writes are controller-only (story AC "Staff-only").
         Probe("POST /api/content-items", ControllerOnly);
         Probe("PUT /api/content-items/{id:guid}", ControllerOnly);

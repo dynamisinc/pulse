@@ -60,6 +60,10 @@ public sealed class ParticipantWriteRouteCoverageTests
         "/api/alerts",
         "/api/weather/zones",
 
+        // Weather story 05: the issue-update helper drafts a staff follow-up product (staff filter + controllerOnly;
+        // weather is staff-authored only, D4-011 #9). Deliberately /api/weather/products, not /api/weather.
+        "/api/weather/products",
+
         // Staff content authoring (channels-foundation 07, every write controllerOnly) and the portal resources shelf
         // (exercise-portal 04, writes behind the staff filter + PlannerOrController; its GETs are the participant reads).
         "/api/content-items",
