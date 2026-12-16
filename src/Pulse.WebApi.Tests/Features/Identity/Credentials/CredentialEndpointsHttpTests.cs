@@ -67,7 +67,8 @@ public sealed class CredentialEndpointsHttpTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.CacheControl?.NoStore.Should().BeTrue("the body carries a single-use credential link");
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["resetUrl"], "the response is exactly { resetUrl }");
+        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["resetUrl", "emailed"], "the response is exactly { resetUrl, emailed }");
+        body.GetProperty("emailed").GetBoolean().Should().BeFalse("no mailer is configured, so the link is the copy-link flow (#895 W-001)");
         var resetUrl = body.GetProperty("resetUrl").GetString()!;
         resetUrl.Should().StartWith($"{CredentialTestWorld.FrontendBaseUrl}/staff/reset#token=", "the token rides in the fragment");
         var rawToken = resetUrl[(resetUrl.IndexOf("#token=", StringComparison.Ordinal) + "#token=".Length)..];
@@ -210,9 +211,11 @@ public sealed class CredentialEndpointsHttpTests
     }
 
     [RequiresDockerFact]
-    public async Task AdminReset_WhenTheMailerThrows_StillAnswers200WithTheLink()
+    public async Task AdminReset_WhenTheMailerThrows_Answers200_WithNoLink_AndEmailedFalse()
     {
-        // Gate-1 S-007: the token is committed before the mail is attempted, so a failing mailer must not hide the link.
+        // Gate-1 S-007: the token is committed before the mail is attempted, so a failing mailer is never a 500. #895 W-001
+        // (Tom, 2026-12-16): with a mailer configured the link is email-only, so a failed send returns NO link either; the
+        // admin tries again (a new link voids this one).
         var (org, _) = await _world.SeedOrganizationAsync();
         var (admin, _) = await _world.SeedPersonAsync(org, orgRole: Person.OrgAdminRole);
         var (_, adminToken, _) = await _world.SeedStaffSessionAsync(admin, exerciseId: null, Person.OrgAdminRole);
@@ -230,20 +233,24 @@ public sealed class CredentialEndpointsHttpTests
         using var response = await PersonIdCallers.Single().Value(client, target);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var resetUrl = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resetUrl").GetString()!;
-        resetUrl.Should().StartWith($"{CredentialTestWorld.FrontendBaseUrl}/staff/reset#token=");
-        var rawToken = resetUrl[(resetUrl.IndexOf("#token=", StringComparison.Ordinal) + "#token=".Length)..];
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("resetUrl").ValueKind.Should().Be(JsonValueKind.Null, "a configured mailer means email only, even when it fails");
+        body.GetProperty("emailed").GetBoolean().Should().BeFalse();
         factory.Logs.Messages.Should().Contain(m => m.Contains("Credential email failed", StringComparison.Ordinal));
         factory.Logs.Messages.Should().NotContain(
-            m => m.Contains(rawToken, StringComparison.Ordinal) || m.Contains(ThrowingMailer.Secret, StringComparison.Ordinal),
+            m => m.Contains(ThrowingMailer.Secret, StringComparison.Ordinal),
             "the failure is logged with the purpose and exception type only");
+
+        await using var read = _world.ReadContext();
+        (await read.CredentialTokens.AsNoTracking().CountAsync(t => t.PersonId == target && t.UsedAt == null))
+            .Should().Be(1, "the link was issued (a retry voids it), just not handed to the admin");
     }
 
     [RequiresDockerFact]
-    public async Task AdminReset_WithAMailerConfigured_StillReturnsTheLink_AndEmailsItWithTheAdminResetTemplate()
+    public async Task AdminReset_WithAMailerConfigured_EmailsTheLinkOnly_WithTheAdminResetTemplate()
     {
-        // #895: the admin reset is NOT under CR-001: with a mailer it still shows the link once AND emails it, and the
-        // email names the organization (never an exercise, #376).
+        // #895 W-001 (Tom, 2026-12-16): CR-001 covers the admin reset — the link goes to the person's own address by email
+        // only, and the 200 carries none. The email names the organization (never an exercise, #376).
         var (org, _) = await _world.SeedOrganizationAsync();
         var (admin, _) = await _world.SeedPersonAsync(org, orgRole: Person.OrgAdminRole);
         var (_, adminToken, _) = await _world.SeedStaffSessionAsync(admin, exerciseId: null, Person.OrgAdminRole);
@@ -262,7 +269,11 @@ public sealed class CredentialEndpointsHttpTests
         using var response = await PersonIdCallers.Single().Value(client, target);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var resetUrl = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resetUrl").GetString();
+        var raw = await response.Content.ReadAsStringAsync();
+        var body = JsonDocument.Parse(raw).RootElement;
+        body.GetProperty("resetUrl").ValueKind.Should().Be(JsonValueKind.Null, "a configured mailer means email only");
+        body.GetProperty("emailed").GetBoolean().Should().BeTrue();
+
         await using var read = _world.ReadContext();
         var targetEmail = (await read.People.AsNoTracking().SingleAsync(p => p.Id == target)).Email;
         var orgName = (await read.Organizations.AsNoTracking().SingleAsync(o => o.Id == org)).Name;
@@ -270,8 +281,38 @@ public sealed class CredentialEndpointsHttpTests
         var sent = mailer.Sent.Should().ContainSingle().Which;
         sent.Template.Should().Be(CredentialMailTemplate.AdminReset);
         sent.OrganizationName.Should().Be(orgName);
-        sent.RecipientAddress.Should().Be(targetEmail);
-        sent.Link.Should().Be(resetUrl, "the same single link is shown once and emailed");
+        sent.RecipientAddress.Should().Be(targetEmail, "the person's OWN address");
+        sent.Link.Should().StartWith($"{CredentialTestWorld.FrontendBaseUrl}/staff/reset#token=");
+        raw.Should().NotContain(sent.Link[(sent.Link.IndexOf("#token=", StringComparison.Ordinal) + "#token=".Length)..],
+            "the token never reaches the admin");
+    }
+
+    [RequiresDockerFact]
+    public async Task AdminReset_WithAMailerConfigured_AndAThrottledSend_ReturnsNoLink_AndEmailedFalse()
+    {
+        // #895 W-001: a send the provider did not accept is reported (emailed: false) and still returns no link.
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var (admin, _) = await _world.SeedPersonAsync(org, orgRole: Person.OrgAdminRole);
+        var (_, adminToken, _) = await _world.SeedStaffSessionAsync(admin, exerciseId: null, Person.OrgAdminRole);
+        var (target, _) = await _world.SeedPersonAsync(org);
+        var mailer = new RecordingMailer(Pulse.WebApi.Features.Identity.LinkEmail.LinkMailSendOutcome.RateLimited);
+
+        await using var factory = new CredentialProbeFactory(
+            _fixture.ConnectionString!,
+            configureServices: services =>
+            {
+                services.RemoveAll<IPulseMailer>();
+                services.AddSingleton<IPulseMailer>(mailer);
+            });
+        using var client = CredentialTestWorld.CreateClient(factory, adminToken);
+
+        using var response = await PersonIdCallers.Single().Value(client, target);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("resetUrl").ValueKind.Should().Be(JsonValueKind.Null);
+        body.GetProperty("emailed").GetBoolean().Should().BeFalse();
+        mailer.Sent.Should().ContainSingle("one attempt");
     }
 
     [RequiresDockerFact]
@@ -666,7 +707,9 @@ public sealed class CredentialEndpointsHttpTests
     }
 
     /// <summary>A configured mailer that records what it was asked to send.</summary>
-    private sealed class RecordingMailer : IPulseMailer
+    private sealed class RecordingMailer(
+        Pulse.WebApi.Features.Identity.LinkEmail.LinkMailSendOutcome outcome = Pulse.WebApi.Features.Identity.LinkEmail.LinkMailSendOutcome.Sent)
+        : IPulseMailer
     {
         public System.Collections.Concurrent.ConcurrentQueue<CredentialMail> Sent { get; } = new();
 
@@ -676,7 +719,7 @@ public sealed class CredentialEndpointsHttpTests
             CredentialMail mail, System.Threading.CancellationToken cancellationToken)
         {
             Sent.Enqueue(mail);
-            return Task.FromResult(Pulse.WebApi.Features.Identity.LinkEmail.LinkMailSendOutcome.Sent);
+            return Task.FromResult(outcome);
         }
     }
 

@@ -254,7 +254,10 @@ describe('actions', () => {
   })
 
   it('creates a reset link, shows it and copies it', async () => {
-    vi.mocked(issuePasswordResetLink).mockResolvedValue('https://app.example/staff/reset#token=abc')
+    vi.mocked(issuePasswordResetLink).mockResolvedValue({
+      resetUrl: 'https://app.example/staff/reset#token=abc',
+      emailed: false,
+    })
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     renderPage()
@@ -270,6 +273,49 @@ describe('actions', () => {
     fireEvent.click(screen.getByTestId('copy-reset-link'))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://app.example/staff/reset#token=abc'))
     await waitFor(() => expect(screen.getByTestId('copy-status').textContent).toContain('copied'))
+  })
+
+  it('with email on, says the reset link was emailed to the address and shows no link (#895)', async () => {
+    vi.mocked(listOrgPeople).mockResolvedValue(page([{ ...PLAIN, email: 'pat@lantern.example' }, ADMIN]))
+    vi.mocked(issuePasswordResetLink).mockResolvedValue({ resetUrl: null, emailed: true })
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password-reset link for Pat Plain' }))
+    fireEvent.click(screen.getByTestId('person-action-confirm'))
+    const emailed = await screen.findByTestId('reset-emailed')
+    expect(emailed.textContent).toContain('emailed to pat@lantern.example')
+    expect(screen.queryByTestId('reset-link')).toBeNull()
+    expect(screen.queryByTestId('person-action-confirm')).toBeNull()
+    expect(screen.getByTestId('org-people-action-status').textContent).toBe('Reset link emailed to Pat Plain.')
+    expect(screen.getByTestId('copy-status').textContent).toBe('Reset link emailed to Pat Plain.')
+  })
+
+  it('with email on and an unconfirmed send, shows no link and offers Try again (#895)', async () => {
+    vi.mocked(listOrgPeople).mockResolvedValue(page([{ ...PLAIN, email: 'pat@lantern.example' }, ADMIN]))
+    vi.mocked(issuePasswordResetLink).mockResolvedValue({ resetUrl: null, emailed: false })
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password-reset link for Pat Plain' }))
+    fireEvent.click(screen.getByTestId('person-action-confirm'))
+    expect((await screen.findByTestId('reset-email-not-confirmed')).textContent).toContain('Try again')
+    expect(screen.queryByTestId('reset-link')).toBeNull()
+    expect(screen.getByTestId('org-people-action-status').textContent).toBe('')
+    vi.mocked(issuePasswordResetLink).mockResolvedValue({ resetUrl: null, emailed: true })
+    const retry = screen.getByTestId('person-action-confirm')
+    expect(retry.textContent).toBe('Try again')
+    fireEvent.click(retry)
+    await screen.findByTestId('reset-emailed')
+    expect(issuePasswordResetLink).toHaveBeenCalledTimes(2)
+  })
+
+  it('with email on and no email on file, says the link cannot be emailed (#895)', async () => {
+    vi.mocked(issuePasswordResetLink).mockResolvedValue({ resetUrl: null, emailed: false })
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password-reset link for Pat Plain' }))
+    fireEvent.click(screen.getByTestId('person-action-confirm'))
+    expect((await screen.findByTestId('reset-email-not-confirmed')).textContent).toContain('no email address')
+    expect(screen.queryByTestId('person-action-confirm')).toBeNull()
   })
 
   it('disables Reset link on org-admin and disabled rows with a visible text reason', async () => {

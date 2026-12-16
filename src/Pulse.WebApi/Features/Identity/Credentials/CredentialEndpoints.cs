@@ -38,7 +38,7 @@ using Pulse.WebApi.Features.Realtime;
 /// </para>
 /// <para>
 /// <b><c>POST /api/org/people/{personId}/password-reset</c> — org admin only</b>
-/// (<see cref="OrgAdminAuthorizationFilter.OrgAdminOnly"/>), tenant-bound in the service: <c>200 {"resetUrl":"…"}</c>
+/// (<see cref="OrgAdminAuthorizationFilter.OrgAdminOnly"/>), tenant-bound in the service: <c>200 {"resetUrl":"…"|null,"emailed":bool}</c> (the link only while no mailer is configured, #895 W-001)
 /// once; the bare <c>404</c> for a missing or another customer's person; <c>409 {"error":"target-is-org-admin"}</c> for a
 /// PEER org admin (self-reset allowed); <c>409 {"error":"person-disabled"}</c>;
 /// <c>503 {"error":"reset-link-unavailable"}</c> without a frontend base URL. <c>Cache-Control: no-store</c> on every
@@ -311,7 +311,7 @@ public static class CredentialEndpoints
 
         return result.Outcome switch
         {
-            AdminPasswordResetOutcome.Ok when result.ResetUrl is { } resetUrl => Results.Ok(new PasswordResetLinkDto { ResetUrl = resetUrl }),
+            AdminPasswordResetOutcome.Ok => Results.Ok(new PasswordResetLinkDto { ResetUrl = result.ResetUrl, Emailed = result.Emailed }),
             AdminPasswordResetOutcome.Unauthenticated => Results.Unauthorized(),
             AdminPasswordResetOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
             AdminPasswordResetOutcome.NotFound => Results.NotFound(),
@@ -320,7 +320,7 @@ public static class CredentialEndpoints
                 new CredentialErrorDto { Error = result.Error ?? AdminPasswordResetService.LinkUnavailableError },
                 statusCode: StatusCodes.Status503ServiceUnavailable),
 
-            // Unreachable: an Ok outcome always carries a link. Fail closed rather than 200 an empty body.
+            // Unreachable: every outcome is handled above. Fail closed.
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
     }
@@ -344,12 +344,26 @@ public sealed class PasswordResetRequest
     public override string ToString() => "PasswordResetRequest (contents withheld: a token and a password)";
 }
 
-/// <summary>The admin reset's one-time answer: the link to hand to the person.</summary>
+/// <summary>
+/// The admin reset's one-time answer (#895 W-001): with no mailer, the link to hand to the person; with a mailer
+/// configured, no link (<c>resetUrl: null</c>) and whether the email went out.
+/// </summary>
 public sealed class PasswordResetLinkDto
 {
-    /// <summary>The single-use reset link (<c>{FrontendBaseUrl}/staff/reset#token=…</c>).</summary>
+    /// <summary>
+    /// The single-use reset link (<c>{FrontendBaseUrl}/staff/reset#token=…</c>) while the host has no mailer; <c>null</c>
+    /// once one is configured (email only).
+    /// </summary>
     [JsonPropertyName("resetUrl")]
-    public required string ResetUrl { get; init; }
+    public required string? ResetUrl { get; init; }
+
+    /// <summary>
+    /// The staff admin reset: whether the reset email was accepted for delivery (<c>false</c> with a link means email is
+    /// off). Omitted (<c>null</c>) by the participant roster reset, which keeps its own copy-link contract.
+    /// </summary>
+    [JsonPropertyName("emailed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Emailed { get; init; }
 }
 
 /// <summary>The error body of the credential routes.</summary>

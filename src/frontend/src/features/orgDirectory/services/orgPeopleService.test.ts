@@ -51,10 +51,15 @@ describe('orgPeopleService', () => {
     await expect(updateOrgPersonEmail('p', 'n@x.org')).rejects.toMatchObject({ status: 409, code: 'email-in-use' })
   })
 
-  it('returns the reset url', async () => {
-    vi.mocked(api.post).mockResolvedValue({ data: { resetUrl: 'https://x/staff/reset#token=t' } })
-    expect(await issuePasswordResetLink('p1')).toBe('https://x/staff/reset#token=t')
+  it('returns the reset url while email is off', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { resetUrl: 'https://x/staff/reset#token=t', emailed: false } })
+    expect(await issuePasswordResetLink('p1')).toEqual({ resetUrl: 'https://x/staff/reset#token=t', emailed: false })
     expect(api.post).toHaveBeenCalledWith('/org/people/p1/password-reset')
+  })
+
+  it('returns no url and the emailed flag once a mailer is configured (#895)', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { resetUrl: null, emailed: true } })
+    expect(await issuePasswordResetLink('p1')).toEqual({ resetUrl: null, emailed: true })
   })
 
   it('wraps non-axios failures without leaking detail', async () => {

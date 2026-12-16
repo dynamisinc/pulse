@@ -154,10 +154,14 @@ can open it.
 - **Make admin / Remove admin**, **Disable / Enable** and **Reset link** each ask you to confirm first.
   Removing the last enabled admin, or disabling yourself, is refused with a message. So is making
   someone an admin before they have set a password (see below).
-- **Reset link** shows a one-time link once, with a Copy button. Where Pulse sends email, it also
-  emails the link to the person's address (the email names your organization). Otherwise give it to
-  the person directly. The link works once, for 60 minutes. You cannot make a link for another org
-  admin.
+- **Reset link** makes a one-time link that works once, for 60 minutes, and replaces any earlier
+  link. You cannot make a link for another org admin.
+  - **Where Pulse sends email** (UAT, from December 2026), the link is emailed to the person's address
+    and is **not shown to you**: Pulse says "The reset link was emailed to …". If it says the email
+    could not be confirmed, select **Try again**. A person with no email on file cannot be reset
+    this way: add their email with **Edit details** first.
+  - **Where Pulse does not send email**, the link is shown once, with a Copy button. Give it to the
+    person directly.
 
 ### Inviting a new person
 

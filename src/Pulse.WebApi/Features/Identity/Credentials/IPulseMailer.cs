@@ -14,8 +14,9 @@ using Pulse.WebApi.Features.Identity.LinkEmail;
 /// <b>Configured per host (#895).</b> With usable <c>Email:Endpoint</c> and <c>Email:SenderAddress</c> the registered
 /// mailer is <see cref="AcsPulseMailer"/> (Azure Communication Services, keyless, sharing the participant link mailer's
 /// client); otherwise it is <see cref="NullPulseMailer"/>: <see cref="IsConfigured"/> is <c>false</c> and nothing is
-/// sent. Every caller must therefore work without email — the admin reset returns its link once in the response (the
-/// copy-link flow). See <see cref="PulseMailerRegistration.AddPulseMailer"/>.
+/// sent. Every caller must therefore work without email — with no mailer the admin reset and the invites return their
+/// link once in the response (the copy-link flow); with one, CR-001 sends them by email only. See
+/// <see cref="PulseMailerRegistration.AddPulseMailer"/>.
 /// </para>
 /// <para>
 /// <b>Never logs a recipient, a link or a token</b> (NFR-009): a <see cref="CredentialMail"/> carries a bearer

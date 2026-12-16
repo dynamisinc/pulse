@@ -42,7 +42,7 @@ export function actionBody(kind: PersonActionKind): string {
     case 'enable':
       return 'will be able to sign in again.'
     case 'resetPassword':
-      return 'gets a one-time link, shown once, that you copy and give them. It replaces any earlier link.'
+      return 'gets a one-time link that replaces any earlier link. Where Pulse sends email it is emailed to them; otherwise it is shown once for you to copy and give them.'
   }
 }
 
@@ -69,6 +69,28 @@ export function successMessage(kind: PersonActionKind, displayName: string): str
     case 'resetPassword': return `Reset link created for ${displayName}.`
   }
 }
+
+/** The success sentence when the reset link went by email only (#895 W-001: no link is shown). */
+export function resetEmailedMessage(displayName: string): string {
+  return `Reset link emailed to ${displayName}.`
+}
+
+/** What the dialog says after an emailed reset: where it went and that the old link is void. */
+export function resetEmailedDetail(email: string | null): string {
+  const to = email ?? 'their email address'
+  return `The reset link was emailed to ${to}. It works once, for 60 minutes, and any earlier link no longer works.`
+}
+
+/**
+ * What the dialog says when email is on but the send was not confirmed (#895 W-001): no link is
+ * shown either, so the admin tries again, and the new link replaces this one.
+ */
+export const RESET_EMAIL_NOT_CONFIRMED =
+  'The reset email could not be confirmed as sent, and no link is shown while email is on. Try again: a new link replaces this one.'
+
+/** Email on, but no email on file: nothing can be sent, and retrying will not help. */
+export const RESET_NO_EMAIL_ON_FILE =
+  'This person has no email address, so the reset link cannot be emailed. Add their email with Edit details first.'
 
 /** The extra confirm line when an org admin removes their OWN org-admin role (S4). */
 export const SELF_REVOKE_NOTE = 'You will be signed out of the organization view.'

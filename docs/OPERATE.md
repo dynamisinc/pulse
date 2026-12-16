@@ -167,11 +167,15 @@ not returned, for:
 
 - **Invite person** when it re-invites someone already in the directory;
 - the directory's **Invite** and **Send invite** (by id);
-- the ops provisioning call and its re-issue.
+- the ops provisioning call and its re-issue;
+- the directory's **Reset link** (`POST /api/org/people/{id}/password-reset`: `{ resetUrl: null, emailed }`). Tom
+  extended CR-001 to it on 2026-12-16 (#895, "option A"), so once email is on an admin never holds a credential for
+  someone else's account. If the send is not confirmed, the admin is told to try again; a new link voids the old one.
+  A person with no email on file cannot be reset this way while email is on (add their email first).
 
-**Invite person** for a brand-new person still returns the link and also emails it. The admin **Reset link** is
-unchanged by CR-001: it still shows the link once **and** emails it. Anyone testing on UAT needs a real inbox at the
-address they invite.
+**Invite person** for a brand-new person still returns the link and also emails it. The participant roster's reset
+link (planner/controller, #576) is not under CR-001: it still shows the link once and also emails it. Anyone testing
+on UAT needs a real inbox at the address they invite.
 
 **Limits and failures.** Azure-managed domains allow **5 emails a minute and 10 an hour per subscription** (not
 raisable), shared by participant and staff mail. A throttled or refused send is reported to the admin as "could not be
