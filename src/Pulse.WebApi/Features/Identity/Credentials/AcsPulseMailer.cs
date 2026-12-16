@@ -58,9 +58,15 @@ public sealed partial class AcsPulseMailer : IPulseMailer
 
         // The same address rule as the participant mailer: a single bare mailbox, so nothing can fold into a header.
         var recipient = mail.RecipientAddress?.Trim();
-        if (!LinkEmailAddresses.IsDeliverable(recipient) || CredentialEmailComposer.LinksOf(mail).Count == 0)
+        if (!LinkEmailAddresses.IsDeliverable(recipient))
         {
             LogNotSent(template, "undeliverable");
+            return LinkMailSendOutcome.Failed;
+        }
+
+        if (CredentialEmailComposer.LinksOf(mail).Count == 0)
+        {
+            LogNotSent(template, "no-link");
             return LinkMailSendOutcome.Failed;
         }
 

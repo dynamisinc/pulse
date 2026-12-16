@@ -57,6 +57,7 @@ public sealed class AcsPulseMailerTests
         content.GetProperty("plainText").GetString().Should().Contain(Link).And.Contain(Support);
         content.GetProperty("html").GetString().Should().Contain(Link).And.Contain(Support);
         logs.All.Should().NotContain("Credential email not sent", "a successful send logs no failure line");
+        AssertNoSecret(logs.All);
     }
 
     [Theory]
