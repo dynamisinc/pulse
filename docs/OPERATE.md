@@ -528,6 +528,25 @@ longer forces a change). If that matters, have staff issue a fresh reset link or
 EF generates the rollback script with
 `dotnet ef migrations script 20261215185524_AccountTemporaryPassword 20261214142356_PersonSoftDelete --project src/Pulse.WebApi`.
 
+### PersonaCreatedByStaffUser (#55): deploy and rollback
+
+Adds one nullable column, `Personas.CreatedByStaffUserId` (`uniqueidentifier`, no foreign key, no index), recording which
+staff user created a persona through the new `POST /api/staff/personas` (persona-management story 03). Nothing is
+backfilled: every existing persona (seeded cast, roster citizens, ops-bound) reads `NULL`, so its handle stays
+immutable exactly as before.
+
+**Deploy in a quiet window.** The column add is metadata-only, but the migration takes a brief schema lock on
+`Personas`, which every feed, profile and composer read touches. Expect a stall of a few seconds while it applies, and
+about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend and frontend
+from the same merge, backend first: an old bundle simply has no **New persona** action or Settings → **Personas**
+section; a new bundle against the old backend gets `405` from the create route and a `400` (unknown field) on a handle
+edit until the backend deploys.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the column. It is loss-free for content (every persona, post and
+reference stays), but staff-created personas lose their "created by staff" mark: their handles become immutable and the
+Settings list shows them as **Built in**. EF generates the rollback script with
+`dotnet ef migrations script 20261216182921_PersonaCreatedByStaffUser 20261215185524_AccountTemporaryPassword --project src/Pulse.WebApi`.
+
 ## Incident log
 
 <!-- One dated line per incident: date · symptom · SHA · action taken. -->

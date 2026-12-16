@@ -223,6 +223,12 @@ export interface StaffPersona extends Persona {
    * OPTIONAL: the server may omit a null member, and absent reads as null.
    */
   readonly imitatesPersonaId?: string | null
+  /**
+   * Persona-create story (#55): true when a staff member created this persona (the server's
+   * `CreatedByStaffUserId` is set). Only such a persona may have its handle edited, and only
+   * until first use. Absent/false for the seeded cast. Staff-only: never on a participant DTO.
+   */
+  readonly createdByStaff?: boolean
 }
 
 /**

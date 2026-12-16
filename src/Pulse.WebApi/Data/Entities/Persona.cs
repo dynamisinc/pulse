@@ -155,6 +155,20 @@ public sealed class Persona : IExerciseScoped
     /// </remarks>
     public Guid? ImitatesPersonaId { get; set; }
 
+    /// <summary>
+    /// The staff user who created this persona mid-exercise through <c>POST /api/staff/personas</c>
+    /// (persona-management story 03, #55), or <c>null</c> for every other persona (seeded cast, roster
+    /// auto-created citizens, ops-bound personas, and every row that existed before the column).
+    /// </summary>
+    /// <remarks>
+    /// A LOGICAL reference with no foreign key: a staff user can be deleted, and the persona (and the content it
+    /// authored) must outlive that. Its only behavioural meaning is "staff-created": while set, and while the persona
+    /// is still unused, its handle may be corrected through the persona PATCH. Staff-world authoring state only: it is
+    /// NEVER projected onto a participant DTO (XC-002); the staff shape carries only the derived
+    /// <c>createdByStaff</c> boolean, never the id.
+    /// </remarks>
+    public Guid? CreatedByStaffUserId { get; set; }
+
     /// <summary>The maximum stored <see cref="Location"/> length — the schema bound (DP-4).</summary>
     public const int MaxLocationLength = 100;
 

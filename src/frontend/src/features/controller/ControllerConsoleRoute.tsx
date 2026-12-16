@@ -142,7 +142,8 @@ import { useReplyTarget } from './hooks/useReplyTarget'
 import { LiveWorldColumn, type LiveWorldPost } from './liveWorld'
 import { TakedownAction } from './liveWorld/TakedownAction'
 import { useIsRowRemoved } from './hooks/useRemovedPostIds'
-import { PersonaEditButton } from './personaEdit'
+import { Box, Stack } from '@mui/material'
+import { PersonaCreateButton, PersonaEditButton } from './personaEdit'
 import { PersonaPicker } from './components/PersonaPicker'
 import { PersonaComposer } from './components/PersonaComposer'
 import { PersonaContextPanel } from './components/PersonaContextPanel'
@@ -254,7 +255,15 @@ function ControllerConsoleContent() {
   // then hands the id back to the palette so it closes and the dock opens.
   const renderPersonaResults = useCallback(
     ({ query, onSelectPersona }: CommandPalettePersonaSlot) => (
-      <PersonaPicker query={query} onSelect={persona => onSelectPersona(persona.id)} />
+      <Stack sx={{ gap: 1.25 }}>
+        {/* "+ New persona" (persona-create, #55): first in tab order so it is one Tab from the
+            search; gated inside (planner/controller only). The new persona becomes the active
+            one, so selecting it here closes the palette and opens the dock to post as it. */}
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <PersonaCreateButton label="New persona" onCreated={persona => onSelectPersona(persona.id)} />
+        </Box>
+        <PersonaPicker query={query} onSelect={persona => onSelectPersona(persona.id)} />
+      </Stack>
     ),
     [],
   )

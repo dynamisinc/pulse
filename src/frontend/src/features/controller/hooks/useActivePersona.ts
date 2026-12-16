@@ -156,3 +156,13 @@ export function useActivePersona(): ActivePersonaContextValue {
   }
   return ctx
 }
+
+/**
+ * Like {@link useActivePersona} but returns `undefined` outside an `<ActivePersonaProvider>`
+ * instead of throwing. For staff surfaces that also render OUTSIDE the console (the planner's
+ * Exercise Settings -> Personas section mounts the persona edit/create dialogs, which refresh
+ * the console's active persona only when there is one).
+ */
+export function useOptionalActivePersona(): ActivePersonaContextValue | undefined {
+  return useContext(ActivePersonaContext)
+}
