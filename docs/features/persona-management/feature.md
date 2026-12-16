@@ -22,7 +22,7 @@ believable as these notes (COR-020).
 |---|-------|----------------|--------|-------|
 | 01 | Persona templates (create/edit/clone/archive, voice notes) | COR-020 | In Progress | #53 |
 | 02 | Casts & one-action seeding with derived state | COR-021 | In Progress | #54 |
-| 03 | Mid-exercise persona creation (≤60s) (A4; #55 is the surviving owner of COR-022, and #18 was closed as its duplicate) | COR-022 | Not Started | #55 |
+| 03 | Mid-exercise persona creation (≤60s) (A4; #55 is the surviving owner of COR-022, and #18 was closed as its duplicate; also covers persona-operation/05) | COR-022 | In Progress | #55 |
 | 04 | Pre-exercise backdated post history | COR-023 | Not Started | #56 |
 | 05 | Bundled avatar library + upload | COR-024 | Not Started | #57 |
 | 06 | Content pack upload and apply (pulse.demopack.v1) (A4, Tier-2) | COR-020, COR-021, COR-023, COR-024 | Not Started | #582 |

@@ -48,7 +48,7 @@ import { buildAndEmit } from '@/core/telemetry'
 import { wallClockNowIso } from '@/core/time/wallClock'
 import type { StaffPersona } from '@/features/personas'
 import { invalidatePersonas } from '@/features/personas/personaService'
-import { useActivePersona } from '../hooks/useActivePersona'
+import { useOptionalActivePersona } from '../hooks/useActivePersona'
 import { useControllerIdentity } from '../identity/controllerIdentity'
 import { patchFieldNames } from './personaEditForm'
 import { patchPersona, toPersonaEditError } from './personaEditService'
@@ -68,7 +68,11 @@ export interface UsePersonaEditResult {
 export function usePersonaEdit(persona: Pick<StaffPersona, 'id'>): UsePersonaEditResult {
   const { exerciseId, timeZone } = useExerciseContext()
   const { actingHumanId, role } = useControllerIdentity()
-  const { activePersona, selectPersona } = useActivePersona()
+  // Optional: the Settings -> Personas section edits personas outside the console, where there
+  // is no active persona to refresh.
+  const activeContext = useOptionalActivePersona()
+  const activePersona = activeContext?.activePersona
+  const selectPersona = activeContext?.selectPersona
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -93,7 +97,7 @@ export function usePersonaEdit(persona: Pick<StaffPersona, 'id'>): UsePersonaEdi
         const updated = await patchPersona(personaId, patch)
 
         invalidatePersonas()
-        if (activeIdRef.current === updated.id) selectPersona(updated)
+        if (activeIdRef.current === updated.id) selectPersona?.(updated)
         buildAndEmit({
           exerciseId,
           eventType: 'steering_action',

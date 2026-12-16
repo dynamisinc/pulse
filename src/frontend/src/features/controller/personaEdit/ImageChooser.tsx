@@ -75,6 +75,12 @@ export interface ImageChooserProps {
   readonly onChoose: (choice: ImageChoice) => void
   /** The dialog-owned upload state machine for this slot. */
   readonly upload: UseMediaUploadResult
+  /**
+   * Persona CREATE (#55): there is no persisted image, so the words say "no image yet / used when
+   * you create" instead of the edit dialog's "none is set, or its preview could not be loaded",
+   * and there is nothing to Remove (Undo clears a pick).
+   */
+  readonly creating?: boolean
 }
 
 /**
@@ -160,6 +166,7 @@ export function ImageChooser({
   choice,
   onChoose,
   upload,
+  creating = false,
 }: ImageChooserProps) {
   const { label, unknown } = WORDS[slot]
   const noun = label.toLowerCase()
@@ -209,16 +216,20 @@ export function ImageChooser({
   const previewUrl = resolveSafeMediaUrl(previewSource)
   // Remove never depends on `currentUrl`: when the URL is missing because signing failed,
   // an image may still be set and the controller must still be able to clear it.
-  const canRemove = choice.mode === 'keep'
+  const canRemove = choice.mode === 'keep' && !creating
 
-  const status =
-    choice.mode === 'set'
-      ? 'New image selected — takes effect when you save.'
-      : choice.mode === 'clear'
-        ? 'Image will be removed when you save.'
-        : currentUrl !== undefined
-          ? 'Current image.'
-          : unknown
+  let status: string
+  if (choice.mode === 'set') {
+    status = creating
+      ? 'Image selected — used when you create the persona.'
+      : 'New image selected — takes effect when you save.'
+  } else if (choice.mode === 'clear') {
+    status = 'Image will be removed when you save.'
+  } else if (creating) {
+    status = `No ${noun} image yet — optional. The persona shows its initials until one is set.`
+  } else {
+    status = currentUrl !== undefined ? 'Current image.' : unknown
+  }
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]

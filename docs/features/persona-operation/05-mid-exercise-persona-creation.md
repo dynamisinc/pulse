@@ -1,7 +1,7 @@
 # Story: Mid-exercise persona creation from the picker
 
-**Feature:** Persona operation  ·  **Epic:** E7  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** CTL-005, COR-022  ·  **Design decisions:** none  ·  **Issue:** #18
+**Feature:** Persona operation  ·  **Epic:** E7  ·  **Phase:** 1  ·  **Status:** In Progress
+**Requirements:** CTL-005, COR-022  ·  **Design decisions:** none  ·  **Issue:** #55 (#18 was closed into #55; built in PR #956)
 
 ## Context
 Participants do the unexpected, and the controller needs a voice for it *now*. A "+ New persona"

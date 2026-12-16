@@ -19,8 +19,9 @@
  *     ever sent and the whole persona is never echoed back (the server answers an
  *     `id` / `avatarUrl` / `handle` in the body with a 400).
  *
- * `handle`, `kind`, `personaType` and `exerciseId` are NOT in `PersonaPatch` on
- * purpose: they are immutable (the engine matches on handles, plan §9) and the
+ * `kind`, `personaType` and `exerciseId` are NOT in `PersonaPatch` on
+ * purpose (and `handle` is, but only for an unused staff-created persona): they are immutable
+ * (the engine matches on handles, plan §9) and the
  * type makes it impossible to build a patch naming one.
  */
 
@@ -30,6 +31,7 @@
  * values: implementation.md §1.8).
  */
 export type PersonaEditField =
+  | 'handle'
   | 'displayName'
   | 'bio'
   | 'location'
@@ -43,6 +45,11 @@ export type PersonaEditField =
  * "unchanged". `null` is only representable where the server accepts it.
  */
 export interface PersonaPatch {
+  /**
+   * Persona-create story (#55): ONLY a staff-created persona that has not been used yet may
+   * change its handle (the server answers 409 otherwise). The dialog sends it only then.
+   */
+  readonly handle?: string
   readonly displayName?: string
   readonly bio?: string | null
   readonly location?: string | null
@@ -68,6 +75,8 @@ export type ImageChoice =
 
 /** The dialog's working copy of the persona's editable profile. */
 export interface PersonaEditDraft {
+  /** The handle as typed (an `@` prefix is tolerated); only editable for `createdByStaff`. */
+  readonly handle: string
   readonly displayName: string
   readonly bio: string
   readonly location: string
@@ -80,6 +89,7 @@ export interface PersonaEditDraft {
 
 /** Per-field validation messages; a missing key means the field is valid. */
 export interface DraftProblems {
+  readonly handle?: string
   readonly displayName?: string
   readonly bio?: string
   readonly location?: string

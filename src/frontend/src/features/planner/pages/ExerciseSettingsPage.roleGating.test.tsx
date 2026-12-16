@@ -35,6 +35,9 @@ vi.mock('../components/ReadinessPanel', () => ({
 vi.mock('../components/StageExerciseControl', () => ({
   StageExerciseControl: () => <div data-testid="stub-stage-control" />,
 }))
+vi.mock('../components/PersonasPanel', () => ({
+  PersonasPanel: () => <div data-testid="stub-personas-panel" />,
+}))
 vi.mock('../components/AccountImport', () => ({
   AccountImport: () => <div data-testid="stub-account-import" />,
 }))
@@ -95,4 +98,18 @@ describe('ExerciseSettingsPage Staff section by role (story 20)', () => {
       expect(screen.queryByTestId('exercise-config-nav-staff')).not.toBeInTheDocument()
     })
   }
+})
+
+describe('ExerciseSettingsPage Personas section by role (persona create, #55)', () => {
+  it('a planner sees the Personas nav item', () => {
+    setStubSession({ role: 'planner', isLead: false })
+    renderPage()
+    expect(screen.getByTestId('exercise-config-nav-personas')).toHaveTextContent('Personas')
+  })
+
+  it('an evaluator does not see it', () => {
+    setStubSession({ role: 'evaluator', isLead: false })
+    renderPage()
+    expect(screen.queryByTestId('exercise-config-nav-personas')).not.toBeInTheDocument()
+  })
 })

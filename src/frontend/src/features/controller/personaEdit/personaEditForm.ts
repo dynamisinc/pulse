@@ -33,6 +33,7 @@
  */
 
 import type { StaffPersona } from '@/features/personas'
+import { handleProblem, normalizeHandle } from './handleRule'
 import {
   hasBidiOverride,
   hasControlCharacter,
@@ -64,6 +65,7 @@ export const BIO_ALLOWS_LAYOUT_WHITESPACE = true
 
 /** Canonical order of the editable fields (also the order of telemetry `fields`). */
 export const PERSONA_EDIT_FIELD_ORDER: readonly PersonaEditField[] = [
+  'handle',
   'displayName',
   'bio',
   'location',
@@ -77,11 +79,12 @@ export const PERSONA_EDIT_FIELD_ORDER: readonly PersonaEditField[] = [
 export type EditablePersonaView = Pick<
   StaffPersona,
   'displayName' | 'bio' | 'location' | 'verified' | 'imitatesPersonaId'
->
+> & Partial<Pick<StaffPersona, 'handle' | 'createdByStaff'>>
 
 /** A fresh draft that reproduces `persona` exactly (so the initial diff is empty). */
 export function draftFromPersona(persona: EditablePersonaView): PersonaEditDraft {
   return {
+    handle: persona.handle ?? '',
     displayName: persona.displayName,
     bio: persona.bio ?? '',
     location: persona.location ?? '',
@@ -152,11 +155,13 @@ const LOCATION_RULE: TextRule = {
  * Field-level problems in `draft`. Empty object = the draft is valid. Counted on
  * the trimmed text in UTF-16 units, like the server; the text is never cut.
  */
-export function validateDraft(draft: PersonaEditDraft): DraftProblems {
+export function validateDraft(draft: PersonaEditDraft, handleEditable = false): DraftProblems {
+  const handle = handleEditable ? handleProblem(draft.handle) : undefined
   const displayName = textProblem(draft.displayName, DISPLAY_NAME_RULE)
   const bio = textProblem(draft.bio, BIO_RULE)
   const location = textProblem(draft.location, LOCATION_RULE)
   return {
+    ...(handle !== undefined ? { handle } : {}),
     ...(displayName !== undefined ? { displayName } : {}),
     ...(bio !== undefined ? { bio } : {}),
     ...(location !== undefined ? { location } : {}),
@@ -217,7 +222,14 @@ export function buildPersonaPatch(
   const avatarMediaId = imagePatchValue(draft.avatar)
   const bannerMediaId = imagePatchValue(draft.banner)
 
+  // The handle is offered (and sent) only for a staff-created persona, and only when it changed.
+  const handle = normalizeHandle(draft.handle)
+  const handleChanged = persona.createdByStaff === true
+    && handle !== ''
+    && handle !== (persona.handle ?? '')
+
   return {
+    ...(handleChanged ? { handle } : {}),
     ...(displayName !== persona.displayName ? { displayName } : {}),
     ...(bio !== undefined ? { bio } : {}),
     ...(location !== undefined ? { location } : {}),

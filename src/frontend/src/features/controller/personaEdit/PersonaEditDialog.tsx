@@ -12,7 +12,10 @@
  * Fields (everything else about a persona is out of scope here — create/delete,
  * kind/archetype/audience-band and voice notes are not editable from this dialog):
  *   - HANDLE        read-only, always shown. The engine matches on handles
- *                   (plan §9), so they are immutable — the request cannot name one;
+ *                   (plan §9), so they are immutable — EXCEPT for a persona a staff member
+ *                   created (`createdByStaff`, persona-create story #55), whose handle is an
+ *                   editable field (same rule as create) until the persona is first used; the
+ *                   server answers 409 after that and the sentence is shown verbatim;
  *   - DISPLAY NAME  required, 1..100;
  *   - BIO           <= 512, with a character counter;
  *   - LOCATION      <= 100;
@@ -225,7 +228,10 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
     [directory, persona, draft.imitatesPersonaId, directoryState],
   )
 
-  const problems = validateDraft(draft)
+  // Persona create story (#55): a staff-created persona's handle is editable (until first use —
+  // the server decides and answers 409, shown verbatim). Every other persona's is read-only.
+  const handleEditable = persona.createdByStaff === true
+  const problems = validateDraft(draft, handleEditable)
   const valid = Object.keys(problems).length === 0
   const patch = useMemo(() => buildPersonaPatch(persona, draft), [persona, draft])
   const dirty = !isPatchEmpty(patch)
@@ -250,7 +256,7 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
     wasSavingRef.current = saving
   }, [saving, error])
 
-  const setText = (field: 'displayName' | 'bio' | 'location', value: string) =>
+  const setText = (field: 'handle' | 'displayName' | 'bio' | 'location', value: string) =>
     setDraft(previous => ({ ...previous, [field]: value }))
   const chooseAvatar = (avatar: ImageChoice) => setDraft(previous => ({ ...previous, avatar }))
   const chooseBanner = (banner: ImageChoice) => setDraft(previous => ({ ...previous, banner }))
@@ -353,25 +359,58 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                 </Typography>
               </Stack>
 
-              <CobraTextField
-                label="Handle"
-                size="small"
-                sx={STAFF_FIELD_SX}
-                fullWidth
-                value={`@${persona.handle}`}
-                slotProps={{
-                  input: {
-                    readOnly: true,
-                    startAdornment: (
-                      <Box component="span" sx={{ mr: 1, display: 'inline-flex' }}>
-                        <FontAwesomeIcon icon={faLock} aria-hidden />
-                      </Box>
-                    ),
-                  },
-                  htmlInput: { 'data-testid': 'persona-edit-handle' },
-                }}
-                helperText="Read-only — the engine matches on handles, so they can't be changed."
-              />
+              {handleEditable ? (
+                <CobraTextField
+                  label="Handle"
+                  size="small"
+                  sx={STAFF_FIELD_SX}
+                  fullWidth
+                  required
+                  autoComplete="off"
+                  value={draft.handle}
+                  onChange={event => setText('handle', event.target.value)}
+                  error={problems.handle !== undefined}
+                  helperText={
+                    problems.handle !== undefined
+                      ? <Problem message={problems.handle} />
+                      : 'Letters, numbers and underscores, up to 30. You can fix this only until '
+                        + 'the persona is first used.'
+                  }
+                  slotProps={{
+                    input: {
+                      ...textReadOnly,
+                      startAdornment: (
+                        <Box component="span" aria-hidden sx={{ mr: 0.5 }}>@</Box>
+                      ),
+                    },
+                    htmlInput: {
+                      'data-testid': 'persona-edit-handle',
+                      'aria-invalid': problems.handle !== undefined,
+                      spellCheck: false,
+                    },
+                  }}
+                />
+              ) : (
+                <CobraTextField
+                  label="Handle"
+                  size="small"
+                  sx={STAFF_FIELD_SX}
+                  fullWidth
+                  value={`@${persona.handle}`}
+                  slotProps={{
+                    input: {
+                      readOnly: true,
+                      startAdornment: (
+                        <Box component="span" sx={{ mr: 1, display: 'inline-flex' }}>
+                          <FontAwesomeIcon icon={faLock} aria-hidden />
+                        </Box>
+                      ),
+                    },
+                    htmlInput: { 'data-testid': 'persona-edit-handle' },
+                  }}
+                  helperText="Read-only — the engine matches on handles, so they can't be changed."
+                />
+              )}
 
               <CobraTextField
                 label="Display name"
