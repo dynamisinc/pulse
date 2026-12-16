@@ -13,3 +13,7 @@ STAFF world (COBRA). Pre-auth routes `/staff/reset#token=...` and `/staff/invite
 
 Rules: token only from the fragment, never logged, only ever in the POST body; `invalid-token`
 is terminal; policy codes map through `POLICY_MESSAGES` (generic fallback). No mock seam.
+
+- `pages/StaffForgotPasswordPage.tsx` (`/staff/forgot[?org=slug]`, #576) - email form; ONE confirmation for every
+  2xx/4xx except 429 (with the "ask your organization admin" no-mailer fallback), fixed 429 copy, never a link.
+  `services/forgotPasswordService.ts` has a `USE_MOCK_DATA` adapter.

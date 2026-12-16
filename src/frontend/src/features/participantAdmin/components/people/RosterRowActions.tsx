@@ -62,6 +62,7 @@ import { useRosterAction } from '../../hooks/useRosterMutations'
 import type { RosterError } from '../../services/rosterService'
 import type { RosterActionKind, RosterEntryDto } from '../../types'
 import { ConfirmActionDialog } from './ConfirmActionDialog'
+import { RosterCredentialActions } from './RosterCredentialActions'
 import { copyToClipboard } from '../../shared/copyToClipboard'
 import {
   actionLabel,
@@ -77,6 +78,8 @@ import {
 export interface RosterRowActionsProps {
   readonly entry: RosterEntryDto
   readonly onReport: (report: RosterActionReport) => void
+  /** IANA time zone for the temporary password's expiry (#576). Defaults to UTC. */
+  readonly timeZone?: string
 }
 
 /** How long to wait for the refreshed row before restoring focus anyway. */
@@ -106,7 +109,7 @@ const BUTTON_SX = {
 const DESTRUCTIVE_SX = { ...BUTTON_SX, color: 'notifications.errorText' } as const
 
 /** The action buttons (and confirm dialog) of one roster row. */
-export function RosterRowActions({ entry, onReport }: RosterRowActionsProps) {
+export function RosterRowActions({ entry, onReport, timeZone }: RosterRowActionsProps) {
   const mutation = useRosterAction()
   const groupRef = useRef<HTMLDivElement>(null)
   const inFlight = useRef(false)
@@ -229,6 +232,8 @@ export function RosterRowActions({ entry, onReport }: RosterRowActionsProps) {
             </CobraLinkButton>
           )
         })}
+        {/* #576: reset link / temporary password (their own dialog and secret handling). */}
+        <RosterCredentialActions entry={entry} timeZone={timeZone} />
       </Box>
 
       {confirm && dialogText

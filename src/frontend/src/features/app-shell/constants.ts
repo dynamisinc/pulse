@@ -56,3 +56,18 @@ export const STAFF_INVITE_PATH = '/staff/invite'
  * organization so the sign-in sends `orgSlug` and a bookmarked address skips the org choice.
  */
 export const STAFF_ORG_LOGIN_PATH = '/o/:slug'
+
+/**
+ * Pre-auth "Forgot password?" page for staff (`/staff/forgot`; #576, signin-polish). An org
+ * address carries its slug as `?org=slug` (validated with the sign-in page's slug pattern).
+ */
+export const STAFF_FORGOT_PATH = '/staff/forgot'
+
+/** Pre-auth "Forgot password?" page for participants (`/forgot`; #576, signin-polish). */
+export const PARTICIPANT_FORGOT_PATH = '/forgot'
+
+/**
+ * Pre-auth participant set-password page (`/reset#token=...`, or a token passed in router
+ * navigation state after a temporary-password sign-in; #576). Never a query string.
+ */
+export const PARTICIPANT_RESET_PATH = '/reset'

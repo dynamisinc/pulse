@@ -32,6 +32,23 @@ still in the right place.
 3. Type your **Sign-in name** (it is on your card) and **Today's word** (staff will give it to you).
 4. Select **Sign in**.
 
+### Signed up with a handle and password?
+
+Some exercises give players a **handle** and a **password** instead. On the sign-in page, select
+**Password**.
+
+- **Forgot your password?** Select **Forgot password?** under the form and type your email. If that
+  email has a Pulse account, Pulse sends a link to set a new password. Email is not switched on
+  everywhere yet. If nothing arrives, ask your **exercise controller** for a reset link.
+- Open the link, type a **New password** (at least 8 characters) twice, and select **Set password**.
+  Then select **Sign in** and use your new password. A reset link works once and stops working after
+  a while. If it says "This link is invalid or has expired", ask your exercise controller for a new
+  one.
+- **Given a temporary password** (for example printed on your card)? Sign in with your handle and
+  that password. Pulse then says **Choose a new password to finish signing in**. Type a new password
+  twice and select **Set password**, then sign in again with the new one. A temporary password works
+  for **one sign-in only**, so choose your own password straight away.
+
 ## 3. You stay signed in all day
 
 Once you are signed in, you stay signed in for the rest of the exercise day, even if you close the
