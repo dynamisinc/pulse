@@ -220,7 +220,10 @@ public sealed class OrganizationScopeSweepTests
         // identity-auth-roles/21 (#576 forgot password): +1 for StaffForgotPasswordService — the names of ONLY the (at most
         // five) organizations the matched people belong to, by those known ids, to label the links of an email sent to that
         // same address. A by-known-id lookup, never an enumeration.
-        ["TenantRoot"] = 4,
+        // #895: +1 for CredentialMailOrganization.ReadNameAsync — a by-id read of the caller's OWN organization (the
+        // session-resolved tenant the link is issued in) for the name the invite / reset email shows. Still a by-known-id
+        // lookup, never an enumeration; the org admin's invite and reset share this one site.
+        ["TenantRoot"] = 5,
     };
 
     [Fact]

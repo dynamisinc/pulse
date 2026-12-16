@@ -4,8 +4,11 @@
  * One confirm dialog for all five per-person actions (grant/revoke org admin, disable/enable, copy
  * password-reset link). Cancel has initial focus. A failure keeps the dialog open and says why in a
  * `role="alert"` region with an icon (409 mapping in `personActions.ts`); the list refetches either
- * way. For the reset action the confirm creates the link and the dialog then shows it with a Copy
- * button (the link is shown once and never stored). Pending: aria-disabled controls, Esc ignored.
+ * way. For the reset action the confirm creates the link. While email is off the dialog then shows
+ * it with a Copy button (the link is shown once and never stored). Once a mailer is configured no
+ * link comes back (#895 W-001): the dialog says it was emailed to the person's address, or, when
+ * the send was not confirmed, says so and offers Try again.
+ * Pending: aria-disabled controls, Esc ignored.
  * SUCCESS is reported up through `onSuccess(message)` so the page's polite status region announces
  * it (W-003). The reset link keeps the dialog open, and a modal hides the page from assistive tech,
  * so that success is ALSO spoken by the dialog's own always-mounted status region. Removing your
@@ -16,7 +19,7 @@
 import { useId } from 'react'
 import { Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { faCircleExclamation, faEnvelope } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton, CobraPrimaryButton } from '@/theme/styledComponents'
 import { OneTimeLinkPanel } from './OneTimeLinkPanel'
 import { copyStatusMessage, useCopyLink } from './useCopyLink'
@@ -29,6 +32,10 @@ import {
   actionTitle,
   errorMessage,
   patchFor,
+  RESET_EMAIL_NOT_CONFIRMED,
+  RESET_NO_EMAIL_ON_FILE,
+  resetEmailedDetail,
+  resetEmailedMessage,
   SELF_REVOKE_NOTE,
   successMessage,
   type PersonActionKind,
@@ -59,7 +66,14 @@ export function PersonActionDialog({
   const bodyId = useId()
   const pending = update.isPending || reset.isPending
   const error: OrgPeopleError | null = update.error ?? reset.error
-  const link = reset.data
+  const result = reset.data
+  const link = result?.resetUrl ?? undefined
+  // Email on (#895 W-001): no link came back. `emailed` says whether the provider accepted it.
+  const emailedOnly = result !== undefined && result.resetUrl === null
+  const emailFailed = emailedOnly && !result.emailed
+  // No address on file: nothing could be sent, so there is nothing to try again.
+  const noAddress = emailFailed && person.email === null
+  const finished = link !== undefined || (emailedOnly && !emailFailed) || noAddress
   const copyState = useCopyLink(link)
 
   const close = () => {
@@ -70,8 +84,14 @@ export function PersonActionDialog({
     if (pending) return
     const patch = patchFor(kind)
     const announce = () => onSuccess?.(successMessage(kind, person.displayName))
-    if (patch === null) reset.mutate(person.id, { onSuccess: announce })
-    else {
+    if (patch === null) {
+      reset.mutate(person.id, {
+        onSuccess: data => {
+          if (data.resetUrl !== null) announce()
+          else if (data.emailed) onSuccess?.(resetEmailedMessage(person.displayName))
+        },
+      })
+    } else {
       update.mutate({ personId: person.id, patch }, {
         onSuccess: () => {
           announce()
@@ -83,7 +103,11 @@ export function PersonActionDialog({
 
   const dialogStatus = copyStatusMessage(
     copyState,
-    link !== undefined ? successMessage('resetPassword', person.displayName) : '',
+    link !== undefined
+      ? successMessage('resetPassword', person.displayName)
+      : emailedOnly && !emailFailed
+        ? resetEmailedMessage(person.displayName)
+        : '',
   )
 
   return (
@@ -123,11 +147,32 @@ export function PersonActionDialog({
           />
         )}
 
+        {emailedOnly && !emailFailed && (
+          <Typography
+            component="div"
+            data-testid="reset-emailed"
+            sx={{ fontSize: 13, mt: 1.5, display: 'flex', gap: 1, alignItems: 'flex-start' }}
+          >
+            <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" style={{ marginTop: 3 }} />
+            <span>{resetEmailedDetail(person.email)}</span>
+          </Typography>
+        )}
+
         {/* Always mounted, inside the modal (it hides the page region), so it is announced. */}
         <div role="status" aria-live="polite" data-testid="copy-status">{dialogStatus}</div>
 
         {/* Always mounted so a screen reader announces the text when it appears. */}
         <div role="alert" data-testid="person-action-error">
+          {error === null && emailFailed && (
+            <Typography
+              component="div"
+              data-testid="reset-email-not-confirmed"
+              sx={{ fontSize: 13, mt: 1.5, display: 'flex', gap: 1, alignItems: 'flex-start' }}
+            >
+              <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" style={{ marginTop: 3 }} />
+              <span>{noAddress ? RESET_NO_EMAIL_ON_FILE : RESET_EMAIL_NOT_CONFIRMED}</span>
+            </Typography>
+          )}
           {error !== null && (
             <Typography
               component="div"
@@ -143,9 +188,9 @@ export function PersonActionDialog({
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <CobraLinkButton onClick={close} aria-disabled={pending} sx={PENDING_SX} autoFocus>
-          {link !== undefined ? 'Done' : 'Cancel'}
+          {finished ? (noAddress ? 'Close' : 'Done') : emailFailed ? 'Close' : 'Cancel'}
         </CobraLinkButton>
-        {link === undefined && (
+        {!finished && (
           <CobraPrimaryButton
             onClick={confirm}
             aria-disabled={pending}
@@ -153,7 +198,7 @@ export function PersonActionDialog({
             sx={PENDING_SX}
             data-testid="person-action-confirm"
           >
-            {pending ? 'Working…' : actionConfirmLabel(kind)}
+            {pending ? 'Working…' : emailFailed ? 'Try again' : actionConfirmLabel(kind)}
           </CobraPrimaryButton>
         )}
       </DialogActions>

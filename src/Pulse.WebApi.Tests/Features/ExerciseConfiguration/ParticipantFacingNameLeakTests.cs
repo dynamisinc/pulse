@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Identity.Credentials;
 using Pulse.WebApi.Features.Identity.LinkCards;
 using Pulse.WebApi.Features.Identity.LinkEmail;
 using Pulse.WebApi.Tests.Data;
@@ -270,7 +271,77 @@ public sealed class ParticipantFacingNameLeakTests
             .ToList();
 
         templates.Should().BeEquivalentTo(
-            [typeof(LinkEmailComposer)],
+            [typeof(LinkEmailComposer), typeof(CredentialEmailComposer)],
             "a new email template must take the participant-facing name (never Exercise.Name) and get a leak case here");
+    }
+
+    /// <summary>
+    /// #895 leak case for <see cref="CredentialEmailComposer"/> (staff invite, first-admin invite, admin reset, password
+    /// reset): it has NO exercise-name input at all, so it cannot render <see cref="Exercise.Name"/>. Pinned two ways, so
+    /// adding one cannot land without editing this suite: <see cref="CredentialEmailComposer.Compose"/> takes exactly a
+    /// <see cref="CredentialMail"/> and the support address, and <see cref="CredentialMail"/> carries exactly the members
+    /// below (the only names are <see cref="CredentialMail.OrganizationName"/> and each link's label: an organization name
+    /// or a participant's sign-in name, as every sender sets them).
+    /// </summary>
+    [Fact]
+    public void TheCredentialEmail_HasNoExerciseNameInput_SoItCannotLeakTheInternalName()
+    {
+        var compose = typeof(CredentialEmailComposer).GetMethod(nameof(CredentialEmailComposer.Compose))!;
+        compose.GetParameters().Select(p => p.ParameterType).Should().Equal(
+            [typeof(CredentialMail), typeof(string)], "the mail and the support address: no exercise input");
+
+        typeof(CredentialMail).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            [
+                nameof(CredentialMail.Purpose), nameof(CredentialMail.Template), nameof(CredentialMail.OrganizationName),
+                nameof(CredentialMail.ParticipantWorld), nameof(CredentialMail.RecipientAddress), nameof(CredentialMail.Link),
+                nameof(CredentialMail.Links),
+            ],
+            "a new CredentialMail member that could carry an exercise name needs a leak review here (#376)");
+    }
+
+    /// <summary>
+    /// #895: every credential template, in both worlds, renders only the names it is given — the organization name and
+    /// the link labels — so a caller that supplies those (never an exercise) gets no exercise name in the subject, the
+    /// HTML or the plain text.
+    /// </summary>
+    [Theory]
+    [InlineData(CredentialMailTemplate.StaffInvite, false)]
+    [InlineData(CredentialMailTemplate.FirstAdminInvite, false)]
+    [InlineData(CredentialMailTemplate.AdminReset, false)]
+    [InlineData(CredentialMailTemplate.PasswordReset, false)]
+    [InlineData(CredentialMailTemplate.PasswordReset, true)]
+    public void EveryCredentialTemplate_RendersOnlyTheNamesItIsGiven(CredentialMailTemplate template, bool participantWorld)
+    {
+        var sentinel = NewSentinel();
+        const string Org = "Harbor City OEM";
+        var mail = new CredentialMail
+        {
+            Purpose = template is CredentialMailTemplate.StaffInvite or CredentialMailTemplate.FirstAdminInvite ? "invite" : "reset",
+            Template = template,
+            OrganizationName = participantWorld ? null : Org,
+            ParticipantWorld = participantWorld,
+            RecipientAddress = "ann@example.org",
+            Link = "https://pulse-uat.cobrasoftware.com/reset#token=AbCdEf",
+            Links = participantWorld
+                ? [new CredentialMailLink("ann.active", "https://leak.example.com/reset#token=AbCdEf"),
+                   new CredentialMailLink("ann.second", "https://leak.example.com/reset#token=GhIjKl")]
+                : null,
+        };
+
+        var message = CredentialEmailComposer.Compose(mail, "pulse-support@cobrasoftware.com");
+
+        foreach (var part in new[] { message.Subject, message.HtmlBody, message.PlainTextBody })
+        {
+            part.Should().NotContain(sentinel).And.NotContain("HURREX", "no exercise name is an input, so none can appear");
+        }
+
+        if (!participantWorld)
+        {
+            message.PlainTextBody.Should().Contain(Org, "the organization is the one name a staff email shows");
+        }
+        else
+        {
+            message.PlainTextBody.Should().Contain("ann.active").And.Contain("ann.second");
+        }
     }
 }

@@ -235,7 +235,7 @@ public sealed partial class OpsOrganizationService
         // configured the link goes to the admin's own address by email only, and the 201 carries none — even if that send
         // fails (the operator then needs a re-issue, never a copy of the link).
         var mailerConfigured = _mailer.IsConfigured;
-        var emailed = mailerConfigured && await TrySendAsync(email, inviteUrl, cancellationToken);
+        var emailed = mailerConfigured && await TrySendAsync(email, inviteUrl, name, cancellationToken);
 
         return OpsOrganizationResult.Created(new CreatedOrganizationDto
         {
@@ -307,16 +307,17 @@ public sealed partial class OpsOrganizationService
         var now = _timeProvider.GetUtcNow();
         Guid adminId;
         string storedSlug;
+        string organizationName;
         IssuedCredentialToken issued;
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             // org-scope-exempt(ResolutionRoot): this read IS the resolution — the route slug to its tenant, before any
-            // tenant is known (the org sign-in's slug read). One row by its unique slug; only its id and slug are used,
-            // and the id never leaves the server.
+            // tenant is known (the org sign-in's slug read). One row by its unique slug; only its id, slug and name (the
+            // invite email's, #895) are used, and the id never leaves the server.
             var organization = await _dbContext.Organizations
                 .AsNoTracking()
                 .Where(o => o.Slug == trimmedSlug)
-                .Select(o => new { o.Id, o.Slug })
+                .Select(o => new { o.Id, o.Slug, o.Name })
                 .FirstOrDefaultAsync(cancellationToken);
             if (organization is null)
             {
@@ -388,13 +389,14 @@ public sealed partial class OpsOrganizationService
 
             adminId = admin.Id;
             storedSlug = organization.Slug;
+            organizationName = organization.Name;
         }
 
         var inviteUrl = OrgInviteService.BuildInviteUrl(baseUrl, issued.RawToken);
 
         // CR-001, exactly as CreateAsync: the link goes to the ops caller ONLY while this host has no mailer.
         var mailerConfigured = _mailer.IsConfigured;
-        var emailed = mailerConfigured && await TrySendAsync(email, inviteUrl, cancellationToken);
+        var emailed = mailerConfigured && await TrySendAsync(email, inviteUrl, organizationName, cancellationToken);
 
         return OpsOrganizationResult.Reissued(new ReissuedAdminInviteDto
         {
@@ -421,7 +423,7 @@ public sealed partial class OpsOrganizationService
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: UniqueIndexViolation or UniqueConstraintViolation };
 
-    private async Task<bool> TrySendAsync(string email, string inviteUrl, CancellationToken cancellationToken)
+    private async Task<bool> TrySendAsync(string email, string inviteUrl, string organizationName, CancellationToken cancellationToken)
     {
         if (!_mailer.IsConfigured)
         {
@@ -431,7 +433,14 @@ public sealed partial class OpsOrganizationService
         try
         {
             var outcome = await _mailer.SendCredentialLinkAsync(
-                new CredentialMail { Purpose = CredentialTokenPurposes.Invite, RecipientAddress = email, Link = inviteUrl },
+                new CredentialMail
+                {
+                    Purpose = CredentialTokenPurposes.Invite,
+                    Template = CredentialMailTemplate.FirstAdminInvite,
+                    OrganizationName = organizationName,
+                    RecipientAddress = email,
+                    Link = inviteUrl,
+                },
                 cancellationToken);
             if (outcome != LinkMailSendOutcome.Sent)
             {

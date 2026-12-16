@@ -138,11 +138,85 @@ Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
 - **Shared devices: tap Sign out.** A participant session ends at midnight in the exercise time zone.
   A **View-only code** session also persists, but is not day-capped (accepted for the demo).
 
+## Email (Azure Communication Services, #895)
+
+**UAT sends email** from #895 on (`deployCommunication = true` in `infrastructure/parameters/uat.bicepparam`). Tom
+decided on 2026-12-15 to use the Azure-managed sender (`DoNotReply@<guid>.azurecomm.net`), so no DNS work is needed;
+a custom domain can come later through the `emailCustomDomain` parameter.
+
+**What is emailed.** One keyless ACS client (the App Service's managed identity, no connection string or key) sends:
+
+- participant personal links (the roster's **Email links**, easy-login/13);
+- the staff invite (**Invite person**, the directory's **Invite** / **Send invite**);
+- the ops first-admin invite (`POST /api/ops/organizations` and its re-issue, #847);
+- the admin reset link (the directory's **Reset link**);
+- forgot password (#576, once it lands).
+
+Each credential email names the **organization only**, never an exercise (#376), and ends with
+`Email__SupportAddress` (`webapp.bicep` default `pulse-support@cobrasoftware.com`). Confirm that mailbox is monitored
+before turning email on. The forgot-password wording names no product, and a mail marked participant-world
+(`CredentialMail.ParticipantWorld`) also drops the support footer, so a participant reset keeps the fiction.
+
+**The switch.** A host is "configured" when `Email__Endpoint` is an absolute `https` URL and `Email__SenderAddress` is
+a bare address (the participant mailer's rule). Bicep sets both only when `deployCommunication = true`. With either
+missing or unusable, the host falls back to the no-op mailer: nothing is sent and every link comes back to whoever made
+it. A misconfigured value is named once at startup (`Link email is requested but not usable: check …`).
+
+**What changes for people once it is on (CR-001, accepted by Tom 2026-11-20).** The link is **emailed only**, and
+not returned, for:
+
+- **Invite person** when it re-invites someone already in the directory;
+- the directory's **Invite** and **Send invite** (by id);
+- the ops provisioning call and its re-issue;
+- the directory's **Reset link** (`POST /api/org/people/{id}/password-reset`: `{ resetUrl: null, emailed }`). Tom
+  extended CR-001 to it on 2026-12-16 (#895, "option A"), so once email is on an admin never holds a credential for
+  someone else's account. If the send is not confirmed, the admin is told to try again; a new link voids the old one.
+  A person with no email on file is refused with `409 person-has-no-email` before anything is issued (add their email
+  first).
+
+**Invite person** for a brand-new person still returns the link and also emails it. The participant roster's reset
+link (planner/controller, #576) is not under CR-001: it still shows the link once and also emails it. Anyone testing
+on UAT needs a real inbox at the address they invite.
+
+**Limits and failures.** Azure-managed domains allow **5 emails a minute and 10 an hour per subscription** (not
+raisable), shared by participant and staff mail. A throttled or refused send is reported to the admin as not sent or not
+confirmed (`emailed: false`). On the CR-001 paths the link was not returned either, so send a new invite later (a brand-new
+**Invite person** still shows its link). The App Service
+identity's send role takes about 10 minutes to propagate after the first deploy; until then every send fails with a
+`credential` status in the log.
+
+**Forgot password under throttling (accepted, follow-up tracked).** Each forgot-password request issues a new link and
+voids the earlier one. A person who presses it several times while the sender is throttled can be left with no working
+link: the earlier emails were voided and the last one was not sent. It is bounded: forgot-password allows **3 requests
+per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request.
+The admin **Reset link** is no fallback here: it is email-only too while email is on, and draws on the same ACS
+sending limit (5 a minute, 10 an hour). A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
+
+**Logs.** A failed send logs the template and the outcome (`Credential email not sent (template StaffInvite, outcome
+RateLimited)`) and the transport's status (`Link email send failed: acs-email-send -> 429`). Never the recipient, the
+subject, the body, the link or the token.
+
+**Turning it on (post-merge, Tom's go-ahead).**
+
+1. Check that UAT holds no real people's addresses that should not receive mail. Mail is sent only on an explicit
+   action (an invite, a reset, a forgot-password request, **Email links**), never in bulk on deploy.
+2. Re-run **Deploy Infrastructure** for `uat`. It creates `acs-pulse-uat` + `email-pulse-uat` and grants the send role.
+   ⚠ It also **re-applies every Bicep-owned app setting**, so any value changed by hand in the portal is reset to the
+   Bicep value.
+3. Check that the settings are populated:
+   `az webapp config appsettings list -g <rg> -n app-pulse-api-uat --query "[?starts_with(name,'Email__')].{n:name,v:value}" -o table`
+   (`Email__Endpoint` and `Email__SenderAddress` non-empty).
+4. Wait about 10 minutes, then send a test invite to a real inbox you control (**People → Invite person**) and confirm
+   it arrives (check junk: the managed sender looks untrusted to some providers).
+
+**Turning it off.** Set `deployCommunication = false` and re-run **Deploy Infrastructure**: the email settings go empty,
+the app falls back to the no-op mailer, and links come back to the admin again.
+
 ## Adding staff (invite, #575b)
 
 Staff are added **in the app**, not through secrets. An org admin opens **People → Invite person**, enters the email
-and name, and hands the one-time invite link to the person (email is off until ACS is deployed, so the link is
-copied). The person sets a password at `/staff/invite`; a planner or org admin then assigns them on the exercise's
+and name. Where email is on (UAT from #895) Pulse emails the invite; elsewhere the admin hands the one-time link to the
+person. See [Email](#email-azure-communication-services-895). The person sets a password at `/staff/invite`; a planner or org admin then assigns them on the exercise's
 **Staff** tab (or before they redeem — then the invite signs them straight in). No secret edit, infra deploy or
 `bootstrap-exercise` call is needed.
 
@@ -207,6 +281,7 @@ once, a bearer credential, private channel only.
 
 ### Accepted risk while email is off: whoever holds an invite link can redeem it (#862)
 
+This applies to any host without a mailer (UAT has one from #895: see [Email](#email-azure-communication-services-895)).
 Until a mailer is configured, every invite link is handed to a person rather than emailed: the ops caller for the
 first admin (above), and the org admin for **Invite person** and the directory's **Invite** / **Send invite** row
 actions (`POST /api/org/people/{id}/invite`). Whoever holds the link can set that person's password, including the

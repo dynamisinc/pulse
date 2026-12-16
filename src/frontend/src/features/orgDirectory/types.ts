@@ -63,6 +63,16 @@ export interface OrgInviteExistingRequest {
   readonly email: string
 }
 
+/**
+ * POST /org/people/{id}/password-reset (#895 W-001). With no mailer the link comes back once
+ * (`emailed: false`); once a mailer is configured it is emailed to the person only and
+ * `resetUrl` is `null` (`emailed` says whether the provider accepted it).
+ */
+export interface PasswordResetResult {
+  readonly resetUrl: string | null
+  readonly emailed: boolean
+}
+
 /** 200 body of the invite: `inviteUrl` is a single-use bearer link returned ONCE; never log it. */
 export interface OrgInviteResult {
   readonly personId: string

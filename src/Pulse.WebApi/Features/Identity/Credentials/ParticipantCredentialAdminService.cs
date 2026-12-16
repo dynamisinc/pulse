@@ -174,7 +174,14 @@ public sealed partial class ParticipantCredentialAdminService
             try
             {
                 await _mailer.SendCredentialLinkAsync(
-                    new CredentialMail { Purpose = CredentialTokenPurposes.Reset, RecipientAddress = email!, Link = resetUrl },
+                    new CredentialMail
+                    {
+                        Purpose = CredentialTokenPurposes.Reset,
+                        Template = CredentialMailTemplate.PasswordReset,
+                        ParticipantWorld = true, // #895: no product name, no Pulse support footer (the fiction).
+                        RecipientAddress = email!,
+                        Link = resetUrl,
+                    },
                     cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)

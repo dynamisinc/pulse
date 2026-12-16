@@ -246,6 +246,6 @@ internal sealed partial class LinkEmailStartupCheck : IHostedService
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "Link email is requested but not usable: check {Keys}. The email-links endpoint answers 503 until it is fixed.")]
+        Message = "Link email is requested but not usable: check {Keys}. The email-links endpoint answers 503 and staff credential emails are not sent until it is fixed.")]
     private static partial void LogMisconfigured(ILogger logger, string keys);
 }

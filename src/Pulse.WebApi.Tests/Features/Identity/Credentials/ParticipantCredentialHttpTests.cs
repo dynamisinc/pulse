@@ -78,8 +78,9 @@ public sealed class ParticipantCredentialHttpTests
         token.OrganizationId.Should().Be(org);
         (token.ExpiresAt - token.CreatedAt).Should().Be(CredentialTokenService.ResetLifetime);
 
-        mailer.SentTo(account.Email!).Should().ContainSingle("decision 7: also emailed once a mailer is configured")
-            .Which.Link.Should().Be(resetUrl);
+        var participantMail = mailer.SentTo(account.Email!).Should().ContainSingle("decision 7: also emailed once a mailer is configured").Which;
+        participantMail.Link.Should().Be(resetUrl);
+        participantMail.ParticipantWorld.Should().BeTrue("#895: a participant reset email carries nothing from the staff world");
 
         var issued = (await _world.ReadEventsAsync(exercise)).Should()
             .ContainSingle(e => e.EventType == ParticipantCredentialTelemetry.ResetIssuedEventType).Which;
