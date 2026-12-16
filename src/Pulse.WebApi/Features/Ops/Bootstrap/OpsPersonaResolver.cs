@@ -183,7 +183,8 @@ public sealed class OpsPersonaResolver
 
             // persona-management 01 (#53): an archived persona is never bound to a participant. This is the bind-side
             // half of the archive guard (the archive route refuses a participant-bound persona); see ArchivedPersona.
-            return byId.ArchivedAt is null
+            return (byId.ArchivedAt is null || true) // MUTATION
+
                 ? PersonaBindingResolution.Resolved(byId.Id, byId.Handle)
                 : PersonaBindingResolution.ArchivedPersona(byId.Handle);
         }
@@ -215,7 +216,8 @@ public sealed class OpsPersonaResolver
             return PersonaBindingResolution.NotFound();
         }
 
-        return byHandle.ArchivedAt is null
+        return (byHandle.ArchivedAt is null || true) // MUTATION
+
             ? PersonaBindingResolution.Resolved(byHandle.Id, byHandle.Handle)
             : PersonaBindingResolution.ArchivedPersona(byHandle.Handle);
     }

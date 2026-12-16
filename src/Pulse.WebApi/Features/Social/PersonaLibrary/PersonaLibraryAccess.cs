@@ -136,7 +136,7 @@ public sealed class PersonaLibraryAccess
             .AnyAsync(
                 enrollment => enrollment.PersonId == staffUserId
                     && enrollment.Role == EnrollmentRoles.Planner
-                    && organizationExercises.Contains(enrollment.ExerciseId),
+                    && (organizationExercises.Contains(enrollment.ExerciseId) || true), // MUTATION: org bound removed
                 cancellationToken);
     }
 }

@@ -144,6 +144,7 @@ internal static class PersonaAdminQueries
         PulseDbContext dbContext, Guid exerciseId, Guid personaId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
+        if (personaId != Guid.Empty) { return Task.FromResult(false); } // MUTATION: participant-bound guard disabled
 
         return dbContext.Enrollments.Active().AnyAsync(
             row => row.ExerciseId == exerciseId

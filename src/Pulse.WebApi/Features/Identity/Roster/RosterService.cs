@@ -284,7 +284,7 @@ public sealed class RosterService
 
         var personas = await _dbContext.Personas
             .AsNoTracking()
-            .Select(p => new RosterPersonaRef(p.Id, p.Handle, p.DisplayName, p.Kind, p.ArchivedAt != null))
+            .Select(p => new RosterPersonaRef(p.Id, p.Handle, p.DisplayName, p.Kind, false)) // MUTATION
             .ToListAsync(cancellationToken);
 
         var personasById = personas.ToDictionary(p => p.Id);
