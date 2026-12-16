@@ -15,7 +15,9 @@ using Pulse.WebApi.Features.Identity.Staff;
 /// deterministically by <c>StaffSignInFloorTests</c> on an injected <see cref="TimeProvider"/>. The default-bound
 /// production values are pinned by
 /// <c>StaffSignInFloorTests.DefaultBoundOptions_YieldTheNonZeroProductionFloors</c>. Funnels a test builds directly take
-/// <c>TestSignInTiming.NoFloor</c>.
+/// <c>TestSignInTiming.NoFloor</c>. The forgot-password floor (identity-auth-roles/21,
+/// <c>ForgotPasswordTimingOptions</c>, 1 s in production) is 0 here for the same reason; <c>ForgotPasswordGuardTests</c>
+/// proves it on an injected clock and pins its production default.
 /// </remarks>
 internal static class TestHostDefaults
 {
@@ -25,6 +27,9 @@ internal static class TestHostDefaults
     /// <summary>The environment variable form of <c>Authentication:StaffSignInTiming:ExerciseBoundSignInFloorMilliseconds</c>.</summary>
     internal const string ExerciseBoundFloorVariable = "Authentication__StaffSignInTiming__ExerciseBoundSignInFloorMilliseconds";
 
+    /// <summary>The environment variable form of <c>Authentication:ForgotPasswordTiming:FloorMilliseconds</c>.</summary>
+    internal const string ForgotPasswordFloorVariable = "Authentication__ForgotPasswordTiming__FloorMilliseconds";
+
 #pragma warning disable CA2255 // A test assembly is the entry point here, not a library consumed by others: this is the one hook every host shares.
     [ModuleInitializer]
 #pragma warning restore CA2255
@@ -32,5 +37,6 @@ internal static class TestHostDefaults
     {
         Environment.SetEnvironmentVariable(OrgFloorVariable, "0");
         Environment.SetEnvironmentVariable(ExerciseBoundFloorVariable, "0");
+        Environment.SetEnvironmentVariable(ForgotPasswordFloorVariable, "0");
     }
 }

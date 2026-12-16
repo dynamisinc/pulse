@@ -152,8 +152,12 @@ public sealed class AnonymousAccessRegressionTests
         // header is the credential (bare 404 otherwise), exactly like /api/ops/bootstrap-exercise; own per-IP limiter, no-store.
         // #847: 17 -> 18 for POST /api/ops/organizations/{slug}/admin-invite — the first-admin invite re-issue; the same
         // X-Bootstrap-Secret credential (bare 404 otherwise), the same limiter and no-store as the provisioning route.
+        // identity-auth-roles/21 (#576): 18 -> 20 for POST /api/auth/password/forgot and POST
+        // /api/auth/participant/password/forgot — "I forgot my password" has no session by definition. Always 202 with an
+        // empty body after a wall-clock floor, own per-IP limiters, the login body limit, a per-email limit, no-store; they
+        // never return a token or a link.
         PreAuthAllowlist.Routes.Should().HaveCount(
-            18,
+            20,
             "the pre-auth allowlist is the one deliberately hand-maintained opt-out in the whole gate; a new entry "
             + "is a security decision and must be made explicitly here as well as there");
 
