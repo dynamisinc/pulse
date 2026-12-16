@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Identity.Credentials;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Sessions;
 
@@ -43,6 +44,23 @@ using Pulse.WebApi.Features.Identity.Sessions;
 /// the success event are written only once the re-read passes. Every <c>login</c> event carries <c>"method":"password"</c>
 /// (easy-login Gate-2 S-1), an additive payload field matching the link and word sign-ins; its clock is unchanged.
 /// </para>
+/// <para>
+/// <b>A password change racing the sign-in (identity-auth-roles/21).</b> The same re-read also requires
+/// <c>Account.CredentialHash</c> to still be the hash this attempt verified: a reset or a temporary password committed
+/// before the re-read ends the fresh session and the attempt is the ordinary refusal, so a session can never be minted
+/// from a password that has already been replaced. (A change that commits after the re-read sweeps the session itself.)
+/// </para>
+/// <para>
+/// <b>A temporary password (identity-auth-roles/21, decision 8).</b> When the account's
+/// <see cref="Account.TemporaryPasswordExpiresAt"/> is set: an EXPIRED one is the ordinary refusal (after
+/// <c>Verify()</c>, so the timing is unchanged); a verified, unexpired one mints NO session. In one transaction it is SPENT
+/// by one conditional statement (<c>CredentialHash</c> and the expiry become <c>null</c>, only while both are still what
+/// this attempt read), a 15-minute account <c>reset</c> token is staged
+/// (<see cref="CredentialTokenService.StageIssueToVerifiedHolderAsync"/>), and one <c>login</c> event with outcome
+/// <c>password-change-required</c> is written; the answer is <see cref="ParticipantLoginOutcome.PasswordChangeRequired"/>
+/// carrying the raw token, which the participant page posts to <c>POST /api/auth/password/reset</c>. A lost race (two
+/// sign-ins with the same temporary password, or a staff change in between) is the ordinary refusal.
+/// </para>
 /// </remarks>
 public sealed class ParticipantLoginService
 {
@@ -63,22 +81,32 @@ public sealed class ParticipantLoginService
     private const string SuccessOutcomePayload = "{\"outcome\":\"success\",\"method\":\"password\"}";
     private const string FailureOutcomePayload = "{\"outcome\":\"failure\",\"method\":\"password\"}";
     private const string FallbackTimeZone = "UTC";
+    private const string PasswordChangeRequiredPayload = "{\"outcome\":\"password-change-required\",\"method\":\"temporary-password\"}";
+
+    /// <summary>How long the reset token a temporary-password sign-in answers stays redeemable (decision 8: short).</summary>
+    public static readonly TimeSpan TemporaryPasswordChangeLifetime = TimeSpan.FromMinutes(15);
 
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly ISessionIssuer _sessionIssuer;
     private readonly ParticipantPasswordHasher _passwordHasher;
+    private readonly CredentialTokenService _credentialTokens;
 
     /// <summary>Creates the participant-login funnel over its collaborators.</summary>
     /// <param name="dbContext">The persistence context the account mutation and telemetry event are written through.</param>
     /// <param name="exerciseContext">The host-resolved exercise scope the login matches an account against.</param>
     /// <param name="sessionIssuer">The story-03 session-issuance seam this login calls to mint the participant session.</param>
     /// <param name="passwordHasher">The slow-KDF credential verifier (constant-time, enumeration-resistant).</param>
+    /// <param name="credentialTokens">
+    /// Stages the reset token a temporary-password sign-in answers (identity-auth-roles/21); one over the same unit of
+    /// work when not supplied.
+    /// </param>
     public ParticipantLoginService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         ISessionIssuer sessionIssuer,
-        ParticipantPasswordHasher passwordHasher)
+        ParticipantPasswordHasher passwordHasher,
+        CredentialTokenService? credentialTokens = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -89,6 +117,7 @@ public sealed class ParticipantLoginService
         _exerciseContext = exerciseContext;
         _sessionIssuer = sessionIssuer;
         _passwordHasher = passwordHasher;
+        _credentialTokens = credentialTokens ?? new CredentialTokenService(dbContext, TimeProvider.System);
     }
 
     /// <summary>
@@ -178,13 +207,25 @@ public sealed class ParticipantLoginService
         // mints participant-world sessions only (XC-002), the same gate the join-link and day-word paths apply. And, by the
         // same "one rule for all" (2026-10-19), an exercise whose lifecycle refuses participant reads (build, archived,
         // unknown) admits no sign-in: the identical refusal, so the response never reveals the lifecycle state.
+        // identity-auth-roles/21: an EXPIRED temporary password is the identical refusal (also after Verify()).
         if (account is null || !authenticated || account.DisabledAt is not null
             || !ParticipantSessionRequests.IsParticipantWorldRole(account.Enrollment.Role)
-            || !ExerciseLifecycleStates.IsParticipantSignInAllowed(exercise.Status))
+            || !ExerciseLifecycleStates.IsParticipantSignInAllowed(exercise.Status)
+            || (account.TemporaryPasswordExpiresAt is { } expired && expired <= now))
         {
             // Fail closed: no session, and a failure event with NO session identity (target = the sanitized
             // attempted handle for audit). One SaveChanges — the write-guard runs here against the valid scope.
             return await RejectAsync(scope.Value, now, scenarioTime, exercise.TimeZone, username, cancellationToken);
+        }
+
+        // The hash this attempt verified: the post-mint re-read (step 7) and the temporary-password spend both require it.
+        var verifiedHash = account.CredentialHash;
+
+        // identity-auth-roles/21 (decision 8): a verified, unexpired TEMPORARY password mints no session.
+        if (account.TemporaryPasswordExpiresAt is { } temporaryExpiresAt)
+        {
+            return await SpendTemporaryPasswordAsync(
+                account, verifiedHash!, temporaryExpiresAt, exercise.OrganizationId, scope.Value, now, scenarioTime, exercise.TimeZone, username, cancellationToken);
         }
 
         // 6. Mint the participant session through the story-03 issuer (it owns Session persistence + the raw
@@ -211,9 +252,12 @@ public sealed class ParticipantLoginService
         //    before this read fails the check (its sweep may have run before the session existed). One that commits
         //    after it sweeps only after committing (Gate-2 S-2), when this session already exists, so it ends it.
         var accountId = account.Id;
+        // identity-auth-roles/21: and the hash must still be the one verified (a reset / temporary password racing it).
         var stillEnabled = await _dbContext.Accounts
             .AsNoTracking()
-            .AnyAsync(a => a.ExerciseId == scope.Value && a.Id == accountId && a.DisabledAt == null, cancellationToken);
+            .AnyAsync(
+                a => a.ExerciseId == scope.Value && a.Id == accountId && a.DisabledAt == null && a.CredentialHash == verifiedHash,
+                cancellationToken);
 
         if (!stillEnabled)
         {
@@ -240,6 +284,58 @@ public sealed class ParticipantLoginService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return ParticipantLoginResult.Authenticated(issued);
+    }
+
+    /// <summary>
+    /// Spends a verified, unexpired temporary password (decision 8): ONE conditional statement clears the hash and the
+    /// expiry only while both are still what this attempt read (so two sign-ins with the same temporary password cannot
+    /// both win, and a staff change in between wins over it), a short-lived account reset token is staged, and one
+    /// <c>login</c> event (<c>password-change-required</c>) is written — all in one transaction. No session is minted.
+    /// </summary>
+    private async Task<ParticipantLoginResult> SpendTemporaryPasswordAsync(
+        Account account,
+        string verifiedHash,
+        DateTimeOffset temporaryExpiresAt,
+        Guid organizationId,
+        Guid exerciseId,
+        DateTimeOffset now,
+        DateTimeOffset scenarioTime,
+        string timeZone,
+        string attemptedHandle,
+        CancellationToken cancellationToken)
+    {
+        var accountId = account.Id;
+        IssuedCredentialToken issued;
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken))
+        {
+            var spent = await _dbContext.Accounts
+                .Where(a => a.ExerciseId == exerciseId
+                    && a.Id == accountId
+                    && a.DisabledAt == null
+                    && a.CredentialHash == verifiedHash
+                    && a.TemporaryPasswordExpiresAt == temporaryExpiresAt)
+                .ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(a => a.CredentialHash, (string?)null)
+                        .SetProperty(a => a.TemporaryPasswordExpiresAt, (DateTimeOffset?)null),
+                    cancellationToken);
+            if (spent != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return await RejectAsync(exerciseId, now, scenarioTime, timeZone, attemptedHandle, cancellationToken);
+            }
+
+            issued = await _credentialTokens.StageIssueToVerifiedHolderAsync(
+                CredentialSubject.ForAccount(accountId), organizationId, now, TemporaryPasswordChangeLifetime, cancellationToken);
+
+            _dbContext.TelemetryEvents.Add(BuildLoginTelemetry(
+                exerciseId, participantId: accountId.ToString(), outcome: PasswordChangeRequiredPayload, now: now,
+                scenarioTime: scenarioTime, timeZone: timeZone, attemptedHandle: null));
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return ParticipantLoginResult.PasswordChangeRequired(issued.RawToken);
     }
 
     /// <summary>
@@ -325,6 +421,12 @@ public enum ParticipantLoginOutcome
 
     /// <summary>No exercise scope resolved from the host — the endpoint returns 401 (fail closed, no telemetry).</summary>
     ScopeUnresolved,
+
+    /// <summary>
+    /// identity-auth-roles/21 (decision 8): a verified, unexpired TEMPORARY password was spent and NO session was minted;
+    /// the endpoint answers <c>200 {"passwordChangeRequired":true,"resetToken":"…"}</c>, no-store.
+    /// </summary>
+    PasswordChangeRequired,
 }
 
 /// <summary>
@@ -349,6 +451,24 @@ public sealed class ParticipantLoginResult
 
     /// <summary>The validation message — non-null only when <see cref="Outcome"/> is <see cref="ParticipantLoginOutcome.Invalid"/>.</summary>
     public string? ValidationError { get; }
+
+    /// <summary>
+    /// The raw short-lived reset token — non-null only when <see cref="Outcome"/> is
+    /// <see cref="ParticipantLoginOutcome.PasswordChangeRequired"/>. A bearer credential: never log it.
+    /// </summary>
+    public string? ResetToken { get; private init; }
+
+    /// <summary>A spent temporary password: no session, a short-lived reset token instead.</summary>
+    /// <param name="resetToken">The raw reset token.</param>
+    /// <returns>A password-change-required result.</returns>
+    public static ParticipantLoginResult PasswordChangeRequired(string resetToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(resetToken);
+        return new ParticipantLoginResult(ParticipantLoginOutcome.PasswordChangeRequired, null, null) { ResetToken = resetToken };
+    }
+
+    /// <inheritdoc />
+    public override string ToString() => $"ParticipantLoginResult {{ Outcome = {Outcome} }}";
 
     /// <summary>A successful login carrying the issued session.</summary>
     /// <param name="issued">The issuer result.</param>

@@ -427,6 +427,32 @@ becomes an ordinary disabled person with no email or password (they still cannot
 removed), and they reappear in the People directory. EF generates the rollback script with
 `dotnet ef migrations script 20261214142356_PersonSoftDelete 20261106153923_A2CredentialFoundation --project src/Pulse.WebApi`.
 
+### AccountTemporaryPassword (#576): deploy and rollback
+
+Adds one nullable column, `Accounts.TemporaryPasswordExpiresAt` (`datetimeoffset`), for the planner's or controller's
+one-time **temporary password** for a participant with no email (story 21, decision 8). No existing row changes meaning
+and nothing is backfilled: every existing account reads `NULL` and signs in exactly as before.
+
+**Deploy in a quiet window.** The column add is metadata-only, but the migration takes a brief schema lock on
+`Accounts`, which every participant password, link and day-word sign-in reads. Expect a stall of a few seconds while it
+applies, and about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend
+and frontend from the same merge, backend first: the new routes are `POST /api/auth/password/forgot` and
+`POST /api/auth/participant/password/forgot` (pre-auth, always `202`), `POST /api/staff/roster/{id}/password-reset` and
+`POST /api/staff/roster/{id}/temporary-password` (planner / controller), and `POST /api/auth/password/reset` now also
+redeems participant links. An old bundle simply has no forgot / reset / temporary-password screens; a new bundle against
+the old backend gets `404` from the new routes until the backend deploys.
+
+**Email.** With no credential mailer configured (UAT today), both forgot-password routes answer `202` and issue nothing
+(decision 6); the admin and participant resets are copy-link only. Real delivery arrives with #895. The forgot-password
+wall-clock floor is `Authentication:ForgotPasswordTiming:FloorMilliseconds` (default 1000; never set it to 0 outside
+tests).
+
+**Rollback.** Forward-fix is preferred. `Down` drops the column. It is **not loss-free**: an outstanding temporary
+password stops being treated as temporary and becomes an ordinary password (it keeps working past its 72 hours and no
+longer forces a change). If that matters, have staff issue a fresh reset link or temporary password after the rollback.
+EF generates the rollback script with
+`dotnet ef migrations script 20261215185524_AccountTemporaryPassword 20261214142356_PersonSoftDelete --project src/Pulse.WebApi`.
+
 ## Incident log
 
 <!-- One dated line per incident: date · symptom · SHA · action taken. -->

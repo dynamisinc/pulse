@@ -118,6 +118,7 @@ public static class AccountEndpoints
     private static async Task<IResult> ParticipantLoginAsync(
         ParticipantLoginRequest? request,
         ParticipantLoginService loginService,
+        HttpContext httpContext,
         CancellationToken cancellationToken)
     {
         if (request is null)
@@ -134,9 +135,21 @@ public static class AccountEndpoints
             ParticipantLoginOutcome.Invalid => Results.BadRequest(result.ValidationError),
             ParticipantLoginOutcome.RejectedCredential => Results.Unauthorized(),
             ParticipantLoginOutcome.ScopeUnresolved => Results.Unauthorized(),
+
+            // identity-auth-roles/21 (decision 8): a spent temporary password — no session, a short-lived reset token, which
+            // must never be cached (it sets the account's password).
+            ParticipantLoginOutcome.PasswordChangeRequired when result.ResetToken is { } resetToken =>
+                NoStore(httpContext, Results.Ok(new ParticipantPasswordChangeRequiredDto { ResetToken = resetToken })),
             // Unreachable: an Authenticated outcome always carries an issued session. Fail closed.
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
+    }
+
+    /// <summary>Marks the response <c>Cache-Control: no-store</c> (as <c>NoStoreEndpointFilter</c> does) and returns <paramref name="result"/>.</summary>
+    private static IResult NoStore(HttpContext httpContext, IResult result)
+    {
+        httpContext.Response.Headers.CacheControl = "no-store";
+        return result;
     }
 
     /// <summary>

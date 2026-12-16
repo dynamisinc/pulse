@@ -97,6 +97,8 @@ public sealed class DefaultDenySessionGateTests
     [InlineData("POST", "/api/auth/staff/login")]
     [InlineData("POST", "/api/auth/staff/login/choose")]
     [InlineData("POST", "/api/auth/password/reset")]
+    [InlineData("POST", "/api/auth/password/forgot")]
+    [InlineData("POST", "/api/auth/participant/password/forgot")]
     [InlineData("POST", "/api/auth/shared")]
     [InlineData("POST", "/api/auth/join")]
     [InlineData("POST", "/api/auth/word")]
@@ -111,7 +113,7 @@ public sealed class DefaultDenySessionGateTests
     [InlineData("POST", "/api/ops/organizations/matrix-probe/admin-invite")]
     public async Task AllowlistedRoute_WithNoCredential_IsNeverRejectedByTheGate(string method, string route)
     {
-        // These seventeen (identity-auth-roles/15 added the org choice, identity-auth-roles/21 the password reset, #575b the ops org provisioning, #847 the first-admin invite re-issue) must stay reachable pre-auth. What they RETURN is each endpoint's own business (400 for
+        // These nineteen (identity-auth-roles/15 added the org choice, identity-auth-roles/21 the password reset and the two forgot-password routes, #575b the ops org provisioning, #847 the first-admin invite re-issue) must stay reachable pre-auth. What they RETURN is each endpoint's own business (400 for
         // a missing body, 404 for an unconfigured ops secret, and 401 from /api/auth/refresh itself when no
         // refresh token is presented); the regression guarded here is narrower and exact: the GATE must not be
         // what answers. The RFC 6750 challenge header is the discriminator — only the gate writes it.

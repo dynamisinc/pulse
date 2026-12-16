@@ -303,3 +303,103 @@
     padding: 0 4px;
   }
 }
+
+/* Forgot / reset password pages (#576, signin-polish) reuse this skin; these classes are
+   ADDED for them. Same palette, same 44 px targets, same 16 px inputs. */
+
+/* "Forgot password?" under the Password form: a real link, muted but >= 4.5:1 (#2b5f75 on
+   white), a 44 px target, underlined so it is not colour-only. */
+.forgotRow {
+  margin: 0;
+  text-align: center;
+}
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 8px;
+  color: #2b5f75;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.textLink:focus-visible {
+  outline: 2px solid #2b5f75;
+  outline-offset: 2px;
+}
+
+.body {
+  margin: 0;
+  color: #35424c;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Result block (confirmation / success / invalid link): icon + text, never colour alone. */
+.result {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #b9d3c3;
+  border-radius: 8px;
+  background: #eef7f1;
+  color: #1d4a32;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.heading:focus {
+  outline: none;
+}
+
+.linkButtonRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.submitLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #2b5f75;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.submitLink:focus-visible {
+  outline: 2px solid #10202e;
+  outline-offset: 2px;
+}
+
+.revealButton {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: #2b5f75;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.revealButton:focus-visible {
+  outline: 2px solid #2b5f75;
+  outline-offset: 2px;
+}

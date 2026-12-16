@@ -13,6 +13,10 @@
  *   POST /api/staff/roster/{id}/link/revoke        -> 200 RosterActionResultDto | 404
  *   POST /api/staff/roster/{id}/disable            -> 200 RosterActionResultDto | 404
  *   POST /api/staff/roster/{id}/enable             -> 200 RosterActionResultDto | 404
+ *   POST /api/staff/roster/{id}/password-reset     -> 200 { resetUrl } | 404 | 409 account-disabled
+ *                                                     | 503 reset-link-unavailable   (#576)
+ *   POST /api/staff/roster/{id}/temporary-password -> 200 { temporaryPassword, expiresAt } | 404
+ *                                                     | 409 account-has-email / -disabled (#576)
  *
  * Staff routes need a live staff session assigned to the active exercise AND
  * holding `controller` or `planner` there (EL-13): 401 no session, 403 wrong
@@ -103,6 +107,8 @@ function mockOptions(): { adapter?: typeof rosterMockAdapter } {
 export interface RosterErrorInit {
   readonly status?: number
   readonly serverMessage?: string
+  /** The server's `{ "error": "<code>" }` (#576 credential actions), when it sent one. */
+  readonly code?: string
 }
 
 /**
@@ -114,12 +120,14 @@ export interface RosterErrorInit {
 export class RosterError extends Error {
   readonly status?: number
   readonly serverMessage?: string
+  readonly code?: string
 
   constructor(message: string, init: RosterErrorInit = {}) {
     super(message)
     this.name = 'RosterError'
     this.status = init.status
     this.serverMessage = init.serverMessage
+    this.code = init.code
   }
 }
 
@@ -160,6 +168,13 @@ function extractServerMessage(data: unknown, status: number | undefined): string
   return firstText(body.detail, body.message, body.title, body.error)
 }
 
+/** Reads `{ error: "<code>" }` off a body (the #576 credential actions' stable codes). */
+function extractErrorCode(data: unknown): string | undefined {
+  if (typeof data !== 'object' || data === null) return undefined
+  const code = (data as Record<string, unknown>).error
+  return typeof code === 'string' && code.length > 0 ? code : undefined
+}
+
 function toRosterError(error: unknown, fallback: string): RosterError {
   if (error instanceof RosterError) return error
   if (axios.isAxiosError(error)) {
@@ -168,6 +183,7 @@ function toRosterError(error: unknown, fallback: string): RosterError {
     return new RosterError(error.message, {
       status,
       serverMessage: extractServerMessage(error.response?.data, status),
+      code: extractErrorCode(error.response?.data),
     })
   }
   if (error instanceof Error) return new RosterError(error.message)
@@ -249,6 +265,8 @@ function parseEntry(value: unknown): RosterEntryDto | undefined {
   const agency = optString(value.agency)
   const role = optString(value.role)
   const email = optString(value.email)
+  const hasEmail = value.hasEmail
+  if (hasEmail !== undefined && hasEmail !== null && typeof hasEmail !== 'boolean') return undefined
   const lastSignInAt = optString(value.lastSignInAt)
   if (!agency.ok || !role.ok || !email.ok || !lastSignInAt.ok) return undefined
 
@@ -267,6 +285,9 @@ function parseEntry(value: unknown): RosterEntryDto | undefined {
     ...(agency.value !== undefined ? { agency: agency.value } : {}),
     ...(role.value !== undefined ? { role: role.value } : {}),
     ...(email.value !== undefined ? { email: email.value } : {}),
+    // #576: the server's roster row carries `email` whenever the account has one (omitted when
+    // null), so its presence IS the answer; an explicit `hasEmail` (if one is ever sent) wins.
+    hasEmail: typeof hasEmail === 'boolean' ? hasEmail : email.value !== undefined,
     signInName: value.signInName,
     exerciseRole: value.exerciseRole,
     ...(persona !== undefined ? { persona } : {}),
@@ -543,3 +564,53 @@ export const revokeLink = (participantId: string) => runRosterAction('revoke', p
 export const disableParticipant = (participantId: string) => runRosterAction('disable', participantId)
 /** `POST /staff/roster/{id}/enable` — undo a disable. */
 export const enableParticipant = (participantId: string) => runRosterAction('enable', participantId)
+
+// ---------------------------------------------------------------------------
+// Credential actions (#576): SECRETS shown once, never via the list
+// ---------------------------------------------------------------------------
+
+/**
+ * `POST /api/staff/roster/{id}/password-reset` — a one-time reset link for this participant.
+ * Resolves the URL (a bearer credential: shown once, never logged, never put in an error).
+ * 404 not on this roster, 409 `account-disabled`, 503 `reset-link-unavailable` (no frontend
+ * base URL configured).
+ */
+export function issueResetLink(participantId: string): Promise<string> {
+  const path = `${ROSTER_ENDPOINT}/${encodeURIComponent(participantId)}/password-reset`
+  return call(
+    'Creating the reset link',
+    () => api.post<unknown>(path, undefined, mockOptions()),
+    value => (
+      isRec(value) && typeof value.resetUrl === 'string' && value.resetUrl.length > 0
+        ? value.resetUrl
+        : undefined
+    ),
+  )
+}
+
+/** A temporary password and when it stops working. */
+export interface IssuedTemporaryPassword {
+  readonly temporaryPassword: string
+  readonly expiresAt: string
+}
+
+/**
+ * `POST /api/staff/roster/{id}/temporary-password` — a one-time temporary password for a
+ * participant WITHOUT an email (the card workflow). It works for ONE sign-in; the participant must
+ * then choose their own password. Shown once, never logged. 404, 409 `account-has-email` /
+ * `account-disabled`.
+ */
+export function issueTemporaryPassword(participantId: string): Promise<IssuedTemporaryPassword> {
+  const path = `${ROSTER_ENDPOINT}/${encodeURIComponent(participantId)}/temporary-password`
+  return call(
+    'Creating the temporary password',
+    () => api.post<unknown>(path, undefined, mockOptions()),
+    value => (
+      isRec(value)
+        && typeof value.temporaryPassword === 'string' && value.temporaryPassword.length > 0
+        && typeof value.expiresAt === 'string' && value.expiresAt.length > 0
+        ? { temporaryPassword: value.temporaryPassword, expiresAt: value.expiresAt }
+        : undefined
+    ),
+  )
+}
