@@ -121,6 +121,34 @@
  * scope precisely so those seams - and every other consumer - can read them
  * from their own call sites later; this module has no knowledge of either.
  *
+ * ## ORG SCOPE: A STAFF SESSION WITH NO EXERCISE (#967, identity-auth-roles/16)
+ * An org admin's session can be bound to NO exercise (`scope: 'org'`, `exerciseId: null`). The
+ * server then leaves its request scope unset on purpose, so `GET /exercise-context` answers `404`
+ * - the same answer as "no such exercise for this host". Until #967 that 404 closed the door on
+ * the whole app, so no org admin could reach People or Exercise Management.
+ *
+ * The provider now has a FOURTH outcome besides ready / closed / reconnecting: `org`. It is
+ * reached by exactly one path, and only on the MOUNT resolution:
+ *   1. `/exercise-context` answers a definite `404`, AND
+ *   2. the server's own `/session` answers a well-formed, unexpired STAFF session with
+ *      `scope: 'org'`, `exerciseId: null`, `role: 'orgAdmin'` (`confirmOrgScope` below).
+ * Anything else - a 404 with an exercise-scope session, a participant, an unreadable session,
+ * any other status - still lands on `ExerciseScopeUnavailable`, exactly as before. Both answers
+ * come from the server; nothing on the client (no URL, no stored value) can put the provider in
+ * this state.
+ *
+ * In the `org` state the children ARE mounted, but with NO exercise scope: `useExerciseContext()`
+ * still THROWS (so every exercise-scoped surface, hook and fetch fails closed exactly as it does
+ * with no provider), `useOptionalExerciseContext()` returns `undefined`, and there is no refresh
+ * function. Staff chrome that is legitimately shared between the two scopes (the header, the
+ * identity badge, the role router) reads `useResolvedScope()`, which says which of the two it is
+ * and never invents an exercise. There is still exactly ONE provider (CR-001): the org state is a
+ * state of that provider, not a second provider or a route mounted outside it, so the switcher's
+ * reload and the lifecycle refresh keep one seam to talk to.
+ *
+ * A REFRESH never enters the org state: an exercise scope the server has moved away from fails
+ * closed, as it always did (moving between scopes reloads the page, #856/#898).
+ *
  * World: platform/foundation. Pure `core/` module - no UI chrome, no COBRA,
  * no participant skin.
  */
@@ -130,6 +158,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -138,6 +167,7 @@ import { endRefreshCooldown } from '../services/api'
 import { ReconnectingState } from '../auth/ReconnectingState'
 import { httpStatusOf, signInPathForPage } from '../auth/reconnect'
 import { getAccessToken } from '../auth/tokenStore'
+import { resolveSession } from '../auth/sessionResolver'
 import { resolveExerciseContext } from './exerciseContextResolver'
 import type { ExerciseScope } from './exerciseContextResolver'
 
@@ -151,6 +181,8 @@ export type { ExerciseScope, ExerciseStatus } from './exerciseContextResolver'
 type ExerciseContextState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly scope: ExerciseScope }
+  /** An org-scope staff session: no exercise is bound (#967). See the module header. */
+  | { readonly kind: 'org' }
   | { readonly kind: 'error'; readonly error: unknown }
   /** Signed in, but the first resolution got no definite answer: the Reconnecting screen. */
   | {
@@ -172,6 +204,40 @@ function shouldStayConnected(error: unknown): boolean {
 }
 
 /**
+ * Whether a MOUNT resolution that the server answered with `404` belongs to an org-scope staff
+ * session (#967). Asks the server's `/session` (never anything client-side) and admits only the
+ * one shape an org session has: staff world, `scope: 'org'`, no exercise, `orgAdmin`.
+ * `resolveSession()` has already rejected a malformed or expired body and a scope/role/exercise
+ * mismatch; the checks here restate the shape so this gate does not depend on that. Any failure
+ * answers `false`, which keeps the closed door.
+ */
+async function confirmOrgScope(error: unknown): Promise<boolean> {
+  if (httpStatusOf(error) !== 404) return false
+  try {
+    const session = await resolveSession()
+    return (
+      session.scope === 'org' &&
+      session.exerciseId === null &&
+      session.role === 'orgAdmin' &&
+      session.world === 'staff'
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Which scope the provider resolved: one exercise, or the organization with no exercise
+ * (#967). Read through `useResolvedScope()`; see the module header's ORG SCOPE section.
+ */
+export type ResolvedScope =
+  | { readonly kind: 'exercise'; readonly scope: ExerciseScope }
+  | { readonly kind: 'org' }
+
+/** The single org-scope value, so the context value's identity is stable. */
+const ORG_RESOLVED_SCOPE: ResolvedScope = { kind: 'org' }
+
+/**
  * Re-resolves the session's exercise scope FROM THE SERVER and commits the
  * answer atomically.
  *
@@ -184,6 +250,7 @@ export type ExerciseScopeRefresh = () => Promise<ExerciseScope>
 
 const ExerciseContextInternal = createContext<ExerciseScope | undefined>(undefined)
 const ExerciseScopeRefreshContext = createContext<ExerciseScopeRefresh | undefined>(undefined)
+const ResolvedScopeContext = createContext<ResolvedScope | undefined>(undefined)
 
 /**
  * Field-wise scope equality. A refresh that re-resolves to the SAME exercise
@@ -304,6 +371,12 @@ export function ExerciseContextProvider({ children }: ExerciseContextProviderPro
       }
       return scope
     } catch (error) {
+      // #967: a 404 on the MOUNT resolution may be an org-scope staff session (no exercise).
+      // Only the server's own `/session` can say so; a refresh never takes this path.
+      if (origin === 'mount' && mayCommit() && await confirmOrgScope(error)) {
+        if (mayCommit()) setState({ kind: 'org' })
+        throw error
+      }
       if (mayCommit()) {
         // Wave-0 has no UI/telemetry surface to report this through; a
         // console signal beats silence. A FAILED REFRESH lands here too: the
@@ -362,6 +435,14 @@ export function ExerciseContextProvider({ children }: ExerciseContextProviderPro
     void resolve('mount').catch(() => {})
   }, [resolve])
 
+  // One stable `ResolvedScope` per committed scope, so the shared chrome's context value does not
+  // change identity on every render (the same reason `isSameScope` keeps the scope object).
+  const readyScope = state.kind === 'ready' ? state.scope : undefined
+  const resolvedExercise = useMemo<ResolvedScope | undefined>(
+    () => (readyScope === undefined ? undefined : { kind: 'exercise', scope: readyScope }),
+    [readyScope],
+  )
+
   // Still resolving: render NOTHING. No child is mounted, so nothing can read a
   // half-resolved scope, and there is nothing to announce yet either.
   if (state.kind === 'loading') return null
@@ -382,12 +463,23 @@ export function ExerciseContextProvider({ children }: ExerciseContextProviderPro
     )
   }
 
-  return (
-    <ExerciseScopeRefreshContext.Provider value={refresh}>
-      <ExerciseContextInternal.Provider value={state.scope}>
+  // Org scope (#967): children mount with NO exercise scope and no refresh. See the header.
+  if (state.kind === 'org') {
+    return (
+      <ResolvedScopeContext.Provider value={ORG_RESOLVED_SCOPE}>
         {children}
-      </ExerciseContextInternal.Provider>
-    </ExerciseScopeRefreshContext.Provider>
+      </ResolvedScopeContext.Provider>
+    )
+  }
+
+  return (
+    <ResolvedScopeContext.Provider value={resolvedExercise}>
+      <ExerciseScopeRefreshContext.Provider value={refresh}>
+        <ExerciseContextInternal.Provider value={state.scope}>
+          {children}
+        </ExerciseContextInternal.Provider>
+      </ExerciseScopeRefreshContext.Provider>
+    </ResolvedScopeContext.Provider>
   )
 }
 
@@ -456,4 +548,40 @@ export function useExerciseScopeRefresh(): ExerciseScopeRefresh {
     )
   }
   return refresh
+}
+
+/**
+ * Which scope this session resolved to: `{ kind: 'exercise', scope }` or `{ kind: 'org' }` (#967).
+ *
+ * For staff chrome shared by both scopes (the header, the identity badge, the role router), which
+ * must render at org scope WITHOUT an exercise. Anything that renders, fetches or stamps on an
+ * exercise keeps `useExerciseContext()`, which still throws at org scope. Throws outside an
+ * `ExerciseContextProvider`, like `useExerciseContext()`.
+ */
+// Colocated with the provider by design - see the eslint note on
+// `useExerciseContext` above.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useResolvedScope(): ResolvedScope {
+  const resolved = useContext(ResolvedScopeContext)
+  if (resolved === undefined) {
+    throw new Error(
+      'useResolvedScope() must be called within an <ExerciseContextProvider>. ' +
+      'There is no default scope (COR-001, #967).',
+    )
+  }
+  return resolved
+}
+
+/**
+ * The provider's refresh function, or `undefined` where there is no exercise scope to refresh:
+ * at org scope (#967) or with no provider. For a caller shared by both scopes (the org
+ * Exercise Management row actions) that refreshes only when its change touched the ACTIVE
+ * exercise, which at org scope there is none of. Anything that needs a refresh keeps
+ * `useExerciseScopeRefresh()`, which throws.
+ */
+// Colocated with the provider by design - see the eslint note on
+// `useExerciseContext` above.
+// eslint-disable-next-line react-refresh/only-export-components
+export function useOptionalExerciseScopeRefresh(): ExerciseScopeRefresh | undefined {
+  return useContext(ExerciseScopeRefreshContext)
 }
