@@ -62,7 +62,7 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
     public const string EnabledKey = "Weather:AlertSweep:Enabled";
 
     /// <summary>
-    /// The raise grace window (third fresh review, M-1): two sweep intervals, 30 seconds. A product whose publish committed
+    /// The raise grace window (fourth fresh review, M-1): two sweep intervals, 30 seconds. A product whose publish committed
     /// (server <c>PublishedWallClock</c>) less than this ago is left to the funnel's own after-commit raise, which runs outside
     /// the gate, and to the lifecycle hook right after it, so the sweep never races them into a second <c>alert_issued</c>.
     /// Two intervals because the hook's gate wait is bounded at 30 seconds (<see cref="WeatherAlertLifecycleGate.WaitTimeout"/>

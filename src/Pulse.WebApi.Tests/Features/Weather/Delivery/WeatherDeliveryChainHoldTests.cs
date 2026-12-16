@@ -123,7 +123,8 @@ public sealed class WeatherDeliveryChainHoldTests
         (second.SideEffectWarnings ?? []).Should().NotContain(WeatherPublishedObserver.SupersededAlertKeptMessage);
         harness.Logs.Entries.Count(entry => entry.Event.Id == 7552).Should().Be(keptBefore, "no failed raise is reported");
         harness.Logs.Entries.Count(entry => entry.Event.Id == 7555).Should().Be(capBefore + 1, "logged once per product per process");
-        (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle("kept (fail safe) until a sweep can judge the head");
+        (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle(
+            "kept (fail safe): no sweep can judge a head this far away either, so it stays until a controller clears it or it expires");
     }
 
     // ---- M-1: a raise from the preloaded set re-reads first -----------------------------------------------------
@@ -213,6 +214,45 @@ public sealed class WeatherDeliveryChainHoldTests
         (await harness.Sweeper.SweepAsync()).Should().Be(0);
 
         (await harness.ActiveAlertsForAsync(watch)).Should().ContainSingle("a product inside the window that lacks its alert holds");
+    }
+
+    [Fact]
+    public async Task ASupersededProductPublishedJustNow_KeepsItsAlertInsideTheWindow_AndIsClearedAfter()
+    {
+        var gate = new WeatherAlertLifecycleGate { WaitTimeout = TimeSpan.FromMilliseconds(200) };
+        using var harness = WeatherDeliveryHarness.Create(configure: services =>
+        {
+            services.RemoveAll<WeatherAlertLifecycleGate>();
+            services.AddSingleton(gate);
+        });
+        var watch = await harness.IssueAsync(WeatherPayloads.Watch(), "Tornado Watch for Kestrel County until 7 PM");
+        harness.Time.Advance(WeatherAlertReconcileSweeper.RaiseGrace + TimeSpan.FromSeconds(1)); // the watch is settled
+
+        // An upgrade and then an update of it, both inside the window, with the lifecycle hook skipped (gate held): the
+        // funnel raised both alerts and nothing cleared the upgrade's, which is no longer in force.
+        Guid upgrade;
+        Guid update;
+        var held = gate.For(harness.ExerciseId);
+        await held.WaitAsync();
+        try
+        {
+            upgrade = await harness.IssueAsync(WeatherPayloads.Warning("upgrade", watch), WarningHeadline);
+            update = await harness.IssueAsync(WeatherPayloads.Warning("update", upgrade), "Tornado Warning extended");
+        }
+        finally
+        {
+            held.Release();
+        }
+
+        (await harness.ActiveAlertsForAsync(upgrade)).Should().ContainSingle();
+        (await harness.ActiveAlertsForAsync(update)).Should().ContainSingle();
+
+        await harness.Sweeper.SweepAsync();
+        (await harness.ActiveAlertsForAsync(upgrade)).Should().ContainSingle("inside the window the sweep never clears it");
+
+        await harness.SweeperPastGrace().SweepAsync();
+        (await harness.ActiveAlertsForAsync(upgrade)).Should().BeEmpty("past the window it is superseded and its head has its alert");
+        (await harness.ActiveAlertsForAsync(update)).Should().ContainSingle();
     }
 
     // ---- W-3: the sweep waits on a held gate, and leaves a disabled outlet alone --------------------------------
