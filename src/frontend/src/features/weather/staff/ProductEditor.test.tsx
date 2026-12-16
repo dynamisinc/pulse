@@ -429,6 +429,64 @@ describe('server validation, read-only and the draft epoch', () => {
   })
 })
 
+describe('supersession is fixed once published (weather story 04)', () => {
+  const HINT = 'Issue a new product to change this.'
+
+  async function publishedUpdate() {
+    const outlet = await weatherOutlet()
+    const payload = writeProductPayload(readProductForm({
+      productType: 'warning', hazard: 'tornado', action: 'update', supersedesContentId: 'b2b2b2b2-0000-4000-8000-000000000001',
+      zoneSlugs: ['kestrel-county-north'],
+      effectiveScenarioTime: '2026-12-02T13:00:00.000Z', expiresScenarioTime: '2026-12-02T15:15:00.000Z',
+      ibw: { what: 'A', where: 'B', when: 'C', impacts: 'D' }, actions: ['Take shelter.'],
+    }, TZ), TZ)
+    const created = await contentMock.create({ ...blank('weather_product', outlet, { headline: 'Tornado Warning extended' }), payload })
+    const item = (await contentMock.publish(created.id, null)).item
+    return { outlet, payload, item }
+  }
+
+  async function show(status: 'published' | 'retracted' | 'draft' | 'scheduled', mode: 'edit' | 'revise' = 'edit') {
+    const { outlet, payload, item } = await publishedUpdate()
+    const never = status === 'draft' || status === 'scheduled'
+    const publishedScenarioTime = never ? null : item.publishedScenarioTime
+    const shown = { ...item, status, publishedScenarioTime }
+    renderRunSheet(
+      <EditorHost
+        Editor={ProductEditor}
+        kind="weather_product"
+        initial={{ ...blank('weather_product', outlet, { headline: item.headline }), payload }}
+        outlet={outlet}
+        item={shown}
+        mode={mode}
+      />,
+    )
+    await screen.findByTestId('product-editor')
+  }
+
+  it.each([
+    ['published', 'revise'],
+    ['retracted', 'edit'],
+  ] as const)('locks Action and "replaces" on a %s product, with the hint', async (status, mode) => {
+    await show(status, mode)
+    const action = screen.getByTestId('product-action') as HTMLSelectElement
+    const replaces = screen.getByTestId('product-supersedes') as HTMLSelectElement
+    expect(action.disabled).toBe(true)
+    expect(replaces.disabled).toBe(true)
+    expect(screen.getAllByText(HINT)).toHaveLength(2)
+    select('product-action', 'new')
+    expect(heldPayload()).toMatchObject({ action: 'update', supersedesContentId: 'b2b2b2b2-0000-4000-8000-000000000001' })
+  })
+
+  it.each(['draft', 'scheduled'] as const)('leaves both editable on a %s product', async status => {
+    await show(status)
+    expect((screen.getByTestId('product-action') as HTMLSelectElement).disabled).toBe(false)
+    expect((screen.getByTestId('product-supersedes') as HTMLSelectElement).disabled).toBe(false)
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+    select('product-action', 'new')
+    expect(heldPayload()).toMatchObject({ action: 'new' })
+  })
+})
+
 describe('accessibility (NFR-001)', () => {
   it('has no serious or critical axe violation, filled in', async () => {
     const { container } = await open()

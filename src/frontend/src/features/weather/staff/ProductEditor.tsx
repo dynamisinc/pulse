@@ -81,6 +81,9 @@ const ACTION_LABELS: Readonly<Record<WeatherProductAction, string>> = {
 
 const FALLBACK_OUTLET = { slug: 'weather-desk', skinKey: WEATHER_DESK_SKIN_KEY, skinOverrides: null } as const
 
+/** Under Action and "replaces" once they are fixed (weather story 04: the server refuses it). */
+const SUPERSESSION_LOCKED_HINT = 'Issue a new product to change this.'
+
 function ProductEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, mode, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
@@ -93,6 +96,13 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   const [storedZones] = useState<readonly string[]>(() => form.zoneSlugs)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [previewOn, setPreviewOn] = useState(true)
+  const isPublished = mode === 'revise' || item?.status === 'published'
+  // Weather story 04: once a product has been published (retracted included), its action and the
+  // product it replaces are fixed; the server refuses a change ("issue a new product"). Drafts and
+  // scheduled items (never published) stay editable.
+  const supersessionLocked = isPublished
+    || item?.status === 'retracted'
+    || (item !== null && item.publishedScenarioTime !== null)
 
   const listedSlugs = zoneSlugsOf(zones)
   const problems = validateProduct(draft, {
@@ -124,6 +134,7 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   }
 
   const setAction = (value: string) => {
+    if (supersessionLocked) return
     const action = (ACTION_OPTIONS as readonly string[]).includes(value) ? value as WeatherProductAction : 'new'
     commit({
       action,
@@ -134,7 +145,6 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   const readOnlyInput = { readOnly }
   const projection = toProjection(form, timeZone)
   const hero = previewHero(draft, item, lookup)
-  const isPublished = mode === 'revise' || item?.status === 'published'
   const superseded = (published.data ?? []).filter(entry => entry.id !== item?.id)
   const supersedeOptions = superseded.map(entry => ({
     value: entry.id,
@@ -221,7 +231,8 @@ function ProductEditorForm(props: ContentKindEditorProps) {
               label="Action"
               value={form.action}
               options={ACTION_OPTIONS.map(value => ({ value, label: ACTION_LABELS[value] }))}
-              disabled={readOnly}
+              disabled={readOnly || supersessionLocked}
+              helperText={supersessionLocked ? SUPERSESSION_LOCKED_HINT : undefined}
               onChange={setAction}
               testId="product-action"
             />
@@ -234,10 +245,16 @@ function ProductEditorForm(props: ContentKindEditorProps) {
               value={form.supersedesContentId}
               placeholder="Choose a published product"
               options={supersedeOptions}
-              disabled={readOnly}
-              error={error('supersedes') !== null}
-              helperText={error('supersedes') ? <ProblemText message={error('supersedes') ?? ''} /> : 'Only a published weather product can be replaced.'}
-              onChange={value => commit({ supersedesContentId: value })}
+              disabled={readOnly || supersessionLocked}
+              error={!supersessionLocked && error('supersedes') !== null}
+              helperText={supersessionLocked
+                ? SUPERSESSION_LOCKED_HINT
+                : error('supersedes')
+                  ? <ProblemText message={error('supersedes') ?? ''} />
+                  : 'Only a published weather product can be replaced.'}
+              onChange={value => {
+                if (!supersessionLocked) commit({ supersedesContentId: value })
+              }}
               onBlur={touch('supersedes')}
               testId="product-supersedes"
             />
