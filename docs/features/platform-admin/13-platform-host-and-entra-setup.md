@@ -24,7 +24,8 @@ it is Dynamis IT's work with lead time, so it starts in the first wave.
       to that static web app and give the API an unforgeable signal? If yes, record the signal for story 03. If not,
       put Front Door in front (App Service access restriction on the `AzureFrontDoor.Backend` service tag, and the
       Front Door id for `X-Azure-FDID` validation) or a private endpoint. Evidence: a direct request to the App
-      Service default hostname with a forged `X-Forwarded-Host` is refused or ignored.
+      Service default hostname with a forged `X-Forwarded-Host` is refused or ignored, **and** SWA (or Front Door)
+      overwrites a client-supplied `X-Forwarded-Host` rather than passing it through.
 - [ ] **Instance count pinned to 1** in bicep (the App Service plan's maximum), with a comment referencing #860: the
       SignalR revocation registry is per instance (design T12).
 - [ ] **Config** (`infrastructure/parameters/*.bicepparam`, app settings): the §9 keys; `Authentication:BreakGlass:Secret`

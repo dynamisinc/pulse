@@ -10,8 +10,8 @@ story builds the gate, the host binding (including the API actually seeing the h
 and the tests that prove the boundary both ways.
 
 ## Acceptance Criteria
-- [ ] **Trusted-host middleware (design §5.2, D12)**, first in the pipeline (before exercise resolution, the
-      platform-host allow-list and session authentication): with the verified signal from story 13 (the SWA
+- [ ] **Trusted-host middleware (design §5.2, D12)**, immediately after `UsePulseForwardedHeaders` (which stays first),
+      before `UseCors`, the platform-host allow-list, exercise resolution and session authentication: with the verified signal from story 13 (the SWA
       linked-backend signal, or `X-Azure-FDID` matching the configured Front Door id) it copies `X-Forwarded-Host`
       into `Request.Host`; without it, it deletes `X-Forwarded-Host`. `AllowedHosts` stays `*`. Tests: a spoofed
       header without the signal never reaches host resolution or the platform gate; a forged signal value is refused;
@@ -22,8 +22,9 @@ and the tests that prove the boundary both ways.
       404 and a startup error logged (test).
 - [ ] **Platform-host path allow-list:** on `PlatformConsole:Host`, every path except `/api/platform/*`,
       `/api/auth/platform/exchange`, `/api/platform-config`, `GET /api/session` and `POST /api/auth/logout` → bare 404,
-      before exercise resolution and authentication, with its own per-IP limiter; exercise resolution is skipped on
-      the platform host. Test: a valid staff token to `/api/org/people` on the platform host → 404.
+      before exercise resolution and authentication, with its own per-IP limiter (120/min; test: the 429 comes before
+      authentication with no body); exercise resolution is skipped on the platform host. `UseOrganizationResolution`
+      and `UseExerciseLifecycleGating` are no-ops for a platform principal (tests). Test: a valid staff token to `/api/org/people` on the platform host → 404.
 - [ ] **Pre-authorization middleware** for `/api/platform` and `/api/auth/platform`, before `UseAuthorization`: wrong
       host, or (for `/api/platform`) no live `platform` session → the same response as an unmapped route. Test:
       anonymous, participant, staff and org-admin callers get byte-identical answers for

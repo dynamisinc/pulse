@@ -33,7 +33,9 @@ behind their own secret (D9). Switching off the existing ops routes that write i
 - [ ] **`force` runs in one transaction:** each pause runs in its own exercise-scoped `PulseDbContext` that shares the
       disable's `DbConnection` and transaction (`Database.UseTransaction`), so pauses, disable and audit commit together
       or not at all; telemetry and SignalR pause broadcasts are emitted only after commit (test with an injected
-      failure: nothing paused, nothing broadcast).
+      failure: nothing paused, nothing broadcast). This needs a **deferred-event seam** in the lifecycle transition
+      service (it emits telemetry and SignalR itself today), the whole unit inside `strategy.ExecuteAsync` if EF's
+      retrying execution strategy is on, and the list of live/paused exercises read **inside** that transaction.
 - [ ] Every successful break-glass call writes a `PlatformAuditEvent` (`ActorKind = opsSecret`, ticket, salted IP
       hash); wrong-secret attempts are aggregated in logs only (08).
 - [ ] `docs/OPERATE.md`: a **"Unexpected platform-admin disable"** response (re-enable the victims via ops; disable the

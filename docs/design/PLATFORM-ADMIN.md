@@ -252,7 +252,9 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   into `Request.Host`; when it is absent or wrong it **deletes** `X-Forwarded-Host`, so nothing downstream ever
   sees it. That makes `X-Forwarded-Host` a COR-001 scope input **only** behind the verified signal; the
   TrustedProxy slice's comment saying it is never honoured is updated with it, and a test shows customer exercise
-  resolution is unchanged apart from where the host comes from. (`AllowedHosts` stays `*`: exercise hostnames are
+  resolution is unchanged apart from where the host comes from. This matters only after #322: today the API is
+  split-origin and no signal exists, so the middleware just strips the header. If no signal can be verified,
+  customer hosts keep today's `Request.Host` behaviour and only the platform stays off. (`AllowedHosts` stays `*`: exercise hostnames are
   database-driven, so a static list would break every customer host.) **Fail closed at startup:** if
   `PlatformConsole:Host` is set and no trust signal is configured, the platform routes are forced to 404 and a
   startup error is logged; a test covers it (D12).
@@ -272,8 +274,12 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   sees the platform host and every platform route is a 404. No CORS rule is added for the platform origin.
 - **Middleware order:** `UsePulseForwardedHeaders` → trusted-host middleware → `UseCors` → **platform-host path
   allow-list** (with its own per-IP limiter, since `UseRateLimiter` runs after authorization) → exercise
-  resolution (skipped on the platform host) → session authentication → platform pre-authorization 404 →
-  `UseAuthorization` → `UseRateLimiter`. Story 03's pipeline test pins it. (With no CORS for the platform origin
+  resolution (skipped on the platform host) → session authentication → `UseOrganizationResolution` (a no-op for
+  a `platform` principal: it resolves only staff, so the tenant stays unset) → platform pre-authorization 404 →
+  `UseAuthorization` → `UseRateLimiter` → `UseExerciseLifecycleGating` (a no-op with no exercise scope). Story
+  03's pipeline test pins the order and the two no-ops. The platform-host limiter allows 120 requests a minute
+  per IP across the platform host (the exchange keeps its own 10/min); its 429 is answered before
+  authentication and carries no body. (With no CORS for the platform origin
   there is no preflight to let through.)
 - **Ordering.** The API stories are inert until `PlatformConsole:Host` is set; the console deploys only after
   #322 and the forwarded-host work.
@@ -627,6 +633,11 @@ after commit (§8.1) · 3 the kill switch re-reads the actor under the lock, `ac
 trusted-host middleware applies to all hosts and makes `X-Forwarded-Host` a scope input only behind the signal
 (§5.2) · 5 exercise resolution skipped on the platform host; allow-list before it · 6 full middleware order ·
 7 per-IP limiter on the platform-host middleware (§5.2).
+
+**Sonnet re-review of `5d8369fc` (2026-12-16): clean (no High or Medium); 5 Low, folded as wording.** Story 03's
+middleware placement; the full order with `UseOrganizationResolution` and `UseExerciseLifecycleGating` as no-ops;
+`force`'s deferred-event seam, execution strategy and in-transaction listing (story 09); the limiter's numbers;
+the all-hosts claim scoped to after #322, and the SWA overwrite check (story 13).
 
 ---
 
