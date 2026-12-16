@@ -9,6 +9,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Read;
 
 /// <summary>
@@ -130,20 +131,7 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
                     && alert.DeletedAt == null
                     && alert.ExerciseId != Guid.Empty)
                 .Select(alert => alert.ExerciseId);
-            var candidates = await withProducts.Union(withAlerts).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
-
-            // Only exercises that are not over (fresh-review query cost): completed, archived, unknown or missing are skipped,
-            // so a finished run costs nothing and its alert bar stays exactly as it ended.
-            var statuses = candidates.Count == 0
-                ? []
-                : await db.Exercises
-                    .IgnoreQueryFilters()
-                    .AsNoTracking()
-                    .Where(exercise => candidates.Contains(exercise.Id))
-                    .Select(exercise => new { exercise.Id, exercise.Status })
-                    .ToListAsync(cancellationToken)
-                    .ConfigureAwait(false);
-            exerciseIds = [.. statuses.Where(exercise => IsSwept(exercise.Status)).Select(exercise => exercise.Id)];
+            exerciseIds = await withProducts.Union(withAlerts).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var failed in _exerciseFailures.Keys)
@@ -298,6 +286,17 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
 
         if (scope.ServiceProvider.GetService<IAlertRaiser>() is not { } raiser
             || _clock.CurrentScenarioTime(exerciseId) is not { } now)
+        {
+            return 0;
+        }
+
+        // Only an exercise that is not over (fresh-review query cost): completed, archived, unknown or missing is skipped, so a
+        // finished run costs one small read and its alert bar stays exactly as it ended. The exercise row is read through the
+        // shared reader, by the scope just set (never a client value).
+        var facts = await scope.ServiceProvider.GetRequiredService<ExerciseFactsReader>()
+            .GetAsync(exerciseId, CancellationToken.None)
+            .ConfigureAwait(false);
+        if (facts is null || !IsSwept(facts.Status))
         {
             return 0;
         }
