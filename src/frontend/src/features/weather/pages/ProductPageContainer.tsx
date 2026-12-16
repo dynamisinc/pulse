@@ -1,0 +1,109 @@
+/**
+ * features/weather/pages/ProductPageContainer.tsx
+ * ---------------------------------------------------------------------------
+ * The data half of the permalink page (weather-source story 09, #760): what `WeatherProductSlot`
+ * renders. It returns exactly ONE `WeatherPageShell` whose `state` follows the reads (the story 06
+ * seam), so the masthead is never mounted before a not-found:
+ *
+ *   permalink read loading (incl. the unconfirmed cache)  -> state="pending"
+ *   unknown / draft / scheduled / other-exercise / wrong kind -> state="not-found" (identical: the
+ *                                                            bare participant not-found)
+ *   retracted                                             -> state="ready", the TOMBSTONE page
+ *                                                            (never the headline or body)
+ *   product or forecast                                   -> state="ready", `ProductPage` /
+ *                                                            `ForecastPermalinkPage`
+ *   read failed, or a payload that fails its guard        -> the channel's own error state (retry)
+ *
+ * READS (all through the shared axios client; the exercise id only keys the caches, XC-001):
+ *  1. `useWeatherProduct`: the permalink, over the foundation's `useContentItem` (fail closed on a
+ *     cached published copy, live tombstone swap, the one 404).
+ *  2. `useZones`: the zone names. Failure is soft (names fall back to the slug); the page waits for
+ *     it to SETTLE so a name does not change under the reader.
+ *  3. `useWeatherProductStatus` (products only): the site read of one of the product's zones, for
+ *     "replaced / cancelled by". The page waits for it, so a cancelled or replaced product is never
+ *     painted "in effect" first; if it is unavailable the page says "status not confirmed".
+ * A forecast needs reads 1 and 2 only.
+ *
+ * World: participant. No COBRA, no MUI.
+ */
+
+import { useZones } from '../hooks/useZones'
+import { useWeatherProduct, type UseWeatherProductOptions } from '../hooks/useWeatherProduct'
+import {
+  useWeatherProductStatus,
+  type UseWeatherProductStatusOptions,
+} from '../hooks/useWeatherProductStatus'
+import { WeatherPageShell } from '../layout/WeatherPageShell'
+import { WeatherError } from '../layout/WeatherStates'
+import { ForecastPermalinkPage } from './ForecastPermalinkPage'
+import { ProductPage } from './ProductPage'
+import { ProductTombstone } from './ProductTombstone'
+import { pickStatusZone } from './productPageModel'
+
+export interface ProductPageContainerProps {
+  readonly outletSlug: string
+  readonly contentSlug: string
+  /** Test seam: an injected stream connection (stable identity), shared by both live reads. */
+  readonly stream?: UseWeatherProductOptions['stream'] & UseWeatherProductStatusOptions['stream']
+}
+
+export function ProductPageContainer({
+  outletSlug,
+  contentSlug,
+  stream,
+}: ProductPageContainerProps) {
+  const read = useWeatherProduct(outletSlug, contentSlug, { stream })
+  const zones = useZones()
+
+  // Only a product needs the site read, and only once the zones list has settled (it picks the
+  // zone to ask: the first of the product's zones that still exists).
+  const product = read.product
+  const zonesSettled = zones.status !== 'loading'
+  const statusZone = product !== undefined && zonesSettled
+    ? pickStatusZone(product.payload.zoneSlugs, zones.zones)
+    : undefined
+  const status = useWeatherProductStatus(statusZone, { stream })
+
+  switch (read.status) {
+    case 'loading':
+      return <WeatherPageShell state="pending" title="Weather" />
+    case 'not-found':
+      return <WeatherPageShell state="not-found" title="Weather" />
+    case 'error':
+      return <WeatherError onRetry={read.retry} />
+    case 'tombstone': {
+      if (read.tombstone === undefined) return <WeatherPageShell state="not-found" title="Weather" />
+      const noun = read.tombstone.kind === 'forecast' ? 'forecast' : 'product'
+      return (
+        <WeatherPageShell state="ready" title={`This ${noun} has been withdrawn`}>
+          <ProductTombstone tombstone={read.tombstone} />
+        </WeatherPageShell>
+      )
+    }
+    case 'forecast': {
+      if (read.forecast === undefined || !zonesSettled) {
+        return <WeatherPageShell state="pending" title="Weather" />
+      }
+      return (
+        <WeatherPageShell state="ready" title={read.forecast.headline}>
+          <ForecastPermalinkPage forecast={read.forecast} zones={zones.zones} />
+        </WeatherPageShell>
+      )
+    }
+    case 'product': {
+      if (product === undefined || !zonesSettled || status.status === 'loading') {
+        return <WeatherPageShell state="pending" title="Weather" />
+      }
+      return (
+        <WeatherPageShell state="ready" title={product.headline}>
+          <ProductPage
+            product={product}
+            zones={zones.zones}
+            site={status.site ?? null}
+            statusZoneSlug={statusZone}
+          />
+        </WeatherPageShell>
+      )
+    }
+  }
+}
