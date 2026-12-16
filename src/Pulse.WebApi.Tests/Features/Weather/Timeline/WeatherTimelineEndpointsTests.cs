@@ -18,7 +18,8 @@ using Pulse.WebApi.Tests.Features.Weather.Zones;
 using Xunit;
 
 /// <summary>
-/// Weather story 05 (#756) over HTTP on real SQL, through story 02's host (<see cref="WeatherZoneTestHost"/>: the REAL
+/// Weather story 05 (#756) over HTTP on real SQL, through story 02's host (<see cref="WeatherZoneTestHost"/>, via
+/// <see cref="WeatherTimelineTestHost"/>, which adds the funnel's broadcaster edge: the REAL
 /// <c>AddChannels()</c> + <c>AddWeather()</c>, <c>MapWeather()</c>, the SHIPPED staff and controller filters, the real funnel):
 /// the staff-only gates (AC-5), the isolation suite for both routes (XC-001, always Critical: another exercise's items are never
 /// listed and its product id is the unknown-id 404), and the helper's 200 / 409 on the wire (AC-3).
@@ -38,7 +39,7 @@ public sealed class WeatherTimelineEndpointsTests
     [RequiresDockerFact]
     public async Task AC5_BothRoutes_RefuseParticipants401_UnassignedStaff403_AndReadOnlyRolesMayGetButNotPost()
     {
-        await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
+        await using var host = await WeatherTimelineTestHost.StartAsync(_fixture.ConnectionString!);
         var seeded = await host.SeedExerciseAsync();
         var elsewhere = await host.SeedExerciseAsync();
         var evaluator = await host.AddStaffAsync(seeded.ExerciseId, "evaluator");
@@ -64,7 +65,7 @@ public sealed class WeatherTimelineEndpointsTests
     [RequiresDockerFact]
     public async Task AC1_AController_ReadsTheTimeline_WithTheFixedWireShape()
     {
-        await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
+        await using var host = await WeatherTimelineTestHost.StartAsync(_fixture.ConnectionString!);
         var seeded = await host.SeedExerciseAsync();
         var watch = await SeedWatchAsync(host, seeded.ExerciseId);
         host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
@@ -83,7 +84,7 @@ public sealed class WeatherTimelineEndpointsTests
     [RequiresDockerFact]
     public async Task AC3_AController_IssuesAFollowUp_200WithTheDraft_And409ForAnInvalidTransition()
     {
-        await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
+        await using var host = await WeatherTimelineTestHost.StartAsync(_fixture.ConnectionString!);
         var seeded = await host.SeedExerciseAsync();
         var watch = await SeedWatchAsync(host, seeded.ExerciseId);
         host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
@@ -107,7 +108,7 @@ public sealed class WeatherTimelineEndpointsTests
     [RequiresDockerFact]
     public async Task AC5_Isolation_ExerciseBListsNoneOfA_AndAsProductIdIsTheUnknownId404()
     {
-        await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
+        await using var host = await WeatherTimelineTestHost.StartAsync(_fixture.ConnectionString!);
         var a = await host.SeedExerciseAsync();
         var b = await host.SeedExerciseAsync();
         var aWatch = await SeedWatchAsync(host, a.ExerciseId);
