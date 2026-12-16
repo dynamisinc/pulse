@@ -250,6 +250,11 @@ internal sealed class TestKindDescriptor : IContentKindDescriptor
 
     public Func<ContentItem, PublishOptions?>? Derive { get; set; }
 
+    /// <summary>Whether the kind owns its publish options (weather story 04 CR-1); off, like every shipped non-weather kind.</summary>
+    public bool Owns { get; set; }
+
+    public bool OwnsPublishOptions => Owns;
+
     public PayloadValidationContext? LastContext { get; private set; }
 
     public Task<PayloadValidationResult> ValidatePayloadAsync(

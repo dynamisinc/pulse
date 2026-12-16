@@ -42,8 +42,10 @@ public static class WeatherServiceCollectionExtensions
         // Story 04: warning delivery. The planner turns the stored delivery block into the funnel's publish options (the
         // product descriptor takes it through its optional constructor parameter, FC-7a step 3); the observer keeps the
         // alert bar in agreement with the site across supersession, retract, restore and revise. Both scoped; TryAdd*.
+        // The observer serializes each exercise's lifecycle steps through a singleton gate.
         services.TryAddScoped<IWeatherDeliveryPlanner, WeatherDeliveryPlanner>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishedObserver, WeatherPublishedObserver>());
+        services.TryAddSingleton<WeatherAlertLifecycleGate>(); // the one singleton: a per-exercise lock (gate-1 M-2)
         return services;
     }
 }

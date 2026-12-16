@@ -537,20 +537,37 @@ public sealed class WeatherDeliveryFunnelTests
     }
 
     [Fact]
-    public async Task TheObserver_InAScopeThatIsNotTheItemsExercise_DoesNothing()
+    public async Task TheObserver_InAScopeThatIsNotTheItemsExercise_DoesNothing_AndInItsOwnScope_Clears()
     {
         using var harness = WeatherDeliveryHarness.Create();
         var warning = await harness.IssueAsync(WeatherPayloads.Warning(), WarningHeadline);
-        var item = await harness.ItemAsync(warning);
-        item.Status = "retracted";
 
-        using (var other = harness.In(harness.OtherExerciseId))
+        // Retract the row IN THE DATABASE (not a detached copy), without the funnel, so only the observer can clear.
+        using (var a = harness.InA())
         {
-            var observer = other.Services.GetServices<IContentPublishedObserver>().OfType<WeatherPublishedObserver>().Single();
-            await observer.OnRetractedAsync(item);
+            var row = await a.Db.ContentItems.SingleAsync(item => item.Id == warning);
+            row.Status = "retracted";
+            row.RetractedScenarioTime = WeatherDeliveryHarness.ScenarioStart.AddHours(1);
+            await a.Db.SaveChangesAsync();
         }
 
-        (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle("fail closed: a mismatched scope changes nothing");
+        var retracted = await harness.ItemAsync(warning);
+        using (var other = harness.In(harness.OtherExerciseId))
+        {
+            await other.Services.GetServices<IContentPublishedObserver>().OfType<WeatherPublishedObserver>().Single()
+                .OnRetractedAsync(retracted);
+        }
+
+        (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle("fail closed: another exercise's scope changes nothing");
+
+        // Control: the same call from the item's own exercise clears it.
+        using (var own = harness.InA())
+        {
+            await own.Services.GetServices<IContentPublishedObserver>().OfType<WeatherPublishedObserver>().Single()
+                .OnRetractedAsync(retracted);
+        }
+
+        (await harness.ActiveAlertsForAsync(warning)).Should().BeEmpty();
     }
 
     [Fact]
@@ -574,11 +591,20 @@ public sealed class WeatherDeliveryFunnelTests
 
     private static async Task ReviseAsync(WeatherDeliveryHarness harness, Guid id, string kind, string headline)
     {
+        var result = await TryReviseAsync(harness, id, kind, headline);
+        result.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", result.Errors));
+    }
+
+    /// <summary>Revises a published product: its stored payload (optionally edited) and a new headline.</summary>
+    internal static async Task<ContentPublishResult> TryReviseAsync(
+        WeatherDeliveryHarness harness, Guid id, string kind, string headline, Action<JsonObject>? edit = null)
+    {
         var item = await harness.ItemAsync(id);
         var payload = JsonNode.Parse(item.PayloadJson)!.AsObject();
         payload.Remove("supersedesPermalink");
+        edit?.Invoke(payload);
         using var scope = harness.InA();
-        var result = await scope.Funnel.ReviseAsync(
+        return await scope.Funnel.ReviseAsync(
             id,
             new ReviseOptions
             {
@@ -587,6 +613,5 @@ public sealed class WeatherDeliveryFunnelTests
                 Fields = harness.Request(payload, headline) with { Version = item.Version },
             },
             WeatherDeliveryHarness.Controller);
-        result.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", result.Errors));
     }
 }

@@ -72,9 +72,15 @@ internal sealed class WeatherDeliveryHarness : IDisposable
 
     public bool PosterThrows { get; set; }
 
+    /// <summary>
+    /// Moves A's scenario clock one minute before each <see cref="IssueAsync"/> publish (gate-1 L-3), so PUBLISH ORDER decides
+    /// which product is newer. Off = a paused clock, where the 03 tie-break (creation instant, then slug) decides.
+    /// </summary>
+    public bool AdvanceBetweenIssuances { get; set; } = true;
+
     public ListLoggerProvider Logs { get; }
 
-    public static WeatherDeliveryHarness Create(bool withAlertRaiser = true)
+    public static WeatherDeliveryHarness Create(bool withAlertRaiser = true, Action<IServiceCollection>? configure = null)
     {
         var time = new ManualTimeProvider(WallStart);
         var clock = new ExerciseClockService(time);
@@ -101,6 +107,8 @@ internal sealed class WeatherDeliveryHarness : IDisposable
         {
             services.RemoveAll<IAlertRaiser>();
         }
+
+        configure?.Invoke(services);
 
         harness = new WeatherDeliveryHarness(services.BuildServiceProvider(), time, clock, logs);
         harness.Seed();
@@ -142,6 +150,14 @@ internal sealed class WeatherDeliveryHarness : IDisposable
         return Guid.Parse(result.Item!.Id);
     }
 
+    /// <summary>Creates a draft product in A; null when the funnel refuses the write.</summary>
+    public async Task<Guid?> DraftAsyncOrNull(JsonObject payload, string headline)
+    {
+        using var scope = InA();
+        var result = await scope.Funnel.CreateDraftAsync(Request(payload, headline), Controller);
+        return result.Outcome == ContentPublishOutcome.Ok ? Guid.Parse(result.Item!.Id) : null;
+    }
+
     /// <summary>Publishes now with NO options (FC-7a resolves them from the stored payload).</summary>
     public async Task<ContentPublishResult> PublishAsync(Guid id, ContentCaller? caller = null)
     {
@@ -153,6 +169,11 @@ internal sealed class WeatherDeliveryHarness : IDisposable
     public async Task<Guid> IssueAsync(JsonObject payload, string headline)
     {
         var id = await DraftAsync(payload, headline);
+        if (AdvanceBetweenIssuances)
+        {
+            Jump(TimeSpan.FromMinutes(1));
+        }
+
         var result = await PublishAsync(id);
         if (result.Outcome != ContentPublishOutcome.Ok)
         {

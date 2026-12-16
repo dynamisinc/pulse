@@ -69,7 +69,10 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().Equal(typeof(WeatherDeliveryPlanner));
         services.Where(d => d.ServiceType == typeof(IContentPublishedObserver)).Select(d => d.ImplementationType)
             .Should().Equal(typeof(WeatherPublishedObserver));
-        services.Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
+        services.Where(d => d.ServiceType == typeof(WeatherAlertLifecycleGate)).Select(d => d.Lifetime)
+            .Should().Equal(ServiceLifetime.Singleton);
+        services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate))
+            .Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
 
     [Fact]

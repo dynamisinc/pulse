@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Alerts;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
@@ -57,27 +58,42 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly IExerciseContext _exerciseContext;
+    private readonly WeatherAlertLifecycleGate _gate;
     private readonly ICurrentStaffSessionAccessor? _staffSession;
     private readonly ILogger<WeatherPublishedObserver> _logger;
 
     /// <summary>Creates the observer.</summary>
     /// <param name="scopes">Creates the observer's own unit of work.</param>
     /// <param name="exerciseContext">The ambient, server-resolved exercise scope.</param>
+    /// <param name="gate">Serializes this exercise's lifecycle steps on this host (gate-1 M-2).</param>
     /// <param name="logger">Diagnostics (ids only, never content).</param>
     /// <param name="staffSession">The current staff session, when the change comes from a staff request.</param>
     public WeatherPublishedObserver(
         IServiceScopeFactory scopes,
         IExerciseContext exerciseContext,
+        WeatherAlertLifecycleGate gate,
         ILogger<WeatherPublishedObserver> logger,
         ICurrentStaffSessionAccessor? staffSession = null)
     {
         ArgumentNullException.ThrowIfNull(scopes);
         ArgumentNullException.ThrowIfNull(exerciseContext);
+        ArgumentNullException.ThrowIfNull(gate);
         ArgumentNullException.ThrowIfNull(logger);
         _scopes = scopes;
         _exerciseContext = exerciseContext;
+        _gate = gate;
         _logger = logger;
         _staffSession = staffSession;
+    }
+
+    /// <summary>The acting human recorded when an item carries none usable (staff-only telemetry; never on the wire).</summary>
+    private const string FallbackActingHuman = "weather-lifecycle";
+
+    private enum Raise
+    {
+        Never,
+        EmergencyOnly,
+        Always,
     }
 
     private enum Lifecycle
@@ -119,15 +135,32 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             return;
         }
 
-        // Fail closed: act only inside the item's own, server-resolved exercise.
-        if (_exerciseContext.CurrentExerciseId is not { } exerciseId || exerciseId == Guid.Empty || exerciseId != item.ExerciseId)
+        // Fail closed: act only inside the item's own, server-resolved exercise. Past this check the item's exercise IS the
+        // ambient one; the work below is scoped to it.
+        if (_exerciseContext.CurrentExerciseId is not { } ambient || ambient == Guid.Empty || ambient != item.ExerciseId)
         {
             LogOutOfScope(item.Id);
             return;
         }
 
+        var exerciseId = item.ExerciseId;
         var caller = await CallerAsync(item);
 
+        // One lifecycle step at a time per exercise (gate-1 M-2): the read-then-clear/raise below must not interleave.
+        var gate = _gate.For(exerciseId);
+        await gate.WaitAsync(CancellationToken.None);
+        try
+        {
+            await ReconcileInScopeAsync(item, lifecycle, exerciseId, caller);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task ReconcileInScopeAsync(ContentItem item, Lifecycle lifecycle, Guid exerciseId, ContentCaller caller)
+    {
         await using var scope = _scopes.CreateAsyncScope();
         if (scope.ServiceProvider.GetRequiredService<IExerciseContext>() is not ExerciseContext context)
         {
@@ -160,20 +193,33 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             affected.Add(superseded);
         }
 
-        var snapshot = await LoadAsync(db, affected, now);
+        // A restore re-raises even before the site can see the item again (published after now, after a backward jump):
+        // like D-03-4, where alerts already raised stay through a backward jump (gate-1 M-3).
+        var snapshot = await LoadAsync(db, affected, now, lifecycle == Lifecycle.Restored ? item.Id : null);
 
         // The item itself. A first issuance is the funnel's (its alert is raised right after the observers run).
         if (lifecycle != Lifecycle.Published)
         {
+            // A revise never raises an alert the product did not have, EXCEPT for a warning: a non-cancel warning always
+            // carries its alert (gate-1 CR-2, e.g. an opted-out watch revised into a warning).
             await ReconcileProductAsync(
-                db, raiser, caller, snapshot, item.Id, now, mayRaise: lifecycle == Lifecycle.Restored, gone: lifecycle == Lifecycle.Retracted);
+                db,
+                raiser,
+                caller,
+                snapshot,
+                item.Id,
+                now,
+                mayRaise: lifecycle == Lifecycle.Restored ? Raise.Always : lifecycle == Lifecycle.Revised ? Raise.EmergencyOnly : Raise.Never,
+                gone: lifecycle == Lifecycle.Retracted);
         }
 
         // Its target. Re-raised only on a retract that un-supersedes it (the retracted item was the newer superseder the
         // site honoured); otherwise only cleared when the item retires it.
         if (targetId is { } target && target != item.Id)
         {
-            var mayRaise = lifecycle == Lifecycle.Retracted && WasHonouredSuperseder(item, stored!, snapshot, target);
+            var mayRaise = lifecycle == Lifecycle.Retracted && WasHonouredSuperseder(item, stored!, snapshot, target)
+                ? Raise.Always
+                : Raise.Never;
             await ReconcileProductAsync(db, raiser, caller, snapshot, target, now, mayRaise, gone: false);
         }
     }
@@ -191,7 +237,7 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         Snapshot snapshot,
         Guid productId,
         DateTimeOffset? now,
-        bool mayRaise,
+        Raise mayRaise,
         bool gone)
     {
         var resolved = snapshot.Resolved.FirstOrDefault(product => product.Candidate.Source.Item.Id == productId);
@@ -235,7 +281,9 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             await TryAsync(productId, "clear", () => raiser.ClearAsync(alert.Id, caller, CancellationToken.None));
         }
 
-        if (desired is null || row is null || keep is not null || !(mayRaise || active.Count > 0))
+        var allowed = mayRaise == Raise.Always
+            || (mayRaise == Raise.EmergencyOnly && desired?.Severity == ChannelVocabulary.SeverityEmergency);
+        if (desired is null || row is null || keep is not null || !(allowed || active.Count > 0))
         {
             return;
         }
@@ -294,9 +342,14 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
     /// The site's view of <paramref name="ids"/>: those that are candidates now (published, enabled weather outlet, published
     /// at or before now), each resolved against EVERY candidate superseder of its permalink (story 03's rule and order).
     /// </summary>
-    private static async Task<Snapshot> LoadAsync(PulseDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset? now)
+    private static async Task<Snapshot> LoadAsync(
+        PulseDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset? now, Guid? visibleAnyTime)
     {
-        var rows = await ReadRowsAsync(db, db.ContentItems.Where(item => ids.Contains(item.Id)), now);
+        // The listed ids are read without the "published at or before now" bound and then filtered here, so the one item
+        // being restored can be kept even if it is not visible yet; its superseders stay bounded (only visible ones count).
+        var rows = (await ReadRowsAsync(db, db.ContentItems.Where(item => ids.Contains(item.Id)), now: null))
+            .Where(row => now is not { } at || row.Published <= at || row.Id == visibleAnyTime)
+            .ToList();
         var listed = rows.Select(ToCandidate).OfType<WeatherProductCandidate>().ToList();
 
         var supersedersOnly = new List<WeatherProductCandidate>();
@@ -400,7 +453,11 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             ? WeatherPayloadReader.ReadProduct(stored, fromStore: true, [])
             : null;
 
-    /// <summary>The staff session's human when the change comes from a staff request; otherwise the item's provenance.</summary>
+    /// <summary>
+    /// The staff session's human when the change comes from a staff request; otherwise the item's provenance. A provenance
+    /// the alert source would refuse (an inject origin with no inject id, gate-1 L-4) falls back to a controller attribution
+    /// of the same acting human, so a clear never fails on attribution alone.
+    /// </summary>
     private async Task<ContentCaller> CallerAsync(ContentItem item)
     {
         if (_staffSession is not null
@@ -409,11 +466,23 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             return new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = staff.StaffUserId.ToString() };
         }
 
-        return new ContentCaller
+        var provenance = new ContentCaller
         {
             Origin = item.Origin,
             ActingHumanId = item.ActingHumanId,
             InjectId = item.Origin == ChannelVocabulary.OriginInject ? item.InjectId : null,
+        };
+        if (AlertRaiseValidator.ValidateCaller(provenance) is null)
+        {
+            return provenance;
+        }
+
+        return new ContentCaller
+        {
+            Origin = ChannelVocabulary.OriginController,
+            ActingHumanId = string.IsNullOrWhiteSpace(item.ActingHumanId) || item.ActingHumanId.Length > ContentItem.MaxActingHumanIdLength
+                ? FallbackActingHuman
+                : item.ActingHumanId,
         };
     }
 

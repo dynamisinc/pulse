@@ -783,6 +783,47 @@ public sealed class ContentPublishServiceTests
     }
 
     [Fact]
+    public async Task AKindThatDoesNotOwnItsOptions_KeepsTheFc7aOrder()
+    {
+        using var harness = FunnelHarness.Create();
+        harness.Article.Derive = _ => new PublishOptions { Alert = new PublishAlertOptions { Severity = "emergency" } };
+        var persisted = Guid.Parse((await harness.CreateAsync()).Id);
+        var called = Guid.Parse((await harness.CreateAsync()).Id);
+
+        using var scope = harness.InA();
+        await scope.Funnel.ScheduleAsync(
+            persisted, "2033-09-04T10:00:00Z", new PublishOptions { Alert = new PublishAlertOptions { Severity = "advisory" } }, FunnelHarness.Controller);
+        await scope.Funnel.PublishAsync(persisted, null, FunnelHarness.Controller);
+        var result = await scope.Funnel.PublishAsync(called, new PublishOptions(), FunnelHarness.Controller);
+
+        harness.AlertRaiser!.Raised.Select(r => r.Raise.Severity).Should().Equal(
+            ["advisory"], "persisted beat the descriptor, and an empty call set beat both: FC-7a unchanged for a non-owning kind");
+        (await harness.ItemAsync(persisted.ToString())).PublishOptionsJson.Should().NotBeNull();
+        (result.SideEffectWarnings ?? []).Should().NotContain(ContentPublishService.OwnedOptionsIgnoredMessage);
+    }
+
+    [Fact]
+    public async Task AKindThatOwnsItsOptions_UsesOnlyItsOwn_IgnoringCallAndPersisted()
+    {
+        using var harness = FunnelHarness.Create();
+        harness.Article.Owns = true;
+        harness.Article.Derive = _ => new PublishOptions { Alert = new PublishAlertOptions { Severity = "emergency" } };
+        var scheduled = Guid.Parse((await harness.CreateAsync()).Id);
+        var called = Guid.Parse((await harness.CreateAsync()).Id);
+
+        using var scope = harness.InA();
+        var schedule = await scope.Funnel.ScheduleAsync(
+            scheduled, "2033-09-04T10:00:00Z", new PublishOptions { Alert = new PublishAlertOptions { Severity = "info" } }, FunnelHarness.Controller);
+        await scope.Funnel.PublishAsync(scheduled, null, FunnelHarness.Controller);
+        var publish = await scope.Funnel.PublishAsync(called, new PublishOptions(), FunnelHarness.Controller);
+
+        schedule.SideEffectWarnings.Should().Equal(ContentPublishService.OwnedOptionsIgnoredMessage);
+        (await harness.ItemAsync(scheduled.ToString())).PublishOptionsJson.Should().BeNull();
+        harness.AlertRaiser!.Raised.Select(r => r.Raise.Severity).Should().Equal(["emergency", "emergency"]);
+        (publish.SideEffectWarnings ?? []).Should().NotContain(ContentPublishService.OwnedOptionsIgnoredMessage, "{} asks for nothing");
+    }
+
+    [Fact]
     public async Task OptionsOnTheCall_WinOverPersistedOnes_WithNoMerging()
     {
         using var harness = FunnelHarness.Create();

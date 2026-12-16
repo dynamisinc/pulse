@@ -47,6 +47,14 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
     public PublishAlertOptions? DefaultAlertMapping => null;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// True (story 04 gate-1 CR-1): a product's alert and post come ONLY from its stored <c>delivery</c> block through
+    /// <see cref="ResolvePublishOptions"/>. Options on a publish/schedule call and persisted <c>PublishOptionsJson</c> are
+    /// ignored, so nothing can suppress a warning's emergency alert or rewrite its headline.
+    /// </remarks>
+    public bool OwnsPublishOptions => true;
+
+    /// <inheritdoc />
     public async Task<PayloadValidationResult> ValidatePayloadAsync(
         JsonObject payload, PayloadValidationContext context, CancellationToken cancellationToken = default)
     {
@@ -60,7 +68,16 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
             return PayloadValidationResult.Invalid(errors[0], [.. errors.Skip(1)]);
         }
 
+        // Story 04 H-1: the alert carries the headline verbatim and holds at most 200 code points, so a product's headline
+        // is held to the same bound here (the funnel's own bound is ContentItem.MaxHeadlineLength, 300).
+        if (context.Headline is { } headline && WeatherPlainText.CodePointLength(headline) > WeatherLimits.HeadlineMaxLength)
+        {
+            errors.Add(
+                $"headline: must be at most {WeatherLimits.HeadlineMaxLength} characters for a weather product (its alert carries it verbatim)");
+        }
+
         var stored = await WeatherKindSupport.StoredPayloadAsync(context, Kind, cancellationToken);
+        CheckSupersessionUnchanged(product, stored, errors);
         await WeatherKindSupport.CheckZonesAsync(
             [.. product.ZoneSlugs.Select((slug, i) => (slug, $"payload.zoneSlugs[{i}]"))],
             WeatherKindSupport.StoredZoneSlugs(stored),
@@ -142,6 +159,29 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
         }
 
         return planner.Plan(item, product);
+    }
+
+    /// <summary>
+    /// Story 04 gate-1 CR-2: once a product has been published, its <c>action</c> and the product it supersedes are fixed.
+    /// Changing either would move an alert the lifecycle already cleared or raised (an active warning could be left with no
+    /// alert); a different supersession is a new product.
+    /// </summary>
+    private static void CheckSupersessionUnchanged(WeatherProductPayload product, JsonObject? stored, List<string> errors)
+    {
+        if (stored is null || WeatherPayloadReader.ReadProduct(stored, fromStore: true, []) is not { } published)
+        {
+            return;
+        }
+
+        if (!string.Equals(product.Action, published.Action, StringComparison.Ordinal))
+        {
+            errors.Add("payload.action: cannot change after the product is published; issue a new product");
+        }
+
+        if (product.SupersedesContentId != published.SupersedesContentId)
+        {
+            errors.Add("payload.supersedesContentId: cannot change after the product is published; issue a new product");
+        }
     }
 
     private static async Task<string?> ResolveSupersededAsync(

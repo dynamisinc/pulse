@@ -72,6 +72,17 @@ public interface IContentKindDescriptor
     /// <returns>The suggestion, or null for none.</returns>
     /// <remarks>Additive default interface member (news story 01). Dialogs should call this rather than read the property.</remarks>
     PublishAlertOptions? SuggestAlert(ContentItem item) => DefaultAlertMapping;
+
+    /// <summary>
+    /// Whether the kind OWNS its publish options (weather story 04, gate-1 CR-1): the funnel then takes them ONLY from
+    /// <see cref="ResolvePublishOptions"/> and ignores both the options on the call and any persisted
+    /// <c>PublishOptionsJson</c> (FC-7a steps 1 and 2), on publish and on schedule. For a kind whose side effects are
+    /// rules, not choices (a weather warning always raises its emergency alert with its headline verbatim), so no dialog,
+    /// stored option or raw API call can suppress or rewrite them. Supplied options that ask for something are reported
+    /// and logged, never a 400 (a refused publish would delay the warning itself).
+    /// </summary>
+    /// <remarks>Additive default interface member (false): every other kind keeps the FC-7a order unchanged.</remarks>
+    bool OwnsPublishOptions => false;
 }
 
 /// <summary>What <see cref="IContentKindDescriptor.ValidatePayloadAsync"/> may read.</summary>
@@ -101,6 +112,13 @@ public sealed record PayloadValidationContext
 
     /// <summary>The write's <c>heroMediaId</c> as the funnel resolved it, or null.</summary>
     public Guid? HeroMediaId { get; init; }
+
+    /// <summary>
+    /// The write's headline as the funnel cleaned it (sanitized, trimmed, within <c>ContentItem.MaxHeadlineLength</c>), or
+    /// null when the funnel already refused it. Lets a kind hold its headline to a tighter bound of its own (weather:
+    /// the 200 code points an alert can carry verbatim, story 04 H-1). Additive.
+    /// </summary>
+    public string? Headline { get; init; }
 }
 
 /// <summary>One media entry of the write, as passed to <see cref="PayloadValidationContext.Media"/>.</summary>

@@ -303,6 +303,10 @@ public sealed partial class ContentPublishService : IContentPublishService
         var callOptions = caller.Origin == ChannelVocabulary.OriginParticipant ? null : options;
         var (resolved, _) = PublishOptionsResolver.Resolve(callOptions, item, descriptor);
 
+        // A kind that owns its options ignores supplied ones (story 04 CR-1); asking for something is reported, never a 400.
+        var ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(callOptions, descriptor)
+            || PublishOptionsResolver.IgnoresRequestedOptions(PublishOptionsResolver.Deserialize(item.PublishOptionsJson), descriptor);
+
         var time = await ClockAsync(exerciseId, cancellationToken);
         item.Status = ChannelVocabulary.StatusPublished;
         item.PublishedScenarioTime = time.ScenarioTime;
@@ -324,6 +328,11 @@ public sealed partial class ContentPublishService : IContentPublishService
         await BroadcastPublishedAsync(item);
         await NotifyAsync(item, ObserverEvent.Published);
         var warnings = await RunSideEffectsAsync(item, resolved, caller);
+        if (ignoredOptions)
+        {
+            LogOwnedOptionsIgnored(item.Id, item.Kind);
+            warnings = [OwnedOptionsIgnoredMessage, .. warnings];
+        }
 
         return await OkAsync(item, warnings);
     }
@@ -340,7 +349,7 @@ public sealed partial class ContentPublishService : IContentPublishService
             return refusal;
         }
 
-        var (item, _, exerciseId) = (load.Item!, load.Descriptor!, load.ExerciseId);
+        var (item, descriptor, exerciseId) = (load.Item!, load.Descriptor!, load.ExerciseId);
 
         if (!TryParseIsoInstant(scenarioTime, out var scheduledAt))
         {
@@ -360,9 +369,19 @@ public sealed partial class ContentPublishService : IContentPublishService
         // FC-7a (this funnel's reading; the frozen interface doc predates it): explicit options are what the runner replays. Null keeps whatever is already persisted (an inject attach
         // or an earlier schedule), so a dialog-less schedule never wipes a delivery decision; an explicitly empty
         // PublishOptions ({}) is how a caller says "no side effects". A participant caller never sets them (staff lever).
+        // A kind that owns its options (weather, story 04 CR-1) never persists supplied ones: the runner resolves them from
+        // the item itself at publish time.
+        var ignoredOptions = false;
         if (options is not null && caller.Origin != ChannelVocabulary.OriginParticipant)
         {
-            item.PublishOptionsJson = PublishOptionsResolver.Serialize(options);
+            if (descriptor.OwnsPublishOptions)
+            {
+                ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(options, descriptor);
+            }
+            else
+            {
+                item.PublishOptionsJson = PublishOptionsResolver.Serialize(options);
+            }
         }
 
         item.LastError = null;
@@ -372,6 +391,12 @@ public sealed partial class ContentPublishService : IContentPublishService
         if (await TrySaveAsync(item.Id, cancellationToken) is { } conflict)
         {
             return conflict;
+        }
+
+        if (ignoredOptions)
+        {
+            LogOwnedOptionsIgnored(item.Id, item.Kind);
+            return await OkAsync(item, [OwnedOptionsIgnoredMessage]);
         }
 
         return await OkAsync(item, warnings: null);

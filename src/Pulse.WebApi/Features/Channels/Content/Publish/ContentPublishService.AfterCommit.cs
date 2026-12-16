@@ -25,6 +25,10 @@ public sealed partial class ContentPublishService
     /// <summary>The warning when the paired post could not be made.</summary>
     public const string PairedPostFailedMessage = "The paired Social post could not be made; the item was published without it.";
 
+    /// <summary>The note when a kind that owns its publish options was sent options asking for a side effect (story 04 CR-1).</summary>
+    public const string OwnedOptionsIgnoredMessage =
+        "This kind sets its own alert and post from its content; the alert and post options sent with the request were ignored.";
+
     /// <summary>The warning when the side effects' ids could not be recorded on the item.</summary>
     public const string SideEffectIdsNotRecordedMessage = "The side effects ran, but their ids could not be recorded on the item.";
 
@@ -269,4 +273,10 @@ public sealed partial class ContentPublishService
         Level = LogLevel.Warning,
         Message = "Staff projection failed for committed item {ItemId}; the result carries no item.")]
     private partial void LogProjectionFailed(Exception exception, Guid itemId);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Information,
+        Message = "Publish options sent for item {ItemId} of kind {Kind} were ignored: the kind owns its publish options.")]
+    private partial void LogOwnedOptionsIgnored(Guid itemId, string kind);
 }
