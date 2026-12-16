@@ -18,10 +18,12 @@ import { MOCK_OUTLETS } from '@/features/channels/mocks'
 import { getRegisteredChannels } from '@/features/channels/routing'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { ChannelRouter } from '@/features/participant-shell/channelRouter'
+import { WEATHER_SITE_FIXTURES_BY_ZONE } from './contract'
 import './index'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
+  useOptionalExerciseContext: () => undefined,
 }))
 
 const WEATHER: OutletDto = MOCK_OUTLETS.find(o => o.channelId === 'weather') as OutletDto
@@ -34,7 +36,7 @@ let world: World
 let outletCalls: number
 
 function installWorld(): void {
-  vi.spyOn(api, 'get').mockImplementation((async (url: string) => {
+  vi.spyOn(api, 'get').mockImplementation((async (url: string, config?: { params?: { zone?: string } }) => {
     const ok = (data: unknown) => ({ data, status: 200 }) as AxiosResponse
     if (url === '/channel-nav-config') {
       const ids = ['social', ...(world.weatherEnabled ? ['weather'] : [])]
@@ -49,6 +51,12 @@ function installWorld(): void {
       if (world.outlets === 'not-found') throw axiosError(404, { status: 404, title: 'Not Found' })
       if (world.outlets === 'error') throw axiosError(500)
       return ok(world.outlets)
+    }
+    if (url === '/weather/site') {
+      // Story 08: the site read (story 03 fixtures). An unknown zone is the server's BARE 404.
+      const site = WEATHER_SITE_FIXTURES_BY_ZONE[config?.params?.zone ?? 'kestrel-county-north']
+      if (site === undefined) throw axiosError(404)
+      return ok(structuredClone(site))
     }
     throw new Error(`unexpected GET ${url}`)
   }) as unknown as typeof api.get)
@@ -119,8 +127,8 @@ describe('AC Registration', () => {
   })
 
   it.each([
-    ['/weather', 'weather-slot-site'],
-    ['/weather/zones/north-county', 'weather-slot-site'],
+    ['/weather', 'weather-home'],
+    ['/weather/zones/kestrel-county-north', 'weather-home'],
     ['/weather/weather-desk/flash-flood-warning', 'weather-slot-product'],
   ])('%s renders its page slot inside the Weather Desk skin scope', async (path, slot) => {
     renderAt(path)
@@ -138,8 +146,8 @@ describe('AC Registration', () => {
   })
 
   it('passes the zone and permalink params to the slots', async () => {
-    renderAt('/weather/zones/north-county')
-    expect(await screen.findByTestId('weather-slot-site')).toHaveAttribute('data-zone', 'north-county')
+    renderAt('/weather/zones/kestrel-county-north')
+    expect(await screen.findByTestId('weather-home')).toHaveAttribute('data-zone', 'kestrel-county-north')
   })
 
   it('an unknown path inside the channel is the participant not-found, outside the skin scope', async () => {
@@ -174,7 +182,7 @@ describe('AC Registration', () => {
 
   it('the server homeRoute (/weather/<outlet slug>) redirects to /weather; an unknown slug is not-found', async () => {
     const first = renderAt('/weather/' + WEATHER.slug)
-    expect(await screen.findByTestId('weather-slot-site')).toBeInTheDocument()
+    expect(await screen.findByTestId('weather-home')).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/weather$/)
     first.unmount()
     renderAt('/weather/not-an-outlet')
@@ -214,7 +222,7 @@ describe('AC Registration', () => {
     expect(scopeOf(alert)).toBeNull()
     world.outlets = [WEATHER]
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByTestId('weather-slot-site')).toBeInTheDocument()
+    expect(await screen.findByTestId('weather-home')).toBeInTheDocument()
   })
 })
 
@@ -247,7 +255,7 @@ describe('AC Fictional identity', () => {
   })
 
   it('links the masthead name to the site home', async () => {
-    renderAt('/weather/zones/north-county')
+    renderAt('/weather/zones/kestrel-county-north')
     const link = (await screen.findByTestId('weather-wordmark')).closest('a')
     expect(link).toHaveAttribute('href', '/weather')
   })
@@ -255,17 +263,17 @@ describe('AC Fictional identity', () => {
 
 describe('focus, title and landmarks', () => {
   it('moves focus to the new page h1 on an in-channel navigation; the first view is left alone', async () => {
-    renderAt('/weather', <Go to="/weather/zones/north-county" />)
-    await screen.findByTestId('weather-slot-site')
+    renderAt('/weather', <Go to="/weather/zones/kestrel-county-north" />)
+    await screen.findByTestId('weather-home')
     expect(document.activeElement).not.toBe(screen.getByRole('heading', { level: 1 }))
-    await userEvent.click(screen.getByRole('button', { name: 'go /weather/zones/north-county' }))
+    await userEvent.click(screen.getByRole('button', { name: 'go /weather/zones/kestrel-county-north' }))
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus())
   })
 
   it('sets the page title and has one main landmark, one h1, no second banner', async () => {
     renderAt('/weather')
-    await screen.findByTestId('weather-slot-site')
-    expect(document.title).toBe('Weather')
+    await screen.findByTestId('weather-home')
+    expect(document.title).toBe('Northern Kestrel County')
     expect(screen.getAllByRole('main')).toHaveLength(1)
     expect(screen.queryAllByRole('banner')).toHaveLength(0)
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
@@ -273,13 +281,13 @@ describe('focus, title and landmarks', () => {
 
   it('is axe clean (serious/critical) on the frame', async () => {
     const { container } = renderAt('/weather')
-    await screen.findByTestId('weather-slot-site')
+    await screen.findByTestId('weather-home')
     expect(await seriousAxeViolations(container)).toEqual([])
   })
 
   it('survives StrictMode (double effects) with one scope and one h1', async () => {
     renderAt('/weather', undefined, true)
-    await screen.findByTestId('weather-slot-site')
+    await screen.findByTestId('weather-home')
     expect(document.querySelectorAll('[data-skin-scope]')).toHaveLength(1)
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   })

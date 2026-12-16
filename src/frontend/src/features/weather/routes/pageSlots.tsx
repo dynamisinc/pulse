@@ -5,7 +5,8 @@
  * masthead, layout, routes, error boundary); the PAGES are theirs. Until they land each slot is a
  * placeholder: a real `h1` and nothing else.
  *
- *   WeatherSiteSlot     story 08. Receives `zoneSlug` (undefined = the default zone).
+ *   WeatherSiteSlot     story 08 (built: `pages/WeatherSiteContainer`). Receives `zoneSlug`
+ *                       (undefined = the default zone).
  *   WeatherProductSlot  story 09. Receives `outletSlug` and `contentSlug` (the frame has already
  *                       checked the outlet slug against the weather outlets).
  *
@@ -30,7 +31,7 @@
  */
 
 import { WeatherPageShell } from '../layout/WeatherPageShell'
-import { WeatherSiteLayout } from '../layout/WeatherSiteLayout'
+import { WeatherSiteContainer } from '../pages/WeatherSiteContainer'
 import styles from '../layout/layout.module.css'
 
 export interface WeatherSiteSlotProps {
@@ -43,20 +44,9 @@ export interface WeatherProductSlotProps {
   readonly contentSlug: string
 }
 
-/** Story 08 replaces this. */
+/** Story 08: the Weather Desk home (`pages/WeatherSiteContainer`: data, seam, page). */
 export function WeatherSiteSlot({ zoneSlug }: WeatherSiteSlotProps) {
-  return (
-    <WeatherPageShell state="ready" title="Weather">
-      <WeatherSiteLayout
-        main={(
-          <div data-testid="weather-slot-site" data-zone={zoneSlug ?? ''}>
-            <h1 className={styles.pageHeading}>Weather</h1>
-          </div>
-        )}
-        rail={<div data-testid="weather-slot-rail" />}
-      />
-    </WeatherPageShell>
-  )
+  return <WeatherSiteContainer zoneSlug={zoneSlug} />
 }
 
 /** Story 09 replaces this. */

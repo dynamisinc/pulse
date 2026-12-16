@@ -71,7 +71,25 @@ story 03, "Rules the client mirrors".
 **Layering read confirmation (story 08, and story 10 for `top.headline`).** `useWeatherSite(zone?, options?)`
 and `useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
 options they are the plain read (React Query defaults, 60 s `staleTime`: a remount inside it does not
-refetch). `onRead` runs first in every `queryFn`. **`status: 'ready'` is NOT safe on its own**: it maps
+refetch). `onRead` runs first in every `queryFn`. **Superseded for story 08** by the "Site home" section: the
+home owns its query in `hooks/useWeatherSiteLive.ts` instead of using `useWeatherSite(zone, { onRead })`.
+The recipe below stays for story 10 (`top.headline`). `''` means the default zone.
+
+## Site home (story 08)
+`/weather` and `/weather/zones/:zoneSlug` render `pages/WeatherSiteContainer` (data and the page seam)
+over `pages/WeatherHomePage` (presentation of one `WeatherSiteDto`). Parts live in
+`components/site/`: `AlertsPanel` (+ pure `alertsModel`, the story 03 "rules the client mirrors"),
+`CurrentConditions`, `ForecastPeriods`, `ZoneSelector`, `ConditionIcon`.
+
+- Data: `hooks/useWeatherSiteLive.ts` owns the query (same `weatherSiteKey` as `useWeatherSite`) so
+  it can stamp reads for the foundation read confirmation: a cached site response is never shown
+  until a read that started after the mount has succeeded (a retracted warning cannot reappear from
+  cache). Weather-channel frames and `ScenarioClockChanged` revalidate through `createRefetchScheduler`.
+- The zone is remembered for the session in memory (`hooks/weatherZoneMemory.ts`), client-side only.
+- Product states are recomputed from one scenario-now snapshot; `supersededBy` and `cancelled` are
+  sticky; a `cancel` product is shown as a notice, never as in force.
+
+**Recipe for a cached read that must fail closed (story 10).** **`status: 'ready'` is NOT safe on its own**: it maps
 from cached data even while no read of this mount has been confirmed, so a product retracted or
 cancelled while the reader was away would show. Rendering must gate on the confirmation hook's
 `confirmed` / `failed`. The recipe, as `useContentItem` does it:
@@ -89,3 +107,13 @@ const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabl
 
 (`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
 For the widget use `useWeatherSummaryKey` / `useWeatherSummary` the same way.
+
+Site home follow-ups and calls (gate-1 fold):
+- Zone persistence is in memory per exercise (lost on reload; the deep link survives). A product call:
+  `sessionStorage` would survive a reload.
+- The zone select changes local state only; a visible "Show" button navigates (WCAG 3.2.2).
+- Window states are recomputed only under a real scenario clock; a wall-mirroring clock keeps the
+  server's states (COR-053).
+- No page-view telemetry from the home yet. FOLLOW-UP: add the forecast `id` to the site DTO so the
+  home can emit `article_view` keyed by content id (a permalink-keyed view would double-count against
+  story 09; the server accepts any `entityType` string but has no honest permalink type).
