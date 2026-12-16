@@ -60,6 +60,50 @@ const rankOnServer = (id: string): number | null | undefined =>
 const serverStatus = (id: string): string | undefined =>
   contentMockControls.snapshot().find(item => item.id === id)?.status
 
+describe('side-effect warnings on every action (weather 04 CR-B)', () => {
+  it('shows a retract\'s, a restore\'s and a delete\'s warnings in the notice', async () => {
+    const published = firstWithStatus('published')
+    const retract = contentMock.retract.bind(contentMock)
+    const restore = contentMock.restore.bind(contentMock)
+    vi.spyOn(contentMock, 'retract').mockImplementation(async id =>
+      ({ ...await retract(id), sideEffectWarnings: ['alert: lifecycle_busy. Check later.'] }))
+    vi.spyOn(contentMock, 'restore').mockImplementation(async id =>
+      ({ ...await restore(id), sideEffectWarnings: ['alert: lifecycle_failed.'] }))
+    const { onNotice } = await renderEditorView({ item: published })
+
+    click('action-retract')
+    fireEvent.change(await screen.findByTestId('retract-confirm-input'), { target: { value: 'retract' } })
+    fireEvent.click(screen.getByTestId('retract-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Retracted. Participants now see a notice that it was retracted. alert: lifecycle_busy. Check later.'))
+
+    click('action-restore')
+    fireEvent.click(await screen.findByTestId('restore-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Restored. It is live for participants again. alert: lifecycle_failed.'))
+  })
+
+  it('shows the plain notice when there is nothing to report', async () => {
+    const published = firstWithStatus('published')
+    const { onNotice } = await renderEditorView({ item: published })
+    click('action-retract')
+    fireEvent.change(await screen.findByTestId('retract-confirm-input'), { target: { value: 'retract' } })
+    fireEvent.click(screen.getByTestId('retract-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Retracted. Participants now see a notice that it was retracted.'))
+  })
+
+  it('shows a delete\'s warnings', async () => {
+    vi.spyOn(contentMock, 'remove').mockResolvedValue(['alert: lifecycle_failed.'])
+    const scheduled = serverItem(SCHEDULED_ID)
+    const { onNotice } = await renderEditorView({ item: scheduled })
+    click('action-delete')
+    fireEvent.click(await screen.findByTestId('delete-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      `Deleted "${scheduled.headline}". alert: lifecycle_failed.`))
+  })
+})
+
 describe('no editor registered (H-1)', () => {
   it('shows the placeholder and no Save, no Revise, but the lifecycle actions work', async () => {
     const published = firstWithStatus('published')

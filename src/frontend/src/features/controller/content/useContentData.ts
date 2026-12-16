@@ -89,7 +89,7 @@ export interface ContentActions {
   get(id: string): Promise<ChannelContentStaffDto>
   create(body: ContentWriteRequest): Promise<ChannelContentStaffDto>
   update(id: string, body: ContentWriteRequest): Promise<ChannelContentStaffDto>
-  remove(id: string): Promise<void>
+  remove(id: string): Promise<readonly string[]>
   publish(id: string, options: PublishOptions | null): Promise<ContentPublishResponse>
   schedule(id: string, body: ContentScheduleBody): Promise<ChannelContentStaffDto>
   unschedule(id: string): Promise<ChannelContentStaffDto>

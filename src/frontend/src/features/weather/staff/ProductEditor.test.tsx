@@ -466,19 +466,27 @@ describe('supersession is fixed once published (weather story 04)', () => {
   it.each([
     ['published', 'revise'],
     ['retracted', 'edit'],
-  ] as const)('locks Action and "replaces" on a %s product, with the hint', async (status, mode) => {
+  ] as const)('shows Action and "replaces" read-only on a %s product, focusable, with the hint', async (status, mode) => {
     await show(status, mode)
-    const action = screen.getByTestId('product-action') as HTMLSelectElement
-    const replaces = screen.getByTestId('product-supersedes') as HTMLSelectElement
-    expect(action.disabled).toBe(true)
-    expect(replaces.disabled).toBe(true)
-    expect(screen.getAllByText(HINT)).toHaveLength(2)
-    select('product-action', 'new')
+    for (const testId of ['product-action', 'product-supersedes']) {
+      const field = screen.getByTestId(testId) as HTMLInputElement
+      expect(field.tagName).toBe('INPUT')
+      expect(field.readOnly).toBe(true)
+      expect(field.disabled).toBe(false)
+      expect(field.tabIndex).not.toBe(-1)
+      field.focus()
+      expect(document.activeElement).toBe(field)
+      const hint = document.getElementById(field.getAttribute('aria-describedby') ?? '')
+      expect(hint).toHaveTextContent(HINT)
+    }
+    expect((screen.getByTestId('product-action') as HTMLInputElement).value).toBe('Update (replaces a product)')
+    type('product-action', 'New')
     expect(heldPayload()).toMatchObject({ action: 'update', supersedesContentId: 'b2b2b2b2-0000-4000-8000-000000000001' })
   })
 
   it.each(['draft', 'scheduled'] as const)('leaves both editable on a %s product', async status => {
     await show(status)
+    expect(screen.getByTestId('product-action').tagName).toBe('SELECT')
     expect((screen.getByTestId('product-action') as HTMLSelectElement).disabled).toBe(false)
     expect((screen.getByTestId('product-supersedes') as HTMLSelectElement).disabled).toBe(false)
     expect(screen.queryByText(HINT)).not.toBeInTheDocument()
