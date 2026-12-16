@@ -52,6 +52,11 @@ const pressFiles = import.meta.glob('../../press/**/*.{ts,tsx}', {
 const weatherFiles = import.meta.glob('../../weather/**/*.{ts,tsx}', {
   eager: true, query: '?raw', import: 'default',
 })
+// Persona create (#55): the planner's Exercise Settings -> Personas panel is STAFF too and mounts
+// this folder's dialogs; it is held to the same staff rules (it lives in `planner/`, not here).
+const personasPanelFiles = import.meta.glob('../../planner/components/PersonasPanel.tsx', {
+  eager: true, query: '?raw', import: 'default',
+})
 
 const isTestFile = (path: string) => /\.test\.|\.testUtils\./.test(path)
 
@@ -207,6 +212,9 @@ const DIALOG_FILES = [
   'VerifiedConfirmDialog',
   'DiscardChangesDialog',
   'PersonaEditButton',
+  // Persona create (#55)
+  'PersonaCreateDialog',
+  'PersonaCreateButton',
 ]
 
 describe('the persona edit stays in the STAFF world', () => {
@@ -230,7 +238,7 @@ describe('the persona edit stays in the STAFF world', () => {
   it('the dialogs are COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {
     const dialogFiles = Object.entries(FEATURE_SOURCES).filter(([path]) =>
       new RegExp(`(${DIALOG_FILES.join('|')})\\.tsx$`).test(path))
-    expect(dialogFiles).toHaveLength(5)
+    expect(dialogFiles).toHaveLength(7)
 
     const cobraNames = dialogFiles.flatMap(([, source]) =>
       namedImportsFrom(source, '@/theme/styledComponents'))
@@ -254,6 +262,38 @@ describe('the persona edit stays in the STAFF world', () => {
       }
     }
     expect(offenders).toEqual([])
+  })
+})
+
+describe('persona create + the Settings Personas panel stay STAFF (#55)', () => {
+  it('the create dialog and button are COBRA and import nothing participant-styled', () => {
+    const create = Object.entries(FEATURE_SOURCES).filter(([path]) =>
+      /Persona(CreateDialog|CreateButton)\.tsx$/.test(path))
+    expect(create).toHaveLength(2)
+    expect(staffViolations(Object.fromEntries(create))).toEqual([])
+    expect(create.flatMap(([, source]) => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraPrimaryButton', 'CobraTextField', 'CobraSecondaryButton']))
+  })
+
+  it('the planner Personas panel: scanned, COBRA, no participant styling, no bare MUI Button/TextField', () => {
+    const files = personasPanelFiles as Record<string, string>
+    expect(Object.keys(files)).toHaveLength(1)
+    // `PersonasPanel.tsx` is not in this folder, so its relative paths resolve from `planner/`.
+    for (const [file, source] of Object.entries(files)) {
+      const dir = dirOfGlobKey(file)
+      for (const specifier of specifiersOf(source)) {
+        const resolved = resolveSpecifier(dir, specifier)
+        for (const rule of FORBIDDEN_IN_STAFF) {
+          expect({ specifier, forbidden: rule.test(resolved) ? rule.why : null })
+            .toEqual({ specifier, forbidden: null })
+        }
+      }
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton'].includes(name))
+      expect(bare).toEqual([])
+      expect(namedImportsFrom(source, '@/theme/styledComponents'))
+        .toEqual(expect.arrayContaining(['CobraSecondaryButton', 'CobraTextField']))
+    }
   })
 })
 

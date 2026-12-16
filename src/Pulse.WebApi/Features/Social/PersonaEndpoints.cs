@@ -327,8 +327,9 @@ public sealed class PersonaResponseDto
 /// </summary>
 /// <remarks>
 /// Carries no operator/session/attribution field either (XC-002) and never
-/// <see cref="Persona.Castable"/> — this type widens the participant shape by exactly TWO authoring fields,
-/// deliberately, and nothing else: <c>personaType</c>, and <c>imitatesPersonaId</c> (DF-49, story 33).
+/// <see cref="Persona.Castable"/> — this type widens the participant shape by exactly THREE authoring fields,
+/// deliberately, and nothing else: <c>personaType</c>, <c>imitatesPersonaId</c> (DF-49, story 33), and the
+/// <c>createdByStaff</c> boolean (persona-management 03).
 /// </remarks>
 public sealed class StaffPersonaResponseDto
 {
@@ -425,6 +426,15 @@ public sealed class StaffPersonaResponseDto
     public required string? ImitatesPersonaId { get; init; }
 
     /// <summary>
+    /// <c>true</c> when a staff user created this persona mid-exercise (<see cref="Data.Entities.Persona.CreatedByStaffUserId"/>
+    /// is set; persona-management 03), so the edit dialog knows whether to offer the handle field (the server still
+    /// refuses the change once the persona has been used). Only the boolean, never the staff user's id. Staff world
+    /// only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("createdByStaff")]
+    public required bool CreatedByStaff { get; init; }
+
+    /// <summary>
     /// Projects a persisted <see cref="Data.Entities.Persona"/> to the staff shape — the participant fields
     /// plus the authoring archetype and the imitated persona. Never projects <see cref="Data.Entities.Persona.Castable"/>.
     /// </summary>
@@ -465,6 +475,7 @@ public sealed class StaffPersonaResponseDto
             BannerUrl = bannerUrl,
             Location = persona.Location,
             ImitatesPersonaId = persona.ImitatesPersonaId?.ToString(),
+            CreatedByStaff = persona.CreatedByStaffUserId is not null,
         };
     }
 }

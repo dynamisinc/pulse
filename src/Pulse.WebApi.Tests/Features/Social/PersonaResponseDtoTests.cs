@@ -183,6 +183,35 @@ public sealed class PersonaResponseDtoTests
     }
 
     [Fact]
+    public void StaffFromPersona_CarriesCreatedByStaff_AsABooleanOnly()
+    {
+        // persona-management 03 (#55): the edit dialog offers the handle field only for a staff-created persona.
+        var created = AuthoredPersona();
+        created.CreatedByStaffUserId = Guid.NewGuid();
+
+        StaffPersonaResponseDto.FromPersona(created).CreatedByStaff.Should().BeTrue();
+        StaffPersonaResponseDto.FromPersona(AuthoredPersona()).CreatedByStaff.Should().BeFalse("a seeded persona was not created by staff");
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(StaffPersonaResponseDto.FromPersona(created)));
+        document.RootElement.GetProperty("createdByStaff").GetBoolean().Should().BeTrue();
+        document.RootElement.TryGetProperty("createdByStaffUserId", out _).Should().BeFalse("never the staff user's id");
+        document.RootElement.GetRawText().Should().NotContain(created.CreatedByStaffUserId.Value.ToString());
+    }
+
+    [Fact]
+    public void FromPersona_StructurallyOmitsCreatedByStaff_AuthoringStateStaysStaffOnly()
+    {
+        var persona = AuthoredPersona();
+        persona.CreatedByStaffUserId = Guid.NewGuid();
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(PersonaResponseDto.FromPersona(persona)));
+        document.RootElement.TryGetProperty("createdByStaff", out _).Should().BeFalse("XC-002: staff authoring state never reaches a participant");
+        document.RootElement.TryGetProperty("createdByStaffUserId", out _).Should().BeFalse();
+        typeof(PersonaResponseDto).GetProperty("CreatedByStaff").Should().BeNull("the omission is structural");
+        typeof(PersonaResponseDto).GetProperty("CreatedByStaffUserId").Should().BeNull();
+    }
+
+    [Fact]
     public void FromPersona_KeepsAvatarColorAndInitials_DerivedAndStable()
     {
         var persona = AuthoredPersona();

@@ -24,7 +24,9 @@
  *                         as unknown), or is not verified, or when the edited persona is verified
  *                         after the patch (only an unverified persona can imitate). Checked after
  *                         the 404, so the persona and its exercise are known.
- *   handle, kind, personaType, exerciseId, any unknown field   400 (never ignored)
+ *   handle                (persona create story, #55) a staff-created persona only; 409 for a seeded one
+ *                         ("This handle can no longer change: ...") or a taken handle
+ *   kind, personaType, exerciseId, any unknown field   400 (never ignored)
  *   `{}`                  valid, 200, no change
  *   body > 16384 bytes    400
  *   unknown persona       404 with an empty body
@@ -77,6 +79,7 @@ import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from '
 import { getMockMediaAsset } from '@/core/media'
 import { SEEDED_PERSONAS, type StaffPersona } from '@/features/personas'
 import { BIO_ALLOWS_LAYOUT_WHITESPACE } from './personaEditForm'
+import { handleProblem, normalizeHandle } from './handleRule'
 import { sanitizeText } from '@/features/social/services/sanitize'
 import {
   hasBidiOverride,
@@ -121,6 +124,11 @@ export const PERSONA_ADMIN_MESSAGES = {
   bannerNotImage: 'bannerMediaId must name an image in this exercise, or be null to clear it.',
   /** `handle cannot be changed.` / `kind ...` / `personaType ...` / `exerciseId ...`. */
   immutable: (field: string) => `${field} cannot be changed.`,
+  /** Persona create story (#55): the handle patch. */
+  handleInvalid: 'handle must be 1 to 30 letters, numbers or underscores (an optional leading @ is allowed).',
+  /** 409 — a seeded persona, or a staff-created one that has already been used. */
+  handleLocked: 'This handle can no longer change: the persona has already been used.',
+  handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
   unknownField: (field: string) =>
     `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, ` +
     'avatarMediaId, bannerMediaId, imitatesPersonaId.',
@@ -129,8 +137,9 @@ export const PERSONA_ADMIN_MESSAGES = {
 const MAX_BODY_BYTES = 16384
 /** Raw text longer than this many times a field's bound is refused before sanitizing. */
 const RAW_LENGTH_FACTOR = 4
-const IMMUTABLE_FIELDS: readonly string[] = ['handle', 'kind', 'personaType', 'exerciseId']
+const IMMUTABLE_FIELDS: readonly string[] = ['kind', 'personaType', 'exerciseId']
 const EDITABLE_FIELDS: readonly string[] = [
+  'handle',
   'displayName',
   'bio',
   'location',
@@ -163,9 +172,36 @@ function replaceInDirectory(next: StaffPersona): boolean {
   return true
 }
 
-/** Test/dev: restores every edited persona to its seeded state. */
+/** The mock directory (read-only view for the create adapter). */
+export function mockDirectory(): readonly StaffPersona[] {
+  return directory()
+}
+
+/** Ids of personas ADDED by the create adapter, so the reset can remove exactly those. */
+const addedIds = new Set<string>()
+
+/** Appends a staff-created persona (persona create story, #55). */
+export function addToMockDirectory(persona: StaffPersona): void {
+  directory().push(persona)
+  addedIds.add(persona.id)
+}
+
+/** True when `handle` (any case) is already taken in the mock exercise (the server's rule). */
+export function mockHandleTaken(handle: string, exceptPersonaId?: string): boolean {
+  const lowered = handle.toLowerCase()
+  return directory().some(
+    entry => entry.id !== exceptPersonaId && entry.handle.toLowerCase() === lowered,
+  )
+}
+
+/** Test/dev: restores every edited persona to its seeded state and removes created ones. */
 export function resetMockPersonaEdits(): void {
   const entries = directory()
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (entry !== undefined && addedIds.has(entry.id)) entries.splice(index, 1)
+  }
+  addedIds.clear()
   for (const [id, pristine] of pristineSeeds) {
     const index = entries.findIndex(entry => entry.id === id)
     if (index >= 0) entries[index] = pristine
@@ -181,6 +217,7 @@ type MockPatchFailure = { readonly ok: false; readonly message: string }
 
 /** A validated, sanitized patch: only the members the body actually named. */
 interface ParsedPatch {
+  readonly handle?: string
   readonly displayName?: string
   readonly bio?: string | null
   readonly location?: string | null
@@ -261,6 +298,13 @@ function parseBody(
 
   const patch: { -readonly [K in keyof ParsedPatch]: ParsedPatch[K] } = {}
 
+  if ('handle' in record) {
+    const value = record.handle
+    if (typeof value !== 'string' || handleProblem(value) !== undefined) {
+      return fail(PERSONA_ADMIN_MESSAGES.handleInvalid)
+    }
+    patch.handle = normalizeHandle(value)
+  }
   if ('displayName' in record) {
     const value = record.displayName
     if (value === null) return fail(PERSONA_ADMIN_MESSAGES.displayNameNull)
@@ -414,6 +458,7 @@ function applyPatch(
   const nextBannerUrl = patch.bannerMediaId === undefined ? bannerUrl : urls.bannerUrl
   return {
     ...rest,
+    handle: patch.handle ?? current.handle,
     displayName: patch.displayName ?? current.displayName,
     initials:
       patch.displayName !== undefined
@@ -452,6 +497,19 @@ export const personaPatchMockAdapter: AxiosAdapter = async config => {
   const personaId = personaIdOf(config.url)
   const current = directory().find(entry => entry.id === personaId)
   if (current === undefined) return refuse(config, 404, 'Not Found', '')
+
+  // Handle (persona create story, #55): only a staff-created persona may change it (the mock
+  // cannot see "used", so it allows it until the real server says otherwise); a seeded one is
+  // always 409. Its own handle in another case is fine; another persona's is taken.
+  const newHandle = parsed.patch.handle
+  if (newHandle !== undefined) {
+    if (current.createdByStaff !== true) {
+      return refuse(config, 409, 'Conflict', PERSONA_ADMIN_MESSAGES.handleLocked)
+    }
+    if (mockHandleTaken(newHandle, current.id)) {
+      return refuse(config, 409, 'Conflict', PERSONA_ADMIN_MESSAGES.handleTaken(newHandle))
+    }
+  }
 
   // Media: an image asset, or null to clear. Same text for unknown and non-image.
   const urls: { avatarUrl?: string; bannerUrl?: string } = {}

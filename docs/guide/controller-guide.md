@@ -292,6 +292,9 @@ with no refresh, and with no sign that a controller sent it.
 > **Tip:** Pin the personas you use most (the pin icon beside each name in the search list) so they sit under
 > **Pinned** at the top.
 
+> **Need an account that does not exist yet?** Select **New persona** at the top of the same search list (one
+> <kbd>Tab</kbd> from the search box). See [To create a persona](#to-create-a-persona).
+
 ### Adding photos or video
 
 - **Upload** picks files from your computer: up to **4 images or 1 video** per post (video must be MP4, H.264).
@@ -853,9 +856,35 @@ or Peak phase.
 
 ## 11. Personas
 
-Personas are the simulated accounts: agencies, news outlets, citizens, bad actors. They are set up before the
-exercise by your setup team or Dynamis support; there is no "new persona" button in the console, and planners
-cannot create them either.
+Personas are the simulated accounts: agencies, news outlets, citizens, bad actors. Most are set up before the
+exercise, but you can create a new one at any time, even in the middle of the exercise.
+
+### To create a persona
+
+You can do this if you are a controller or a planner. Evaluators and read-only sessions do not see the button.
+
+1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd>, then select **New persona** above the search list. (Planners can also use
+   **New persona** in **Exercise Settings**, under **Personas**.)
+2. Type the **Display name**, for example "Kestrel Water Authority".
+3. Type the **Handle**. The **@** is already shown, so just type the name: 1 to 30 letters, numbers or
+   underscores (`_`), with no spaces. It must be unique in this exercise, and capital letters do not make a
+   handle different, so `KestrelWater` and `kestrelwater` count as the same.
+4. Choose the **Persona type**. The **Audience size** fills in from the type (an agency is Large, a citizen is
+   Nano); change it only if you want a different size.
+5. Optional: tick **Verified**, and add an avatar (upload a file, or choose one from the media library).
+6. Select **Create persona**, or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+
+The new persona is created for participants straight away, and it becomes your **active** persona, so the post
+panel opens and you can post as it at once. Bio and location are not asked for here; add them with **Edit
+persona** if you want them.
+
+If a handle is already taken, Pulse says so in red text next to a warning icon (for example, "@KestrelWater is
+already used in this exercise.") and puts the cursor back in **Handle** so you can change it.
+
+> **Match the MSEL:** if you plan to import a Cadence MSEL, type each handle exactly as the MSEL writes it, so
+> imported items find the persona.
+
+> **Not voiced by the AI:** a persona you create is never used by the AI engine. Only you post as it.
 
 ### To edit a persona's profile
 
@@ -868,7 +897,11 @@ cannot create them either.
 4. To change the verified seal, switch **Verified** and confirm **Turn verified ON** or **Turn verified OFF**.
 5. Select **Save**. A **Saved** note appears briefly.
 
-The **Handle** is read-only, because the engine and imported MSELs match personas by handle. Changes reach
+The **Handle** is read-only, because the engine and imported MSELs match personas by handle. The one exception is
+a persona that you or another staff member created: its **Handle** is an editable field, so you can fix a typo.
+You can fix it only until the persona is first used (posted as, followed, given an outlet role, or named in an
+inject or by a participant). After that, Pulse says "This handle can no longer change: the persona has already
+been used." and the handle stays as it is. Changes reach
 participants' profiles and posts right away. If you close the dialog with unsaved changes, Pulse asks
 **Discard your changes?**; choose **Keep editing** or **Discard changes**.
 

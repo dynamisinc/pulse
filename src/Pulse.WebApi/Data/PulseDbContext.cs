@@ -446,6 +446,11 @@ public class PulseDbContext : DbContext
             // reference with no foreign key and no index (read only by the per-exercise report, which loads every
             // persona anyway). The PATCH resolves it through the scoped set, so it can never name another exercise.
             entity.Property(e => e.ImitatesPersonaId);
+
+            // persona-management 03 (#55): the staff user who created the persona mid-exercise. A nullable LOGICAL
+            // reference with no foreign key (staff users can be deleted) and no index (read per persona only). No
+            // backfill: every pre-existing row reads NULL (not staff-created).
+            entity.Property(e => e.CreatedByStaffUserId);
         });
 
         modelBuilder.Entity<Post>(entity =>

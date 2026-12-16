@@ -20,7 +20,8 @@
  * right — the Cadence/COBRA idiom for dense operator config, chosen over tabs
  * because it keeps scaling as more panels land.
  *
- * Eight sections, from ONE registry (`SECTIONS` below); the eighth, Staff (identity-auth-roles
+ * Nine sections, from ONE registry (`SECTIONS` below); Personas (persona-management story 03,
+ * #55) is shown only to a role that may author content, and Staff (identity-auth-roles
  * story 20), is shown only to a role that may assign staff. Readiness is listed first in the
  * nav (the go-live view; exercise-build-golive story 03, a self-contained read-only
  * panel) but is NOT the arrival section: `DEFAULT_SECTION` stays Identity & schedule.
@@ -220,6 +221,7 @@ import {
   faFileImport,
   faFlask,
   faGears,
+  faIdBadge,
   faLock,
   faPenToSquare,
   faShieldHalved,
@@ -243,6 +245,7 @@ import { AccountImport } from '../components/AccountImport'
 import { ReadinessPanel } from '../components/ReadinessPanel'
 import { StageExerciseControl } from '../components/StageExerciseControl'
 import { StaffPanel } from '../components/StaffPanel'
+import { PersonasPanel } from '../components/PersonasPanel'
 import { PANEL_SAVE_BAR_SCROLL_PADDING_PX } from '../components/PanelSaveBar'
 
 // ---------------------------------------------------------------------------
@@ -256,6 +259,7 @@ type ExerciseConfigSectionId =
   | 'chrome'
   | 'practice'
   | 'accounts'
+  | 'personas'
   | 'staff'
 
 /**
@@ -333,6 +337,14 @@ const SECTIONS: readonly ExerciseConfigSection[] = [
     label: 'Import participant accounts',
     icon: faFileImport,
     content: { kind: 'panel', panel: <AccountImport /> },
+  },
+  {
+    // The exercise's personas: list, create, edit (persona-management story 03, #55). Gated by
+    // `editContent` (planner/controller) - left out of the nav and never mounted without it.
+    id: 'personas',
+    label: 'Personas',
+    icon: faIdBadge,
+    content: { kind: 'panel', panel: <PersonasPanel /> },
   },
   {
     // Staff assignment (identity-auth-roles story 20, #575a). Gated by `assignStaff` (see the
@@ -509,10 +521,16 @@ function ExerciseSettingsWorkspace() {
   // throwing, so a stale or hand-edited link never crashes the page.
   const [searchParams, setSearchParams] = useSearchParams()
   const canAssignStaff = usePermissions().can('assignStaff')
+  const canEditPersonas = usePermissions().can('editContent')
   const resolvedId = resolveSectionId(searchParams.get(SECTION_QUERY_PARAM))
-  // The Staff section exists only for a role that may assign staff (a deep link falls back).
-  const activeId = resolvedId === 'staff' && !canAssignStaff ? DEFAULT_SECTION : resolvedId
-  const visibleSections = SECTIONS.filter(section => section.id !== 'staff' || canAssignStaff)
+  // The Staff section exists only for a role that may assign staff, the Personas section only for
+  // one that may author content (a deep link falls back).
+  const activeId = (resolvedId === 'staff' && !canAssignStaff)
+    || (resolvedId === 'personas' && !canEditPersonas)
+    ? DEFAULT_SECTION
+    : resolvedId
+  const visibleSections = SECTIONS.filter(section =>
+    (section.id !== 'staff' || canAssignStaff) && (section.id !== 'personas' || canEditPersonas))
 
   const [settingsStatus, setSettingsStatus] = useState<ExerciseSettingsStatus>(
     CLEAN_EXERCISE_SETTINGS_STATUS,

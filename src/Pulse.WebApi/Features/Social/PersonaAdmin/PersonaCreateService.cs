@@ -1,0 +1,161 @@
+namespace Pulse.WebApi.Features.Social.PersonaAdmin;
+
+using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Ops.EngineContentSeed;
+
+/// <summary>
+/// Creates a persona in the caller's exercise mid-exercise (persona-management 03, #55; COR-022). Scoped lifetime,
+/// matching the <see cref="PulseDbContext"/> unit of work. Called by <c>POST /api/staff/personas</c> and, later, by
+/// in-process callers such as the content-pack applier (ADMIN-IDENTITY-MODEL §6.1), which is why the rules live here
+/// and not in the endpoint.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Isolation (COR-001, DP-16).</b> The exercise comes only from <see cref="IExerciseContext"/>; the request type has
+/// no exercise field. The avatar id is resolved through the exercise-scoped <c>MediaAssets</c> set with the exercise
+/// restated, so another exercise's image is refused with exactly the text of an unknown id. Handle uniqueness is
+/// checked through the scoped <c>Personas</c> set, so the same handle in ANOTHER exercise is free (per-exercise
+/// uniqueness, docs/01 §7 Q3).
+/// </para>
+/// <para>
+/// <b>What is written.</b> <c>Kind</c> derived from the type (<see cref="PersonaTypeDefaults"/>), the band (or the
+/// type's default) with <see cref="PersonaCastSeeder.DeriveAudienceMagnitude"/>, <c>Castable = false</c> written
+/// explicitly (a staff-created persona is never in the AI cast; the column's sentinel is <c>true</c>, so
+/// <c>false</c> always reaches the INSERT), no template, the fixed pre-exercise <see cref="Persona.DefaultJoinedAt"/>
+/// (never the wall clock, COR-053), no bio, location or banner, and <see cref="Persona.CreatedByStaffUserId"/>.
+/// </para>
+/// <para>
+/// <b>Handle races.</b> The pre-write check answers 409 for the common case; two creates racing for one handle are
+/// settled by <c>IX_Personas_ExerciseId_Handle</c>, whose violation is mapped to the same 409, never a 500.
+/// </para>
+/// <para>
+/// <b>No telemetry (DP-9).</b> The console emits <c>steering_action</c> (<c>persona_create</c>). The service writes an
+/// operational log line with ids only.
+/// </para>
+/// </remarks>
+public sealed partial class PersonaCreateService
+{
+    private readonly PulseDbContext _dbContext;
+    private readonly IExerciseContext _exerciseContext;
+    private readonly PersonaReadService _personaReadService;
+    private readonly ILogger<PersonaCreateService> _logger;
+
+    /// <summary>Creates the service over its persistence, scope, read-back and logging collaborators.</summary>
+    /// <param name="dbContext">The persistence context. Its central exercise filter scopes every read.</param>
+    /// <param name="exerciseContext">The server-resolved exercise scope (COR-001), the only scope source.</param>
+    /// <param name="personaReadService">BP's persona read, used for the signed staff read-back.</param>
+    /// <param name="logger">Operational log (the create record). Never telemetry.</param>
+    public PersonaCreateService(
+        PulseDbContext dbContext,
+        IExerciseContext exerciseContext,
+        PersonaReadService personaReadService,
+        ILogger<PersonaCreateService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(exerciseContext);
+        ArgumentNullException.ThrowIfNull(personaReadService);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _dbContext = dbContext;
+        _exerciseContext = exerciseContext;
+        _personaReadService = personaReadService;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Validates <paramref name="request"/>, writes the persona in the caller's exercise and reads it back in the staff
+    /// shape.
+    /// </summary>
+    /// <param name="request">The persona to create. Re-normalized here, whoever built it.</param>
+    /// <param name="staffUserId">The creating staff user, from the server-resolved session (stored and logged).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The outcome the endpoint maps to an HTTP status.</returns>
+    public async Task<PersonaCreateResult> CreateAsync(
+        PersonaCreateRequest request,
+        Guid? staffUserId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        // 1. Scope comes only from IExerciseContext (COR-001). Fail closed when it is unresolved.
+        var scope = _exerciseContext.CurrentExerciseId;
+        if (scope is null || scope.Value == Guid.Empty)
+        {
+            return PersonaCreateResult.ScopeUnresolved();
+        }
+
+        var exerciseId = scope.Value;
+
+        // 2. Every value rule that needs no database (idempotent on a parser-built request).
+        if (!request.TryNormalize(out var normalized, out var kind, out var error))
+        {
+            return PersonaCreateResult.Invalid(error);
+        }
+
+        // 3. The avatar must name an IMAGE in this exercise (DP-16).
+        if (normalized.AvatarMediaId is { } avatarId
+            && !await PersonaAdminQueries.IsImageInExerciseAsync(_dbContext, exerciseId, avatarId, cancellationToken))
+        {
+            return PersonaCreateResult.Invalid(PersonaAdminMessages.AvatarMediaNotFound);
+        }
+
+        // 4. The handle must be free in this exercise (case-insensitive). The index settles a race below.
+        var handle = normalized.Handle;
+        if (await PersonaAdminQueries.IsHandleTakenAsync(_dbContext, exerciseId, handle, exceptPersonaId: null, cancellationToken))
+        {
+            return PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle));
+        }
+
+        // 5. One write. The band is resolved by TryNormalize (the caller's, or the type's default).
+        var band = normalized.AudienceBand!;
+        var persona = new Persona
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            DisplayName = normalized.DisplayName,
+            Handle = handle,
+            Kind = kind,
+            PersonaType = normalized.PersonaType,
+            AudienceBand = band,
+            AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude(band, handle),
+            Verified = normalized.Verified,
+            AvatarMediaId = normalized.AvatarMediaId,
+            Castable = false,
+            PersonaTemplateId = null,
+            JoinedAt = Persona.DefaultJoinedAt,
+            Bio = null,
+            Location = null,
+            BannerMediaId = null,
+            CreatedByStaffUserId = staffUserId,
+        };
+
+        _dbContext.Personas.Add(persona);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (PersonaAdminQueries.IsUniqueViolation(ex))
+        {
+            // A concurrent create took the handle between the check and the write: the same 409, never a 500.
+            _dbContext.Entry(persona).State = EntityState.Detached;
+            return PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle));
+        }
+
+        LogPersonaCreated(persona.Id, exerciseId, staffUserId);
+
+        // 6. The signed staff read-back (BP). It cannot miss — the row was just written in this scope — but never
+        //    answer 201 without a body.
+        var created = await _personaReadService.GetStaffPersonaAsync(persona.Id, cancellationToken);
+        return created is null
+            ? throw new InvalidOperationException("The persona just created could not be read back in its own exercise.")
+            : PersonaCreateResult.Created(created);
+    }
+
+    [LoggerMessage(
+        EventId = 1,
+        Level = LogLevel.Information,
+        Message = "Persona {PersonaId} created in exercise {ExerciseId} by staff user {StaffUserId}.")]
+    private partial void LogPersonaCreated(Guid personaId, Guid exerciseId, Guid? staffUserId);
+}

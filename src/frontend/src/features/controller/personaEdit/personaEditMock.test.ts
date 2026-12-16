@@ -144,11 +144,18 @@ describe('mock persona edit — merge-patch semantics (RFC 7396)', () => {
 })
 
 describe('mock persona edit — the server\'s exact 400 texts', () => {
-  it('immutable fields are loud: handle / kind / personaType / exerciseId', async () => {
-    for (const field of ['handle', 'kind', 'personaType', 'exerciseId']) {
+  it('immutable fields are loud: kind / personaType / exerciseId', async () => {
+    for (const field of ['kind', 'personaType', 'exerciseId']) {
       expect(await refusal(WATER, { [field]: 'x' })).toBe(`${field} cannot be changed.`)
     }
-    expect(await refusal(WATER, { handle: 'x' })).toBe('handle cannot be changed.')
+  })
+
+  it('a seeded persona\'s handle is a 409 with the contract text (persona create story, #55)', async () => {
+    const response = await raw(WATER, { handle: 'x' })
+    expect(response.status).toBe(409)
+    expect(response.data).toBe(
+      'This handle can no longer change: the persona has already been used.',
+    )
   })
 
   it('an unknown field (and the whole-persona echo) is a 400 naming the editable fields', async () => {

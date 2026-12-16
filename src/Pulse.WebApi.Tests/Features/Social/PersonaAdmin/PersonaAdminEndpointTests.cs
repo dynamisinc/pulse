@@ -67,7 +67,8 @@ public sealed class PersonaAdminEndpointTests
         body.GetProperty("verified").GetBoolean().Should().BeFalse();
         body.GetProperty("avatarUrl").GetString().Should().Be(FakeMediaUrlSigner.UrlFor(avatar), "the read-back is signed (BP's GetStaffPersonaAsync)");
         body.GetProperty("bannerUrl").GetString().Should().Be(FakeMediaUrlSigner.UrlFor(banner));
-        body.GetProperty("handle").GetString().Should().Be(before.Handle, "handles are not editable (plan §9)");
+        body.GetProperty("handle").GetString().Should().Be(before.Handle, "the patch did not name the handle");
+        body.GetProperty("createdByStaff").GetBoolean().Should().BeFalse("a seeded persona was not created by staff");
         body.GetProperty("kind").GetString().Should().Be("org");
         body.GetProperty("personaType").GetString().Should().Be("agency", "the staff shape keeps the archetype");
         body.GetProperty("exerciseId").GetString().Should().Be(exercise.Id.ToString());
@@ -155,7 +156,6 @@ public sealed class PersonaAdminEndpointTests
     }
 
     [RequiresDockerTheory]
-    [InlineData("handle")]
     [InlineData("kind")]
     [InlineData("personaType")]
     [InlineData("exerciseId")]
@@ -448,9 +448,10 @@ public sealed class PersonaAdminEndpointTests
         await using var factory = _seed.CreateFactory();
         using var client = factory.CreateClientFor(exercise.Host, controller);
 
+        // A seeded persona's handle never changes (persona-management 03): 409 before the taken check.
         var refused = await PatchAsync(client, personaId, new { handle = taken });
-        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await ReadMessageAsync(refused)).Should().Be(PersonaAdminMessages.CannotBeChanged("handle"));
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ReadMessageAsync(refused)).Should().Be(PersonaAdminMessages.HandleLocked);
 
         // A display name equal to another persona's handle is just a display name; handles never move.
         var renamed = await PatchAsync(client, personaId, new { displayName = taken });

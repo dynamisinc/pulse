@@ -22,10 +22,11 @@ using Pulse.WebApi.Data.Entities;
 /// </para>
 /// <para>
 /// <b>One write.</b> The persona is loaded tracked, the present fields are applied, and ONE
-/// <c>SaveChangesAsync</c> persists them (the scope write-guard runs there). <c>Handle</c>, <c>Kind</c>,
-/// <c>PersonaType</c> and <c>ExerciseId</c> are never assigned, so the per-exercise unique handle index is never
-/// touched. Clearing an avatar or banner only nulls the reference: the <c>MediaAsset</c> row and its blob stay
-/// (XC-010, nothing is hard-deleted).
+/// <c>SaveChangesAsync</c> persists them (the scope write-guard runs there). <c>Kind</c>, <c>PersonaType</c> and
+/// <c>ExerciseId</c> are never assigned. <c>Handle</c> is assigned only for a staff-created, unused persona
+/// (persona-management 03); a unique-index violation on that save (a concurrent write took the handle) is a 409.
+/// Clearing an avatar or banner only nulls the reference: the <c>MediaAsset</c> row and its blob stay (XC-010,
+/// nothing is hard-deleted).
 /// </para>
 /// <para>
 /// <b>Read-back.</b> The response is BP's <see cref="PersonaReadService.GetStaffPersonaAsync"/>, so it carries the
@@ -117,9 +118,25 @@ public sealed partial class PersonaProfileEditService
             return PersonaProfileEditResult.Invalid(imitatesError);
         }
 
-        // 5. Apply the present fields and persist them in one unit of work. An empty patch writes nothing.
+        // 5. A handle change (persona-management 03, decision 4): only a staff-created, unused persona, and only to a
+        //    handle no other persona in this exercise holds. Re-sending the current handle exactly is not a change.
+        var handleConflict = await CheckHandleChangeAsync(persona, patch, exerciseId, cancellationToken);
+        if (handleConflict is not null)
+        {
+            return PersonaProfileEditResult.Conflict(handleConflict);
+        }
+
+        // 6. Apply the present fields and persist them in one unit of work. An empty patch writes nothing.
         patch.ApplyTo(persona);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (PersonaAdminQueries.IsUniqueViolation(ex) && patch.Handle.IsPresent)
+        {
+            // A concurrent write took the handle between the check and the save: the same 409, never a 500.
+            return PersonaProfileEditResult.Conflict(PersonaAdminMessages.HandleTaken(patch.Handle.Value));
+        }
 
         var fields = patch.PresentFieldNames;
         if (fields.Count > 0)
@@ -127,7 +144,7 @@ public sealed partial class PersonaProfileEditService
             LogPersonaEdited(exerciseId, personaId, staffUserId, fields);
         }
 
-        // 6. The signed staff read-back (BP). It cannot miss — nothing deletes a persona — but never answer 200
+        // 7. The signed staff read-back (BP). It cannot miss — nothing deletes a persona — but never answer 200
         //    without a body: report it as not found instead.
         var updated = await _personaReadService.GetStaffPersonaAsync(personaId, cancellationToken);
         return updated is null ? PersonaProfileEditResult.NotFound() : PersonaProfileEditResult.Updated(updated);
@@ -216,6 +233,37 @@ public sealed partial class PersonaProfileEditService
 
         var verifiedAfterPatch = patch.Verified.IsPresent ? patch.Verified.Value : persona.Verified;
         return verifiedAfterPatch ? PersonaAdminMessages.ImitatesRequiresUnverified : null;
+    }
+
+    /// <summary>
+    /// Decides whether the patch's <c>handle</c> may be applied (persona-management 03, decision 4): absent, or equal
+    /// (ordinal) to the stored handle, is no change. Otherwise the persona must be staff-created
+    /// (<see cref="Persona.CreatedByStaffUserId"/> set) and unused (<see cref="PersonaAdminQueries.IsPersonaUsedAsync"/>),
+    /// and no OTHER persona in the exercise may hold the new handle (case-insensitively; its own handle in another
+    /// case is allowed).
+    /// </summary>
+    /// <param name="persona">The tracked persona being edited (before the patch is applied).</param>
+    /// <param name="patch">The patch.</param>
+    /// <param name="exerciseId">The resolved exercise scope.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The 409 message, or <c>null</c> when the handle may be applied (or is not changing).</returns>
+    private async Task<string?> CheckHandleChangeAsync(
+        Persona persona, PersonaProfilePatch patch, Guid exerciseId, CancellationToken cancellationToken)
+    {
+        if (!patch.Handle.IsPresent || string.Equals(patch.Handle.Value, persona.Handle, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (persona.CreatedByStaffUserId is null
+            || await PersonaAdminQueries.IsPersonaUsedAsync(_dbContext, exerciseId, persona.Id, cancellationToken))
+        {
+            return PersonaAdminMessages.HandleLocked;
+        }
+
+        return await PersonaAdminQueries.IsHandleTakenAsync(_dbContext, exerciseId, patch.Handle.Value, persona.Id, cancellationToken)
+            ? PersonaAdminMessages.HandleTaken(patch.Handle.Value)
+            : null;
     }
 
     [LoggerMessage(

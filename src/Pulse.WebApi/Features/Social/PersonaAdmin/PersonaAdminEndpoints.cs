@@ -35,6 +35,14 @@ using Pulse.WebApi.Features.Identity.RoleMatrix;
 /// string) unless the <c>Content-Type</c> is <c>application/json</c> or <c>application/merge-patch+json</c>.
 /// </para>
 /// <para>
+/// <b>Create and handle edit (persona-management 03, #55).</b> <c>POST /api/staff/personas</c> sits behind the same
+/// three gates and the same content-type / body-size handling: 201 with the signed staff read-back and a
+/// <c>Location</c> header, 400 (plain JSON string) for an invalid body, 409 (plain JSON string) when the handle is
+/// taken in the exercise. The PATCH also answers 409 when it names a <c>handle</c> the persona can no longer take
+/// (not staff-created, already used, or held by another persona). The rules live in <see cref="PersonaCreateService"/>
+/// and <see cref="PersonaProfileEditService"/>, so in-process callers get them too.
+/// </para>
+/// <para>
 /// <b>Lifecycle.</b> <c>/api/staff/**</c> is not in <c>ExerciseLifecycleGatedRoutes</c>, so a controller can edit
 /// a persona in any lifecycle state, including before StartEx (the seed script S1 depends on this).
 /// </para>
@@ -46,6 +54,9 @@ public static class PersonaAdminEndpoints
 {
     /// <summary>The persona edit route template.</summary>
     public const string PersonaRoute = "/api/staff/personas/{personaId:guid}";
+
+    /// <summary>The persona create route (persona-management 03).</summary>
+    public const string PersonasRoute = "/api/staff/personas";
 
     /// <summary>
     /// The largest body the endpoint reads. A legitimate patch is well under 4 KiB (512 + 100 + 100 characters
@@ -60,7 +71,8 @@ public static class PersonaAdminEndpoints
     public const string MergePatchContentType = "application/merge-patch+json";
 
     /// <summary>
-    /// Registers <see cref="PersonaProfileEditService"/> (Scoped, matching the request's <c>PulseDbContext</c>).
+    /// Registers <see cref="PersonaProfileEditService"/> and <see cref="PersonaCreateService"/> (Scoped, matching the
+    /// request's <c>PulseDbContext</c>).
     /// </summary>
     /// <remarks>
     /// The service also needs registrations that other slices own: <see cref="PersonaReadService"/> and its
@@ -76,13 +88,15 @@ public static class PersonaAdminEndpoints
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddScoped<PersonaProfileEditService>();
+        services.TryAddScoped<PersonaCreateService>();
 
         return services;
     }
 
     /// <summary>
-    /// Maps <c>PATCH /api/staff/personas/{personaId:guid}</c> behind the staff gate, the controller-role gate and
-    /// the read-only-session denial.
+    /// Maps <c>PATCH /api/staff/personas/{personaId:guid}</c> and <c>POST /api/staff/personas</c>
+    /// (persona-management 03) behind the staff gate, the planner-or-controller role gate and the read-only-session
+    /// denial.
     /// </summary>
     /// <param name="endpoints">The route builder to map onto.</param>
     /// <returns>The same route builder, for chaining.</returns>
@@ -109,6 +123,7 @@ public static class PersonaAdminEndpoints
             .DenyReadOnlySessions();
 
         writable.MapPatch(PersonaRoute, PatchPersonaAsync);
+        writable.MapPost(PersonasRoute, CreatePersonaAsync);
 
         return endpoints;
     }
@@ -122,7 +137,7 @@ public static class PersonaAdminEndpoints
     /// <param name="user">The server-resolved session principal (the acting staff user, for the log line only).</param>
     /// <param name="service">The edit service.</param>
     /// <param name="cancellationToken">The request-aborted token.</param>
-    /// <returns>200, 400, 401, 404 or 415.</returns>
+    /// <returns>200, 400, 401, 404, 409 or 415.</returns>
     private static async Task<IResult> PatchPersonaAsync(
         Guid personaId,
         HttpRequest request,
@@ -179,7 +194,69 @@ public static class PersonaAdminEndpoints
             PersonaProfileEditOutcome.NotFound => Results.NotFound(),
             PersonaProfileEditOutcome.ScopeUnresolved => Results.Unauthorized(),
 
+            // persona-management 03: a handle that can no longer change, or that another persona holds.
+            PersonaProfileEditOutcome.Conflict => Results.Conflict(result.Error),
+
             // Unreachable: every outcome is handled above. Fail closed rather than fall through to a 200.
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
+
+    /// <summary>
+    /// Reads and validates the create body, then creates the persona (persona-management 03). The filters have already
+    /// authorized an assigned, non-read-only planner or controller; the body is read only now, after every gate.
+    /// </summary>
+    /// <param name="request">The request whose body is the persona to create.</param>
+    /// <param name="user">The server-resolved session principal (the creating staff user).</param>
+    /// <param name="service">The create service.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>201 (with <c>Location</c>), 400, 401, 409 or 415.</returns>
+    private static async Task<IResult> CreatePersonaAsync(
+        HttpRequest request,
+        ClaimsPrincipal user,
+        [FromServices] PersonaCreateService service,
+        CancellationToken cancellationToken)
+    {
+        if (!HasAcceptedContentType(request))
+        {
+            return Results.Json(PersonaAdminMessages.UnsupportedContentType, statusCode: StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        var body = await ReadBodyAsync(request, cancellationToken);
+        if (body.TooLarge)
+        {
+            return Results.BadRequest(PersonaAdminMessages.BodyTooLarge);
+        }
+
+        PersonaCreateRequest? create;
+        string? error;
+        try
+        {
+            using var document = JsonDocument.Parse(body.Bytes);
+            if (!PersonaCreateRequestParser.TryParse(document.RootElement, out create, out error))
+            {
+                return Results.BadRequest(error);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Same reasoning as the PATCH: malformed JSON or invalid UTF-8 / UTF-16; the exception text is never echoed.
+            return Results.BadRequest(PersonaAdminMessages.CreateBodyNotObject);
+        }
+
+        // The creator comes from the principal SessionAuthenticationMiddleware resolved server-side, never the body.
+        var staffUserId = SessionPrincipal.Read(user)?.StaffUserId;
+
+        var result = await service.CreateAsync(create, staffUserId, cancellationToken);
+
+        return result.Outcome switch
+        {
+            PersonaCreateOutcome.Created => Results.Created($"{PersonasRoute}/{result.Persona!.Id}", result.Persona),
+            PersonaCreateOutcome.Invalid => Results.BadRequest(result.Error),
+            PersonaCreateOutcome.Conflict => Results.Conflict(result.Error),
+            PersonaCreateOutcome.ScopeUnresolved => Results.Unauthorized(),
+
+            // Unreachable: every outcome is handled above. Fail closed rather than fall through to a 201.
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
     }

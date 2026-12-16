@@ -132,6 +132,7 @@ describe('draftFromPersona / buildPersonaPatch — the merge-patch diff', () => 
   it('NEVER echoes the persona: no id / handle / kind / personaType / exerciseId / urls', () => {
     const p = persona({ avatarUrl: '/a.svg', bannerUrl: '/b.svg', location: 'L' })
     const everything = buildPersonaPatch(p, {
+      handle: p.handle,
       displayName: 'New name',
       bio: 'New bio',
       location: 'New place',

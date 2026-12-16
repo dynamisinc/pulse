@@ -22,6 +22,8 @@ import { swallowConsoleChord } from './consoleChords'
 export interface DiscardChangesDialogProps {
   readonly open: boolean
   readonly handle: string
+  /** Persona create (#55): what the unsaved work is, instead of `@handle` (e.g. "the new persona"). */
+  readonly subject?: string
   /** Back to the edit dialog, draft intact. Also what Esc and a backdrop click do. */
   readonly onKeepEditing: () => void
   /** Throw the draft away and close the edit dialog. */
@@ -32,6 +34,7 @@ export interface DiscardChangesDialogProps {
 export function DiscardChangesDialog({
   open,
   handle,
+  subject,
   onKeepEditing,
   onDiscard,
 }: DiscardChangesDialogProps) {
@@ -55,7 +58,7 @@ export function DiscardChangesDialog({
       </DialogTitle>
       <DialogContent sx={{ padding: CobraStyles.Padding.DialogContent }}>
         <Typography id={bodyId} variant="body2">
-          You have unsaved changes to @{handle}. Closing now throws them away — nothing has
+          You have unsaved changes to {subject ?? `@${handle}`}. Closing now throws them away — nothing has
           been sent to participants.
         </Typography>
       </DialogContent>

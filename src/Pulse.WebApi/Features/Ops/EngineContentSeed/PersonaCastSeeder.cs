@@ -156,6 +156,32 @@ public sealed class PersonaCastSeeder
         };
 
     /// <summary>
+    /// Whether <paramref name="personaType"/> is one of the CLOSED frontend <c>PersonaType</c> union values (ordinal,
+    /// lower case). The same vocabulary this seeder enforces, exposed so the staff persona-create path
+    /// (persona-management 03) validates against the one list instead of a copy.
+    /// </summary>
+    /// <param name="personaType">The candidate archetype.</param>
+    /// <returns><c>true</c> when it is a known union value.</returns>
+    public static bool IsKnownPersonaType(string personaType) =>
+        personaType is not null && KnownProfileTypes.Contains(personaType);
+
+    /// <summary>
+    /// Whether <paramref name="audienceBand"/> is one of the CLOSED frontend <c>AudienceBand</c> union values
+    /// (ordinal, lower case) — exactly the bands <see cref="DeriveAudienceMagnitude"/> accepts.
+    /// </summary>
+    /// <param name="audienceBand">The candidate band.</param>
+    /// <returns><c>true</c> when it is a known union value.</returns>
+    public static bool IsKnownAudienceBand(string audienceBand) =>
+        audienceBand is not null && AudienceBandFloors.ContainsKey(audienceBand);
+
+    /// <summary>The closed <c>PersonaType</c> union values, in ordinal order (for messages and tests).</summary>
+    public static IReadOnlyList<string> KnownPersonaTypes { get; } = [.. KnownProfileTypes.Order(StringComparer.Ordinal)];
+
+    /// <summary>The closed <c>AudienceBand</c> union values, smallest audience first (for messages and tests).</summary>
+    public static IReadOnlyList<string> KnownAudienceBands { get; } =
+        [.. AudienceBandFloors.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
+
+    /// <summary>
     /// The fixed nine-persona starter cast (E8 arch §5), meant to match the frontend org-library mock
     /// (<c>personaTemplates.ts</c>) handle-for-handle (restored by the pending frontend sweep after the
     /// 2026-10-13 fiction rename) — the official voices (utility, county EM), a broadcast

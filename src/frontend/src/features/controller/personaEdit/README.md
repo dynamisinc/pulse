@@ -1,4 +1,4 @@
-# controller/personaEdit — persona profile edit (staff, COBRA)
+# controller/personaEdit — persona profile edit + persona create (staff, COBRA)
 
 Demo-polish story 21, frontend half (**PE-FE**; backend half PE-BE ships `PATCH /api/staff/personas/{id}`).
 Lets a controller rename a persona and set its bio, location, verified mark, avatar and banner from the
@@ -61,3 +61,26 @@ import { PersonaEditButton } from '@/features/controller/personaEdit'
 `USE_MOCK_DATA` (`@/core/config/mockData`) is the one flip point. In mock mode the edit replaces the persona in
 the mock directory (`SEEDED_PERSONAS`), so the staff picker, the participant feed's author lookup and the
 active-persona panel all show it after `invalidatePersonas()`. `resetMockPersonaEdits()` restores the seeds.
+
+## Persona create (#55: persona-management 03 + persona-operation 05)
+
+Mid-exercise creation of a persona by a planner or controller. Same folder, same worlds rules
+(`personaEdit.worlds.test.ts` covers the new files and the planner panel).
+
+| File | Role |
+|---|---|
+| `PersonaCreateButton.tsx` | "New persona" button + dialog; gated by `useCanEditContent` (absent for an evaluator / no session). Mounted in the console's Ctrl+K search (`ControllerConsoleRoute`, `renderPersonaResults`, above the picker so it is one Tab from the search) and in Settings. |
+| `PersonaCreateDialog.tsx` | COBRA dialog: display name, `@`-prefixed handle, type, audience size (defaults from the type until touched), Verified (no confirm dialog: part of a deliberate form), avatar via `ImageChooser creating`. Create is never disabled by an invalid form: it shows the problems and focuses the first. A 409 returns focus to Handle. |
+| `personaCreateForm.ts` / `handleRule.ts` | Pure: the type -> kind/default-band table, draft + validation, the POST body; the handle rule (strip one `@`, 1-30 of `A-Za-z0-9_`). |
+| `personaCreateService.ts` / `personaCreateMock.ts` | `POST /api/staff/personas` (JSON); 400/409 sentences verbatim, staff copy for the rest. The mock adds to `SEEDED_PERSONAS` (case-insensitive duplicate -> 409 `@{handle} is already used in this exercise.`). |
+| `usePersonaCreate.ts` | On success: `invalidatePersonas()`, `selectPersona(created)` (console only), ONE `steering_action { action: 'persona_create' }` with target `{ persona, id }`. |
+
+**Handle edit.** `StaffPersona.createdByStaff` (parsed tolerantly: only a literal `true`) makes the edit
+dialog show the handle as an editable field; `handle` is sent in the merge-patch only when changed. The
+server answers 409 "This handle can no longer change: the persona has already been used." once the
+persona has been used (and always for a seeded persona); the sentence is shown verbatim. The mock
+cannot see "used": it allows the edit for a staff-created persona and 409s a seeded one or a taken handle.
+
+**Settings.** `planner/components/PersonasPanel.tsx` (section `personas` of `ExerciseSettingsPage`,
+shown to planner/controller): list, filter, New persona, per-row Edit (the same dialogs). Neither dialog
+needs the console's `ActivePersonaProvider` (`useOptionalActivePersona`).
