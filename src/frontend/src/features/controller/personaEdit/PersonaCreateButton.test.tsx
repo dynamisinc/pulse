@@ -295,6 +295,32 @@ describe('failures', () => {
 })
 
 describe('review folds', () => {
+  it('a throw while mapping the failure does not leave the hook stuck on "Creating…"', async () => {
+    const user = userEvent.setup()
+    const stuck = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockedCreate.mockRejectedValueOnce(
+      new PersonaEditError('server', 'x', { status: 500, mayHaveSaved: true }),
+    )
+    const invalidate = await import('@/features/personas/personaService')
+    const spy = vi.spyOn(invalidate, 'invalidatePersonas').mockImplementationOnce(() => {
+      throw new Error('boom')
+    })
+    await renderInConsole(<PersonaCreateButton />)
+    await openDialog(user)
+    await fill(user, { name: 'Wren', handle: 'Wren', type: 'citizen' })
+    await user.click(createButton())
+    expect(await screen.findByTestId('persona-create-error-text')).toHaveTextContent(
+      'Something went wrong',
+    )
+    await waitFor(() => expect(createButton()).not.toBeDisabled())
+    expect(createButton()).toHaveTextContent('Create persona')
+    spy.mockRestore()
+    stuck.mockRestore()
+    // and it works again
+    await user.click(createButton())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
   it('a telemetry failure AFTER a 201 does not read as "Not created": the dialog still closes', async () => {
     const user = userEvent.setup()
     const onCreated = vi.fn()

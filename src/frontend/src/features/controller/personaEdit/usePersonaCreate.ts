@@ -67,49 +67,61 @@ export function usePersonaCreate(): UsePersonaCreateResult {
       setCreating(true)
       setError(undefined)
       setErrorKind(undefined)
-      let created: StaffPersona
       try {
-        created = await createPersona(body)
+        let created: StaffPersona
+        try {
+          created = await createPersona(body)
+        } catch (failure) {
+          const problem = toPersonaCreateError(failure)
+          if (problem.mayHaveSaved) invalidatePersonas()
+          setError(problem.message)
+          setErrorKind(problem.kind)
+          return undefined
+        }
+
+        // The persona EXISTS from here on. Nothing below may report "Not created": each step is
+        // guarded on its own, so a failure in one neither hides the success nor skips the rest.
+        try {
+          invalidatePersonas()
+        } catch (failure) {
+          console.error('usePersonaCreate: invalidatePersonas failed', failure)
+        }
+        try {
+          selectPersona?.(created)
+        } catch (failure) {
+          console.error('usePersonaCreate: selectPersona failed', failure)
+        }
+        try {
+          buildAndEmit({
+            exerciseId,
+            eventType: 'steering_action',
+            channel: 'system',
+            actor: { kind: 'system', actingHumanId, role },
+            wallClockTime: wallClockNowIso(),
+            scenarioTime: scenarioNow().toISOString(),
+            timeZone,
+            target: { entityType: 'persona', entityId: created.id },
+            payload: { action: 'persona_create' },
+          })
+        } catch (failure) {
+          console.error('usePersonaCreate: telemetry failed', failure)
+        }
+        return created
       } catch (failure) {
-        const problem = toPersonaCreateError(failure)
-        if (problem.mayHaveSaved) invalidatePersonas()
-        setError(problem.message)
-        setErrorKind(problem.kind)
+        // Only the failure path can reach here (the post-201 steps are guarded above): say so
+        // plainly rather than reject into the dialog's event handler.
+        console.error('usePersonaCreate: unexpected failure', failure)
+        setError(
+          'Something went wrong creating the persona. Check the persona list, then try again.',
+        )
+        setErrorKind('server')
+        return undefined
+      } finally {
+        // Always: a throw anywhere above (even in the failure mapping) must not leave the hook
+        // single-flight-locked or the dialog stuck on "Creating…".
         inFlightRef.current = false
         setCreating(false)
-        return undefined
       }
-
-      // The persona EXISTS from here on. Nothing below may report "Not created": each step is
-      // guarded on its own, so a failure in one neither hides the success nor skips the rest.
-      try {
-        invalidatePersonas()
-      } catch (failure) {
-        console.error('usePersonaCreate: invalidatePersonas failed', failure)
-      }
-      try {
-        selectPersona?.(created)
-      } catch (failure) {
-        console.error('usePersonaCreate: selectPersona failed', failure)
-      }
-      try {
-        buildAndEmit({
-          exerciseId,
-          eventType: 'steering_action',
-          channel: 'system',
-          actor: { kind: 'system', actingHumanId, role },
-          wallClockTime: wallClockNowIso(),
-          scenarioTime: scenarioNow().toISOString(),
-          timeZone,
-          target: { entityType: 'persona', entityId: created.id },
-          payload: { action: 'persona_create' },
-        })
-      } catch (failure) {
-        console.error('usePersonaCreate: telemetry failed', failure)
-      }
-      inFlightRef.current = false
-      setCreating(false)
-      return created
     },
     [selectPersona, exerciseId, timeZone, actingHumanId, role],
   )

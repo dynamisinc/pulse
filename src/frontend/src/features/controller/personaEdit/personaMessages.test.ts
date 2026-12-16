@@ -14,7 +14,6 @@ describe('create mock texts equal the server\'s', () => {
       .toBe('The request body must be a JSON object with displayName, handle and personaType.')
     expect(PERSONA_CREATE_MESSAGES.displayNameRequired).toBe('displayName is required.')
     expect(PERSONA_CREATE_MESSAGES.handleRequired).toBe('handle is required.')
-    expect(PERSONA_CREATE_MESSAGES.handleNull).toBe('handle cannot be null.')
     expect(PERSONA_CREATE_MESSAGES.handleType).toBe('handle must be a string.')
     expect(PERSONA_CREATE_MESSAGES.handleFormat).toBe(
       'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), '

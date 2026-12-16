@@ -36,6 +36,27 @@ describe('toPersonaCreateError', () => {
   })
 })
 
+describe('createPersona (mock adapter): null members answer the SERVER create texts', () => {
+  const base = { displayName: 'N', handle: 'ok', personaType: 'citizen', audienceBand: 'nano', verified: false }
+  const post = (body: Record<string, unknown>) => createPersona(body as never)
+
+  it('handle null is "handle is required."', async () => {
+    await expect(post({ ...base, handle: null })).rejects.toMatchObject({
+      kind: 'rejected', message: 'handle is required.',
+    })
+  })
+  it('personaType null is "personaType is required."', async () => {
+    await expect(post({ ...base, personaType: null })).rejects.toMatchObject({
+      kind: 'rejected', message: 'personaType is required.',
+    })
+  })
+  it('verified null is "verified cannot be null."', async () => {
+    await expect(post({ ...base, verified: null })).rejects.toMatchObject({
+      kind: 'rejected', message: 'verified cannot be null.',
+    })
+  })
+})
+
 describe('createPersona (mock adapter)', () => {
   it('adds a staff-created persona with the type-derived kind and the default band', async () => {
     const created = await createPersona({

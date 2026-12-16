@@ -47,13 +47,12 @@ import {
 
 /**
  * The server's refusal texts for a create, byte for byte (`PersonaAdminMessages`:
- * PersonaProfilePatchParser.cs). `PersonaCreateMessages.test.ts` pins them.
+ * PersonaProfilePatchParser.cs). `personaMessages.test.ts` pins them.
  */
 export const PERSONA_CREATE_MESSAGES = {
   bodyNotObject: 'The request body must be a JSON object with displayName, handle and personaType.',
   displayNameRequired: 'displayName is required.',
   handleRequired: 'handle is required.',
-  handleNull: 'handle cannot be null.',
   handleType: 'handle must be a string.',
   handleFormat:
     'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), optionally starting with @.',
@@ -148,13 +147,17 @@ export const personaCreateMockAdapter: AxiosAdapter = async config => {
       }
       displayName = cleaned
     } else if (key === 'handle') {
-      if (value === null) return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleNull)
+      // The create parser treats a null handle as missing (HandleRequired), unlike the PATCH.
+      if (value === null) return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleRequired)
       if (typeof value !== 'string') return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleType)
       if (handleProblem(value) !== undefined) {
         return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleFormat)
       }
       handle = normalizeHandle(value)
     } else if (key === 'personaType') {
+      if (value === null) {
+        return refuse(config, 400, PERSONA_CREATE_MESSAGES.personaTypeRequired)
+      }
       type = typeOption(value as never)
       if (type === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.personaType)
     } else if (key === 'audienceBand') {
@@ -164,6 +167,7 @@ export const personaCreateMockAdapter: AxiosAdapter = async config => {
         band = found.value
       }
     } else if (key === 'verified') {
+      if (value === null) return refuse(config, 400, PERSONA_ADMIN_MESSAGES.verifiedNull)
       if (typeof value !== 'boolean') return refuse(config, 400, PERSONA_CREATE_MESSAGES.verified)
     }
   }

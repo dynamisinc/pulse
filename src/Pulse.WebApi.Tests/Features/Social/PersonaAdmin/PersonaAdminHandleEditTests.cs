@@ -132,7 +132,9 @@ public sealed class PersonaAdminHandleEditTests
 
         var act = () => context.SaveChangesAsync();
 
-        await act.Should().ThrowAsync<DbUpdateException>("a revoked enrollment naming a persona cannot exist");
+        var thrown = await act.Should().ThrowAsync<DbUpdateException>("a revoked enrollment naming a persona cannot exist");
+        thrown.Which.InnerException!.Message.Should().Contain(
+            "CK_Enrollments_DeletedAt_StaffOnly", "the pin must fail for the constraint it names, not an unrelated reason");
     }
 
     private async Task SeedReferenceAsync(Guid exerciseId, Guid personaId, string referenceKind)
