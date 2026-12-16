@@ -1,7 +1,7 @@
 # Story: Organization reads (who am I, list, detail)
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-079  ·  **Design decisions:** PLATFORM-ADMIN §6.1 (P1–P3), §6.2, §7.2  ·  **Issue:** —
+**Requirements:** COR-079  ·  **Design decisions:** PLATFORM-ADMIN §6.1 (P1–P3), §6.2, §7.2  ·  **Issue:** #916
 **Stack:** backend  ·  **Review tier:** Tier-1 (+ isolation checks)  ·  **Wave:** P3  ·  **Effort:** M
 
 ## Context

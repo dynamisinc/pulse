@@ -1,7 +1,7 @@
 # Story: Provision and re-invite from the platform
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §6.1 (P4, P5, invite authority, reasons), §6.3, §8.1, §8.2, §13 D10, D11, T2  ·  **Issue:** —
+**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §6.1 (P4, P5, invite authority, reasons), §6.3, §8.1, §8.2, §13 D10, D11, T2  ·  **Issue:** #917
 **Stack:** backend  ·  **Review tier:** Tier-2 (invite authority, take-over path)  ·  **Wave:** P3  ·  **Effort:** M
 
 ## Context

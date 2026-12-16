@@ -1,7 +1,7 @@
 # Story: Organizations pages
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-079  ·  **Design decisions:** PLATFORM-ADMIN §6  ·  **Issue:** —
+**Requirements:** COR-079  ·  **Design decisions:** PLATFORM-ADMIN §6  ·  **Issue:** #923
 **Stack:** frontend  ·  **Review tier:** Tier-1  ·  **Wave:** P6  ·  **Effort:** L
 
 ## Context

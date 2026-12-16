@@ -276,11 +276,11 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   allow-list** (with its own per-IP limiter, since `UseRateLimiter` runs after authorization) → exercise
   resolution (skipped on the platform host) → session authentication → `UseOrganizationResolution` (a no-op for
   a `platform` principal: it resolves only staff, so the tenant stays unset) → platform pre-authorization 404 →
-  `UseAuthorization` → `UseExerciseLifecycleGating` (a no-op with no exercise scope) → `UseRateLimiter`, the
-  order `Program.cs` has today (the gate deliberately sits before the limiter; unchanged). Story
-  03's pipeline test pins the order and the two no-ops. The platform-host limiter allows 120 requests a minute
-  per IP by default (configurable, `PlatformConsole:HostRateLimitPerMinute`) across the platform host (the exchange keeps its own 10/min); its 429 is answered before
-  authentication and carries no body. (With no CORS for the platform origin
+  `UseAuthorization` → `UseExerciseLifecycleGating` (a no-op with no exercise scope) → `UseRateLimiter`; the
+  existing middleware keep the order `Program.cs` has today (the gate deliberately sits before the limiter).
+  Story 03's pipeline test pins the order and the two no-ops. The platform-host limiter allows 120 requests a
+  minute per IP by default (configurable, `PlatformConsole:HostRateLimitPerMinute`) across the platform host
+  (the exchange keeps its own 10/min); its 429 is answered before authentication and carries no body. (With no CORS for the platform origin
   there is no preflight to let through.)
 - **Ordering.** The API stories are inert until `PlatformConsole:Host` is set; the console deploys only after
   #322 and the forwarded-host work.
@@ -514,7 +514,7 @@ signal; random noise is not).
 | **EF migration** (cont.) | `ConsumedEntraTokens` (`Uti` unique, `ExpiresAt`); filtered unique index `Sessions(PlatformAdminId) WHERE PlatformAdminId IS NOT NULL AND RevokedAt IS NULL` |
 | **Program.cs** | `AddPlatformAdmin()`, the platform-host path allow-list and the pre-authorization platform middleware (both before `UseAuthorization`), `MapPlatformGroup()`, the break-glass routes, forwarded-host settings; in the wiring commit |
 | **App.tsx** | host switch: on the platform host mount only the platform tree |
-| **Config** | `PlatformConsole:{Host, Entra:TenantId, Entra:ApiAppId, Entra:SpaClientId, Entra:RequiredAppRole, Entra:MfaAuthContext, Entra:StepUpAuthContext}`, `Authentication:BreakGlass:Secret` (Key Vault), the host trust signal (D12: SWA signal, or Front Door id); frontend `VITE_PLATFORM_HOST` (checked against the backend's at startup through `GET /api/platform-config`, a host-bound public route returning only the host and client id), `VITE_PLATFORM_ENTRA_CLIENT_ID`, `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE` |
+| **Config** | `PlatformConsole:{Host, HostRateLimitPerMinute (default 120), Entra:TenantId, Entra:ApiAppId, Entra:SpaClientId, Entra:RequiredAppRole, Entra:MfaAuthContext, Entra:StepUpAuthContext}`, `Authentication:BreakGlass:Secret` (Key Vault), the host trust signal (D12: SWA signal, or Front Door id); frontend `VITE_PLATFORM_HOST` (checked against the backend's at startup through `GET /api/platform-config`, a host-bound public route returning only the host and client id), `VITE_PLATFORM_ENTRA_CLIENT_ID`, `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE` |
 | **Dependencies** | backend `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.JsonWebTokens`; frontend `@azure/msal-browser`, `@azure/msal-react` (pinned, lockfile-reviewed) |
 | **Infra** | platform custom domain (after #322), DNS, App Service access restriction, Entra registrations and conditional-access policies (Dynamis IT), alert rules |
 

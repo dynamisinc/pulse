@@ -1,10 +1,10 @@
 # Feature: Platform administration (Dynamis platform-admin console)
 
 **Epic:** E1 — Platform Core & Exercise Isolation  ·  **Phase:** 1  ·  **Feature ref:** F1.8 (new)
-**World:** staff (a third, platform scope above organizations)  ·  **Issue:** #896
+**World:** staff (a third, platform scope above organizations)  ·  **Issue:** #912 (decision record: #896)
 **Status:** Design decided: Tom accepted all [`PLATFORM-ADMIN.md`](../../design/PLATFORM-ADMIN.md) §13
-decisions (D1–D14) as recommended on 2026-12-16. Stories will be mirrored to GitHub (`docs/GITHUB_TRACKER.md`)
-and become buildable once Tom gives the go-ahead to merge the design PR.
+decisions (D1–D14) as recommended on 2026-12-16. Mirrored to GitHub (`docs/GITHUB_TRACKER.md`): feature #912,
+stories #913–#925, under E1 (#37). Buildable once the design PR (#910) merges.
 
 ## Summary
 Dynamis staff get a console of their own, above every customer organization, to list organizations, create
@@ -29,19 +29,19 @@ resistance).
 ## Stories
 | # | Story | Requirement(s) | Status | Issue |
 |---|-------|----------------|--------|-------|
-| 01 | [Platform-admin foundation: principal, session kind, schema, closed-by-default guards](01-platform-admin-foundation.md) | COR-078, COR-080 | Not Started | — |
-| 02 | [Entra sign-in exchange](02-entra-sign-in-exchange.md) | COR-078 | Not Started | — |
-| 03 | [Platform route gate, host binding and isolation proofs](03-platform-route-gate-and-isolation.md) | COR-078 | Not Started | — |
-| 04 | [Organization reads](04-organization-reads.md) | COR-079 | Not Started | — |
-| 05 | [Provision and re-invite from the platform](05-provision-and-reinvite.md) | COR-079, COR-080 | Not Started | — |
-| 06 | [Disable and re-enable an organization](06-disable-enable-organization.md) | COR-079, COR-080 | Not Started | — |
-| 07 | [Platform-admin kill switch](07-platform-admin-kill-switch.md) | COR-078, COR-080 | Not Started | — |
-| 08 | [Platform audit read and out-of-database copy](08-platform-audit.md) | COR-080 | Not Started | — |
-| 09 | [Break-glass ops routes](09-break-glass-ops-routes.md) | COR-079, COR-080 | Not Started | — |
-| 10 | [Platform console shell and sign-in](10-platform-console-shell.md) | COR-078 | Not Started | — |
-| 11 | [Organizations pages](11-organizations-pages.md) | COR-079 | Not Started | — |
-| 12 | [Platform admins and audit pages](12-admins-and-audit-pages.md) | COR-078, COR-080 | Not Started | — |
-| 13 | [Platform host and Entra setup (infra, runbook)](13-platform-host-and-entra-setup.md) | COR-078 | Not Started | — |
+| 01 | [Platform-admin foundation: principal, session kind, schema, closed-by-default guards](01-platform-admin-foundation.md) | COR-078, COR-080 | Not Started | #913 |
+| 02 | [Entra sign-in exchange](02-entra-sign-in-exchange.md) | COR-078 | Not Started | #914 |
+| 03 | [Platform route gate, host binding and isolation proofs](03-platform-route-gate-and-isolation.md) | COR-078 | Not Started | #915 |
+| 04 | [Organization reads](04-organization-reads.md) | COR-079 | Not Started | #916 |
+| 05 | [Provision and re-invite from the platform](05-provision-and-reinvite.md) | COR-079, COR-080 | Not Started | #917 |
+| 06 | [Disable and re-enable an organization](06-disable-enable-organization.md) | COR-079, COR-080 | Not Started | #918 |
+| 07 | [Platform-admin kill switch](07-platform-admin-kill-switch.md) | COR-078, COR-080 | Not Started | #919 |
+| 08 | [Platform audit read and out-of-database copy](08-platform-audit.md) | COR-080 | Not Started | #920 |
+| 09 | [Break-glass ops routes](09-break-glass-ops-routes.md) | COR-079, COR-080 | Not Started | #921 |
+| 10 | [Platform console shell and sign-in](10-platform-console-shell.md) | COR-078 | Not Started | #922 |
+| 11 | [Organizations pages](11-organizations-pages.md) | COR-079 | Not Started | #923 |
+| 12 | [Platform admins and audit pages](12-admins-and-audit-pages.md) | COR-078, COR-080 | Not Started | #924 |
+| 13 | [Platform host and Entra setup (infra, runbook)](13-platform-host-and-entra-setup.md) | COR-078 | Not Started | #925 |
 
 **Estimate:** about **52 developer-days** (≈ 10–11 developer-weeks, ±25%), excluding Dynamis IT's Entra and DNS
 lead time. With the waves in `implementation.md` fanned out over two builders, about **6 calendar weeks**

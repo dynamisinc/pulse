@@ -1,7 +1,7 @@
 # Story: Platform-admin kill switch
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §3.3, §6.1 (P8, invite authority), §10.2  ·  **Issue:** —
+**Requirements:** COR-078, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §3.3, §6.1 (P8, invite authority), §10.2  ·  **Issue:** #919
 **Stack:** backend  ·  **Review tier:** Tier-2 (revocation)  ·  **Wave:** P3  ·  **Effort:** S
 
 ## Context

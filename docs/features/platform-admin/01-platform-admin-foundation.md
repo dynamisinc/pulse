@@ -1,7 +1,7 @@
 # Story: Platform-admin foundation — principal, session kind, schema, closed-by-default guards
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §2.1–§2.3, §6.4 (columns), §8.2, §9  ·  **Issue:** —
+**Requirements:** COR-078, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §2.1–§2.3, §6.4 (columns), §8.2, §9  ·  **Issue:** #913
 **Stack:** backend + frozen types  ·  **Review tier:** Tier-2 (identity, isolation, migration)  ·  **Wave:** P1  ·  **Effort:** L
 
 ## Context

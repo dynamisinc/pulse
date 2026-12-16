@@ -1,7 +1,7 @@
 # Story: Entra sign-in exchange
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §3.1, §4, §10, §13 D1  ·  **Issue:** —
+**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §3.1, §4, §10, §13 D1  ·  **Issue:** #914
 **Stack:** backend  ·  **Review tier:** Tier-2 (authentication)  ·  **Wave:** P2  ·  **Effort:** M
 
 ## Context

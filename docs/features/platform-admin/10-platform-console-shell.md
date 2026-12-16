@@ -1,7 +1,7 @@
 # Story: Platform console shell and sign-in
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §4, §5, §10.2  ·  **Issue:** —
+**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §4, §5, §10.2  ·  **Issue:** #922
 **Stack:** frontend  ·  **Review tier:** Tier-2 (auth, two-worlds)  ·  **Wave:** P5  ·  **Effort:** M
 
 ## Context

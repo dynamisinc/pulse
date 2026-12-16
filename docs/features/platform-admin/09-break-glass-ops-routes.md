@@ -1,7 +1,7 @@
 # Story: Break-glass ops routes
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §3.3, §8.1, §13 D4, D9, T10  ·  **Issue:** —
+**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §3.3, §8.1, §13 D4, D9, T10  ·  **Issue:** #921
 **Stack:** backend + docs  ·  **Review tier:** Tier-2 (pre-auth, secret-gated)  ·  **Wave:** P4  ·  **Effort:** M
 
 ## Context

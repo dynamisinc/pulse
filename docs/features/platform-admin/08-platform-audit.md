@@ -1,7 +1,7 @@
 # Story: Platform audit read, log copy and alerts
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-080  ·  **Design decisions:** PLATFORM-ADMIN §8.2, §8.3, §13 D7, T11, T16  ·  **Issue:** —
+**Requirements:** COR-080  ·  **Design decisions:** PLATFORM-ADMIN §8.2, §8.3, §13 D7, T11, T16  ·  **Issue:** #920
 **Stack:** backend + infra  ·  **Review tier:** Tier-1  ·  **Wave:** P4  ·  **Effort:** M
 
 ## Context

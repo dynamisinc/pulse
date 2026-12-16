@@ -1,7 +1,7 @@
 # Story: Platform host and Entra setup (infra, runbook)
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §3.1, §4.1, §5, §9, §10, §13 D1, D3, D5, D9  ·  **Issue:** —
+**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §3.1, §4.1, §5, §9, §10, §13 D1, D3, D5, D9  ·  **Issue:** #925
 **Stack:** infra + docs  ·  **Review tier:** Tier-2 (hosting, identity)  ·  **Wave:** P1 (lead time)  ·  **Effort:** M
 
 ## Context

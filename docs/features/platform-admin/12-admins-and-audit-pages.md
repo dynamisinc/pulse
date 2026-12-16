@@ -1,7 +1,7 @@
 # Story: Platform admins and audit pages
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §3.3, §8  ·  **Issue:** —
+**Requirements:** COR-078, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §3.3, §8  ·  **Issue:** #924
 **Stack:** frontend  ·  **Review tier:** Tier-1  ·  **Wave:** P6  ·  **Effort:** M
 
 ## Context

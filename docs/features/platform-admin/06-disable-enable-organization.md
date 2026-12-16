@@ -1,7 +1,7 @@
 # Story: Disable and re-enable an organization
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §6.4, §10.2, §13 D4, T4, T12  ·  **Issue:** —
+**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §6.4, §10.2, §13 D4, T4, T12  ·  **Issue:** #918
 **Stack:** backend  ·  **Review tier:** Tier-2 (every session path)  ·  **Wave:** P3  ·  **Effort:** L
 
 ## Context
