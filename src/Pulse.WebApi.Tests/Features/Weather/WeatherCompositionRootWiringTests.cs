@@ -66,6 +66,8 @@ public sealed class WeatherCompositionRootWiringTests
         services.Count(d => d.ServiceType == typeof(WeatherReadService)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherTimelineService)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherIssueUpdateService)).Should().Be(1);
+        services.Where(d => d.ServiceType == typeof(IContentPublishGate)).Select(d => d.ImplementationType)
+            .Should().Equal([typeof(WeatherWarningIbwPublishGate)], "story 05 Gate 1 M-1's gate, registered once");
         services.Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
 
@@ -194,6 +196,16 @@ public sealed class WeatherCompositionRootWiringTests
 
         timeline.Should().NotBeSameAs(scopeB.ServiceProvider.GetRequiredService<WeatherTimelineService>(), "scoped, like its PulseDbContext");
         helper.Should().NotBeSameAs(scopeB.ServiceProvider.GetRequiredService<WeatherIssueUpdateService>(), "scoped, like the funnel it calls");
+    }
+
+    [Fact]
+    public void ProgramCs_HandsTheFunnelTheWarningIbwGate_Once()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scope = factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherWarningIbwPublishGate>()
+            .Should().ContainSingle("a warning's publish / schedule is held until its IBW is filled in (Gate 1 M-1)");
     }
 
     /// <summary>Story 05: the staff timeline and issue-update routes, mapped by <c>MapWeather()</c>.</summary>

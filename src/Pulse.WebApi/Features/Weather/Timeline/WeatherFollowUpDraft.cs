@@ -18,10 +18,12 @@ using Pulse.WebApi.Features.Weather.Kinds;
 /// actions and the IBW block.</item>
 /// <item><c>action</c> = the follow-up; <c>supersedesContentId</c> = the original (the funnel's validation stamps the
 /// permalink); <c>upgrade</c> sets <c>productType: warning</c>, otherwise the type is kept.</item>
-/// <item><c>cancel</c> seeds <see cref="CancelledBody"/> and CLEARS the IBW, except on a warning: the payload contract requires
-/// the IBW on every warning (story 01), so a warning cancel keeps it (story 11 records the same rule).</item>
-/// <item>Times: effective = scenario now; expires = the original's expiry when still ahead, else now + <see cref="FallbackValidity"/>.
-/// With no known scenario now, both are the original's (never the wall clock).</item>
+/// <item><c>cancel</c> seeds <see cref="CancelledBody"/> and CLEARS the IBW, except on a warning, which keeps it (a published
+/// warning must carry its IBW, story 01 as amended by Gate 1 M-1; story 11 records the same rule).</item>
+/// <item>Times: effective = scenario now, except that an <c>update</c> or <c>upgrade</c> of a product not yet in effect keeps
+/// the original's later effective instant (Gate 1 L-3: a follow-up never starts a pending product early; a cancel takes effect
+/// now); expires = the original's expiry when still ahead, else now + <see cref="FallbackValidity"/>. With no known scenario
+/// now, both are the original's (never the wall clock).</item>
 /// <item>Delivery: the editor's defaults (story 11): alert on unless a cancel (a cancel clears the earlier alert and raises
 /// none); the <c>@WeatherDesk</c> post on for a watch or warning, text null (the headline verbatim).</item>
 /// <item>Not carried: media and hero (re-attach in the editor), featured rank, schedule and the external (Cadence) key.</item>
@@ -54,7 +56,11 @@ internal static class WeatherFollowUpDraft
         string expires;
         if (now is { } at)
         {
-            effective = ContentProjector.Iso(at);
+            effective = !cancel
+                && DateTimeOffset.TryParse(product.EffectiveScenarioTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out var originalEffective)
+                && originalEffective > at
+                    ? product.EffectiveScenarioTime
+                    : ContentProjector.Iso(at);
             expires = DateTimeOffset.TryParse(product.ExpiresScenarioTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out var originalExpires)
                 && originalExpires > at
                     ? product.ExpiresScenarioTime

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
@@ -45,14 +46,24 @@ using Pulse.WebApi.Features.Weather.Read;
 /// (only possible while the world is frozen) reads as scheduled.
 /// </para>
 /// <para>
-/// <b>Bounded.</b> ONE item query (items joined to their outlet, staff columns only, newest-created
-/// <see cref="MaxItems"/> + 1 to detect truncation) plus at most one exercise-row read when the clock has not started. Zone
-/// and window filters apply in memory, because the zone is inside the opaque payload and supersession must see every zone.
+/// <b>Bounded, and nothing in force is ever dropped (Gate 1 H-2).</b> Story 03's load shape: (1) every product not yet
+/// expired at scenario now (any status), uncapped; (2) the remainder (forecasts, expired products), newest-created first,
+/// capped at <see cref="MaxItems"/>, which alone sets <c>truncated</c>; (3) every eligible superseder of a listed product
+/// that is not itself listed, uncapped and used only to resolve state. Three item queries plus at most one exercise-row read
+/// when the clock has not started. Zone and window filters apply in memory, because the zone is inside the opaque payload and
+/// supersession must see every zone.
+/// </para>
+/// <para>
+/// <b>Disabled outlets.</b> An item in a disabled outlet is listed with the <c>disabled_outlet</c> flag; the site does not
+/// read it, so it retires nothing (Gate 1 M-3).
 /// </para>
 /// </remarks>
 public sealed partial class WeatherTimelineService
 {
-    /// <summary>The most weather items one read returns; beyond it the oldest-created are left out and <c>truncated</c> is set.</summary>
+    /// <summary>
+    /// The most forecasts and expired products one read returns (products not yet expired are never capped); beyond it the
+    /// oldest-created are left out and <c>truncated</c> is set.
+    /// </summary>
     public const int MaxItems = 500;
 
     private readonly PulseDbContext _db;
@@ -132,41 +143,32 @@ public sealed partial class WeatherTimelineService
         var now = _clock.CurrentScenarioTime(exerciseId)
             ?? (await _exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
 
-        var rows = await (
-                from item in _db.ContentItems.AsNoTracking()
-                join outlet in _db.Outlets.AsNoTracking() on item.OutletId equals outlet.Id
-                where item.ExerciseId == exerciseId
-                    && item.ChannelId == ChannelVocabulary.Weather
-                    && (item.Kind == ChannelVocabulary.KindWeatherProduct || item.Kind == ChannelVocabulary.KindForecast)
-                orderby item.CreatedScenarioTime descending, item.Id
-                select new WeatherTimelineRow(
-                    item.Id,
-                    item.ChannelId,
-                    item.Kind,
-                    item.OutletId,
-                    outlet.Slug,
-                    item.Slug,
-                    item.Status,
-                    item.Headline,
-                    item.PayloadJson,
-                    item.ScheduledScenarioTime,
-                    item.PublishedScenarioTime,
-                    item.CreatedScenarioTime,
-                    item.Origin,
-                    item.InjectId,
-                    item.LastError))
-            .Take(MaxItems + 1)
-            .ToListAsync(cancellationToken);
-        var truncated = rows.Count > MaxItems;
-        if (truncated)
-        {
-            rows.RemoveRange(MaxItems, rows.Count - MaxItems);
-        }
+        // (1) Every product not yet expired at now (in force, pending, or any draft / scheduled one still ahead): NEVER bounded
+        // by a count, so nothing in force can be pushed out by later items (Gate 1 H-2). With no known now, every product.
+        var listedRows = (await RowQuery(WeatherCandidateQueries.ProductSource(_db, now), exerciseId, includeForecasts: false)
+                .ToListAsync(cancellationToken))
+            .Where(row => WeatherCandidateQueries.KeepProductRow(row.PayloadJson, now))
+            .ToList();
+        var loaded = listedRows.Select(row => row.Id).ToHashSet();
 
-        var entries = rows.Select(Read).ToList();
+        // (2) The remainder (forecasts, expired products), newest-created first, capped at MaxItems; `truncated` is about this
+        // remainder only. Over-fetching by the step-1 count means the cap still sees MaxItems + 1 remainder rows when they exist.
+        var remainder = (await RowQuery(_db.ContentItems, exerciseId, includeForecasts: true)
+                .Take(MaxItems + 1 + loaded.Count)
+                .ToListAsync(cancellationToken))
+            .Where(row => !loaded.Contains(row.Id))
+            .ToList();
+        var truncated = remainder.Count > MaxItems;
+        listedRows.AddRange(remainder.Take(MaxItems));
+
+        var entries = listedRows.Select(Read).ToList();
         var products = entries.Where(entry => entry.Product is not null).ToList();
+
+        // (3) Every superseder of a listed product that is not itself listed (it can only be an older-created, expired row past
+        // the cap): uncapped, resolution only, never listed. Only eligible superseders (CanSupersede) may retire anything.
+        var supersedersOnly = await SupersedersOnlyAsync(exerciseId, products, now, cancellationToken);
         var resolved = WeatherTimelineCandidates.Resolve(
-            [.. products.Select(entry => (entry.Product!, WeatherTimelineCandidates.CanSupersede(entry.Row, now)))], [], now);
+            [.. products.Select(entry => (entry.Product!, WeatherTimelineCandidates.CanSupersede(entry.Row, now)))], supersedersOnly, now);
         var states = products
             .Select((entry, index) => (entry.Row.Id, Resolution: resolved[index]))
             .ToDictionary(pair => pair.Id, pair => pair.Resolution);
@@ -191,6 +193,61 @@ public sealed partial class WeatherTimelineService
             Items = items,
             Truncated = truncated,
         });
+    }
+
+    /// <summary>
+    /// The staff columns of the exercise's weather items from <paramref name="source"/> (products, plus forecasts when asked),
+    /// joined to their outlet, newest-created first. The central exercise + soft-delete filter applies and the exercise
+    /// predicate is restated.
+    /// </summary>
+    private IQueryable<WeatherTimelineRow> RowQuery(IQueryable<ContentItem> source, Guid exerciseId, bool includeForecasts) =>
+        from item in source.AsNoTracking()
+        join outlet in _db.Outlets.AsNoTracking() on item.OutletId equals outlet.Id
+        where item.ExerciseId == exerciseId
+            && item.ChannelId == ChannelVocabulary.Weather
+            && (item.Kind == ChannelVocabulary.KindWeatherProduct || (includeForecasts && item.Kind == ChannelVocabulary.KindForecast))
+        orderby item.CreatedScenarioTime descending, item.Id
+        select new WeatherTimelineRow(
+            item.Id,
+            item.ChannelId,
+            item.Kind,
+            item.OutletId,
+            outlet.Slug,
+            item.Slug,
+            item.Status,
+            item.Headline,
+            item.PayloadJson,
+            item.ScheduledScenarioTime,
+            item.PublishedScenarioTime,
+            item.CreatedScenarioTime,
+            item.Origin,
+            item.InjectId,
+            item.LastError,
+            outlet.Enabled && outlet.ChannelId == ChannelVocabulary.Weather);
+
+    /// <summary>
+    /// Story 03's step 3 (<see cref="WeatherCandidateQueries.SupersederSource"/> plus the exact
+    /// <see cref="WeatherCandidateQueries.IsSupersederOf"/>): every product naming a listed product's permalink that is not
+    /// listed itself and may supersede. ONE query, bounded by the products that name a listed one.
+    /// </summary>
+    private async Task<IReadOnlyList<WeatherProductCandidate>> SupersedersOnlyAsync(
+        Guid exerciseId, IReadOnlyList<Entry> products, DateTimeOffset? now, CancellationToken cancellationToken)
+    {
+        if (products.Count == 0)
+        {
+            return [];
+        }
+
+        var listed = products.Select(entry => entry.Row.Id).ToHashSet();
+        var permalinks = products.Select(entry => entry.Product!.Source.Permalink).ToHashSet(StringComparer.Ordinal);
+        var rows = await RowQuery(WeatherCandidateQueries.SupersederSource(_db, permalinks), exerciseId, includeForecasts: false)
+            .ToListAsync(cancellationToken);
+        return [.. rows
+            .Where(row => !listed.Contains(row.Id)
+                && WeatherTimelineCandidates.CanSupersede(row, now)
+                && WeatherCandidateQueries.IsSupersederOf(row.PayloadJson, permalinks))
+            .Select(row => WeatherSiteResolver.ReadProduct(WeatherTimelineCandidates.Source(row, _descriptors, _logger)))
+            .OfType<WeatherProductCandidate>()];
     }
 
     /// <summary>
@@ -242,7 +299,7 @@ public sealed partial class WeatherTimelineService
     private static WeatherTimelineItemDto ToDto(Entry entry, DateTimeOffset? time, WeatherResolvedProduct? resolution, DateTimeOffset? now)
     {
         var row = entry.Row;
-        var flags = new List<string>(2);
+        var flags = new List<string>(3);
         if (IsManual(row))
         {
             flags.Add(WeatherTimelineFlags.Manual);
@@ -251,6 +308,11 @@ public sealed partial class WeatherTimelineService
         if (IsAheadOfClock(row, now))
         {
             flags.Add(WeatherTimelineFlags.AheadOfClock);
+        }
+
+        if (!row.OutletEnabled)
+        {
+            flags.Add(WeatherTimelineFlags.DisabledOutlet);
         }
 
         return new WeatherTimelineItemDto

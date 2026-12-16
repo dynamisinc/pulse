@@ -66,6 +66,7 @@ describe('weather timeline contract (story 05)', () => {
     expect(isWeatherTimelineDto({ ...TIMELINE, nowScenarioTime: null, items: [] })).toBe(true)
     expect(isWeatherTimelineItemDto({ ...PRODUCT, status: 'draft', scenarioTime: null, flags: [] })).toBe(true)
     expect(isWeatherTimelineItemDto({ ...PRODUCT, flags: ['ahead_of_clock'] })).toBe(true)
+    expect(isWeatherTimelineItemDto({ ...PRODUCT, flags: ['manual', 'disabled_outlet'] })).toBe(true)
   })
 
   it.each([

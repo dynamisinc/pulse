@@ -47,7 +47,7 @@ public sealed class WeatherTimelineContractParityTests
     {
         var list = Regex.Match(TimelineTs.Value, @"WEATHER_TIMELINE_FLAGS = \[(?<body>[^\]]*)\]");
         Regex.Matches(list.Groups["body"].Value, "'(?<flag>[a-z_]+)'").Select(m => m.Groups["flag"].Value)
-            .Should().Equal(WeatherTimelineFlags.Manual, WeatherTimelineFlags.AheadOfClock);
+            .Should().Equal(WeatherTimelineFlags.Manual, WeatherTimelineFlags.AheadOfClock, WeatherTimelineFlags.DisabledOutlet);
     }
 
     private static object Sample(string shape) => shape switch

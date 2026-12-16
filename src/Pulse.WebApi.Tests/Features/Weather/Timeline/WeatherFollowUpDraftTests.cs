@@ -54,6 +54,21 @@ public sealed class WeatherFollowUpDraftTests
         behind.Payload["expiresScenarioTime"]!.GetValue<string>().Should().Be("2026-12-02T21:00:00.0000000+00:00");
     }
 
+    [Theory]
+    [InlineData(WeatherVocabulary.ActionUpdate, "2026-12-02T16:00:00Z")]
+    [InlineData(WeatherVocabulary.ActionUpgrade, "2026-12-02T16:00:00Z")]
+    [InlineData(WeatherVocabulary.ActionCancel, "2026-12-02T14:00:00.0000000+00:00")]
+    public void AFollowUpOfAPendingProduct_KeepsItsLaterStart_ExceptACancel(string action, string effective)
+    {
+        var pending = Payload("watch") with { EffectiveScenarioTime = "2026-12-02T16:00:00Z" };
+
+        var draft = WeatherFollowUpDraft.Build(Original(), pending, action, Now);
+
+        draft.Payload["effectiveScenarioTime"]!.GetValue<string>().Should().Be(effective,
+            "effective = max(now, the original's effective) for an update or upgrade (Gate 1 L-3); a cancel takes effect now");
+        draft.Payload["expiresScenarioTime"]!.GetValue<string>().Should().Be("2026-12-02T19:00:00Z");
+    }
+
     [Fact]
     public void WithNoKnownScenarioNow_TheOriginalsTimesAreKept_NeverTheWallClock()
     {
@@ -74,7 +89,7 @@ public sealed class WeatherFollowUpDraftTests
         draft.BodyHtml.Should().Be(WeatherFollowUpDraft.CancelledBody);
         draft.Payload["productType"]!.GetValue<string>().Should().Be(productType);
         draft.Payload["delivery"]!["raiseAlert"]!.GetValue<bool>().Should().BeFalse();
-        (draft.Payload["ibw"] is not null).Should().Be(keepsIbw, "the contract requires the IBW on every warning (story 01)");
+        (draft.Payload["ibw"] is not null).Should().Be(keepsIbw, "a published warning carries its IBW (story 01, as amended by Gate 1 M-1)");
     }
 
     [Fact]

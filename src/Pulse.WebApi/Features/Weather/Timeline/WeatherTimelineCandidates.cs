@@ -14,8 +14,10 @@ using Pulse.WebApi.Features.Weather.Read;
 /// Story 03 resolves over PUBLISHED, in-time candidates only. The timeline also lists drafts, scheduled, retracted and
 /// ahead-of-clock items, so each listed product carries whether it may act as a superseder: only a <c>published</c> item
 /// whose publish instant is at or before scenario now (or any published item when now is unknown) may retire another, the
-/// same rule the site applies (a retracted superseder un-supersedes, one published after now supersedes nothing yet). Any
-/// other item is listed with its supersession link blanked for the resolver only, so it is resolved but retires nothing.
+/// same rule the site applies (a retracted superseder un-supersedes, one published after now supersedes nothing yet), and
+/// only from an ENABLED weather outlet (the site reads only <c>outlet.Enabled &amp;&amp; outlet.ChannelId == weather</c>,
+/// Gate 1 M-3). Any other item is listed with its supersession link blanked for the resolver only, so it is resolved but
+/// retires nothing.
 /// </remarks>
 internal static class WeatherTimelineCandidates
 {
@@ -57,7 +59,7 @@ internal static class WeatherTimelineCandidates
             Slug = row.OutletSlug,
             Name = string.Empty,
             SkinKey = string.Empty,
-            Enabled = true,
+            Enabled = row.OutletEnabled,
         };
 
         return new WeatherSiteCandidate(
@@ -68,7 +70,10 @@ internal static class WeatherTimelineCandidates
             ParticipantPayloadProjection.Project(descriptors, item, logger));
     }
 
-    /// <summary>Whether the row may retire another product: published, and at or before scenario now when now is known.</summary>
+    /// <summary>
+    /// Whether the row may retire another product: published, at or before scenario now when now is known, and in an enabled
+    /// weather outlet (the outlets the site reads).
+    /// </summary>
     /// <param name="row">The row.</param>
     /// <param name="now">The scenario now, or null.</param>
     /// <returns>True when it is a supersession candidate.</returns>
@@ -76,6 +81,7 @@ internal static class WeatherTimelineCandidates
     {
         ArgumentNullException.ThrowIfNull(row);
         return row.Status == ChannelVocabulary.StatusPublished
+            && row.OutletEnabled
             && row.Published is { } published
             && (now is not { } at || published <= at);
     }
@@ -123,6 +129,7 @@ internal static class WeatherTimelineCandidates
 /// <param name="Origin">The item's origin.</param>
 /// <param name="InjectId">The inject that published it, if any.</param>
 /// <param name="LastError">The last scheduled-publish refusal.</param>
+/// <param name="OutletEnabled">Whether the outlet is an enabled weather outlet (one the site reads).</param>
 internal sealed record WeatherTimelineRow(
     Guid Id,
     string ChannelId,
@@ -138,4 +145,5 @@ internal sealed record WeatherTimelineRow(
     DateTimeOffset Created,
     string Origin,
     Guid? InjectId,
-    string? LastError);
+    string? LastError,
+    bool OutletEnabled);

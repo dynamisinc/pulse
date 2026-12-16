@@ -25,14 +25,16 @@ using Pulse.WebApi.Features.Weather.Read;
 /// </para>
 /// <para>
 /// <b>Invalid transitions are <c>409</c></b>: the original is not <c>published</c> (a draft, scheduled or retracted item), its
-/// stored payload does not read, it is itself a <c>cancel</c> notice, it is <c>cancelled</c> or <c>expired</c> at scenario
-/// now (story 03's state rule through <see cref="WeatherTimelineCandidates"/>, so the helper and the site agree), or the
-/// action is <c>upgrade</c> on a warning.
+/// stored payload does not read, it is itself a <c>cancel</c> notice, it was published after scenario now (a backward jump),
+/// it is <c>cancelled</c> or <c>expired</c> at scenario now (story 03's state rule through
+/// <see cref="WeatherTimelineCandidates"/>, so the helper and the site agree), an update or upgrade has already replaced it
+/// (follow up the current product, so a chain never splits), or the action is <c>upgrade</c> on a warning.
 /// </para>
 /// <para>
 /// <b>Validation is the funnel's.</b> The draft goes through the kind's <c>ValidatePayloadAsync</c> like any other write; a
-/// refusal there (for example an upgrade of a watch that has no IBW block, which a warning requires) is the funnel's
-/// <c>400</c> with its field messages. <b>Telemetry</b> is the funnel's too: the helper adds no event of its own.
+/// refusal there is the funnel's <c>400</c>. A warning DRAFT may lack its IBW block (Tom's decision, Gate 1 M-1), so an
+/// upgrade of a watch with no IBW is a draft to fill in; the IBW is required when it is scheduled or published.
+/// <b>Telemetry</b> is the funnel's too: the helper adds no event of its own.
 /// </para>
 /// </remarks>
 public sealed class WeatherIssueUpdateService
@@ -60,6 +62,13 @@ public sealed class WeatherIssueUpdateService
 
     /// <summary>The 409 for an upgrade of a warning.</summary>
     public const string UpgradeWarningMessage = "A warning cannot be upgraded.";
+
+    /// <summary>The 409 for a product an update or upgrade has already replaced (Gate 1 H-1): follow the current one up.</summary>
+    public const string ReplacedMessage = "This product has been replaced. Follow up the current product instead.";
+
+    /// <summary>The 409 for a product published after scenario now (a backward jump, Gate 1 M-2).</summary>
+    public const string AheadOfClockMessage =
+        "This product is ahead of the scenario clock; it can't be followed up until the clock reaches it.";
 
     private readonly PulseDbContext _db;
     private readonly IExerciseContext _exerciseContext;
@@ -140,7 +149,12 @@ public sealed class WeatherIssueUpdateService
                     && item.ExerciseId == exerciseId
                     && item.ChannelId == ChannelVocabulary.Weather
                     && item.Kind == ChannelVocabulary.KindWeatherProduct
-                select new { item, OutletSlug = outlet.Slug })
+                select new
+                {
+                    item,
+                    OutletSlug = outlet.Slug,
+                    OutletEnabled = outlet.Enabled && outlet.ChannelId == ChannelVocabulary.Weather,
+                })
             .FirstOrDefaultAsync(cancellationToken);
         if (loaded is null)
         {
@@ -157,7 +171,7 @@ public sealed class WeatherIssueUpdateService
         var product = WeatherKindSupport.TryParseObject(original.PayloadJson) is { } stored
             ? WeatherPayloadReader.ReadProduct(stored, fromStore: true, [])
             : null;
-        var row = ToRow(original, loaded.OutletSlug);
+        var row = ToRow(original, loaded.OutletSlug, loaded.OutletEnabled);
         var candidate = WeatherSiteResolver.ReadProduct(WeatherTimelineCandidates.Source(row, _descriptors, _logger));
         if (product is null || candidate is null)
         {
@@ -171,9 +185,15 @@ public sealed class WeatherIssueUpdateService
 
         var now = _clock.CurrentScenarioTime(exerciseId)
             ?? (await _exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
+        if (now is { } scenarioNow && original.PublishedScenarioTime > scenarioNow)
+        {
+            return WeatherTimelineResult.Conflict<ChannelContentStaffDto>(AheadOfClockMessage);
+        }
+
         var superseders = await SupersedersAsync(exerciseId, candidate, now, cancellationToken);
-        var state = WeatherTimelineCandidates.Resolve(
-            [(candidate, WeatherTimelineCandidates.CanSupersede(row, now))], superseders, now)[0].State;
+        var resolution = WeatherTimelineCandidates.Resolve(
+            [(candidate, WeatherTimelineCandidates.CanSupersede(row, now))], superseders, now)[0];
+        var state = resolution.State;
         if (state == WeatherVocabulary.StateCancelled)
         {
             return WeatherTimelineResult.Conflict<ChannelContentStaffDto>(CancelledMessage);
@@ -182,6 +202,11 @@ public sealed class WeatherIssueUpdateService
         if (state == WeatherVocabulary.StateExpired)
         {
             return WeatherTimelineResult.Conflict<ChannelContentStaffDto>(ExpiredMessage);
+        }
+
+        if (resolution.SupersededBy is not null)
+        {
+            return WeatherTimelineResult.Conflict<ChannelContentStaffDto>(ReplacedMessage);
         }
 
         if (action == WeatherVocabulary.ActionUpgrade && product.ProductType == WeatherVocabulary.ProductWarning)
@@ -203,8 +228,8 @@ public sealed class WeatherIssueUpdateService
 
     /// <summary>
     /// Every published product that names the original's permalink (story 03's superseder source, the same SQL safe superset
-    /// and exact in-memory rule), at or before scenario now when known, and not the original itself. ONE query, bounded by
-    /// the products that name this one permalink.
+    /// and exact in-memory rule), in an enabled weather outlet (the outlets the site reads, Gate 1 M-3), at or before scenario
+    /// now when known, and not the original itself. ONE query, bounded by the products that name this one permalink.
     /// </summary>
     private async Task<IReadOnlyList<WeatherProductCandidate>> SupersedersAsync(
         Guid exerciseId, WeatherProductCandidate original, DateTimeOffset? now, CancellationToken cancellationToken)
@@ -219,6 +244,8 @@ public sealed class WeatherIssueUpdateService
                 && item.Kind == ChannelVocabulary.KindWeatherProduct
                 && item.Status == ChannelVocabulary.StatusPublished
                 && item.PublishedScenarioTime != null
+                && outlet.Enabled
+                && outlet.ChannelId == ChannelVocabulary.Weather
             select new { item, OutletSlug = outlet.Slug };
         if (now is { } at)
         {
@@ -229,11 +256,11 @@ public sealed class WeatherIssueUpdateService
         return [.. rows
             .Where(pair => WeatherCandidateQueries.IsSupersederOf(pair.item.PayloadJson, permalinks))
             .Select(pair => WeatherSiteResolver.ReadProduct(
-                WeatherTimelineCandidates.Source(ToRow(pair.item, pair.OutletSlug), _descriptors, _logger)))
+                WeatherTimelineCandidates.Source(ToRow(pair.item, pair.OutletSlug, outletEnabled: true), _descriptors, _logger)))
             .OfType<WeatherProductCandidate>()];
     }
 
-    private static WeatherTimelineRow ToRow(Data.Entities.ContentItem item, string outletSlug) => new(
+    private static WeatherTimelineRow ToRow(Data.Entities.ContentItem item, string outletSlug, bool outletEnabled) => new(
         item.Id,
         item.ChannelId,
         item.Kind,
@@ -248,5 +275,6 @@ public sealed class WeatherIssueUpdateService
         item.CreatedScenarioTime,
         item.Origin,
         item.InjectId,
-        item.LastError);
+        item.LastError,
+        outletEnabled);
 }

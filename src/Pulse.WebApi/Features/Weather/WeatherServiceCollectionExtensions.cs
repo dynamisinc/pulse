@@ -28,6 +28,10 @@ public static class WeatherServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentKindDescriptor, WeatherProductDescriptor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentKindDescriptor, ForecastDescriptor>());
 
+        // Story 05 Gate 1 M-1 (amends story 01): a warning may be DRAFTED without its IBW, but this FC-7 publish gate holds its
+        // publish or schedule until the IBW is filled in. TryAddEnumerable: idempotent.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishGate, WeatherWarningIbwPublishGate>());
+
         // Story 02: the zone model. The catalog backs story 01's zone validation; the service backs /api/weather/zones*.
         // Both scoped, over the request's PulseDbContext. ExerciseFactsReader is AddChannels()'s too (TryAdd: no double).
         services.TryAddScoped<IWeatherZoneCatalog, WeatherZoneCatalog>();

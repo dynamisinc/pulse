@@ -20,8 +20,11 @@
  *    pair only.
  *  - `flags`: `manual` = published ad hoc, not by its schedule or an inject;
  *    `ahead_of_clock` = published after scenario now (a backward jump), which
- *    the participant site leaves out.
- *  - `truncated` is true only past the server cap (the oldest-created dropped).
+ *    the participant site leaves out; `disabled_outlet` = its outlet is
+ *    disabled, so the site does not show it and it retires nothing.
+ *  - `truncated` is true only past the server cap on forecasts and expired
+ *    products (the oldest-created dropped); products not yet expired are never
+ *    capped.
  *
  * STAFF world only (it carries status, wall clock and supersession ids). Guards
  * fail CLOSED; extra keys are tolerated so the contract can grow additively.
@@ -44,7 +47,7 @@ import type {
   WeatherProductType,
 } from './vocabulary'
 
-export const WEATHER_TIMELINE_FLAGS = ['manual', 'ahead_of_clock'] as const
+export const WEATHER_TIMELINE_FLAGS = ['manual', 'ahead_of_clock', 'disabled_outlet'] as const
 export type WeatherTimelineFlag = (typeof WEATHER_TIMELINE_FLAGS)[number]
 
 /** The newest published, in-time superseder of a product. */

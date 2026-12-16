@@ -7,7 +7,11 @@
  *   POST /api/weather/products/{id}/issue-update   body { action: update | upgrade | cancel }
  *   -> 200 ChannelContentStaffDto   a DRAFT pre-filled from the original; it never publishes
  *   -> 409                          an invalid transition (upgrade of a warning; any action on an
- *                                   expired, cancelled or retracted product)
+ *                                   expired, cancelled, replaced, retracted or ahead-of-clock
+ *                                   product); its `detail` is a readable sentence and is shown
+ *   -> 400 / other                  a fixed message: a validation detail can name a field
+ *                                   path (`payload.ibw: ...`), which is not for people, so it
+ *                                   is never shown
  *
  * The story-05 server route is not live yet, so with mock data on (`USE_MOCK_DATA`, the one flip
  * point every service uses) the helper is answered by the in-memory content mock: it applies the
@@ -39,7 +43,8 @@ export class IssueUpdateError extends Error {
 }
 
 const MESSAGES: Readonly<Record<IssueUpdateErrorKind, string>> = {
-  conflict: 'That follow-up no longer applies to this product (it may be expired, cancelled or already replaced).',
+  conflict:
+    'That follow-up no longer applies to this product (it may be expired, cancelled or already replaced).',
   'not-found': 'That product could not be found.',
   forbidden: 'Only a controller can issue a follow-up.',
   failed: 'The follow-up could not be created. Try again.',
@@ -61,7 +66,10 @@ function toError(error: unknown): IssueUpdateError {
   const kind: IssueUpdateErrorKind = status === 409 ? 'conflict'
     : status === 404 ? 'not-found'
       : status === 401 || status === 403 ? 'forbidden' : 'failed'
-  return new IssueUpdateError(kind, problemDetail(error) ?? MESSAGES[kind])
+  // Only a 409's detail is shown (the server's readable transition sentence); anything else
+  // gets the fixed message, so a raw field path (`payload.ibw: ...`) never reaches the screen.
+  const detail = kind === 'conflict' ? problemDetail(error) : null
+  return new IssueUpdateError(kind, detail ?? MESSAGES[kind])
 }
 
 type Created = Promise<ChannelContentStaffDto>

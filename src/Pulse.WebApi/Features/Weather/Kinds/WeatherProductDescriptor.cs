@@ -54,7 +54,9 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
         ArgumentNullException.ThrowIfNull(context);
 
         var errors = new List<string>();
-        var product = WeatherPayloadReader.ReadProduct(payload, fromStore: false, errors);
+        // A warning DRAFT may lack its IBW (Gate 1 M-1); a scheduled or published write may not.
+        var product = WeatherPayloadReader.ReadProduct(
+            payload, fromStore: false, errors, warningNeedsIbw: context.TargetStatus != ChannelVocabulary.StatusDraft);
         if (product is null)
         {
             return PayloadValidationResult.Invalid(errors[0], [.. errors.Skip(1)]);

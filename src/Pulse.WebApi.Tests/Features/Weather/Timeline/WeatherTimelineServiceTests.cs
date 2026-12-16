@@ -233,6 +233,70 @@ public sealed class WeatherTimelineServiceTests : IDisposable
         timeline.Items[0].ScenarioTime.Should().Be(Iso(T0.AddMinutes(1)), "the oldest-created item is the one left out");
     }
 
+    [Fact]
+    public async Task AC1_AWarningCreatedAtSetup_StaysListedInForce_PastTheCap()
+    {
+        var a = _harness.NewExercise();
+        var warning = Seed(a, Product, Warning(), "setup-warning", T0.AddHours(-1));
+        var watch = Seed(a, Product, Watch(), "setup-watch", T0.AddMinutes(-58));
+        // An early cancel that has itself expired: older-created than every forecast, so past the cap (Gate 1 H-2).
+        Seed(a, Product, Watch(effective: T0.AddMinutes(-56), expires: T0.AddMinutes(-50), action: "cancel", supersedes: watch),
+            "early-cancel", T0.AddMinutes(-56));
+        using (var db = _harness.Db(a))
+        {
+            var outletId = db.Outlets.Single().Id;
+            for (var i = 0; i <= WeatherTimelineService.MaxItems; i++)
+            {
+                db.ContentItems.Add(WeatherReadRows.Item(
+                    a, outletId, Forecast, WeatherReadRows.Forecast("north", 50), $"forecast-{i}", T0.AddMinutes(-40).AddSeconds(i)));
+            }
+
+            db.SaveChanges();
+        }
+
+        var timeline = await TimelineAsync(a, T0);
+
+        timeline.Truncated.Should().BeTrue("more than MaxItems forecasts exist");
+        timeline.Items.Count(i => i.Kind == Forecast).Should().Be(WeatherTimelineService.MaxItems);
+        var listed = timeline.Items.ToDictionary(i => i.Id);
+        listed.Should().ContainKey(warning.Id.ToString(), "a product in force is never pushed out by later items");
+        listed[warning.Id.ToString()].State.Should().Be("active");
+        listed[watch.Id.ToString()].State.Should().Be("cancelled",
+            "its cancel is past the cap but is still loaded as a superseder, so the watch is not shown current");
+        listed[watch.Id.ToString()].SupersededBy!.Action.Should().Be("cancel");
+    }
+
+    [Fact]
+    public async Task AC1_ADraftOrScheduledSuperseder_RetiresNothing()
+    {
+        var a = _harness.NewExercise();
+        var watch = Seed(a, Product, Watch(), "watch", T0.AddHours(-1));
+        Seed(a, Product, Watch(action: "cancel", supersedes: watch), "draft-cancel", T0.AddMinutes(-10), ChannelVocabulary.StatusDraft);
+        Seed(a, Product, Warning(action: "upgrade", supersedes: watch), "scheduled-upgrade", T0.AddMinutes(-5), ChannelVocabulary.StatusScheduled);
+
+        var item = (await TimelineAsync(a, T0)).Items.Single(i => i.Id == watch.Id.ToString());
+
+        item.State.Should().Be("active", "only a published superseder can cancel (D-03-2)");
+        item.SupersededBy.Should().BeNull("a draft or scheduled follow-up retires nothing until it is published");
+    }
+
+    [Fact]
+    public async Task AC1_AnUpdateInADisabledOutlet_RetiresNothing_AndIsFlagged()
+    {
+        var a = _harness.NewExercise();
+        var stormDesk = _harness.AddOutlet(a, "storm-desk", enabled: false);
+        var watch = Seed(a, Product, Watch(), "watch", T0.AddHours(-1));
+        var cancel = _harness.AddItem(a, Product, Watch(action: "cancel", supersedes: watch), "disabled-cancel", T0.AddMinutes(-10),
+            outlet: stormDesk, configure: item => item.LastError = null);
+
+        var items = (await TimelineAsync(a, T0)).Items.ToDictionary(i => i.Id);
+
+        items[watch.Id.ToString()].State.Should().Be("active", "the site does not read a disabled outlet (Gate 1 M-3)");
+        items[watch.Id.ToString()].SupersededBy.Should().BeNull();
+        items[watch.Id.ToString()].Flags.Should().BeEmpty();
+        items[cancel.Id.ToString()].Flags.Should().Equal([WeatherTimelineFlags.DisabledOutlet], "staff see why it retires nothing");
+    }
+
     // ---- AC-2 Manual override is visible ----------------------------------------------------------------
 
     [Fact]
@@ -383,7 +447,7 @@ public sealed class WeatherTimelineServiceTests : IDisposable
 
     private static WeatherTimelineRow Row(string status, DateTimeOffset? published, DateTimeOffset? scheduled = null) => new(
         Guid.NewGuid(), ChannelVocabulary.Weather, Forecast, Guid.NewGuid(), "weather-desk", "slug", status, "Headline", "{}",
-        scheduled, published, T0.AddHours(-1), ChannelVocabulary.OriginController, null, null);
+        scheduled, published, T0.AddHours(-1), ChannelVocabulary.OriginController, null, null, OutletEnabled: true);
 
     private ContentItem Seed(
         Guid exerciseId,

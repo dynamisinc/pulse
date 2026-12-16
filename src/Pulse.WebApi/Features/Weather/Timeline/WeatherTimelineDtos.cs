@@ -97,8 +97,9 @@ public sealed record WeatherTimelineItemDto
     public required string? LastError { get; init; }
 
     /// <summary>
-    /// Markers, each a lowercase literal: <c>manual</c> (published ad hoc, not by its schedule or an inject) and
-    /// <c>ahead_of_clock</c> (published after scenario now, after a backward jump, so the site leaves it out).
+    /// Markers, each a lowercase literal: <c>manual</c> (published ad hoc, not by its schedule or an inject),
+    /// <c>ahead_of_clock</c> (published after scenario now, after a backward jump, so the site leaves it out) and
+    /// <c>disabled_outlet</c> (its outlet is disabled, so the site does not show it and it retires nothing).
     /// </summary>
     [JsonPropertyName("flags")]
     public required IReadOnlyList<string> Flags { get; init; }
@@ -135,4 +136,7 @@ public static class WeatherTimelineFlags
 
     /// <summary>Published after scenario now (a backward jump): the site excludes it until the clock reaches it again.</summary>
     public const string AheadOfClock = "ahead_of_clock";
+
+    /// <summary>In a disabled outlet: the site does not read it, so it is not shown there and supersedes nothing (Gate 1 M-3).</summary>
+    public const string DisabledOutlet = "disabled_outlet";
 }

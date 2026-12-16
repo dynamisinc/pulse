@@ -12,6 +12,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Weather;
+using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -43,6 +44,8 @@ public sealed class WeatherIssueUpdateServiceTests : IDisposable
                 _staff.Present ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = StaffUserId } : null));
         });
 
+        // Production wires AddWeather()'s publish gate through DI; the harness supplies its gate list explicitly (Gate 1 M-1).
+        _funnel.Gates.Add(new WeatherWarningIbwPublishGate());
         _weatherOutletId = SeedWeather(_funnel.ExerciseId);
         _otherWeatherOutletId = SeedWeather(_funnel.OtherExerciseId);
         _funnel.Clock.Start(_funnel.ExerciseId, Start, TimeZoneInfo.Utc);
@@ -123,15 +126,71 @@ public sealed class WeatherIssueUpdateServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AC3_UpgradeOfAWatchWithNoIbw_IsTheFunnelsValidation400()
+    public async Task AC3_UpgradeOfAWatchWithNoIbw_IsAWarningDraftToFillIn_WhosePublishIsHeldUntilTheIbwIsFilled()
     {
         var watch = await PublishedAsync(Product("watch"));
 
         var result = await IssueAsync(watch, "upgrade");
 
-        result.Outcome.Should().Be(WeatherTimelineOutcome.Invalid, "a warning needs its IBW block (story 01); the helper does not invent one");
-        result.Errors.Should().Contain(e => e.Contains("payload.ibw", StringComparison.Ordinal));
-        (await WeatherItemCountAsync()).Should().Be(1, "nothing was created beyond the original");
+        // Tom's decision (Gate 1 M-1): a warning needs its IBW at publish, not on a draft.
+        result.Outcome.Should().Be(WeatherTimelineOutcome.Ok, string.Join("; ", result.Errors));
+        var draft = result.Value!;
+        draft.Status.Should().Be(ChannelVocabulary.StatusDraft);
+        draft.Payload["productType"]!.GetValue<string>().Should().Be("warning");
+        draft.Payload["ibw"].Should().BeNull("the helper does not invent an IBW; the controller fills it in");
+        var id = Guid.Parse(draft.Id);
+
+        using (var scope = _funnel.InA())
+        {
+            var publish = await scope.Funnel.PublishAsync(id, null, FunnelHarness.Controller);
+            publish.Outcome.Should().Be(ContentPublishOutcome.Held);
+            publish.Errors.Should().Equal(WeatherWarningIbwPublishGate.PublishMessage);
+            var schedule = await scope.Funnel.ScheduleAsync(id, "2026-12-02T16:00:00Z", null, FunnelHarness.Controller);
+            schedule.Outcome.Should().Be(ContentPublishOutcome.Held);
+            schedule.Errors.Should().Equal(WeatherWarningIbwPublishGate.ScheduleMessage);
+        }
+
+        (await ItemAsync(id)).Status.Should().Be(ChannelVocabulary.StatusDraft, "a held publish changes nothing");
+
+        var filled = draft.Payload.DeepClone().AsObject();
+        filled["ibw"] = Ibw();
+        using (var scope = _funnel.InA())
+        {
+            var update = await scope.Funnel.UpdateDraftAsync(
+                id,
+                new ContentWriteRequest
+                {
+                    Kind = ChannelVocabulary.KindWeatherProduct,
+                    OutletId = _weatherOutletId.ToString(),
+                    Headline = draft.Headline,
+                    BodyHtml = draft.BodyHtml,
+                    Payload = filled,
+                    Version = draft.Version,
+                },
+                FunnelHarness.Controller);
+            update.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", update.Errors));
+        }
+
+        await PublishAsync(id);
+        (await ItemAsync(id)).Status.Should().Be(ChannelVocabulary.StatusPublished, "with its IBW filled in, the warning goes out");
+    }
+
+    [Fact]
+    public async Task AC3_UpdateOrUpgradeOfAPendingProduct_KeepsItsLaterStart_ACancelStartsNow()
+    {
+        var pending = Product("watch", ibw: true);
+        pending["effectiveScenarioTime"] = "2026-12-02T16:00:00Z";
+        var watch = await PublishedAsync(pending);
+
+        var update = (await IssueAsync(watch, "update")).Value!;
+        var upgrade = (await IssueAsync(watch, "upgrade")).Value!;
+        var cancel = (await IssueAsync(watch, "cancel")).Value!;
+
+        Instant(update.Payload["effectiveScenarioTime"]).Should().Be(new DateTimeOffset(2026, 12, 2, 16, 0, 0, TimeSpan.Zero),
+            "a follow-up never starts a pending product early (Gate 1 L-3)");
+        Instant(upgrade.Payload["effectiveScenarioTime"]).Should().Be(new DateTimeOffset(2026, 12, 2, 16, 0, 0, TimeSpan.Zero));
+        Instant(cancel.Payload["effectiveScenarioTime"]).Should().BeBefore(new DateTimeOffset(2026, 12, 2, 16, 0, 0, TimeSpan.Zero),
+            "a cancel takes effect at scenario now");
     }
 
     // ---- AC-3 invalid transitions are 409 ---------------------------------------------------------------
@@ -190,6 +249,69 @@ public sealed class WeatherIssueUpdateServiceTests : IDisposable
         onRetracted.Outcome.Should().Be(WeatherTimelineOutcome.Conflict);
         onRetracted.Errors.Should().Equal(WeatherIssueUpdateService.RetractedMessage);
         (await IssueAsync(draft, "update")).Errors.Should().Equal(WeatherIssueUpdateService.NotPublishedMessage);
+    }
+
+    [Fact]
+    public async Task AC3_ACancelOrUpgradeOfAProductAnUpdateHasReplaced_Is409_FollowUpTheCurrentOne()
+    {
+        var watch = await PublishedAsync(Product("watch", ibw: true));
+        var update = Guid.Parse((await IssueAsync(watch, "update")).Value!.Id);
+        await PublishAsync(update);
+
+        foreach (var action in new[] { "cancel", "upgrade", "update" })
+        {
+            var result = await IssueAsync(watch, action);
+            result.Outcome.Should().Be(WeatherTimelineOutcome.Conflict, action);
+            result.Errors.Should().Equal(WeatherIssueUpdateService.ReplacedMessage);
+        }
+
+        (await IssueAsync(update, "cancel")).Outcome.Should().Be(WeatherTimelineOutcome.Ok, "the current product is the one to follow up");
+    }
+
+    [Fact]
+    public async Task AC3_AnUnpublishedFollowUp_DoesNotReplaceTheOriginal()
+    {
+        var watch = await PublishedAsync(Product("watch", ibw: true));
+        (await IssueAsync(watch, "update")).Outcome.Should().Be(WeatherTimelineOutcome.Ok);
+
+        (await IssueAsync(watch, "cancel")).Outcome.Should().Be(WeatherTimelineOutcome.Ok, "a draft update retires nothing (D-03-2)");
+    }
+
+    [Fact]
+    public async Task AC3_AProductAheadOfTheScenarioClock_Is409()
+    {
+        var watch = await PublishedAsync(Product("watch"));
+        _funnel.Clock.Start(_funnel.ExerciseId, Start.AddMinutes(-30), TimeZoneInfo.Utc); // a backward jump
+
+        foreach (var action in new[] { "update", "upgrade", "cancel" })
+        {
+            var result = await IssueAsync(watch, action);
+            result.Outcome.Should().Be(WeatherTimelineOutcome.Conflict, action);
+            result.Errors.Should().Equal(WeatherIssueUpdateService.AheadOfClockMessage);
+        }
+
+        (await WeatherItemCountAsync()).Should().Be(1, "nothing was drafted");
+    }
+
+    [Fact]
+    public async Task AC3_AnUpdateInADisabledOutlet_RetiresNothing()
+    {
+        var watch = await PublishedAsync(Product("watch", ibw: true));
+        var stormDesk = AddWeatherOutlet(_funnel.ExerciseId, "storm-desk");
+        var update = Product("watch", ibw: true);
+        update["action"] = "update";
+        update["supersedesContentId"] = watch.ToString();
+        await PublishedAsync(update, outletId: stormDesk, headline: "Tornado Watch update");
+        using (var scope = _funnel.InA())
+        {
+            (await scope.Db.Outlets.SingleAsync(outlet => outlet.Id == stormDesk)).Enabled = false;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var result = await IssueAsync(watch, "cancel");
+
+        result.Outcome.Should().Be(WeatherTimelineOutcome.Ok,
+            "the site does not read a disabled outlet, so its update retires nothing and the original is still current (Gate 1 M-3)");
     }
 
     [Theory]
@@ -277,16 +399,30 @@ public sealed class WeatherIssueUpdateServiceTests : IDisposable
         };
         if (ibw || productType == "warning")
         {
-            payload["ibw"] = new JsonObject
-            {
-                ["what"] = "Radar-indicated rotation.",
-                ["where"] = "Northern Kestrel County.",
-                ["when"] = "Until 7 PM.",
-                ["impacts"] = "Flying debris.",
-            };
+            payload["ibw"] = Ibw();
         }
 
         return payload;
+    }
+
+    private static JsonObject Ibw() => new()
+    {
+        ["what"] = "Radar-indicated rotation.",
+        ["where"] = "Northern Kestrel County.",
+        ["when"] = "Until 7 PM.",
+        ["impacts"] = "Flying debris.",
+    };
+
+    private static DateTimeOffset Instant(JsonNode? node) =>
+        DateTimeOffset.Parse(node!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+
+    private Guid AddWeatherOutlet(Guid exerciseId, string slug)
+    {
+        using var scope = _funnel.In(exerciseId);
+        var outlet = ChannelRows.Outlet(exerciseId, slug, ChannelVocabulary.Weather);
+        scope.Db.Outlets.Add(outlet);
+        scope.Db.SaveChanges();
+        return outlet.Id;
     }
 
     private Guid SeedWeather(Guid exerciseId)
