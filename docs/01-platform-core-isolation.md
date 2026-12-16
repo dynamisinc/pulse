@@ -140,6 +140,18 @@ exercise management, and the OrgAdmin surface family, and is being built in para
 backlog. Read `exercise-isolation/11`'s own file for its current status rather than assuming
 "Deferred" still holds.
 
+### F1.8 Platform administration (Dynamis)
+
+Added 2026-12-16 for #896 (Tom, 2026-12-15: option 2). Closes the gap COR-077 left open: provisioning a new
+organization's first OrgAdmin in production happens on a screen, not through the bootstrap-secret ops route.
+Design: [`docs/design/PLATFORM-ADMIN.md`](design/PLATFORM-ADMIN.md). Stories: `docs/features/platform-admin/`.
+
+| ID | Requirement |
+|---|---|
+| COR-078 | **Platform scope:** a Dynamis platform admin authenticates (SSO with MFA) into a platform-scope session that belongs to no organization and no exercise, on a dedicated platform host. It reaches only the platform surface family; every organization-, exercise- and participant-scoped read or write fails closed for it, and no other session kind reaches the platform surface family. |
+| COR-079 | **Organization provisioning and management:** a platform admin can list organizations (with counts, never exercise names or content), create an organization with its first OrgAdmin invite, re-issue that first invite while the admin has never activated, and disable or re-enable an organization. Disabling revokes every session in the organization and refuses every sign-in to it until re-enabled; its data is kept. The bootstrap-secret ops routes remain as break-glass over the same services. |
+| COR-080 | **Platform audit:** every platform sign-in, refusal and action is recorded in an append-only platform audit trail with the actor, and every action that affects an organization is also recorded in that organization's own audit log, so a customer can see what Dynamis did to their organization. |
+
 ## 5. User experience
 
 **Participant first login.** A participant receives a URL and credentials from exercise staff. They log in on a clean, brandable login page (no Dynamis branding by default, no exercise pick list) and land in their exercise's world. The only reminder they're in an exercise is the compliance banner — thin, at the very top/bottom edge of the viewport, visually separate from the simulated apps, exactly like Looking Glass's green UNCLASSIFIED bars. Everything inside the frame is the fiction.

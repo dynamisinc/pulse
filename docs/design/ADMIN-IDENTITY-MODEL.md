@@ -4,6 +4,11 @@
 **Source:** [`NEXT-WAVE-SESSION-BRIEF.md`](../NEXT-WAVE-SESSION-BRIEF.md) Part B1 decisions and Part C2 "Phase A".
 **Consumers:** `identity-auth-roles`, `exercise-build-golive`, `persona-management`, `exercise-lifecycle-admin`,
 `easy-login`. Sessions B (tablet role guards) and C (engine schema timing) read §9.
+**Amended 2026-12-16 (#896, draft for sign-off):** a **platform scope above organizations** for Dynamis staff
+is designed in [`PLATFORM-ADMIN.md`](PLATFORM-ADMIN.md). It adds a fourth session kind (`platform`), a
+`PlatformAdmin` principal outside every tenant, an `/api/platform/*` route family on its own host, and a
+`platformAdmin` column in the role matrix (§1.2, §7, §8.2 below each carry a pointer). It changes nothing
+inside an organization.
 
 > **How to read this.** Each of the seven hard problems in C2 gets a section that does four things: it
 > states the current code (with file references), makes a **decision**, gives the reason, and lists any
@@ -153,6 +158,7 @@ Organization (+ Slug: new, unique; used in the staff console URL, §1.2)
 | `readonly` | the view-only code | the host's exercise | `participant`, IsReadOnly | must equal the host exercise (as today) |
 | `staff` | `Person` credentials + a staff-role `Enrollment` | the selected exercise | `Enrollment.Role` | none (as today) |
 | `staff` (**org scope**) | `Person` credentials with `OrgRole = orgAdmin` and no exercise selected | **null** | `orgAdmin` | none |
+| `platform` (**platform scope**, [PLATFORM-ADMIN §2.2](PLATFORM-ADMIN.md)) | an Entra ID token for a live `PlatformAdmin` (not a `Person`) | **null** (and no org) | `platformAdmin` | the platform host only |
 
 - `Session.ExerciseId` becomes **nullable**, and `Session.PersonId` is added. Null means org scope. That is
   structurally different from `Guid.Empty` (the "unresolved" sentinel the write-guard refuses), which is
@@ -634,6 +640,10 @@ foreign-exercise parent when the inject fires, so both reset and duplicate must 
 6. **Platform provisioning:** `POST /api/ops/organizations {name, adminEmail}`, gated by the bootstrap secret,
    creates the org and its first org admin `Person` and sends an invite. This is the only thing Dynamis does
    (B1 "org-admin self-service"). `bootstrap-exercise` stays non-production only.
+   **Amended (#896):** the same provisioning moves to a platform-admin console (`/api/platform/*`), with
+   list, re-issue and disable/enable; the ops routes stay as break-glass over the same services. See
+   [`PLATFORM-ADMIN.md`](PLATFORM-ADMIN.md) §6 and §8. A fourth route family, `/api/platform/*`, joins the
+   three above; it is reachable only by a `platform` session on the platform host.
 
 ---
 
@@ -658,6 +668,8 @@ email unique per org with the org slug; a nullable `Session.ExerciseId` for org 
 and per origin; one-offs as an `Enrollment` with no `PersonId`.
 
 ### 8.2 The role matrix (proved by a route × role matrix test in A1)
+*Amended (#896): a `platformAdmin` column is added in [PLATFORM-ADMIN §7.3](PLATFORM-ADMIN.md). It is refused
+on every row below; every role below gets the bare 404 on `/api/platform/*`.*
 Key: ✅ allowed · — refused (403; 404 where the bare-404 pattern applies) · *(L)* lifecycle-gated as well.
 
 | Capability | orgAdmin (org scope) | planner | controller | evaluator | participant / pio | readonly |
