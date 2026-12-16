@@ -5,6 +5,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
+using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Features.Weather.Zones;
@@ -37,6 +38,12 @@ public static class WeatherServiceCollectionExtensions
         // ParticipantContentProjector (AddContentRead()'s, TryAdd: no double) and reads the zones through WeatherZoneService.
         services.TryAddScoped<ParticipantContentProjector>();
         services.TryAddScoped<WeatherReadService>();
+
+        // Story 04: warning delivery. The planner turns the stored delivery block into the funnel's publish options (the
+        // product descriptor takes it through its optional constructor parameter, FC-7a step 3); the observer keeps the
+        // alert bar in agreement with the site across supersession, retract, restore and revise. Both scoped; TryAdd*.
+        services.TryAddScoped<IWeatherDeliveryPlanner, WeatherDeliveryPlanner>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishedObserver, WeatherPublishedObserver>());
         return services;
     }
 }

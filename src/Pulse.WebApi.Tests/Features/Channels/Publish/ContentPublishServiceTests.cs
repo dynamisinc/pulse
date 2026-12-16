@@ -762,6 +762,27 @@ public sealed class ContentPublishServiceTests
     }
 
     [Fact]
+    public async Task SkippedSideEffects_AreReportedVerbatim_NeverAttempted_AndNeverStored()
+    {
+        using var harness = FunnelHarness.Create();
+        var draft = await harness.CreateAsync();
+        var id = Guid.Parse(draft.Id);
+        harness.Article.Derive = _ => new PublishOptions { SkippedSideEffects = ["alert: skipped_stale. Too late."] };
+
+        using var scope = harness.InA();
+        var result = await scope.Funnel.PublishAsync(id, null, FunnelHarness.Controller);
+
+        result.Outcome.Should().Be(ContentPublishOutcome.Ok);
+        result.SideEffectWarnings.Should().Equal("alert: skipped_stale. Too late.");
+        harness.AlertRaiser!.Raised.Should().BeEmpty();
+        harness.PairedPoster!.Posts.Should().BeEmpty();
+        PublishOptionsResolver.Serialize(new PublishOptions { SkippedSideEffects = ["x"] }).Should().Be(
+            "{\"pairedPost\":null,\"alert\":null}", "the notes are server-internal: never part of the stored PublishOptionsJson");
+        PublishOptionsResolver.Deserialize("{\"skippedSideEffects\":[\"forged\"]}")!.SkippedSideEffects.Should().BeNull(
+            "and never read from a request body");
+    }
+
+    [Fact]
     public async Task OptionsOnTheCall_WinOverPersistedOnes_WithNoMerging()
     {
         using var harness = FunnelHarness.Create();

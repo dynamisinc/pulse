@@ -14,9 +14,12 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather;
 using Pulse.WebApi.Features.Weather.Contracts;
+using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Features.Weather.Zones;
+using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Weather.Kinds;
 
 /// <summary>
 /// Composition-root guard for the weather channel (FC-9.10; plain <see cref="FactAttribute"/>s, no Docker): boots the REAL
@@ -24,7 +27,8 @@ using Pulse.WebApi.Features.Weather.Zones;
 /// request scope; story 02's zone catalog and service resolve and its <c>/api/weather/zones*</c> routes are mapped once by
 /// <c>MapWeather()</c> and refuse an anonymous caller (the channel gate itself is proved on the real-SQL host); story 03's
 /// read service resolves and its <c>/api/weather/{site,summary}</c> routes are mapped once and refuse an anonymous caller.
-/// Later weather backend stories (04, 05, 15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
+/// Story 04's delivery planner is wired into the product kind and its lifecycle observer is registered.
+/// Later weather backend stories (05, 15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
 /// </summary>
 public sealed class WeatherCompositionRootWiringTests
 {
@@ -61,7 +65,33 @@ public sealed class WeatherCompositionRootWiringTests
         services.Count(d => d.ServiceType == typeof(IWeatherZoneCatalog)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherZoneService)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherReadService)).Should().Be(1);
+        services.Where(d => d.ServiceType == typeof(IWeatherDeliveryPlanner)).Select(d => d.ImplementationType)
+            .Should().Equal(typeof(WeatherDeliveryPlanner));
+        services.Where(d => d.ServiceType == typeof(IContentPublishedObserver)).Select(d => d.ImplementationType)
+            .Should().Equal(typeof(WeatherPublishedObserver));
         services.Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
+    }
+
+    [Fact]
+    public void ProgramCs_WiresTheDeliveryPlannerIntoTheProductKind_AndTheLifecycleObserver_Scoped()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scope = factory.Services.CreateScope();
+        var exerciseId = Guid.NewGuid();
+        ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = exerciseId;
+
+        scope.ServiceProvider.GetRequiredService<IWeatherDeliveryPlanner>().Should().BeOfType<WeatherDeliveryPlanner>();
+        scope.ServiceProvider.GetServices<IContentPublishedObserver>().OfType<WeatherPublishedObserver>()
+            .Should().ContainSingle("story 04's lifecycle observer is registered once");
+
+        var item = ChannelRows.ContentItem(exerciseId, Guid.NewGuid(), "tornado-warning-1");
+        item.ChannelId = ChannelVocabulary.Weather;
+        item.Kind = ChannelVocabulary.KindWeatherProduct;
+        item.PayloadJson = WeatherPayloads.Warning().ToJsonString();
+        var product = scope.ServiceProvider.GetServices<IContentKindDescriptor>().OfType<WeatherProductDescriptor>().Single();
+
+        product.ResolvePublishOptions(item)!.Alert!.Severity.Should().Be(
+            "emergency", "the descriptor resolves the planner from DI (FC-7a step 3), so a warning publishes with its alert");
     }
 
     [Fact]

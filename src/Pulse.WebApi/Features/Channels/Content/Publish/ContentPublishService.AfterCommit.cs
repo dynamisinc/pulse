@@ -111,6 +111,12 @@ public sealed partial class ContentPublishService
             return warnings;
         }
 
+        // A side effect the resolver chose not to request (e.g. weather's stale-on-jump guard) is reported, not attempted.
+        if (options.SkippedSideEffects is { Count: > 0 } skipped)
+        {
+            warnings.AddRange(skipped);
+        }
+
         var recorded = false;
         if (options.Alert is { } alert)
         {

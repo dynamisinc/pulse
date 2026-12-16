@@ -21,6 +21,15 @@ public sealed record PublishOptions
     /// <summary>Raise an alert pointing at the item (<see cref="IAlertRaiser"/>), or null.</summary>
     [JsonPropertyName("alert")]
     public PublishAlertOptions? Alert { get; init; }
+
+    /// <summary>
+    /// Side effects the resolver deliberately did NOT request, as readable notes the funnel reports verbatim in
+    /// <see cref="ContentPublishResult.SideEffectWarnings"/> (weather story 04: a product already expired when it publishes
+    /// raises no alert and makes no post, and says so). Additive and server-internal: never stored in
+    /// <c>PublishOptionsJson</c> and never read from a request body (<see cref="JsonIgnoreAttribute"/>).
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string>? SkippedSideEffects { get; init; }
 }
 
 /// <summary>The paired-post half of <see cref="PublishOptions"/>.</summary>
