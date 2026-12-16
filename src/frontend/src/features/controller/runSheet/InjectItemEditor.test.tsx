@@ -19,7 +19,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ThemeProvider } from '@mui/material/styles'
 import { cobraTheme } from '@/theme/cobraTheme'
-import { SEEDED_PERSONAS } from '@/features/personas'
+import { SEEDED_PERSONAS, type StaffPersona } from '@/features/personas'
 
 // Demo-feedback story 11 (DF-14): the console's write controls render only for a controller
 // session, and this suite mounts none, so the read-only gate is fixed to "controller" here.
@@ -358,14 +358,16 @@ describe('InjectItemEditor — the staff roster failed to load', () => {
   })
 
   it('keeps an ARCHIVED persona as the current value, marked in words, and does not offer others', () => {
-    const archived = { ...SEEDED_PERSONAS[0], archived: true }
-    const others = SEEDED_PERSONAS.slice(1)
+    const [first, second, ...rest] = SEEDED_PERSONAS
+    if (!first || !second) throw new Error('the seed cast needs at least two personas')
+    const archived: StaffPersona = { ...first, archived: true }
+    const others: StaffPersona[] = [second, ...rest]
     const item = makeItem({ id: 'inj-arch', posts: [makePost({ personaId: archived.id })] })
     renderEditor({
       mode: 'edit',
       item,
       items: [item],
-      personas: [archived, ...others, { ...others[0], id: 'persona-also-archived', archived: true }],
+      personas: [archived, ...others, { ...second, id: 'persona-also-archived', archived: true }],
     })
     expect(field(/^Persona/)).toHaveValue(archived.id)
     const labels = within(field(/^Persona/)).getAllByRole('option').map(o => o.textContent ?? '')

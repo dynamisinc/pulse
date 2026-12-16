@@ -245,6 +245,9 @@ public sealed class RosterWorkspace
         }
 
         // persona-management 01 (#53): an archived persona keeps its handle (so it matched) but is never bound to anyone.
+        // Known edge (accepted): a participant already bound to this persona through the archive/bind race (see
+        // PersonaLifecycleService.ArchiveAsync) gets this refusal on a re-upload of an unchanged row, not Unchanged;
+        // restoring the persona, or binding the row to another persona, clears it.
         if (org is { Archived: true })
         {
             return RosterRowOutcome.Failed(RosterRowFailure.Invalid, PersonaAdminMessages.PersonaArchived(org.Handle));
