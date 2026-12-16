@@ -1,0 +1,291 @@
+/**
+ * features/planner/components/PersonasPanel.tsx
+ * ---------------------------------------------------------------------------
+ * The planner "Personas" section of Exercise Settings (persona-management story 03, #55). STAFF
+ * world: COBRA components, FontAwesome only, MUI 9 `sx`-only. Self-contained (own hook, own
+ * states, no props), mounted from the page's `SECTIONS` registry like the other panels.
+ *
+ * WHAT IT DOES. Lists the personas of the planner's CURRENT exercise (`useStaffPersonas()`,
+ * exercise-scoped by the staff session, never another exercise's) in a dense table — avatar or
+ * initials, display name, @handle, type, verified and "created by staff" each as icon + WORDS
+ * (never colour alone, NFR-001) — with a filter box, a "New persona" button (the SAME
+ * `PersonaCreateButton` the console's Ctrl+K search uses) and a per-row "Edit" that opens the
+ * SAME `PersonaEditDialog` the console uses. A staff-created persona's handle is editable there
+ * until first use.
+ *
+ * Reuse, not a fork: both dialogs run their save flow through the hooks that invalidate the
+ * persona reads (so this list refreshes on its own) and emit the one `steering_action`. The
+ * console's active-persona context does not exist on this page; the hooks tolerate that
+ * (`useOptionalActivePersona`). The create/edit buttons hide for a session that cannot author
+ * content (`useCanEditContent`); the rows still list (read-only view).
+ *
+ * Successes are announced in a polite `role="status"` region; the dialogs own their own errors.
+ */
+
+import { useId, useMemo, useRef, useState } from 'react'
+import { Box, Stack, Typography } from '@mui/material'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import {
+  faCircleCheck,
+  faCircleNotch,
+  faCircleXmark,
+  faMagnifyingGlass,
+  faPenToSquare,
+  faTriangleExclamation,
+  faUserPen,
+  faUsers,
+} from '@fortawesome/free-solid-svg-icons'
+import CobraStyles from '@/theme/CobraStyles'
+import { useStaffPersonas, type StaffPersona } from '@/features/personas'
+import { useCanEditContent } from '@/features/controller/access/useCanControl'
+import { PersonaCreateButton, PersonaEditDialog } from '@/features/controller/personaEdit'
+import { PERSONA_TYPE_OPTIONS } from '@/features/controller/personaEdit/personaCreateForm'
+import { resolveSafeMediaUrl } from '@/features/social/components/media/safeMediaUrl'
+import { CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
+
+const TYPE_LABEL: Readonly<Record<string, string>> = Object.fromEntries(
+  PERSONA_TYPE_OPTIONS.map(option => [option.value, option.label]),
+)
+
+/** True when the persona matches the filter text (name, handle or type label). */
+function matches(persona: StaffPersona, query: string): boolean {
+  if (query === '') return true
+  const haystack = [
+    persona.displayName,
+    persona.handle,
+    TYPE_LABEL[persona.personaType] ?? persona.personaType,
+  ].join(' ').toLowerCase()
+  return haystack.includes(query)
+}
+
+/** Avatar image when there is a safe URL, else the persona's initials. Decorative. */
+function MiniAvatar({ persona }: { persona: StaffPersona }) {
+  const url = resolveSafeMediaUrl(persona.avatarUrl)
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        width: 28,
+        height: 28,
+        borderRadius: '50%',
+        overflow: 'hidden',
+        flex: 'none',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        bgcolor: 'grey.200',
+        color: 'text.primary',
+        fontSize: 11,
+        fontWeight: 700,
+      }}
+    >
+      {url !== undefined ? (
+        <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      ) : (
+        persona.initials
+      )}
+    </Box>
+  )
+}
+
+const CELL_SX = { padding: '6px 8px', borderBottom: '1px solid', borderColor: 'divider' } as const
+
+export function PersonasPanel() {
+  const headingId = useId()
+  const { personas, loading, error } = useStaffPersonas()
+  const canEdit = useCanEditContent()
+  const [filter, setFilter] = useState('')
+  const [announcement, setAnnouncement] = useState('')
+  const [editing, setEditing] = useState<StaffPersona | null>(null)
+  const tableRef = useRef<HTMLDivElement>(null)
+  const lastEditedId = useRef<string | null>(null)
+
+  const query = filter.trim().toLowerCase()
+  const rows = useMemo(
+    () => [...personas]
+      .filter(persona => matches(persona, query))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    [personas, query],
+  )
+
+  const closeEdit = () => {
+    setEditing(null)
+    // Focus returns to the row's Edit button (the dialog's own restore lands on <body> once the
+    // row re-renders after the save).
+    const id = lastEditedId.current
+    if (id !== null) {
+      queueMicrotask(() => {
+        tableRef.current
+          ?.querySelector<HTMLButtonElement>(`[data-testid="persona-row-edit-${CSS.escape(id)}"]`)
+          ?.focus()
+      })
+    }
+  }
+
+  return (
+    <Box
+      component="section"
+      aria-labelledby={headingId}
+      data-testid="personas-panel"
+      sx={{ padding: CobraStyles.Padding.MainWindow, maxWidth: 1040 }}
+    >
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+        <FontAwesomeIcon icon={faUsers} aria-hidden />
+        <Typography id={headingId} variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+          Personas
+        </Typography>
+      </Stack>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+        The accounts participants see in this exercise. A new persona appears for participants as
+        soon as you create it and is never voiced by the AI.
+      </Typography>
+
+      <Stack direction="row" sx={{ gap: 1.5, mt: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+        <CobraTextField
+          size="small"
+          placeholder="Filter by name, handle or type…"
+          autoComplete="off"
+          value={filter}
+          onChange={event => setFilter(event.target.value)}
+          sx={{ minWidth: 280 }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <Box component="span" aria-hidden sx={{ mr: 1, display: 'inline-flex', opacity: 0.6 }}>
+                  <FontAwesomeIcon icon={faMagnifyingGlass} size="xs" />
+                </Box>
+              ),
+            },
+            htmlInput: { 'aria-label': 'Filter personas', 'data-testid': 'personas-filter' },
+          }}
+        />
+        <Box sx={{ flex: 1 }} />
+        <PersonaCreateButton
+          label="New persona"
+          onCreated={created => setAnnouncement(`Created ${created.displayName} (@${created.handle}).`)}
+        />
+      </Stack>
+
+      <Box role="status" aria-live="polite" data-testid="personas-status" sx={{ mt: 1 }}>
+        {announcement !== '' ? (
+          <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
+            <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
+            <Typography variant="body2">{announcement}</Typography>
+          </Stack>
+        ) : null}
+      </Box>
+
+      {loading && personas.length === 0 ? (
+        <Stack role="status" direction="row" sx={{ gap: 1, mt: 2, alignItems: 'center' }}>
+          <FontAwesomeIcon icon={faCircleNotch} spin aria-hidden />
+          <Typography variant="body2">Loading personas&hellip;</Typography>
+        </Stack>
+      ) : error !== undefined && error !== null && personas.length === 0 ? (
+        <Stack
+          role="alert"
+          direction="row"
+          sx={{ gap: 1, mt: 2, color: 'notifications.errorText', alignItems: 'center' }}
+        >
+          <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
+          <Typography variant="body2">The persona list could not be loaded.</Typography>
+        </Stack>
+      ) : rows.length === 0 ? (
+        <Typography variant="body2" sx={{ mt: 2 }} data-testid="personas-empty">
+          {personas.length === 0
+            ? 'This exercise has no personas yet.'
+            : 'No personas match this filter.'}
+        </Typography>
+      ) : (
+        <Box ref={tableRef} sx={{ overflowX: 'auto', mt: 1 }}>
+          <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
+            <Box
+              component="caption"
+              sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
+                clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}
+            >
+              Personas in this exercise
+            </Box>
+            <thead>
+              <tr>
+                {['Persona', 'Handle', 'Type', 'Verified', 'Origin', ...(canEdit ? ['Actions'] : [])].map(h => (
+                  <Box
+                    component="th"
+                    scope="col"
+                    key={h}
+                    sx={{ ...CELL_SX, textAlign: 'left', fontSize: 12, fontWeight: 700 }}
+                  >
+                    {h}
+                  </Box>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(persona => (
+                <Box
+                  component="tr"
+                  key={persona.id}
+                  data-testid={`persona-row-${persona.id}`}
+                  sx={{ '& td, & th': CELL_SX, fontSize: 13 }}
+                >
+                  <Box component="th" scope="row" sx={{ textAlign: 'left', fontWeight: 600 }}>
+                    <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
+                      <MiniAvatar persona={persona} />
+                      <span>{persona.displayName}</span>
+                    </Stack>
+                  </Box>
+                  <td>@{persona.handle}</td>
+                  <td>{TYPE_LABEL[persona.personaType] ?? persona.personaType}</td>
+                  <td>
+                    <Stack direction="row" component="span" sx={{ gap: 0.5, alignItems: 'center' }}>
+                      <FontAwesomeIcon
+                        icon={persona.verified ? faCircleCheck : faCircleXmark}
+                        aria-hidden
+                      />
+                      {persona.verified ? 'Verified' : 'Not verified'}
+                    </Stack>
+                  </td>
+                  <td>
+                    {persona.createdByStaff === true ? (
+                      <Stack direction="row" component="span" sx={{ gap: 0.5, alignItems: 'center' }}>
+                        <FontAwesomeIcon icon={faUserPen} aria-hidden />
+                        Created by staff
+                      </Stack>
+                    ) : (
+                      'Built in'
+                    )}
+                  </td>
+                  {canEdit ? (
+                    <td>
+                      <CobraSecondaryButton
+                        size="small"
+                        aria-label={`Edit ${persona.displayName}`}
+                        data-testid={`persona-row-edit-${persona.id}`}
+                        onClick={() => {
+                          lastEditedId.current = persona.id
+                          setEditing(persona)
+                        }}
+                        startIcon={<FontAwesomeIcon icon={faPenToSquare} />}
+                        sx={{ fontSize: 12 }}
+                      >
+                        Edit
+                      </CobraSecondaryButton>
+                    </td>
+                  ) : null}
+                </Box>
+              ))}
+            </tbody>
+          </Box>
+        </Box>
+      )}
+
+      {editing !== null ? (
+        <PersonaEditDialog
+          persona={editing}
+          open
+          onClose={closeEdit}
+          onSaved={updated => setAnnouncement(`Saved changes to ${updated.displayName}.`)}
+        />
+      ) : null}
+    </Box>
+  )
+}

@@ -25,7 +25,7 @@ refuses it and nothing changes.
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
-| Edit personas and the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
+| Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
 | Turn Swamped mode on, raise engine autonomy, restore after the engine switch | No | No | Lead controller only | No |
@@ -51,6 +51,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
+- [Personas](#personas)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
 - [Getting players signed in](#getting-players-signed-in)
@@ -288,7 +289,7 @@ It changes only the exercise you are signed in to. To change another exercise, s
 
 ![Exercise configuration, with the section list on the left and the Identity & schedule section open.](img/exercise-settings.png)
 
-The section list on the left has seven sections. **Readiness** is listed first, but the page still
+The section list on the left has eight sections, plus **Staff** for those who can assign staff. **Readiness** is listed first, but the page still
 opens on **Identity & schedule**.
 
 | Section | What it controls |
@@ -300,6 +301,7 @@ opens on **Identity & schedule**.
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
+| **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
 ### Identity & schedule, Channels, and Theming & outlets
 
@@ -376,6 +378,36 @@ The panel shows the saved state in words:
 - **Real conduct**: "This exercise is not a rehearsal. Its data is included in evaluation exports."
 
 Players never see whether an exercise is in practice mode.
+
+---
+
+## Personas
+
+**Exercise Settings > Personas** lists every simulated account in the exercise: its avatar, display name,
+@handle, type, whether it is verified (shown in words), and whether it is **Built in** (part of the exercise's starting cast) or
+**Created by staff**. Use **Filter personas** to find one by name, handle or type.
+
+### To create a persona
+
+Create the agencies, outlets and people that your MSEL names, so that its handles match.
+
+1. Select **Personas**, then **New persona**.
+2. Type the **Display name** and the **Handle**. The **@** is already shown. The handle is 1 to 30 letters,
+   numbers or underscores, with no spaces, and must be unique in the exercise. Capital letters do not make it
+   different: `KestrelWater` and `kestrelwater` are the same handle.
+3. Choose the **Persona type**. **Audience size** fills in from the type; change it only if you need to.
+4. Optional: tick **Verified** and add an avatar (upload, or choose from the media library).
+5. Select **Create persona**.
+
+The persona appears in the list and in the console's persona search straight away. It is never voiced by the
+AI; a controller posts as it.
+
+### To edit a persona
+
+Select **Edit** on its row. You can change the display name, bio, location, verified seal and images. The
+handle is read-only for seeded personas. For a persona that **staff created**, it is editable, but only until
+the persona is first used. After that, Pulse says "This handle can no longer change: the persona has already
+been used." and keeps the handle as it is, so check handles before the exercise starts.
 
 ---
 
@@ -458,9 +490,9 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
 - **Most players get a citizen persona.** Leave the persona handle blank and Pulse creates one named
   after them, such as `@jane_smith`. The roster marks it **Auto citizen**.
 - **A player can operate an organization persona.** Enter the handle of an organization persona that
-  already exists in this exercise, such as `FulcoEM`. The roster marks it **Org**. The Controller
-  Console can edit personas but cannot create them, so ask your setup team or Dynamis support to
-  create the organization persona before you assign a player to it.
+  already exists in this exercise, such as `FulcoEM`. The roster marks it **Org**. Create the
+  organization persona first, under **Exercise Settings > Personas** (see [Personas](#personas)), then
+  assign the player to it.
 
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
@@ -651,8 +683,8 @@ a single post on the run sheet.
 
 ### Before you import
 
-- **Make sure the personas exist first.** Pulse cannot create personas from the console, so ask your
-  setup team or Dynamis support to create any that are missing. Pulse matches each row's
+- **Make sure the personas exist first.** Create any that are missing under
+  **Exercise Settings > Personas** (see [Personas](#personas)). Pulse matches each row's
   **From / Source** to a persona in this exercise, by handle (a leading `@` is ignored) or by exact
   display name. A row whose persona is not found fails.
 - **Check the Delivery Method.** Only rows whose **Delivery Method** is "Social Media", "Social",

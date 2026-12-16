@@ -269,6 +269,7 @@ public sealed class RoleMatrixTests
 
         // ---- Personas and the run sheet: planner + controller. ----
         Probe("PATCH /api/staff/personas/{personaId:guid}", PlannerOrController);
+        Probe("POST /api/staff/personas", PlannerOrController); // persona-management 03 (#55): minimal body → handler 400, nothing written
         Probe("POST /api/injects", PlannerOrController);
         Probe("PUT /api/injects/{id:guid}", PlannerOrController);
         Probe("DELETE /api/injects/{id:guid}", PlannerOrController);
