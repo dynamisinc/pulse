@@ -18,14 +18,17 @@ import { describe, expect, it, vi } from 'vitest'
 import { StaffHeader } from './StaffHeader'
 import type { StaffPresenceMember } from '../staffHeaderMocks'
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: () => ({
-    exerciseId: 'ex-test-staff-header-presence',
-    exerciseName: 'Bay Shield 2026',
-    timeZone: 'UTC',
-    status: 'active',
-  }),
-}))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    useExerciseContext: () => ({
+      exerciseId: 'ex-test-staff-header-presence',
+      exerciseName: 'Bay Shield 2026',
+      timeZone: 'UTC',
+      status: 'active',
+    }),
+  })
+})
 
 vi.mock('@/core/auth', () => ({
   endSession: vi.fn(),

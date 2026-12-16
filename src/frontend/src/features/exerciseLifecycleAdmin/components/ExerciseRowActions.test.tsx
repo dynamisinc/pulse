@@ -60,7 +60,8 @@ const { refreshScope, active } = vi.hoisted(() => ({
 }))
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
-  return {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
     ...actual,
     useExerciseContext: () => ({
       exerciseId: active.id,
@@ -69,7 +70,7 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
       status: 'live',
     }),
     useExerciseScopeRefresh: () => refreshScope,
-  }
+  })
 })
 
 const mockList = vi.mocked(getOrgExercises)

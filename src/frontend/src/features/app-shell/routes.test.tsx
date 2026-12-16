@@ -59,11 +59,12 @@ vi.mock('@/core/auth', async importOriginal => {
 })
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
-  return {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
     ...actual,
     ExerciseContextProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
     useExerciseContext: vi.fn(),
-  }
+  })
 })
 
 const StubGuard: ComponentType<{ children: ReactNode }> = ({ children }) => (

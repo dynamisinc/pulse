@@ -32,14 +32,17 @@ import { mediaRuleDeclarations, setViewport } from '../tabletTestUtils'
 import { STAFF_TOUCH_TARGET_PX } from '../staffShellTokens'
 import type { StatePillConfig } from './statePillConfig'
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: () => ({
-    exerciseId: 'ex-test-staff-header-tablet',
-    exerciseName: 'Bay Shield 2026',
-    timeZone: 'UTC',
-    status: 'active',
-  }),
-}))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    useExerciseContext: () => ({
+      exerciseId: 'ex-test-staff-header-tablet',
+      exerciseName: 'Bay Shield 2026',
+      timeZone: 'UTC',
+      status: 'active',
+    }),
+  })
+})
 
 vi.mock('@/core/auth', () => ({ endSession: vi.fn() }))
 
