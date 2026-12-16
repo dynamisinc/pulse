@@ -9,8 +9,9 @@ Platform admins sign in with their Dynamis Entra ID account (D1). This story tur
 Entra access token into a Pulse `platform` session, and provides the step-up validator.
 
 ## Acceptance Criteria
-- [ ] `POST /api/auth/platform/exchange` (`Authorization: Bearer <entra token>`): pre-auth, `no-store`, 10/min per
-      IP, answered only on the platform host (03's middleware).
+- [ ] `POST /api/auth/platform/exchange` (`Authorization: Bearer <entra token>`): pre-auth (a `PreAuthAllowlist`
+      entry, with the inventory test updated), `no-store`, 10/min per IP, answered only on the platform host (03's
+      middleware). A token with no `uti` is refused.
 - [ ] `EntraTokenValidator` enforces every §4.1 rule, **one failing test each**: RS256 only (`alg: none`/HS256
       refused); bad signature; unknown `kid` (metadata refreshed at most once per 5 min); `ver` ≠ 2.0; wrong
       `iss`/`tid`; wrong `aud`; `azp` ≠ SPA client id; missing `scp platform.access`; `idtyp == app`; `acct` ≠ 0

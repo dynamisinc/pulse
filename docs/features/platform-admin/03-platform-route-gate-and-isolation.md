@@ -10,10 +10,13 @@ story builds the gate, the host binding (including the API actually seeing the h
 and the tests that prove the boundary both ways.
 
 ## Acceptance Criteria
-- [ ] **Forwarded host, safely (design §5.2, D12):** `X-Forwarded-Host` is honoured **only** when the trust signal
-      verified in story 13 is present (the SWA linked-backend signal, or `X-Azure-FDID` matching the configured Front
-      Door id behind a service-tag access restriction); `AllowedHosts` is set. Test: a spoofed `X-Forwarded-Host`
-      without the signal is ignored. Until 13 has verified a mechanism, `PlatformConsole:Host` stays unset.
+- [ ] **Trusted-host middleware (design §5.2, D12)**, first in the pipeline (before exercise resolution, the
+      platform-host allow-list and session authentication): with the verified signal from story 13 (the SWA
+      linked-backend signal, or `X-Azure-FDID` matching the configured Front Door id) it copies `X-Forwarded-Host`
+      into `Request.Host`; without it, it deletes `X-Forwarded-Host`. `AllowedHosts` stays `*`. Tests: a spoofed
+      header without the signal never reaches host resolution or the platform gate; a forged signal value is refused.
+- [ ] **Startup fail-closed:** `PlatformConsole:Host` set with no trust signal configured → platform routes forced to
+      404 and a startup error logged (test).
 - [ ] **Platform-host path allow-list:** on `PlatformConsole:Host`, every path except `/api/platform/*`,
       `/api/auth/platform/exchange`, `/api/platform-config`, `GET /api/session` and `POST /api/auth/logout` → bare 404,
       before authentication. Test: a valid staff token to `/api/org/people` on the platform host → 404.
@@ -38,10 +41,10 @@ and the tests that prove the boundary both ways.
 - [ ] **Sweep exemption** `org-scope-exempt(PlatformScope)`, allowed only under `Features/Platform/`.
 - [ ] **Architecture test** (§7.2) over the assembly.
 - [ ] **Identity separation:** a `Person` whose email equals a `PlatformAdmin.Email` gets 404 on every platform route.
-- [ ] **CORS:** until #322, the platform origin is allowed only for the platform routes, `GET /api/session` and
-      `POST /api/auth/logout`, with `X-Platform-Step-Up` an allowed header only on platform routes; test that it is
-      refused elsewhere and that there is no wildcard.
-- [ ] **`GET /api/platform-config`** (public, host-bound) returns only `{host, spaClientId, tenantId, apiScope}`, so
+- [ ] **No CORS for the platform origin** (same-origin after #322; before it the platform is unreachable). Test that
+      the platform origin gets no CORS grant on any route.
+- [ ] **Middleware order** as design §5.2, asserted by a pipeline test.
+- [ ] **`GET /api/platform-config`** (public: a `PreAuthAllowlist` entry; host-bound) returns only `{host, spaClientId, tenantId, apiScope}`, so
       the SPA can check its build-time values match the backend's.
 - [ ] User guide: no guide impact.
 

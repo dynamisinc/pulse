@@ -25,11 +25,13 @@ behind their own secret (D9). Switching off the existing ops routes that write i
 - [ ] **`force: true`:** each `live`/`paused` exercise of the org is paused by the lifecycle service as a **system**
       actor in the same transaction (normal `exercise.lifecycle.transitioned` telemetry, `reason: org-disabled`),
       then the org is disabled. Nothing else in the exercises is touched.
-- [ ] **The bootstrap-secret routes' off switch is #911, not this story.** #911 adds a fail-closed
-      `Ops:BootstrapRoutesEnabled`-style switch, which is needed because UAT runs as `Production`, so an
-      environment-name gate would break it. This story depends on #911 and only checks that the new break-glass
-      routes are **not** covered by that switch: they have their own secret (D9) and must stay reachable where the
-      bootstrap routes are off.
+- [ ] **The bootstrap-secret routes' off switch is #911, not this story** (an environment-name gate would break UAT,
+      which runs as `Production`). This story does not depend on it. It checks that the break-glass routes are **not**
+      under that switch, and that **the two secrets never cross**: the bootstrap secret opens no break-glass route and
+      the break-glass secret opens no bootstrap route (tests both ways).
+- [ ] Each break-glass route is a `PreAuthAllowlist` entry (inventory test updated).
+- [ ] **`force` runs in one transaction:** the lifecycle pauses join the disable's `DbContext` transaction, so the
+      pauses, the disable and the audit commit together or not at all (test with an injected failure).
 - [ ] Every successful break-glass call writes a `PlatformAuditEvent` (`ActorKind = opsSecret`, ticket, salted IP
       hash); wrong-secret attempts are aggregated in logs only (08).
 - [ ] `docs/OPERATE.md`: a **"Unexpected platform-admin disable"** response (re-enable the victims via ops; disable the
@@ -46,7 +48,8 @@ Adding an org admin to a used org (D2).
 New slice `Features/Ops/Platform/` (never `Features/Platform/`: these routes see no platform session).
 
 ## Dependencies
-05, 06, 07; #911 (the bootstrap-route off switch).
+05, 06, 07. Related, not blocking: #911 (the bootstrap-route off switch; D14 records the assumption about the
+provisioning routes).
 
 ## Tests
 `OpsPlatformEndpointsTests`, `OpsOrganizationDisableForceTests`, `OpsProductionGateTests`.

@@ -91,7 +91,9 @@ Organization (customer tenant)              ← unchanged; gains DisabledAt (§6
 - **60-minute absolute lifetime, no refresh token, one live session per admin.** Renewal is a new exchange with
   a fresh Entra token (§4). A successful exchange revokes that admin's earlier platform sessions; a filtered
   unique index on `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` makes "one" a database guarantee, so two
-  racing exchanges cannot both leave a live session.
+  racing exchanges cannot both leave a live session. The revoke runs before the insert in the same transaction;
+  the losing racer's unique violation maps to `409 platform-session-conflict` (its `uti` consumption rolls back,
+  so the client simply retries).
 - **No path between scopes.** No route switches a platform session into org or exercise scope, and no customer
   session can become a platform session. Changing scope means a separate sign-in on a separate host.
 
@@ -105,9 +107,14 @@ as **closed by default**, in these places:
    session-kind claim in `{staff, participant, readonly}` (the default policy too, so a future bare
    `RequireAuthorization()` or `[Authorize]` is covered). A new kind therefore fails closed on every endpoint,
    controller and hub that does not opt in. Two named policies opt in: **`PlatformSession`** (kind `platform`
-   only) on the `/api/platform` route group, and **`AnySessionKind`** (all four kinds) on `GET /api/session` and
-   `POST /api/auth/logout`, which every kind must keep reaching. A **route-table test** asserts every mapped
-   endpoint uses the fallback or names a policy on the allow-list.
+   only) on the `/api/platform` route group, and **`AnySessionKind`** (all four kinds) on `GET /api/session`.
+   `POST /api/auth/logout` **stays anonymous** (`AllowAnonymousPreAuth`, as today, so an expired token can still
+   log out idempotently); it revokes whatever token it is given, from any host, which is harmless. A
+   **route-table test** asserts every mapped endpoint uses the fallback, names a policy on the allow-list, or is
+   on `PreAuthAllowlist`.
+   **`GET /api/session` reads the raw token through `SessionService.GetCurrentAsync`**, which has its own
+   `HolderPermits` call and no host binding; story 01 updates that path too (kind branch, and a platform token on
+   a non-platform host → 401).
 2. **Session standing (`SessionHolderStanding`).** `HolderPermits` branches on `Kind` **first**. The `platform`
    branch reads `PlatformAdmin.DisabledAt` **in the same statement as the session row** (the #839 pattern), so
    the kill switch applies on every authenticated request, everywhere. The `staff` and `participant`/`readonly`
@@ -156,9 +163,11 @@ The first platform admin is whoever Dynamis IT assigns the role to. Until the En
 | **Pulse kill switch** | another platform admin (`POST /api/platform/admins/{id}/disable {reason}`), or ops (§8.1) | sets `DisabledAt`, revokes the admin's sessions, voids the unused invites they issued (§6.1); every later request by that admin fails the standing check (§2.3) | immediate for every new request; a request already past the check completes |
 | **Break-glass** | ops (§8.1) | revoke every platform session; disable an admin by `(tid, oid)`, **including one who has never signed in** (a disabled stub row is created) | immediate |
 
-- A platform admin cannot disable themselves, and cannot disable another admin if **fewer than two enabled
-  admins would remain** (409 `cannot-disable-self`, `min-platform-admins`); at most **1 admin disable per actor
-  per rolling hour** (429), counted atomically. Ops can do all of these. Every `platform.admin.disabled`
+- A platform admin cannot disable themselves (409 `cannot-disable-self`), so at least one enabled admin (the
+  actor) always remains; at most **1 admin disable per actor per rolling hour** (429), counted atomically, with
+  step-up. In a two-person team either admin can therefore cut off the other, which is the point of the kill
+  switch; the price is that a compromised admin can cut off the honest one, and recovery is ops (D13, T20). Ops
+  can do all of these. Every `platform.admin.disabled`
   pages the Dynamis ops group (§8.3); the response to an unexpected one is the ops re-enable in the runbook
   (story 09) and, if a takeover is suspected, ops disabling the actor.
 - Re-enable: another platform admin with step-up (§10.2), or ops. Sessions are not restored.
@@ -187,8 +196,9 @@ The first platform admin is whoever Dynamis IT assigns the role to. Until the En
      without it is refused, so a conditional-access gap fails closed in Pulse;
    - **freshness**: `exp`/`nbf` with 2 minutes' skew, and `iat` within the last 5 minutes;
    - **single use**: the token's `uti` (unique token id) is inserted into **`ConsumedEntraTokens`** (`Uti` unique,
-     `ExpiresAt`, purged after expiry) in the same transaction that mints the session; a duplicate insert
-     refuses the exchange. A database table, not memory, so a restart or a second instance cannot replay it.
+     `ExpiresAt` = the token's `exp` plus skew, purged only after that) in the same transaction that mints the
+     session; a duplicate insert refuses the exchange, and a token with no `uti` is refused. A database table, not
+     memory, so a restart or a second instance cannot replay it.
 4. Upsert the `PlatformAdmin` mirror (§3.1); if disabled → refused.
 5. Revoke the admin's earlier platform sessions, mint a new one (§2.2), return `{token, expiresAt}` with
    `no-store`. The Entra token is **not stored** and is never logged.
@@ -230,10 +240,14 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   on UAT, in this order of preference: (1) the SWA linked backend's own restriction of the App Service to calls
   from that static web app, if it gives the API an unforgeable signal; (2) Azure Front Door in front of both,
   with an App Service access restriction on the `AzureFrontDoor.Backend` service tag **plus** validation of
-  `X-Azure-FDID` against this Front Door's id; (3) a private endpoint. Story 03 then trusts `X-Forwarded-Host`
-  only when that signal is present, sets `AllowedHosts`, and tests that a spoofed `X-Forwarded-Host` without it
-  is ignored. **Until a mechanism is verified, `PlatformConsole:Host` stays unset** and every platform route is a
-  404 (D12).
+  `X-Azure-FDID` against this Front Door's id; (3) a private endpoint. The framework's forwarded-headers middleware
+  trusts only by peer address, so story 03 adds a small **custom host middleware**, placed before
+  `UseExerciseResolution`, the platform-host middleware and session authentication: when the verified signal is
+  present it copies `X-Forwarded-Host` into `Request.Host`; when it is absent or wrong it **deletes**
+  `X-Forwarded-Host`, so nothing downstream ever sees it. (`AllowedHosts` stays `*`: exercise hostnames are
+  database-driven, so a static list would break every customer host.) **Fail closed at startup:** if
+  `PlatformConsole:Host` is set and no trust signal is configured, the platform routes are forced to 404 and a
+  startup error is logged; a test covers it (D12).
 - **Platform routes answer only on the platform host,** and to anything but a live `platform` session they
   answer **exactly like an unmapped route** (bare 404). This is decided in a small middleware for the
   `/api/platform` and `/api/auth/platform` prefixes that runs **before** `UseAuthorization`, so the default-deny
@@ -246,8 +260,11 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   every request on `PlatformConsole:Host` with the bare 404 unless its path is `/api/platform/*`,
   `/api/auth/platform/exchange`, `/api/platform-config`, `GET /api/session` or `POST /api/auth/logout`. No
   exercise resolves there either (§2.3 item 5).
-- **CORS:** with #322 same-origin there is none; until then the platform origin is allowed only for the
-  platform routes, `GET /api/session` and `POST /api/auth/logout`, never a wildcard.
+- **CORS:** none. The platform console works only after #322 (same origin), because before it the API never
+  sees the platform host and every platform route is a 404. No CORS rule is added for the platform origin.
+- **Middleware order:** trusted-host middleware → exercise resolution → platform-host path allow-list →
+  session authentication → platform pre-authorization 404 → `UseAuthorization`. (With no CORS for the platform
+  origin there is no preflight to let through.)
 - **Ordering.** The API stories are inert until `PlatformConsole:Host` is set; the console deploys only after
   #322 and the forwarded-host work.
 
@@ -380,8 +397,11 @@ The standing check (§2.3 item 2) has already refused a disabled admin before an
   `Account`, `Enrollment`, `Post`, `MediaAsset`, `TelemetryEvent`, or a `DbSet` of any of them, or an
   `IOrganizationScoped` type other than `OrgAuditEvent`. **`Exercise`, `Person`, `StaffUser` and
   `CredentialToken` are allowed in exactly one named read model, `PlatformOrganizationReadModel`** (the counts,
-  the org-admin list and the P5 "unused" check), and nowhere else in `Features/Platform/`. It reflects over the
-  assembly, so new entities are covered automatically.
+  the org-admin list and the P5 "unused" check), and nowhere else in `Features/Platform/`. That read model
+  projects only aggregates and org admins' name, email, status and last sign-in, never a hash, token or
+  credential column, and never materializes an entity (tested). Its `org-scope-exempt(PlatformScope)` reads are
+  the only org-filter bypass in the platform tier. The test reflects over the assembly, so new entities are
+  covered automatically.
 - **Projection DTOs only**, each with a field allow-list test.
 - **Writing `OrgAuditEvent` with no org context:** the org write-guard needs a resolved tenant, which a platform
   request does not have. `PlatformAuditWriter` sets the target organization explicitly through a narrow,
@@ -423,8 +443,11 @@ reserved-host refusal; P3 foreign-org; the DTO allow-lists; and the route-table 
 - **The other in-tenant ops routes get an off switch: #911.** `bootstrap-exercise`, `seed-engine-content` and
   `bind-participant-persona` write inside customer exercises with only the bootstrap secret. An
   environment-name gate won't do, because UAT runs as `Production`. #911 adds an explicit fail-closed switch, off
-  in customer deployments, so there the bootstrap secret reaches only provisioning. The break-glass routes have
-  their own secret and are not under that switch.
+  in customer deployments. **This design assumes #911 keeps the two provisioning routes available as
+  break-glass** (on their own switch, or none) until the console is live (D14); if #911 turns them off too,
+  organizations can't be created in a customer deployment until story 11 ships. The break-glass routes have their
+  own secret and are not under #911's switch. Until #911 merges, the bootstrap secret still writes into customer
+  exercises (T10).
 - **Posture:** both secrets in Key Vault; an alert on every successful break-glass call and on bursts of
   wrong-secret attempts (logged and aggregated, not stored per request); rotate after each use. The ops limiter
   partitions on the client address, which is meaningful only once forwarded headers are configured (§5.2); the
@@ -471,7 +494,7 @@ signal; random noise is not).
 | **EF migration** (cont.) | `ConsumedEntraTokens` (`Uti` unique, `ExpiresAt`); filtered unique index `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` |
 | **Program.cs** | `AddPlatformAdmin()`, the platform-host path allow-list and the pre-authorization platform middleware (both before `UseAuthorization`), `MapPlatformGroup()`, the break-glass routes, forwarded-host settings; in the wiring commit |
 | **App.tsx** | host switch: on the platform host mount only the platform tree |
-| **Config** | `PlatformConsole:{Host, Entra:TenantId, Entra:ApiAppId, Entra:SpaClientId, Entra:RequiredAppRole, Entra:MfaAuthContext, Entra:StepUpAuthContext}`, `Authentication:BreakGlass:Secret` (Key Vault), the trusted proxy list; frontend `VITE_PLATFORM_HOST` (checked against the backend's at startup through `GET /api/platform-config`, a host-bound public route returning only the host and client id), `VITE_PLATFORM_ENTRA_CLIENT_ID`, `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE` |
+| **Config** | `PlatformConsole:{Host, Entra:TenantId, Entra:ApiAppId, Entra:SpaClientId, Entra:RequiredAppRole, Entra:MfaAuthContext, Entra:StepUpAuthContext}`, `Authentication:BreakGlass:Secret` (Key Vault), the host trust signal (D12: SWA signal, or Front Door id); frontend `VITE_PLATFORM_HOST` (checked against the backend's at startup through `GET /api/platform-config`, a host-bound public route returning only the host and client id), `VITE_PLATFORM_ENTRA_CLIENT_ID`, `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE` |
 | **Dependencies** | backend `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.JsonWebTokens`; frontend `@azure/msal-browser`, `@azure/msal-react` (pinned, lockfile-reviewed) |
 | **Infra** | platform custom domain (after #322), DNS, App Service access restriction, Entra registrations and conditional-access policies (Dynamis IT), alert rules |
 
@@ -520,16 +543,16 @@ Assets: (1) the set of organizations and their availability; (2) becoming an org
 | T7 | Stolen platform session or MSAL cache | XSS on the platform host | 60-min session, no Pulse refresh token, one session per admin, host binding, strict CSP (story 10) on a near-content-free host, MSAL in `sessionStorage`, `no-store`, kill switch, revoke-all | XSS on the platform origin can use the MSAL cache to re-exchange within the Entra sign-in frequency (8 h); destructive actions still need a fresh interactive step-up |
 | T8 | Forged, replayed or wrong-audience token | another tenant, app, client, guest or app-only token | §4.1: RS256, `iss`/`tid`/`ver`, `aud`/`azp`/`scp`, `acct`, `roles`, `acrs`, `iat`, `uti` single use; role assignable to users only | — |
 | T9 | Offboarding lag | a leaver keeps access | Entra is the grant, checked at every exchange; fresh-token rule; kill switch | ≤ 60 min after the last exchange without the kill switch |
-| T10 | Bootstrap or break-glass secret leak | config leak | two secrets with different reach (D9); in-tenant ops routes switched off in customer deployments (#911); ticket id required; alerts on use and on wrong-secret bursts; rotation after use | the bootstrap-secret holder can create orgs and re-invite in unused orgs; the break-glass holder can disable orgs and admins (alerted) |
+| T10 | Bootstrap or break-glass secret leak | config leak | two secrets with different reach (D9); in-tenant ops routes switched off in customer deployments (#911); ticket id required; alerts on use and on wrong-secret bursts; rotation after use | until #911 merges, the bootstrap-secret holder can still write inside customer exercises; after it, they can create orgs and re-invite in unused orgs; the break-glass holder can disable orgs and admins (alerted) |
 | T11 | Audit tampering | DB access | `DENY UPDATE, DELETE` to the app principal; App Insights copy; dual write to the customer's log | a database administrator with rights to both stores |
-| T12 | Disable race | a sign-in during a disable | per-request standing check (§6.4), mint-time check, lock between disable and StartEx | open SignalR connections on **another instance** keep receiving group broadcasts until #860 ships; Pulse runs one API instance today, and scale-out must wait for #860 (or a hub-side standing recheck) |
+| T12 | Disable race | a sign-in during a disable | per-request standing check (§6.4), mint-time check, lock between disable and StartEx | open SignalR connections on **another instance** keep receiving group broadcasts until #860 ships. Pulse runs one API instance; story 13 pins the App Service plan's maximum instance count to 1 in bicep with a comment referencing #860 |
 | T13 | Enumeration | probing platform routes or slugs | pre-authorization 404 identical to an unmapped route; host binding; disabled orgs invisible to sign-in | — |
 | T14 | Host squatting | a customer sets an exercise hostname equal to the platform or console host | reserved hosts in validation and in the resolver; startup check | — |
-| T15 | Spoofed host | `X-Forwarded-Host` from a direct caller | forwarded host only from known proxies; App Service restricted to the SWA backend; spoof test | the platform stays disabled until this is in place |
+| T15 | Spoofed host | `Host` or `X-Forwarded-Host` from a direct caller | a verified trust root (D12); the custom host middleware deletes an untrusted `X-Forwarded-Host`; startup fails closed without a signal; spoof test | the platform stays disabled until a mechanism is verified |
 | T16 | Audit and alert flooding | unauthenticated sprays | pre-auth refusals logged and aggregated, not stored; per-IP limiter; alerts on meaningful refusals | — |
 | T17 | Entra-side compromise | a tenant admin grants the role | `platform.admin.created` alert on first use; PIM approval (D3) | an Entra global admin is trusted |
 | T18 | Weaker support identity | Dynamis staff invited into a customer org | customer-controlled and visible; runbook policy (§6.3) | no MFA for staff passwords until TOTP ships |
-| T20 | Lockout of the platform team | a compromised admin disables colleagues | self and "two must remain" rules, 1/hour cap, step-up, page on every admin disable, ops re-enable and ops disable of the actor | one colleague per hour until ops reacts |
+| T20 | Lockout of the platform team | a compromised admin disables colleagues | no self-disable, 1/hour cap, step-up, page on every admin disable, ops re-enable and ops disable of the actor (runbook) | one colleague per hour until ops reacts (D13 chooses this over a dead kill switch in small teams) |
 | T19 | Supply chain | `@azure/msal-*`, identity libraries | pinned versions, lockfile review, Dependabot | — |
 
 ---
@@ -576,6 +599,14 @@ kill-switch lockout → "two must remain", 1/hour, T20 (§3.3) · 6 default poli
 (§2.3) · 8 cross-instance SignalR residual (T12) · 9 step-up header scrubbing (§10.2) · 10 one-session index
 (§2.2) · 11 named read model in the arch test (§7.2).
 
+**Sonnet re-review of `3d62a8c0` and `fba0deaa` (2026-12-16): 5 Medium, 6 Low, all accepted and folded.**
+1 logout stays anonymous; `GET /api/session`'s raw-token path (§2.3) · 2 `AllowedHosts` stays `*` (§5.2) · 3
+custom host middleware that deletes an untrusted `X-Forwarded-Host` (§5.2) · 4 startup fail-closed (§5.2) · 5
+"two must remain" killed the kill switch in a two-person team → D13 (§3.3, T20) · 6 index race → 409 (§2.2) · 7
+instance count pinned to 1 (T12) · 8 middleware order; pre-#322 CORS removed (§5.2) · 9 `uti` expiry, read-model
+projection rule, lifecycle in the caller's transaction (§4.1, §7.2, story 09) · 10 stale T15, §9 and story 12
+text · 11 #911 assumption → D14, T10 residual, `PreAuthAllowlist` entries (stories 02, 03, 09).
+
 ---
 
 ## 13. Open decisions for Tom
@@ -593,4 +624,6 @@ kill-switch lockout → "two must remain", 1/hour, T20 (§3.3) · 6 default poli
 | **D9** | **A second secret for break-glass** | (a) `Authentication:BreakGlass:Secret` for the new platform ops routes; (b) reuse the bootstrap secret | **(a).** The bootstrap secret is used for routine provisioning today and has been handled more widely; the routes that can disable orgs and lock out platform admins deserve their own |
 | **D10** | **What the customer's audit shows as the actor** | (a) "Dynamis" + reason; (b) "Dynamis (employee name)" | **(a).** Customers see that Dynamis acted and why; the platform audit names the person. Avoids publishing staff names to every customer |
 | **D12** | **How the API learns the real host** (§5.2) | (1) SWA linked-backend restriction, if it yields an unforgeable signal; (2) Front Door with service-tag restriction + `X-Azure-FDID`; (3) private endpoint | **Verify (1) on UAT first** as part of #322; fall back to (2). (2) adds a Front Door to run and pay for. The platform console stays off until one is verified |
+| **D13** | **Kill switch in a small team** | (a) an admin can disable any other admin (never themself), 1/hour, step-up, paged; recovery from abuse is ops; (b) "at least two must remain": no lockout, but with two admins only ops can cut off a compromised one | **(a).** The kill switch exists for a compromised colleague; making it unusable in a two-person team defeats it. A lockout is loud (paged) and ops reverses it |
+| **D14** | **#911 and the ops provisioning routes** | (a) #911 keeps `POST /api/ops/organizations` and `…/admin-invite` available (own switch or none) until the console is live; (b) #911 turns them off with the rest | **(a).** Otherwise a customer deployment has no way to create an organization until story 11 ships. Record the answer on #911 |
 | **D11** | **The P5 "unused organization" rule on the ops route too** | (a) yes, shared service; (b) ops keeps today's broader rule | **(a).** Otherwise the bootstrap secret remains a take-over path into a customer's org while no mailer is configured, which is the same hole on a different door |

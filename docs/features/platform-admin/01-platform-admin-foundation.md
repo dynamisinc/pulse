@@ -29,9 +29,12 @@ kind **and** makes every one of those places closed by default. No routes yet.
 - [ ] **Closed-by-default guards (§2.3), each with tests:**
       - the fallback **and default** policies also require the session-kind claim in `{staff, participant,
         readonly}`; named policies `PlatformSession` (platform only; attached to the platform group in 03) and
-        `AnySessionKind` (all four kinds; attached here to `GET /api/session` and `POST /api/auth/logout`, with tests
-        that every kind still reaches both); a **route-table test** fails for any endpoint that neither uses the
-        fallback nor names an allow-listed policy, including one using the unnamed default;
+        `AnySessionKind` (all four kinds; attached here to `GET /api/session`, with a test that every kind still
+        reaches it); `POST /api/auth/logout` stays anonymous as today (test: a platform token logs out); a
+        **route-table test** fails for any endpoint that neither uses the fallback, names an allow-listed policy,
+        nor is on `PreAuthAllowlist`, including one using the unnamed default;
+      - `SessionService.GetCurrentAsync` (the raw-token path behind `GET /api/session`) gets the same kind branch;
+        a platform token on a non-platform host → 401 there;
       - `HolderPermits` / `WithHolderStanding` branch on `Kind` first; the `platform` branch reads
         `PlatformAdmin.DisabledAt` in the same statement as the session; a test proves no branch treats
         `ExerciseId is null` as org scope unless `Kind == "staff"`;
@@ -41,9 +44,12 @@ kind **and** makes every one of those places closed by default. No routes yet.
         and a null principal (unchanged);
       - `ISessionIssuer.IssuePlatformAsync(platformAdminId, origin)` mints the 60-minute, no-refresh session and
         revokes the admin's earlier platform sessions in the same transaction, backed by a filtered unique index
-        `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` (test: two concurrent mints leave one live session);
+        `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL`; revoke before insert; the loser's unique violation →
+        `409 platform-session-conflict` with its `uti` rolled back (test: two concurrent mints leave one live
+        session and the loser can retry);
         refresh of a platform session → 401.
-- [ ] **`ConsumedEntraTokens`** table (`Uti` unique, `ExpiresAt`) with a purge of expired rows; used by 02 and 06/07.
+- [ ] **`ConsumedEntraTokens`** table (`Uti` unique, `ExpiresAt` = token `exp` + skew) with a purge of rows past
+      `ExpiresAt` only; used by 02 and 06/07.
 - [ ] **Representative refusals:** a minted platform session is refused (403 by policy) on one route each of
       `/api/org/*`, `/api/staff/*`, a participant route and an MVC controller, and is accepted by `GET /api/session`
       (which returns the platform arm). The full matrix is story 03.
