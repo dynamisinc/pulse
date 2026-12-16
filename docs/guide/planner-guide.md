@@ -384,7 +384,7 @@ Players never see whether an exercise is in practice mode.
 ## Personas
 
 **Exercise Settings > Personas** lists every simulated account in the exercise: its avatar, display name,
-@handle, type, whether it is verified (shown in words), and whether it was **Seeded** with the exercise or
+@handle, type, whether it is verified (shown in words), and whether it is **Built in** (part of the exercise's starting cast) or
 **Created by staff**. Use **Filter personas** to find one by name, handle or type.
 
 ### To create a persona

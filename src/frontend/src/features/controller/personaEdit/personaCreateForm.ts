@@ -43,7 +43,10 @@ export const PERSONA_TYPE_OPTIONS: readonly PersonaTypeOption[] = [
   { value: 'bad-actor', label: 'Bad actor', kind: 'human', defaultBand: 'micro' },
 ]
 
-export const AUDIENCE_BAND_OPTIONS: readonly { readonly value: AudienceBand; readonly label: string }[] = [
+export const AUDIENCE_BAND_OPTIONS: readonly {
+  readonly value: AudienceBand
+  readonly label: string
+}[] = [
   { value: 'nano', label: 'Nano (hundreds of followers)' },
   { value: 'micro', label: 'Micro (thousands)' },
   { value: 'mid', label: 'Mid (tens of thousands)' },
@@ -61,7 +64,7 @@ export interface CreatePersonaDraft {
   readonly displayName: string
   /** As typed; an `@` prefix is tolerated and stripped (`normalizeHandle`). */
   readonly handle: string
-  /** `''` until the user chooses (a deliberate pick: a wrong default type misleads the exercise). */
+  /** `''` until the user chooses (a deliberate pick: a wrong default type misleads). */
   readonly personaType: PersonaType | ''
   /** `null` = "the type's default": the user has not touched the audience select. */
   readonly audienceBand: AudienceBand | null

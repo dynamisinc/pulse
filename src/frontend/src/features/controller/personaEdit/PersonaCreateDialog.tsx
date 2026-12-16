@@ -134,7 +134,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
   const [attempted, setAttempted] = useState(false)
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const avatarUpload = useMediaUpload()
-  const { create, creating, error, errorKind } = usePersonaCreate()
+  const { create, creating, error, errorKind, clearError } = usePersonaCreate()
 
   const problems = validateCreateDraft(draft)
   const show = (field: 'displayName' | 'handle' | 'personaType') =>
@@ -158,8 +158,12 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
     wasCreatingRef.current = creating
   }, [creating, error, errorKind])
 
-  const set = (patch: Partial<CreatePersonaDraft>) =>
+  // Editing anything clears a server error: the field must not keep reading `aria-invalid`
+  // (or showing a reason) for a value the user has already changed.
+  const set = (patch: Partial<CreatePersonaDraft>) => {
+    if (error !== undefined) clearError()
     setDraft(previous => ({ ...previous, ...patch }))
+  }
 
   const submit = async () => {
     if (creating || uploading) return
@@ -214,6 +218,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
   const handleProblemText = show('handle')
   const typeProblem = show('personaType')
   const chosenType = typeOption(draft.personaType)
+  const handleConflict = errorKind === 'conflict' && error !== undefined
 
   const paperAsForm: object = {
     component: 'form',
@@ -289,12 +294,16 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
               value={draft.handle}
               onChange={event => set({ handle: event.target.value })}
               onBlur={() => touch('handle')}
-              error={handleProblemText !== undefined || errorKind === 'conflict'}
+              error={handleProblemText !== undefined || handleConflict}
               helperText={
                 handleProblemText !== undefined
                   ? <Problem message={handleProblemText} />
-                  : `Letters, numbers and underscores, up to ${HANDLE_MAX}. Unique in this exercise. `
-                    + 'You can fix it until the persona is first used.'
+                  : handleConflict && error !== undefined
+                    // The server's sentence, as the field's own helper text (linked to the input
+                    // by MUI's aria-describedby), so a screen reader hears WHY with the field.
+                    ? <Problem message={error} />
+                    : `Letters, numbers and underscores, up to ${HANDLE_MAX}. `
+                      + 'Unique in this exercise. You can fix it until the persona is first used.'
               }
               slotProps={{
                 input: {
@@ -306,7 +315,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                 htmlInput: {
                   ref: handleRef,
                   'data-testid': 'persona-create-handle',
-                  'aria-invalid': handleProblemText !== undefined || errorKind === 'conflict',
+                  'aria-invalid': handleProblemText !== undefined || handleConflict,
                   // The shown prefix is decoration; the accessible name stays "Handle".
                   spellCheck: false,
                 },
@@ -360,7 +369,8 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
               disabled={creating}
               value={band}
               onChange={event => {
-                const next = AUDIENCE_BAND_OPTIONS.find(option => option.value === event.target.value)
+                const chosen = event.target.value
+                const next = AUDIENCE_BAND_OPTIONS.find(option => option.value === chosen)
                 set({ audienceBand: next?.value ?? null })
               }}
               helperText="How big the account's following reads. Defaults from the type."
@@ -401,7 +411,10 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                 data-testid="persona-create-verified-state"
                 sx={{ gap: 0.75, alignItems: 'center', ml: 4, mt: 0.5 }}
               >
-                <FontAwesomeIcon icon={draft.verified ? faCircleCheck : faCircleXmark} aria-hidden />
+                <FontAwesomeIcon
+                  icon={draft.verified ? faCircleCheck : faCircleXmark}
+                  aria-hidden
+                />
                 <Typography variant="body2">
                   {draft.verified
                     ? 'Participants will see the verified seal on this account.'
@@ -458,7 +471,11 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
           >
             {creating ? 'Creating…' : uploading ? 'Waiting for the image upload to finish.' : ''}
           </Typography>
-          <CobraLinkButton disabled={creating} onClick={onClose}>
+          {/* Cancel goes through the same guard as Esc: work in the form asks first. */}
+          <CobraLinkButton
+            disabled={creating}
+            onClick={() => (hasUnsavedWork ? setConfirmingDiscard(true) : onClose())}
+          >
             Cancel
           </CobraLinkButton>
           <CobraPrimaryButton

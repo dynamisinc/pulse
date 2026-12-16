@@ -59,7 +59,8 @@ internal static class PersonaAdminQueries
     /// Whether <paramref name="personaId"/> has been USED in <paramref name="exerciseId"/> (persona-management 03,
     /// decision 4): a <see cref="Post"/> authored by it, an <see cref="InjectItemPost"/>, a <see cref="NoisePost"/>, a
     /// <see cref="PostReaction"/>, a <see cref="Follow"/> on either side, a <see cref="ContentItem"/> byline, an
-    /// <see cref="Outlet"/> pairing, an active <see cref="Enrollment"/> or a <see cref="Session"/> naming it. Soft-deleted
+    /// <see cref="Outlet"/> pairing, an active <see cref="Enrollment"/>, a <see cref="Session"/> naming it, or another
+    /// persona whose <see cref="Persona.ImitatesPersonaId"/> names it (a lookalike pair). Soft-deleted
     /// content items and outlets count (the persona was still used), read through
     /// <see cref="PulseDbContext.IncludingSoftDeleted{TEntity}"/>, which keeps the exercise scope.
     /// </summary>
@@ -89,12 +90,26 @@ internal static class PersonaAdminQueries
             || await dbContext.Enrollments.Active().AnyAsync(row => row.ExerciseId == exerciseId && row.PersonaId == personaId, cancellationToken)
 
             // Session is deliberately not IExerciseScoped (a plain ExerciseId column); restate the exercise here.
-            || await dbContext.Sessions.AnyAsync(row => row.ExerciseId == exerciseId && row.PersonaId == personaId, cancellationToken);
+            || await dbContext.Sessions.AnyAsync(row => row.ExerciseId == exerciseId && row.PersonaId == personaId, cancellationToken)
+
+            // A lookalike pair (DF-49, story 33): another persona in this exercise names this one as the account it
+            // imitates. Renaming the target would silently break the pair the exercise report shows.
+            || await dbContext.Personas.AnyAsync(
+                row => row.ExerciseId == exerciseId && row.Id != personaId && row.ImitatesPersonaId == personaId,
+                cancellationToken);
     }
 
-    /// <summary>Whether a save failed on a unique index (SQL Server 2601 duplicate key, 2627 unique constraint).</summary>
+    /// <summary>The per-exercise unique handle index (migration <c>PersonaHandleUniqueIndex</c>).</summary>
+    public const string HandleIndexName = "IX_Personas_ExerciseId_Handle";
+
+    /// <summary>
+    /// Whether a save failed on the per-exercise unique HANDLE index (SQL Server 2601 duplicate key / 2627 unique
+    /// constraint whose message names <see cref="HandleIndexName"/>). Any other unique violation is not a handle
+    /// collision, so callers let it propagate rather than answer a misleading 409.
+    /// </summary>
     /// <param name="exception">The save failure.</param>
-    /// <returns><c>true</c> for a unique violation.</returns>
-    public static bool IsUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqlException { Number: 2601 or 2627 };
+    /// <returns><c>true</c> only for a handle-index violation.</returns>
+    public static bool IsHandleUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: 2601 or 2627 } sql
+        && sql.Message.Contains(HandleIndexName, StringComparison.OrdinalIgnoreCase);
 }

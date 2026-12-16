@@ -18,10 +18,18 @@ export const HANDLE_MAX = 30
 
 const HANDLE_PATTERN = /^[A-Za-z0-9_]+$/
 
-/** Trims, then strips ONE leading `@`. The result is what goes on the wire. */
+/**
+ * .NET's `string.Trim()` whitespace (`Char.IsWhiteSpace`): JS `\s` minus U+FEFF (the BOM is NOT
+ * whitespace to .NET, so a BOM-prefixed handle must fail here exactly as it does on the server)
+ * plus U+0085 (NEL, whitespace to .NET only).
+ */
+const DOTNET_WHITESPACE = '(?:[^\\S\\uFEFF]|\\u0085)'
+const TRIM_PATTERN = new RegExp(`^${DOTNET_WHITESPACE}+|${DOTNET_WHITESPACE}+$`, 'g')
+
+/** Trims (as .NET does), then strips ONE leading `@`. The result is what goes on the wire. */
 export function normalizeHandle(raw: string): string {
   // (replace, not slice: the worlds test bans cutting user text anywhere in this folder.)
-  return raw.trim().replace(/^@/, '')
+  return raw.replace(TRIM_PATTERN, '').replace(/^@/, '')
 }
 
 /** The inline problem with a typed handle, or `undefined` when it is acceptable. */

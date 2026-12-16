@@ -69,15 +69,24 @@ public sealed partial class PersonaCreateService
     /// shape.
     /// </summary>
     /// <param name="request">The persona to create. Re-normalized here, whoever built it.</param>
-    /// <param name="staffUserId">The creating staff user, from the server-resolved session (stored and logged).</param>
+    /// <param name="staffUserId">
+    /// The creating staff user, from the server-resolved session (stored and logged). Required: every staff-created
+    /// persona records its creator, which is also what makes its handle correctable until first use. The endpoint
+    /// answers 401 before calling when the session carries none.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The outcome the endpoint maps to an HTTP status.</returns>
+    /// <exception cref="ArgumentException"><paramref name="staffUserId"/> is <see cref="Guid.Empty"/>.</exception>
     public async Task<PersonaCreateResult> CreateAsync(
         PersonaCreateRequest request,
-        Guid? staffUserId,
+        Guid staffUserId,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (staffUserId == Guid.Empty)
+        {
+            throw new ArgumentException("A staff-created persona must record its creator.", nameof(staffUserId));
+        }
 
         // 1. Scope comes only from IExerciseContext (COR-001). Fail closed when it is unresolved.
         var scope = _exerciseContext.CurrentExerciseId;
@@ -136,7 +145,7 @@ public sealed partial class PersonaCreateService
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (PersonaAdminQueries.IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (PersonaAdminQueries.IsHandleUniqueViolation(ex))
         {
             // A concurrent create took the handle between the check and the write: the same 409, never a 500.
             _dbContext.Entry(persona).State = EntityState.Detached;
@@ -157,5 +166,5 @@ public sealed partial class PersonaCreateService
         EventId = 1,
         Level = LogLevel.Information,
         Message = "Persona {PersonaId} created in exercise {ExerciseId} by staff user {StaffUserId}.")]
-    private partial void LogPersonaCreated(Guid personaId, Guid exerciseId, Guid? staffUserId);
+    private partial void LogPersonaCreated(Guid personaId, Guid exerciseId, Guid staffUserId);
 }

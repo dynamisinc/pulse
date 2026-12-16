@@ -24,7 +24,8 @@
  *                         as unknown), or is not verified, or when the edited persona is verified
  *                         after the patch (only an unverified persona can imitate). Checked after
  *                         the 404, so the persona and its exercise are known.
- *   handle                (persona create story, #55) a staff-created persona only; 409 for a seeded one
+ *   handle                (persona create story, #55) a staff-created persona only; 409 for a
+ *                         seeded one
  *                         ("This handle can no longer change: ...") or a taken handle
  *   kind, personaType, exerciseId, any unknown field   400 (never ignored)
  *   `{}`                  valid, 200, no change
@@ -125,13 +126,14 @@ export const PERSONA_ADMIN_MESSAGES = {
   /** `handle cannot be changed.` / `kind ...` / `personaType ...` / `exerciseId ...`. */
   immutable: (field: string) => `${field} cannot be changed.`,
   /** Persona create story (#55): the handle patch. */
-  handleInvalid: 'handle must be 1 to 30 letters, numbers or underscores (an optional leading @ is allowed).',
+  handleInvalid:
+    'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), optionally starting with @.',
   /** 409 — a seeded persona, or a staff-created one that has already been used. */
   handleLocked: 'This handle can no longer change: the persona has already been used.',
   handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
   unknownField: (field: string) =>
     `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, ` +
-    'avatarMediaId, bannerMediaId, imitatesPersonaId.',
+    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.',
 } as const
 
 const MAX_BODY_BYTES = 16384

@@ -161,7 +161,7 @@ describe('mock persona edit — the server\'s exact 400 texts', () => {
   it('an unknown field (and the whole-persona echo) is a 400 naming the editable fields', async () => {
     const expected = (field: string) =>
       `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, `
-      + 'avatarMediaId, bannerMediaId, imitatesPersonaId.'
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.'
     expect(await refusal(WATER, { nickname: 'x' })).toBe(expected('nickname'))
     expect(await refusal(WATER, { id: WATER })).toBe(expected('id'))
     expect(await refusal(WATER, { avatarUrl: '/x.svg' })).toBe(expected('avatarUrl'))

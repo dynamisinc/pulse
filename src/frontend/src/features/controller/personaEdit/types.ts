@@ -20,7 +20,8 @@
  *     `id` / `avatarUrl` / `handle` in the body with a 400).
  *
  * `kind`, `personaType` and `exerciseId` are NOT in `PersonaPatch` on
- * purpose (and `handle` is, but only for an unused staff-created persona): they are immutable (the engine matches on handles, plan §9) and the
+ * purpose (and `handle` is, but only for an unused staff-created persona): they are immutable
+ * (the engine matches on handles, plan §9) and the
  * type makes it impossible to build a patch naming one.
  */
 

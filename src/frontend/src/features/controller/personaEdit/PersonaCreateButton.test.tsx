@@ -4,7 +4,8 @@
  * Persona create (#55; persona-management 03 + persona-operation 05) — the frontend ACs end to
  * end through the REAL providers, hooks (`usePersonaCreate`, `useStaffPersonas`/`usePersonas`)
  * and the MOCK adapter (which adds to the mock persona directory):
- *   - gate: the control exists only for a planner/controller (absent for an evaluator / no session);
+ *   - gate: the control exists only for a planner/controller (absent for an evaluator or with no
+ *     session);
  *   - validation: handle rule (inline, icon + words), required fields, focus to the first problem;
  *   - band defaulting from the type, re-defaulted only while untouched;
  *   - happy path: the persona appears in the staff picker data AND the participant lookup, becomes
@@ -16,7 +17,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
+import { buildAndEmit, getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
 import { SEEDED_PERSONAS } from '@/features/personas'
 import { PersonaCreateButton } from './PersonaCreateButton'
@@ -34,6 +35,11 @@ vi.mock('./personaCreateService', async importOriginal => {
   const actual = await importOriginal<typeof import('./personaCreateService')>()
   return { ...actual, createPersona: vi.fn(actual.createPersona) }
 })
+vi.mock('@/core/telemetry', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/core/telemetry')>()
+  return { ...actual, buildAndEmit: vi.fn(actual.buildAndEmit) }
+})
+const mockedEmit = vi.mocked(buildAndEmit)
 const mockedCreate = vi.mocked(createPersona)
 
 beforeEach(() => {
@@ -64,10 +70,11 @@ async function fill(
   user: User,
   values: { name?: string; handle?: string; type?: string; band?: string },
 ) {
-  if (values.name !== undefined) await user.type(screen.getByLabelText(/display name/i), values.name)
+  const label = (pattern: RegExp) => screen.getByLabelText(pattern)
+  if (values.name !== undefined) await user.type(label(/display name/i), values.name)
   if (values.handle !== undefined) await user.type(screen.getByLabelText(/^handle/i), values.handle)
-  if (values.type !== undefined) await user.selectOptions(screen.getByLabelText(/persona type/i), values.type)
-  if (values.band !== undefined) await user.selectOptions(screen.getByLabelText(/audience size/i), values.band)
+  if (values.type !== undefined) await user.selectOptions(label(/persona type/i), values.type)
+  if (values.band !== undefined) await user.selectOptions(label(/audience size/i), values.band)
 }
 
 describe('the gate', () => {
@@ -284,5 +291,55 @@ describe('failures', () => {
       expect(screen.getByTestId('persona-create-error-text')).toHaveTextContent('HTTP 500'),
     )
     expect(steering()).toHaveLength(0)
+  })
+})
+
+describe('review folds', () => {
+  it('a telemetry failure AFTER a 201 does not read as "Not created": the dialog still closes', async () => {
+    const user = userEvent.setup()
+    const onCreated = vi.fn()
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mockedEmit.mockImplementationOnce(() => {
+      throw new Error('telemetry down')
+    })
+    await renderInConsole(<PersonaCreateButton onCreated={onCreated} />)
+    await openDialog(user)
+    await fill(user, { name: 'Heron', handle: 'Heron', type: 'citizen' })
+    await user.click(createButton())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('staff-ids').textContent).toContain('persona-heron')
+    quiet.mockRestore()
+  })
+
+  it('typing clears a 409 so the Handle stops reading invalid; the sentence is its helper text', async () => {
+    const user = userEvent.setup()
+    await renderInConsole(<PersonaCreateButton />)
+    await openDialog(user)
+    await fill(user, { name: 'K', handle: 'fairhavenwater', type: 'business' })
+    await user.click(createButton())
+    const handle = screen.getByLabelText(/^handle/i)
+    await waitFor(() => expect(handle).toHaveAttribute('aria-invalid', 'true'))
+    expect(handle).toHaveAccessibleDescription(
+      /@fairhavenwater is already used in this exercise\./,
+    )
+    await user.type(handle, 'X')
+    expect(screen.queryByTestId('persona-create-error-text')).not.toBeInTheDocument()
+    expect(handle).toHaveAttribute('aria-invalid', 'false')
+  })
+
+  it('Cancel asks "Discard your changes?" when the form has work, and closes when clean', async () => {
+    const user = userEvent.setup()
+    await renderInConsole(<PersonaCreateButton />)
+    await openDialog(user)
+    await user.type(screen.getByLabelText(/display name/i), 'X')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('dialog', { name: 'Discard your changes?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await openDialog(user)
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })

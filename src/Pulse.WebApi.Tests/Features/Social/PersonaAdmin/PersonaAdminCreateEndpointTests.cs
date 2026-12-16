@@ -20,7 +20,7 @@ using Xunit;
 using static Pulse.WebApi.Tests.Features.Social.PersonaAdmin.PersonaAdminHttp;
 
 /// <summary>
-/// <c>POST /api/staff/personas</c> end to end (persona-management 03, #55): the 201 shape, Location header and written
+/// <c>POST /api/staff/personas</c> end to end (persona-management 03, #55): the 201 shape (no Location header) and written
 /// row (<c>Castable = false</c>, <c>CreatedByStaffUserId</c>, derived kind / magnitude), the case-insensitive per-exercise
 /// handle uniqueness (409, including the unique-index race), isolation (the same handle in another exercise is free;
 /// another exercise's avatar is refused with the unknown-id text), and the caller matrix (evaluator 403, read-only 403,
@@ -34,7 +34,7 @@ public sealed class PersonaAdminCreateEndpointTests
     public PersonaAdminCreateEndpointTests(MsSqlContainerFixture fixture) => _seed = new PersonaAdminSeeder(fixture);
 
     [RequiresDockerFact]
-    public async Task Controller_Creates_Returns201_WithLocation_AndTheSignedStaffDto_AndWritesTheContractRow()
+    public async Task Controller_Creates_Returns201_WithTheSignedStaffDto_AndWritesTheContractRow()
     {
         var exercise = await _seed.SeedExerciseAsync();
         var avatar = await _seed.SeedMediaAsync(exercise.Id);
@@ -56,7 +56,7 @@ public sealed class PersonaAdminCreateEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await ReadObjectAsync(response);
         var id = Guid.Parse(body.GetProperty("id").GetString()!);
-        response.Headers.Location!.ToString().Should().Be($"/api/staff/personas/{id}");
+        response.Headers.Location.Should().BeNull("there is no GET at /api/staff/personas/{id}, so no Location is advertised");
 
         body.GetProperty("exerciseId").GetString().Should().Be(exercise.Id.ToString());
         body.GetProperty("displayName").GetString().Should().Be("Kestrel Water Authority", "markup is stripped (NFR-004)");

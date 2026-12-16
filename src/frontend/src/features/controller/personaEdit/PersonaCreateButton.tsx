@@ -12,8 +12,9 @@
  *   - Exercise Settings -> Personas (`PersonasPanel`): `onCreated` just announces the result.
  *
  * GATE. It renders NOTHING unless the session may author content (`useCanEditContent`: planner or
- * controller; an evaluator or a read-only session gets no control at all — absent, never
- * disabled, like every console write control). This hides a control; the server enforces.
+ * controller; an evaluator gets no control at all — absent, never disabled). A read-only
+ * session still sees it, like the other console write controls: the server answers 403 and the
+ * dialog's staff copy explains it. This hides a control; the server enforces.
  *
  * Focus returns to this button when the dialog closes (a click does not focus a button in Safari).
  */

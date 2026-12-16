@@ -31,3 +31,17 @@ describe('handleProblem', () => {
     }
   })
 })
+
+describe('trimming matches .NET string.Trim() (Char.IsWhiteSpace)', () => {
+  it('trims NEL (U+0085), NBSP and ideographic space, which .NET trims', () => {
+    expect(normalizeHandle('\u0085abc\u0085')).toBe('abc')
+    expect(normalizeHandle('\u00a0@abc\u3000')).toBe('abc')
+    expect(handleProblem('\u0085abc')).toBeUndefined()
+  })
+
+  it('does NOT trim a BOM (U+FEFF): a pasted BOM-prefixed handle fails like the server', () => {
+    expect(normalizeHandle('\uFEFFabc')).toBe('\uFEFFabc')
+    expect(handleProblem('\uFEFFabc')).toMatch(/letters A-Z, numbers 0-9 and underscores/)
+    expect(handleProblem('\uFEFF@abc')).toBeDefined()
+  })
+})

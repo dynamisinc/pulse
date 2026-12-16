@@ -8,9 +8,13 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Tests.Helpers;
 using Xunit;
 using static Pulse.WebApi.Tests.Features.Social.PersonaAdmin.PersonaAdminHttp;
 
@@ -66,12 +70,29 @@ public sealed class PersonaAdminHandleEditTests
         (await _seed.ReadPersonaAsync(personaId)).Handle.Should().Be("KestrelWater");
     }
 
-    [RequiresDockerFact]
-    public async Task UsedStaffCreatedPersona_HandleEdit_Returns409_AndChangesNothing()
+    /// <summary>Every reference kind that makes a persona "used" (persona-management 03, decision 4).</summary>
+    public static TheoryData<string> ReferenceKinds => new()
+    {
+        "post-author",
+        "inject-item-post",
+        "noise-post",
+        "post-reaction",
+        "follow-follower",
+        "follow-followee",
+        "content-item-byline-soft-deleted",
+        "outlet-pairing-soft-deleted",
+        "active-enrollment",
+        "session",
+        "imitated-by-lookalike",
+    };
+
+    [RequiresDockerTheory]
+    [MemberData(nameof(ReferenceKinds))]
+    public async Task UsedStaffCreatedPersona_HandleEdit_Returns409_AndChangesNothing(string referenceKind)
     {
         var exercise = await _seed.SeedExerciseAsync();
-        var personaId = await _seed.SeedPersonaAsync(exercise.Id, handle: "KestrelWatr", createdByStaffUserId: Guid.NewGuid());
-        await _seed.SeedPostAsync(exercise.Id, personaId);
+        var personaId = await _seed.SeedPersonaAsync(exercise.Id, handle: $"U{Guid.NewGuid():N}"[..20], createdByStaffUserId: Guid.NewGuid());
+        await SeedReferenceAsync(exercise.Id, personaId, referenceKind);
         var before = await _seed.ReadPersonaAsync(personaId);
         var controller = await _seed.SeedControllerSessionAsync(exercise.Id);
 
@@ -80,12 +101,135 @@ public sealed class PersonaAdminHandleEditTests
 
         var response = await PatchAsync(client, personaId, new { displayName = "Should not apply", handle = "KestrelWater" });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, $"a {referenceKind} reference means the persona has been used");
         (await ReadMessageAsync(response)).Should().Be(PersonaAdminMessages.HandleLocked);
         var after = await _seed.ReadPersonaAsync(personaId);
         after.Handle.Should().Be(before.Handle);
         after.DisplayName.Should().Be(before.DisplayName, "the whole patch is refused, nothing half-applied");
         after.AudienceMagnitude.Should().Be(before.AudienceMagnitude);
+    }
+
+    [RequiresDockerFact]
+    public async Task RevokedOnlyEnrollment_CannotNameAPersona_TheSchemaForbidsIt()
+    {
+        // The "revoked-only enrollment → still editable" case is unrepresentable: a persona belongs only to a
+        // participant / pio enrollment (CK_Enrollments_PersonaId_ParticipantRolesOnly), and only a STAFF enrollment can be
+        // revoked (CK_Enrollments_DeletedAt_StaffOnly). So the .Active() on the used-check's enrollment probe can never
+        // hide a persona-naming row; this pins that, so a schema change that makes the case reachable fails here first.
+        var exercise = await _seed.SeedExerciseAsync();
+        var personaId = await _seed.SeedPersonaAsync(exercise.Id, createdByStaffUserId: Guid.NewGuid());
+
+        await using var context = _seed.CreateContext();
+        context.Enrollments.Add(new Enrollment
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exercise.Id,
+            Role = "participant",
+            PersonaId = personaId,
+            CreatedAt = DateTimeOffset.UtcNow,
+            DeletedAt = DateTimeOffset.UtcNow,
+        });
+
+        var act = () => context.SaveChangesAsync();
+
+        await act.Should().ThrowAsync<DbUpdateException>("a revoked enrollment naming a persona cannot exist");
+    }
+
+    private async Task SeedReferenceAsync(Guid exerciseId, Guid personaId, string referenceKind)
+    {
+        var scenario = new DateTimeOffset(2033, 9, 4, 13, 0, 0, TimeSpan.Zero);
+        var other = await _seed.SeedPersonaAsync(exerciseId);
+        await using var seed = _seed.CreateContext();
+
+        switch (referenceKind)
+        {
+            case "post-author":
+                await _seed.SeedPostAsync(exerciseId, personaId);
+                return;
+            case "inject-item-post":
+                var inject = ChannelRows.Inject(exerciseId);
+                seed.InjectItems.Add(inject);
+                seed.InjectItemPosts.Add(new InjectItemPost
+                {
+                    Id = Guid.NewGuid(),
+                    ExerciseId = exerciseId,
+                    InjectItemId = inject.Id,
+                    Sequence = 1,
+                    PersonaId = personaId,
+                    Text = "Boil water notice.",
+                    Status = InjectPostStatuses.Pending,
+                });
+                break;
+            case "noise-post":
+                seed.NoisePosts.Add(new NoisePost
+                {
+                    Id = Guid.NewGuid(),
+                    ExerciseId = exerciseId,
+                    PersonaId = personaId,
+                    Text = "Anyone else lose power?",
+                    CreatedWallClock = DateTimeOffset.UtcNow,
+                });
+                break;
+            case "post-reaction":
+                var postId = await _seed.SeedPostAsync(exerciseId, other);
+                seed.PostReactions.Add(new PostReaction
+                {
+                    Id = Guid.NewGuid(),
+                    ExerciseId = exerciseId,
+                    PostId = postId,
+                    PersonaId = personaId,
+                    Kind = ReactionKinds.Like,
+                    CreatedScenarioTime = scenario,
+                });
+                break;
+            case "follow-follower":
+            case "follow-followee":
+                var follower = referenceKind == "follow-follower";
+                seed.Follows.Add(new Follow
+                {
+                    Id = Guid.NewGuid(),
+                    ExerciseId = exerciseId,
+                    FollowerPersonaId = follower ? personaId : other,
+                    FolloweePersonaId = follower ? other : personaId,
+                    CreatedScenarioTime = scenario,
+                    CreatedWallClock = DateTimeOffset.UtcNow,
+                });
+                break;
+            case "content-item-byline-soft-deleted":
+                var outlet = ChannelRows.Outlet(exerciseId, slug: $"o-{Guid.NewGuid():N}"[..20]);
+                var item = ChannelRows.ContentItem(exerciseId, outlet.Id, slug: $"c-{Guid.NewGuid():N}"[..20]);
+                item.BylinePersonaId = personaId;
+                item.DeletedAt = DateTimeOffset.UtcNow;
+                seed.Outlets.Add(outlet);
+                seed.ContentItems.Add(item);
+                break;
+            case "outlet-pairing-soft-deleted":
+                var paired = ChannelRows.Outlet(exerciseId, slug: $"p-{Guid.NewGuid():N}"[..20]);
+                paired.PairedPersonaId = personaId;
+                paired.DeletedAt = DateTimeOffset.UtcNow;
+                seed.Outlets.Add(paired);
+                break;
+            case "active-enrollment":
+                seed.Enrollments.Add(new Enrollment
+                {
+                    Id = Guid.NewGuid(),
+                    ExerciseId = exerciseId,
+                    Role = "participant",
+                    PersonaId = personaId,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                });
+                break;
+            case "session":
+                seed.Sessions.Add(TestSessions.NewSession($"used-{Guid.NewGuid():N}", exerciseId, personaId));
+                break;
+            case "imitated-by-lookalike":
+                await _seed.SeedPersonaAsync(exerciseId, verified: false, imitatesPersonaId: personaId);
+                return;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(referenceKind), referenceKind, "Unknown reference kind.");
+        }
+
+        await seed.SaveChangesAsync();
     }
 
     [RequiresDockerFact]

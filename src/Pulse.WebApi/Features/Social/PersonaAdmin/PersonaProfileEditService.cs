@@ -29,6 +29,15 @@ using Pulse.WebApi.Data.Entities;
 /// nothing is hard-deleted).
 /// </para>
 /// <para>
+/// <b>Handle edit: the accepted race (persona-management 03).</b> The "unused" check
+/// (<see cref="PersonaAdminQueries.IsPersonaUsedAsync"/>) and the save are NOT atomic, and no transaction is taken
+/// on purpose. A post, reaction or other reference committing in between is harmless: every one of those rows
+/// references the persona by ID, never by handle, so it stays correct after the rename and simply shows the new
+/// handle. A staff-created persona is never cast (<c>Castable = false</c>), so no handle-keyed engine row (cast or
+/// storyline entry) can exist for it either. The only handle-keyed constraint, the per-exercise unique index, is
+/// enforced by the database at the save and its violation maps to the same 409.
+/// </para>
+/// <para>
 /// <b>Read-back.</b> The response is BP's <see cref="PersonaReadService.GetStaffPersonaAsync"/>, so it carries the
 /// same signed <c>avatarUrl</c>/<c>bannerUrl</c> as <c>GET /api/personas</c>, and the same degradation: a signing
 /// failure omits the URLs instead of failing the request.
@@ -132,7 +141,7 @@ public sealed partial class PersonaProfileEditService
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (PersonaAdminQueries.IsUniqueViolation(ex) && patch.Handle.IsPresent)
+        catch (DbUpdateException ex) when (PersonaAdminQueries.IsHandleUniqueViolation(ex) && patch.Handle.IsPresent)
         {
             // A concurrent write took the handle between the check and the save: the same 409, never a 500.
             return PersonaProfileEditResult.Conflict(PersonaAdminMessages.HandleTaken(patch.Handle.Value));

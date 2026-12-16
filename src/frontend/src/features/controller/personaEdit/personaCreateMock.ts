@@ -23,27 +23,52 @@
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { getMockMediaAsset } from '@/core/media'
 import {
-  PERSONA_TYPES,
   personaIdForHandle,
   type AudienceBand,
   type StaffPersona,
 } from '@/features/personas'
 import { sanitizeText } from '@/features/social/services/sanitize'
-import { HANDLE_MAX, handleProblem, normalizeHandle } from './handleRule'
+import { handleProblem, normalizeHandle } from './handleRule'
 import { AUDIENCE_BAND_OPTIONS, typeOption } from './personaCreateForm'
-import { addToMockDirectory, initialsForDisplayName, mockDirectory, mockHandleTaken } from './personaEditMock'
-import { hasBidiOverride, hasControlCharacter, hasLoneSurrogate, hasVisibleCharacter, textLength } from './textRules'
+import {
+  PERSONA_ADMIN_MESSAGES,
+  addToMockDirectory,
+  initialsForDisplayName,
+  mockDirectory,
+  mockHandleTaken,
+} from './personaEditMock'
+import {
+  hasBidiOverride,
+  hasControlCharacter,
+  hasLoneSurrogate,
+  hasVisibleCharacter,
+  textLength,
+} from './textRules'
 
-/** The server's refusal texts for a create, verbatim. */
+/**
+ * The server's refusal texts for a create, byte for byte (`PersonaAdminMessages`:
+ * PersonaProfilePatchParser.cs). `PersonaCreateMessages.test.ts` pins them.
+ */
 export const PERSONA_CREATE_MESSAGES = {
-  bodyNotObject: 'The request body must be a JSON object describing the persona to create.',
-  displayName: 'displayName must be 1 to 100 characters, with at least one visible character.',
-  handle: `handle must be 1 to ${HANDLE_MAX} letters, numbers or underscores (an optional leading @ is allowed).`,
-  personaType: 'personaType must be one of: ' + PERSONA_TYPES.join(', ') + '.',
+  bodyNotObject: 'The request body must be a JSON object with displayName, handle and personaType.',
+  displayNameRequired: 'displayName is required.',
+  handleRequired: 'handle is required.',
+  handleNull: 'handle cannot be null.',
+  handleType: 'handle must be a string.',
+  handleFormat:
+    'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), optionally starting with @.',
+  personaTypeRequired: 'personaType is required.',
+  // `PersonaTypeDefaults.PersonaTypes`: ordinal order.
+  personaType:
+    'personaType must be one of: agency, bad-actor, business, citizen, influencer, news-outlet, '
+    + 'weather-scientific.',
+  // `PersonaCastSeeder.KnownAudienceBands`: smallest audience first.
   audienceBand: 'audienceBand must be one of: nano, micro, mid, large, mega.',
   verified: 'verified must be true or false.',
-  avatarNotImage: 'avatarMediaId must name an image in this exercise.',
-  unknownField: (field: string) => `Unknown field '${field}'.`,
+  avatarNotImage: 'avatarMediaId must name an image in this exercise, or be null to clear it.',
+  unknownField: (field: string) =>
+    `Unknown field '${field}'. Allowed fields: displayName, handle, personaType, audienceBand, `
+    + 'verified, avatarMediaId.',
   /** 409 — `"@{handle} is already used in this exercise."` */
   handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
 } as const
@@ -96,38 +121,61 @@ export const personaCreateMockAdapter: AxiosAdapter = async config => {
     }
   }
 
-  const rawName = record.displayName
-  if (typeof rawName !== 'string') return refuse(config, 400, PERSONA_CREATE_MESSAGES.displayName)
-  const displayName = sanitizeText(rawName).trim()
-  if (
-    hasLoneSurrogate(rawName) || hasControlCharacter(rawName, false) || hasBidiOverride(rawName)
-    || textLength(displayName) < 1 || textLength(displayName) > 100
-    || !hasVisibleCharacter(displayName)
-  ) {
-    return refuse(config, 400, PERSONA_CREATE_MESSAGES.displayName)
+  // Values in body order (the server reports the first invalid one), then the required checks.
+  let displayName: string | undefined
+  let handle: string | undefined
+  let type: ReturnType<typeof typeOption>
+  let band: AudienceBand | undefined
+  for (const key of Object.keys(record)) {
+    const value = record[key]
+    if (key === 'displayName') {
+      if (value === null) return refuse(config, 400, PERSONA_ADMIN_MESSAGES.displayNameNull)
+      if (typeof value !== 'string') {
+        return refuse(config, 400, PERSONA_ADMIN_MESSAGES.displayNameNotString)
+      }
+      const cleaned = sanitizeText(value).trim()
+      if (hasLoneSurrogate(value) || textLength(value) > 400) {
+        return refuse(config, 400, PERSONA_ADMIN_MESSAGES.displayNameLength)
+      }
+      if (hasControlCharacter(value, false) || hasBidiOverride(value)) {
+        return refuse(config, 400, PERSONA_ADMIN_MESSAGES.displayNameControlOrBidi)
+      }
+      if (textLength(cleaned) < 1 || textLength(cleaned) > 100) {
+        return refuse(config, 400, PERSONA_ADMIN_MESSAGES.displayNameLength)
+      }
+      if (!hasVisibleCharacter(cleaned)) {
+        return refuse(config, 400, PERSONA_ADMIN_MESSAGES.displayNameInvisible)
+      }
+      displayName = cleaned
+    } else if (key === 'handle') {
+      if (value === null) return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleNull)
+      if (typeof value !== 'string') return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleType)
+      if (handleProblem(value) !== undefined) {
+        return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleFormat)
+      }
+      handle = normalizeHandle(value)
+    } else if (key === 'personaType') {
+      type = typeOption(value as never)
+      if (type === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.personaType)
+    } else if (key === 'audienceBand') {
+      if (value !== null) {
+        const found = AUDIENCE_BAND_OPTIONS.find(option => option.value === value)
+        if (found === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.audienceBand)
+        band = found.value
+      }
+    } else if (key === 'verified') {
+      if (typeof value !== 'boolean') return refuse(config, 400, PERSONA_CREATE_MESSAGES.verified)
+    }
   }
-
-  if (typeof record.handle !== 'string') return refuse(config, 400, PERSONA_CREATE_MESSAGES.handle)
-  const handle = normalizeHandle(record.handle)
-  if (handleProblem(handle) !== undefined) {
-    return refuse(config, 400, PERSONA_CREATE_MESSAGES.handle)
+  if (displayName === undefined) {
+    return refuse(config, 400, PERSONA_CREATE_MESSAGES.displayNameRequired)
   }
-
-  const type = typeOption(record.personaType as never)
-  if (type === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.personaType)
-
-  let band: AudienceBand = type.defaultBand
-  if (record.audienceBand !== undefined) {
-    const found = AUDIENCE_BAND_OPTIONS.find(option => option.value === record.audienceBand)
-    if (found === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.audienceBand)
-    band = found.value
-  }
-  if (record.verified !== undefined && typeof record.verified !== 'boolean') {
-    return refuse(config, 400, PERSONA_CREATE_MESSAGES.verified)
-  }
+  if (handle === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.handleRequired)
+  if (type === undefined) return refuse(config, 400, PERSONA_CREATE_MESSAGES.personaTypeRequired)
+  band = band ?? type.defaultBand
 
   let avatarUrl: string | undefined
-  if (record.avatarMediaId !== undefined) {
+  if (record.avatarMediaId !== undefined && record.avatarMediaId !== null) {
     const asset = typeof record.avatarMediaId === 'string'
       ? getMockMediaAsset(record.avatarMediaId)
       : undefined

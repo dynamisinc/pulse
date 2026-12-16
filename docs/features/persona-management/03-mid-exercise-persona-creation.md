@@ -81,7 +81,8 @@ assigned to the resolved exercise → planner or controller → read-only denied
 - Written: `Castable = false`, `PersonaTemplateId = null`, `JoinedAt = Persona.DefaultJoinedAt`,
   `AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude(band, handle)`,
   `CreatedByStaffUserId = <session staff user>`; bio, location, banner null.
-- **201** with the `StaffPersonaResponseDto` read-back (signed `avatarUrl`) and a `Location` header.
+- **201** with the `StaffPersonaResponseDto` read-back (signed `avatarUrl`). No `Location` header: there is no GET
+  at `/api/staff/personas/{id}` (review fold).
   **400** plain JSON string (invalid body). **409** plain JSON string when the handle is taken in this exercise,
   `"@{handle} is already used in this exercise."`, both from the pre-write check and from a unique-index
   violation on a race (never a 500). 401 / 403 / 415 as the PATCH.
@@ -90,10 +91,13 @@ assigned to the resolved exercise → planner or controller → read-only denied
 
 **Handle edit (PATCH extension).** The merge-patch gains an optional `handle` field. Allowed only when the persona
 has `CreatedByStaffUserId` set **and is unused**: no `Post` authored by it, no `InjectItemPost`, `NoisePost`,
-`PostReaction`, `Follow` (either side), `ContentItem` byline, `Outlet` pairing, `Enrollment` or `Session`
-naming it. Otherwise **409** `"This handle can no longer change: the persona has already been used."`. A seeded
+`PostReaction`, `Follow` (either side), `ContentItem` byline or `Outlet` pairing (soft-deleted rows count), **active**
+`Enrollment`, `Session`, or another persona whose `ImitatesPersonaId` names it. Otherwise **409** `"This handle can no longer change: the persona has already been used."`. A seeded
 persona's handle is never editable (409, same text). Same handle rule and uniqueness (its own handle in another
-case is allowed). The magnitude is re-derived from the new handle.
+case is allowed). The magnitude is re-derived from the new handle. Resending the current handle is no change. **Accepted race:** the
+unused check and the save are not atomic; a post committing in between is harmless, because posts reference the
+persona by id and staff-created personas are never cast (no handle-keyed engine row). A session with no staff user
+id cannot create (401).
 
 **DTO.** `StaffPersonaResponseDto` gains `createdByStaff: boolean` (true when `CreatedByStaffUserId` is set), so
 the edit dialog knows whether to offer the handle field. Never on a participant DTO (XC-002).

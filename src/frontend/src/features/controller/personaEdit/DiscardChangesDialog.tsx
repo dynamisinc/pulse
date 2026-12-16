@@ -22,7 +22,7 @@ import { swallowConsoleChord } from './consoleChords'
 export interface DiscardChangesDialogProps {
   readonly open: boolean
   readonly handle: string
-  /** Persona create (#55): what the unsaved work is, instead of `@handle` (e.g. "the new persona"). */
+  /** Persona create (#55): what the unsaved work is, not `@handle`, e.g. "the new persona" */
   readonly subject?: string
   /** Back to the edit dialog, draft intact. Also what Esc and a backdrop click do. */
   readonly onKeepEditing: () => void

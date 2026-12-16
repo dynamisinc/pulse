@@ -34,7 +34,7 @@ describe('PersonasPanel', () => {
     const water = await screen.findByTestId('persona-row-persona-fairhavenwater')
     expect(within(water).getByText('@FairhavenWater')).toBeInTheDocument()
     expect(within(water).getByText('Verified')).toBeInTheDocument()
-    expect(within(water).getByText('Seeded')).toBeInTheDocument()
+    expect(within(water).getByText('Built in')).toBeInTheDocument()
     expect(screen.getAllByRole('row').length).toBeGreaterThan(SEEDED_PERSONAS.length)
   })
 

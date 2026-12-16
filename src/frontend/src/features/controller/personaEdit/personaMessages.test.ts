@@ -1,0 +1,54 @@
+/**
+ * features/controller/personaEdit/personaMessages.test.ts
+ * Pins the mocks' refusal texts to the server's `PersonaAdminMessages`
+ * (src/Pulse.WebApi/Features/Social/PersonaAdmin/PersonaProfilePatchParser.cs), byte for byte, so
+ * a mock can never word a refusal differently from the real server. Change both together.
+ */
+import { describe, expect, it } from 'vitest'
+import { PERSONA_CREATE_MESSAGES } from './personaCreateMock'
+import { PERSONA_ADMIN_MESSAGES } from './personaEditMock'
+
+describe('create mock texts equal the server\'s', () => {
+  it('pins every create message', () => {
+    expect(PERSONA_CREATE_MESSAGES.bodyNotObject)
+      .toBe('The request body must be a JSON object with displayName, handle and personaType.')
+    expect(PERSONA_CREATE_MESSAGES.displayNameRequired).toBe('displayName is required.')
+    expect(PERSONA_CREATE_MESSAGES.handleRequired).toBe('handle is required.')
+    expect(PERSONA_CREATE_MESSAGES.handleNull).toBe('handle cannot be null.')
+    expect(PERSONA_CREATE_MESSAGES.handleType).toBe('handle must be a string.')
+    expect(PERSONA_CREATE_MESSAGES.handleFormat).toBe(
+      'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), '
+      + 'optionally starting with @.',
+    )
+    expect(PERSONA_CREATE_MESSAGES.personaTypeRequired).toBe('personaType is required.')
+    expect(PERSONA_CREATE_MESSAGES.personaType).toBe(
+      'personaType must be one of: agency, bad-actor, business, citizen, influencer, '
+      + 'news-outlet, weather-scientific.',
+    )
+    expect(PERSONA_CREATE_MESSAGES.audienceBand)
+      .toBe('audienceBand must be one of: nano, micro, mid, large, mega.')
+    expect(PERSONA_CREATE_MESSAGES.verified).toBe('verified must be true or false.')
+    expect(PERSONA_CREATE_MESSAGES.avatarNotImage)
+      .toBe('avatarMediaId must name an image in this exercise, or be null to clear it.')
+    expect(PERSONA_CREATE_MESSAGES.unknownField('x')).toBe(
+      "Unknown field 'x'. Allowed fields: displayName, handle, personaType, audienceBand, "
+      + 'verified, avatarMediaId.',
+    )
+    expect(PERSONA_CREATE_MESSAGES.handleTaken('Kestrel'))
+      .toBe('@Kestrel is already used in this exercise.')
+  })
+})
+
+describe('edit mock texts equal the server\'s', () => {
+  it('pins the handle-related and unknown-field messages', () => {
+    expect(PERSONA_ADMIN_MESSAGES.unknownField('x')).toBe(
+      "Unknown field 'x'. Editable fields: displayName, bio, location, verified, "
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.',
+    )
+    expect(PERSONA_ADMIN_MESSAGES.handleInvalid).toBe(PERSONA_CREATE_MESSAGES.handleFormat)
+    expect(PERSONA_ADMIN_MESSAGES.handleLocked)
+      .toBe('This handle can no longer change: the persona has already been used.')
+    expect(PERSONA_ADMIN_MESSAGES.handleTaken('A')).toBe('@A is already used in this exercise.')
+    expect(PERSONA_ADMIN_MESSAGES.immutable('kind')).toBe('kind cannot be changed.')
+  })
+})

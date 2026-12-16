@@ -251,7 +251,7 @@ export function PersonasPanel() {
                         Created by staff
                       </Stack>
                     ) : (
-                      'Seeded'
+                      'Built in'
                     )}
                   </td>
                   {canEdit ? (

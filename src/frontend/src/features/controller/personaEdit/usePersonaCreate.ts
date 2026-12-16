@@ -20,7 +20,9 @@
  *      `{ persona, id }` — never the name or handle (values stay out of the event stream);
  *   4. returns the persona so the dialog can close / the caller can react.
  *
- * A failure does none of that: `error` carries the text (the server's own sentence for a 400 or
+ * Each step is guarded separately (the persona exists after a 201, so a failure in select or
+ * telemetry must never read as "Not created"). A failed POST does none of that: `error` carries
+ * the text (the server's own sentence for a 400 or
  * 409, verbatim). A 2xx the console could not read (`mayHaveSaved`) still invalidates the lists
  * (the persona probably exists) but selects and emits nothing. Single-flight.
  */
@@ -65,11 +67,32 @@ export function usePersonaCreate(): UsePersonaCreateResult {
       setCreating(true)
       setError(undefined)
       setErrorKind(undefined)
+      let created: StaffPersona
       try {
-        const created = await createPersona(body)
+        created = await createPersona(body)
+      } catch (failure) {
+        const problem = toPersonaCreateError(failure)
+        if (problem.mayHaveSaved) invalidatePersonas()
+        setError(problem.message)
+        setErrorKind(problem.kind)
+        inFlightRef.current = false
+        setCreating(false)
+        return undefined
+      }
 
+      // The persona EXISTS from here on. Nothing below may report "Not created": each step is
+      // guarded on its own, so a failure in one neither hides the success nor skips the rest.
+      try {
         invalidatePersonas()
+      } catch (failure) {
+        console.error('usePersonaCreate: invalidatePersonas failed', failure)
+      }
+      try {
         selectPersona?.(created)
+      } catch (failure) {
+        console.error('usePersonaCreate: selectPersona failed', failure)
+      }
+      try {
         buildAndEmit({
           exerciseId,
           eventType: 'steering_action',
@@ -81,17 +104,12 @@ export function usePersonaCreate(): UsePersonaCreateResult {
           target: { entityType: 'persona', entityId: created.id },
           payload: { action: 'persona_create' },
         })
-        return created
       } catch (failure) {
-        const problem = toPersonaCreateError(failure)
-        if (problem.mayHaveSaved) invalidatePersonas()
-        setError(problem.message)
-        setErrorKind(problem.kind)
-        return undefined
-      } finally {
-        inFlightRef.current = false
-        setCreating(false)
+        console.error('usePersonaCreate: telemetry failed', failure)
       }
+      inFlightRef.current = false
+      setCreating(false)
+      return created
     },
     [selectPersona, exerciseId, timeZone, actingHumanId, role],
   )
