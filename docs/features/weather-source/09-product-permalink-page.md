@@ -54,3 +54,8 @@ Files: `pages/ProductPageContainer.test.tsx` (transport-level: real hooks, servi
 ## Follow-ups
 - Server: add `state` and `supersededBy` to the permalink read, so the page needs no second read and no "not among the current alerts" inference.
 - Server: resolve zone names on the permalink read (soft-deleted zones, see above).
+- Server test: pin the rule "an in-force product is always listed on its zone's site read" (`WeatherReadService.cs` step 1 is unbounded and `SiteOrder` never caps the current group). The page's "Not among the current alerts" wording depends on it.
+- Soft-deleted zone: when every zone of an active product has been soft-deleted, the site read of those zones answers 404 and the page reads "status not confirmed" for a product that is in force. The server follow-up above (state and `supersededBy` on the permalink read) covers it.
+- Known, left: a live revision that changes a product's `zoneSlugs` re-reads the status and the page passes through pending (fail closed: the stale status is not kept). `ProductPage` remounts, so its `content_dwell` is flushed and a second one may follow for the same view (`article_view` stays once). Fixing it means moving the view telemetry above the pending gate into the container; not small, so left.
+- Live retraction is announced by one persistent polite status region in `ProductPageContainer` ("This product has been withdrawn"), written only on a product or forecast to tombstone change; tests `Withdrawal announcement`.
+- Reads: the permalink read and the zones read already start in the same render (test `Reads start together`); the site status read depends on the product's zones, so it cannot start earlier.

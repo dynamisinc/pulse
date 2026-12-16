@@ -28,9 +28,13 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import { useMemo } from 'react'
+import { useMemo, useState, type ReactElement } from 'react'
 import { useZones } from '../hooks/useZones'
-import { useWeatherProduct, type UseWeatherProductOptions } from '../hooks/useWeatherProduct'
+import {
+  useWeatherProduct,
+  type UseWeatherProductOptions,
+  type WeatherProductReadStatus,
+} from '../hooks/useWeatherProduct'
 import {
   useWeatherProductStatus,
   type UseWeatherProductStatusOptions,
@@ -41,6 +45,7 @@ import { ForecastPermalinkPage } from './ForecastPermalinkPage'
 import { ProductPage } from './ProductPage'
 import { ProductTombstone } from './ProductTombstone'
 import { statusZoneCandidates } from './productPageModel'
+import styles from './productPage.module.css'
 
 export interface ProductPageContainerProps {
   readonly outletSlug: string
@@ -71,46 +76,85 @@ export function ProductPageContainer({
   )
   const status = useWeatherProductStatus(candidates, { stream })
 
-  switch (read.status) {
-    case 'loading':
-      return <WeatherPageShell state="pending" title="Weather" />
-    case 'not-found':
-      return <WeatherPageShell state="not-found" title="Weather" />
-    case 'error':
-      return <WeatherError onRetry={read.retry} />
-    case 'tombstone': {
-      if (read.tombstone === undefined) return <WeatherPageShell state="not-found" title="Weather" />
-      const noun = read.tombstone.kind === 'forecast' ? 'forecast' : 'product'
-      return (
-        <WeatherPageShell state="ready" title={`This ${noun} has been withdrawn`}>
-          <ProductTombstone tombstone={read.tombstone} />
-        </WeatherPageShell>
-      )
-    }
-    case 'forecast': {
-      if (read.forecast === undefined || !zonesSettled) {
+  const renderPage = (): ReactElement => {
+    switch (read.status) {
+      case 'loading':
         return <WeatherPageShell state="pending" title="Weather" />
+      case 'not-found':
+        return <WeatherPageShell state="not-found" title="Weather" />
+      case 'error':
+        return <WeatherError onRetry={read.retry} />
+      case 'tombstone': {
+        if (read.tombstone === undefined) return <WeatherPageShell state="not-found" title="Weather" />
+        const noun = read.tombstone.kind === 'forecast' ? 'forecast' : 'product'
+        return (
+          <WeatherPageShell state="ready" title={`This ${noun} has been withdrawn`}>
+            <ProductTombstone tombstone={read.tombstone} />
+          </WeatherPageShell>
+        )
       }
-      return (
-        <WeatherPageShell state="ready" title={read.forecast.headline}>
-          <ForecastPermalinkPage forecast={read.forecast} zones={zones.zones} />
-        </WeatherPageShell>
-      )
-    }
-    case 'product': {
-      if (product === undefined || !zonesSettled || status.status === 'loading') {
-        return <WeatherPageShell state="pending" title="Weather" />
+      case 'forecast': {
+        if (read.forecast === undefined || !zonesSettled) {
+          return <WeatherPageShell state="pending" title="Weather" />
+        }
+        return (
+          <WeatherPageShell state="ready" title={read.forecast.headline}>
+            <ForecastPermalinkPage forecast={read.forecast} zones={zones.zones} />
+          </WeatherPageShell>
+        )
       }
-      return (
-        <WeatherPageShell state="ready" title={product.headline}>
-          <ProductPage
-            product={product}
-            zones={zones.zones}
-            site={status.site ?? null}
-            statusZoneSlug={status.zoneSlug}
-          />
-        </WeatherPageShell>
-      )
+      case 'product': {
+        if (product === undefined || !zonesSettled || status.status === 'loading') {
+          return <WeatherPageShell state="pending" title="Weather" />
+        }
+        return (
+          <WeatherPageShell state="ready" title={product.headline}>
+            <ProductPage
+              product={product}
+              zones={zones.zones}
+              site={status.site ?? null}
+              statusZoneSlug={status.zoneSlug}
+            />
+          </WeatherPageShell>
+        )
+      }
     }
   }
+
+  // One persistent polite status region, a SIBLING of the shell so it survives the product ->
+  // tombstone swap that a live retraction causes (the tombstone is a fresh article, so nothing in
+  // it would be announced).
+  return (
+    <>
+      <WithdrawnAnnouncer status={read.status} kind={read.tombstone?.kind} />
+      {renderPage()}
+    </>
+  )
+}
+
+/**
+ * Announces "This product has been withdrawn" ONCE, and only when an open product or forecast
+ * becomes a tombstone (a live `ContentRetracted`). A page that first loads as a tombstone says
+ * nothing here (its own `h1` is the first thing read), and the text is never written twice. The
+ * region is always mounted and starts empty; leaving the tombstone (a restore) clears it.
+ */
+function WithdrawnAnnouncer({ status, kind }: {
+  readonly status: WeatherProductReadStatus
+  readonly kind: string | undefined
+}) {
+  const [previous, setPrevious] = useState(status)
+  const [message, setMessage] = useState('')
+  if (status !== previous) {
+    setPrevious(status)
+    if (status === 'tombstone' && (previous === 'product' || previous === 'forecast')) {
+      setMessage(`This ${kind === 'forecast' ? 'forecast' : 'product'} has been withdrawn`)
+    } else if (status !== 'tombstone') {
+      setMessage('')
+    }
+  }
+  return (
+    <span role="status" className={styles.srOnly} data-testid="weather-withdrawn-region">
+      {message}
+    </span>
+  )
 }

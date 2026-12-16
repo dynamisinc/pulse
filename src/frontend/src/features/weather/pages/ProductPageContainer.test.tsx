@@ -465,6 +465,62 @@ describe('Critical: a retracted product never shows (cache, in-flight read, live
   })
 })
 
+describe('Withdrawal announcement (live region that survives the swap)', () => {
+  const region = () => screen.getByTestId('weather-withdrawn-region')
+
+  it('a live retraction is announced once, in a polite status region', async () => {
+    const view = mount('tornado-warning-2')
+    await screen.findByTestId('weather-product-page')
+    expect(region()).toHaveAttribute('role', 'status')
+    expect(region()).toHaveTextContent('')
+    const item = product('tornado-warning-2')
+    content['tornado-warning-2'] = { ...(mock('tornado-warning-0') as object), slug: 'tornado-warning-2',
+      permalink: `${BASE}tornado-warning-2` }
+    const mutations: string[] = []
+    const observer = new MutationObserver(() => mutations.push(region().textContent ?? ''))
+    observer.observe(region(), { childList: true, characterData: true, subtree: true })
+    act(() => {
+      view.rig.connection.emit('ContentRetracted', retractedFrame({
+        id: item.id, channelId: 'weather', permalink: item.permalink,
+      }))
+      view.rig.tick()
+    })
+    await screen.findByTestId('weather-product-tombstone')
+    // The same element before and after the swap, written once.
+    expect(region()).toHaveTextContent('This product has been withdrawn')
+    await new Promise(resolve => setTimeout(resolve, 50)) // the revalidation read settles
+    observer.disconnect()
+    expect(mutations.filter(text => text !== '')).toHaveLength(1)
+  })
+
+  it('a page that first loads as a tombstone announces nothing', async () => {
+    mount('tornado-warning-0')
+    await screen.findByTestId('weather-product-tombstone')
+    expect(region()).toHaveTextContent('')
+  })
+})
+
+describe('Reads start together', () => {
+  it('the permalink read and the zones read are both in flight before either resolves', async () => {
+    const gate = deferred<void>()
+    const original = vi.mocked(api.get).getMockImplementation() as Get
+    const started: string[] = []
+    vi.mocked(api.get).mockImplementation((async (url: string, config?: never) => {
+      started.push(url)
+      await gate.promise
+      return original(url, config)
+    }) as unknown as typeof api.get)
+    mount('tornado-warning-2')
+    await waitFor(() => expect(started).toHaveLength(2))
+    expect(started.sort()).toEqual([
+      '/channels/weather/content/weather-desk/tornado-warning-2',
+      '/weather/zones',
+    ])
+    gate.resolve()
+    await screen.findByTestId('weather-product-page')
+  })
+})
+
 describe('Critical: a cancelled or superseded product is never shown as in effect', () => {
   /** Holds every site read until `gate.resolve()`; counts the reads that arrived. */
   function holdSiteReads() {
