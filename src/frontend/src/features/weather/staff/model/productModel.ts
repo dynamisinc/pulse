@@ -42,7 +42,7 @@ import {
 } from '@/features/weather/contract'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { alertLocked, alertSkipped, defaultDelivery, POST_TEXT_MAX } from './deliveryModel'
-import { codePoints } from './text'
+import { codePoints, measured } from './text'
 
 export interface ProductForm {
   readonly productType: WeatherProductType | ''
@@ -264,7 +264,7 @@ export function validateProduct(
   else if (effective !== null && expires <= effective) add('expires', PRODUCT_MESSAGES.expiresBeforeEffective)
 
   const ibw = asRecord(p.ibw)
-  const ibwText = (key: (typeof IBW_KEYS)[number]) => asText(ibw?.[key]).trim()
+  const ibwText = (key: (typeof IBW_KEYS)[number]) => measured(asText(ibw?.[key]))
   const anyIbw = IBW_KEYS.some(key => ibwText(key) !== '')
   for (const key of IBW_KEYS) {
     const value = ibwText(key)
@@ -281,13 +281,13 @@ export function validateProduct(
   const actions = Array.isArray(p.actions) ? p.actions : []
   if (actions.length > WEATHER_LIMITS.maxActions) add('actions', PRODUCT_MESSAGES.actionsTooMany)
   actions.forEach((entry, index) => {
-    const text = typeof entry === 'string' ? entry.trim() : ''
+    const text = typeof entry === 'string' ? measured(entry) : ''
     if (text === '' || codePoints(text) > WEATHER_LIMITS.actionMaxLength) {
       add('actions', `Action ${index + 1} must be 1 to ${WEATHER_LIMITS.actionMaxLength} characters.`)
     }
   })
 
-  if (codePoints(draft.bodyHtml.trim()) > WEATHER_LIMITS.narrativeMaxLength) {
+  if (codePoints(measured(draft.bodyHtml)) > WEATHER_LIMITS.narrativeMaxLength) {
     add('narrative', PRODUCT_MESSAGES.narrativeTooLong)
   }
 
@@ -297,7 +297,7 @@ export function validateProduct(
     add('delivery.alert', 'A warning always raises its alert.')
   }
   if (post?.enabled === true && typeof post.text === 'string') {
-    const text = post.text.trim()
+    const text = measured(post.text)
     if (text === '') add('delivery.post', PRODUCT_MESSAGES.postTextBlank)
     else if (codePoints(text) > POST_TEXT_MAX) add('delivery.post', PRODUCT_MESSAGES.postTextTooLong)
   }

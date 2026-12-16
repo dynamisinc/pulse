@@ -22,6 +22,10 @@ import type { UseZonesResult } from '../../hooks/useZones'
 import { NativeSelect } from './NativeSelect'
 import { ProblemText } from './FieldProblem'
 
+/** Zones and the forecast read sit behind the weather channel: a bare 404 means it is off. */
+export const CHANNEL_OFF_HINT =
+  'Turn on the weather channel to load zones and forecasts. They cannot be read while it is off.'
+
 export const ADD_ZONE_FIRST =
   'There are no weather zones yet. Add a zone first: a product or forecast needs at least one.'
 
@@ -29,7 +33,16 @@ function ZoneState({ zones }: { readonly zones: UseZonesResult }) {
   if (zones.status === 'loading') {
     return <Box role="status" sx={{ fontSize: 13 }}>Loading zones</Box>
   }
-  if (zones.status === 'error' || zones.status === 'not-found') {
+  if (zones.status === 'not-found') {
+    return (
+      <Box role="alert" data-testid="weather-zones-channel-off" sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+        <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+        {CHANNEL_OFF_HINT}
+        <ContentButton label="Retry" icon={faRotateRight} onClick={() => void zones.refetch()} />
+      </Box>
+    )
+  }
+  if (zones.status === 'error') {
     return (
       <Box role="alert" sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
         <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
@@ -85,7 +98,7 @@ export function ZoneChecklist(props: ZoneChecklistProps) {
         data-testid={`zone-${slug}`}
       />
       {name}
-      {unknown ? <span> (not in this exercise)</span> : null}
+      {unknown ? <span> (zone no longer listed)</span> : null}
     </Box>
   )
   return (
@@ -120,7 +133,7 @@ export function ZoneSelect({ zones, value, readOnly, error, onChange, onBlur }: 
   const listed = zones.zones ?? []
   const options = listed.map(zone => ({ value: zone.slug, label: zone.name }))
   if (value !== '' && !listed.some(zone => zone.slug === value)) {
-    options.push({ value, label: `${value} (not in this exercise)` })
+    options.push({ value, label: `${value} (zone no longer listed)` })
   }
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }} data-testid="weather-zone-select">

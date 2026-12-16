@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
 import { contentMock, resetContentMock } from '@/features/controller/content/contentMock'
 import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
@@ -172,6 +173,34 @@ describe('the product form', () => {
   })
 })
 
+describe('inside an outer router (the real console)', () => {
+  it('mounts the product editor and its preview without a nested-router error', async () => {
+    const outlet = await weatherOutlet()
+    renderRunSheet(
+      <MemoryRouter>
+        <EditorHost Editor={ProductEditor} kind="weather_product" initial={blank('weather_product', outlet)} outlet={outlet} />
+      </MemoryRouter>,
+    )
+    await screen.findByTestId('product-editor')
+    await screen.findByTestId('zone-kestrel-county-north')
+    await fillWarning()
+    expect(screen.getByTestId('product-preview-body')).toBeInTheDocument()
+  })
+})
+
+describe('the readiness summary (L-6)', () => {
+  it('announces only the count; the list is visible but not live', async () => {
+    await open()
+    const count = screen.getByTestId('product-readiness-count')
+    expect(count).toHaveAttribute('role', 'status')
+    expect(count).toHaveTextContent(/things to fix before publishing/)
+    expect(count).not.toHaveTextContent('Choose')
+    const list = screen.getByTestId('product-readiness-list')
+    expect(list.closest('[role="status"]')).toBeNull()
+    expect(list.textContent?.length).toBeGreaterThan(0)
+  })
+})
+
 describe('delivery options (D4-010, D4-011)', () => {
   it('a warning: the alert is locked on and shows the mapped severity as read-only text', async () => {
     await open()
@@ -271,6 +300,27 @@ describe('the live participant preview (COR-041)', () => {
     type('product-headline', 'FLOOD Watch Until 6 PM')
     expect(screen.getByTestId('weather-preview-headline').textContent).toBe('FLOOD Watch Until 6 PM')
     expect(screen.getByTestId('weather-severity-chip')).toHaveTextContent('WATCH')
+  })
+
+  it('never puts the superseded product\'s content id in the preview (an update of a published product)', async () => {
+    const outlet = await weatherOutlet()
+    const watch = await contentMock.create({
+      ...blank('weather_product', outlet, { headline: 'Tornado Watch for Kestrel County' }),
+      payload: writeProductPayload(readProductForm({
+        productType: 'watch', hazard: 'tornado', action: 'new', zoneSlugs: ['kestrel-county-north'],
+        effectiveScenarioTime: '2026-12-02T13:00:00.000Z', expiresScenarioTime: '2026-12-02T19:00:00.000Z',
+        ibw: null, actions: [],
+      }, TZ), TZ),
+    })
+    await contentMock.publish(watch.id, null)
+    await open()
+    await fillWarning()
+    select('product-action', 'update')
+    const replaces = await screen.findByTestId('product-supersedes')
+    await waitFor(() => expect(within(replaces).getByRole('option', { name: /Tornado Watch for Kestrel County/ })).toBeInTheDocument())
+    select('product-supersedes', watch.id)
+    expect(heldPayload().supersedesContentId).toBe(watch.id)
+    expect(screen.getByTestId('product-preview-body').innerHTML).not.toContain(watch.id)
   })
 
   it('asks for a type and a hazard first', async () => {

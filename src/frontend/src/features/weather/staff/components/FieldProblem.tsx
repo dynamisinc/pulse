@@ -59,18 +59,27 @@ export interface ReadinessSummaryProps {
 
 export function ReadinessSummary({ problems, testId }: ReadinessSummaryProps) {
   const ready = problems.length === 0
+  const count = problems.length === 1
+    ? '1 thing to fix before publishing'
+    : `${problems.length} things to fix before publishing`
   return (
     <Box
-      role="status"
+      component="section"
+      aria-label="Readiness to publish"
       data-testid={testId}
       sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '4px', p: 1, fontSize: 13 }}
     >
-      <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', fontWeight: 700 }}>
+      {/* Only the COUNT is live: a screen reader hears "3 things to fix", not the list. */}
+      <Box
+        role="status"
+        data-testid={`${testId}-count`}
+        sx={{ display: 'flex', gap: 0.75, alignItems: 'center', fontWeight: 700 }}
+      >
         <FontAwesomeIcon icon={ready ? faCircleCheck : faListCheck} aria-hidden="true" />
-        {ready ? 'Ready to publish' : `Before it can publish: ${problems.length} to fix`}
+        {ready ? 'Ready to publish' : count}
       </Box>
       {ready ? null : (
-        <Box component="ul" sx={{ m: 0, pl: 3 }}>
+        <Box component="ul" data-testid={`${testId}-list`} sx={{ m: 0, pl: 3 }}>
           {problems.map(problem => <li key={`${problem.field}:${problem.message}`}>{problem.message}</li>)}
         </Box>
       )}

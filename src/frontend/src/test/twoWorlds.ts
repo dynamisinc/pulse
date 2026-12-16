@@ -26,6 +26,10 @@ export const FORBIDDEN_SPECIFIER_PATTERNS: RegExp[] = [
   // `../participantAdmin/...` but not `staffShell/participantAdminMocks` or the
   // `ParticipantAdminFlyout` component, which are different, shell-owned modules.
   /(^|\/)participantAdmin(\/|$)/,
+  // Weather story 11: `features/weather/staff/` is the controller's editors (COBRA). The weather
+  // participant scans skip that folder, so without this a participant file could import it
+  // unseen. Matched as a path SEGMENT named exactly `staff` (not `staffShell`).
+  /(^|\/)staff(\/|$)/,
 ]
 
 /**

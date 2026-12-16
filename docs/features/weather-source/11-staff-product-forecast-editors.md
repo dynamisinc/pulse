@@ -19,6 +19,14 @@ shape, see exactly what participants will read, and have the delivery options (a
 - [x] **Staff world, inject, access (NFR-001).** All controls use `@/theme/styledComponents` and FontAwesome (no default MUI look), are keyboard-operable with visible focus and shortcut hints, axe clean, severity shown icon + text + colour; a read-only role sees no mutating controls; "Add to inject queue" is F17's control and works for both kinds (WX-012). Tests: `staff.static.test.ts`, `WeatherEditors.shell.test.tsx` (read-only role; "Add to inject queue" for both kinds), `ProductEditor.test.tsx` / `ForecastEditor.test.tsx` (axe, read-only, names, shortcut hint).
 - [x] **User guide.** Adds/updates the controller weather-authoring page in `docs/guide/` (screenshot list) or states "no guide impact". Updated: `docs/guide/controller-guide.md`, "Weather authoring" (screenshot list in a comment at the end of the section).
 
+## Follow-ups (from the Gate 1 review)
+
+- **Story 05 server helper and a warning cancel.** The editor keeps a warning's IBW when it is cancelled, because the contract requires the IBW on every warning (clearing it makes an invalid draft). The story 05 issue-update helper must NOT clear the IBW on a warning cancel for the same reason.
+- **Story 12 and the supersedes picker.** The "replaces" list shows every published weather product. Story 12 should filter it (same hazard and overlapping zones, not already superseded); story 11 leaves it unfiltered.
+- **Story 13 and a disabled weather channel.** Zones and the "start from the current forecast" clone read through `RequireChannelEnabled` routes, so they 404 while the channel is off. The editors say so in plain words ("Turn on the weather channel to load zones and forecasts") and offer a retry; no new client was added. Story 13 may want a staff-side zone read that does not depend on the channel switch.
+- **Length and emptiness parity with the server.** The client measures after a cheap tag strip (`stripTags` in `staff/model/text.ts`: tags, `script` and `style` with their contents, strip-until-stable) and a trim. It is only for measuring, never for rewriting what is stored. It can differ from the server's `PostSanitizer` on exotic input (for example an unclosed opener at the very end, or entity forms), and the server stays the authority. The headline is measured verbatim.
+- **A stored zone that was deleted since.** The server accepts it, so the editor shows a neutral "zone no longer listed" note and does not block publishing.
+
 ## Out of Scope
 Publish/schedule/retract mechanics (F17), the timeline panel (12), zone admin (13), any participant-side authoring, generating imagery (Beat-generated images arrive via the media library), engine drafting of weather (E8, later).
 

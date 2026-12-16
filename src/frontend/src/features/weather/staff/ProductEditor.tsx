@@ -69,7 +69,7 @@ import {
   type ProductForm,
 } from './model/productModel'
 import { humanize, zoneSlugsOf } from './model/lookups'
-import { PLAIN_TEXT_HINT, cleanBlock, codePoints } from './model/text'
+import { PLAIN_TEXT_HINT, cleanBlock, codePoints, measured } from './model/text'
 import { useZones } from '../hooks/useZones'
 
 const ACTION_LABELS: Readonly<Record<WeatherProductAction, string>> = {
@@ -88,10 +88,16 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   const lookup = useLibraryAssetLookup()
   const published = useContentList({ channel: 'weather', outletId: '', status: 'published', kind: 'weather_product' })
   const [form, setForm] = useState<ProductForm>(() => readProductForm(draft.payload, timeZone))
+  // Zones already stored when the draft loaded: the server accepts them even if a zone was deleted
+  // since (XC-010), so they are never reported as unknown; they show a neutral note instead.
+  const [storedZones] = useState<readonly string[]>(() => form.zoneSlugs)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [previewOn, setPreviewOn] = useState(true)
 
-  const problems = validateProduct(draft, { knownZoneSlugs: zoneSlugsOf(zones) })
+  const listedSlugs = zoneSlugsOf(zones)
+  const problems = validateProduct(draft, {
+    knownZoneSlugs: listedSlugs === undefined ? undefined : [...listedSlugs, ...storedZones],
+  })
   const touch = (field: string) => () => setTouched(previous => (
     previous.has(field) ? previous : new Set(previous).add(field)
   ))
@@ -145,7 +151,7 @@ function ProductEditorForm(props: ContentKindEditorProps) {
     }
   }
 
-  const narrativeLength = codePoints(draft.bodyHtml.trim())
+  const narrativeLength = codePoints(measured(draft.bodyHtml))
   const headlineLength = codePoints(draft.headline.trim())
 
   return (
@@ -316,7 +322,7 @@ function ProductEditorForm(props: ContentKindEditorProps) {
                   error={message !== null}
                   helperText={message
                     ? <ProblemText message={message} />
-                    : `${codePoints(form.ibw[key].trim())} of ${WEATHER_LIMITS.ibwFieldMaxLength}. ${PLAIN_TEXT_HINT}`}
+                    : `${codePoints(measured(form.ibw[key]))} of ${WEATHER_LIMITS.ibwFieldMaxLength}. ${PLAIN_TEXT_HINT}`}
                   onChange={event => {
                     commit({ ibw: { ...form.ibw, [key]: cleanBlock(event.target.value) } })
                   }}

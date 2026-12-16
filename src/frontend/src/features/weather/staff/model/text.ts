@@ -52,3 +52,28 @@ export function codePoints(value: string): number {
 
 /** The helper line shown under every plain-text field. */
 export const PLAIN_TEXT_HINT = 'Plain text only: tags are removed when saved.'
+
+/**
+ * An approximation of the server's tag stripping (`PostSanitizer`: a tag is `<`, an optional
+ * `/`, an
+ * ASCII letter, anything but `>`, then `>`; `<script>` and `<style>` go WITH their contents; it
+ * strips until stable so a removal that rebuilds a tag is stripped too). It is used ONLY to
+ * MEASURE (length and emptiness), never to rewrite what is stored: the server owns the real
+ * cleaning, so this can differ on exotic input (a known difference, see the story's follow-ups).
+ */
+export function stripTags(value: string): string {
+  let current = value
+  for (let pass = 0; pass < 20 && current.includes('<'); pass += 1) {
+    const next = current
+      .replace(/<\s*(script|style)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\/?[A-Za-z][^>]*>/g, '')
+    if (next === current) break
+    current = next
+  }
+  return current
+}
+
+/** What the server measures: tags stripped, then trimmed (the headline is verbatim). */
+export function measured(value: string): string {
+  return stripTags(value).trim()
+}

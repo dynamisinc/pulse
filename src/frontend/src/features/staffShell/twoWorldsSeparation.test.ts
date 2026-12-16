@@ -24,6 +24,12 @@
  * staff-world chrome — precedent 17, no tautological tests — and the
  * file-count assertion guards against silently passing by scanning zero files.
  *
+ * WEATHER STORY 11. `weather/staff/**` (the controller's product and forecast editors, built from
+ * COBRA) is the ONE folder skipped inside a participant root, via a negated glob below.
+ * Because it is skipped, the specifier list also forbids importing it (`staff` as a path
+ * segment), so a participant
+ * file cannot reach into it unseen; the unit cases below pin that.
+ *
  * DEMO-POLISH C6 -- THE ONE PARTICIPANT FILE THAT LIVES IN THIS FEATURE. The staff
  * "preview as participant" now mounts the real Social channel, and the file that
  * does the mounting, `components/PreviewChannelHost.tsx`, is participant-world code
@@ -99,6 +105,28 @@ describe('Two-worlds separation — the participantAdmin forbidden specifier (ea
     '../participantAdminMocks',
     './components/ParticipantAdminFlyout',
   ])('does not flag the unrelated shell module %s', specifier => {
+    expect(violationsFor(specifier)).toEqual([])
+  })
+})
+
+describe('Two-worlds separation — the weather staff folder (weather story 11)', () => {
+  const violationsFor = (specifier: string) =>
+    findViolations({ 'fixture.ts': `import { X } from '${specifier}'` })
+
+  it.each([
+    '@/features/weather/staff/components/NativeSelect',
+    '../staff/ProductEditor',
+    '../../weather/staff',
+    '@/features/weather/staff/register',
+  ])('flags a participant surface importing %s', specifier => {
+    expect(violationsFor(specifier)).toEqual([{ file: 'fixture.ts', specifier }])
+  })
+
+  it.each([
+    '@/features/staffShell/StaffShellFrame',
+    '../staffShell/components/Toolstrip',
+    '@/features/weather/components/preview',
+  ])('does not flag %s', specifier => {
     expect(violationsFor(specifier)).toEqual([])
   })
 })

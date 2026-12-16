@@ -140,4 +140,4 @@ Rules worth knowing:
 - The preview is fed the participant-safe PROJECTION only: no `delivery` block, no content id (XC-002).
 - The server's validation messages carry no field keys (see `kindEditors.ts`), so they are listed at the top; client problems sit beside their fields once a field is left, and in a "Before it can publish" summary.
 - Follow-ups for story 12: `FollowUpActions` takes `onDraftCreated(draft)`; the F17 shell has no "open this item" seam yet, so inside the shell the editor only reports the created draft. `useIssueUpdate` and `availableFollowUps` are the entry points for the timeline panel.
-- Known gaps: the product's `delivery` block and `supersedesContentId` survive a reload only if the staff read returns the STORED payload (not the participant projection); without them the form falls back to the Q2 defaults. A cancel of a warning keeps its IBW (the contract requires it on every warning), where story 05 says the helper clears it.
+- Known gap: a cancel of a warning keeps its IBW (the contract requires it on every warning), where story 05 says the helper clears it; see the story's follow-ups.

@@ -51,7 +51,7 @@ import { ImageryField } from './components/ImageryField'
 import { NativeSelect } from './components/NativeSelect'
 import { PreviewFrame } from './components/PreviewFrame'
 import { ScenarioTimeField } from './components/ScenarioTimeField'
-import { ZoneSelect } from './components/ZonePicker'
+import { CHANNEL_OFF_HINT, ZoneSelect } from './components/ZonePicker'
 import {
   BLANK_PERIOD,
   formFromSite,
@@ -67,7 +67,7 @@ import { PLAIN_TEXT_HINT, cleanBlock, cleanLine, codePoints } from './model/text
 
 const FALLBACK_OUTLET = { slug: 'weather-desk', skinKey: WEATHER_DESK_SKIN_KEY, skinOverrides: null } as const
 
-type CloneState = 'idle' | 'confirm' | 'loading' | 'empty' | 'failed'
+type CloneState = 'idle' | 'confirm' | 'loading' | 'empty' | 'unreachable' | 'failed'
 
 interface TextExtra {
   readonly numeric?: boolean
@@ -88,11 +88,15 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
   const { timeZone } = useExerciseContext()
   const zones = useZones()
   const [form, setForm] = useState<ForecastForm>(() => readForecastForm(draft.payload, timeZone))
+  const [storedZones] = useState<readonly string[]>(() => (form.zoneSlug === '' ? [] : [form.zoneSlug]))
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [previewOn, setPreviewOn] = useState(true)
   const [clone, setClone] = useState<CloneState>('idle')
 
-  const problems = validateForecast(draft, { knownZoneSlugs: zoneSlugsOf(zones) })
+  const listedSlugs = zoneSlugsOf(zones)
+  const problems = validateForecast(draft, {
+    knownZoneSlugs: listedSlugs === undefined ? undefined : [...listedSlugs, ...storedZones],
+  })
   const touch = (field: string) => () => setTouched(previous => (
     previous.has(field) ? previous : new Set(previous).add(field)
   ))
@@ -127,7 +131,11 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
     setClone('loading')
     try {
       const result = await fetchWeatherSite(form.zoneSlug)
-      if (result.status !== 'found' || result.data.forecast === null) {
+      if (result.status !== 'found') {
+        setClone('unreachable')
+        return
+      }
+      if (result.data.forecast === null) {
         setClone('empty')
         return
       }
@@ -253,6 +261,7 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
               <Box role="status" aria-live="polite" data-testid="forecast-clone-status" sx={{ fontSize: 13 }}>
                 {clone === 'loading' ? 'Reading the current forecast' : ''}
                 {clone === 'empty' ? 'This zone has no published forecast to start from.' : ''}
+                {clone === 'unreachable' ? CHANNEL_OFF_HINT : ''}
                 {clone === 'failed' ? (
                   <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
                     <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
@@ -330,7 +339,7 @@ function ForecastEditorForm(props: ContentKindEditorProps) {
                       : (
                         <>
                           {textField(`Period ${n} high (F)`, at('temp'), period.hi, value => setPeriod(index, { hi: value }), { numeric: true, testId: `period-${n}-hi` })}
-                          {textField(`Period ${n} low (F)`, at('temp-lo'), period.lo, value => setPeriod(index, { lo: value }), { numeric: true, testId: `period-${n}-lo` })}
+                          {textField(`Period ${n} low (F)`, at('temp'), period.lo, value => setPeriod(index, { lo: value }), { numeric: true, testId: `period-${n}-lo` })}
                         </>
                       )}
                     {textField(`Period ${n} precipitation (%)`, at('precipPct'), period.precipPct, value => setPeriod(index, { precipPct: value }), { numeric: true, testId: `period-${n}-precip` })}

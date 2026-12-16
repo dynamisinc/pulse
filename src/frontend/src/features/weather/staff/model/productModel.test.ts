@@ -188,6 +188,33 @@ describe('rules the guard cannot see', () => {
   })
 })
 
+describe('the write-side alert lock (D4-011)', () => {
+  it('a warning always writes raiseAlert true, even if the form says false', () => {
+    const form = readProductForm(basePayload(), TZ)
+    const written = writeProductPayload({ ...form, raiseAlert: false }, TZ)
+    expect((written.delivery as { raiseAlert: boolean }).raiseAlert).toBe(true)
+  })
+
+  it('a cancel always writes raiseAlert false, even if the form says true', () => {
+    const form = readProductForm(basePayload({ action: 'cancel', supersedesContentId: 'abc' }), TZ)
+    const written = writeProductPayload({ ...form, raiseAlert: true }, TZ)
+    expect((written.delivery as { raiseAlert: boolean }).raiseAlert).toBe(false)
+  })
+})
+
+describe('measuring like the server (tags stripped, then trimmed)', () => {
+  it('an IBW field that is only a tag is empty, so a warning is not ready', () => {
+    const tagged = basePayload({ ibw: { what: '<b></b>', where: 'x', when: 'x', impacts: 'x' } })
+    const messages = validateProduct(subject(tagged)).map(p => p.message)
+    expect(messages).toContain('A warning needs What.')
+  })
+
+  it('an action line that is only a tag is empty to the server, so it is flagged', () => {
+    expect(validateProduct(subject(basePayload({ actions: ['<i></i>'] })))
+      .some(p => p.field === 'actions')).toBe(true)
+  })
+})
+
 describe('the staff payload', () => {
   it('is exactly the contract key list without supersedesPermalink', () => {
     const written = writeProductPayload(readProductForm(basePayload(), TZ), TZ)

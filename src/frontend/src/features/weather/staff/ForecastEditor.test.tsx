@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
 import { resetContentMock } from '@/features/controller/content/contentMock'
 import { zonedLocalToInstant } from '@/features/controller/content/zonedTime'
@@ -218,6 +219,40 @@ describe('the live preview', () => {
     fillPeriod(1)
     const link = within(screen.getByTestId('forecast-preview-body')).getByTestId('weather-forecast-permalink')
     expect(fireEvent.click(link)).toBe(false)
+  })
+})
+
+describe('inside an outer router (the real console)', () => {
+  it('mounts the editor and its preview without a nested-router error', async () => {
+    const outlet = await weatherOutlet()
+    renderRunSheet(
+      <MemoryRouter>
+        <EditorHost Editor={ForecastEditor} kind="forecast" initial={blank('forecast', outlet)} outlet={outlet} />
+      </MemoryRouter>,
+    )
+    await screen.findByTestId('forecast-editor')
+    await screen.findByRole('option', { name: 'Northern Kestrel County' })
+    fillCurrent()
+    fillPeriod(1)
+    expect(within(screen.getByTestId('forecast-preview-body')).getByTestId('weather-forecast-periods'))
+      .toHaveTextContent('Tonight')
+  })
+})
+
+describe('the low temperature (L-3)', () => {
+  it('shows its own error once touched, on the low field', async () => {
+    await open()
+    fillCurrent()
+    fillPeriod(1)
+    set('period-1-mode', 'range')
+    set('period-1-hi', '40')
+    const lo = screen.getByTestId('period-1-lo')
+    fireEvent.change(lo, { target: { value: '55' } })
+    fireEvent.blur(lo)
+    await waitFor(() => expect(lo).toHaveAttribute('aria-invalid', 'true'))
+    expect(lo.getAttribute('aria-describedby')).not.toBeNull()
+    expect(document.getElementById(lo.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toContain('the high cannot be below the low')
   })
 })
 

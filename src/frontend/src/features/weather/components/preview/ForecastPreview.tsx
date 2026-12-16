@@ -7,15 +7,19 @@
  * already satisfy the contract guards are drawn, so a half-typed period never half-renders; the
  * rest is a calm hint.
  *
- * `ForecastPeriods` renders a permalink `Link`, so the preview mounts its own in-memory router:
- * a click can never move the staff page (the staff frame also cancels link clicks). The "issued"
+ * `ForecastPeriods` renders a permalink `Link`, which needs a router. The staff
+ * console already runs
+ * under one (a second `<Router>` throws), so the preview wraps in an in-memory router ONLY when
+ * there is none (`useInRouterContext`); inside the console the staff frame cancels link clicks, and
+ * with the in-memory router a click cannot move anything. The "issued"
  * instant is supplied by the caller (the staff side reads the scenario clock); this file reads no
  * clock of its own (COR-053).
  *
  * World: participant. CSS Module over skin variables; no COBRA, no MUI, no wall clock.
  */
 
-import { MemoryRouter } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { MemoryRouter, useInRouterContext } from 'react-router-dom'
 import { OutletSkinScope } from '@/features/channels/skin'
 import type { OutletDto } from '@/features/channels/contract'
 import {
@@ -36,6 +40,12 @@ export interface ForecastPreviewProps {
   readonly issuedScenarioTime: string
 }
 
+/** A router for the period links, only when the caller is not already inside one. */
+function EnsureRouter({ children }: { readonly children: ReactNode }) {
+  const inRouter = useInRouterContext()
+  return inRouter ? <>{children}</> : <MemoryRouter>{children}</MemoryRouter>
+}
+
 export function ForecastPreview(props: ForecastPreviewProps) {
   const { outlet, zoneName, payload, issuedScenarioTime } = props
   const current = isForecastCurrent(payload.current) ? payload.current : null
@@ -54,7 +64,7 @@ export function ForecastPreview(props: ForecastPreviewProps) {
           )}
         {periods.length > 0
           ? (
-            <MemoryRouter>
+            <EnsureRouter>
               <ForecastPeriods
                 zoneName={zoneName}
                 issuedScenarioTime={issuedScenarioTime}
@@ -63,7 +73,7 @@ export function ForecastPreview(props: ForecastPreviewProps) {
                 discussion={discussion}
                 uncertaintyNote={uncertainty}
               />
-            </MemoryRouter>
+            </EnsureRouter>
           )
           : (
             <p className={styles.hint} data-testid="weather-preview-no-periods">
