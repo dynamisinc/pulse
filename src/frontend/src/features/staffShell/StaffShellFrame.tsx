@@ -43,7 +43,14 @@ import type { ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { ThemeProvider } from '@mui/material/styles'
 import CssBaseline from '@mui/material/CssBaseline'
+import GlobalStyles from '@mui/material/GlobalStyles'
 import { cobraTheme } from '@/theme/cobraTheme'
+import {
+  STAFF_FOCUS_SELECTOR,
+  navyFocusScope,
+  staffFocusRingSx,
+  staffFocusScopeProps,
+} from '@/theme/focusRing'
 import { useOptionalPreview } from './previewContext'
 import {
   STAFF_HEADER_HEIGHT_PX,
@@ -83,6 +90,25 @@ export interface StaffShellFrameProps {
 }
 
 /**
+ * Keyboard focus for plain HTML controls inside the frame (#932, JD-03; Section 508 (c),
+ * WCAG 2.4.7). The COBRA theme gives every MUI ButtonBase its ring; this gives the same
+ * ring (`theme/focusRing`) to the plain `<button>`s, links, `[role="button"]`s,
+ * `<summary>`s and native checkboxes and radios that staff code renders outside MUI.
+ *
+ * - **Scoped to staff subtrees**: the frame, and any staff portal (under `<body>`) that
+ *   spreads `staffFocusScopeProps` onto its root or paper. The rule exists only while a staff
+ *   surface is mounted. A plain control in an unmarked portal keeps the browser's own ring.
+ *   MUI controls need no marking: the COBRA theme reaches them in any portal.
+ * - **Never the participant world.** Anything inside a participant skin
+ *   (`[data-skin-scope]`) or the "Preview as participant" frame
+ *   (`[data-participant-preview]`) is left to that world's own focus styles.
+ * - **The lowest priority there is.** Everything sits in `:where()` but `:focus-visible`,
+ *   so the selector's weight is one pseudo-class (0,1,0). A component's own
+ *   `.x:focus-visible` rule (0,2,0) always wins.
+ */
+const STAFF_FOCUS_RULE = { [STAFF_FOCUS_SELECTOR]: staffFocusRingSx }
+
+/**
  * The staff-world COBRA theme boundary + Cadence chrome frame. See the module
  * header for the theme-boundary/two-worlds contract this component enforces.
  */
@@ -101,8 +127,10 @@ export function StaffShellFrame({
   return (
     <ThemeProvider theme={cobraTheme}>
       <CssBaseline />
+      <GlobalStyles styles={STAFF_FOCUS_RULE} />
       <Box
         data-testid="staff-shell-frame"
+        {...staffFocusScopeProps}
         sx={{
           height: '100vh',
           display: 'grid',
@@ -127,6 +155,8 @@ export function StaffShellFrame({
             bgcolor: staffShellTokens.header.background,
             borderBottom: `1px solid ${staffShellTokens.header.borderColor}`,
             color: staffShellTokens.header.textPrimary,
+            // White ring on navy: cobalt would be 1.1:1 here (#932).
+            ...navyFocusScope,
           }}
         >
           {header}

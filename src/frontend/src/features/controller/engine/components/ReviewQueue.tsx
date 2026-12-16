@@ -25,7 +25,8 @@
  *   R      re-roll — request a fresh draft
  *   B      batch-approve (the selected bursts, or all outstanding if none selected)
  *   Space  toggle the focused card's batch selection (also a click target)
- * The focused card shows a blue ring + the A/V/E/R action buttons.
+ * The focused card shows a blue border + the A/V/E/R action buttons, and the staff focus
+ * outline while it holds keyboard focus (#932).
  *
  * TOUCH (story 14, D5-024): none of the keys is required. Tapping a card focuses it and reveals
  * its labelled Approve / Veto / Edit / Re-roll buttons; "Batch approve" is the B button and the
@@ -69,6 +70,7 @@ import { useCardAutoSend } from '../hooks/useCardAutoSend'
 import { useReviewQueue } from '../hooks/useReviewQueue'
 // D5 dark operator-chrome tokens (README §"Design Tokens"). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope, staffFocusRingSx } from '@/theme/focusRing'
 import { useCanControl } from '../../access'
 import { COARSE_GAP_SX, COARSE_TARGET_SX } from '../../consoleTouch'
 
@@ -307,6 +309,7 @@ export function ReviewQueue({ editSlot }: ReviewQueueProps = {}) {
         height: '100%',
         minHeight: 0,
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         fontFamily: "'Figtree', system-ui, sans-serif",
       }}
@@ -508,12 +511,17 @@ function ReviewCard({
       sx={{
         position: 'relative',
         bgcolor: chrome.card,
+        ...darkChromeFocusScope,
         border: `1px solid ${focused ? chrome.blue : chrome.cardBorder}`,
         borderLeft: isHeld ? `3px solid ${chrome.red}` : `1px solid ${focused ? chrome.blue : chrome.cardBorder}`,
         borderRadius: '9px',
-        boxShadow: focused ? `0 0 0 2px ${chrome.blue}55` : 'none',
         p: 1.25,
+        // Keyboard focus is an OUTLINE, not the old 2px translucent shadow, which was too faint
+        // to find (#932, JD-03; Section 508 (c)). The blue border above still marks the current
+        // card when focus is elsewhere (on its action buttons, say); the outline shows only
+        // while the card itself has keyboard focus, so a mouse click draws none.
         outline: 'none',
+        '&:focus-visible': staffFocusRingSx,
         cursor: 'pointer',
       }}
     >

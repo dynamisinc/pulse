@@ -73,6 +73,7 @@ import {
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useStaffPersonas } from '@/features/personas'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetButton } from './RunSheetButtons'
 import { COARSE_GAP_SX } from '../consoleTouch'
 import { RunSheetRow } from './RunSheetRow'
@@ -616,6 +617,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
         height: '100%',
         minHeight: 0,
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         fontFamily: "'Figtree', system-ui, sans-serif",
       }}

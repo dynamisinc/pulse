@@ -143,6 +143,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 // D5 dark operator chrome: the shared token set (this file used to carry a stale local copy).
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { staffFlyoutCloseButtonSx, staffFlyoutPanelSx } from '@/features/staffShell/staffFlyout'
 import { useEngineSettings } from '../hooks/useEngineSettings'
 import {
@@ -245,6 +246,7 @@ function GuardResultChip({ entry }: { entry: EngineUsageGuardResult }) {
         border: `1px solid ${chrome.line}`,
         borderRadius: '6px',
         bgcolor: chrome.card,
+        ...darkChromeFocusScope,
       }}
     >
       <FontAwesomeIcon icon={visual.icon} color={visual.color} size="xs" aria-hidden="true" />
@@ -817,6 +819,7 @@ export function UsagePanel({ open, onClose }: UsagePanelProps) {
       sx={{
         ...staffFlyoutPanelSx(PANEL_WIDTH_PX),
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         borderLeft: `1px solid ${chrome.line}`,
         fontFamily: "'Figtree', system-ui, sans-serif",

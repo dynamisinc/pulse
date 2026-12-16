@@ -115,6 +115,7 @@ import { SurfaceLauncher } from './SurfaceLauncher'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
 import { useSwitchUnconfirmedNotice } from '@/features/staff/hooks/useSwitchUnconfirmedNotice'
 import { StaffAccountMenu } from '@/features/staffAccount/components/StaffAccountMenu'
+import { navyFocusScope, staffFocusScopeProps } from '@/theme/focusRing'
 
 /**
  * Classification marking shown in every staff header (SHELL-CONTRACT §1
@@ -639,6 +640,9 @@ export function StaffHeader({
             paper: {
               role: 'dialog',
               'aria-label': 'More header options',
+              // A portal, outside the shell frame: mark it so the plain preview toggle gets the
+              // staff ring, white here from the navy scope below (#932).
+              ...staffFocusScopeProps,
               // Navy like the header it extends, so header-styled controls inside keep contrast.
               sx: {
                 width: 'min(320px, calc(100vw - 16px))',
@@ -647,6 +651,8 @@ export function StaffHeader({
                 bgcolor: staffShellTokens.header.background,
                 color: staffShellTokens.header.textPrimary,
                 border: `1px solid ${staffShellTokens.header.borderColor}`,
+                // A portal does not inherit the header's white ring, so it sets its own (#932).
+                ...navyFocusScope,
               },
             },
           }}
