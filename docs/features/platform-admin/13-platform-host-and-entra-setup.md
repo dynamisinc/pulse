@@ -1,41 +1,41 @@
 # Story: Platform host and Entra setup (infra, runbook)
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §3.1, §5, §9, §10.1, §13 D1, D3, D5  ·  **Issue:** —
+**Requirements:** COR-078  ·  **Design decisions:** PLATFORM-ADMIN §3.1, §4.1, §5, §9, §10, §13 D1, D3, D5, D9  ·  **Issue:** —
 **Stack:** infra + docs  ·  **Review tier:** Tier-2 (hosting, identity)  ·  **Wave:** P1 (lead time)  ·  **Effort:** M
 
 ## Context
-The console needs a host, DNS, two Entra app registrations and a conditional-access policy per environment.
-Much of it is Dynamis IT's work and has lead time, so it starts in the first wave.
+The console needs a host, DNS, Entra app registrations and conditional-access policies per environment. Much of
+it is Dynamis IT's work with lead time, so it starts in the first wave.
 
 ## Acceptance Criteria
-- [ ] **Entra (per environment, Dynamis tenant), documented step by step in the runbook:**
-      - API app registration "Pulse Platform API (UAT|Prod)": exposes scope `platform.access`, defines app role
-        `Pulse.PlatformAdmin` (assignable to users and groups), access-token version 2, single tenant.
-      - SPA app registration "Pulse Platform Console (UAT|Prod)": SPA platform, redirect URI
-        `https://<platform-host>/`, delegated permission to `platform.access`, no client secret.
-      - App role assigned to a security group (`Pulse Platform Admins – UAT|Prod`); with PIM if D3 = (a).
-      - Conditional-access policy targeting the API app: require MFA (phishing-resistant if available); the
-        `amr` claim is verified in a UAT smoke test.
-- [ ] **Hosting:** the platform host (name agreed with #836's, for example `platform-pulse-uat.cobrasoftware.com`)
-      as a custom domain on the Static Web App with TLS, after #322's linked backend; SWA route config serves the
-      platform CSP (story 10) on that host.
-- [ ] **Config** in `infrastructure/parameters/*.bicepparam` and the app settings: `PlatformConsole:Host`,
-      `PlatformConsole:Entra:TenantId`, `:ApiAppId`, `:RequiredAppRole`, optional `:RequiredAuthContext`; frontend
-      build vars for the SPA. None is a secret. Production values left empty until sign-off of go-live.
-- [ ] **Network readiness (COR-009):** the platform host and `login.microsoftonline.com` are in the published
-      allowlist for Dynamis staff networks (not customer networks).
-- [ ] **Runbook:** `docs/OPERATE.md` "Platform console" section: setup, how to grant and remove the role (Entra),
-      the three revocation levels (§3.3), the break-glass routes (09), and the post-deploy check (sign in, list,
-      a refused sign-in for a user without the role, a platform token rejected on the console host).
-- [ ] **Smoke test on UAT** recorded on the feature issue: sign-in with MFA succeeds; without the role refused;
-      `amr` present.
+- [ ] **Entra (per environment, Dynamis tenant), step by step in the runbook:**
+      - API registration "Pulse Platform API (UAT|Prod)": single tenant; scope `platform.access`; app role
+        `Pulse.PlatformAdmin` with `allowedMemberTypes: ["User"]`; **assignment required = Yes**; access-token
+        version 2; optional claims `acct`, `auth_time`, `xms_cc`/`acrs` as needed for §4.1.
+      - SPA registration "Pulse Platform Console (UAT|Prod)": SPA platform, redirect `https://<platform-host>/`,
+        delegated `platform.access`, no secret.
+      - Authentication contexts `c1` ("Pulse platform") and `c2` ("Pulse platform step-up").
+      - Conditional access: `c1` → MFA (phishing-resistant where available), sign-in frequency 8 h, compliant device
+        if Dynamis uses it for admin tools; `c2` → MFA with sign-in frequency **every time**.
+      - Role assigned to a security group (`Pulse Platform Admins – UAT|Prod`), PIM-eligible if D3 = (a).
+- [ ] **Hosting:** the platform host as a custom domain on the SWA with TLS (after #322), its CSP and headers (10);
+      App Service inbound access restricted to the SWA linked backend; the trusted proxy list for 03.
+- [ ] **Config** (`infrastructure/parameters/*.bicepparam`, app settings): the §9 keys; `Authentication:BreakGlass:Secret`
+      as a Key Vault reference. Production values empty until go-live sign-off.
+- [ ] **Network readiness (COR-009):** the platform host and `login.microsoftonline.com` on the allowlist for Dynamis
+      staff networks only.
+- [ ] **Runbook** (`docs/OPERATE.md` "Platform console"): setup; granting and removing the role (Entra); the three
+      revocation levels; break-glass (09); the support-by-invitation policy (design §6.3); the post-deploy check.
+- [ ] **UAT smoke test** recorded on the feature issue: MFA sign-in succeeds with `acrs` present; a user without the
+      role is refused; a guest is refused; a platform token is refused on the console host; step-up prompts every time.
+- [ ] User guide: no customer guide impact; runbook as above.
 
 ## Out of Scope
-Production go-live (a separate checklist once #895 is on, per D1).
+Production go-live (its own checklist once #895's mailer is on, D1).
 
 ## Dependencies
-Sign-off; Dynamis IT; #322 for the hosting part.
+Sign-off; Dynamis IT; #322 for hosting.
 
 ## Tests
-Manual checks above; a bicep what-if in CI.
+The smoke test above; bicep what-if in CI.

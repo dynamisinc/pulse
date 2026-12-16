@@ -17,13 +17,17 @@ first admin's invite, and disable or re-enable it.
       otherwise "Invite emailed to {email}". Each 4xx error code maps to a field message.
 - [ ] **Detail** (`/organizations/:slug`): the list fields, disabled banner with reason and date when disabled,
       the org-admin table (name, email, status, last sign-in), and recent platform actions.
-- [ ] **Re-send invite** on an `invited` admin row only: confirm, call P5, show the link once or "emailed" as for
-      create; `already-active` and `person-disabled` show plain explanations.
+- [ ] **Re-send invite** on an `invited` admin row, shown only while the organization is unused (no exercises and
+      no active admins; the detail DTO says so): confirm, call P5, show the link once or "emailed" as for create;
+      `organization-in-use`, `already-active` and `person-disabled` show plain explanations ("The customer's own
+      admin can re-invite from their People page").
 - [ ] **Disable**: dialog explains the effects (everyone signed out, no one can sign in, data kept), requires a
       reason and typing the slug, runs step-up, then calls P6. `organization-has-active-exercise` shows "This
       organization has {n} exercise(s) live or paused. Ask the customer to end them first." `disable-rate-limited`
       shows its own message.
-- [ ] **Re-enable**: reason, confirm, call P7.
+- [ ] **Re-enable**: reason, confirm, step-up, call P7. `disabled-by-ops` shows "This organization was suspended
+      through break-glass; it can only be re-enabled the same way."
+- [ ] Reasons are entered and displayed as plain text (max 500).
 - [ ] No exercise names anywhere (the API never sends them; the page has no field for them).
 - [ ] Every action's success shows a toast and refreshes the detail via React Query invalidation.
 - [ ] WCAG 2.1 AA: table semantics, dialog focus management, status never colour-only.

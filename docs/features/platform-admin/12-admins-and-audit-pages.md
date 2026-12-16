@@ -12,7 +12,8 @@ been done.
 - [ ] **Admins** (`/admins`): table of name, email, status, last sign-in. A note explains that access is granted
       in Entra by Dynamis IT, not here.
 - [ ] **Disable** (not on the caller's own row; disabled when only one enabled admin remains): reason, step-up,
-      P8. `cannot-disable-self` / `last-platform-admin` messages. **Enable** on disabled rows: reason, confirm.
+      P8. `cannot-disable-self` / `last-platform-admin` messages. **Enable** on disabled rows: reason, confirm, step-up.
+      The 429 cap message explains the hourly limit.
 - [ ] **Audit** (`/audit`): filters for organization (search by slug), kind, actor, date range; newest first;
       paged. Each row shows time (viewer's local zone, with UTC on hover), kind as a readable label, outcome,
       actor, organization, reason. Actor `ops` reads "Break-glass (ops secret)".

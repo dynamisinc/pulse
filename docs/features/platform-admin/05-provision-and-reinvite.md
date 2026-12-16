@@ -1,51 +1,49 @@
 # Story: Provision and re-invite from the platform
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §6.1 (P4, P5), §6.3, §8.1, §8.2, T2  ·  **Issue:** —
-**Stack:** backend  ·  **Review tier:** Tier-2 (invite authority, CR-001)  ·  **Wave:** P3  ·  **Effort:** M
+**Requirements:** COR-079, COR-080  ·  **Design decisions:** PLATFORM-ADMIN §6.1 (P4, P5, invite authority, reasons), §6.3, §8.1, §8.2, §13 D10, D11, T2  ·  **Issue:** —
+**Stack:** backend  ·  **Review tier:** Tier-2 (invite authority, take-over path)  ·  **Wave:** P3  ·  **Effort:** M
 
 ## Context
-Creating an organization and re-issuing its first admin's invite are the two things Dynamis does today with
-`curl`. This story moves their logic into one actor-aware service, called by both the new platform routes
-and the unchanged ops routes, so the rules cannot drift.
+Creating an organization and re-issuing its first admin's invite are what Dynamis does today with `curl`.
+This story moves the logic into one actor-aware service shared by the new platform routes and the ops routes,
+and **narrows re-issue to unused organizations**: today it reaches any never-activated org admin, which, while
+no mailer is configured, hands the caller a link to a seat in a live customer org (review H-2).
 
 ## Acceptance Criteria
-- [ ] **Refactor, no contract change:** `OrganizationProvisioningService.CreateAsync(request, actor)` and
-      `.ReissueAdminInviteAsync(slug, adminEmail, actor)` hold the logic now in `OpsOrganizationService`. The ops
-      endpoints keep their exact responses (all existing `OpsOrganization*Tests` pass unmodified, apart from
-      construction), with `actor = Actor.OpsSecret`.
-- [ ] `POST /api/platform/organizations {name, adminEmail, adminDisplayName?}` → the same validation, 201 body
-      and errors as the ops route (`invalid-name`, `invalid-admin-email`, `invalid-admin-display-name`,
-      `organization-exists`, `invite-link-unavailable`), with `actor = Actor.PlatformAdmin(id)`.
-- [ ] `POST /api/platform/organizations/{slug}/admin-invite {adminEmail}` → #847's rules exactly: only a named org
-      admin of that org who has never activated (no password, Pulse-local subject) and is not disabled;
-      `already-active` / `person-disabled` (409); bare 404 for an unknown slug or a non-admin email. **No route
-      takes an email that is not already an org admin of that org** (§6.3); a test tries a fresh address and
-      gets 404.
-- [ ] **CR-001 unchanged:** `inviteUrl` is in the response only while `IPulseMailer.IsConfigured` is false; with a
-      mailer it is null and the invite goes by email using #895's `FirstAdminInvite` template with the org name.
-- [ ] The invite token keeps `IssuedByPersonId = null` (no person issued it). The W5 "dies with issuer's
-      authority" check stays skipped for a null issuer; the platform-admin kill switch does **not** void
-      outstanding first-admin invites (recorded in §6 of the design; test documents it).
-- [ ] **Audit:** `platform.org.created` / `platform.org.invite-reissued` with the actor, and the dual-written
-      `OrgAuditEvent` (`org.organization.created`, `org.invite.issued`) whose payload now names the actor
-      (`{actor: "platform", platformAdminDisplayName}` or `{actor: "ops"}`). Ops calls also write the platform
-      audit row with `ActorKind = opsSecret`.
-- [ ] Refused attempts (409, 404) write `platform.*` rows with `Outcome = refused`; the payload never contains
-      the invite link or token (denylist test from 01).
-- [ ] The org's own audit view (People → audit, if shown) renders the platform actor as "Dynamis (name)".
+- [ ] **Refactor:** `OrganizationProvisioningService.CreateAsync(request, actor)` and
+      `.ReissueAdminInviteAsync(slug, adminEmail, actor)` hold the logic now in `OpsOrganizationService`; the ops
+      endpoints become thin callers with `Actor.OpsSecret`. Existing ops tests pass, except the re-issue cases the
+      new rule below changes (updated deliberately, noted in the PR).
+- [ ] `POST /api/platform/organizations {name, adminEmail, adminDisplayName?}` → the ops route's validation, body
+      and errors, `actor = Actor.PlatformAdmin(id)`.
+- [ ] `POST /api/platform/organizations/{slug}/admin-invite {adminEmail}` and the ops route both apply the
+      **unused-organization rule**: succeed only when the org owns **no exercise** in any state **and** no `Person`
+      in it has a password or a non-Pulse subject; otherwise `409 organization-in-use`. Plus #847's existing
+      refusals and the bare 404 for an unknown slug or an email that is not an org admin there. Tests: an org with one
+      exercise → 409; an org where a second admin activated → 409; an email that is not an org admin → 404.
+- [ ] P4/P5 on a disabled organization → `409 organization-disabled`.
+- [ ] **CR-001 unchanged:** `inviteUrl` only while `IPulseMailer.IsConfigured` is false; otherwise emailed with
+      #895's `FirstAdminInvite` template.
+- [ ] **Invite authority:** platform-issued tokens set `IssuedByPlatformAdminId`; `IssuedByPersonId` stays null.
+      (Voiding on the admin's disable is story 07.)
+- [ ] **Audit:** `platform.org.created` / `platform.org.invite-reissued` / `platform.org.refused` (with the error
+      code) for platform callers, and the same kinds with `ActorKind = opsSecret` for ops callers. The dual-written
+      `OrgAuditEvent` (`org.organization.created`, `org.invite.issued`) carries `{actor: "dynamis"}` (D10). No
+      payload contains a link or token.
+- [ ] The customer's org audit view (where shown) renders the actor as "Dynamis".
+- [ ] User guide: the org-admin guide page that shows the audit names the "Dynamis" actor; `OPERATE.md` notes the
+      new `organization-in-use` refusal on the ops route.
 
 ## Out of Scope
-Adding an org admin to an existing org (D2); email change of the named admin; org rename.
+Adding an org admin to a used org (D2); org rename.
 
 ## Technical Notes
-- `Actor` comes from story 01. Platform endpoints live in `Features/Platform/Organizations/`; they must not
-  reference `BootstrapSecretGate`.
-- The pre-auth allowlist entries stay only on the ops routes.
+Platform endpoints live in `Features/Platform/Organizations/` and never reference `BootstrapSecretGate`.
 
 ## Dependencies
-03 (gate), 01 (audit writer). #895 for the emailed path (the code handles both).
+01, 03. #895 for the emailed path (the code handles both).
 
 ## Tests
-Existing `OpsOrganizationServiceTests` (unchanged behaviour), `OrganizationProvisioningServiceTests` (actor,
-audit), `PlatformProvisioningEndpointsTests`.
+`OrganizationProvisioningServiceTests` (actor, unused rule, audit), `OpsOrganizationServiceTests` (updated
+re-issue cases), `PlatformProvisioningEndpointsTests`.

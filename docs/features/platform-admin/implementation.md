@@ -13,7 +13,7 @@
 | 03 | Route-group filter, caller context, middleware host branch, sweep exemption, arch test, matrix column | `Features/Platform/PlatformAdminAuthorizationFilter.cs`, `PlatformCallerContext.cs`, `PlatformRouteGroup.cs`, `SessionAuthenticationMiddleware.cs` (one branch), tests | `MapPlatformGroup()` (every later platform route maps into it), `PlatformCallerContext` |
 | 04 | Read projections over `Organization`, `Person` (org admins), `Exercise.Status` counts | `Features/Platform/Organizations/{PlatformOrganizationQueries,PlatformOrganizationDtos}.cs` | DTOs reused by 11 |
 | 05 | Extract `OrganizationProvisioningService` from `OpsOrganizationService`; actor-aware; platform endpoints call it; ops endpoints become thin | `Features/Ops/Organizations/*` (refactor), `Features/Platform/Organizations/PlatformProvisioningEndpoints.cs` | `OrganizationProvisioningService.CreateAsync(request, actor)`, `.ReissueAdminInviteAsync(slug, email, actor)` |
-| 06 | Disable service under org-row lock; enforcement at every sign-in, refresh, redemption and exercise-context path | `Features/Platform/Organizations/OrganizationDisableService.cs`, `Features/Identity/Sessions/OrganizationSessionLock.cs`, small edits in `OrgStaffLoginService`, `ParticipantLoginService`, link/day-word/view-only services, `SessionService` (refresh), `PasswordResetService`, `HostExerciseResolver` | `OrganizationDisableService` (reused by 09), `IOrganizationStanding.IsDisabledAsync(orgId)` |
+| 06 | Per-request org standing in the session statement; mint check in `ISessionIssuer`; disable service with StartEx lock; job tick checks | `Features/Platform/Organizations/OrganizationDisableService.cs`, `SessionHolderStanding.cs`, `SessionIssuer.cs`, the lifecycle StartEx path, `PasswordResetService`, `HostExerciseResolver` | `OrganizationDisableService` (reused by 09), `IOrganizationStanding.IsDisabledAsync(orgId)` |
 | 07 | Kill switch on `PlatformAdmin` with same-transaction session revoke | `Features/Platform/Admins/*` | `PlatformAdminStandingService` (reused by 09) |
 | 08 | Paged audit read; structured-log mirror; alert rules | `Features/Platform/Audit/{PlatformAuditQueries,PlatformAuditEndpoints}.cs`, `infrastructure/modules/alerts.bicep` | — |
 | 09 | Ops routes over 06/07 services; revoke-all; OPERATE.md break-glass section | `Features/Ops/Platform/*`, `docs/OPERATE.md` | — |
@@ -43,27 +43,30 @@ Sizes: **S** ≈ 1–2 days, **M** ≈ 3–4 days, **L** ≈ 5–7 days (build +
 
 | Story | Stack | Files it owns | Depends-on | Can-run-with | Wave | Effort |
 |-------|-------|---------------|------------|--------------|------|--------|
-| 01 Foundation **[Tier-2]** | backend + frozen types | entities, migration, `Session.cs`, `PlatformAuditWriter`, `sessionResolver.ts` arm | sign-off, orchestrator clearance (§9) | 13 | P1 | L (5d) |
-| 13 Host + Entra setup **[Tier-2]** | infra + docs | `infrastructure/*`, runbooks | sign-off; Dynamis IT | 01, 02, 03 | P1 | M (3d + IT lead time) |
-| 02 Entra exchange **[Tier-2]** | backend | `Features/Platform/SignIn/*` | 01 | 03 | P2 | M (3d) |
-| 03 Gate + isolation **[Tier-2]** | backend | `Features/Platform/PlatformAdminAuthorizationFilter.cs`, `PlatformCallerContext.cs`, middleware branch, arch + matrix tests | 01 | 02 | P2 | M (3d) |
+| 01 Foundation + closed-by-default guards **[Tier-2]** | backend + frozen types | entities, migration, `Session.cs`, `PlatformAuditWriter`, `SessionAuthorizationExtensions.cs`, `SessionHolderStanding.cs`, `SessionIssuer.cs`, `SessionDto.cs`, `ExerciseRealtimeHub.cs` (kind allow-list), `sessionResolver.ts` arm | sign-off, orchestrator clearance (§9) | 13 | P1 | L (6d) |
+| 13 Host + Entra setup **[Tier-2]** | infra + docs | `infrastructure/*`, runbooks | sign-off; Dynamis IT | 01, 02, 03 | P1 | M (4d + IT lead time) |
+| 02 Entra exchange **[Tier-2]** | backend | `Features/Platform/SignIn/*` | 01 | 03 | P2 | M (4d) |
+| 03 Gate + isolation **[Tier-2]** | backend + infra | `Features/Platform/PlatformAdminAuthorizationFilter.cs`, `PlatformCallerContext.cs`, platform pre-auth middleware, host branch in `SessionAuthenticationMiddleware`, `PulseForwardedHeadersExtensions.cs` (host), reserved hosts in `ExerciseHostName`/`HostExerciseResolver`, arch + matrix tests | 01 | 02 | P2 | L (5d) |
 | 04 Org reads | backend | `Features/Platform/Organizations/PlatformOrganizationQueries.cs` + DTOs | 03 | 05, 06, 07 | P3 | M (3d) |
 | 05 Provision + re-invite **[Tier-2]** | backend | `Features/Ops/Organizations/*` (refactor), `PlatformProvisioningEndpoints.cs` | 03 | 04, 06, 07 | P3 | M (3d) |
-| 06 Disable / enable **[Tier-2]** | backend | `OrganizationDisableService.cs`, `OrganizationSessionLock.cs`, enforcement edits (sign-in services, refresh, redemption, host resolver) | 03 | 04, 05, 07 | P3 | L (6d) |
-| 07 Kill switch | backend | `Features/Platform/Admins/*` | 02, 03 | 04, 05, 06 | P3 | S (1.5d) |
+| 06 Disable / enable **[Tier-2]** | backend | `OrganizationDisableService.cs`, org standing in `SessionHolderStanding.cs`, `ISessionIssuer` mint check, lifecycle StartEx lock, job tick checks, redemption/forgot/exercise-context edits | 01, 02, 03 | 04, 05, 07 | P3 | L (7d) |
+| 07 Kill switch | backend | `Features/Platform/Admins/*` | 01, 02, 03 | 04, 05, 06 | P3 | S (2d) |
 | 08 Audit read + mirror | backend + infra | `Features/Platform/Audit/{Queries,Endpoints}`, `alerts.bicep` | 03 | 09 | P4 | M (2.5d) |
-| 09 Break-glass ops **[Tier-2]** | backend + docs | `Features/Ops/Platform/*`, `OPERATE.md` | 05, 06, 07 | 08 | P4 | M (3d) |
+| 09 Break-glass ops **[Tier-2]** | backend + docs | `Features/Ops/Platform/*`, production gate on `Features/Ops/{EngineContentSeed,Bootstrap}`, `OPERATE.md` | 05, 06, 07 | 08 | P4 | M (4d) |
 | 10 Console shell + sign-in **[Tier-2]** | frontend | `features/platformAdmin/{auth,shell}/*` | 02, 03, 13; **#322 on UAT** to deploy | — | P5 | M (4d) |
 | 11 Organizations pages | frontend | `features/platformAdmin/organizations/*` | 04, 05, 06, 10 | 12 | P6 | L (5d) |
 | 12 Admins + audit pages | frontend | `features/platformAdmin/{admins,audit}/*` | 07, 08, 10 | 11 | P6 | M (3d) |
 
-**Total ≈ 45 developer-days.** Critical path: 01 → 03 → 06 → 09 (backend, ~17 days) and 01 → 02 → 10 → 11
-(console, ~17 days plus the #322 wait).
+**Total ≈ 52 developer-days** (revised up from 45 after the reviews moved the guard changes, forwarded-host
+work and per-request org standing into scope). Critical path: 01 → 03 → 06 → 09 (backend, ~22 days) and
+01 → 02 → 10 → 11 (console, ~19 days plus the #322 wait).
 
 **File-overlap warnings for the orchestrator:**
 - 05 and 09 both touch `Features/Ops/*`, but disjoint folders (`Organizations/` vs new `Platform/`).
-- 06 edits several sign-in services owned by identity-auth-roles; it must not run in parallel with any open
-  story in `Features/Identity/Staff` or `Features/Identity/EasyLogin` (check #835/#576 work at the time).
+- 01 and 06 both edit `SessionHolderStanding.cs` (01 adds the kind branch, 06 the org join): serial by the DAG.
+- 06 edits `ISessionIssuer` and lifecycle transitions owned by identity-auth-roles and exercise-build-golive; it
+  must not run in parallel with open stories in `Features/Identity/*` or the lifecycle service (check #835/#576).
+- 03 edits `PulseForwardedHeadersExtensions.cs`, shared with identity-auth-roles 18 and #322/#836 work.
 - 01's frozen-type change to `sessionResolver.ts` collides with anything else editing it; serialize.
 
 ### Integration seam (orchestrator-owned — never a wave story)

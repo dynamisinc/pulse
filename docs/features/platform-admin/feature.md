@@ -29,7 +29,7 @@ resistance).
 ## Stories
 | # | Story | Requirement(s) | Status | Issue |
 |---|-------|----------------|--------|-------|
-| 01 | [Platform-admin foundation: principal, session kind, schema, frozen types](01-platform-admin-foundation.md) | COR-078, COR-080 | Not Started | — |
+| 01 | [Platform-admin foundation: principal, session kind, schema, closed-by-default guards](01-platform-admin-foundation.md) | COR-078, COR-080 | Not Started | — |
 | 02 | [Entra sign-in exchange](02-entra-sign-in-exchange.md) | COR-078 | Not Started | — |
 | 03 | [Platform route gate, host binding and isolation proofs](03-platform-route-gate-and-isolation.md) | COR-078 | Not Started | — |
 | 04 | [Organization reads](04-organization-reads.md) | COR-079 | Not Started | — |
@@ -43,8 +43,8 @@ resistance).
 | 12 | [Platform admins and audit pages](12-admins-and-audit-pages.md) | COR-078, COR-080 | Not Started | — |
 | 13 | [Platform host and Entra setup (infra, runbook)](13-platform-host-and-entra-setup.md) | COR-078 | Not Started | — |
 
-**Estimate:** about **45 developer-days** (≈ 9 developer-weeks, ±25%), excluding Dynamis IT's Entra and DNS
-lead time. With the waves in `implementation.md` fanned out over two builders, about **5 calendar weeks**
+**Estimate:** about **52 developer-days** (≈ 10–11 developer-weeks, ±25%), excluding Dynamis IT's Entra and DNS
+lead time. With the waves in `implementation.md` fanned out over two builders, about **6 calendar weeks**
 from sign-off, of which the console waves wait on #322 being live on UAT. Per-story sizes are in
 `implementation.md`.
 
@@ -52,7 +52,7 @@ from sign-off, of which the console waves wait on #322 being live on UAT. Per-st
 - **Sign-off** of `PLATFORM-ADMIN.md` and its §13 decisions (D1 changes stories 02, 10 and 13 substantially
   if Tom picks password + TOTP instead of Entra).
 - **#322** (same-origin) before stories 10–12 deploy anywhere: the host binding (§5.2) needs the API to see the
-  real host. **#480 / identity-auth-roles 18** (trusted forwarded headers) for the same reason.
+  real host, safely (story 03 adds the trusted forwarded host on top of identity-auth-roles 18 / #480).
 - **#895** (staff email through ACS) before any *production* organization is provisioned through the console
   (D1, T2): with a mailer configured, first-admin invites are emailed only.
 - **#836** is not a dependency, but story 13 should be done alongside it (same SWA, same DNS owner).

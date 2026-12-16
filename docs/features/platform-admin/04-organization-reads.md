@@ -14,7 +14,7 @@ without seeing anything inside it.
       `{name, slug, createdAt, status, disabledAt?, peopleCount, orgAdminCount, exercises: {build, staged, live,
       paused, completed, archived}}`, sorted by name. `search` matches name or slug (case-insensitive).
 - [ ] `GET /api/platform/organizations/{slug}` → the list fields plus `disabledReason?`, `orgAdmins: [{displayName,
-      email, status: invited|active|disabled, lastSignInAt?}]` and `recentPlatformActions` (last 20
+      email, status: invited|active|disabled, lastSignInAt?}]` and `isUnused` (no exercises and no active person: the P5 condition), `recentPlatformActions` (last 20
       `PlatformAuditEvent` rows for that org: kind, outcome, actor display name, reason, time). Unknown slug → bare
       404.
 - [ ] **Never returned:** any exercise name, hostname, id or setting; any `Person` who is not an org admin; any
@@ -27,6 +27,9 @@ without seeing anything inside it.
 - [ ] Foreign-org test: detail for org A never includes a row from org B (seed two orgs with overlapping emails).
 - [ ] Query cost: the list issues a bounded number of queries regardless of page size (no N+1; a test counts
       commands).
+- [ ] **Reads of customer data are audited:** P3 writes `platform.org.viewed` at most once per admin per
+      organization per hour (test: two views in an hour write one row).
+- [ ] User guide: no guide impact (the console guide is story 11).
 
 ## Out of Scope
 Writes (05–07); org rename (D6).

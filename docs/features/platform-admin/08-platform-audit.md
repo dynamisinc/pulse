@@ -1,31 +1,35 @@
-# Story: Platform audit read and out-of-database copy
+# Story: Platform audit read, log copy and alerts
 
 **Feature:** Platform administration  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
-**Requirements:** COR-080  ·  **Design decisions:** PLATFORM-ADMIN §8.2, §8.3, §13 D7, T11  ·  **Issue:** —
+**Requirements:** COR-080  ·  **Design decisions:** PLATFORM-ADMIN §8.2, §8.3, §13 D7, T11, T16  ·  **Issue:** —
 **Stack:** backend + infra  ·  **Review tier:** Tier-1  ·  **Wave:** P4  ·  **Effort:** M
 
 ## Context
-Platform actions need to be reviewable by Dynamis, and the record must survive someone tampering with the
-database.
+Platform actions must be reviewable by Dynamis, survive tampering with the database, and raise an alarm when
+they matter, without letting unauthenticated traffic flood either the table or the alerts.
 
 ## Acceptance Criteria
 - [ ] `GET /api/platform/audit?org={slug}&kind=&actor={platformAdminId|ops|system}&from=&to=&page=&pageSize=`
-      (page size ≤ 200, newest first) → `{occurredAt, kind, outcome, actorKind, actorDisplayName?,
-      organization?: {name, slug}, targetAdminDisplayName?, reason?, correlationId}`. Payload fields are
-      projected through an allow-list; the raw JSON is never returned.
-- [ ] No route updates or deletes `PlatformAuditEvent`; a route-table test asserts it.
-- [ ] Every `PlatformAuditWriter` write also emits a structured log event in category `PlatformAudit` with the
-      same fields (no token, link, secret or password; the 01 denylist test covers the log too).
-- [ ] Infra (`infrastructure/modules/alerts.bicep`): App Insights alert rules for any `platform.org.disabled`,
-      any `ActorKind = opsSecret`, any `platform.admin.*`, and more than 5 `platform.signin.refused` in 10
-      minutes, routed to the Dynamis ops action group. Parameterized per environment.
-- [ ] `OPERATE.md`: where the platform audit is, how to query it in App Insights, and who receives the alerts.
+      (≤ 200, newest first) → `{occurredAt, kind, outcome, actorKind, actorDisplayName?, organization?: {name,
+      slug}, targetAdminDisplayName?, reason?, ticket?, correlationId}` through a field allow-list; raw payload never
+      returned.
+- [ ] No route updates or deletes `PlatformAuditEvent` (route-table test); the `DENY` from 01 is re-asserted here.
+- [ ] Every `PlatformAuditWriter` write is also a structured `PlatformAudit` log event (same fields, denylist applies).
+- [ ] **Pre-auth refusals are logs only, aggregated:** exchange refusals, other kinds probing platform routes and
+      wrong ops secrets are counted per source per minute in the log, never one database row per request (test: 100
+      refused exchanges add zero rows).
+- [ ] **Alert rules** (`infrastructure/modules/alerts.bicep`, per environment, to the Dynamis ops action group): any
+      `platform.admin.created`; any `platform.admin.disabled`/`enabled`; any `platform.org.disabled`; any break-glass
+      call; a burst of wrong ops secrets; exchange refusals for tokens from the right tenant.
+- [ ] `OPERATE.md`: where the audit is, how to query it in App Insights, who receives which alert.
+- [ ] User guide: no customer guide impact (the console guide is story 12).
 
 ## Out of Scope
-Exporting the audit; customer-facing audit UI changes beyond the actor label (05).
+Exporting the audit.
 
 ## Dependencies
-03 (gate), 01 (writer).
+01, 03.
 
 ## Tests
-`PlatformAuditQueriesTests`, `PlatformAuditLogMirrorTests`; manual check of alert rules on UAT after deploy.
+`PlatformAuditQueriesTests`, `PlatformAuditLogMirrorTests`, `PreAuthRefusalAggregationTests`; alert rules checked
+manually on UAT.

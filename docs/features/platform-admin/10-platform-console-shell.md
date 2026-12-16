@@ -5,44 +5,48 @@
 **Stack:** frontend  ·  **Review tier:** Tier-2 (auth, two-worlds)  ·  **Wave:** P5  ·  **Effort:** M
 
 ## Context
-The platform console is a staff surface on its own host. It must look like COBRA staff tooling and yet never
-be mistaken for an organization's console, and it must never mount anything else.
+The platform console is a staff surface on its own host. It must look like COBRA staff tooling, never be
+mistaken for an organization's console, and never mount anything else.
 
 ## Acceptance Criteria
-- [ ] **Host switch (orchestrator wires it in `App.tsx`):** when `window.location.host` equals the configured
-      platform host, the app mounts **only** the platform route tree (`/`, `/organizations`, `/organizations/:slug`,
-      `/admins`, `/audit`, `/signed-out`); participant and staff trees are not mounted and their routes 404.
-      On any other host the platform tree is not mounted. Tests cover both.
-- [ ] **Sign-in:** MSAL (`@azure/msal-browser` + `@azure/msal-react`), auth code + PKCE, redirect flow, scope
-      `VITE_PLATFORM_API_SCOPE`; then `POST /api/auth/platform/exchange`. The Pulse token is held in
-      `sessionStorage` under a platform-only key; the staff/participant token stores are never read or written.
-- [ ] **Renewal:** 5 minutes before `expiresAt`, acquire a token silently and exchange again; on failure
-      (interaction required, 401) go to a "Session ended — sign in again" page. No Pulse refresh token is used.
-- [ ] **Step-up helper** `requestStepUp()`: acquires a fresh token with `prompt=login` (or `max_age=600`) and
-      returns it for the `X-Platform-Step-Up` header; a `401 step-up-required` from the API re-runs it once.
-- [ ] **Sign-out:** `POST /api/auth/logout`, clear the platform key, MSAL `logoutRedirect` scoped to the local
-      account only.
-- [ ] **Chrome:** COBRA theme; a persistent top band reading **"Pulse Platform — Dynamis staff only"** with an
-      icon and text (not colour alone, NFR-001), the environment name (UAT/Production), and the signed-in name.
-      No exercise switcher, no org name in the header, no launcher entries from the staff registry.
-- [ ] Error states: sign-in refused (`platform-sign-in-refused`) shows one neutral message ("Your account
-      can't use the platform console. Contact Dynamis IT.") with no reason.
-- [ ] CSP for the platform host (served by SWA config for that host): `default-src 'self'`, `connect-src 'self'
-      https://login.microsoftonline.com`, `frame-ancestors 'none'`, no `unsafe-inline` scripts.
-- [ ] WCAG 2.1 AA: keyboard path through sign-in and the band; axe check in the page test.
-- [ ] Guide: a new staff-only page `docs/guide/platform-console.md` (internal audience), plus screenshot list.
+- [ ] **Host switch (orchestrator wires it in `App.tsx`):** on `VITE_PLATFORM_HOST` the app mounts **only** the
+      platform tree (`/`, `/organizations`, `/organizations/:slug`, `/admins`, `/audit`, `/signed-out`); elsewhere it
+      is never mounted. On start it calls `GET /api/platform-config` and refuses to run (an error page) if the host
+      or client id differs from its build values.
+- [ ] **Sign-in:** MSAL with `cacheLocation: 'sessionStorage'`, auth code + PKCE, redirect flow, the MFA auth
+      context requested via `claims`; then the exchange. The Pulse token lives in `sessionStorage` under a
+      platform-only key; staff and participant stores are never touched.
+- [ ] **Renewal:** 5 minutes before expiry, `acquireTokenSilent({ forceRefresh: true })` and exchange again; on
+      failure, "Session ended — sign in again".
+- [ ] **Step-up helper** `requestStepUp()`: an interactive token request with the step-up auth context (`claims`),
+      returned for `X-Platform-Step-Up` and used once; `401 step-up-required` re-runs it once.
+- [ ] **Sign-out:** `POST /api/auth/logout`, clear the platform key and MSAL's cache for the account.
+- [ ] **No token in URLs or logs:** a test asserts neither token appears in `window.location`, history state or
+      `console.*` output during sign-in, renewal and step-up.
+- [ ] **Chrome:** COBRA theme; a persistent band "Pulse Platform — Dynamis staff only" with icon and text (never
+      colour alone), the environment name, and the signed-in name. No exercise switcher, no org header, no staff
+      launcher entries.
+- [ ] Sign-in refused → one neutral message ("Your account can't use the platform console. Contact Dynamis IT.").
+- [ ] **CSP and headers for the platform host** (SWA config): `default-src 'self'; script-src 'self'; style-src 'self'
+      'nonce-…'` (emotion configured with the nonce) `; img-src 'self' data:; connect-src 'self'
+      https://login.microsoftonline.com; frame-src https://login.microsoftonline.com; object-src 'none'; base-uri
+      'none'; form-action 'self'; frame-ancestors 'none'`, plus `X-Content-Type-Options: nosniff`,
+      `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`. A test loads the shell under the CSP
+      with no violations.
+- [ ] `@azure/msal-browser` and `@azure/msal-react` pinned; lockfile change reviewed.
+- [ ] WCAG 2.1 AA: keyboard path through sign-in and the band; axe check.
+- [ ] User guide: new internal page `docs/guide/platform-console.md` (sign-in, renewal, step-up), with screenshot list.
 
 ## Out of Scope
-The pages' content (11, 12).
+Page content (11, 12).
 
 ## Technical Notes
-- Use COBRA components only (`CobraPrimaryButton`, …), FontAwesome icons, MUI 9 `sx`.
-- Feature folder `src/frontend/src/features/platformAdmin/` with `auth/`, `shell/`, `services/`, `types/`.
-- Config via `validateEnv.ts`: `VITE_PLATFORM_HOST`, `VITE_PLATFORM_ENTRA_CLIENT_ID`,
-  `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE`; when unset, the platform tree is never mounted.
+COBRA components only, FontAwesome icons, MUI 9 `sx`. Feature folder `src/frontend/src/features/platformAdmin/`.
+Config through `validateEnv.ts`; unset → the platform tree is never mounted.
 
 ## Dependencies
-02, 03, 13. Deploys only once #322 is live on the environment.
+02, 03, 13. Deploys only once #322 and 03's forwarded-host work are live on the environment.
 
 ## Tests
-`platformHostSwitch.test.tsx`, `platformSession.test.ts` (exchange, renewal, step-up retry), `PlatformShell.test.tsx` (band, a11y).
+`platformHostSwitch.test.tsx`, `platformSession.test.ts` (exchange, renewal, step-up, no-token-leak),
+`PlatformShell.test.tsx` (band, a11y, CSP).
