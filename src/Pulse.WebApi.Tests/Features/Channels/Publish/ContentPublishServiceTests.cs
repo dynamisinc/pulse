@@ -660,6 +660,47 @@ public sealed class ContentPublishServiceTests
     }
 
     [Fact]
+    public async Task AfterSideEffects_ObserversHearWhatTheyDid_AndTheirNotesReachTheResult()
+    {
+        var observer = new SideEffectsObserver();
+        using var harness = FunnelHarness.Create(services =>
+            services.AddScoped<IContentPublishedObserver>(provider =>
+            {
+                observer.Notes = provider.GetRequiredService<ContentPublishNotes>();
+                return observer;
+            }));
+        harness.Article.Derive = _ => new PublishOptions { Alert = new PublishAlertOptions { Severity = "advisory" } };
+        var draft = await harness.CreateAsync();
+
+        ContentPublishResult result;
+        using (var scope = harness.InA())
+        {
+            result = await scope.Funnel.PublishAsync(Guid.Parse(draft.Id), null, FunnelHarness.Controller);
+        }
+
+        observer.Outcomes.Should().ContainSingle();
+        observer.Outcomes[0].AlertRequested.Should().BeTrue();
+        observer.Outcomes[0].AlertId.Should().NotBeNull("the hook runs after the alert was raised and recorded");
+        result.SideEffectWarnings.Should().Equal("note from the observer");
+    }
+
+    [Fact]
+    public async Task WithNoObserverNotes_ResultsAreUnchanged_AndTheHookIsADefaultNoOp()
+    {
+        var defaults = new DefaultOnlyObserver();
+        using var harness = FunnelHarness.Create(services => services.AddSingleton<IContentPublishedObserver>(defaults));
+        var draft = await harness.CreateAsync();
+
+        using var scope = harness.InA();
+        var result = await scope.Funnel.PublishAsync(Guid.Parse(draft.Id), null, FunnelHarness.Controller);
+        var retracted = await scope.Funnel.RetractAsync(Guid.Parse(draft.Id), FunnelHarness.Controller);
+
+        result.SideEffectWarnings.Should().BeNull("no observer added a note: a non-weather publish reads exactly as before");
+        retracted.SideEffectWarnings.Should().BeNull();
+        defaults.Published.Should().Be(1);
+    }
+
+    [Fact]
     public async Task PublishOptions_RaiseTheAlertAndThePairedPost_AndRecordTheirIds()
     {
         using var harness = FunnelHarness.Create();

@@ -102,6 +102,27 @@ public sealed partial class ContentPublishService
     }
 
     /// <summary>
+    /// Tells every observer that a publish's side effects have run (story 04 cold-review CR-1), through the interface type
+    /// (a default no-op). An observer that throws is logged and skipped; the rest still run.
+    /// </summary>
+    private async Task NotifySideEffectsCompletedAsync(ContentItem item, PublishSideEffectsOutcome outcome)
+    {
+        foreach (IContentPublishedObserver observer in _observers)
+        {
+            try
+            {
+                await observer.OnPublishSideEffectsCompletedAsync(item, outcome, CancellationToken.None);
+            }
+#pragma warning disable CA1031 // An observer fault must never fail a change that has already committed.
+            catch (Exception ex)
+            {
+                LogObserverFailed(ex, observer.GetType().Name, item.Id);
+            }
+#pragma warning restore CA1031
+        }
+    }
+
+    /// <summary>
     /// The optional side effects of a publish (FC-7): the alert through <see cref="IAlertRaiser"/> and the link card
     /// through <see cref="IPairedSocialPoster"/>, each only when the resolved options ask for it. An absent seam or a
     /// failure is a warning in the result, never a failed publish. The ids that come back are recorded on the item in

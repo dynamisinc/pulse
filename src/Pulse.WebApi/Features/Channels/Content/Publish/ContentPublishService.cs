@@ -90,6 +90,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     private readonly IExerciseClock? _clock;
     private readonly TimeProvider _time;
     private readonly ILogger<ContentPublishService> _logger;
+    private readonly ContentPublishNotes? _notes;
 
     /// <summary>Creates the funnel.</summary>
     /// <param name="db">The scoped unit of work.</param>
@@ -106,6 +107,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     /// <param name="clock">The native exercise clock (COR-053).</param>
     /// <param name="timeProvider">The wall clock; <see cref="TimeProvider.System"/> when absent.</param>
     /// <param name="logger">Diagnostics for post-commit failures.</param>
+    /// <param name="notes">Observer notes for the change's result (story 04 cold-review M-2); optional.</param>
     public ContentPublishService(
         PulseDbContext db,
         IExerciseContext exerciseContext,
@@ -120,7 +122,8 @@ public sealed partial class ContentPublishService : IContentPublishService
         IPairedSocialPoster? pairedPoster = null,
         IExerciseClock? clock = null,
         TimeProvider? timeProvider = null,
-        ILogger<ContentPublishService>? logger = null)
+        ILogger<ContentPublishService>? logger = null,
+        ContentPublishNotes? notes = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -143,6 +146,7 @@ public sealed partial class ContentPublishService : IContentPublishService
         _clock = clock;
         _time = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<ContentPublishService>.Instance;
+        _notes = notes;
     }
 
     /// <inheritdoc />
@@ -328,6 +332,8 @@ public sealed partial class ContentPublishService : IContentPublishService
         await BroadcastPublishedAsync(item);
         await NotifyAsync(item, ObserverEvent.Published);
         var warnings = await RunSideEffectsAsync(item, resolved, caller);
+        await NotifySideEffectsCompletedAsync(
+            item, new PublishSideEffectsOutcome { AlertRequested = resolved?.Alert is not null, AlertId = item.AlertId });
         if (ignoredOptions)
         {
             LogOwnedOptionsIgnored(item.Id, item.Kind);
@@ -833,8 +839,19 @@ public sealed partial class ContentPublishService : IContentPublishService
         {
             Outcome = ContentPublishOutcome.Ok,
             Item = view,
-            SideEffectWarnings = warnings is { Count: > 0 } ? warnings : null,
+            SideEffectWarnings = Combine(warnings, _notes?.Drain()),
         };
+    }
+
+    /// <summary>The side-effect warnings, then any observer notes (story 04 cold-review M-2); null when there are none.</summary>
+    private static IReadOnlyList<string>? Combine(IReadOnlyList<string>? warnings, IReadOnlyList<string>? notes)
+    {
+        if (notes is not { Count: > 0 })
+        {
+            return warnings is { Count: > 0 } ? warnings : null;
+        }
+
+        return [.. warnings ?? [], .. notes];
     }
 
     private sealed record LoadResult(

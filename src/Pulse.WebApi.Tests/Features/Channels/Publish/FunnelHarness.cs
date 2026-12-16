@@ -323,6 +323,24 @@ internal sealed class DefaultOnlyObserver : IContentPublishedObserver
     }
 }
 
+/// <summary>Records the after-side-effects hook (weather 04 cold-review CR-1) and adds a note through the request's sink.</summary>
+internal sealed class SideEffectsObserver : IContentPublishedObserver
+{
+    public List<PublishSideEffectsOutcome> Outcomes { get; } = [];
+
+    public ContentPublishNotes? Notes { get; set; }
+
+    public Task OnPublishedAsync(ContentItem item, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task OnPublishSideEffectsCompletedAsync(
+        ContentItem item, PublishSideEffectsOutcome outcome, CancellationToken cancellationToken = default)
+    {
+        Outcomes.Add(outcome);
+        Notes?.Add("note from the observer");
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed class RecordingObserver : IContentPublishedObserver
 {
     public List<(string Event, Guid Id, string Status)> Calls { get; } = [];
