@@ -7,6 +7,7 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
@@ -27,6 +28,10 @@ public static class WeatherServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentKindDescriptor, WeatherProductDescriptor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentKindDescriptor, ForecastDescriptor>());
 
+        // Story 05 Gate 1 M-1 (amends story 01): a warning may be DRAFTED without its IBW, but this FC-7 publish gate holds its
+        // publish or schedule until the IBW is filled in. TryAddEnumerable: idempotent.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishGate, WeatherWarningIbwPublishGate>());
+
         // Story 02: the zone model. The catalog backs story 01's zone validation; the service backs /api/weather/zones*.
         // Both scoped, over the request's PulseDbContext. ExerciseFactsReader is AddChannels()'s too (TryAdd: no double).
         services.TryAddScoped<IWeatherZoneCatalog, WeatherZoneCatalog>();
@@ -37,6 +42,10 @@ public static class WeatherServiceCollectionExtensions
         // ParticipantContentProjector (AddContentRead()'s, TryAdd: no double) and reads the zones through WeatherZoneService.
         services.TryAddScoped<ParticipantContentProjector>();
         services.TryAddScoped<WeatherReadService>();
+
+        // Story 05: the staff timeline read and the issue-update helper (which drafts through the funnel, AddChannels()'s).
+        services.TryAddScoped<WeatherTimelineService>();
+        services.TryAddScoped<WeatherIssueUpdateService>();
         return services;
     }
 }

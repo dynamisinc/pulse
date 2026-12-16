@@ -60,9 +60,9 @@ internal sealed class WeatherKindHarness : IDisposable
         return item;
     }
 
-    /// <summary>The context the funnel would pass for a write in <paramref name="exerciseId"/>.</summary>
+    /// <summary>The context the funnel would pass for a write in <paramref name="exerciseId"/> (a draft unless told otherwise).</summary>
     public PayloadValidationContext ValidationContext(
-        Guid exerciseId, Guid? contentItemId = null, bool withCatalog = true)
+        Guid exerciseId, Guid? contentItemId = null, bool withCatalog = true, string targetStatus = ChannelVocabulary.StatusDraft)
     {
         var db = Context(exerciseId);
         var services = new ServiceCollection();
@@ -80,7 +80,7 @@ internal sealed class WeatherKindHarness : IDisposable
             Db = db,
             Services = provider,
             ContentItemId = contentItemId,
-            TargetStatus = ChannelVocabulary.StatusDraft,
+            TargetStatus = targetStatus,
         };
     }
 
