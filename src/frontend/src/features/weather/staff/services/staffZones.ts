@@ -14,19 +14,13 @@
  */
 
 import { api } from '@/core/services/api'
-import { isSlug } from '@/features/channels/contract'
-import { WEATHER_ZONE_KINDS, type WeatherZoneDto, type WeatherZoneKind } from '../../contract'
+import { isWeatherZoneDto, type WeatherZoneDto } from '../../contract'
 import { withWeatherMock } from '../../mocks'
 
+/** Reuses the participant guard (a non-boolean `isDefault` is rejected); keeps four fields. */
 function toZone(value: unknown): WeatherZoneDto | null {
-  if (typeof value !== 'object' || value === null) return null
-  const z = value as Record<string, unknown>
-  const kind = typeof z.kind === 'string'
-    ? WEATHER_ZONE_KINDS.find((k): k is WeatherZoneKind => k === z.kind)
-    : undefined
-  if (!isSlug(z.slug) || typeof z.name !== 'string' || z.name === '') return null
-  if (kind === undefined) return null
-  return { slug: z.slug, name: z.name, kind, isDefault: z.isDefault === true }
+  if (!isWeatherZoneDto(value)) return null
+  return { slug: value.slug, name: value.name, kind: value.kind, isDefault: value.isDefault }
 }
 
 /** The exercise's live zones, in the server's display order, as participant-shaped zones. */

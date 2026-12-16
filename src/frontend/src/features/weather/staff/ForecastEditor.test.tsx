@@ -134,6 +134,7 @@ describe('the forecast form', () => {
     expect(screen.getByTestId('forecast-add-period')).toBeDisabled()
     expect(screen.getByTestId('forecast-add-period')).toHaveAttribute('title', expect.stringContaining('at most 14'))
     fireEvent.click(screen.getByTestId('period-14-remove'))
+    expect(screen.getAllByTestId('forecast-period')).toHaveLength(13)
     expect((heldPayload().periods as unknown[]).length).toBe(13)
   })
 
@@ -244,6 +245,15 @@ describe('inside an outer router (the real console)', () => {
     fillPeriod(1)
     expect(within(screen.getByTestId('forecast-preview-body')).getByTestId('weather-forecast-periods'))
       .toHaveTextContent('Tonight')
+  })
+})
+
+describe('the discussion counter (review L-2)', () => {
+  it('counts UTF-16 units, so 3 emoji read 6', async () => {
+    await open()
+    set('forecast-discussion', '\u{1F32A}'.repeat(3))
+    expect(screen.getByTestId('forecast-discussion').closest('div')?.parentElement?.textContent)
+      .toContain('6 of 4000')
   })
 })
 

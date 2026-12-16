@@ -52,6 +52,25 @@ const subject = (
 ): ForecastDraftSubject =>
   ({ headline: 'Forecast', outletId: 'o', heroMediaId: null, media: [], payload, ...extra })
 
+describe('forecast lengths in the server\'s units (review L-2, L-5)', () => {
+  const emoji = '\u{1F32A}'
+  it('a text field counts UTF-16 units: the detail limit in emoji is half', () => {
+    const max = WEATHER_LIMITS.periodDetailMaxLength
+    const at = (n: number) => validateForecast(subject(basePayload({
+      periods: [{ ...period(), detail: emoji.repeat(n) }],
+    }))).some(p => p.field === 'periods.0.detail')
+    expect(at(max / 2)).toBe(false)
+    expect(at(max / 2 + 1)).toBe(true)
+  })
+
+  it('the headline also has to fit 300 UTF-16 units', () => {
+    const long = validateForecast(subject(basePayload(), { headline: emoji.repeat(151) }))
+    expect(long.some(p => p.field === 'headline')).toBe(true)
+    const ok = validateForecast(subject(basePayload(), { headline: emoji.repeat(150) }))
+    expect(ok.some(p => p.field === 'headline')).toBe(false)
+  })
+})
+
 const SHARED = /^(zone|current\..+|periods.*|discussion|uncertaintyNote)$/
 const shared = (payload: JsonObject) =>
   validateForecast(subject(payload)).filter(problem => SHARED.test(problem.field))

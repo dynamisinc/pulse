@@ -114,6 +114,7 @@ describe('Two-worlds separation — re-exports are imports (cold review L2)', ()
     ["export { Button } from '@/theme/styledComponents'", '@/theme/styledComponents'],
     ["export * from '../staff/ProductEditor'", '../staff/ProductEditor'],
     ["export * as Staff from '@/theme/cobraTheme'", '@/theme/cobraTheme'],
+    ["export{X}from'@/theme/styledComponents'", '@/theme/styledComponents'],
     ["export type { T } from '@/features/weather/staff/model/text'", '@/features/weather/staff/model/text'],
   ])('finds the specifier in %s', (source, specifier) => {
     expect(extractImportSpecifiers(source)).toEqual([specifier])

@@ -32,7 +32,7 @@ import {
   alertSkipped,
   effectivePostText,
 } from '../model/deliveryModel'
-import { codePoints, cleanBlock } from '../model/text'
+import { codePoints, cleanBlock, measured } from '../model/text'
 import { ProblemText } from '../components/FieldProblem'
 
 export interface DeliveryOptionsProps {
@@ -63,7 +63,7 @@ export function DeliveryOptions(props: DeliveryOptionsProps) {
   const locked = alertLocked(productType, action)
   const skipped = alertSkipped(action)
   const text = effectivePostText(postText, headline)
-  const length = codePoints(text)
+  const length = codePoints(measured(text))
   return (
     <Box
       component="fieldset"

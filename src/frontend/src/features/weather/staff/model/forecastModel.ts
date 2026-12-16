@@ -25,7 +25,7 @@ import {
   type WeatherConditionCode,
 } from '@/features/weather/contract'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
-import { codePoints, measured, units } from './text'
+import { HEADLINE_UNITS_MAX, codePoints, measured, units } from './text'
 import { imageryProblem, type Problem } from './productModel'
 
 export interface PeriodForm {
@@ -194,7 +194,10 @@ export function validateForecast(
   const p = draft.payload
 
   if (draft.headline.trim() === '') add('headline', 'Add a headline.')
-  else if (codePoints(draft.headline.trim()) > WEATHER_LIMITS.headlineMaxLength) {
+  else if (
+    codePoints(draft.headline.trim()) > WEATHER_LIMITS.headlineMaxLength
+    || units(draft.headline.trim()) > HEADLINE_UNITS_MAX
+  ) {
     add('headline', `The headline is over ${WEATHER_LIMITS.headlineMaxLength} characters.`)
   }
   if (draft.outletId === '') add('outlet', 'Choose an outlet.')

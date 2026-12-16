@@ -42,7 +42,7 @@ import {
 } from '@/features/weather/contract'
 import { instantToZonedLocal, zonedLocalToInstant } from '@/features/controller/content/zonedTime'
 import { alertLocked, alertSkipped, defaultDelivery, POST_TEXT_MAX } from './deliveryModel'
-import { codePoints, measured, units } from './text'
+import { HEADLINE_UNITS_MAX, codePoints, measured, units } from './text'
 
 export interface ProductForm {
   readonly productType: WeatherProductType | ''
@@ -235,7 +235,12 @@ export function validateProduct(
 
   const headline = draft.headline.trim()
   if (headline === '') add('headline', PRODUCT_MESSAGES.headline)
-  else if (codePoints(headline) > WEATHER_LIMITS.headlineMaxLength) add('headline', PRODUCT_MESSAGES.headlineTooLong)
+  else if (
+    codePoints(headline) > WEATHER_LIMITS.headlineMaxLength
+    || units(headline) > HEADLINE_UNITS_MAX
+  ) {
+    add('headline', PRODUCT_MESSAGES.headlineTooLong)
+  }
   if (draft.outletId === '') add('outlet', PRODUCT_MESSAGES.outlet)
 
   const type = isWeatherProductType(p.productType) ? p.productType : null

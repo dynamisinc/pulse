@@ -234,6 +234,22 @@ describe('lengths in the server\'s units (cold review L1)', () => {
     expect(at(WEATHER_LIMITS.ibwFieldMaxLength / 2 + 1).some(p => p.field === 'ibw.what')).toBe(true)
   })
 
+  it('an action line counts UTF-16 units: 150 emoji is 300 units (ok), 151 is not', () => {
+    const at = (n: number) => validateProduct(subject(basePayload({ actions: [emoji.repeat(n)] })))
+    expect(at(WEATHER_LIMITS.actionMaxLength / 2).some(p => p.field === 'actions')).toBe(false)
+    expect(at(WEATHER_LIMITS.actionMaxLength / 2 + 1).some(p => p.field === 'actions')).toBe(true)
+  })
+
+  it('the headline must also fit the funnel\'s 300 UTF-16 units (and stays verbatim)', () => {
+    const headline = emoji.repeat(WEATHER_LIMITS.headlineMaxLength - 49)
+    expect(headline.length).toBeGreaterThan(300)
+    const problems = validateProduct(subject(basePayload(), { headline }))
+    expect(problems.some(p => p.field === 'headline')).toBe(true)
+    expect(writeProductPayload(readProductForm(basePayload(), TZ), TZ)).not.toHaveProperty('headline')
+    expect(validateProduct(subject(basePayload(), { headline: emoji.repeat(150) }))
+      .some(p => p.field === 'headline')).toBe(false)
+  })
+
   it('the post text still counts code points: 280 emoji is fine', () => {
     const ok = validateProduct(subject(basePayload({
       delivery: {

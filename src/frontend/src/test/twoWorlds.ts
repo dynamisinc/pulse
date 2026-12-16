@@ -51,7 +51,7 @@ export function extractImportSpecifiers(source: string): string[] {
     /require\(\s*['"]([^'"]+)['"]\s*\)/g,
     // Re-exports pull the module in just the same: `export { X } from '...'`,
     // `export * from '...'`, `export * as ns from '...'`, `export type { T } from '...'`.
-    /export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s*from\s*['"]([^'"]+)['"]/g,
+    /export\s*(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s*from\s*['"]([^'"]+)['"]/g,
   ]
 
   for (const pattern of patterns) {

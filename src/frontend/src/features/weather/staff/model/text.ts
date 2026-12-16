@@ -53,6 +53,9 @@ export function units(value: string): number {
   return value.length
 }
 
+/** The content funnel's headline cap, counted in UTF-16 units (`ContentPublishService.Fields`). */
+export const HEADLINE_UNITS_MAX = 300
+
 /** Length in code points: the unit the server uses for the post text only. */
 export function codePoints(value: string): number {
   return Array.from(value).length

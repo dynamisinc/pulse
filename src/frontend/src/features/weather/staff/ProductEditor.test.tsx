@@ -188,6 +188,24 @@ describe('inside an outer router (the real console)', () => {
   })
 })
 
+describe('counters use the same measure as the checks (review L-2, item 8)', () => {
+  const emoji = '\u{1F32A}'
+  it('the IBW counter counts UTF-16 units, so 3 emoji read 6', async () => {
+    await open()
+    select('product-type', 'warning')
+    type('product-ibw-what', emoji.repeat(3))
+    expect(screen.getByTestId('product-ibw-what').closest('div')?.parentElement?.textContent)
+      .toContain('6 of 1000')
+  })
+
+  it('the post counter measures stripped text, so tags do not count', async () => {
+    await open()
+    await fillWarning()
+    type('delivery-post-text', '<b>Hi</b>')
+    expect(screen.getByTestId('delivery-post').textContent).toContain('2 of 280')
+  })
+})
+
 describe('the readiness summary (L-6)', () => {
   it('announces only the count; the list is visible but not live', async () => {
     await open()
