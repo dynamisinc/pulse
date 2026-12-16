@@ -243,5 +243,7 @@ public static class CredentialEmailComposer
         return value[..length].TrimEnd();
     }
 
-    private sealed record TemplateText(string Subject, string Lead, string Action, string Expiry);
+    // A record STRUCT, not a record class: a record class gets a public compiler-generated <Clone>$ returning a type with a
+    // Subject, which the #376 email-template inventory (ParticipantFacingNameLeakTests) would count as a second template.
+    private readonly record struct TemplateText(string Subject, string Lead, string Action, string Expiry);
 }
