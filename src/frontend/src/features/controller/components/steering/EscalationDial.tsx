@@ -106,6 +106,7 @@ import { useStorylineTarget } from '../../hooks/useStorylineTarget'
 import type { StorylinePhase } from '../../services/storylineMock'
 // Dark operator-chrome tokens (matches `EngineControlBar`/`ReviewQueue`'s tokens). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { useCanControl } from '../../access'
 import { CONSOLE_COARSE_MEDIA, CONSOLE_TOUCH_TARGET_PX } from '../../consoleTouch'
 import { useCoarsePointer } from '../confirm'
@@ -153,6 +154,7 @@ function DialPanel({ children }: { children: ReactNode }) {
       sx={{
         p: 1.5,
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         border: `1px solid ${chrome.line}`,
         borderRadius: '8px',
         fontFamily: "'Figtree', system-ui, sans-serif",
@@ -425,6 +427,7 @@ export function EscalationDial() {
           mt: 2,
           borderRadius: '6px',
           bgcolor: chrome.bg,
+          ...darkChromeFocusScope,
           border: `1px solid ${chrome.line}`,
           cursor: 'pointer',
           touchAction: 'none',

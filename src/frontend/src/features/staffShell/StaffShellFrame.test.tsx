@@ -13,6 +13,12 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import Button from '@mui/material/Button'
+import {
+  STAFF_FOCUS_RING_VAR,
+  STAFF_FOCUS_SELECTOR,
+  staffFocusOutline,
+  staffFocusRingColors,
+} from '@/theme/focusRing'
 import { StaffShellFrame } from './StaffShellFrame'
 import { STAFF_HEADER_HEIGHT_PX, STAFF_TOOLSTRIP_WIDTH_PX, staffShellTokens } from './staffShellTokens'
 
@@ -97,5 +103,39 @@ describe('StaffShellFrame — COBRA theme boundary actually reaches descendants'
     // default 'medium') — this only holds if StaffShellFrame's ThemeProvider
     // is genuinely the ancestor theme context for this child.
     expect(button.className).toContain('sizeSmall')
+  })
+})
+
+describe('StaffShellFrame — keyboard focus ring for plain controls (#932)', () => {
+  /** The emitted CSS text of every emotion style tag (GlobalStyles lands here). */
+  function emittedCss(): string {
+    return Array.from(document.querySelectorAll('style'))
+      .map(tag => tag.textContent ?? '')
+      .join('\n')
+  }
+
+  it('marks the frame as a staff focus scope', () => {
+    render(<StaffShellFrame>work area content</StaffShellFrame>)
+
+    expect(screen.getByTestId('staff-shell-frame')).toHaveAttribute('data-staff-focus-scope')
+  })
+
+  it('emits the shared selector with the staff ring', () => {
+    render(<StaffShellFrame>work area content</StaffShellFrame>)
+
+    // The selector's behaviour is tested in theme/focusRing.test.tsx; here, that the frame
+    // really emits it, carrying the ring.
+    const css = emittedCss().replace(/\s+/g, '')
+    expect(css).toContain(`${STAFF_FOCUS_SELECTOR.replace(/\s+/g, '')}{`)
+    expect(css).toContain(`outline:${staffFocusOutline.replace(/\s+/g, '')}`)
+  })
+
+  it('sets the white ring on the navy header itself', () => {
+    render(<StaffShellFrame>work area content</StaffShellFrame>)
+
+    const header = screen.getByTestId('staff-shell-header')
+    expect(header.style.getPropertyValue(STAFF_FOCUS_RING_VAR) ||
+      getComputedStyle(header).getPropertyValue(STAFF_FOCUS_RING_VAR).trim())
+      .toBe(staffFocusRingColors.navy)
   })
 })

@@ -51,6 +51,7 @@ import {
 import type { Persona } from '@/features/personas'
 import { formatScenarioTime } from '@/core/clock'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetButton, RunSheetIconButton } from './RunSheetButtons'
 import { COARSE_GAP_SX } from '../consoleTouch'
 import { RunSheetStatusChip } from './RunSheetStatusChip'
@@ -199,6 +200,7 @@ export function RunSheetRow({
         flexDirection: 'column',
         gap: 0.75,
         bgcolor: chrome.card,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         border: `1px solid ${selected ? chrome.blue : chrome.cardBorder}`,
         borderLeft: `4px solid ${selected ? chrome.blue : chrome.line}`,

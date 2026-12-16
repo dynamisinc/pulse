@@ -102,6 +102,7 @@ import { useEngineSettings, type EngineSettingsAutonomy } from '../hooks/useEngi
 import { useReviewQueue } from '../hooks/useReviewQueue'
 // D5 dark operator-chrome tokens (matches `ReviewQueue`'s `chrome`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { useCanControl } from '../../access'
 import { LEAD_ONLY_RAISE_REASON, usePermissions } from '@/core/auth'
 
@@ -315,6 +316,7 @@ export function EngineControlBar() {
         px: 2,
         py: 1,
         bgcolor: chrome.bg,
+        ...darkChromeFocusScope,
         borderBottom: `1px solid ${chrome.line}`,
         fontFamily: "'Figtree', system-ui, sans-serif",
       }}
@@ -350,6 +352,7 @@ export function EngineControlBar() {
           letterSpacing: '0.06em',
           color: chrome.ink,
           bgcolor: chrome.panel,
+          ...darkChromeFocusScope,
           border: `1px solid ${modeCopy.tone}`,
           borderRadius: '20px',
           cursor: 'pointer',
@@ -390,6 +393,7 @@ export function EngineControlBar() {
             letterSpacing: '0.06em',
             color: chrome.ink,
             bgcolor: chrome.panel,
+            ...darkChromeFocusScope,
             border: `1px solid ${readoutTone}`,
             borderRadius: '20px',
           }}

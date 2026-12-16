@@ -1,4 +1,5 @@
 import { alpha, createTheme } from '@mui/material/styles'
+import { staffFocusRingInsetSx, staffFocusRingSx } from './focusRing'
 
 /**
  * COBRA C5 Design System - Material-UI 9 Theme
@@ -274,6 +275,43 @@ export const cobraTheme = createTheme({
     },
   },
   components: {
+    // Keyboard focus (#932, JD-03; Section 508 (c), WCAG 2.4.7). ButtonBase is the root of
+    // every MUI control a keyboard reaches (Button, IconButton, ToggleButton, Tab, MenuItem,
+    // ListItemButton, Checkbox, Radio, Switch, clickable Chip), and its own styles reset the
+    // outline to 0, which left only MUI's faint focus ripple. `.Mui-focusVisible` is MUI's
+    // keyboard-only focus state, so a mouse click draws no ring. The colour comes from
+    // `--staff-focus-ring` (see `./focusRing`): cobalt here, set per dark or navy surface.
+    // A component's own `&:focus-visible` or `&.Mui-focusVisible` rule still wins.
+    MuiButtonBase: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focusVisible': staffFocusRingSx,
+        },
+      },
+    },
+    // Rows that fill a clipped container edge to edge: an outer ring would be cut off by the
+    // menu paper, the list or the tab strip, so the ring goes inside the row's box.
+    MuiMenuItem: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focusVisible': staffFocusRingInsetSx,
+        },
+      },
+    },
+    MuiListItemButton: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focusVisible': staffFocusRingInsetSx,
+        },
+      },
+    },
+    MuiTab: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focusVisible': staffFocusRingInsetSx,
+        },
+      },
+    },
     MuiIconButton: {
       styleOverrides: {
         root: {

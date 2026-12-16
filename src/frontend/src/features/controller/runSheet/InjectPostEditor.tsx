@@ -36,6 +36,7 @@ import {
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { StaffPersona } from '@/features/personas'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetField } from './RunSheetField'
 import { RunSheetIconButton } from './RunSheetButtons'
 import { InjectMediaField } from './media/InjectMediaField'
@@ -151,6 +152,7 @@ function InjectPostEditorImpl({
         border: `1px solid ${chrome.cardBorder}`,
         borderRadius: '8px',
         bgcolor: chrome.card,
+        ...darkChromeFocusScope,
       }}
     >
       {burst ? (
