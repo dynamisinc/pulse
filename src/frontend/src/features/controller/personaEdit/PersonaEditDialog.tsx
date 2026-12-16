@@ -113,9 +113,11 @@ import { DiscardChangesDialog } from './DiscardChangesDialog'
 import { ImageChooser } from './ImageChooser'
 import { VerifiedConfirmDialog } from './VerifiedConfirmDialog'
 import {
+  BACKSTORY_MAX,
   BIO_MAX,
   DISPLAY_NAME_MAX,
   LOCATION_MAX,
+  VOICE_NOTES_MAX,
   buildPersonaPatch,
   countedLength,
   draftFromPersona,
@@ -256,7 +258,10 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
     wasSavingRef.current = saving
   }, [saving, error])
 
-  const setText = (field: 'handle' | 'displayName' | 'bio' | 'location', value: string) =>
+  const setText = (
+    field: 'handle' | 'displayName' | 'bio' | 'location' | 'voiceNotes' | 'backstory',
+    value: string,
+  ) =>
     setDraft(previous => ({ ...previous, [field]: value }))
   const chooseAvatar = (avatar: ImageChoice) => setDraft(previous => ({ ...previous, avatar }))
   const chooseBanner = (banner: ImageChoice) => setDraft(previous => ({ ...previous, banner }))
@@ -460,6 +465,61 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                 slotProps={{
                   input: textReadOnly,
                   htmlInput: { 'data-testid': 'persona-edit-bio' },
+                }}
+              />
+
+              <CobraTextField
+                label="Voice notes"
+                size="small"
+                sx={STAFF_FIELD_SX}
+                fullWidth
+                multiline
+                minRows={5}
+                maxRows={14}
+                value={draft.voiceNotes}
+                onChange={event => setText('voiceNotes', event.target.value)}
+                error={problems.voiceNotes !== undefined}
+                helperText={
+                  <FieldHelp
+                    problem={problems.voiceNotes}
+                    hint={
+                      'How this account sounds: tone, vocabulary, habits, what it would never say. '
+                      + 'Controllers and the AI write in this voice.'
+                    }
+                    length={countedLength(draft.voiceNotes)}
+                    max={VOICE_NOTES_MAX}
+                    counterTestId="persona-edit-voice-notes-counter"
+                  />
+                }
+                slotProps={{
+                  input: textReadOnly,
+                  htmlInput: { 'data-testid': 'persona-edit-voice-notes' },
+                }}
+              />
+
+              <CobraTextField
+                label="Backstory (optional)"
+                size="small"
+                sx={STAFF_FIELD_SX}
+                fullWidth
+                multiline
+                minRows={3}
+                maxRows={10}
+                value={draft.backstory}
+                onChange={event => setText('backstory', event.target.value)}
+                error={problems.backstory !== undefined}
+                helperText={
+                  <FieldHelp
+                    problem={problems.backstory}
+                    hint="Staff-only history that keeps the persona consistent. Participants never see it."
+                    length={countedLength(draft.backstory)}
+                    max={BACKSTORY_MAX}
+                    counterTestId="persona-edit-backstory-counter"
+                  />
+                }
+                slotProps={{
+                  input: textReadOnly,
+                  htmlInput: { 'data-testid': 'persona-edit-backstory' },
                 }}
               />
 

@@ -872,11 +872,18 @@ You can do this if you are a controller or a planner. Evaluators and read-only s
 4. Choose the **Persona type**. The **Audience size** fills in from the type (an agency is Large, a citizen is
    Nano); change it only if you want a different size.
 5. Optional: tick **Verified**, and add an avatar (upload a file, or choose one from the media library).
-6. Select **Create persona**, or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+6. Optional: add a **Bio**, **Voice notes** (how this account sounds, so every controller writes in the same
+   voice) and a **Backstory**.
+7. Select **Create persona**, or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+
+**Faster: start from a template.** At the top of the dialog, **Start from a template** searches your
+organization's persona library. Choose one and Pulse fills in every field, including the voice notes. Change
+anything you like; the persona is a copy, so editing the template later never changes it. If the template's
+handle is already used in this exercise, change the handle before you create.
 
 The new persona is created for participants straight away, and it becomes your **active** persona, so the post
-panel opens and you can post as it at once. Bio and location are not asked for here; add them with **Edit
-persona** if you want them.
+panel opens and you can post as it at once. Location is not asked for here; add it with **Edit persona** if
+you want it.
 
 If a handle is already taken, Pulse says so in red text next to a warning icon (for example, "@KestrelWater is
 already used in this exercise.") and puts the cursor back in **Handle** so you can change it.
@@ -892,8 +899,10 @@ already used in this exercise.") and puts the cursor back in **Handle** so you c
 
 1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd> and select the persona.
 2. In the post panel's persona context, select **Edit persona**.
-3. Change **Display name**, **Bio**, **Location**, the avatar or the banner (upload a file, or choose one from the
-   media library).
+3. Change **Display name**, **Bio**, **Voice notes**, **Backstory**, **Location**, the avatar or the banner
+   (upload a file, or choose one from the media library). The persona context panel shows the voice notes and
+   backstory beside the post panel, so keep them current. Voice notes are the persona's own copy: changing them
+   does not change the library template.
 4. To change the verified seal, switch **Verified** and confirm **Turn verified ON** or **Turn verified OFF**.
 5. Select **Save**. A **Saved** note appears briefly.
 
@@ -904,6 +913,19 @@ inject or by a participant). After that, Pulse says "This handle can no longer c
 been used." and the handle stays as it is. Changes reach
 participants' profiles and posts right away. If you close the dialog with unsaved changes, Pulse asks
 **Discard your changes?**; choose **Keep editing** or **Discard changes**.
+
+### To archive or restore a persona
+
+Archiving hides a persona without deleting it. A controller or planner does this in **Exercise Settings >
+Personas** (select **Archive** on the persona's row). An archived persona no longer appears in the persona search
+(<kbd>Ctrl</kbd>+<kbd>K</kbd>), the MSEL import refuses it, and the AI will not use it. Its existing posts stay and
+participants still see its profile. If it was your **active** persona, the console clears it.
+
+To bring it back, turn on **Show archived** in the same list and select **Restore**. Pulse will not archive a
+persona that a participant is signed in as: "This persona is a participant's account and cannot be archived."
+
+**Save to library** on the same row keeps a copy of the persona as a template for future exercises (it needs
+permission to edit the library, which planners and organization admins have).
 
 ### The persona list follows the active exercise
 
@@ -1158,6 +1180,7 @@ it (a device check is pending), and the console cancels the browser's own action
 | Stop the engine now | Engine bar | Click the engine switch to **ENGINE · STOPPED** |
 | Change autonomy | Toolstrip | **ENGINE** → **Suggest** or **Delayed-auto** |
 | Edit a persona | Post panel | **Edit persona** → change → **Save** |
+| Archive or restore a persona | Exercise Settings > Personas | **Archive** / **Show archived** → **Restore** |
 | See the participant view | Staff header | **Preview as participant** (back: **Exit preview**) |
 | Switch exercise | Above the console | **Active exercise** → **Switch to …** |
 | StartEx | Title row | **Start exercise** |

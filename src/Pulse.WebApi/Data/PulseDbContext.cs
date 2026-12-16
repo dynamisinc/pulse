@@ -379,6 +379,31 @@ public class PulseDbContext : DbContext
             // automatically; this is story 11's "gap 2" — the latent cross-customer library leak — closed.
             entity.Property(e => e.OrganizationId).IsRequired();
             entity.HasIndex(e => e.OrganizationId);
+
+            // persona-management 01 (#53): the authoring fields. Handle uniqueness is PER ORGANIZATION and
+            // case-insensitive (the model-wide CI collation), archived templates included; the MaxLength narrows the
+            // column from nvarchar(max) so it can be an index key (the Persona.Handle lesson).
+            entity.Property(e => e.Handle).HasMaxLength(256);
+            entity.HasIndex(e => new { e.OrganizationId, e.Handle }).IsUnique();
+
+            // Required-WITH-DEFAULT, the Persona shape: the migration adds these NOT NULL to a table that may hold
+            // rows, so the defaults backfill contract-valid values (citizen / human / nano / "(none yet)"). Every
+            // writer sets them explicitly, and none of them can equal the CLR sentinel (null), so EF always writes them.
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(16).HasDefaultValue(PersonaTemplate.DefaultKind);
+            entity.Property(e => e.PersonaType).IsRequired().HasMaxLength(32).HasDefaultValue(Persona.DefaultPersonaType);
+            entity.Property(e => e.AudienceBand).IsRequired().HasMaxLength(16).HasDefaultValue(Persona.DefaultAudienceBand);
+            entity.Property(e => e.VoiceNotes).IsRequired().HasMaxLength(PersonaTemplate.MaxVoiceNotesLength)
+                .HasDefaultValue(PersonaTemplate.DefaultVoiceNotes);
+            entity.Property(e => e.Bio).HasMaxLength(Persona.MaxBioLength);
+            entity.Property(e => e.Backstory).HasMaxLength(PersonaTemplate.MaxBackstoryLength);
+
+            // The timestamps backfill pre-existing rows with the migration time. Every writer stamps both from the
+            // server clock, so the store default only ever fills the backfill.
+            entity.Property(e => e.CreatedAt).IsRequired().HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(e => e.UpdatedAt).IsRequired().HasDefaultValueSql("SYSUTCDATETIME()");
+
+            // A nullable LOGICAL reference with no foreign key (staff users can be deleted) and no index.
+            entity.Property(e => e.CreatedByStaffUserId);
         });
 
         modelBuilder.Entity<Persona>(entity =>
@@ -451,6 +476,13 @@ public class PulseDbContext : DbContext
             // reference with no foreign key (staff users can be deleted) and no index (read per persona only). No
             // backfill: every pre-existing row reads NULL (not staff-created).
             entity.Property(e => e.CreatedByStaffUserId);
+
+            // persona-management 01 (#53): the persona's own voice notes and backstory (snapshotted from a template,
+            // editable), and the soft archive. All nullable: every pre-existing row reads NULL (no voice notes of its
+            // own, not archived).
+            entity.Property(e => e.VoiceNotes).HasMaxLength(Persona.MaxVoiceNotesLength);
+            entity.Property(e => e.Backstory).HasMaxLength(Persona.MaxBackstoryLength);
+            entity.Property(e => e.ArchivedAt);
         });
 
         modelBuilder.Entity<Post>(entity =>

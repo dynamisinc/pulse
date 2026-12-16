@@ -22,6 +22,7 @@
 
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
 import { getMockMediaAsset } from '@/core/media'
+import { mockTemplateById } from '@/features/personaLibrary/services/templateMock'
 import {
   personaIdForHandle,
   type AudienceBand,
@@ -65,6 +66,12 @@ export const PERSONA_CREATE_MESSAGES = {
   audienceBand: 'audienceBand must be one of: nano, micro, mid, large, mega.',
   verified: 'verified must be true or false.',
   avatarNotImage: 'avatarMediaId must name an image in this exercise, or be null to clear it.',
+  // Persona-templates story (#53). ASSUMED wording (the contract fixes the behaviour, not the
+  // text): a `templateId` must name a template of the caller's organization.
+  templateUnknown: 'templateId must name a template in your organization\'s persona library.',
+  bioTooLong: 'bio must be at most 512 characters.',
+  voiceNotesTooLong: 'voiceNotes must be at most 4000 characters.',
+  backstoryTooLong: 'backstory must be at most 4000 characters.',
   unknownField: (field: string) =>
     `Unknown field '${field}'. Allowed fields: displayName, handle, personaType, audienceBand, `
     + 'verified, avatarMediaId.',
@@ -74,6 +81,7 @@ export const PERSONA_CREATE_MESSAGES = {
 
 const KNOWN_FIELDS: readonly string[] = [
   'displayName', 'handle', 'personaType', 'audienceBand', 'verified', 'avatarMediaId',
+  'templateId', 'bio', 'voiceNotes', 'backstory',
 ]
 const BAND_BASE: Record<AudienceBand, number> = {
   nano: 450, micro: 4800, mid: 46000, large: 220000, mega: 1500000,
@@ -171,6 +179,29 @@ export const personaCreateMockAdapter: AxiosAdapter = async config => {
       if (typeof value !== 'boolean') return refuse(config, 400, PERSONA_CREATE_MESSAGES.verified)
     }
   }
+  // Persona-templates story (#53): optional text members and the template reference.
+  const optionalText: Record<'bio' | 'voiceNotes' | 'backstory', string | undefined> = {
+    bio: undefined, voiceNotes: undefined, backstory: undefined,
+  }
+  for (const [field, max, message] of [
+    ['bio', 512, PERSONA_CREATE_MESSAGES.bioTooLong],
+    ['voiceNotes', 4000, PERSONA_CREATE_MESSAGES.voiceNotesTooLong],
+    ['backstory', 4000, PERSONA_CREATE_MESSAGES.backstoryTooLong],
+  ] as const) {
+    const value = record[field]
+    if (value === undefined || value === null) continue
+    if (typeof value !== 'string') return refuse(config, 400, message)
+    const cleaned = sanitizeText(value).trim()
+    if (textLength(cleaned) > max) return refuse(config, 400, message)
+    if (cleaned !== '') optionalText[field] = cleaned
+  }
+  let templateId = ''
+  if (record.templateId !== undefined && record.templateId !== null) {
+    if (typeof record.templateId !== 'string' || mockTemplateById(record.templateId) === undefined) {
+      return refuse(config, 400, PERSONA_CREATE_MESSAGES.templateUnknown)
+    }
+    templateId = record.templateId
+  }
   if (displayName === undefined) {
     return refuse(config, 400, PERSONA_CREATE_MESSAGES.displayNameRequired)
   }
@@ -197,7 +228,7 @@ export const personaCreateMockAdapter: AxiosAdapter = async config => {
   const persona: StaffPersona = {
     id: personaIdForHandle(handle),
     exerciseId: mockDirectory()[0]?.exerciseId ?? 'ex-mock-0001',
-    templateId: '',
+    templateId,
     displayName,
     handle,
     kind: type.kind,
@@ -210,6 +241,9 @@ export const personaCreateMockAdapter: AxiosAdapter = async config => {
     audienceMagnitude: BAND_BASE[band] + spread,
     joinedAt: DEFAULT_JOINED_AT,
     createdByStaff: true,
+    ...(optionalText.bio !== undefined ? { bio: optionalText.bio } : {}),
+    ...(optionalText.voiceNotes !== undefined ? { voiceNotes: optionalText.voiceNotes } : {}),
+    ...(optionalText.backstory !== undefined ? { backstory: optionalText.backstory } : {}),
     ...(avatarUrl !== undefined ? { avatarUrl } : {}),
   }
   addToMockDirectory(persona)

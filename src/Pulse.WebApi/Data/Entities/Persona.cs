@@ -169,6 +169,31 @@ public sealed class Persona : IExerciseScoped
     /// </remarks>
     public Guid? CreatedByStaffUserId { get; set; }
 
+    /// <summary>
+    /// The persona's OWN voice / personality notes (persona-management 01, #53; COR-020), or <c>null</c> for none.
+    /// Snapshotted from a template at create time (never live-linked), editable through the persona PATCH. When non-blank
+    /// the engine voices the persona with these instead of the seed catalog's. Sanitized on every write (NFR-004).
+    /// Staff-world authoring data: NEVER projected onto a participant DTO (XC-002).
+    /// </summary>
+    public string? VoiceNotes { get; set; }
+
+    /// <summary>The persona's optional backstory (#53), same rules as <see cref="VoiceNotes"/>. Staff-world only.</summary>
+    public string? Backstory { get; set; }
+
+    /// <summary>
+    /// When the persona was archived (#53; soft, restorable, XC-010), or <c>null</c> while it is active. An archived
+    /// persona keeps its handle and stays in the participant projection (its posts and profile still render), but is
+    /// left out of the staff list by default, refused by the MSEL import and never cast by the engine. Never projected
+    /// onto a participant DTO (only the staff shape's derived <c>archived</c> boolean).
+    /// </summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+
+    /// <summary>The maximum stored <see cref="VoiceNotes"/> length (#53).</summary>
+    public const int MaxVoiceNotesLength = PersonaTemplate.MaxVoiceNotesLength;
+
+    /// <summary>The maximum stored <see cref="Backstory"/> length (#53).</summary>
+    public const int MaxBackstoryLength = PersonaTemplate.MaxBackstoryLength;
+
     /// <summary>The maximum stored <see cref="Location"/> length — the schema bound (DP-4).</summary>
     public const int MaxLocationLength = 100;
 

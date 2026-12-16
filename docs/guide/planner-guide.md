@@ -51,7 +51,7 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
-- [Personas](#personas)
+- [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
 - [Getting players signed in](#getting-players-signed-in)
@@ -397,17 +397,69 @@ Create the agencies, outlets and people that your MSEL names, so that its handle
    different: `KestrelWater` and `kestrelwater` are the same handle.
 3. Choose the **Persona type**. **Audience size** fills in from the type; change it only if you need to.
 4. Optional: tick **Verified** and add an avatar (upload, or choose from the media library).
-5. Select **Create persona**.
+5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**.
+6. Select **Create persona**.
+
+To save typing, start from a template instead: use **Start from a template** at the top of the dialog, search
+your organization's [persona library](#the-persona-library), and choose one. Pulse fills in every field,
+including the voice notes. Change anything you like, then select **Create persona**. The persona is a **copy**:
+editing the template later never changes a persona that already exists.
 
 The persona appears in the list and in the console's persona search straight away. It is never voiced by the
 AI; a controller posts as it.
 
 ### To edit a persona
 
-Select **Edit** on its row. You can change the display name, bio, location, verified seal and images. The
+Select **Edit** on its row. You can change the display name, bio, voice notes, backstory, location, verified
+seal and images. The
 handle is read-only for seeded personas. For a persona that **staff created**, it is editable, but only until
 the persona is first used. After that, Pulse says "This handle can no longer change: the persona has already
 been used." and keeps the handle as it is, so check handles before the exercise starts.
+
+### To archive or restore a persona
+
+Archiving hides a persona without deleting it. On the persona's row, select **Archive**. Pulse asks first and
+says what will happen:
+
+- the persona no longer appears in persona search, and the MSEL import refuses it ("persona '@x' is archived."),
+  and the AI will not use it;
+- its existing posts stay, and participants still see its profile;
+- it keeps its handle, so nobody can reuse it.
+
+To bring it back, turn on **Show archived** (the list hides archived personas by default), then select
+**Restore** on its row. Archived personas are marked **Archived** in words.
+
+Pulse refuses to archive a persona that a participant is signed in as: "This persona is a participant's account
+and cannot be archived." Change or remove the participant's enrollment first.
+
+### To save a persona to the library
+
+Select **Save to library** on a persona's row to keep a copy for future exercises. Pulse creates a new template
+from the persona's name, handle, type, audience size, verified seal, bio, voice notes and backstory. If the
+library already uses that handle, Pulse says "@handle is already used in this organization's library." Saving to
+the library needs the same permission as editing the library (see below). Later changes to the persona do not
+change the template, and the reverse.
+
+### The persona library
+
+**Settings > Personas > Open the persona library** (or **Persona Library** in the surface launcher) opens your
+organization's reusable persona templates. Organization admins and planners can create, edit, clone, archive and
+restore templates. Everyone else on staff can read the library but sees no buttons.
+
+The table shows each template's name, @handle, type, verified seal (in words), audience size and the start of
+its voice notes. Use **Filter templates** to search, and **Show archived** to include archived ones.
+
+- **New template**: give it a display name, a handle (unique in your organization's library, not just one
+  exercise), a type, an audience size and a **Bio**. **Voice notes are required**: describe how the account
+  sounds (tone, vocabulary, habits, what it would never say). Controllers and the AI write in this voice.
+  A **Backstory** is optional. Templates show initials until the avatar library arrives.
+- **Edit**: change any field.
+- **Clone**: makes a copy with `_copy` added to the handle (then `_copy2`, and so on). Use it as a starting point.
+- **Archive** hides a template from **Start from a template**; personas already made from it are not affected.
+  **Restore** brings it back.
+
+If a handle is taken, Pulse says "@handle is already used in this organization's library." Capital letters do not
+make a handle different, and archived templates still hold their handle.
 
 ---
 

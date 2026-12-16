@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import { PERSONA_CREATE_MESSAGES } from './personaCreateMock'
 import { PERSONA_ADMIN_MESSAGES } from './personaEditMock'
+import { PERSONA_LIFECYCLE_MESSAGES } from './personaLifecycleMock'
+import { TEMPLATE_MESSAGES } from '@/features/personaLibrary/services/templateMock'
 
 describe('create mock texts equal the server\'s', () => {
   it('pins every create message', () => {
@@ -49,5 +51,14 @@ describe('edit mock texts equal the server\'s', () => {
       .toBe('This handle can no longer change: the persona has already been used.')
     expect(PERSONA_ADMIN_MESSAGES.handleTaken('A')).toBe('@A is already used in this exercise.')
     expect(PERSONA_ADMIN_MESSAGES.immutable('kind')).toBe('kind cannot be changed.')
+  })
+})
+
+describe('persona templates story (#53): the contract\'s EXACT 409 texts', () => {
+  it('archive refusal and library handle clash', () => {
+    expect(PERSONA_LIFECYCLE_MESSAGES.participantAccount)
+      .toBe('This persona is a participant\'s account and cannot be archived.')
+    expect(TEMPLATE_MESSAGES.handleTaken('Kestrel'))
+      .toBe('@Kestrel is already used in this organization\'s library.')
   })
 })

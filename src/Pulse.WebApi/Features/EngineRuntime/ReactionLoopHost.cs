@@ -267,8 +267,17 @@ public sealed class ReactionLoopRegistration
     /// <summary>The storylines the loop advances (mutable domain objects; ticked in place each pass).</summary>
     public required IReadOnlyList<Storyline> Storylines { get; init; }
 
-    /// <summary>The eligible persona cast, keyed by handle — the dossier + instance id for each participant.</summary>
-    public required IReadOnlyDictionary<string, EnginePersona> PersonasByHandle { get; init; }
+    /// <summary>
+    /// The eligible persona cast, keyed by handle — the dossier + instance id for each participant — LESS any persona
+    /// withdrawn by <see cref="ExcludePersona"/> (an archived persona, persona-management 01, #53). Every engine read
+    /// (storyline casting, ambient chatter, attribution, the voiceable-id read) goes through this property, so an
+    /// archived persona is never voiced by a running loop. The filtered view keeps the original key comparer.
+    /// </summary>
+    public required IReadOnlyDictionary<string, EnginePersona> PersonasByHandle
+    {
+        get => _excludedPersonaIds.IsEmpty ? _personasByHandle : FilteredCast();
+        init => _personasByHandle = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
     /// <summary>The per-exercise rate caps / quiet floors (ADP-011).</summary>
     public RateGovernanceConfig RateConfig { get; init; } = RateGovernanceConfig.Default;
@@ -297,6 +306,42 @@ public sealed class ReactionLoopRegistration
     /// Per registration, so a re-seed starts clean.
     /// </summary>
     public PendingResponseSlows PendingSlows { get; } = new();
+
+    private readonly IReadOnlyDictionary<string, EnginePersona> _personasByHandle = new Dictionary<string, EnginePersona>();
+
+    private readonly ConcurrentDictionary<Guid, byte> _excludedPersonaIds = new();
+
+    /// <summary>
+    /// Withdraws a persona instance from the live cast (#53: the persona was archived after the loop was seeded).
+    /// Thread-safe; idempotent. A re-seed builds a fresh registration from the database, where the archive already
+    /// keeps the persona out.
+    /// </summary>
+    /// <param name="personaInstanceId">The persona instance id.</param>
+    /// <returns><c>true</c> when the persona was newly withdrawn.</returns>
+    public bool ExcludePersona(Guid personaInstanceId) => _excludedPersonaIds.TryAdd(personaInstanceId, 0);
+
+    /// <summary>
+    /// Re-admits a persona withdrawn by <see cref="ExcludePersona"/> (#53: restored). Only a persona that was part of the
+    /// seeded cast comes back; this never adds a persona the seed did not cast.
+    /// </summary>
+    /// <param name="personaInstanceId">The persona instance id.</param>
+    /// <returns><c>true</c> when the persona had been withdrawn.</returns>
+    public bool IncludePersona(Guid personaInstanceId) => _excludedPersonaIds.TryRemove(personaInstanceId, out _);
+
+    private Dictionary<string, EnginePersona> FilteredCast()
+    {
+        var comparer = (_personasByHandle as Dictionary<string, EnginePersona>)?.Comparer ?? StringComparer.OrdinalIgnoreCase;
+        var filtered = new Dictionary<string, EnginePersona>(comparer);
+        foreach (var (handle, persona) in _personasByHandle)
+        {
+            if (!_excludedPersonaIds.ContainsKey(persona.InstanceId))
+            {
+                filtered[handle] = persona;
+            }
+        }
+
+        return filtered;
+    }
 }
 
 /// <summary>

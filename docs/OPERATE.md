@@ -547,6 +547,36 @@ reference stays), but staff-created personas lose their "created by staff" mark:
 Settings list shows them as **Built in**. EF generates the rollback script with
 `dotnet ef migrations script 20261216182921_PersonaCreatedByStaffUser 20261215185524_AccountTemporaryPassword --project src/Pulse.WebApi`.
 
+### PersonaTemplatesAndArchive (#53): deploy and rollback
+
+Gives `PersonaTemplates` (the organization persona library, persona-management story 01) its authoring columns: `Kind`,
+`PersonaType`, `Verified`, `AudienceBand`, `Bio`, `VoiceNotes`, `Backstory`, `ArchivedAt`, `CreatedAt`, `UpdatedAt`,
+`CreatedByStaffUserId`. It narrows `PersonaTemplates.Handle` to `nvarchar(256)` and adds the unique index
+`IX_PersonaTemplates_OrganizationId_Handle` (a handle is unique per organization, case-insensitive under the database
+collation). It adds three nullable columns to `Personas`: `VoiceNotes`, `Backstory`, `ArchivedAt`. Existing template rows
+are backfilled by column defaults: `human` / `citizen` / unverified / `nano` / voice notes `(none yet)` / both timestamps
+the migration time. Existing personas read `NULL` for all three new columns. Nothing is archived. The next engine seed
+writes the catalog voice notes onto seeded personas that have none.
+
+**Pre-flight.** Before it changes anything, the migration throws if any organization has two template rows with the same
+handle, or if any template handle is longer than 256 characters. Either case fails the deploy with nothing changed.
+Run this against the target database first, and rename or remove any rows it returns:
+`SELECT OrganizationId, Handle, COUNT(*) FROM PersonaTemplates GROUP BY OrganizationId, Handle HAVING COUNT(*) > 1`.
+
+**Deploy in a quiet window.** The migration takes a brief schema lock on `Personas` (every feed, profile and composer
+read touches it) and on `PersonaTemplates`. Expect a stall of a few seconds. The old process on the new schema is
+harmless: it ignores the new columns, and its template inserts get the column defaults. Deploy the backend first, then
+the frontend from the same merge. An old bundle has no library or archive actions. A new bundle against the old backend
+gets `404` from the library and archive routes, and `400` (unknown field) when it sends `templateId`, `voiceNotes` or
+`backstory`.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the new columns and the unique index, and widens the handle again.
+Content is kept: every template's name and handle, and every persona, post and reference. You lose template authoring
+(type, band, verification, bio, voice notes, backstory), template and persona archive state, and staff-authored persona
+voice notes and backstories. Archived personas come back as active, and the engine can cast them again on the next seed.
+EF generates the rollback script with
+`dotnet ef migrations script 20261216210733_PersonaTemplatesAndArchive 20261216182921_PersonaCreatedByStaffUser --project src/Pulse.WebApi`.
+
 ## Incident log
 
 <!-- One dated line per incident: date · symptom · SHA · action taken. -->

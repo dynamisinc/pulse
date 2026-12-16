@@ -13,13 +13,13 @@ using System.Text.Json;
 /// <remarks>
 /// <para>
 /// <b>Merge-patch semantics.</b> A field the body does not name is left unchanged. A field set to <c>null</c> is
-/// cleared, which is allowed ONLY for <c>bio</c>, <c>location</c>, <c>avatarMediaId</c>, <c>bannerMediaId</c>
+/// cleared, which is allowed ONLY for <c>bio</c>, <c>location</c>, <c>voiceNotes</c>, <c>backstory</c>, <c>avatarMediaId</c>, <c>bannerMediaId</c>
 /// and <c>imitatesPersonaId</c>; <c>displayName</c> and <c>verified</c> cannot be null. An empty object is a valid
 /// patch that changes nothing.
 /// </para>
 /// <para>
 /// <b>Loud, never silent.</b> A body naming <c>kind</c>, <c>personaType</c> or <c>exerciseId</c> (matched
-/// case-insensitively), any other field outside the eight editable ones (matched exactly, camelCase), or any field
+/// case-insensitively), any other field outside the editable ones (matched exactly, camelCase), or any field
 /// twice, is refused with a 400. <c>handle</c> is editable since persona-management 03, but only for a staff-created,
 /// unused persona; the service answers 409 otherwise. Field names are checked before any value, so
 /// such a body is refused for its field name whatever else it contains. The exercise is never read from the
@@ -63,6 +63,12 @@ public static class PersonaProfilePatchParser
 
     /// <summary>Wire name of the bio field.</summary>
     public const string BioField = "bio";
+
+    /// <summary>Wire name of the voice-notes field (persona-management 01, #53).</summary>
+    public const string VoiceNotesField = "voiceNotes";
+
+    /// <summary>Wire name of the backstory field (#53).</summary>
+    public const string BackstoryField = "backstory";
 
     /// <summary>Wire name of the location field.</summary>
     public const string LocationField = "location";
@@ -123,6 +129,20 @@ public static class PersonaProfilePatchParser
         PersonaAdminMessages.BioForbiddenCharacter,
         AllowLineBreaks: true);
 
+    /// <summary>The <c>voiceNotes</c> rules (persona-management 01, #53; line breaks and tabs allowed).</summary>
+    private static readonly TextRules VoiceNotesRules = new(
+        PersonaProfilePatch.MaxVoiceNotesLength,
+        PersonaAdminMessages.VoiceNotesLength,
+        PersonaAdminMessages.VoiceNotesForbiddenCharacter,
+        AllowLineBreaks: true);
+
+    /// <summary>The <c>backstory</c> rules (#53; line breaks and tabs allowed).</summary>
+    private static readonly TextRules BackstoryRules = new(
+        PersonaProfilePatch.MaxBackstoryLength,
+        PersonaAdminMessages.BackstoryLength,
+        PersonaAdminMessages.BackstoryForbiddenCharacter,
+        AllowLineBreaks: true);
+
     /// <summary>The <c>location</c> rules.</summary>
     private static readonly TextRules LocationRules = new(
         PersonaProfilePatch.MaxLocationLength,
@@ -130,11 +150,11 @@ public static class PersonaProfilePatchParser
         PersonaAdminMessages.LocationForbiddenCharacter,
         AllowLineBreaks: false);
 
-    /// <summary>The eight fields a patch may name, in their canonical order.</summary>
+    /// <summary>The ten fields a patch may name, in their canonical order (#53 added <c>voiceNotes</c> and <c>backstory</c>).</summary>
     public static IReadOnlyList<string> EditableFields { get; } =
     [
         DisplayNameField, BioField, LocationField, VerifiedField, AvatarMediaIdField, BannerMediaIdField,
-        ImitatesPersonaIdField, HandleField,
+        ImitatesPersonaIdField, HandleField, VoiceNotesField, BackstoryField,
     ];
 
     /// <summary>
@@ -180,6 +200,8 @@ public static class PersonaProfilePatchParser
         var banner = default(PatchField<Guid?>);
         var imitates = default(PatchField<Guid?>);
         var handle = default(PatchField<string>);
+        var voiceNotes = default(PatchField<string?>);
+        var backstory = default(PatchField<string?>);
 
         foreach (var property in body.EnumerateObject())
         {
@@ -193,8 +215,10 @@ public static class PersonaProfilePatchParser
                 BannerMediaIdField => ParseMediaId(property.Value, PersonaAdminMessages.BannerMediaNotFound, out banner),
                 ImitatesPersonaIdField => ParseMediaId(property.Value, PersonaAdminMessages.ImitatesNotFound, out imitates),
                 HandleField => ParsePatchHandle(property.Value, out handle),
+                VoiceNotesField => ParseVoiceNotes(property.Value, out voiceNotes),
+                BackstoryField => ParseBackstory(property.Value, out backstory),
 
-                // Unreachable: pass 1 admitted only the eight editable names.
+                // Unreachable: pass 1 admitted only the editable names.
                 _ => PersonaAdminMessages.UnknownField(property.Name),
             };
 
@@ -214,6 +238,8 @@ public static class PersonaProfilePatchParser
             BannerMediaId = banner,
             ImitatesPersonaId = imitates,
             Handle = handle,
+            VoiceNotes = voiceNotes,
+            Backstory = backstory,
         };
         return true;
     }
@@ -390,6 +416,47 @@ public static class PersonaProfilePatchParser
                 return PersonaAdminMessages.HandleType;
         }
     }
+
+    /// <summary>
+    /// Parses a clearable <c>bio</c> value (null clears; sanitized, ≤ 512, line breaks allowed). Shared with the persona
+    /// create parser and the template parser (#53), so every door applies one rule set.
+    /// </summary>
+    /// <param name="value">The raw value.</param>
+    /// <param name="field">The parsed field (an empty-after-sanitizing value is a present <c>null</c>).</param>
+    /// <returns>The 400 message, or <c>null</c> when the value is acceptable.</returns>
+    internal static string? ParseBio(JsonElement value, out PatchField<string?> field) =>
+        ParseClearableText(value, BioRules, PersonaAdminMessages.BioType, out field);
+
+    /// <summary>Parses a clearable <c>voiceNotes</c> value (#53; null clears; sanitized, ≤ 4000, line breaks allowed).</summary>
+    /// <param name="value">The raw value.</param>
+    /// <param name="field">The parsed field (an empty-after-sanitizing value is a present <c>null</c>).</param>
+    /// <returns>The 400 message, or <c>null</c> when the value is acceptable.</returns>
+    internal static string? ParseVoiceNotes(JsonElement value, out PatchField<string?> field) =>
+        ParseClearableText(value, VoiceNotesRules, PersonaAdminMessages.VoiceNotesType, out field);
+
+    /// <summary>Parses a clearable <c>backstory</c> value (#53; null clears; sanitized, ≤ 4000, line breaks allowed).</summary>
+    /// <param name="value">The raw value.</param>
+    /// <param name="field">The parsed field (an empty-after-sanitizing value is a present <c>null</c>).</param>
+    /// <returns>The 400 message, or <c>null</c> when the value is acceptable.</returns>
+    internal static string? ParseBackstory(JsonElement value, out PatchField<string?> field) =>
+        ParseClearableText(value, BackstoryRules, PersonaAdminMessages.BackstoryType, out field);
+
+    /// <summary>
+    /// The <c>bio</c> / <c>voiceNotes</c> / <c>backstory</c> text rules on a raw string (sanitize + trim, forbidden
+    /// characters, bound), for a service re-normalizing a typed request. Idempotent on its own output. An empty result
+    /// means "none".
+    /// </summary>
+    /// <param name="kind">Which field's rules to apply.</param>
+    /// <param name="raw">The raw text.</param>
+    /// <param name="text">The cleaned text (empty when refused or blank).</param>
+    /// <returns>The 400 message, or <c>null</c> when the value is acceptable.</returns>
+    internal static string? CleanLongText(LongTextField kind, string raw, out string text) =>
+        CleanText(raw, kind switch
+        {
+            LongTextField.Bio => BioRules,
+            LongTextField.VoiceNotes => VoiceNotesRules,
+            _ => BackstoryRules,
+        }, out text);
 
     private static string? ParseClearableText(
         JsonElement value, TextRules rules, string typeMessage, out PatchField<string?> field)
@@ -574,6 +641,19 @@ public static class PersonaProfilePatchParser
 /// <param name="AllowLineBreaks">Whether CR, LF and TAB are allowed.</param>
 internal sealed record TextRules(int MaxLength, string LengthMessage, string ForbiddenCharacterMessage, bool AllowLineBreaks);
 
+/// <summary>The long, line-break-tolerant persona text fields (<see cref="PersonaProfilePatchParser.CleanLongText"/>).</summary>
+internal enum LongTextField
+{
+    /// <summary>The profile bio (≤ 512).</summary>
+    Bio,
+
+    /// <summary>The voice notes (≤ 4000, #53).</summary>
+    VoiceNotes,
+
+    /// <summary>The backstory (≤ 4000, #53).</summary>
+    Backstory,
+}
+
 /// <summary>
 /// Every 400 message <c>PATCH /api/staff/personas/{personaId}</c> can answer with, as plain JSON strings
 /// (implementation.md §1.1). Exposed so the console (PE-FE), the seed script (S1) and the tests can rely on the
@@ -589,7 +669,7 @@ public static class PersonaAdminMessages
     public const string UnsupportedContentType = "Content-Type must be application/json or application/merge-patch+json.";
 
     /// <summary>The body exceeds <see cref="PersonaAdminEndpoints.MaxBodyBytes"/>.</summary>
-    public const string BodyTooLarge = "The request body must be at most 16384 bytes.";
+    public const string BodyTooLarge = "The request body must be at most 65536 bytes.";
 
     /// <summary><c>displayName</c> was <c>null</c>.</summary>
     public const string DisplayNameNull = "displayName cannot be null.";
@@ -616,6 +696,39 @@ public static class PersonaAdminMessages
     /// <summary><c>bio</c> contains a control character other than a line break or tab, or a bidirectional override.</summary>
     public const string BioForbiddenCharacter =
         "bio must not contain control characters (line breaks and tabs are allowed) or bidirectional override characters.";
+
+    /// <summary><c>voiceNotes</c> was neither a string nor <c>null</c> (#53).</summary>
+    public const string VoiceNotesType = "voiceNotes must be a string or null.";
+
+    /// <summary><c>voiceNotes</c> is too long after sanitizing (#53).</summary>
+    public const string VoiceNotesLength = "voiceNotes must be at most 4000 characters.";
+
+    /// <summary><c>voiceNotes</c> contains a forbidden control or bidirectional-override character (#53).</summary>
+    public const string VoiceNotesForbiddenCharacter =
+        "voiceNotes must not contain control characters (line breaks and tabs are allowed) or bidirectional override characters.";
+
+    /// <summary><c>backstory</c> was neither a string nor <c>null</c> (#53).</summary>
+    public const string BackstoryType = "backstory must be a string or null.";
+
+    /// <summary><c>backstory</c> is too long after sanitizing (#53).</summary>
+    public const string BackstoryLength = "backstory must be at most 4000 characters.";
+
+    /// <summary><c>backstory</c> contains a forbidden control or bidirectional-override character (#53).</summary>
+    public const string BackstoryForbiddenCharacter =
+        "backstory must not contain control characters (line breaks and tabs are allowed) or bidirectional override characters.";
+
+    /// <summary>
+    /// <c>templateId</c> is malformed, unknown, or names another organization's template (#53) — one text for all of them,
+    /// so the response never confirms that another organization's template exists (COR-010).
+    /// </summary>
+    public const string TemplateNotFound = "templateId must name a template in this organization's library, or be null.";
+
+    /// <summary>The 409 when the persona to archive is a participant's account (#53).</summary>
+    public const string ArchiveParticipantBound = "This persona is a participant's account and cannot be archived.";
+
+    /// <summary>The 400 when save-to-library is asked for a persona with no voice notes of its own (#53).</summary>
+    public const string SaveToLibraryNeedsVoiceNotes =
+        "This persona has no voice notes yet. Add voice notes before saving it to the library.";
 
     /// <summary><c>location</c> was neither a string nor <c>null</c>.</summary>
     public const string LocationType = "location must be a string or null.";
@@ -716,7 +829,7 @@ public static class PersonaAdminMessages
     /// <returns>The message.</returns>
     public static string CannotBeChanged(string canonicalName) => canonicalName + " cannot be changed.";
 
-    /// <summary>The body names a field that is not one of the eight editable ones.</summary>
+    /// <summary>The body names a field that is not one of the editable ones.</summary>
     /// <param name="name">The raw field name (echoed sanitized and length-capped).</param>
     /// <returns>The message.</returns>
     public static string UnknownField(string name) =>

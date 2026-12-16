@@ -52,6 +52,9 @@ import type {
 export const DISPLAY_NAME_MAX = 100
 export const BIO_MAX = 512
 export const LOCATION_MAX = 100
+/** Persona-templates story (#53): voice notes and backstory, <= 4000 (the server's bound). */
+export const VOICE_NOTES_MAX = 4000
+export const BACKSTORY_MAX = 4000
 
 /** The server refuses raw text longer than this many times a field's bound (before sanitizing). */
 export const RAW_LENGTH_FACTOR = 4
@@ -68,6 +71,8 @@ export const PERSONA_EDIT_FIELD_ORDER: readonly PersonaEditField[] = [
   'handle',
   'displayName',
   'bio',
+  'voiceNotes',
+  'backstory',
   'location',
   'verified',
   'avatarMediaId',
@@ -79,7 +84,8 @@ export const PERSONA_EDIT_FIELD_ORDER: readonly PersonaEditField[] = [
 export type EditablePersonaView = Pick<
   StaffPersona,
   'displayName' | 'bio' | 'location' | 'verified' | 'imitatesPersonaId'
-> & Partial<Pick<StaffPersona, 'handle' | 'createdByStaff'>>
+>
+  & Partial<Pick<StaffPersona, 'voiceNotes' | 'backstory'>> & Partial<Pick<StaffPersona, 'handle' | 'createdByStaff'>>
 
 /** A fresh draft that reproduces `persona` exactly (so the initial diff is empty). */
 export function draftFromPersona(persona: EditablePersonaView): PersonaEditDraft {
@@ -90,6 +96,8 @@ export function draftFromPersona(persona: EditablePersonaView): PersonaEditDraft
     location: persona.location ?? '',
     verified: persona.verified,
     imitatesPersonaId: persona.imitatesPersonaId ?? null,
+    voiceNotes: persona.voiceNotes ?? '',
+    backstory: persona.backstory ?? '',
     avatar: { mode: 'keep' },
     banner: { mode: 'keep' },
   }
@@ -144,6 +152,18 @@ const BIO_RULE: TextRule = {
   requireVisible: false,
   allowLayoutWhitespace: BIO_ALLOWS_LAYOUT_WHITESPACE,
 }
+const VOICE_NOTES_RULE: TextRule = {
+  label: 'Voice notes',
+  max: VOICE_NOTES_MAX,
+  requireVisible: false,
+  allowLayoutWhitespace: true,
+}
+const BACKSTORY_RULE: TextRule = {
+  label: 'Backstory',
+  max: BACKSTORY_MAX,
+  requireVisible: false,
+  allowLayoutWhitespace: true,
+}
 const LOCATION_RULE: TextRule = {
   label: 'Location',
   max: LOCATION_MAX,
@@ -160,11 +180,15 @@ export function validateDraft(draft: PersonaEditDraft, handleEditable = false): 
   const displayName = textProblem(draft.displayName, DISPLAY_NAME_RULE)
   const bio = textProblem(draft.bio, BIO_RULE)
   const location = textProblem(draft.location, LOCATION_RULE)
+  const voiceNotes = textProblem(draft.voiceNotes, VOICE_NOTES_RULE)
+  const backstory = textProblem(draft.backstory, BACKSTORY_RULE)
   return {
     ...(handle !== undefined ? { handle } : {}),
     ...(displayName !== undefined ? { displayName } : {}),
     ...(bio !== undefined ? { bio } : {}),
     ...(location !== undefined ? { location } : {}),
+    ...(voiceNotes !== undefined ? { voiceNotes } : {}),
+    ...(backstory !== undefined ? { backstory } : {}),
   }
 }
 
@@ -219,6 +243,8 @@ export function buildPersonaPatch(
   const displayName = draft.displayName.trim()
   const bio = textPatchValue(draft.bio, persona.bio)
   const location = textPatchValue(draft.location, persona.location)
+  const voiceNotes = textPatchValue(draft.voiceNotes, persona.voiceNotes)
+  const backstory = textPatchValue(draft.backstory, persona.backstory)
   const avatarMediaId = imagePatchValue(draft.avatar)
   const bannerMediaId = imagePatchValue(draft.banner)
 
@@ -239,6 +265,8 @@ export function buildPersonaPatch(
     ...(draft.imitatesPersonaId !== (persona.imitatesPersonaId ?? null)
       ? { imitatesPersonaId: draft.imitatesPersonaId }
       : {}),
+    ...(voiceNotes !== undefined ? { voiceNotes } : {}),
+    ...(backstory !== undefined ? { backstory } : {}),
   }
 }
 

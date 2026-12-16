@@ -1,0 +1,95 @@
+/**
+ * features/controller/personaEdit/personaLifecycleMock.ts
+ * ---------------------------------------------------------------------------
+ * The MOCK adapter for the persona lifecycle routes (persona-management story 01, #53). Dev/UAT
+ * on mock data and tests ONLY: `personaLifecycleService` routes through it only when
+ * `USE_MOCK_DATA` is true.
+ *
+ *   POST /staff/personas/{id}/archive         200 the persona with `archived: true` (idempotent)
+ *   POST /staff/personas/{id}/restore         200 the persona (idempotent)
+ *   POST /staff/personas/{id}/save-to-library 201 a new template built from the persona
+ *
+ * EXACT texts the console shows verbatim (`PERSONA_LIFECYCLE_MESSAGES`, pinned by a test):
+ *   409 archive  `"This persona is a participant's account and cannot be archived."` while an
+ *                active participant enrollment names the persona. The mock models the mock
+ *                participant session's persona (`persona-dreyes_fh`) as enrolled, plus any id
+ *                passed to `setMockEnrolledPersonaIds` (tests);
+ *   409 save     the template 409 `"@{handle} is already used in this organization's library."`;
+ *   404          an unknown persona, empty body.
+ * An archived persona STAYS in the mock directory (so the participant projection, `personaById`
+ * and every post's author lookup still resolve it); only the STAFF list read leaves it out unless
+ * asked (`personaService`'s staff mock adapter). It keeps its handle (still taken).
+ *
+ * The directory is written through `personaEditMock`'s own seam (`replaceInDirectory` is private
+ * there), so an archive/restore replaces the entry via `updateMockPersona`.
+ */
+
+import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
+import { personaIdForHandle } from '@/features/personas'
+import { addMockTemplateFromPersona } from '@/features/personaLibrary/services/templateMock'
+import { mockDirectory, updateMockPersona } from './personaEditMock'
+
+/** The server's refusal texts. */
+export const PERSONA_LIFECYCLE_MESSAGES = {
+  participantAccount: 'This persona is a participant\'s account and cannot be archived.',
+} as const
+
+/** The persona the mock participant session posts as (`sessionResolver` mock): enrolled. */
+const MOCK_PARTICIPANT_PERSONA_ID = personaIdForHandle('dreyes_fh')
+let extraEnrolled: ReadonlySet<string> = new Set()
+
+/** Test/dev: more persona ids that count as an active participant's account. */
+export function setMockEnrolledPersonaIds(ids: readonly string[]): void {
+  extraEnrolled = new Set(ids)
+}
+
+function refuse(config: InternalAxiosRequestConfig, status: number, data: unknown): Promise<never> {
+  return Promise.reject(
+    new AxiosError(
+      `Request failed with status code ${status}`,
+      AxiosError.ERR_BAD_REQUEST,
+      config,
+      null,
+      { data, status, statusText: status === 404 ? 'Not Found' : 'Conflict', headers: {}, config },
+    ),
+  )
+}
+
+/** `.../staff/personas/{id}/{action}` -> `[id, action]`. */
+function idAndAction(url: string | undefined): readonly [string, string] {
+  const parts = (url ?? '').split('?')[0]?.split('/').filter(part => part !== '') ?? []
+  const action = parts[parts.length - 1] ?? ''
+  const id = parts[parts.length - 2] ?? ''
+  try {
+    return [decodeURIComponent(id), action]
+  } catch {
+    return [id, action]
+  }
+}
+
+export const personaLifecycleMockAdapter: AxiosAdapter = async config => {
+  const [id, action] = idAndAction(config.url)
+  const current = mockDirectory().find(entry => entry.id === id)
+  if (current === undefined) return refuse(config, 404, '')
+
+  if (action === 'archive') {
+    if (id === MOCK_PARTICIPANT_PERSONA_ID || extraEnrolled.has(id)) {
+      return refuse(config, 409, PERSONA_LIFECYCLE_MESSAGES.participantAccount)
+    }
+    const archived = { ...current, archived: true }
+    updateMockPersona(archived)
+    return { data: archived, status: 200, statusText: 'OK', headers: {}, config }
+  }
+  if (action === 'restore') {
+    const { archived, ...rest } = current
+    void archived
+    updateMockPersona(rest)
+    return { data: rest, status: 200, statusText: 'OK', headers: {}, config }
+  }
+  if (action === 'save-to-library') {
+    const result = addMockTemplateFromPersona(current)
+    if (!result.ok) return refuse(config, 409, result.message)
+    return { data: result.template, status: 201, statusText: 'Created', headers: {}, config }
+  }
+  return refuse(config, 404, '')
+}
