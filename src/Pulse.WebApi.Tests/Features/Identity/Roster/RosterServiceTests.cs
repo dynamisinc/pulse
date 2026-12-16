@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.LinkEmail;
 using Pulse.WebApi.Features.Identity.Roster;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 using Pulse.WebApi.Tests.Data;
 using Xunit;
 
@@ -97,6 +98,32 @@ public sealed class RosterServiceTests
 
         var humans = accounts.Select(a => ParticipantSessionRequests.For(a, world.ExerciseId).ActingHumanId).ToList();
         humans.Should().OnlyHaveUniqueItems("COR-018: two people on one org persona are two acting humans");
+    }
+
+    [RequiresDockerFact]
+    public async Task Import_AnArchivedOrgHandle_FailsTheRow_NamingTheArchive_AndBindsNothing()
+    {
+        // persona-management 01 (#53): the service reads ArchivedAt from SQL into the workspace's persona refs; the
+        // workspace's own unit tests cannot see that projection.
+        var world = await RosterSeed.ExerciseAsync(_fixture);
+        var orgId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoEM", "org");
+        await using (var db = _fixture.CreateContext())
+        {
+            var row = await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == orgId);
+            row.ArchivedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var harness = RosterHarness.For(_fixture, world))
+        {
+            var report = (await harness.Service.ImportAsync(Header + "Ana Lima,Fulco EM,,,@fulcoem,", dryRun: false)).Report!;
+
+            report.Rows.Should().ContainSingle().Which.Status.Should().Be(RosterRowStatuses.Failed);
+            report.Rows[0].Message.Should().Be(PersonaAdminMessages.PersonaArchived("FulcoEM"));
+        }
+
+        await using var read = Read(world.ExerciseId);
+        (await read.Accounts.CountAsync()).Should().Be(0, "an archived persona is never bound to anyone");
     }
 
     [RequiresDockerFact]
