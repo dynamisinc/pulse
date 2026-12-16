@@ -279,7 +279,7 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         // item is a revised middle link. When the item is gone the target converges on its own (an un-superseded target in
         // force gets its alert back).
         var holdFor = await converger.HoldForAsync(snapshot, target, now, missing: null)
-            ?? (!gone && selfOutcome == WeatherAlertConverger.Outcome.Missing ? item.Id : null);
+            ?? (!gone && selfOutcome == WeatherAlertConverger.Outcome.Missing ? new WeatherAlertHold(item.Id, BeyondSnapshot: false) : null);
         await converger.ConvergeAsync(snapshot, target, now, gone: false, holdFor);
     }
 

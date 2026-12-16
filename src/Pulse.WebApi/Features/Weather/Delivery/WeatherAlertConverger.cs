@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Weather.Delivery;
 
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
@@ -139,6 +140,10 @@ internal sealed partial class WeatherAlertConverger
     /// <summary>The most extra reads <see cref="LoadAsync"/> makes to follow supersession chains to their heads.</summary>
     public const int MaxChainRounds = 16;
 
+    // Products whose too-long chain was already logged (7555) in this process, so a sweep every 15 s does not repeat it.
+    private const int MaxChainCapLogged = 1024;
+    private static readonly ConcurrentDictionary<Guid, byte> ChainCapLogged = new();
+
     private static async Task<WeatherAlertSnapshot> LoadOnceAsync(
         PulseDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset? now, Guid? visibleAnyTime)
     {
@@ -214,8 +219,10 @@ internal sealed partial class WeatherAlertConverger
     /// <para>
     /// <b>Fails safe when the chain is longer than the snapshot follows</b> (third fresh review, H-1): if the walk reaches a
     /// superseder the snapshot did not resolve (the <see cref="MaxChainRounds"/> cap), the head cannot be judged, so the clear
-    /// is held (that superseder is returned) and one Warning is logged (event 7555). An alert kept too long is repaired later;
-    /// a warning dropped is not.
+    /// is held (that superseder is returned, with <see cref="WeatherAlertHold.BeyondSnapshot"/> set) and a Warning is logged
+    /// (event 7555) once per product per process. An alert kept too long is repaired later; a warning dropped is not. A hold
+    /// for that reason is NOT reported as a failed raise (no 7552, no <see cref="SupersededAlertKeptMessage"/>): nothing is
+    /// known to have failed.
     /// </para>
     /// </summary>
     /// <param name="snapshot">The site's view.</param>
@@ -225,8 +232,8 @@ internal sealed partial class WeatherAlertConverger
     /// The sweep's set: every in-force product was converged first, so exactly these still lack their alert. Null (the
     /// observer): each in-force product on the path is checked against a fresh read of its active alerts.
     /// </param>
-    /// <returns>The product that holds the clear, or null.</returns>
-    public async Task<Guid?> HoldForAsync(WeatherAlertSnapshot snapshot, Guid productId, DateTimeOffset? now, IReadOnlySet<Guid>? missing)
+    /// <returns>What holds the clear, or null.</returns>
+    public async Task<WeatherAlertHold?> HoldForAsync(WeatherAlertSnapshot snapshot, Guid productId, DateTimeOffset? now, IReadOnlySet<Guid>? missing)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var byId = snapshot.Resolved.ToDictionary(product => product.Candidate.Source.Item.Id);
@@ -236,7 +243,7 @@ internal sealed partial class WeatherAlertConverger
         {
             if (missing is not null ? missing.Contains(id) : await LacksAlertAsync(snapshot, link, now))
             {
-                return id;
+                return new WeatherAlertHold(id, BeyondSnapshot: false);
             }
 
             next = link.SupersededBy?.Source.Item.Id;
@@ -244,15 +251,28 @@ internal sealed partial class WeatherAlertConverger
 
         if (next is { } unresolved && !byId.ContainsKey(unresolved))
         {
-            LogChainBeyondSnapshot(productId, unresolved, MaxChainRounds);
-            return unresolved;
+            if (ChainCapLogged.Count >= MaxChainCapLogged)
+            {
+                ChainCapLogged.Clear(); // bounded: a host that sees this for very many products logs them again, rarely
+            }
+
+            if (ChainCapLogged.TryAdd(productId, 0))
+            {
+                LogChainBeyondSnapshot(productId, unresolved, MaxChainRounds);
+            }
+
+            return new WeatherAlertHold(unresolved, BeyondSnapshot: true);
         }
 
         return null;
     }
 
     /// <summary>Whether an in-force product asks for an alert and does not carry exactly that one (fresh read).</summary>
-    private async Task<bool> LacksAlertAsync(WeatherAlertSnapshot snapshot, WeatherResolvedProduct link, DateTimeOffset? now)
+    /// <param name="snapshot">The site's view.</param>
+    /// <param name="link">The product.</param>
+    /// <param name="now">Scenario now.</param>
+    /// <returns><c>true</c> when it should carry an alert and does not.</returns>
+    public async Task<bool> LacksAlertAsync(WeatherAlertSnapshot snapshot, WeatherResolvedProduct link, DateTimeOffset? now)
     {
         var id = link.Candidate.Source.Item.Id;
         if (!WeatherSiteResolver.IsInForce(link)
@@ -274,12 +294,13 @@ internal sealed partial class WeatherAlertConverger
     /// <param name="now">Scenario now.</param>
     /// <param name="gone">The product is retracted or deleted: it carries no alert.</param>
     /// <param name="holdClearsFor">
-    /// When set, the product on this one's supersession path that still lacks its alert (<see cref="HoldForAsync"/>): a
-    /// not-in-force product's alert is kept, logged and reported (CR-1).
+    /// When set, what holds a not-in-force product's alert (<see cref="HoldForAsync"/>): it is kept (CR-1). It is logged and
+    /// reported as a failed raise only when a product on the path is known to lack its alert, not when the chain merely runs
+    /// beyond the snapshot.
     /// </param>
     /// <returns>What it did.</returns>
     public async Task<Outcome> ConvergeAsync(
-        WeatherAlertSnapshot snapshot, Guid productId, DateTimeOffset? now, bool gone, Guid? holdClearsFor = null)
+        WeatherAlertSnapshot snapshot, Guid productId, DateTimeOffset? now, bool gone, WeatherAlertHold? holdClearsFor = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var resolved = snapshot.Resolved.FirstOrDefault(product => product.Candidate.Source.Item.Id == productId);
@@ -323,10 +344,14 @@ internal sealed partial class WeatherAlertConverger
         }
 
         var toClear = active.Where(alert => alert != keep).ToList();
-        if (desired is null && !gone && holdClearsFor is { } superseder && toClear.Count > 0)
+        if (desired is null && !gone && holdClearsFor is { } hold && toClear.Count > 0)
         {
-            LogSupersededAlertKept(productId, superseder);
-            _notes?.Add(SupersededAlertKeptMessage);
+            if (!hold.BeyondSnapshot)
+            {
+                LogSupersededAlertKept(productId, hold.By);
+                _notes?.Add(SupersededAlertKeptMessage);
+            }
+
             return Outcome.Settled;
         }
 
@@ -563,6 +588,11 @@ internal sealed record WeatherAlertProductRow(
     DateTimeOffset Published,
     DateTimeOffset Created,
     string Permalink);
+
+/// <summary>What holds a superseded product's alert up (<see cref="WeatherAlertConverger.HoldForAsync"/>).</summary>
+/// <param name="By">The product on the path that lacks its alert, or the first superseder the snapshot did not load.</param>
+/// <param name="BeyondSnapshot">The chain runs past the snapshot's reach: the head could not be judged (nothing known failed).</param>
+internal readonly record struct WeatherAlertHold(Guid By, bool BeyondSnapshot);
 
 /// <summary>The site's view of a set of products: the rows read and their resolved states.</summary>
 internal sealed record WeatherAlertSnapshot(IReadOnlyList<WeatherAlertProductRow> Rows, IReadOnlyList<WeatherResolvedProduct> Resolved);

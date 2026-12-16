@@ -39,7 +39,7 @@ public sealed class WeatherDeliveryConvergenceTests
         result.SideEffectWarnings.Should().Equal(WeatherPublishedObserver.StepFailedMessage("raise", warning));
 
         script.FailAllRaises = false;
-        (await harness.Sweeper.SweepAsync()).Should().Be(1);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1);
         (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle().Which.Headline.Should().Be(WarningHeadline + " (corrected)");
     }
 
@@ -89,7 +89,7 @@ public sealed class WeatherDeliveryConvergenceTests
         retract.SideEffectWarnings.Should().Equal(WeatherPublishedObserver.GateTimeoutMessage);
         (await harness.ActiveAlertsForAsync(first)).Should().BeEmpty("the step was skipped: this is the hole the sweep closes");
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(2, "it raises the in-force warning's alert and clears the retracted one's");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(2, "it raises the in-force warning's alert and clears the retracted one's");
         (await harness.ActiveAlertsForAsync(first)).Should().ContainSingle().Which.Severity.Should().Be("emergency");
         (await harness.ActiveAlertsForAsync(update)).Should().BeEmpty();
     }
@@ -106,7 +106,7 @@ public sealed class WeatherDeliveryConvergenceTests
         (await harness.ActiveAlertsForAsync(warning)).Should().BeEmpty();
 
         script.FailRaisesFor.Clear();
-        (await harness.Sweeper.SweepAsync()).Should().Be(1);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1);
 
         (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle().Which.Headline.Should().Be(WarningHeadline);
     }
@@ -118,7 +118,7 @@ public sealed class WeatherDeliveryConvergenceTests
         var warning = await harness.IssueAsync(WeatherPayloads.Warning(), WarningHeadline); // published 14:01
         harness.Clock.Start(harness.ExerciseId, WeatherDeliveryHarness.ScenarioStart, TimeZoneInfo.Utc); // back to 14:00
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(0);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0);
 
         (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle("D-03-4: the site hides it after the rewind; its alert stays");
     }
@@ -142,13 +142,13 @@ public sealed class WeatherDeliveryConvergenceTests
         harness.Clock.Start(harness.OtherExerciseId, WeatherDeliveryHarness.ScenarioStart, TimeZoneInfo.Utc);
         script.FailAllRaises = false;
 
-        (await harness.Sweeper.SweepExerciseAsync(harness.ExerciseId)).Should().Be(1);
+        (await harness.SweeperPastGrace().SweepExerciseAsync(harness.ExerciseId)).Should().Be(1);
 
         (await harness.ActiveAlertsForAsync(inA)).Should().ContainSingle();
         (await harness.AlertsAsync(harness.OtherExerciseId)).Should().BeEmpty("A's sweep reads and writes only A");
         (await harness.AlertsAsync()).Should().OnlyContain(alert => alert.SourceContentId == inA, "nothing of B's is raised in A");
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(1, "the full sweep repairs B, in B's own scope");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1, "the full sweep repairs B, in B's own scope");
         (await harness.AlertsAsync(harness.OtherExerciseId)).Should().ContainSingle().Which.SourceContentId.Should().Be(inB);
     }
 
@@ -164,10 +164,10 @@ public sealed class WeatherDeliveryConvergenceTests
         await harness.PublishAsync(upgrade);
         script.FailRaisesFor.Clear();
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(2, "it raises the upgrade's alert, then clears the watch's");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(2, "it raises the upgrade's alert, then clears the watch's");
         var events = (await harness.EventsAsync()).Count;
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(0);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0);
         (await harness.EventsAsync()).Count.Should().Be(events, "no second alert_issued, no alert_cleared");
         (await harness.ActiveAlertsForAsync(upgrade)).Should().ContainSingle();
         (await harness.ActiveAlertsForAsync(watch)).Should().BeEmpty();
@@ -184,7 +184,7 @@ public sealed class WeatherDeliveryConvergenceTests
         harness.Jump(TimeSpan.FromMinutes(1));
         await harness.PublishAsync(upgrade);
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(0);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0);
 
         (await harness.ActiveAlertsForAsync(watch)).Should().ContainSingle("a stale watch is better than an empty bar");
     }

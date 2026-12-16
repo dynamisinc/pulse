@@ -61,6 +61,17 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
     /// </summary>
     public const string EnabledKey = "Weather:AlertSweep:Enabled";
 
+    /// <summary>
+    /// The raise grace window (third fresh review, M-1): two sweep intervals, 30 seconds. A product whose publish committed
+    /// (server <c>PublishedWallClock</c>) less than this ago is left to the funnel's own after-commit raise, which runs outside
+    /// the gate, and to the lifecycle hook right after it, so the sweep never races them into a second <c>alert_issued</c>.
+    /// Two intervals because the hook's gate wait is bounded at 30 seconds (<see cref="WeatherAlertLifecycleGate.WaitTimeout"/>
+    /// default) and the funnel's raise is milliseconds after commit; a product whose steps both failed is repaired by the first
+    /// sweep after the window, so within about 45 seconds. Inside the window the sweep neither raises nor clears for that
+    /// product, and a product in it that still lacks its alert holds its chain's older alerts (as a failed raise does).
+    /// </summary>
+    public static readonly TimeSpan RaiseGrace = Interval * 2;
+
     /// <summary>The longest back-off after consecutive failed sweeps.</summary>
     public static readonly TimeSpan MaxFailureBackoff = TimeSpan.FromMinutes(5);
 
@@ -257,6 +268,27 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         }
     }
 
+    /// <summary>
+    /// The listed products whose publish committed within <see cref="RaiseGrace"/> of the server wall clock (one bounded read,
+    /// by the ids the scope's snapshot already listed).
+    /// </summary>
+    private async Task<HashSet<Guid>> RecentlyPublishedAsync(PulseDbContext db, HashSet<Guid> listed)
+    {
+        if (listed.Count == 0)
+        {
+            return [];
+        }
+
+        var since = _timeProvider.GetUtcNow() - RaiseGrace;
+        return (await db.ContentItems
+            .AsNoTracking()
+            .Where(item => listed.Contains(item.Id) && item.PublishedWallClock != null && item.PublishedWallClock > since)
+            .Select(item => item.Id)
+            .ToListAsync(CancellationToken.None)
+            .ConfigureAwait(false))
+            .ToHashSet();
+    }
+
     /// <summary>The wait before the next sweep: the interval, doubled per consecutive failure up to the cap.</summary>
     /// <param name="consecutiveFailures">How many sweeps in a row have failed.</param>
     /// <returns>How long to wait.</returns>
@@ -341,9 +373,22 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         // superseder carries its own.
         var missing = new HashSet<Guid>();
         var resolved = snapshot.Resolved.Where(product => listed.Contains(product.Candidate.Source.Item.Id)).ToList();
+        var recent = await RecentlyPublishedAsync(db, listed).ConfigureAwait(false);
         foreach (var product in resolved.Where(WeatherSiteResolver.IsInForce))
         {
             var id = product.Candidate.Source.Item.Id;
+            if (recent.Contains(id))
+            {
+                // M-1 grace: the funnel and the hook own this product right now. Never raise or clear for it here; if it still
+                // lacks its alert, it holds its chain's older alerts like any missing one.
+                if (await converger.LacksAlertAsync(snapshot, product, now).ConfigureAwait(false))
+                {
+                    missing.Add(id);
+                }
+
+                continue;
+            }
+
             var outcome = await converger.ConvergeAsync(snapshot, id, now, gone: false).ConfigureAwait(false);
             changed += Count(outcome);
             if (outcome == WeatherAlertConverger.Outcome.Missing)
@@ -357,7 +402,7 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         foreach (var product in resolved.Where(product => !WeatherSiteResolver.IsInForce(product)))
         {
             var id = product.Candidate.Source.Item.Id;
-            if (activeSources.Contains(id))
+            if (activeSources.Contains(id) && !recent.Contains(id))
             {
                 var hold = await converger.HoldForAsync(snapshot, id, now, missing).ConfigureAwait(false);
                 changed += Count(await converger.ConvergeAsync(snapshot, id, now, gone: false, hold).ConfigureAwait(false));

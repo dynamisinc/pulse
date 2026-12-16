@@ -34,7 +34,7 @@ public sealed class WeatherDeliveryChainHoldTests
         using var harness = ScriptedAlerts.Create(script);
         var chain = await ChainAsync(harness, script, links: 3, failFrom: 1);
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(0, "the head's raise still fails, so nothing may be cleared");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0, "the head's raise still fails, so nothing may be cleared");
 
         (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle("it is the last alert the chain has");
         (await ActiveAsync(harness)).Should().ContainSingle("no product of the chain lost the bar's only warning");
@@ -47,12 +47,12 @@ public sealed class WeatherDeliveryChainHoldTests
         using var harness = ScriptedAlerts.Create(script);
         var chain = await ChainAsync(harness, script, links: 4, failFrom: 1);
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(0);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0);
         (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle();
         (await ActiveAsync(harness)).Should().ContainSingle();
 
         script.FailRaisesFor.Clear();
-        (await harness.Sweeper.SweepAsync()).Should().Be(2, "it raises the head's alert, then clears the first link's");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(2, "it raises the head's alert, then clears the first link's");
         (await harness.ActiveAlertsForAsync(chain[3])).Should().ContainSingle().Which.Headline.Should().Be("Tornado Warning link 4");
         (await ActiveAsync(harness)).Should().ContainSingle("only the head carries an alert now");
     }
@@ -67,7 +67,7 @@ public sealed class WeatherDeliveryChainHoldTests
         var chain = await ChainAsync(harness, script, links: 3, failFrom: 1, failTo: 1);
         (await harness.ActiveAlertsForAsync(chain[2])).Should().ContainSingle();
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(1, "the head has its alert, so the first link's is cleared");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1, "the head has its alert, so the first link's is cleared");
 
         (await harness.ActiveAlertsForAsync(chain[0])).Should().BeEmpty();
         (await ActiveAsync(harness)).Should().ContainSingle().Which.SourceContentId.Should().Be(chain[2]);
@@ -101,6 +101,29 @@ public sealed class WeatherDeliveryChainHoldTests
         (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle(
             "the head is beyond the snapshot's reach and cannot be judged, so the chain's only alert stays");
         harness.Logs.Entries.Should().Contain(entry => entry.Event.Id == 7555 && entry.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task AChainBeyondTheSnapshot_WhoseHeadCarriesItsAlert_IsNotReportedAsAFailedRaise_AndIsLoggedOnce()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+
+        // Links 2..19 fail; the head (link 20) is raised.
+        var chain = await ChainAsync(harness, script, links: 20, failFrom: 1, failTo: 18);
+        (await harness.ActiveAlertsForAsync(chain[19])).Should().ContainSingle();
+        var keptBefore = harness.Logs.Entries.Count(entry => entry.Event.Id == 7552); // the failed links' own, while building
+        var capBefore = harness.Logs.Entries.Count(entry => entry.Event.Id == 7555);
+
+        var first = await WeatherDeliveryFunnelTests.TryReviseAsync(harness, chain[1], "correction", "Tornado Warning link 2 (corrected)");
+        var second = await WeatherDeliveryFunnelTests.TryReviseAsync(harness, chain[1], "correction", "Tornado Warning link 2 (again)");
+
+        (first.SideEffectWarnings ?? []).Should().NotContain(WeatherPublishedObserver.SupersededAlertKeptMessage,
+            "nothing is known to have failed: the chain only runs past the snapshot");
+        (second.SideEffectWarnings ?? []).Should().NotContain(WeatherPublishedObserver.SupersededAlertKeptMessage);
+        harness.Logs.Entries.Count(entry => entry.Event.Id == 7552).Should().Be(keptBefore, "no failed raise is reported");
+        harness.Logs.Entries.Count(entry => entry.Event.Id == 7555).Should().Be(capBefore + 1, "logged once per product per process");
+        (await harness.ActiveAlertsForAsync(chain[0])).Should().ContainSingle("kept (fail safe) until a sweep can judge the head");
     }
 
     // ---- M-1: a raise from the preloaded set re-reads first -----------------------------------------------------
@@ -146,12 +169,50 @@ public sealed class WeatherDeliveryChainHoldTests
         };
         var issuedBefore = (await harness.EventsAsync()).Count(e => e.EventType == "alert_issued");
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(1, "only the product without an alert is raised");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1, "only the product without an alert is raised");
 
         landed.Should().BeTrue();
         (await harness.ActiveAlertsForAsync(first)).Should().ContainSingle();
         (await harness.ActiveAlertsForAsync(second)).Should().ContainSingle("the landed alert is seen, never doubled");
         (await harness.EventsAsync()).Count(e => e.EventType == "alert_issued").Should().Be(issuedBefore + 2);
+    }
+
+    // ---- M-1: the sweep's raise grace window ------------------------------------------------------------------
+
+    [Fact]
+    public async Task AProductPublishedJustNow_IsLeftToTheFunnel_AndRaisedByTheSweepOnceItIsPastTheWindow()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var warning = await harness.DraftAsync(WeatherPayloads.Warning(), WarningHeadline);
+        script.FailRaisesFor.Add(warning);
+        harness.Jump(TimeSpan.FromMinutes(1));
+        await harness.PublishAsync(warning);
+        script.FailRaisesFor.Clear();
+
+        (await harness.Sweeper.SweepAsync()).Should().Be(0, "its publish committed within the window: the funnel owns the raise");
+        (await harness.ActiveAlertsForAsync(warning)).Should().BeEmpty();
+
+        harness.Time.Advance(WeatherAlertReconcileSweeper.RaiseGrace + TimeSpan.FromSeconds(1));
+        (await harness.Sweeper.SweepAsync()).Should().Be(1, "past the window the sweep repairs it");
+        (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AnUpgradePublishedJustNow_WithoutItsAlert_HoldsTheWatchsAlert()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var watch = await harness.IssueAsync(WeatherPayloads.Watch(), "Tornado Watch for Kestrel County until 7 PM");
+        harness.Time.Advance(WeatherAlertReconcileSweeper.RaiseGrace + TimeSpan.FromSeconds(1)); // the watch is settled
+        var upgrade = await harness.DraftAsync(WeatherPayloads.Warning("upgrade", watch), WarningHeadline);
+        script.FailRaisesFor.Add(upgrade);
+        harness.Jump(TimeSpan.FromMinutes(1));
+        await harness.PublishAsync(upgrade);
+
+        (await harness.Sweeper.SweepAsync()).Should().Be(0);
+
+        (await harness.ActiveAlertsForAsync(watch)).Should().ContainSingle("a product inside the window that lacks its alert holds");
     }
 
     // ---- W-3: the sweep waits on a held gate, and leaves a disabled outlet alone --------------------------------
@@ -180,7 +241,7 @@ public sealed class WeatherDeliveryChainHoldTests
         Task<int> sweep;
         try
         {
-            sweep = harness.Sweeper.SweepExerciseAsync(harness.ExerciseId);
+            sweep = harness.SweeperPastGrace().SweepExerciseAsync(harness.ExerciseId);
             await Task.Delay(300);
 
             sweep.IsCompleted.Should().BeFalse("the sweep waits for the lifecycle step holding the gate");
@@ -217,7 +278,7 @@ public sealed class WeatherDeliveryChainHoldTests
         }
 
         var events = (await harness.EventsAsync()).Count;
-        (await harness.Sweeper.SweepAsync()).Should().Be(0, "the site cannot see either product (D-03-4)");
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0, "the site cannot see either product (D-03-4)");
 
         (await harness.ActiveAlertsForAsync(carrying)).Should().ContainSingle("a hidden product's alert is never cleared");
         (await harness.ActiveAlertsForAsync(lacking)).Should().BeEmpty("a hidden product's alert is never raised");
@@ -239,7 +300,7 @@ public sealed class WeatherDeliveryChainHoldTests
         var issuedBefore = (await harness.EventsAsync()).Count(e => e.EventType == "alert_issued");
 
         script.ThrowAfterNextRaises = 1;
-        (await harness.Sweeper.SweepAsync()).Should().Be(1);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1);
 
         (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle("the first attempt landed; the retry saw it");
         (await harness.EventsAsync()).Count(e => e.EventType == "alert_issued").Should().Be(issuedBefore + 1);
@@ -262,7 +323,7 @@ public sealed class WeatherDeliveryChainHoldTests
         script.FailRaisesFor.Clear();
         await SetStatusAsync(harness, status);
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(0);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(0);
 
         (await harness.ActiveAlertsForAsync(warning)).Should().BeEmpty("the run is over; its bar stays as it ended");
     }
@@ -283,7 +344,7 @@ public sealed class WeatherDeliveryChainHoldTests
         script.FailRaisesFor.Clear();
         await SetStatusAsync(harness, status);
 
-        (await harness.Sweeper.SweepAsync()).Should().Be(1);
+        (await harness.SweeperPastGrace().SweepAsync()).Should().Be(1);
     }
 
     // ---- W-2: the sweep runs on exactly one instance -----------------------------------------------------------

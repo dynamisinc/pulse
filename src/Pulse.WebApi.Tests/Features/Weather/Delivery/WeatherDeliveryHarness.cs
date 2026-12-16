@@ -212,6 +212,16 @@ internal sealed class WeatherDeliveryHarness : IDisposable
         _root.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<WeatherAlertReconcileSweeper>().Single();
 
     /// <summary>The per-exercise lifecycle gate.</summary>
+    /// <summary>
+    /// Moves the server wall clock past the sweep's raise grace window (M-1) and returns the sweep: the repair tests sweep
+    /// products whose publish is no longer "just committed".
+    /// </summary>
+    public WeatherAlertReconcileSweeper SweeperPastGrace()
+    {
+        Time.Advance(WeatherAlertReconcileSweeper.RaiseGrace + TimeSpan.FromSeconds(1));
+        return Sweeper;
+    }
+
     public WeatherAlertLifecycleGate Gate => _root.GetRequiredService<WeatherAlertLifecycleGate>();
 
     public void Dispose() => _root.Dispose();
