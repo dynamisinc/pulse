@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
@@ -28,6 +29,10 @@ public static class WeatherServiceCollectionExtensions
         // keeps a second call from registering either kind twice.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentKindDescriptor, WeatherProductDescriptor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentKindDescriptor, ForecastDescriptor>());
+
+        // Story 05 Gate 1 M-1 (amends story 01): a warning may be DRAFTED without its IBW, but this FC-7 publish gate holds its
+        // publish or schedule until the IBW is filled in. TryAddEnumerable: idempotent.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishGate, WeatherWarningIbwPublishGate>());
 
         // Story 02: the zone model. The catalog backs story 01's zone validation; the service backs /api/weather/zones*.
         // Both scoped, over the request's PulseDbContext. ExerciseFactsReader is AddChannels()'s too (TryAdd: no double).
@@ -50,6 +55,10 @@ public static class WeatherServiceCollectionExtensions
 
         // The re-reconcile sweep (fresh-review CR-B): converges the alert bar on the site every 15 s, per running exercise.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, WeatherAlertReconcileSweeper>());
+
+        // Story 05: the staff timeline read and the issue-update helper (which drafts through the funnel, AddChannels()'s).
+        services.TryAddScoped<WeatherTimelineService>();
+        services.TryAddScoped<WeatherIssueUpdateService>();
         return services;
     }
 }

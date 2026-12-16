@@ -18,6 +18,7 @@ using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Weather.Kinds;
@@ -29,7 +30,9 @@ using Pulse.WebApi.Tests.Features.Weather.Kinds;
 /// <c>MapWeather()</c> and refuse an anonymous caller (the channel gate itself is proved on the real-SQL host); story 03's
 /// read service resolves and its <c>/api/weather/{site,summary}</c> routes are mapped once and refuse an anonymous caller.
 /// Story 04's delivery planner is wired into the product kind and its lifecycle observer is registered.
-/// Later weather backend stories (05, 15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
+/// Story 05's timeline service and helper resolve and its <c>/api/weather/timeline</c> and
+/// <c>/api/weather/products/{id}/issue-update</c> routes are mapped once and refuse an anonymous caller. Later weather backend
+/// stories (15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
 /// </summary>
 public sealed class WeatherCompositionRootWiringTests
 {
@@ -74,6 +77,10 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().Equal(ServiceLifetime.Singleton);
         services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType)
             .Should().Equal(typeof(WeatherAlertReconcileSweeper));
+        services.Count(d => d.ServiceType == typeof(WeatherTimelineService)).Should().Be(1);
+        services.Count(d => d.ServiceType == typeof(WeatherIssueUpdateService)).Should().Be(1);
+        services.Where(d => d.ServiceType == typeof(IContentPublishGate)).Select(d => d.ImplementationType)
+            .Should().Equal([typeof(WeatherWarningIbwPublishGate)], "story 05 Gate 1 M-1's gate, registered once");
         services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate) && d.ServiceType != typeof(IHostedService))
             .Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
@@ -211,6 +218,76 @@ public sealed class WeatherCompositionRootWiringTests
         using var response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} {1}: an anonymous caller is refused before any handler (an unwired route would 404)", method, path);
+    }
+
+    [Fact]
+    public void ProgramCs_ResolvesTheTimelineServiceAndTheIssueUpdateHelper_Scoped()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scopeA = factory.Services.CreateScope();
+        using var scopeB = factory.Services.CreateScope();
+
+        var timeline = scopeA.ServiceProvider.GetRequiredService<WeatherTimelineService>();
+        var helper = scopeA.ServiceProvider.GetRequiredService<WeatherIssueUpdateService>();
+
+        timeline.Should().NotBeSameAs(scopeB.ServiceProvider.GetRequiredService<WeatherTimelineService>(), "scoped, like its PulseDbContext");
+        helper.Should().NotBeSameAs(scopeB.ServiceProvider.GetRequiredService<WeatherIssueUpdateService>(), "scoped, like the funnel it calls");
+    }
+
+    [Fact]
+    public void ProgramCs_HandsTheFunnelTheWarningIbwGate_Once()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scope = factory.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherWarningIbwPublishGate>()
+            .Should().ContainSingle("a warning's publish / schedule is held until its IBW is filled in (Gate 1 M-1)");
+    }
+
+    /// <summary>Story 05: the staff timeline and issue-update routes, mapped by <c>MapWeather()</c>.</summary>
+    /// <returns>The method and raw route pattern of each route.</returns>
+    public static TheoryData<string, string> TimelineRoutes() => new()
+    {
+        { "GET", "/api/weather/timeline" },
+        { "POST", "/api/weather/products/{id:guid}/issue-update" },
+    };
+
+    [Fact]
+    public void ProgramCs_MapsEveryTimelineRoute_ExactlyOnce()
+    {
+        using var factory = new WiringProbeFactory();
+        var dataSource = factory.Services.GetRequiredService<EndpointDataSource>();
+
+        foreach (var route in TimelineRoutes())
+        {
+            var (method, pattern) = ((string)route[0], (string)route[1]);
+            dataSource.Endpoints
+                .OfType<RouteEndpoint>()
+                .Count(endpoint =>
+                    string.Equals(endpoint.RoutePattern.RawText, pattern, StringComparison.OrdinalIgnoreCase)
+                    && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(method) ?? false))
+                .Should().Be(1, "{0} {1} must be wired exactly once (MapWeather -> MapWeatherTimeline)", method, pattern);
+        }
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/weather/timeline")]
+    [InlineData("GET", "/api/weather/timeline?zone=kestrel-county-north&from=2026-12-02T14:00:00Z")]
+    [InlineData("POST", "/api/weather/products/00000000-0000-0000-0000-000000000001/issue-update")]
+    public async Task AnAnonymousCallToATimelineRoute_IsRefused_NeverA404(string method, string path)
+    {
+        using var factory = new WiringProbeFactory();
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method == "POST")
+        {
+            request.Content = new StringContent("{\"action\":\"update\"}", System.Text.Encoding.UTF8, "application/json");
+        }
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} {1}: a participant or anonymous caller is refused by the staff filter (an unwired route would 404)", method, path);
     }
 
     /// <summary>Boots the real <c>Program</c> host with a dummy, never-connecting connection string. Overrides nothing else.</summary>
