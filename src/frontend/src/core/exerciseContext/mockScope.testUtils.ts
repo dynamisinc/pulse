@@ -18,9 +18,10 @@
  */
 import type { ExerciseScope, ExerciseScopeRefresh, ResolvedScope } from './exerciseContext'
 
+/** Loose on purpose: test factories return partial scopes and bare `vi.fn()` refreshes. */
 interface MockedExerciseContextModule {
-  readonly useExerciseContext: () => ExerciseScope
-  readonly useExerciseScopeRefresh?: () => ExerciseScopeRefresh
+  readonly useExerciseContext: () => unknown
+  readonly useExerciseScopeRefresh?: () => unknown
 }
 
 export function withExerciseScope<T extends MockedExerciseContextModule>(mod: T): T & {
@@ -29,7 +30,11 @@ export function withExerciseScope<T extends MockedExerciseContextModule>(mod: T)
 } {
   return {
     ...mod,
-    useResolvedScope: () => ({ kind: 'exercise', scope: mod.useExerciseContext() }),
-    useOptionalExerciseScopeRefresh: () => mod.useExerciseScopeRefresh?.(),
+    useResolvedScope: () => ({
+      kind: 'exercise',
+      scope: mod.useExerciseContext() as ExerciseScope,
+    }),
+    useOptionalExerciseScopeRefresh: () =>
+      mod.useExerciseScopeRefresh?.() as ExerciseScopeRefresh | undefined,
   }
 }

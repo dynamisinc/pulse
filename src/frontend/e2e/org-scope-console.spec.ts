@@ -45,6 +45,7 @@ test.describe('org-scope staff console (#967)', () => {
     await signInAs(page, 'orgAdmin')
     await page.goto('/staff/console')
 
-    await expect(page.getByText(/you need the controller, evaluator or planner role/i)).toBeVisible()
+    await expect(page.getByText(/you need the controller, evaluator or planner role/i))
+      .toBeVisible()
   })
 })
