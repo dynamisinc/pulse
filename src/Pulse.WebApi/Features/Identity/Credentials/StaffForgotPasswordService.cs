@@ -180,6 +180,7 @@ public sealed partial class StaffForgotPasswordService
                 new CredentialMail
                 {
                     Purpose = CredentialTokenPurposes.Reset,
+                    Template = CredentialMailTemplate.PasswordReset,
                     RecipientAddress = email,
                     Link = links[0].Link,
                     Links = links,

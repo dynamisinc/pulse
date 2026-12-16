@@ -34,6 +34,7 @@ import type {
   OrgPeopleQuery,
   OrgPerson,
   OrgPersonPatch,
+  PasswordResetResult,
 } from '../types'
 import { STAFF_PROFILE_QUERY_KEY } from '@/features/staffAccount/hooks/useStaffProfile'
 
@@ -63,12 +64,17 @@ export function useUpdateOrgPerson(): UseMutationResult<
 }
 
 /**
- * Issues a reset link. Resolves to the one-time URL. `gcTime: 0` so the link is dropped from the
- * mutation cache as soon as the dialog that shows it unmounts, instead of lingering for the default
- * five minutes (the link is a bearer credential, shown once).
+ * Issues a reset link. Resolves to `{ resetUrl, emailed }`: the one-time URL while email is off,
+ * or `null` plus whether it was emailed once a mailer is configured (#895). `gcTime: 0` so a link
+ * is dropped from the mutation cache as soon as the dialog that shows it unmounts, instead of
+ * lingering for the default five minutes (the link is a bearer credential, shown once).
  */
-export function useIssuePasswordReset(): UseMutationResult<string, OrgPeopleError, string> {
-  return useMutation<string, OrgPeopleError, string>({
+export function useIssuePasswordReset(): UseMutationResult<
+  PasswordResetResult,
+  OrgPeopleError,
+  string
+> {
+  return useMutation<PasswordResetResult, OrgPeopleError, string>({
     mutationFn: (personId: string) => issuePasswordResetLink(personId),
     gcTime: 0,
   })

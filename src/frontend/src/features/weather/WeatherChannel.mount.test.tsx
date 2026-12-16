@@ -18,7 +18,8 @@ import { MOCK_OUTLETS } from '@/features/channels/mocks'
 import { getRegisteredChannels } from '@/features/channels/routing'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { ChannelRouter } from '@/features/participant-shell/channelRouter'
-import { WEATHER_SITE_FIXTURES_BY_ZONE } from './contract'
+import { WEATHER_SITE_FIXTURES_BY_ZONE, WEATHER_ZONE_FIXTURES } from './contract'
+import { WEATHER_MOCK_PERMALINK_CONTENT } from './mocks'
 import './index'
 
 vi.mock('@/core/exerciseContext', () => ({
@@ -57,6 +58,16 @@ function installWorld(): void {
       const site = WEATHER_SITE_FIXTURES_BY_ZONE[config?.params?.zone ?? 'kestrel-county-north']
       if (site === undefined) throw axiosError(404)
       return ok(structuredClone(site))
+    }
+    if (url === '/weather/zones') return ok(structuredClone(WEATHER_ZONE_FIXTURES))
+    const permalink = /^\/channels\/weather\/content\/([^/]+)\/([^/]+)$/.exec(url)
+    if (permalink !== null) {
+      // Story 09: the permalink read (the mock content the site fixtures link to).
+      const found = WEATHER_MOCK_PERMALINK_CONTENT.find(
+        item => item.permalink === `/weather/${permalink[1]}/${permalink[2]}`,
+      )
+      if (found === undefined) throw axiosError(404)
+      return ok(structuredClone(found))
     }
     throw new Error(`unexpected GET ${url}`)
   }) as unknown as typeof api.get)
@@ -129,7 +140,7 @@ describe('AC Registration', () => {
   it.each([
     ['/weather', 'weather-home'],
     ['/weather/zones/kestrel-county-north', 'weather-home'],
-    ['/weather/weather-desk/flash-flood-warning', 'weather-slot-product'],
+    ['/weather/weather-desk/tornado-warning-2', 'weather-product-page'],
   ])('%s renders its page slot inside the Weather Desk skin scope', async (path, slot) => {
     renderAt(path)
     const node = await screen.findByTestId(slot)
@@ -171,8 +182,8 @@ describe('AC Registration', () => {
   })
 
   it('a known outlet slug on a permalink renders the product slot', async () => {
-    renderAt('/weather/' + WEATHER.slug + '/flash-flood-warning')
-    expect(await screen.findByTestId('weather-slot-product')).toBeInTheDocument()
+    renderAt('/weather/' + WEATHER.slug + '/tornado-warning-2')
+    expect(await screen.findByTestId('weather-product-page')).toBeInTheDocument()
   })
 
   it('the outlet slug is matched exactly, like news (a different case is unknown)', async () => {

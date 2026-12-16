@@ -3,7 +3,8 @@
 Identity-auth-roles story 19 (#574): the organization people directory at `/staff/people`.
 
 - `GET /api/org/people` (search by name/email, paged 25), `PATCH /api/org/people/{id}`
-  (`{isOrgAdmin}` or `{disabled}`), `POST /api/org/people/{id}/password-reset` (copy-link).
+  (`{isOrgAdmin}` or `{disabled}`), `POST /api/org/people/{id}/password-reset` (copy-link while email is off; emailed only once a
+  mailer is configured, #895).
 - Table shows name/email, org-admin / disabled / locked-out status (icon + text), enrollments
   (exercise, role, lead). Every action sits behind a confirm dialog; failures (409 `last-org-admin`,
   `cannot-disable-self`, `target-is-org-admin`, 404) show in a `role="alert"` region; the list

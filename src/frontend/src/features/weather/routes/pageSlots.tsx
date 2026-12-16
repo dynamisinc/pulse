@@ -3,11 +3,12 @@
  * ---------------------------------------------------------------------------
  * THE SEAM stories 08 and 09 plug into. Story 06 owns the frame (mount, outlet lookup, skin,
  * masthead, layout, routes, error boundary); the PAGES are theirs. Until they land each slot is a
- * placeholder: a real `h1` and nothing else.
+ * placeholder: a real `h1` and nothing else. BOTH are now built.
  *
  *   WeatherSiteSlot     story 08 (built: `pages/WeatherSiteContainer`). Receives `zoneSlug`
  *                       (undefined = the default zone).
- *   WeatherProductSlot  story 09. Receives `outletSlug` and `contentSlug` (the frame has already
+ *   WeatherProductSlot  story 09 (built: `pages/ProductPageContainer`). Receives `outletSlug` and
+ *                       `contentSlug` (the frame has already
  *                       checked the outlet slug against the weather outlets).
  *
  * THE CONTRACT FOR A PAGE. A slot returns exactly ONE `WeatherPageShell` whose `state` follows
@@ -30,9 +31,8 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import { WeatherPageShell } from '../layout/WeatherPageShell'
+import { ProductPageContainer } from '../pages/ProductPageContainer'
 import { WeatherSiteContainer } from '../pages/WeatherSiteContainer'
-import styles from '../layout/layout.module.css'
 
 export interface WeatherSiteSlotProps {
   /** `undefined` on `/weather` (the default zone). */
@@ -49,13 +49,7 @@ export function WeatherSiteSlot({ zoneSlug }: WeatherSiteSlotProps) {
   return <WeatherSiteContainer zoneSlug={zoneSlug} />
 }
 
-/** Story 09 replaces this. */
+/** Story 09: the product / forecast permalink (`pages/ProductPageContainer`: data, seam, page). */
 export function WeatherProductSlot({ outletSlug, contentSlug }: WeatherProductSlotProps) {
-  return (
-    <WeatherPageShell state="ready" title="Weather">
-      <div data-testid="weather-slot-product" data-outlet={outletSlug} data-content={contentSlug}>
-        <h1 className={styles.pageHeading}>Weather</h1>
-      </div>
-    </WeatherPageShell>
-  )
+  return <ProductPageContainer outletSlug={outletSlug} contentSlug={contentSlug} />
 }

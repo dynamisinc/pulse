@@ -11,9 +11,12 @@ using Pulse.WebApi.Features.Identity.LinkEmail;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Off by default.</b> Email is not configured on UAT and ACS is not deployed, so the registered default is
-/// <see cref="NullPulseMailer"/>: <see cref="IsConfigured"/> is <c>false</c> and nothing is sent. Every caller must
-/// therefore work without email — the admin reset returns its link once in the response (the copy-link flow).
+/// <b>Configured per host (#895).</b> With usable <c>Email:Endpoint</c> and <c>Email:SenderAddress</c> the registered
+/// mailer is <see cref="AcsPulseMailer"/> (Azure Communication Services, keyless, sharing the participant link mailer's
+/// client); otherwise it is <see cref="NullPulseMailer"/>: <see cref="IsConfigured"/> is <c>false</c> and nothing is
+/// sent. Every caller must therefore work without email — with no mailer the admin reset and the invites return their
+/// link once in the response (the copy-link flow); with one, CR-001 sends them by email only. See
+/// <see cref="PulseMailerRegistration.AddPulseMailer"/>.
 /// </para>
 /// <para>
 /// <b>Never logs a recipient, a link or a token</b> (NFR-009): a <see cref="CredentialMail"/> carries a bearer
@@ -40,6 +43,25 @@ public sealed class CredentialMail
 {
     /// <summary>The purpose — <c>invite</c> or <c>reset</c> (<see cref="Data.Entities.CredentialTokenPurposes"/>).</summary>
     public required string Purpose { get; init; }
+
+    /// <summary>
+    /// #895: which email template renders this mail, or <c>null</c> to derive it from <see cref="Purpose"/>
+    /// (<c>invite</c> → <see cref="CredentialMailTemplate.StaffInvite"/>, <c>reset</c> →
+    /// <see cref="CredentialMailTemplate.PasswordReset"/>, the neutral wording that suits both worlds).
+    /// </summary>
+    public CredentialMailTemplate? Template { get; init; }
+
+    /// <summary>
+    /// #895: the name of the organization the link is for, shown in the email; <c>null</c> when the caller has none (the
+    /// email then names no organization). Only ever the ORGANIZATION name: never an exercise name (#376).
+    /// </summary>
+    public string? OrganizationName { get; init; }
+
+    /// <summary>
+    /// #895: <c>true</c> for a participant-world mail (a participant's own password reset). The email then carries nothing
+    /// from the staff world: no product name and no support footer (whose address names Pulse), so it keeps the fiction.
+    /// </summary>
+    public bool ParticipantWorld { get; init; }
 
     /// <summary>The one recipient address.</summary>
     public required string RecipientAddress { get; init; }

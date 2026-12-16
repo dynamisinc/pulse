@@ -13,7 +13,7 @@
  *         target-is-org-admin (another admin's email) | concurrent-change; 404 bare;
  *         409 last-org-admin | cannot-disable-self |
  *         person-has-no-password (#848: a grant waits until the person has set a password)
- *   POST  /api/org/people/{id}/password-reset (#576)           -> { resetUrl }
+ *   POST  /api/org/people/{id}/password-reset (#576, #895)     -> { resetUrl | null, emailed }
  *         404 bare; 409 target-is-org-admin | person-disabled; 503 reset-link-unavailable
  *
  *   POST  /api/org/people/invite { email, displayName } (#575b)
@@ -46,6 +46,7 @@ import type {
   OrgPeopleQuery,
   OrgPerson,
   OrgPersonPatch,
+  PasswordResetResult,
 } from '../types'
 
 const PEOPLE_ENDPOINT = '/org/people'
@@ -121,11 +122,16 @@ export async function updateOrgPersonEmail(personId: string, email: string): Pro
   return updateOrgPerson(personId, { email })
 }
 
-/** Issues a one-time password-reset link for a person (copy-link flow; email is off). */
-export async function issuePasswordResetLink(personId: string): Promise<string> {
+/**
+ * Issues a one-time password-reset link for a person. With no mailer the link comes back once
+ * (copy-link flow); with a mailer it is emailed only and `resetUrl` is null (#895 W-001).
+ */
+export async function issuePasswordResetLink(personId: string): Promise<PasswordResetResult> {
   try {
-    const response = await api.post<{ resetUrl: string }>(`${personEndpoint(personId)}/password-reset`)
-    return response.data.resetUrl
+    const response = await api.post<{ resetUrl?: string | null; emailed?: boolean }>(
+      `${personEndpoint(personId)}/password-reset`,
+    )
+    return { resetUrl: response.data.resetUrl ?? null, emailed: response.data.emailed === true }
   } catch (error) {
     throw toError(error, 'Issuing the reset link')
   }

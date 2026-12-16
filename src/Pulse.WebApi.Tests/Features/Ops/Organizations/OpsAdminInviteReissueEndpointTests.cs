@@ -371,6 +371,8 @@ public sealed class OpsAdminInviteReissueEndpointTests
 
             var sent = mailer.Sent.Should().ContainSingle().Which;
             sent.Purpose.Should().Be(CredentialTokenPurposes.Invite);
+            sent.Template.Should().Be(CredentialMailTemplate.FirstAdminInvite, "#895: the re-issue uses the first-admin template");
+            sent.OrganizationName.Should().NotBeNullOrWhiteSpace("#895: the email names the organization");
             sent.RecipientAddress.Should().Be(email, "the admin's OWN address — the null-issuer rule");
             (await response.Content.ReadAsStringAsync()).Should().NotContain(OrgInviteEndpointTests.TokenOf(sent.Link));
         }

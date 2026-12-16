@@ -204,6 +204,8 @@ public sealed partial class ParticipantForgotPasswordService
                 new CredentialMail
                 {
                     Purpose = CredentialTokenPurposes.Reset,
+                    Template = CredentialMailTemplate.PasswordReset,
+                    ParticipantWorld = true, // #895: no product name, no Pulse support footer (the fiction).
                     RecipientAddress = email,
                     Link = links[0].Link,
                     Links = links,

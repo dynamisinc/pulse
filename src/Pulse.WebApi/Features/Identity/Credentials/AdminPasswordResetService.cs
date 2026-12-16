@@ -7,12 +7,14 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Identity.LinkEmail;
 
 /// <summary>
 /// The org admin's staff password reset (identity-auth-roles/21, ADMIN-IDENTITY-MODEL §3.3 "Admin reset"):
 /// <c>POST /api/org/people/{personId}/password-reset</c>. Issues a <c>reset</c> token for a person of the caller's OWN
-/// organization and returns the reset link ONCE (the copy-link flow — email is off), also handing it to
-/// <see cref="IPulseMailer"/> (a no-op by default). The admin never sees or chooses the person's password.
+/// organization. With no mailer it returns the reset link ONCE (the copy-link flow); with a mailer configured it emails
+/// the link to the person's own address ONLY and returns none (CR-001, extended to this route by #895 W-001). The admin
+/// never sees or chooses the person's password.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -34,6 +36,12 @@ public sealed partial class AdminPasswordResetService
 
     /// <summary>The 409 error code for a disabled person (their reset link could never be used).</summary>
     public const string PersonDisabledError = "person-disabled";
+
+    /// <summary>
+    /// #895: the 409 error code when a mailer is configured (the link is email-only) but the person has no email on file,
+    /// so the link could never reach them. Refused BEFORE anything is issued, voided or audited.
+    /// </summary>
+    public const string PersonHasNoEmailError = "person-has-no-email";
 
     /// <summary>
     /// The 409 error code for a target who is ANOTHER org admin (Gate-1 W-001): handing one admin a link that sets a peer
@@ -147,6 +155,13 @@ public sealed partial class AdminPasswordResetService
             return AdminPasswordResetResult.Conflict(PersonDisabledError);
         }
 
+        // #895 re-review W-001: with a mailer the link is email-only, so for a person with no address it could never be
+        // delivered. Refuse before the transaction, so no token is issued, no earlier link is voided and nothing is audited.
+        if (_mailer.IsConfigured && string.IsNullOrWhiteSpace(person.Email))
+        {
+            return AdminPasswordResetResult.Conflict(PersonHasNoEmailError);
+        }
+
         var now = _timeProvider.GetUtcNow();
 
         // One transaction: the voiding of earlier reset links (executed immediately, Gate-1 S-002), the new token and its
@@ -177,15 +192,35 @@ public sealed partial class AdminPasswordResetService
         await transaction.CommitAsync(cancellationToken);
 
         var resetUrl = BuildResetUrl(baseUrl, issued.RawToken);
+
+        // #895 W-001 (Tom, 2026-12-16, "option A"): CR-001 now covers the admin reset too. With NO mailer the link is
+        // returned once (the copy-link flow, unchanged). With a mailer configured it goes to the person's own address by
+        // email ONLY and the 200 carries no link — even when the send fails or is throttled: the admin is told to try again,
+        // and a new link voids this one. So an admin never holds a credential for someone else's account once email is on.
+        if (!_mailer.IsConfigured)
+        {
+            return AdminPasswordResetResult.Ok(resetUrl, emailed: false);
+        }
+
+        var emailed = false;
         if (!string.IsNullOrWhiteSpace(person.Email))
         {
-            // A no-op on a host without email. Gate-1 S-007: the token is already committed, so a misbehaving mailer must
-            // never turn this into a 500 that hides the only copy of the link — log the purpose only and answer anyway.
+            // Gate-1 S-007: the token is already committed, so a misbehaving mailer must never turn this into a 500 — log
+            // the purpose only and answer (emailed: false) anyway.
             try
             {
-                await _mailer.SendCredentialLinkAsync(
-                    new CredentialMail { Purpose = CredentialTokenPurposes.Reset, RecipientAddress = person.Email, Link = resetUrl },
+                var organizationName = await CredentialMailOrganization.ReadNameAsync(_dbContext, person.OrganizationId, cancellationToken);
+                var outcome = await _mailer.SendCredentialLinkAsync(
+                    new CredentialMail
+                    {
+                        Purpose = CredentialTokenPurposes.Reset,
+                        Template = CredentialMailTemplate.AdminReset,
+                        OrganizationName = organizationName,
+                        RecipientAddress = person.Email,
+                        Link = resetUrl,
+                    },
                     cancellationToken);
+                emailed = outcome == LinkMailSendOutcome.Sent;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -193,14 +228,14 @@ public sealed partial class AdminPasswordResetService
             }
         }
 
-        return AdminPasswordResetResult.Ok(resetUrl);
+        return AdminPasswordResetResult.Ok(resetUrl: null, emailed);
     }
 
     // The exception TYPE only: a provider message could echo the recipient or the link.
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "Credential email failed after the reset link was issued (purpose {Purpose}, {ExceptionType}); the link was returned to the admin.")]
+        Message = "Credential email failed after the reset link was issued (purpose {Purpose}, {ExceptionType}); the link was NOT returned (a mailer is configured, so it goes by email only); the admin must try again.")]
     private partial void LogMailerFailed(string purpose, string exceptionType);
 }
 
@@ -229,26 +264,35 @@ public enum AdminPasswordResetOutcome
 /// <summary>The result of an <see cref="AdminPasswordResetService"/> call.</summary>
 public sealed class AdminPasswordResetResult
 {
-    private AdminPasswordResetResult(AdminPasswordResetOutcome outcome, string? resetUrl, string? error)
+    private AdminPasswordResetResult(AdminPasswordResetOutcome outcome, string? resetUrl, string? error, bool emailed = false)
     {
         Outcome = outcome;
         ResetUrl = resetUrl;
         Error = error;
+        Emailed = emailed;
     }
 
     /// <summary>Which outcome occurred.</summary>
     public AdminPasswordResetOutcome Outcome { get; }
 
-    /// <summary>The single-use reset link on <see cref="AdminPasswordResetOutcome.Ok"/>. Never log it.</summary>
+    /// <summary>
+    /// The single-use reset link on <see cref="AdminPasswordResetOutcome.Ok"/> while the host has NO mailer; <c>null</c>
+    /// once a mailer is configured (email only, #895 W-001). Never log it.
+    /// </summary>
     public string? ResetUrl { get; }
+
+    /// <summary>Whether the provider accepted the reset email (<c>false</c> with no mailer, a failed or throttled send).</summary>
+    public bool Emailed { get; }
 
     /// <summary>The error code (409 / 503).</summary>
     public string? Error { get; }
 
     /// <summary>A success.</summary>
-    /// <param name="resetUrl">The link.</param>
+    /// <param name="resetUrl">The link (no mailer), or <c>null</c> (a mailer is configured: email only).</param>
+    /// <param name="emailed">Whether the reset email was accepted by the provider.</param>
     /// <returns>The result.</returns>
-    public static AdminPasswordResetResult Ok(string resetUrl) => new(AdminPasswordResetOutcome.Ok, resetUrl, null);
+    public static AdminPasswordResetResult Ok(string? resetUrl, bool emailed) =>
+        new(AdminPasswordResetOutcome.Ok, resetUrl, null, emailed);
 
     /// <summary>A 401.</summary>
     /// <returns>The result.</returns>
