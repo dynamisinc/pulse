@@ -117,3 +117,27 @@ Site home follow-ups and calls (gate-1 fold):
 - No page-view telemetry from the home yet. FOLLOW-UP: add the forecast `id` to the site DTO so the
   home can emit `article_view` keyed by content id (a permalink-keyed view would double-count against
   story 09; the server accepts any `entityType` string but has no honest permalink type).
+
+## Staff editors (story 11, #762): `staff/` is the STAFF world
+Everything under `staff/` is controller tooling: COBRA components, FontAwesome, desktop-first. It is
+the one folder here the participant gates skip (`weather.static.test.ts`, `twoWorldsSeparation.test.ts`);
+`staff/staff.static.test.ts` holds its own rules (COBRA only, no raw MUI Button/TextField, no `any`).
+The participant half of the live preview lives OUTSIDE it, in `components/preview/`
+(`ProductPreview`, `ForecastPreview`), so both participant gates scan it.
+
+| File | Role |
+|---|---|
+| `staff/register.ts` | `registerContentKindEditor('weather_product', ProductEditor, { ownsDeliveryOptions: true, isReadyToPublish })` and `('forecast', ForecastEditor, { isReadyToPublish })`. Imported once from `features/controller/content/editors.ts` (the orchestrator adds the line). |
+| `staff/ProductEditor.tsx`, `ForecastEditor.tsx` | The two kind editors (F17's `ContentKindEditorProps` contract; read-only = controls absent; remounted per `draftEpoch`). |
+| `staff/model/productModel.ts`, `forecastModel.ts` | Form <-> payload and client validation that MATCHES story 01 (parity tables against the contract guards). Payloads are exactly story 01's staff key list. |
+| `staff/model/deliveryModel.ts`, `staff/deliveryOptions/` | Alert band text (read-only, from the type), locked alert for a warning, `@WeatherDesk` post (default = headline verbatim, 280 cap, Q2 default). Persisted in the payload `delivery` block. |
+| `staff/components/` | `ImageryField` (alt text first; image/video only), `ZonePicker` (over `useZones`), `ScenarioTimeField` (scenario / wall pair), `ConditionPicker` (icon + text), `PreviewFrame`, `FollowUpActions`. |
+| `staff/model/followUp.ts`, `services/issueUpdate.ts`, `hooks/useIssueUpdate.ts` | Follow-up actions (Update, Upgrade to warning, Cancel) over story 05's `POST /api/weather/products/{id}/issue-update`; answered by the in-memory content mock until that route is live (`USE_MOCK_DATA`). |
+
+Rules worth knowing:
+- Publishing is F17's, untouched: the editors fill the draft; `isReadyToPublish` is the same validation the form shows.
+- The headline is stored verbatim (trim only) and is never cleaned or case-changed; every other string has control characters removed as typed, never truncated (over-long values are reported, as the server rejects them).
+- The preview is fed the participant-safe PROJECTION only: no `delivery` block, no content id (XC-002).
+- The server's validation messages carry no field keys (see `kindEditors.ts`), so they are listed at the top; client problems sit beside their fields once a field is left, and in a "Before it can publish" summary.
+- Follow-ups for story 12: `FollowUpActions` takes `onDraftCreated(draft)`; the F17 shell has no "open this item" seam yet, so inside the shell the editor only reports the created draft. `useIssueUpdate` and `availableFollowUps` are the entry points for the timeline panel.
+- Known gaps: the product's `delivery` block and `supersedesContentId` survive a reload only if the staff read returns the STORED payload (not the participant projection); without them the form falls back to the Q2 defaults. A cancel of a warning keeps its IBW (the contract requires it on every warning), where story 05 says the helper clears it.

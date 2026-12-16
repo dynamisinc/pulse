@@ -56,7 +56,10 @@ const newsFiles = import.meta.glob('../news/**/*.{ts,tsx}', {
 const pressFiles = import.meta.glob('../press/**/*.{ts,tsx}', {
   eager: true, query: '?raw', import: 'default',
 })
-const weatherFiles = import.meta.glob('../weather/**/*.{ts,tsx}', {
+// `weather/staff/**` is the STAFF world (weather story 11: the controller's product and forecast
+// editors, built from COBRA components), so it is the one folder skipped. Everything else under
+// `weather`, including the participant preview bodies in `weather/components/preview`, is scanned.
+const weatherFiles = import.meta.glob(['../weather/**/*.{ts,tsx}', '!../weather/staff/**'], {
   eager: true, query: '?raw', import: 'default',
 })
 const participantShellFiles = import.meta.glob('../participant-shell/**/*.{ts,tsx}', {

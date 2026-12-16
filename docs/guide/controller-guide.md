@@ -919,6 +919,70 @@ The report is marked **EXERCISE** at the top and contains:
 All times in the report are scenario time. It is a staff document: it shows who really posted each item, so do not
 hand it to players during the exercise.
 
+## Weather authoring
+
+Weather is written by controllers only: there is no participant weather composer. Open **Channel content**,
+choose **New weather product** (a watch, warning or advisory) or **New forecast**, write it, and publish, schedule
+or add it to the inject queue the same way as any other content. The editor shows a **Preview as participant**
+beside the form, so you see the Weather Desk page as participants will read it while you type.
+
+### To write a weather product
+
+1. Choose the **Product type** (watch, warning or advisory), the **Hazard** and the **Action**. Leave **Action** on
+   **New product** unless you are replacing an earlier product (see **Follow up** below).
+2. Tick one or more **Zones** (up to 12). If the list says there are no weather zones yet, add a zone first: a
+   product needs at least one.
+3. Set **Effective** and **Expires**. You type them in scenario time (the label names the exercise time zone); the
+   **Scenario / Wall** line under each box shows the wall-clock estimate for you. **Now** fills the current scenario
+   time. Expires must be after Effective.
+4. Write the **Headline**. It is stored and shown exactly as typed, with no changes to capital letters or wording,
+   on the alert bar, the @WeatherDesk post, the portal tile and the product page. The line **As participants read
+   it** shows the exact text.
+5. Fill in the **Impact-based warning** boxes: **What**, **Where**, **When** and **Impacts**. A warning needs all
+   four. A watch or advisory may leave all four empty, but not just some.
+6. Add **Preparedness actions** (one per line, up to 8) and the **Narrative**. These are plain text; any tags are
+   removed.
+7. Optionally add **Imagery** (a radar, cone or snowfall image or video), by upload or from the library. Alt text is
+   required: the image is added only once you give it.
+
+The line near the top of the editor says **Ready to publish**, or lists what still has to be fixed. Publish stays
+blocked until it is ready.
+
+### Delivery when it publishes
+
+- **Raise alert** shows what the product raises, in words: a warning is **Warning, emergency band on every channel**
+  and cannot be switched off; a watch is an advisory ticker; an advisory is an information notice. A cancellation
+  clears the earlier alert and raises none.
+- **Post from @WeatherDesk** is ticked for a watch or warning and unticked for an advisory. The post says the
+  headline exactly, unless you edit it (up to 280 characters). **Use the headline** puts it back. The box under it
+  shows the post and its link as participants will see them.
+- These choices are saved with the product, so a scheduled product or an inject delivers the same way with no
+  extra dialog.
+
+### Follow up on a published product
+
+Open a published product to see **Follow up on this product**. **Update** drafts a new issuance, **Upgrade to
+warning** (watch or advisory only) drafts a warning with the zones and hazard copied, and **Cancel** drafts a
+cancellation. Each creates a draft and publishes nothing: you review and publish it as usual. An action that cannot
+apply (an expired, cancelled or retracted product, or an upgrade of a warning) is not shown.
+
+### To write a forecast
+
+Choose the **Zone**, then enter the **Current conditions** and one to fourteen **Periods** (each a single
+temperature or a high and low, with a condition icon and its words). Add a **Discussion** and, if useful, an
+**Uncertainty note**. **Start from the current forecast** copies the zone's published forecast so you only change
+what moves. A later forecast may say something different from an earlier one; that is allowed.
+
+### Keyboard
+
+Everything is reachable with <kbd>Tab</kbd>. <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> shows or hides the
+preview. In the alt text box, <kbd>Enter</kbd> adds the image. A viewer without the controller role sees the
+content and preview but no editing controls.
+
+<!-- Screenshots to capture (docs/guide/img/): weather-product-editor.png (form and live preview, warning),
+     weather-delivery-options.png (locked alert, link card), weather-follow-up.png (published watch),
+     weather-forecast-editor.png (periods and clone button). -->
+
 ## Using a tablet
 
 Pulse runs on a tablet (iPad or similar) from 768 px wide upward. Phones are not supported for staff
