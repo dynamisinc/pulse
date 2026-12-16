@@ -21,12 +21,14 @@
  *     it to SETTLE so a name does not change under the reader.
  *  3. `useWeatherProductStatus` (products only): the site read of one of the product's zones, for
  *     "replaced / cancelled by". The page waits for it, so a cancelled or replaced product is never
- *     painted "in effect" first; if it is unavailable the page says "status not confirmed".
+ *     painted "in effect" first; if it is unavailable the page says "status not confirmed"; a
+ *     confirmed read that does not list the product says it is not among the current alerts.
  * A forecast needs reads 1 and 2 only.
  *
  * World: participant. No COBRA, no MUI.
  */
 
+import { useMemo } from 'react'
 import { useZones } from '../hooks/useZones'
 import { useWeatherProduct, type UseWeatherProductOptions } from '../hooks/useWeatherProduct'
 import {
@@ -38,7 +40,7 @@ import { WeatherError } from '../layout/WeatherStates'
 import { ForecastPermalinkPage } from './ForecastPermalinkPage'
 import { ProductPage } from './ProductPage'
 import { ProductTombstone } from './ProductTombstone'
-import { pickStatusZone } from './productPageModel'
+import { statusZoneCandidates } from './productPageModel'
 
 export interface ProductPageContainerProps {
   readonly outletSlug: string
@@ -56,13 +58,18 @@ export function ProductPageContainer({
   const zones = useZones()
 
   // Only a product needs the site read, and only once the zones list has settled (it picks the
-  // zone to ask: the first of the product's zones that still exists).
+  // zones to ask, in order: those the list still has, or all when it failed; a zone that answers
+  // 404 is skipped for the next).
   const product = read.product
   const zonesSettled = zones.status !== 'loading'
-  const statusZone = product !== undefined && zonesSettled
-    ? pickStatusZone(product.payload.zoneSlugs, zones.zones)
-    : undefined
-  const status = useWeatherProductStatus(statusZone, { stream })
+  const zoneList = zones.zones
+  const candidates = useMemo(
+    () => product !== undefined && zonesSettled
+      ? statusZoneCandidates(product.payload.zoneSlugs, zoneList)
+      : undefined,
+    [product, zonesSettled, zoneList],
+  )
+  const status = useWeatherProductStatus(candidates, { stream })
 
   switch (read.status) {
     case 'loading':
@@ -100,7 +107,7 @@ export function ProductPageContainer({
             product={product}
             zones={zones.zones}
             site={status.site ?? null}
-            statusZoneSlug={statusZone}
+            statusZoneSlug={status.zoneSlug}
           />
         </WeatherPageShell>
       )

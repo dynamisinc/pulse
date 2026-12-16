@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
-import { resetExerciseClock } from '@/core/clock'
+import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
 import type { ChannelContentTombstoneDto, OutletDto } from '@/features/channels'
 import {
@@ -376,6 +376,15 @@ describe('AC Tombstone and not-found (XC-010, XC-001)', () => {
     expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
   })
 
+  it('W-3: another permalink\'s tombstone is never this page\'s: the identical not-found', async () => {
+    // The server answers flood-watch-1 with the tombstone of tornado-warning-0.
+    content['flood-watch-1'] = mock('tornado-warning-0')
+    mount('flood-watch-1')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(screen.queryByTestId('weather-product-tombstone')).toBeNull()
+    expect(screen.queryByTestId('weather-masthead')).toBeNull()
+  })
+
   it('a response for a different permalink is never rendered', async () => {
     content['flood-watch-1'] = product('tornado-warning-2')
     mount('flood-watch-1')
@@ -534,32 +543,108 @@ describe('Critical: a cancelled or superseded product is never shown as in effec
   })
 
   it.each([
-    ['the status read fails', 'error' as const],
-    ['the zone is unknown (a bare 404)', 'not-found' as const],
-  ])('%s: the page says STATUS NOT CONFIRMED and never IN EFFECT', async (_name, answer) => {
-    site[NORTH] = answer
+    ['the status read fails', 'error' as const, true],
+    ['the only zone is unknown (a bare 404)', 'not-found' as const, false],
+  ])('%s: STATUS NOT CONFIRMED, never IN EFFECT; links only a zone that did not 404 (%#)',
+    async (_name, answer, linked) => {
+      site[NORTH] = answer
+      mount('flood-watch-1')
+      await screen.findByTestId('weather-product-page')
+      expect(standing()).toBe('unconfirmed')
+      expect(screen.getByTestId('weather-product-standing')).toHaveTextContent('STATUS NOT CONFIRMED')
+      expect(screen.queryByText('IN EFFECT')).toBeNull()
+      const link = screen.queryByRole('link', { name: /current alerts/i })
+      if (linked) expect(link).toHaveAttribute('href', `/weather/zones/${NORTH}`)
+      else expect(link).toBeNull()
+    })
+
+  it('S-2: a zone that answers 404 is skipped for the next of the product zones', async () => {
+    zonesAnswer = 'error' // so the page cannot pre-filter the product zones
+    const item = product('flood-watch-1')
+    content['flood-watch-1'] = {
+      ...item,
+      payload: { ...item.payload, zoneSlugs: ['deleted-zone', NORTH] },
+    }
+    mount('flood-watch-1')
+    await screen.findByTestId('weather-product-page')
+    expect(standing()).toBe('active')
+    expect(calls.filter(url => url === '/weather/site')).toHaveLength(2)
+  })
+
+  it('S-2: when every zone answers 404 there is no alerts link to a missing zone', async () => {
+    zonesAnswer = 'error'
+    const item = product('flood-watch-1')
+    content['flood-watch-1'] = {
+      ...item,
+      payload: { ...item.payload, zoneSlugs: ['deleted-zone', 'other-gone-zone'] },
+    }
     mount('flood-watch-1')
     await screen.findByTestId('weather-product-page')
     expect(standing()).toBe('unconfirmed')
-    expect(screen.getByTestId('weather-product-standing')).toHaveTextContent('STATUS NOT CONFIRMED')
-    expect(screen.queryByText('IN EFFECT')).toBeNull()
-    expect(screen.getByRole('link', { name: /current alerts/i })).toHaveAttribute('href', `/weather/zones/${NORTH}`)
+    expect(screen.queryByRole('link', { name: /current alerts/i })).toBeNull()
   })
 
-  it('a product the listing does not carry is "not confirmed", not "in effect"', async () => {
+  it('W-1: a confirmed read that does not list the product is calm, never "in effect"', async () => {
     const next = structuredClone(WEATHER_SITE_FIXTURE)
     site[NORTH] = { ...next, products: next.products.filter(row => row.summary.slug !== 'flood-watch-1') }
     mount('flood-watch-1')
     await screen.findByTestId('weather-product-page')
-    expect(standing()).toBe('unconfirmed')
+    expect(standing()).toBe('not-current')
+    const banner = screen.getByTestId('weather-product-standing')
+    expect(banner).toHaveTextContent('NOT AMONG THE CURRENT ALERTS')
+    expect(banner).not.toHaveTextContent(/NOT CONFIRMED|IN EFFECT/)
+    expect(within(banner).getByRole('link', { name: /current alerts/i }))
+      .toHaveAttribute('href', `/weather/zones/${NORTH}`)
   })
 
-  it('without a site row an ended window still reads EXPIRED, and a cancel is a notice', async () => {
+  it('W-1: a product published after scenario now (a backward jump) is not-current too', async () => {
+    const item = product('flood-watch-1')
+    content['flood-watch-1'] = { ...item, publishedScenarioTime: '2026-12-02T18:00:00Z' }
+    const next = structuredClone(WEATHER_SITE_FIXTURE)
+    site[NORTH] = { ...next, products: next.products.filter(row => row.summary.slug !== 'flood-watch-1') }
+    mount('flood-watch-1')
+    await screen.findByTestId('weather-product-page')
+    expect(standing()).toBe('not-current')
+  })
+
+  it.each([
+    ['an ended window still reads EXPIRED', 'high-wind-advisory-0', 'expired'],
+    ['a cancel product is a CANCELLATION NOTICE', 'flash-flood-warning-2-cancel', 'notice'],
+  ])('without a site read %s', async (_name, slug, expected) => {
     site[NORTH] = 'error'
+    mount(slug)
+    await screen.findByTestId('weather-product-page')
+    expect(standing()).toBe(expected)
+  })
+
+  it('W-1: with a confirmed read but no row, an ended window and a cancel keep their words', async () => {
+    site[NORTH] = { ...structuredClone(WEATHER_SITE_FIXTURE), products: [] }
     mount('high-wind-advisory-0')
     await screen.findByTestId('weather-product-page')
     expect(standing()).toBe('expired')
   })
+
+  it('W-2: a scenario-clock change revalidates the site read (second GET)', async () => {
+    const listeners = new Set<() => void>()
+    setExerciseClock({
+      scenarioNow: () => new Date(Date.parse('2026-12-02T14:40:00Z')),
+      subscribe: fn => {
+        listeners.add(fn)
+        return () => {
+          listeners.delete(fn)
+        }
+      },
+    })
+    mount('flood-watch-1')
+    await screen.findByTestId('weather-product-page')
+    await waitFor(() => expect(listeners.size).toBeGreaterThan(0))
+    const base = calls.filter(url => url === '/weather/site').length
+    await new Promise(resolve => setTimeout(resolve, 2100)) // clear the burst window
+    act(() => {
+      for (const notify of [...listeners]) notify()
+    })
+    await waitFor(() => expect(calls.filter(url => url === '/weather/site').length).toBeGreaterThan(base))
+  }, 10_000)
 })
 
 describe('CR-001: window states never come from the wall clock (COR-053)', () => {
@@ -593,11 +678,18 @@ describe('CR-001: window states never come from the wall clock (COR-053)', () =>
   })
 
   it('under a real scenario clock a pending product shows a countdown, then flips on the tick', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     pinScenarioClock('2026-12-02T14:40:00Z')
     mount('wind-advisory-1')
-    await screen.findByTestId('weather-product-page')
+    await vi.waitFor(() => expect(screen.getByTestId('weather-product-page')).toBeInTheDocument())
     expect(standing()).toBe('pending')
     expect(screen.getByTestId('weather-product-standing')).toHaveTextContent(/EFFECTIVE IN 1 HR 20 MIN/)
+    pinScenarioClock('2026-12-02T16:05:00Z') // past the 16:00Z effective instant
+    act(() => {
+      vi.advanceTimersByTime(31_000)
+    })
+    expect(standing()).toBe('active')
+    expect(screen.getByTestId('weather-product-standing-region')).toHaveTextContent('IN EFFECT')
   })
 
   it('a scenario clock past the expiry reads EXPIRED with no refetch', async () => {

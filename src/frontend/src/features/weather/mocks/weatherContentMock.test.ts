@@ -57,9 +57,10 @@ describe('weather mock permalink content', () => {
 
   it('is permalink-only: the foundation weather list does not grow', async () => {
     const response = await read('/channels/weather/content')
-    const { items } = response.data as { items: { slug: string }[] }
-    for (const entry of WEATHER_MOCK_PERMALINK_CONTENT) {
-      expect(items.map(i => i.slug)).not.toContain(entry.slug === 'tornado-warning-1' ? '' : entry.slug)
+    const listed = new Set((response.data as { items: { slug: string }[] }).items.map(i => i.slug))
+    // The one weather item the foundation fixtures already list is not ours to count.
+    for (const entry of WEATHER_MOCK_PERMALINK_CONTENT.filter(e => e.slug !== 'tornado-warning-1')) {
+      expect(listed.has(entry.slug)).toBe(false)
     }
   })
 })

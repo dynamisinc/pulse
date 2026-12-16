@@ -127,11 +127,17 @@ kind, a response for another permalink or a payload that fails its guard is neve
 `useZones` (names) and, for a product, `hooks/useWeatherProductStatus.ts`.
 
 - **State.** The permalink item does not say what replaced or cancelled it, so a product also reads
-  the site of one of its zones and finds its row (`supersededBy`, `state`). The page waits for that
-  confirmed read; `pages/productPageModel.ts` applies story 03's rules through the same
-  `alertDisplayState` as the home (sticky `cancelled` / `supersededBy`, a cancel is a notice, window
-  states recomputed only under a real scenario clock). A product it cannot place reads STATUS NOT
-  CONFIRMED, never IN EFFECT. Stream frames and clock changes revalidate the read.
+  the site of one of its zones (the product's zones in order; a zone that answers 404 is skipped) and
+  finds its row (`supersededBy`, `state`). The page waits for that confirmed read;
+  `pages/productPageModel.ts` applies story 03's rules through the same `alertDisplayState` as the home
+  (sticky `cancelled` / `supersededBy`, a cancel is a notice, window states recomputed only under a
+  real scenario clock). With a confirmed read and NO row the server does not list the product, and
+  because it never leaves an in-force product off (`WeatherReadService` step 1, uncapped current group)
+  that means not in force now (ended / cancelled / superseded past the historic cap of 10, or published
+  after scenario now): NOT AMONG THE CURRENT ALERTS, calm, with a link to the zone's alerts. STATUS NOT
+  CONFIRMED is only for no confirmed read (it failed, or every zone answered 404). Never IN EFFECT.
+  Stream frames and clock changes revalidate the read. "Issued" can show a time after now after a
+  backward jump. Follow-up (server): `state` and `supersededBy` on the permalink read.
 - **Tombstone.** A retracted permalink is the foundation tombstone in the Weather Desk skin ("This
   product has been withdrawn" + scenario time): its input has no headline or body to leak.
 - **Telemetry.** `useContentViewTelemetry` from `ProductPage` (`extraPayload.productType`) and

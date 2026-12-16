@@ -9,14 +9,18 @@
  * story 03 documents as authoritative (the client never re-derives supersession). So the page
  * reads the site for one of the product's zones and finds the product's row.
  *
- *   useWeatherProductStatus(zoneSlug | undefined, { stream? })
- *     -> { status: 'loading' | 'ready' | 'unavailable', site }
+ *   useWeatherProductStatus(candidates | undefined, { stream? })
+ *     -> { status: 'loading' | 'ready' | 'unavailable', site, zoneSlug }
  *
- *   `ready`        a confirmed read of that zone's site (`site`)
- *   `unavailable`  no zone to ask, the zone is unknown (deleted), or the read failed: the page
- *                  then shows "status not confirmed" for a product it cannot place, never "in
- *                  effect"
+ *   `candidates`   the product's zones, in order. The first is asked; a bare 404 (the zone is
+ *                  gone) moves on to the next, so one deleted zone of a multi-zone product does
+ *                  not lose the status.
+ *   `ready`        a confirmed read of that zone's site (`site`, `zoneSlug`)
+ *   `unavailable`  nothing to ask, every zone answered 404, or the read failed: the page then
+ *                  shows "status not confirmed" for a product it cannot place, never "in effect"
  *   `loading`      the confirming read is in flight
+ *   `zoneSlug`     the zone the page may link to for "current alerts": the one in play or read,
+ *                  never a zone that answered 404 (undefined then)
  *
  * FAIL CLOSED, the Critical rule "a cancelled / superseded product shown as in effect". The same
  * read confirmation as the home (`useWeatherSiteLive`) and the item hook: the cache is NOT exposed
@@ -35,7 +39,7 @@
  * World: participant. No UI.
  */
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getExerciseClock } from '@/core/clock'
 import { onExerciseClockSwapped } from '@/core/clock/exerciseClock'
@@ -50,7 +54,7 @@ import {
 } from '@/features/channels/data'
 import type { WeatherSiteDto } from '../contract'
 import { fetchWeatherSite } from '../services/weatherSiteService'
-import { weatherSiteKey } from './weatherQueryKeys'
+import { weatherReadKey, weatherSiteKey } from './weatherQueryKeys'
 
 export type WeatherProductStatusState = 'loading' | 'ready' | 'unavailable'
 
@@ -63,19 +67,33 @@ export interface UseWeatherProductStatusResult {
   readonly status: WeatherProductStatusState
   /** The confirmed site read; only set while `status` is `ready`. */
   readonly site: WeatherSiteDto | undefined
+  /** A zone that did NOT answer 404, safe to link to; undefined when none. */
+  readonly zoneSlug: string | undefined
 }
 
-/** `zoneSlug` undefined: nothing to ask (and the result is `unavailable`). */
+/** `candidates` undefined or empty: nothing to ask (and the result is `unavailable`). */
 export function useWeatherProductStatus(
-  zoneSlug: string | undefined,
+  candidates: readonly string[] | undefined,
   options: UseWeatherProductStatusOptions = {},
 ): UseWeatherProductStatusResult {
   const { exerciseId } = useExerciseContext()
   const queryClient = useQueryClient()
+
+  // Zones that answered a bare 404, for THIS candidate list (a new list starts clean).
+  const candidatesId = (candidates ?? []).join('|')
+  const [skip, setSkip] = useState<{ readonly id: string; readonly slugs: readonly string[] }>(
+    { id: candidatesId, slugs: [] },
+  )
+  const skipped = skip.id === candidatesId ? skip.slugs : []
+  if (skip.id !== candidatesId) setSkip({ id: candidatesId, slugs: [] })
+  const zoneSlug = candidates?.find(slug => !skipped.includes(slug))
   const enabled = zoneSlug !== undefined
 
+  // Disabled: an inert key of its own (never the home page's default-zone site key).
   const queryKey = useMemo(
-    () => weatherSiteKey(exerciseId, zoneSlug ?? null),
+    () => zoneSlug === undefined
+      ? ([...weatherReadKey(exerciseId), 'product-status', 'idle'] as const)
+      : weatherSiteKey(exerciseId, zoneSlug),
     [exerciseId, zoneSlug],
   )
 
@@ -125,14 +143,15 @@ export function useWeatherProductStatus(
     }
   }, [enabled, scheduler])
 
-  if (!enabled) return { status: 'unavailable', site: undefined }
-  // A bare 404 (the zone is gone) is DATA, believed only once confirmed.
+  if (!enabled) return { status: 'unavailable', site: undefined, zoneSlug: undefined }
+  // A bare 404 (the zone is gone) is DATA, believed only once confirmed: try the next zone.
   if (confirmation.confirmed && query.data?.status === 'not-found') {
-    return { status: 'unavailable', site: undefined }
+    setSkip({ id: candidatesId, slugs: [...skipped, zoneSlug] })
+    return { status: 'loading', site: undefined, zoneSlug: undefined }
   }
   if (confirmation.confirmed && query.data?.status === 'found') {
-    return { status: 'ready', site: query.data.data }
+    return { status: 'ready', site: query.data.data, zoneSlug }
   }
-  if (confirmation.failed) return { status: 'unavailable', site: undefined }
-  return { status: 'loading', site: undefined }
+  if (confirmation.failed) return { status: 'unavailable', site: undefined, zoneSlug }
+  return { status: 'loading', site: undefined, zoneSlug }
 }

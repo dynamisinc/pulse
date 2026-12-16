@@ -90,7 +90,7 @@ export function ProductPage({ product, zones, site, statusZoneSlug }: ProductPag
 
   const { payload } = product
   const row = site === null ? null : findProductRow(site.products, product)
-  const standing = productStanding({ product, row, scenarioNow })
+  const standing = productStanding({ product, row, siteConfirmed: site !== null, scenarioNow })
   const links = relatedLinks(product, row, site?.products ?? [])
   const zoneNames = zoneNamesFor(payload.zoneSlugs, zones)
   const revisions = visibleRevisions(product.revisions)

@@ -37,8 +37,6 @@ import {
 } from '@/features/channels'
 import { isForecastDto, isWeatherProductDto } from '../contract/guards'
 import type { ForecastDto, WeatherProductDto } from '../contract/types'
-// Mock mode: registers the product permalinks the site fixtures link to (a side effect).
-import '../mocks'
 
 export type WeatherProductReadStatus =
   | 'loading'

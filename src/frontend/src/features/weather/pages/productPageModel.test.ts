@@ -18,10 +18,10 @@ import {
 } from '@/features/weather/contract'
 import {
   findProductRow,
-  pickStatusZone,
   productStanding,
   relatedLinks,
   safeWeatherPermalink,
+  statusZoneCandidates,
   titleizeSlug,
   visibleRevisions,
   zoneNamesFor,
@@ -37,8 +37,12 @@ const asProduct = (row: WeatherSiteProductDto) => ({
 })
 type Row = WeatherSiteProductDto
 const ROWS = WEATHER_SITE_FIXTURE.products
-const standing = (row: Row | null, source: Row, now: Date | null) =>
-  productStanding({ product: asProduct(source), row, scenarioNow: now })
+const standing = (
+  row: Row | null,
+  source: Row,
+  now: Date | null,
+  siteConfirmed = row !== null,
+) => productStanding({ product: asProduct(source), row, siteConfirmed, scenarioNow: now })
 
 describe('productStanding with a confirmed row', () => {
   it('recomputes pending / active / expired from the window under a real clock', () => {
@@ -76,11 +80,12 @@ describe('productStanding with a confirmed row', () => {
       payload: { ...WEATHER_SITE_WARNING_PRODUCT.summary.payload, expiresScenarioTime: '2026-12-02T14:00:00Z' },
     }
     const row = WEATHER_SITE_WARNING_PRODUCT
-    expect(productStanding({ product: stretched, row, scenarioNow: NOW }).kind).toBe('expired')
+    expect(productStanding({ product: stretched, row, siteConfirmed: true, scenarioNow: NOW }).kind)
+      .toBe('expired')
   })
 })
 
-describe('productStanding without a row (never "in effect" for a product it cannot place)', () => {
+describe('productStanding without a row, no confirmed read (never "in effect")', () => {
   it('is unconfirmed when the window is open or the clock is unknown', () => {
     expect(standing(null, WEATHER_SITE_WARNING_PRODUCT, NOW).kind).toBe('unconfirmed')
     expect(standing(null, WEATHER_SITE_WARNING_PRODUCT, null).kind).toBe('unconfirmed')
@@ -90,6 +95,19 @@ describe('productStanding without a row (never "in effect" for a product it cann
   it('is expired once a real clock is past the expiry, and a notice for a cancel', () => {
     expect(standing(null, WEATHER_SITE_EXPIRED_PRODUCT, NOW).kind).toBe('expired')
     expect(standing(null, WEATHER_SITE_CANCEL_NOTICE_PRODUCT, NOW).kind).toBe('notice')
+  })
+})
+
+describe('productStanding with a confirmed read that does not list the product', () => {
+  it('is not-current (the server never leaves an in-force product off), never in effect', () => {
+    expect(standing(null, WEATHER_SITE_WARNING_PRODUCT, NOW, true).kind).toBe('not-current')
+    expect(standing(null, WEATHER_SITE_WARNING_PRODUCT, null, true).kind).toBe('not-current')
+    expect(standing(null, WEATHER_SITE_PENDING_PRODUCT, NOW, true).kind).toBe('not-current')
+  })
+
+  it('keeps EXPIRED and CANCELLATION NOTICE as they are', () => {
+    expect(standing(null, WEATHER_SITE_EXPIRED_PRODUCT, NOW, true).kind).toBe('expired')
+    expect(standing(null, WEATHER_SITE_CANCEL_NOTICE_PRODUCT, NOW, true).kind).toBe('notice')
   })
 })
 
@@ -162,11 +180,12 @@ describe('zones', () => {
     expect(zoneNamesFor(['harbor-point'], undefined)).toEqual(['Harbor Point'])
     expect(titleizeSlug('a--b')).toBe('A B')
   })
-  it('picks the first of the product zones that still exists', () => {
-    expect(pickStatusZone(['gone', 'harbor-point'], zones)).toBe('harbor-point')
-    expect(pickStatusZone(['gone'], zones)).toBeUndefined()
-    expect(pickStatusZone(['gone'], undefined)).toBe('gone')
-    expect(pickStatusZone([], zones)).toBeUndefined()
+  it('lists the candidate zones in order: those the list has, or all when it is unavailable', () => {
+    expect(statusZoneCandidates(['gone', 'harbor-point', 'kestrel-county-north'], zones))
+      .toEqual(['harbor-point', 'kestrel-county-north'])
+    expect(statusZoneCandidates(['gone'], zones)).toEqual([])
+    expect(statusZoneCandidates(['gone', 'harbor-point'], undefined)).toEqual(['gone', 'harbor-point'])
+    expect(statusZoneCandidates([], zones)).toEqual([])
   })
 })
 

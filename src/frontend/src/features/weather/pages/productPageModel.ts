@@ -12,10 +12,11 @@
  *       - otherwise pending / active / expired are recomputed from the window as instants, but
  *         ONLY when the caller has a real scenario clock (`scenarioNow` non-null); with none, the
  *         server's state stands. A wall-mirroring clock is NOT a scenario clock (COR-053).
- *     When the product's site row is NOT known (the status read failed, the zone is gone, the
- *     product is not in the listing) the page cannot know whether it was cancelled or replaced, so
- *     it claims nothing: `expired` when the window clearly ended, `notice` for a cancel, else
- *     `unconfirmed`. It NEVER says "in effect" for a product it could not place.
+ *     When there is no row: with a CONFIRMED site read the server does not list the product, which
+ *     means it is not in force now (`not-current`; `expired` / `notice` still win when the window
+ *     ended or it is a cancel). With NO confirmed read (failed, zone gone) the page cannot know
+ *     whether it was cancelled or replaced, so it claims nothing (`unconfirmed`). It NEVER says
+ *     "in effect" for a product it could not place.
  *  2. LINKS: "Replaced by / Cancelled by" (from the site row's `supersededBy`) and "Updates /
  *     Upgrades / Cancels" (from the payload's `supersedesPermalink`), by host-relative permalink
  *     only, with the other product's headline when the listing carries it.
@@ -41,6 +42,7 @@ export type StandingKind =
   | 'cancelled'
   | 'replaced'
   | 'notice'
+  | 'not-current'
   | 'unconfirmed'
 
 export interface ProductStanding {
@@ -56,14 +58,21 @@ export interface StandingInput {
       'productType' | 'action' | 'effectiveScenarioTime' | 'expiresScenarioTime'
     >
   }
-  /** This product's row in a CONFIRMED site read, or null (unknown: see the header). */
+  /** This product's row in the site read, or null (see `siteConfirmed`). */
   readonly row: WeatherSiteProductDto | null
+  /**
+   * A CONFIRMED site read of the product's zone was obtained. With no row, that means the server
+   * does not list the product: it is not in force now (see `productStanding`).
+   */
+  readonly siteConfirmed: boolean
   /** A real scenario instant, or null (no scenario clock: the server's state stands). */
   readonly scenarioNow: Date | null
 }
 
 /** Where `product` stands. */
-export function productStanding({ product, row, scenarioNow }: StandingInput): ProductStanding {
+export function productStanding(
+  { product, row, siteConfirmed, scenarioNow }: StandingInput,
+): ProductStanding {
   const { payload } = product
   if (row !== null) {
     // The item's own (freshly confirmed) payload and the row's server state / supersession.
@@ -93,7 +102,14 @@ export function productStanding({ product, row, scenarioNow }: StandingInput): P
   if (scenarioNow !== null && scenarioNow.getTime() >= Date.parse(payload.expiresScenarioTime)) {
     return { kind: 'expired', countdownMs: null }
   }
-  return { kind: 'unconfirmed', countdownMs: null }
+  // A confirmed read that does not list the product: the server's current group is never bounded
+  // (WeatherReadService step 1 loads every published, at-or-before-now product still in force or
+  // pending, and SiteOrder never caps the current group), so a product in force for this zone is
+  // always listed. Not listed therefore means NOT IN FORCE NOW: ended, cancelled or superseded
+  // past the historic cap of 10, or published after scenario now (a backward jump, D-03-4). That
+  // is a calm "not among the current alerts", never "in effect". Without a confirmed read the page
+  // cannot say either way: unconfirmed.
+  return { kind: siteConfirmed ? 'not-current' : 'unconfirmed', countdownMs: null }
 }
 
 /** The product's row in a site read: the same id AND permalink, else null. */
@@ -190,13 +206,17 @@ export function zoneNamesFor(
   return slugs.map(slug => zones?.find(zone => zone.slug === slug)?.name ?? titleizeSlug(slug))
 }
 
-/** The zone whose site read carries the product: the first of its zones that still exists. */
-export function pickStatusZone(
+/**
+ * The zones whose site read can carry the product, in the product's order: those the zones list
+ * still has, or all of them when the list is unavailable (the status hook then moves on past a
+ * zone that answers a bare 404).
+ */
+export function statusZoneCandidates(
   slugs: readonly string[],
   zones: readonly WeatherZoneDto[] | undefined,
-): string | undefined {
-  if (zones === undefined) return slugs[0]
-  return slugs.find(slug => zones.some(zone => zone.slug === slug))
+): string[] {
+  if (zones === undefined) return [...slugs]
+  return slugs.filter(slug => zones.some(zone => zone.slug === slug))
 }
 
 /** The revisions a participant sees: `update` and `correction`, oldest first (by number). */
