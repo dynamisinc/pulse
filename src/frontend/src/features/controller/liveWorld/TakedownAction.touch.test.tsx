@@ -21,14 +21,17 @@ import { mockPointer, restoreMatchMedia } from '../components/confirm/coarsePoin
 import { TakedownAction } from './TakedownAction'
 import type { LiveWorldPost } from './liveWorldModel'
 
-vi.mock('@/core/exerciseContext', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/core/exerciseContext')>()),
-  useExerciseContext: () => ({
-    exerciseId: 'ex-mock-0001',
-    exerciseName: 'Mock Exercise',
-    timeZone: 'America/New_York',
-  }),
-}))
+vi.mock('@/core/exerciseContext', async importOriginal => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    ...(await importOriginal<typeof import('@/core/exerciseContext')>()),
+    useExerciseContext: () => ({
+      exerciseId: 'ex-mock-0001',
+      exerciseName: 'Mock Exercise',
+      timeZone: 'America/New_York',
+    }),
+  })
+})
 vi.mock('../access/useCanControl', () => ({ useCanControl: vi.fn(() => true) }))
 vi.mock('../services/takedownService', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/takedownService')>()

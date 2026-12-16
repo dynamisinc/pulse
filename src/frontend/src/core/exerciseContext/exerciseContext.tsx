@@ -173,7 +173,6 @@ import { endRefreshCooldown } from '../services/api'
 import { ReconnectingState } from '../auth/ReconnectingState'
 import { httpStatusOf, signInPathForPage } from '../auth/reconnect'
 import { getAccessToken } from '../auth/tokenStore'
-import { resolveSession } from '../auth/sessionResolver'
 import { resolveExerciseContext } from './exerciseContextResolver'
 import type { ExerciseScope } from './exerciseContextResolver'
 
@@ -220,6 +219,11 @@ function shouldStayConnected(error: unknown): boolean {
 async function confirmOrgScope(error: unknown): Promise<boolean> {
   if (httpStatusOf(error) !== 404) return false
   try {
+    // Loaded lazily, only on this rare path: the provider sits ABOVE the session provider and
+    // otherwise has no business with the session resolver; a static import also changed module
+    // load order enough to defeat tests that mock the resolver (same pattern as `worldSync`'s
+    // lazy `api`).
+    const { resolveSession } = await import('../auth/sessionResolver')
     const session = await resolveSession()
     return (
       session.scope === 'org' &&
