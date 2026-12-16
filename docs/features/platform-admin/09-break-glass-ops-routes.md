@@ -30,8 +30,10 @@ behind their own secret (D9). Switching off the existing ops routes that write i
       under that switch, and that **the two secrets never cross**: the bootstrap secret opens no break-glass route and
       the break-glass secret opens no bootstrap route (tests both ways).
 - [ ] Each break-glass route is a `PreAuthAllowlist` entry (inventory test updated).
-- [ ] **`force` runs in one transaction:** the lifecycle pauses join the disable's `DbContext` transaction, so the
-      pauses, the disable and the audit commit together or not at all (test with an injected failure).
+- [ ] **`force` runs in one transaction:** each pause runs in its own exercise-scoped `PulseDbContext` that shares the
+      disable's `DbConnection` and transaction (`Database.UseTransaction`), so pauses, disable and audit commit together
+      or not at all; telemetry and SignalR pause broadcasts are emitted only after commit (test with an injected
+      failure: nothing paused, nothing broadcast).
 - [ ] Every successful break-glass call writes a `PlatformAuditEvent` (`ActorKind = opsSecret`, ticket, salted IP
       hash); wrong-secret attempts are aggregated in logs only (08).
 - [ ] `docs/OPERATE.md`: a **"Unexpected platform-admin disable"** response (re-enable the victims via ops; disable the

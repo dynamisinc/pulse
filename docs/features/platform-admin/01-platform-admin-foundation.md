@@ -44,9 +44,10 @@ kind **and** makes every one of those places closed by default. No routes yet.
         and a null principal (unchanged);
       - `ISessionIssuer.IssuePlatformAsync(platformAdminId, origin)` mints the 60-minute, no-refresh session and
         revokes the admin's earlier platform sessions in the same transaction, backed by a filtered unique index
-        `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL`; revoke before insert; the loser's unique violation →
-        `409 platform-session-conflict` with its `uti` rolled back (test: two concurrent mints leave one live
-        session and the loser can retry);
+        `Sessions(PlatformAdminId) WHERE PlatformAdminId IS NOT NULL AND RevokedAt IS NULL`; revoke (stamping every
+        unrevoked platform row of the admin, expired included) before insert; the loser's unique violation →
+        `409 platform-session-conflict` with its `uti` rolled back. Tests: two concurrent mints leave one live
+        session and the loser can retry; **two live customer sessions still coexist** after the migration;
         refresh of a platform session → 401.
 - [ ] **`ConsumedEntraTokens`** table (`Uti` unique, `ExpiresAt` = token `exp` + skew) with a purge of rows past
       `ExpiresAt` only; used by 02 and 06/07.

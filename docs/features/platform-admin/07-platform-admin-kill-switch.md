@@ -16,8 +16,8 @@ suspected compromised, another platform admin cuts them off at once.
       (`IssuedByPlatformAdminId`); audit `platform.admin.disabled`. Test: the target's next request is refused by the
       standing check (01); a request already past it completes.
 - [ ] Refused: self (409 `cannot-disable-self`); already disabled (409); unknown id → 404. Disables run under an update
-      lock on the enabled set, so two admins disabling each other at once cannot leave zero enabled (the second
-      fails as `cannot-disable-self` after the first commits: the actor is no longer enabled). D13.
+      lock on the enabled set and **re-read the actor's `DisabledAt` under it** (`409 actor-disabled`), so two admins
+      disabling each other at once leave exactly one enabled (concurrent test with a barrier). D13.
 - [ ] **Cap:** 1 admin disable per actor per rolling hour, counted atomically → 429.
 - [ ] `POST /api/platform/admins/{id}/enable {reason}` with step-up → clears the flag, audited; sessions not restored.
 - [ ] No route creates a `PlatformAdmin` (route-table test).

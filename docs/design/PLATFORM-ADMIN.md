@@ -90,8 +90,11 @@ Organization (customer tenant)              ← unchanged; gains DisabledAt (§6
   arm: `{ world: 'platform', scope: 'platform', role: 'platformAdmin' }` (§9).
 - **60-minute absolute lifetime, no refresh token, one live session per admin.** Renewal is a new exchange with
   a fresh Entra token (§4). A successful exchange revokes that admin's earlier platform sessions; a filtered
-  unique index on `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` makes "one" a database guarantee, so two
-  racing exchanges cannot both leave a live session. The revoke runs before the insert in the same transaction;
+  unique index on `Sessions(PlatformAdminId) WHERE PlatformAdminId IS NOT NULL AND RevokedAt IS NULL` makes "one"
+  a database guarantee, so two racing exchanges cannot both leave a live session. (The `IS NOT NULL` term matters:
+  SQL Server treats NULLs as equal in a unique index, so without it every customer session would collide.) The
+  revoke runs before the insert in the same transaction and stamps **every** unrevoked platform row of that
+  admin, expired ones included (natural expiry does not set `RevokedAt`);
   the losing racer's unique violation maps to `409 platform-session-conflict` (its `uti` consumption rolls back,
   so the client simply retries).
 - **No path between scopes.** No route switches a platform session into org or exercise scope, and no customer
@@ -165,8 +168,9 @@ The first platform admin is whoever Dynamis IT assigns the role to. Until the En
 
 - A platform admin cannot disable themselves (409 `cannot-disable-self`), so at least one enabled admin (the
   actor) always remains; at most **1 admin disable per actor per rolling hour** (429), counted atomically, with
-  step-up. In a two-person team either admin can therefore cut off the other, which is the point of the kill
-  switch; the price is that a compromised admin can cut off the honest one, and recovery is ops (D13, T20). Ops
+  step-up. Under the update lock the service **re-reads the actor's own `DisabledAt`** and refuses with
+  `409 actor-disabled` if it is set, so two admins disabling each other at once leave exactly one enabled. In a
+  two-person team either admin can therefore cut off the other, which is the point of the kill switch; the price is that a compromised admin can cut off the honest one, and recovery is ops (D13, T20). Ops
   can do all of these. Every `platform.admin.disabled`
   pages the Dynamis ops group (§8.3); the response to an unexpected one is the ops re-enable in the runbook
   (story 09) and, if a takeover is suspected, ops disabling the actor.
@@ -241,10 +245,14 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   from that static web app, if it gives the API an unforgeable signal; (2) Azure Front Door in front of both,
   with an App Service access restriction on the `AzureFrontDoor.Backend` service tag **plus** validation of
   `X-Azure-FDID` against this Front Door's id; (3) a private endpoint. The framework's forwarded-headers middleware
-  trusts only by peer address, so story 03 adds a small **custom host middleware**, placed before
-  `UseExerciseResolution`, the platform-host middleware and session authentication: when the verified signal is
-  present it copies `X-Forwarded-Host` into `Request.Host`; when it is absent or wrong it **deletes**
-  `X-Forwarded-Host`, so nothing downstream ever sees it. (`AllowedHosts` stays `*`: exercise hostnames are
+  trusts only by peer address, so story 03 adds a small **custom host middleware**, placed right after
+  `UsePulseForwardedHeaders` (client address first) and before `UseCors`, exercise resolution, the platform-host
+  middleware and session authentication. It applies to **every** host, because behind the SWA linked backend
+  customer exercise hosts arrive the same way: when the verified signal is present it copies `X-Forwarded-Host`
+  into `Request.Host`; when it is absent or wrong it **deletes** `X-Forwarded-Host`, so nothing downstream ever
+  sees it. That makes `X-Forwarded-Host` a COR-001 scope input **only** behind the verified signal; the
+  TrustedProxy slice's comment saying it is never honoured is updated with it, and a test shows customer exercise
+  resolution is unchanged apart from where the host comes from. (`AllowedHosts` stays `*`: exercise hostnames are
   database-driven, so a static list would break every customer host.) **Fail closed at startup:** if
   `PlatformConsole:Host` is set and no trust signal is configured, the platform routes are forced to 404 and a
   startup error is logged; a test covers it (D12).
@@ -262,9 +270,11 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   exercise resolves there either (§2.3 item 5).
 - **CORS:** none. The platform console works only after #322 (same origin), because before it the API never
   sees the platform host and every platform route is a 404. No CORS rule is added for the platform origin.
-- **Middleware order:** trusted-host middleware → exercise resolution → platform-host path allow-list →
-  session authentication → platform pre-authorization 404 → `UseAuthorization`. (With no CORS for the platform
-  origin there is no preflight to let through.)
+- **Middleware order:** `UsePulseForwardedHeaders` → trusted-host middleware → `UseCors` → **platform-host path
+  allow-list** (with its own per-IP limiter, since `UseRateLimiter` runs after authorization) → exercise
+  resolution (skipped on the platform host) → session authentication → platform pre-authorization 404 →
+  `UseAuthorization` → `UseRateLimiter`. Story 03's pipeline test pins it. (With no CORS for the platform origin
+  there is no preflight to let through.)
 - **Ordering.** The API stories are inert until `PlatformConsole:Host` is set; the console deploys only after
   #322 and the forwarded-host work.
 
@@ -439,7 +449,10 @@ reserved-host refusal; P3 foreign-org; the DTO allow-lists; and the route-table 
     stub when the admin has never signed in; may disable the last admin;
   - `POST /api/ops/organizations/{slug}/disable {reason, confirmSlug, ticket, force?}` and `…/enable`. `force`
     is accepted **only here**: it first pauses each live exercise as a **system** actor (normal lifecycle
-    telemetry, `reason: org-disabled`).
+    telemetry, `reason: org-disabled`). `PulseDbContext` captures one exercise scope in its constructor, so the
+    pauses run in **per-exercise contexts sharing one `DbConnection` and transaction** (`Database.UseTransaction`)
+    with the disable; lifecycle telemetry and SignalR broadcasts are emitted **after commit**, so a rollback
+    announces nothing.
 - **The other in-tenant ops routes get an off switch: #911.** `bootstrap-exercise`, `seed-engine-content` and
   `bind-participant-persona` write inside customer exercises with only the bootstrap secret. An
   environment-name gate won't do, because UAT runs as `Production`. #911 adds an explicit fail-closed switch, off
@@ -491,7 +504,7 @@ signal; random noise is not).
 | **EF migration** `PlatformAdminFoundation` | `PlatformAdmins` (unique `(EntraTenantId, EntraObjectId)`); `Sessions.PlatformAdminId` + the shape check constraint; `PlatformAuditEvents` + `DENY UPDATE, DELETE` to the app principal; `Organizations.DisabledAt`, `DisabledReason`, `DisabledByKind`, `DisabledByPlatformAdminId`; `CredentialTokens.IssuedByPlatformAdminId`. Hand-written SQL in `EXEC`; reversible `Down`; no backfill |
 | **Frozen shared type** | `SessionDto` / frontend `Session`: third arm `{world: 'platform', scope: 'platform', role: 'platformAdmin'}`; `isSessionRole` accepts it only in that combination. Posted on the feature issue before story 01 merges |
 | **Guards** (§2.3) | fallback policy + `PlatformSession` policy; `HolderPermits` kind branch + org standing; exhaustive `WorldOf`/scope; hub kind allow-list; reserved hosts; `ISessionIssuer` org check |
-| **EF migration** (cont.) | `ConsumedEntraTokens` (`Uti` unique, `ExpiresAt`); filtered unique index `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` |
+| **EF migration** (cont.) | `ConsumedEntraTokens` (`Uti` unique, `ExpiresAt`); filtered unique index `Sessions(PlatformAdminId) WHERE PlatformAdminId IS NOT NULL AND RevokedAt IS NULL` |
 | **Program.cs** | `AddPlatformAdmin()`, the platform-host path allow-list and the pre-authorization platform middleware (both before `UseAuthorization`), `MapPlatformGroup()`, the break-glass routes, forwarded-host settings; in the wiring commit |
 | **App.tsx** | host switch: on the platform host mount only the platform tree |
 | **Config** | `PlatformConsole:{Host, Entra:TenantId, Entra:ApiAppId, Entra:SpaClientId, Entra:RequiredAppRole, Entra:MfaAuthContext, Entra:StepUpAuthContext}`, `Authentication:BreakGlass:Secret` (Key Vault), the host trust signal (D12: SWA signal, or Front Door id); frontend `VITE_PLATFORM_HOST` (checked against the backend's at startup through `GET /api/platform-config`, a host-bound public route returning only the host and client id), `VITE_PLATFORM_ENTRA_CLIENT_ID`, `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE` |
@@ -606,6 +619,14 @@ custom host middleware that deletes an untrusted `X-Forwarded-Host` (§5.2) · 4
 instance count pinned to 1 (T12) · 8 middleware order; pre-#322 CORS removed (§5.2) · 9 `uti` expiry, read-model
 projection rule, lifecycle in the caller's transaction (§4.1, §7.2, story 09) · 10 stale T15, §9 and story 12
 text · 11 #911 assumption → D14, T10 residual, `PreAuthAllowlist` entries (stories 02, 03, 09).
+
+**Sonnet re-review of `98f79333` (2026-12-16): 3 Medium, 4 Low, all accepted and folded.** 1 the one-session index
+needed `PlatformAdminId IS NOT NULL` (it would have broken every second customer session) and the revoke must
+stamp expired rows (§2.2) · 2 `force` pauses in per-exercise contexts on one shared transaction, broadcasts
+after commit (§8.1) · 3 the kill switch re-reads the actor under the lock, `actor-disabled` (§3.3) · 4 the
+trusted-host middleware applies to all hosts and makes `X-Forwarded-Host` a scope input only behind the signal
+(§5.2) · 5 exercise resolution skipped on the platform host; allow-list before it · 6 full middleware order ·
+7 per-IP limiter on the platform-host middleware (§5.2).
 
 ---
 
