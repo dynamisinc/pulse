@@ -274,9 +274,12 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             return;
         }
 
-        // CR-1: the target's alert is cleared only once the item carries the alert it should. When the item is gone the
-        // target converges on its own (an un-superseded target in force gets its alert back).
-        var holdFor = !gone && selfOutcome == WeatherAlertConverger.Outcome.Missing ? item.Id : (Guid?)null;
+        // CR-1, along the whole chain (fresh-review CR-1): the target's alert is cleared only once every product on its
+        // supersession path to the in-force head carries the alert it should — including this item, and the head when the
+        // item is a revised middle link. When the item is gone the target converges on its own (an un-superseded target in
+        // force gets its alert back).
+        var holdFor = await converger.HoldForAsync(snapshot, target, now, missing: null)
+            ?? (!gone && selfOutcome == WeatherAlertConverger.Outcome.Missing ? item.Id : null);
         await converger.ConvergeAsync(snapshot, target, now, gone: false, holdFor);
     }
 

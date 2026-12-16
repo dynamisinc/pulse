@@ -2,11 +2,13 @@ namespace Pulse.WebApi.Features.Weather.Delivery;
 
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Weather.Read;
 
 /// <summary>
@@ -25,25 +27,38 @@ using Pulse.WebApi.Features.Weather.Read;
 /// <para>
 /// <b>What it changes.</b> Exactly the converger's rule, under the exercise's <see cref="WeatherAlertLifecycleGate"/> (so it
 /// never interleaves with a lifecycle step): products in force that request an alert get it (raised first, then any wrong
-/// one cleared); retracted, deleted, superseded, cancelled products lose theirs (a superseded product keeps its alert while its
-/// superseder still lacks one); a product the site cannot see after a backward jump is left alone (D-03-4). Idempotent: a
+/// one cleared); retracted, deleted, superseded, cancelled products lose theirs (a superseded product keeps its alert while any
+/// product on its chain up to the in-force head still lacks one); a product the site cannot see after a backward jump is left alone (D-03-4). Idempotent: a
 /// product that carries its alert is never raised again, so a second sweep changes nothing.
 /// </para>
 /// <para>
-/// <b>Bounded.</b> Per exercise: the in-force set (published, unexpired: story 03's never-dropped set), the sources of active
-/// weather alerts, their superseders, and one status read for the alert sources the site does not list. The clears and raises
+/// <b>Bounded.</b> Per exercise: one read of the active weather alerts (shared by every product's convergence), the in-force
+/// set (published, unexpired: story 03's never-dropped set), the snapshot with its superseders up to each chain's head, and one
+/// status read for the alert sources the site does not list. The clears and raises
 /// are attributed to <c>controller</c> / <c>weather-lifecycle</c> (staff-only telemetry).
 /// </para>
 /// <para>
 /// <b>Cadence.</b> Every 15 seconds (first sweep one interval after start-up), doubling per consecutive failed sweep up to five
 /// minutes: a missing warning alert is back within a quarter of a minute, at the cost of a few small indexed queries per
-/// running exercise. An exercise whose clock is not running on this host is skipped (nothing to judge "in force" against).
+/// running exercise. An exercise whose clock is not running on this host is skipped (nothing to judge "in force" against), and
+/// so is one that is over (<see cref="IsSwept"/>).
+/// </para>
+/// <para>
+/// <b>Exactly one instance (W-2).</b> The gate is per process: with more than one instance, set <see cref="EnabledKey"/> to
+/// <c>false</c> on all but one.
 /// </para>
 /// </remarks>
 public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
 {
     /// <summary>The time between sweeps.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The configuration key that switches the background loop off (fresh-review W-2). Default <c>true</c>. With more than one
+    /// App Service instance, set it to <c>false</c> on every instance but ONE: the sweep must run on exactly one instance,
+    /// because the lifecycle gate is per process and two sweeps could otherwise interleave (raise and clear in turn).
+    /// </summary>
+    public const string EnabledKey = "Weather:AlertSweep:Enabled";
 
     /// <summary>The longest back-off after consecutive failed sweeps.</summary>
     public static readonly TimeSpan MaxFailureBackoff = TimeSpan.FromMinutes(5);
@@ -53,6 +68,7 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
     private readonly WeatherAlertLifecycleGate _gate;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WeatherAlertReconcileSweeper> _logger;
+    private readonly bool _enabled;
 
     // The last failure logged per exercise, so a persistent fault is logged once, not every sweep.
     private readonly ConcurrentDictionary<Guid, string> _exerciseFailures = new();
@@ -63,13 +79,16 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
     /// <param name="gate">The per-exercise lifecycle gate.</param>
     /// <param name="timeProvider">The server wall clock (paces the loop only).</param>
     /// <param name="logger">Diagnostics (ids only).</param>
+    /// <param name="configuration">Read for <see cref="EnabledKey"/> (absent: enabled).</param>
     public WeatherAlertReconcileSweeper(
         IServiceScopeFactory scopeFactory,
         IExerciseClock clock,
         WeatherAlertLifecycleGate gate,
         TimeProvider timeProvider,
-        ILogger<WeatherAlertReconcileSweeper> logger)
+        ILogger<WeatherAlertReconcileSweeper> logger,
+        IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(gate);
@@ -80,6 +99,7 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         _gate = gate;
         _timeProvider = timeProvider;
         _logger = logger;
+        _enabled = configuration.GetValue(EnabledKey, defaultValue: true);
     }
 
     /// <summary>
@@ -110,7 +130,20 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
                     && alert.DeletedAt == null
                     && alert.ExerciseId != Guid.Empty)
                 .Select(alert => alert.ExerciseId);
-            exerciseIds = await withProducts.Union(withAlerts).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+            var candidates = await withProducts.Union(withAlerts).Distinct().ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            // Only exercises that are not over (fresh-review query cost): completed, archived, unknown or missing are skipped,
+            // so a finished run costs nothing and its alert bar stays exactly as it ended.
+            var statuses = candidates.Count == 0
+                ? []
+                : await db.Exercises
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(exercise => candidates.Contains(exercise.Id))
+                    .Select(exercise => new { exercise.Id, exercise.Status })
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            exerciseIds = [.. statuses.Where(exercise => IsSwept(exercise.Status)).Select(exercise => exercise.Id)];
         }
 
         foreach (var failed in _exerciseFailures.Keys)
@@ -151,6 +184,17 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
     }
 
     /// <summary>
+    /// Whether an exercise in <paramref name="status"/> is swept: <c>build</c>, <c>staged</c>, <c>live</c> and <c>paused</c>
+    /// (and their legacy literals). <c>completed</c> and <c>archived</c> are over; an unknown literal fails closed (not swept).
+    /// </summary>
+    /// <param name="status">The stored lifecycle literal.</param>
+    /// <returns><c>true</c> when the sweep looks at the exercise.</returns>
+    public static bool IsSwept(string? status) =>
+        ExerciseLifecycleStates.TryParse(status, out var state)
+        && state is ExerciseLifecycleStates.Build or ExerciseLifecycleStates.Staged
+            or ExerciseLifecycleStates.Live or ExerciseLifecycleStates.Paused;
+
+    /// <summary>
     /// Converges ONE exercise's weather alerts on its site, inside that exercise's own scope and gate.
     /// </summary>
     /// <param name="exerciseId">The exercise (server-resolved; never a client value).</param>
@@ -183,6 +227,12 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!_enabled)
+        {
+            LogSweepDisabled();
+            return;
+        }
+
         // Never sweep inline in the host's start-up: the first sweep waits one interval.
         await Task.Yield();
         var consecutiveFailures = 0;
@@ -260,7 +310,11 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         };
         var converger = new WeatherAlertConverger(db, raiser, caller, notes: null, _logger);
 
-        var ids = await WeatherAlertConverger.SweepIdsAsync(db, now).ConfigureAwait(false);
+        // The exercise's active weather alerts, read ONCE for the whole sweep (fresh-review query cost); the converger and
+        // the "had anything to clear" checks below both read them from memory.
+        var activeSources = (await converger.PreloadActiveAsync(now).ConfigureAwait(false)).ToHashSet();
+        var ids = await WeatherAlertConverger.InForceCandidateIdsAsync(db, now).ConfigureAwait(false);
+        ids.UnionWith(activeSources);
         if (ids.Count == 0)
         {
             return 0;
@@ -271,7 +325,7 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
 
         // The alert sources the site does not list: gone (retracted, deleted) loses its alert; still published but hidden
         // (after a backward jump, or a disabled outlet) is left alone (D-03-4).
-        var unlisted = ids.Where(id => !listed.Contains(id)).ToList();
+        var unlisted = ids.Where(id => !listed.Contains(id) && activeSources.Contains(id)).ToList();
         var published = unlisted.Count == 0
             ? []
             : (await db.ContentItems
@@ -299,17 +353,21 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
             }
         }
 
+        // A product that is no longer in force keeps its alert while ANY product on its supersession path to the in-force
+        // head still lacks the alert it should carry (fresh-review CR-1): that alert may be the last one the chain has.
         foreach (var product in resolved.Where(product => !WeatherSiteResolver.IsInForce(product)))
         {
             var id = product.Candidate.Source.Item.Id;
-            var supersededBy = product.SupersededBy?.Source.Item.Id;
-            var hold = supersededBy is { } by && missing.Contains(by) ? supersededBy : null;
-            changed += await ClearCountAsync(db, converger, snapshot, id, now, gone: false, hold).ConfigureAwait(false);
+            if (activeSources.Contains(id))
+            {
+                var hold = await converger.HoldForAsync(snapshot, id, now, missing).ConfigureAwait(false);
+                changed += Count(await converger.ConvergeAsync(snapshot, id, now, gone: false, hold).ConfigureAwait(false));
+            }
         }
 
-        foreach (var id in unlisted.Where(id => !published.Contains(id)))
+        foreach (var id in unlisted.Where(id => activeSources.Contains(id) && !published.Contains(id)))
         {
-            changed += await ClearCountAsync(db, converger, snapshot, id, now, gone: true, hold: null).ConfigureAwait(false);
+            changed += Count(await converger.ConvergeAsync(snapshot, id, now, gone: true).ConfigureAwait(false));
         }
 
         if (changed > 0)
@@ -320,37 +378,8 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         return changed;
     }
 
-    /// <summary>Converges a product that should carry no alert; counts it when it had active alerts to clear.</summary>
-    private static async Task<int> ClearCountAsync(
-        PulseDbContext db,
-        WeatherAlertConverger converger,
-        WeatherAlertSnapshot snapshot,
-        Guid id,
-        DateTimeOffset now,
-        bool gone,
-        Guid? hold)
-    {
-        var before = await ActiveCountAsync(db, id, now).ConfigureAwait(false);
-        if (before == 0)
-        {
-            return 0;
-        }
-
-        await converger.ConvergeAsync(snapshot, id, now, gone, hold).ConfigureAwait(false);
-        return await ActiveCountAsync(db, id, now).ConfigureAwait(false) < before ? 1 : 0;
-    }
-
-    private static Task<int> ActiveCountAsync(PulseDbContext db, Guid id, DateTimeOffset now) =>
-        db.ChannelAlerts
-            .AsNoTracking()
-            .CountAsync(
-                alert => alert.SourceContentId == id
-                    && alert.SourceChannel == ChannelVocabulary.Weather
-                    && alert.ClearedScenarioTime == null
-                    && (alert.ExpiresScenarioTime == null || alert.ExpiresScenarioTime > now),
-                CancellationToken.None);
-
-    private static int Count(WeatherAlertConverger.Outcome outcome) => outcome == WeatherAlertConverger.Outcome.Raised ? 1 : 0;
+    private static int Count(WeatherAlertConverger.Outcome outcome) =>
+        outcome is WeatherAlertConverger.Outcome.Raised or WeatherAlertConverger.Outcome.Cleared ? 1 : 0;
 
     [LoggerMessage(
         EventId = 7560,
@@ -369,6 +398,12 @@ public sealed partial class WeatherAlertReconcileSweeper : BackgroundService
         Level = LogLevel.Warning,
         Message = "Weather alert sweep skipped exercise {ExerciseId} this time: its lifecycle gate was busy.")]
     private partial void LogExerciseBusy(Guid exerciseId);
+
+    [LoggerMessage(
+        EventId = 7564,
+        Level = LogLevel.Information,
+        Message = "Weather alert sweep is switched off on this instance (Weather:AlertSweep:Enabled = false).")]
+    private partial void LogSweepDisabled();
 
     [LoggerMessage(
         EventId = 7563,

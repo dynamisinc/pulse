@@ -29,6 +29,9 @@ internal sealed class AlertScript
 
     public int FailNextRaises { get; set; }
 
+    /// <summary>The next N raises COMMIT and then throw (a store that wrote the row but lost the reply).</summary>
+    public int ThrowAfterNextRaises { get; set; }
+
     public Func<AlertRaise, Task>? BeforeRaise { get; set; }
 }
 
@@ -53,7 +56,14 @@ internal sealed class ScriptedAlertRaiser(IAlertRaiser inner, AlertScript script
             throw new InvalidOperationException("alert store blip");
         }
 
-        return await inner.RaiseAsync(raise, caller, cancellationToken);
+        var raised = await inner.RaiseAsync(raise, caller, cancellationToken);
+        if (script.ThrowAfterNextRaises > 0)
+        {
+            script.ThrowAfterNextRaises--;
+            throw new InvalidOperationException("alert store reply lost");
+        }
+
+        return raised;
     }
 
     public Task<bool> ClearAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>

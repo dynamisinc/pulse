@@ -22,8 +22,8 @@ using Pulse.WebApi.Features.Weather.Read;
 /// only once the raise worked (fresh-review CR-A), so a failed raise never leaves the product with none.</description></item>
 /// <item><description>A product that is gone (retracted, deleted) carries none.</description></item>
 /// <item><description>A product the site shows but not in force (superseded, cancelled, expired) carries none, except that a
-/// superseded product keeps its alert while its superseder still lacks the one it should carry (CR-1: a stale watch is
-/// better than an empty bar).</description></item>
+/// superseded product keeps its alert while any product on its supersession path to the in-force head still lacks the one it
+/// should carry (CR-1, along the whole chain: <see cref="HoldForAsync"/>; a stale watch is better than an empty bar).</description></item>
 /// <item><description>A product the site cannot see right now (published after scenario now after a backward jump, or in a
 /// disabled outlet) is left exactly as it is (D-03-4: alerts already raised stay).</description></item>
 /// </list>
@@ -44,6 +44,10 @@ internal sealed partial class WeatherAlertConverger
     private readonly ContentCaller _caller;
     private readonly ContentPublishNotes? _notes;
     private readonly ILogger _logger;
+
+    // The exercise's active weather alerts by source product, when preloaded for a sweep (one read per exercise per sweep);
+    // null: each product reads its own.
+    private Dictionary<Guid, List<ActiveAlert>>? _active;
 
     /// <summary>Creates a converger for one unit of work.</summary>
     /// <param name="db">The scope's context (its exercise already set).</param>
@@ -79,6 +83,9 @@ internal sealed partial class WeatherAlertConverger
 
         /// <summary>It should carry an alert and still does not (the raise failed twice); nothing was cleared.</summary>
         Missing,
+
+        /// <summary>It should carry none (or a different one it already carries) and its stale alert(s) were cleared now.</summary>
+        Cleared,
     }
 
     /// <summary>The note when a superseded product's alert was left up because its superseder has no alert yet.</summary>
@@ -101,11 +108,40 @@ internal sealed partial class WeatherAlertConverger
     /// <param name="now">Scenario now (null: nothing is time-resolved).</param>
     /// <param name="visibleAnyTime">One product kept even when published after now (a restore, M-3).</param>
     /// <returns>The rows and their resolved states.</returns>
+    /// <remarks>
+    /// The view is CLOSED under supersession (fresh-review CR-1): every product that supersedes a resolved one is resolved too,
+    /// up to the in-force head of each chain, so <see cref="HoldForAsync"/> can walk the whole path. Chains are short; the
+    /// walk is bounded at <see cref="MaxChainRounds"/> extra reads.
+    /// </remarks>
     public static async Task<WeatherAlertSnapshot> LoadAsync(
         PulseDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset? now, Guid? visibleAnyTime)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(ids);
+        var all = new HashSet<Guid>(ids);
+        for (var round = 0; ; round++)
+        {
+            var snapshot = await LoadOnceAsync(db, all, now, visibleAnyTime);
+            var more = snapshot.Resolved
+                .Select(product => product.SupersededBy?.Source.Item.Id)
+                .OfType<Guid>()
+                .Where(id => !all.Contains(id))
+                .ToList();
+            if (more.Count == 0 || round >= MaxChainRounds)
+            {
+                return snapshot;
+            }
+
+            all.UnionWith(more);
+        }
+    }
+
+    /// <summary>The most extra reads <see cref="LoadAsync"/> makes to follow supersession chains to their heads.</summary>
+    public const int MaxChainRounds = 16;
+
+    private static async Task<WeatherAlertSnapshot> LoadOnceAsync(
+        PulseDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset? now, Guid? visibleAnyTime)
+    {
 
         // The listed ids are read without the "published at or before now" bound and then filtered here, so the one item
         // being restored can be kept even if it is not visible yet; its superseders stay bounded (only visible ones count).
@@ -130,43 +166,92 @@ internal sealed partial class WeatherAlertConverger
     }
 
     /// <summary>
-    /// The ids the sweep looks at (bounded, story 03's rule): every published product whose stored expiry is after now or does
-    /// not read (the in-force set, never bounded by a count), plus every product that still has an active weather alert.
+    /// Loads the exercise's active (uncleared, unexpired) weather alerts ONCE (a sweep, fresh-review query cost), so each
+    /// product's convergence reads them from memory. Safe because a product's clears and raises touch only its own alerts,
+    /// and every product is converged at most once per sweep.
     /// </summary>
-    /// <param name="db">The scope's context.</param>
     /// <param name="now">Scenario now.</param>
-    /// <returns>The ids.</returns>
-    public static async Task<HashSet<Guid>> SweepIdsAsync(PulseDbContext db, DateTimeOffset now)
+    /// <returns>The source product ids that have an active weather alert.</returns>
+    public async Task<IReadOnlyCollection<Guid>> PreloadActiveAsync(DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(db);
-        var ids = (await ReadRowsAsync(db, WeatherCandidateQueries.ProductSource(db, now), now))
-            .Where(row => WeatherCandidateQueries.KeepProductRow(row.PayloadJson, now))
-            .Select(row => row.Id)
-            .ToHashSet();
-        foreach (var source in await ActiveSourcesAsync(db, now))
-        {
-            ids.Add(source);
-        }
-
-        return ids;
-    }
-
-    /// <summary>The sources of the exercise's active (uncleared, unexpired) weather alerts.</summary>
-    /// <param name="db">The scope's context.</param>
-    /// <param name="now">Scenario now.</param>
-    /// <returns>Their source product ids.</returns>
-    public static async Task<List<Guid>> ActiveSourcesAsync(PulseDbContext db, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(db);
-        return await db.ChannelAlerts
+        var rows = await _db.ChannelAlerts
             .AsNoTracking()
             .Where(alert => alert.SourceChannel == ChannelVocabulary.Weather
                 && alert.SourceContentId != null
                 && alert.ClearedScenarioTime == null
                 && (alert.ExpiresScenarioTime == null || alert.ExpiresScenarioTime > now))
-            .Select(alert => alert.SourceContentId!.Value)
-            .Distinct()
+            .Select(alert => new
+            {
+                Source = alert.SourceContentId!.Value,
+                Alert = new ActiveAlert(alert.Id, alert.Severity, alert.Headline, alert.ExpiresScenarioTime),
+            })
             .ToListAsync(CancellationToken.None);
+        _active = rows.GroupBy(row => row.Source).ToDictionary(group => group.Key, group => group.Select(row => row.Alert).ToList());
+        return _active.Keys;
+    }
+
+    /// <summary>
+    /// The ids of every published product whose stored expiry is after now or does not read: story 03's in-force set, never
+    /// bounded by a count (the sweep adds the sources of active alerts to it).
+    /// </summary>
+    /// <param name="db">The scope's context.</param>
+    /// <param name="now">Scenario now.</param>
+    /// <returns>The ids.</returns>
+    public static async Task<HashSet<Guid>> InForceCandidateIdsAsync(PulseDbContext db, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return (await ReadRowsAsync(db, WeatherCandidateQueries.ProductSource(db, now), now))
+            .Where(row => WeatherCandidateQueries.KeepProductRow(row.PayloadJson, now))
+            .Select(row => row.Id)
+            .ToHashSet();
+    }
+
+    /// <summary>
+    /// <b>The CR-1 hold, along the whole supersession chain (fresh-review CR-1) — the ONE rule both the observer and the sweep
+    /// use.</b> Walks <c>SupersededBy</c> from <paramref name="productId"/> towards the in-force head of its chain and returns the
+    /// first product on that path that still lacks the alert it should carry. While one exists, <paramref name="productId"/>'s
+    /// alert must stay up: it may be the last alert the chain has. Null when nothing on the path lacks its alert.
+    /// </summary>
+    /// <param name="snapshot">The site's view.</param>
+    /// <param name="productId">The not-in-force product whose alert would be cleared.</param>
+    /// <param name="now">Scenario now.</param>
+    /// <param name="missing">
+    /// The sweep's set: every in-force product was converged first, so exactly these still lack their alert. Null (the
+    /// observer): each in-force product on the path is checked against a fresh read of its active alerts.
+    /// </param>
+    /// <returns>The product that holds the clear, or null.</returns>
+    public async Task<Guid?> HoldForAsync(WeatherAlertSnapshot snapshot, Guid productId, DateTimeOffset? now, IReadOnlySet<Guid>? missing)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var byId = snapshot.Resolved.ToDictionary(product => product.Candidate.Source.Item.Id);
+        var seen = new HashSet<Guid> { productId };
+        var next = byId.TryGetValue(productId, out var start) ? start.SupersededBy?.Source.Item.Id : null;
+        while (next is { } id && seen.Add(id) && byId.TryGetValue(id, out var link))
+        {
+            if (missing is not null ? missing.Contains(id) : await LacksAlertAsync(snapshot, link, now))
+            {
+                return id;
+            }
+
+            next = link.SupersededBy?.Source.Item.Id;
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether an in-force product asks for an alert and does not carry exactly that one (fresh read).</summary>
+    private async Task<bool> LacksAlertAsync(WeatherAlertSnapshot snapshot, WeatherResolvedProduct link, DateTimeOffset? now)
+    {
+        var id = link.Candidate.Source.Item.Id;
+        if (!WeatherSiteResolver.IsInForce(link)
+            || snapshot.Rows.FirstOrDefault(candidate => candidate.Id == id) is not { } row
+            || Read(row.PayloadJson) is not { } product
+            || WeatherDeliveryRules.DesiredAlert(product, now) is not { } desired)
+        {
+            return false;
+        }
+
+        return Matching(await ReadActiveAsync(id, now), desired, row) is null;
     }
 
     /// <summary>
@@ -177,8 +262,8 @@ internal sealed partial class WeatherAlertConverger
     /// <param name="now">Scenario now.</param>
     /// <param name="gone">The product is retracted or deleted: it carries no alert.</param>
     /// <param name="holdClearsFor">
-    /// When set, the superseding product that still lacks its alert: a not-in-force product's alert is kept, logged and
-    /// reported (CR-1).
+    /// When set, the product on this one's supersession path that still lacks its alert (<see cref="HoldForAsync"/>): a
+    /// not-in-force product's alert is kept, logged and reported (CR-1).
     /// </param>
     /// <returns>What it did.</returns>
     public async Task<Outcome> ConvergeAsync(
@@ -199,44 +284,17 @@ internal sealed partial class WeatherAlertConverger
             desired = WeatherDeliveryRules.DesiredAlert(product, now);
         }
 
-        // The central filter confines this to the scope's exercise.
-        var active = await _db.ChannelAlerts
-            .AsNoTracking()
-            .Where(alert => alert.SourceContentId == productId
-                && alert.SourceChannel == ChannelVocabulary.Weather
-                && alert.ClearedScenarioTime == null)
-            .Select(alert => new ActiveAlert(alert.Id, alert.Severity, alert.Headline, alert.ExpiresScenarioTime))
-            .ToListAsync(CancellationToken.None);
-        if (now is { } at)
-        {
-            active = [.. active.Where(alert => alert.Expires is null || alert.Expires > at)];
-        }
+        var active = _active is null
+            ? await ReadActiveAsync(productId, now)
+            : _active.GetValueOrDefault(productId) ?? [];
 
-        ActiveAlert? keep = null;
-        if (desired is not null && row is not null && WeatherSiteResolver.TryInstant(desired.ExpiresScenarioTime, out var expires))
-        {
-            keep = active.FirstOrDefault(alert =>
-                string.Equals(alert.Severity, desired.Severity, StringComparison.Ordinal)
-                && string.Equals(alert.Headline, row.Headline, StringComparison.Ordinal)
-                && alert.Expires == expires);
-        }
+        var keep = Matching(active, desired, row);
 
         // Raise FIRST (CR-A): the wrong or superseded alerts are cleared only once the right one exists.
         var outcome = Outcome.Settled;
         if (desired is not null && row is not null && keep is null)
         {
-            var raised = await TryAsync(productId, "raise", () => _raiser.RaiseAsync(
-                new AlertRaise
-                {
-                    Severity = desired.Severity,
-                    Headline = row.Headline,
-                    Href = row.Permalink,
-                    SourceChannel = ChannelVocabulary.Weather,
-                    SourceContentId = productId,
-                    ExpiresScenarioTime = desired.ExpiresScenarioTime,
-                },
-                _caller,
-                CancellationToken.None));
+            var raised = await RaiseAsync(productId, desired, row, now);
             if (!raised)
             {
                 return Outcome.Missing;
@@ -253,12 +311,82 @@ internal sealed partial class WeatherAlertConverger
             return Outcome.Settled;
         }
 
+        var clearedAny = false;
         foreach (var alert in toClear)
         {
-            await TryAsync(productId, "clear", () => _raiser.ClearAsync(alert.Id, _caller, CancellationToken.None));
+            clearedAny |= await TryAsync(productId, "clear", () => _raiser.ClearAsync(alert.Id, _caller, CancellationToken.None));
         }
 
-        return outcome;
+        return outcome == Outcome.Settled && clearedAny ? Outcome.Cleared : outcome;
+    }
+
+    /// <summary>The active alert that already is exactly the desired one, or null.</summary>
+    private static ActiveAlert? Matching(IReadOnlyList<ActiveAlert> active, WeatherDesiredAlert? desired, WeatherAlertProductRow? row)
+    {
+        if (desired is null || row is null || !WeatherSiteResolver.TryInstant(desired.ExpiresScenarioTime, out var expires))
+        {
+            return null;
+        }
+
+        return active.FirstOrDefault(alert =>
+            string.Equals(alert.Severity, desired.Severity, StringComparison.Ordinal)
+            && string.Equals(alert.Headline, row.Headline, StringComparison.Ordinal)
+            && alert.Expires == expires);
+    }
+
+    /// <summary>One product's active (uncleared, unexpired) weather alerts, read now (the central filter scopes it).</summary>
+    private async Task<List<ActiveAlert>> ReadActiveAsync(Guid productId, DateTimeOffset? now)
+    {
+        var active = await _db.ChannelAlerts
+            .AsNoTracking()
+            .Where(alert => alert.SourceContentId == productId
+                && alert.SourceChannel == ChannelVocabulary.Weather
+                && alert.ClearedScenarioTime == null)
+            .Select(alert => new ActiveAlert(alert.Id, alert.Severity, alert.Headline, alert.ExpiresScenarioTime))
+            .ToListAsync(CancellationToken.None);
+        return now is { } at ? [.. active.Where(alert => alert.Expires is null || alert.Expires > at)] : active;
+    }
+
+    /// <summary>
+    /// Raises the desired alert, retrying once. Before the retry it RE-READS the product's active alerts: a first attempt
+    /// that committed and then threw (fresh-review suggestion) already raised it, so it is never raised twice.
+    /// </summary>
+    private async Task<bool> RaiseAsync(Guid productId, WeatherDesiredAlert desired, WeatherAlertProductRow row, DateTimeOffset? now)
+    {
+        var raise = new AlertRaise
+        {
+            Severity = desired.Severity,
+            Headline = row.Headline,
+            Href = row.Permalink,
+            SourceChannel = ChannelVocabulary.Weather,
+            SourceContentId = productId,
+            ExpiresScenarioTime = desired.ExpiresScenarioTime,
+        };
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _raiser.RaiseAsync(raise, _caller, CancellationToken.None);
+                return true;
+            }
+#pragma warning disable CA1031 // A lifecycle fault must never fail a change that has already committed; it is logged.
+            catch (Exception ex) when (attempt == 1)
+            {
+                LogStepRetrying(ex, "raise", productId);
+                _db.ChangeTracker.Clear(); // a half-made write must not ride along on the retry
+                if (Matching(await ReadActiveAsync(productId, now), desired, row) is not null)
+                {
+                    return true; // the first attempt landed before it threw
+                }
+            }
+            catch (Exception ex)
+            {
+                LogStepFailed(ex, "raise", productId);
+                _notes?.Add(StepFailedMessage("raise", productId));
+                return false;
+            }
+#pragma warning restore CA1031
+        }
     }
 
     /// <summary>The stored product, read leniently (as for projection), or null when it does not read.</summary>
