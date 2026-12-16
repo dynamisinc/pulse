@@ -188,8 +188,9 @@ identity's send role takes about 10 minutes to propagate after the first deploy;
 **Forgot password under throttling (accepted, follow-up tracked).** Each forgot-password request issues a new link and
 voids the earlier one. A person who presses it several times while the sender is throttled can be left with no working
 link: the earlier emails were voided and the last one was not sent. It is bounded: forgot-password allows **3 requests
-per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request (forgot password, or
-the admin **Reset link**, which is also email-only while email is on and shares the same throttle). A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
+per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request.
+The admin **Reset link** is no fallback here: it is email-only too while email is on, and draws on the same ACS
+sending limit (5 a minute, 10 an hour). A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
 
 **Logs.** A failed send logs the template and the outcome (`Credential email not sent (template StaffInvite, outcome
 RateLimited)`) and the transport's status (`Link email send failed: acs-email-send -> 429`). Never the recipient, the
