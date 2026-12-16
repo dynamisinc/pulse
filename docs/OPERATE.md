@@ -171,15 +171,16 @@ not returned, for:
 - the directory's **Reset link** (`POST /api/org/people/{id}/password-reset`: `{ resetUrl: null, emailed }`). Tom
   extended CR-001 to it on 2026-12-16 (#895, "option A"), so once email is on an admin never holds a credential for
   someone else's account. If the send is not confirmed, the admin is told to try again; a new link voids the old one.
-  A person with no email on file cannot be reset this way while email is on (add their email first).
+  A person with no email on file is refused with `409 person-has-no-email` before anything is issued (add their email
+  first).
 
 **Invite person** for a brand-new person still returns the link and also emails it. The participant roster's reset
 link (planner/controller, #576) is not under CR-001: it still shows the link once and also emails it. Anyone testing
 on UAT needs a real inbox at the address they invite.
 
 **Limits and failures.** Azure-managed domains allow **5 emails a minute and 10 an hour per subscription** (not
-raisable), shared by participant and staff mail. A throttled or refused send is reported to the admin as "could not be
-sent" (`emailed: false`). On the CR-001 paths the link was not returned either, so send a new invite later (a brand-new
+raisable), shared by participant and staff mail. A throttled or refused send is reported to the admin as not sent or not
+confirmed (`emailed: false`). On the CR-001 paths the link was not returned either, so send a new invite later (a brand-new
 **Invite person** still shows its link). The App Service
 identity's send role takes about 10 minutes to propagate after the first deploy; until then every send fails with a
 `credential` status in the log.
@@ -187,8 +188,8 @@ identity's send role takes about 10 minutes to propagate after the first deploy;
 **Forgot password under throttling (accepted, follow-up tracked).** Each forgot-password request issues a new link and
 voids the earlier one. A person who presses it several times while the sender is throttled can be left with no working
 link: the earlier emails were voided and the last one was not sent. It is bounded: forgot-password allows **3 requests
-per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request. The admin **Reset
-link** works as a fallback. A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
+per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request (forgot password, or
+the admin **Reset link**, which is also email-only while email is on and shares the same throttle). A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
 
 **Logs.** A failed send logs the template and the outcome (`Credential email not sent (template StaffInvite, outcome
 RateLimited)`) and the transport's status (`Link email send failed: acs-email-send -> 429`). Never the recipient, the

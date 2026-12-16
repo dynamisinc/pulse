@@ -141,6 +141,8 @@ export function errorMessage(status: number | undefined, code: string | undefine
         return 'You cannot create a reset link for another organization admin. They can reset their own password.'
       case 'person-disabled':
         return 'This person is disabled, so a reset link would not work. Enable them first.'
+      case 'person-has-no-email':
+        return RESET_NO_EMAIL_ON_FILE
       case 'person-has-no-password':
         return 'This person has not set a password yet. Ask them to open their invite link and choose a password, then make them an admin.'
       default:

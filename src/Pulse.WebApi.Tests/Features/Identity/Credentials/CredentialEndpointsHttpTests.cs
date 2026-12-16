@@ -288,6 +288,39 @@ public sealed class CredentialEndpointsHttpTests
     }
 
     [RequiresDockerFact]
+    public async Task AdminReset_WithAMailerConfigured_AndNoEmailOnFile_Is409_AndIssuesNothing()
+    {
+        // #895 re-review W-001: an email-only link could never reach a person with no address, so it is refused before
+        // anything is issued, voided or audited.
+        var (org, _) = await _world.SeedOrganizationAsync();
+        var (admin, _) = await _world.SeedPersonAsync(org, orgRole: Person.OrgAdminRole);
+        var (_, adminToken, _) = await _world.SeedStaffSessionAsync(admin, exerciseId: null, Person.OrgAdminRole);
+        var (target, _) = await _world.SeedPersonAsync(org);
+        await using (var write = _world.ReadContext())
+        {
+            await write.People.Where(p => p.Id == target).ExecuteUpdateAsync(u => u.SetProperty(p => p.Email, (string?)null));
+        }
+
+        var mailer = new RecordingMailer();
+        await using var factory = new CredentialProbeFactory(
+            _fixture.ConnectionString!,
+            configureServices: services =>
+            {
+                services.RemoveAll<IPulseMailer>();
+                services.AddSingleton<IPulseMailer>(mailer);
+            });
+        using var client = CredentialTestWorld.CreateClient(factory, adminToken);
+
+        using var response = await PersonIdCallers.Single().Value(client, target);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Be("{\"error\":\"person-has-no-email\"}");
+        mailer.Sent.Should().BeEmpty();
+        await using var read = _world.ReadContext();
+        (await read.CredentialTokens.AsNoTracking().CountAsync(t => t.PersonId == target)).Should().Be(0, "nothing was issued");
+    }
+
+    [RequiresDockerFact]
     public async Task AdminReset_WithAMailerConfigured_AndAThrottledSend_ReturnsNoLink_AndEmailedFalse()
     {
         // #895 W-001: a send the provider did not accept is reported (emailed: false) and still returns no link.

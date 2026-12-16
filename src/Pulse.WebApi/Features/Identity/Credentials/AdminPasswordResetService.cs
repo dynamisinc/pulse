@@ -38,6 +38,12 @@ public sealed partial class AdminPasswordResetService
     public const string PersonDisabledError = "person-disabled";
 
     /// <summary>
+    /// #895: the 409 error code when a mailer is configured (the link is email-only) but the person has no email on file,
+    /// so the link could never reach them. Refused BEFORE anything is issued, voided or audited.
+    /// </summary>
+    public const string PersonHasNoEmailError = "person-has-no-email";
+
+    /// <summary>
     /// The 409 error code for a target who is ANOTHER org admin (Gate-1 W-001): handing one admin a link that sets a peer
     /// admin's password would be a lateral takeover. An admin may still reset themselves.
     /// </summary>
@@ -147,6 +153,13 @@ public sealed partial class AdminPasswordResetService
         if (person.DisabledAt is not null)
         {
             return AdminPasswordResetResult.Conflict(PersonDisabledError);
+        }
+
+        // #895 re-review W-001: with a mailer the link is email-only, so for a person with no address it could never be
+        // delivered. Refuse before the transaction, so no token is issued, no earlier link is voided and nothing is audited.
+        if (_mailer.IsConfigured && string.IsNullOrWhiteSpace(person.Email))
+        {
+            return AdminPasswordResetResult.Conflict(PersonHasNoEmailError);
         }
 
         var now = _timeProvider.GetUtcNow();

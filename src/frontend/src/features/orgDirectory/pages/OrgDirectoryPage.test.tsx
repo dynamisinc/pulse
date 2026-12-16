@@ -318,6 +318,18 @@ describe('actions', () => {
     expect(screen.queryByTestId('person-action-confirm')).toBeNull()
   })
 
+  it('maps 409 person-has-no-email on the reset link (email on, no address) (#895)', async () => {
+    vi.mocked(issuePasswordResetLink).mockRejectedValue(
+      new OrgPeopleError('x', { status: 409, code: 'person-has-no-email' }))
+    renderPage()
+    await screen.findByTestId('org-people-table')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password-reset link for Pat Plain' }))
+    fireEvent.click(screen.getByTestId('person-action-confirm'))
+    await waitFor(() =>
+      expect(screen.getByTestId('person-action-error').textContent).toContain('no email address'))
+    expect(screen.queryByTestId('reset-link')).toBeNull()
+  })
+
   it('disables Reset link on org-admin and disabled rows with a visible text reason', async () => {
     renderPage()
     await screen.findByTestId('org-people-table')
