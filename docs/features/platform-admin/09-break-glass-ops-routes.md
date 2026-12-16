@@ -7,8 +7,8 @@
 ## Context
 The console depends on Entra, the platform host and at least one working platform admin. When any of those
 fails, or a platform admin is compromised, Dynamis still needs a way in. This story adds the break-glass routes
-behind their own secret (D9), and closes the existing ops routes that write inside customer exercises in
-production (review, cold #4).
+behind their own secret (D9). Switching off the existing ops routes that write inside customer exercises
+(review, cold #4) is **not** in this story: it affects shipped code and is tracked as #911.
 
 ## Acceptance Criteria
 - [ ] New `Authentication:BreakGlass:Secret` (Key Vault; empty by default → every break-glass route is a bare 404),
@@ -25,9 +25,11 @@ production (review, cold #4).
 - [ ] **`force: true`:** each `live`/`paused` exercise of the org is paused by the lifecycle service as a **system**
       actor in the same transaction (normal `exercise.lifecycle.transitioned` telemetry, `reason: org-disabled`),
       then the org is disabled. Nothing else in the exercises is touched.
-- [ ] **Production gate on in-tenant ops routes:** `POST /api/ops/seed-engine-content` and
-      `POST /api/ops/bind-participant-persona` refuse (bare 404) in production, using `OrgAdminSeedGate`'s rule
-      (unnamed environment = production); tests for each. `bootstrap-exercise` gets the same gate if it lacks it.
+- [ ] **The bootstrap-secret routes' off switch is #911, not this story.** #911 adds a fail-closed
+      `Ops:BootstrapRoutesEnabled`-style switch, which is needed because UAT runs as `Production`, so an
+      environment-name gate would break it. This story depends on #911 and only checks that the new break-glass
+      routes are **not** covered by that switch: they have their own secret (D9) and must stay reachable where the
+      bootstrap routes are off.
 - [ ] Every successful break-glass call writes a `PlatformAuditEvent` (`ActorKind = opsSecret`, ticket, salted IP
       hash); wrong-secret attempts are aggregated in logs only (08).
 - [ ] `docs/OPERATE.md`: a **"Unexpected platform-admin disable"** response (re-enable the victims via ops; disable the
@@ -44,7 +46,7 @@ Adding an org admin to a used org (D2).
 New slice `Features/Ops/Platform/` (never `Features/Platform/`: these routes see no platform session).
 
 ## Dependencies
-05, 06, 07.
+05, 06, 07; #911 (the bootstrap-route off switch).
 
 ## Tests
 `OpsPlatformEndpointsTests`, `OpsOrganizationDisableForceTests`, `OpsProductionGateTests`.

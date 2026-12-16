@@ -52,7 +52,7 @@ Sizes: **S** ≈ 1–2 days, **M** ≈ 3–4 days, **L** ≈ 5–7 days (build +
 | 06 Disable / enable **[Tier-2]** | backend | `OrganizationDisableService.cs`, org standing in `SessionHolderStanding.cs`, `ISessionIssuer` mint check, lifecycle StartEx lock, job tick checks, redemption/forgot/exercise-context edits | 01, 02, 03 | 04, 05, 07 | P3 | L (7d) |
 | 07 Kill switch | backend | `Features/Platform/Admins/*` | 01, 02, 03 | 04, 05, 06 | P3 | S (2d) |
 | 08 Audit read + mirror | backend + infra | `Features/Platform/Audit/{Queries,Endpoints}`, `alerts.bicep` | 03 | 09 | P4 | M (2.5d) |
-| 09 Break-glass ops **[Tier-2]** | backend + docs | `Features/Ops/Platform/*`, production gate on `Features/Ops/{EngineContentSeed,Bootstrap}`, `OPERATE.md` | 05, 06, 07 | 08 | P4 | M (4d) |
+| 09 Break-glass ops **[Tier-2]** | backend + docs | `Features/Ops/Platform/*`, `OPERATE.md` (the bootstrap-route off switch is #911) | 05, 06, 07, #911 | 08 | P4 | M (4d) |
 | 10 Console shell + sign-in **[Tier-2]** | frontend | `features/platformAdmin/{auth,shell}/*` | 02, 03, 13; **#322 on UAT** to deploy | — | P5 | M (4d) |
 | 11 Organizations pages | frontend | `features/platformAdmin/organizations/*` | 04, 05, 06, 10 | 12 | P6 | L (5d) |
 | 12 Admins + audit pages | frontend | `features/platformAdmin/{admins,audit}/*` | 07, 08, 10 | 11 | P6 | M (3d) |

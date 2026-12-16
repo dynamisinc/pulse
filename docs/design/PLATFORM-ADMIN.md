@@ -420,9 +420,11 @@ reserved-host refusal; P3 foreign-org; the DTO allow-lists; and the route-table 
   - `POST /api/ops/organizations/{slug}/disable {reason, confirmSlug, ticket, force?}` and `…/enable`. `force`
     is accepted **only here**: it first pauses each live exercise as a **system** actor (normal lifecycle
     telemetry, `reason: org-disabled`).
-- **The other in-tenant ops routes are closed in production.** `seed-engine-content` and
-  `bind-participant-persona` get the `OrgAdminSeedGate` production gate, as `bootstrap-exercise` should. The
-  bootstrap secret then reaches only provisioning in production.
+- **The other in-tenant ops routes get an off switch: #911.** `bootstrap-exercise`, `seed-engine-content` and
+  `bind-participant-persona` write inside customer exercises with only the bootstrap secret. An
+  environment-name gate won't do, because UAT runs as `Production`. #911 adds an explicit fail-closed switch, off
+  in customer deployments, so there the bootstrap secret reaches only provisioning. The break-glass routes have
+  their own secret and are not under that switch.
 - **Posture:** both secrets in Key Vault; an alert on every successful break-glass call and on bursts of
   wrong-secret attempts (logged and aggregated, not stored per request); rotate after each use. The ops limiter
   partitions on the client address, which is meaningful only once forwarded headers are configured (§5.2); the
@@ -518,7 +520,7 @@ Assets: (1) the set of organizations and their availability; (2) becoming an org
 | T7 | Stolen platform session or MSAL cache | XSS on the platform host | 60-min session, no Pulse refresh token, one session per admin, host binding, strict CSP (story 10) on a near-content-free host, MSAL in `sessionStorage`, `no-store`, kill switch, revoke-all | XSS on the platform origin can use the MSAL cache to re-exchange within the Entra sign-in frequency (8 h); destructive actions still need a fresh interactive step-up |
 | T8 | Forged, replayed or wrong-audience token | another tenant, app, client, guest or app-only token | §4.1: RS256, `iss`/`tid`/`ver`, `aud`/`azp`/`scp`, `acct`, `roles`, `acrs`, `iat`, `uti` single use; role assignable to users only | — |
 | T9 | Offboarding lag | a leaver keeps access | Entra is the grant, checked at every exchange; fresh-token rule; kill switch | ≤ 60 min after the last exchange without the kill switch |
-| T10 | Bootstrap or break-glass secret leak | config leak | two secrets with different reach (D9); in-tenant ops routes closed in production; ticket id required; alerts on use and on wrong-secret bursts; rotation after use | the bootstrap-secret holder can create orgs and re-invite in unused orgs; the break-glass holder can disable orgs and admins (alerted) |
+| T10 | Bootstrap or break-glass secret leak | config leak | two secrets with different reach (D9); in-tenant ops routes switched off in customer deployments (#911); ticket id required; alerts on use and on wrong-secret bursts; rotation after use | the bootstrap-secret holder can create orgs and re-invite in unused orgs; the break-glass holder can disable orgs and admins (alerted) |
 | T11 | Audit tampering | DB access | `DENY UPDATE, DELETE` to the app principal; App Insights copy; dual write to the customer's log | a database administrator with rights to both stores |
 | T12 | Disable race | a sign-in during a disable | per-request standing check (§6.4), mint-time check, lock between disable and StartEx | open SignalR connections on **another instance** keep receiving group broadcasts until #860 ships; Pulse runs one API instance today, and scale-out must wait for #860 (or a hub-side standing recheck) |
 | T13 | Enumeration | probing platform routes or slugs | pre-authorization 404 identical to an unmapped route; host binding; disabled orgs invisible to sign-in | — |
@@ -553,7 +555,7 @@ Assets: (1) the set of organizations and their availability; (2) becoming an org
 
 **Sonnet cold review (2026-12-16): 7 High, 11 Medium, 5 Low. All accepted and folded, except where noted.**
 - #1, #2 (same as H-1, CR-001) → §2.3. #3 (disable relied on a sweep) → §6.4. #4 (in-tenant ops routes with no
-  production gate) → §8.1; T10. #5 (MSAL refresh token outlives the 60-minute model) → T1/T7 residuals, 8-hour
+  production gate) → §8.1 and #911 (filed separately: it affects shipped code); T10. #5 (MSAL refresh token outlives the 60-minute model) → T1/T7 residuals, 8-hour
   sign-in frequency, one session per admin; DPoP and cookie binding **not adopted** (no browser DPoP support in
   MSAL today; revisit). #6 (step-up `auth_time` unreliable, reusable) → `c2` context, single-use `uti`,
   route-table test. #7 (`azp`, `scp`, `idtyp`, `ver`, guests, metadata refresh) → §4.1.
