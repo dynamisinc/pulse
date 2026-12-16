@@ -15,9 +15,10 @@ suspected compromised, another platform admin cuts them off at once.
       `DisabledByKind`, actor, reason; revoke the admin's sessions; **void the unused invite tokens they issued**
       (`IssuedByPlatformAdminId`); audit `platform.admin.disabled`. Test: the target's next request is refused by the
       standing check (01); a request already past it completes.
-- [ ] Refused: self (409 `cannot-disable-self`); the last enabled admin (409 `last-platform-admin`, counted under an
-      update lock so two admins cannot disable each other at once); already disabled (409); unknown id → 404.
-- [ ] **Cap:** 2 admin disables per actor per rolling hour, counted atomically → 429.
+- [ ] Refused: self (409 `cannot-disable-self`); any disable that would leave **fewer than two enabled admins** (409
+      `min-platform-admins`, counted under an update lock so two admins cannot disable each other at once); already
+      disabled (409); unknown id → 404.
+- [ ] **Cap:** 1 admin disable per actor per rolling hour, counted atomically → 429.
 - [ ] `POST /api/platform/admins/{id}/enable {reason}` with step-up → clears the flag, audited; sessions not restored.
 - [ ] No route creates a `PlatformAdmin` (route-table test).
 - [ ] User guide: no guide impact (the console guide is story 12).

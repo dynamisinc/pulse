@@ -8,7 +8,7 @@ platform scope only.
 so organizations are created and managed from a screen instead of the bootstrap-secret ops route. The ops
 routes stay as break-glass.
 **Stories:** [`docs/features/platform-admin/`](../features/platform-admin/feature.md).
-**Reviews folded:** the `code-review` agent and a Sonnet cold review, both 2026-12-16 (§12).
+**Reviews folded:** the `code-review` agent, a Sonnet cold review, and a Sonnet re-review of the folds, all 2026-12-16 (§12).
 **Open decisions:** §13.
 
 > **How to read this.** §1 says what exists today. §2 to §10 each make a decision and give the reason.
@@ -89,7 +89,9 @@ Organization (customer tenant)              ← unchanged; gains DisabledAt (§6
 - **`platformAdmin` is neither an `ExerciseRole` nor an `OrgRole`.** The frozen `SessionDto` union gains a third
   arm: `{ world: 'platform', scope: 'platform', role: 'platformAdmin' }` (§9).
 - **60-minute absolute lifetime, no refresh token, one live session per admin.** Renewal is a new exchange with
-  a fresh Entra token (§4). A successful exchange revokes that admin's earlier platform sessions.
+  a fresh Entra token (§4). A successful exchange revokes that admin's earlier platform sessions; a filtered
+  unique index on `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` makes "one" a database guarantee, so two
+  racing exchanges cannot both leave a live session.
 - **No path between scopes.** No route switches a platform session into org or exercise scope, and no customer
   session can become a platform session. Changing scope means a separate sign-in on a separate host.
 
@@ -99,11 +101,13 @@ The reviews showed that today's guards would **not** refuse a platform session b
 mislabel it, and one would put it in a live exercise group (§12, CR-001, H-1). So the new kind is designed in
 as **closed by default**, in these places:
 
-1. **Fallback authorization policy.** It becomes `RequireAuthenticatedUser()` **plus** the session-kind claim
-   in `{staff, participant, readonly}`. A new kind therefore fails closed on every endpoint, controller and hub
-   that does not opt in. A named `PlatformSession` policy (kind `platform`) is attached only to the
-   `/api/platform` route group, `GET /api/session` and `POST /api/auth/logout`. A **route-table test** asserts
-   every mapped endpoint either uses the fallback or names its policy on an allow-list.
+1. **Fallback and default authorization policies.** Both become `RequireAuthenticatedUser()` **plus** the
+   session-kind claim in `{staff, participant, readonly}` (the default policy too, so a future bare
+   `RequireAuthorization()` or `[Authorize]` is covered). A new kind therefore fails closed on every endpoint,
+   controller and hub that does not opt in. Two named policies opt in: **`PlatformSession`** (kind `platform`
+   only) on the `/api/platform` route group, and **`AnySessionKind`** (all four kinds) on `GET /api/session` and
+   `POST /api/auth/logout`, which every kind must keep reaching. A **route-table test** asserts every mapped
+   endpoint uses the fallback or names a policy on the allow-list.
 2. **Session standing (`SessionHolderStanding`).** `HolderPermits` branches on `Kind` **first**. The `platform`
    branch reads `PlatformAdmin.DisabledAt` **in the same statement as the session row** (the #839 pattern), so
    the kill switch applies on every authenticated request, everywhere. The `staff` and `participant`/`readonly`
@@ -112,7 +116,7 @@ as **closed by default**, in these places:
 3. **Exhaustive projections.** `SessionIssuer.WorldOf` and `SessionDto`'s `scope` projection become exhaustive
    switches over `Kind` that throw on an unknown kind (a 500 in tests, never a mislabelled session).
 4. **Realtime hub.** Kinds are allow-listed: `staff` → the session branch; `participant` and `readonly` → the
-   host branch; anything else → `Context.Abort()`.
+   host branch; **no principal** → the host branch, as today; any other non-null kind → `Context.Abort()`.
 5. **Reserved hosts.** Exercise hostname validation refuses `PlatformConsole:Host` and `StaffConsole:Host` (and
    their parent-domain forms); `HostExerciseResolver` resolves **nothing** for those hosts whatever the
    database holds; startup fails if an existing exercise already uses one.
@@ -152,9 +156,11 @@ The first platform admin is whoever Dynamis IT assigns the role to. Until the En
 | **Pulse kill switch** | another platform admin (`POST /api/platform/admins/{id}/disable {reason}`), or ops (§8.1) | sets `DisabledAt`, revokes the admin's sessions, voids the unused invites they issued (§6.1); every later request by that admin fails the standing check (§2.3) | immediate for every new request; a request already past the check completes |
 | **Break-glass** | ops (§8.1) | revoke every platform session; disable an admin by `(tid, oid)`, **including one who has never signed in** (a disabled stub row is created) | immediate |
 
-- A platform admin cannot disable themselves or the last enabled admin (409 `cannot-disable-self`,
-  `last-platform-admin`), and may disable at most **2 other admins per rolling hour** (429), counted atomically.
-  Ops can do all three.
+- A platform admin cannot disable themselves, and cannot disable another admin if **fewer than two enabled
+  admins would remain** (409 `cannot-disable-self`, `min-platform-admins`); at most **1 admin disable per actor
+  per rolling hour** (429), counted atomically. Ops can do all of these. Every `platform.admin.disabled`
+  pages the Dynamis ops group (§8.3); the response to an unexpected one is the ops re-enable in the runbook
+  (story 09) and, if a takeover is suspected, ops disabling the actor.
 - Re-enable: another platform admin with step-up (§10.2), or ops. Sessions are not restored.
 - **Granting is never done in Pulse.** No route creates a platform admin (other than ops' disabled stub).
 
@@ -180,8 +186,9 @@ The first platform admin is whoever Dynamis IT assigns the role to. Until the En
      enforces MFA, phishing-resistant if available, and a sign-in frequency of 8 hours for that context). A token
      without it is refused, so a conditional-access gap fails closed in Pulse;
    - **freshness**: `exp`/`nbf` with 2 minutes' skew, and `iat` within the last 5 minutes;
-   - **single use**: the token's `uti` (unique token id) goes into a replay cache for its remaining lifetime; a
-     second exchange with the same token is refused.
+   - **single use**: the token's `uti` (unique token id) is inserted into **`ConsumedEntraTokens`** (`Uti` unique,
+     `ExpiresAt`, purged after expiry) in the same transaction that mints the session; a duplicate insert
+     refuses the exchange. A database table, not memory, so a restart or a second instance cannot replay it.
 4. Upsert the `PlatformAdmin` mirror (§3.1); if disabled → refused.
 5. Revoke the admin's earlier platform sessions, mint a new one (§2.2), return `{token, expiresAt}` with
    `no-store`. The Entra token is **not stored** and is never logged.
@@ -218,10 +225,15 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
 ### Decision 5.2 — the host is a binding, enforced in both directions
 
 - **The API must see the real host, safely.** Forwarded headers today honour only `X-Forwarded-For`/`-Proto`.
-  Story 03 adds `X-Forwarded-Host` **only** when `KnownProxies`/`KnownNetworks` are non-empty (the SWA backend),
-  sets `AllowedHosts`, and restricts App Service inbound access to the SWA linked backend, so a direct caller
-  cannot spoof the platform host. A test sends a spoofed `X-Forwarded-Host` from an untrusted address and shows
-  it is ignored. Until this is in place, `PlatformConsole:Host` stays unset (every platform route is a 404).
+  `X-Forwarded-Host` may be trusted **only** from a path a direct caller cannot reach, and the trust root must
+  be a named, verified mechanism, not an assumed IP list (SWA linked backends publish none). Story 13 verifies
+  on UAT, in this order of preference: (1) the SWA linked backend's own restriction of the App Service to calls
+  from that static web app, if it gives the API an unforgeable signal; (2) Azure Front Door in front of both,
+  with an App Service access restriction on the `AzureFrontDoor.Backend` service tag **plus** validation of
+  `X-Azure-FDID` against this Front Door's id; (3) a private endpoint. Story 03 then trusts `X-Forwarded-Host`
+  only when that signal is present, sets `AllowedHosts`, and tests that a spoofed `X-Forwarded-Host` without it
+  is ignored. **Until a mechanism is verified, `PlatformConsole:Host` stays unset** and every platform route is a
+  404 (D12).
 - **Platform routes answer only on the platform host,** and to anything but a live `platform` session they
   answer **exactly like an unmapped route** (bare 404). This is decided in a small middleware for the
   `/api/platform` and `/api/auth/platform` prefixes that runs **before** `UseAuthorization`, so the default-deny
@@ -229,8 +241,11 @@ customer content. It is a custom domain on the same Static Web App, with #322's 
   for anonymous, participant, staff and org-admin callers.
 - **A platform session is valid only on the platform host.** `SessionAuthenticationMiddleware` treats a
   `platform` session on any other host as no session.
-- **The platform host serves nothing else.** No exercise resolves there (§2.3 item 5); participant and staff
-  sign-in, `/api/org/*`, `/api/staff/*` and the hub all fail closed there.
+- **The platform host serves nothing else, by an allow-list.** Staff sessions are not host-bound today, so
+  without one a staff bearer sent to the platform host would reach `/api/org/*`. A middleware therefore answers
+  every request on `PlatformConsole:Host` with the bare 404 unless its path is `/api/platform/*`,
+  `/api/auth/platform/exchange`, `/api/platform-config`, `GET /api/session` or `POST /api/auth/logout`. No
+  exercise resolves there either (§2.3 item 5).
 - **CORS:** with #322 same-origin there is none; until then the platform origin is allowed only for the
   platform routes, `GET /api/session` and `POST /api/auth/logout`, never a wildcard.
 - **Ordering.** The API stories are inert until `PlatformConsole:Host` is set; the console deploys only after
@@ -363,8 +378,10 @@ The standing check (§2.3 item 2) has already refused a disabled admin before an
   only under `Features/Platform/`.
 - **Architecture test:** no type in `Features/Platform/` references an `IExerciseScoped` entity, `Persona`,
   `Account`, `Enrollment`, `Post`, `MediaAsset`, `TelemetryEvent`, or a `DbSet` of any of them, or an
-  `IOrganizationScoped` type other than `OrgAuditEvent`. It reflects over the assembly, so new entities are
-  covered automatically.
+  `IOrganizationScoped` type other than `OrgAuditEvent`. **`Exercise`, `Person`, `StaffUser` and
+  `CredentialToken` are allowed in exactly one named read model, `PlatformOrganizationReadModel`** (the counts,
+  the org-admin list and the P5 "unused" check), and nowhere else in `Features/Platform/`. It reflects over the
+  assembly, so new entities are covered automatically.
 - **Projection DTOs only**, each with a field allow-list test.
 - **Writing `OrgAuditEvent` with no org context:** the org write-guard needs a resolved tenant, which a platform
   request does not have. `PlatformAuditWriter` sets the target organization explicitly through a narrow,
@@ -449,7 +466,8 @@ signal; random noise is not).
 | **EF migration** `PlatformAdminFoundation` | `PlatformAdmins` (unique `(EntraTenantId, EntraObjectId)`); `Sessions.PlatformAdminId` + the shape check constraint; `PlatformAuditEvents` + `DENY UPDATE, DELETE` to the app principal; `Organizations.DisabledAt`, `DisabledReason`, `DisabledByKind`, `DisabledByPlatformAdminId`; `CredentialTokens.IssuedByPlatformAdminId`. Hand-written SQL in `EXEC`; reversible `Down`; no backfill |
 | **Frozen shared type** | `SessionDto` / frontend `Session`: third arm `{world: 'platform', scope: 'platform', role: 'platformAdmin'}`; `isSessionRole` accepts it only in that combination. Posted on the feature issue before story 01 merges |
 | **Guards** (§2.3) | fallback policy + `PlatformSession` policy; `HolderPermits` kind branch + org standing; exhaustive `WorldOf`/scope; hub kind allow-list; reserved hosts; `ISessionIssuer` org check |
-| **Program.cs** | `AddPlatformAdmin()`, the pre-authorization platform middleware (before `UseAuthorization`), `MapPlatformGroup()`, the break-glass routes, forwarded-host settings; in the wiring commit |
+| **EF migration** (cont.) | `ConsumedEntraTokens` (`Uti` unique, `ExpiresAt`); filtered unique index `Sessions(PlatformAdminId) WHERE RevokedAt IS NULL` |
+| **Program.cs** | `AddPlatformAdmin()`, the platform-host path allow-list and the pre-authorization platform middleware (both before `UseAuthorization`), `MapPlatformGroup()`, the break-glass routes, forwarded-host settings; in the wiring commit |
 | **App.tsx** | host switch: on the platform host mount only the platform tree |
 | **Config** | `PlatformConsole:{Host, Entra:TenantId, Entra:ApiAppId, Entra:SpaClientId, Entra:RequiredAppRole, Entra:MfaAuthContext, Entra:StepUpAuthContext}`, `Authentication:BreakGlass:Secret` (Key Vault), the trusted proxy list; frontend `VITE_PLATFORM_HOST` (checked against the backend's at startup through `GET /api/platform-config`, a host-bound public route returning only the host and client id), `VITE_PLATFORM_ENTRA_CLIENT_ID`, `VITE_PLATFORM_ENTRA_TENANT_ID`, `VITE_PLATFORM_API_SCOPE` |
 | **Dependencies** | backend `Microsoft.IdentityModel.Protocols.OpenIdConnect`, `Microsoft.IdentityModel.JsonWebTokens`; frontend `@azure/msal-browser`, `@azure/msal-react` (pinned, lockfile-reviewed) |
@@ -473,8 +491,9 @@ P6, P7 and both P8 writes require a step-up token: an access token carrying a se
 (`c2`, "Pulse platform step-up") whose conditional-access policy has **sign-in frequency "every time"**, so Entra
 issues it only after a fresh interactive MFA. The SPA requests it with `claims` naming `c2` and sends it in
 `X-Platform-Step-Up`. The API validates it as in §4.1, checks `acrs` contains `c2`, that its `oid` equals the
-session's admin, that `iat` is within 5 minutes, and records its `uti` so **each step-up token authorizes one
-action**. Missing, stale, reused or mismatched → `401 step-up-required` and `platform.stepup.refused`. A
+session's admin, that `iat` is within 5 minutes, and inserts its `uti` into `ConsumedEntraTokens` **in the same
+transaction as the action**, so each step-up token authorizes exactly one action (a failed insert refuses it).
+The header is scrubbed from logs like `Authorization`. Missing, stale, reused or mismatched → `401 step-up-required` and `platform.stepup.refused`. A
 route-table test lists the step-up routes, so a handler cannot forget it.
 
 ### Decision 10.3 — SSO scope
@@ -501,13 +520,14 @@ Assets: (1) the set of organizations and their availability; (2) becoming an org
 | T9 | Offboarding lag | a leaver keeps access | Entra is the grant, checked at every exchange; fresh-token rule; kill switch | ≤ 60 min after the last exchange without the kill switch |
 | T10 | Bootstrap or break-glass secret leak | config leak | two secrets with different reach (D9); in-tenant ops routes closed in production; ticket id required; alerts on use and on wrong-secret bursts; rotation after use | the bootstrap-secret holder can create orgs and re-invite in unused orgs; the break-glass holder can disable orgs and admins (alerted) |
 | T11 | Audit tampering | DB access | `DENY UPDATE, DELETE` to the app principal; App Insights copy; dual write to the customer's log | a database administrator with rights to both stores |
-| T12 | Disable race | a sign-in during a disable | per-request standing check (§6.4), mint-time check, lock between disable and StartEx | — |
+| T12 | Disable race | a sign-in during a disable | per-request standing check (§6.4), mint-time check, lock between disable and StartEx | open SignalR connections on **another instance** keep receiving group broadcasts until #860 ships; Pulse runs one API instance today, and scale-out must wait for #860 (or a hub-side standing recheck) |
 | T13 | Enumeration | probing platform routes or slugs | pre-authorization 404 identical to an unmapped route; host binding; disabled orgs invisible to sign-in | — |
 | T14 | Host squatting | a customer sets an exercise hostname equal to the platform or console host | reserved hosts in validation and in the resolver; startup check | — |
 | T15 | Spoofed host | `X-Forwarded-Host` from a direct caller | forwarded host only from known proxies; App Service restricted to the SWA backend; spoof test | the platform stays disabled until this is in place |
 | T16 | Audit and alert flooding | unauthenticated sprays | pre-auth refusals logged and aggregated, not stored; per-IP limiter; alerts on meaningful refusals | — |
 | T17 | Entra-side compromise | a tenant admin grants the role | `platform.admin.created` alert on first use; PIM approval (D3) | an Entra global admin is trusted |
 | T18 | Weaker support identity | Dynamis staff invited into a customer org | customer-controlled and visible; runbook policy (§6.3) | no MFA for staff passwords until TOTP ships |
+| T20 | Lockout of the platform team | a compromised admin disables colleagues | self and "two must remain" rules, 1/hour cap, step-up, page on every admin disable, ops re-enable and ops disable of the actor | one colleague per hour until ops reacts |
 | T19 | Supply chain | `@azure/msal-*`, identity libraries | pinned versions, lockfile review, Dependabot | — |
 
 ---
@@ -546,6 +566,14 @@ Assets: (1) the set of organizations and their availability; (2) becoming an org
   #20 two-person approval for disable → **not adopted** for v1 (step-up, cap and alerts instead; revisit if
   disables become routine) · #21 support identity → §6.3, T18 · #22 → T17, T19 · #23 mismatches → stories.
 
+**Sonnet re-review of the fold commit `2644453b` (2026-12-16): 5 Medium, 6 Low, all accepted and folded.**
+1 `PlatformSession` on `/api/session` would lock out customers → `AnySessionKind` (§2.3) · 2 in-memory `uti` →
+`ConsumedEntraTokens` table in the action's transaction (§4.1, §10.2) · 3 forwarded-host trust root unnamed →
+verified mechanism, D12 (§5.2) · 4 staff tokens answered on the platform host → path allow-list (§5.2) · 5
+kill-switch lockout → "two must remain", 1/hour, T20 (§3.3) · 6 default policy (§2.3) · 7 hub null principal
+(§2.3) · 8 cross-instance SignalR residual (T12) · 9 step-up header scrubbing (§10.2) · 10 one-session index
+(§2.2) · 11 named read model in the arch test (§7.2).
+
 ---
 
 ## 13. Open decisions for Tom
@@ -562,4 +590,5 @@ Assets: (1) the set of organizations and their availability; (2) becoming an org
 | **D8** | **Sequencing** | after #322 + #836 + #895, or in parallel | **API stories 01–09 in parallel now** (inert until configured); console stories 10–12 after #322 and the forwarded-host work on UAT; production use after #895 |
 | **D9** | **A second secret for break-glass** | (a) `Authentication:BreakGlass:Secret` for the new platform ops routes; (b) reuse the bootstrap secret | **(a).** The bootstrap secret is used for routine provisioning today and has been handled more widely; the routes that can disable orgs and lock out platform admins deserve their own |
 | **D10** | **What the customer's audit shows as the actor** | (a) "Dynamis" + reason; (b) "Dynamis (employee name)" | **(a).** Customers see that Dynamis acted and why; the platform audit names the person. Avoids publishing staff names to every customer |
+| **D12** | **How the API learns the real host** (§5.2) | (1) SWA linked-backend restriction, if it yields an unforgeable signal; (2) Front Door with service-tag restriction + `X-Azure-FDID`; (3) private endpoint | **Verify (1) on UAT first** as part of #322; fall back to (2). (2) adds a Front Door to run and pay for. The platform console stays off until one is verified |
 | **D11** | **The P5 "unused organization" rule on the ops route too** | (a) yes, shared service; (b) ops keeps today's broader rule | **(a).** Otherwise the bootstrap secret remains a take-over path into a customer's org while no mailer is configured, which is the same hole on a different door |

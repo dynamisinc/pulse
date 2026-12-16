@@ -19,8 +19,12 @@ it is Dynamis IT's work with lead time, so it starts in the first wave.
       - Conditional access: `c1` → MFA (phishing-resistant where available), sign-in frequency 8 h, compliant device
         if Dynamis uses it for admin tools; `c2` → MFA with sign-in frequency **every time**.
       - Role assigned to a security group (`Pulse Platform Admins – UAT|Prod`), PIM-eligible if D3 = (a).
-- [ ] **Hosting:** the platform host as a custom domain on the SWA with TLS (after #322), its CSP and headers (10);
-      App Service inbound access restricted to the SWA linked backend; the trusted proxy list for 03.
+- [ ] **Hosting:** the platform host as a custom domain on the SWA with TLS (after #322), its CSP and headers (10).
+- [ ] **Host trust root (D12), verified on UAT and written up:** does the SWA linked backend restrict the App Service
+      to that static web app and give the API an unforgeable signal? If yes, record the signal for story 03. If not,
+      put Front Door in front (App Service access restriction on the `AzureFrontDoor.Backend` service tag, and the
+      Front Door id for `X-Azure-FDID` validation) or a private endpoint. Evidence: a direct request to the App
+      Service default hostname with a forged `X-Forwarded-Host` is refused or ignored.
 - [ ] **Config** (`infrastructure/parameters/*.bicepparam`, app settings): the §9 keys; `Authentication:BreakGlass:Secret`
       as a Key Vault reference. Production values empty until go-live sign-off.
 - [ ] **Network readiness (COR-009):** the platform host and `login.microsoftonline.com` on the allowlist for Dynamis

@@ -21,16 +21,18 @@ Entra access token into a Pulse `platform` session, and provides the step-up val
 - [ ] Success: upsert `PlatformAdmin` by `(tid, oid)`; first time → `platform.admin.created`; disabled →
       refused; else revoke the admin's earlier platform sessions, mint a new one, return `{token, expiresAt}`, write
       `platform.signin.succeeded`.
-- [ ] The `uti` replay cache holds each token id until the token's `exp` (in memory is acceptable for a single
-      instance; the story notes the scale-out follow-up).
+- [ ] **Replay:** the token's `uti` is inserted into `ConsumedEntraTokens` in the same transaction as the mint; a
+      duplicate refuses the exchange (test, including after an app restart: the table survives).
 - [ ] No authentication scheme is registered: an Entra token sent to `GET /api/session` or `/api/org/people` is an
       invalid Pulse token (401).
 - [ ] `POST /api/auth/logout` with a platform session revokes it (backend test).
-- [ ] The Entra token and the Pulse token never appear in logs (scrubbing test over request logging).
+- [ ] The Entra token, the Pulse token and the `X-Platform-Step-Up` header never appear in logs (scrubbing test
+      over request logging).
 - [ ] `PlatformConsoleOptions` binds the §9 keys; any required key unset → the route is a bare 404, with one
       startup log line.
 - [ ] `ValidateStepUp(token, expectedOid)` checks §10.2 (`acrs` has the step-up context, `oid` match, `iat` ≤ 5 min,
-      single-use `uti`), for 06 and 07.
+      `uti` inserted into `ConsumedEntraTokens` in the caller's transaction so the action and the consumption
+      commit together), for 06 and 07. Test: one step-up token cannot authorize two actions.
 - [ ] User guide: no guide impact (the console guide is story 10).
 
 ## Out of Scope

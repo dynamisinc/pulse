@@ -10,9 +10,13 @@ story builds the gate, the host binding (including the API actually seeing the h
 and the tests that prove the boundary both ways.
 
 ## Acceptance Criteria
-- [ ] **Forwarded host, safely:** `X-Forwarded-Host` is honoured **only** with non-empty `KnownProxies`/`KnownNetworks`;
-      `AllowedHosts` is set; App Service inbound access is restricted to the SWA linked backend (infra). Test: a
-      spoofed `X-Forwarded-Host` from an untrusted address is ignored.
+- [ ] **Forwarded host, safely (design §5.2, D12):** `X-Forwarded-Host` is honoured **only** when the trust signal
+      verified in story 13 is present (the SWA linked-backend signal, or `X-Azure-FDID` matching the configured Front
+      Door id behind a service-tag access restriction); `AllowedHosts` is set. Test: a spoofed `X-Forwarded-Host`
+      without the signal is ignored. Until 13 has verified a mechanism, `PlatformConsole:Host` stays unset.
+- [ ] **Platform-host path allow-list:** on `PlatformConsole:Host`, every path except `/api/platform/*`,
+      `/api/auth/platform/exchange`, `/api/platform-config`, `GET /api/session` and `POST /api/auth/logout` → bare 404,
+      before authentication. Test: a valid staff token to `/api/org/people` on the platform host → 404.
 - [ ] **Pre-authorization middleware** for `/api/platform` and `/api/auth/platform`, before `UseAuthorization`: wrong
       host, or (for `/api/platform`) no live `platform` session → the same response as an unmapped route. Test:
       anonymous, participant, staff and org-admin callers get byte-identical answers for
@@ -35,7 +39,8 @@ and the tests that prove the boundary both ways.
 - [ ] **Architecture test** (§7.2) over the assembly.
 - [ ] **Identity separation:** a `Person` whose email equals a `PlatformAdmin.Email` gets 404 on every platform route.
 - [ ] **CORS:** until #322, the platform origin is allowed only for the platform routes, `GET /api/session` and
-      `POST /api/auth/logout`; test that it is refused elsewhere and that there is no wildcard.
+      `POST /api/auth/logout`, with `X-Platform-Step-Up` an allowed header only on platform routes; test that it is
+      refused elsewhere and that there is no wildcard.
 - [ ] **`GET /api/platform-config`** (public, host-bound) returns only `{host, spaClientId, tenantId, apiScope}`, so
       the SPA can check its build-time values match the backend's.
 - [ ] User guide: no guide impact.

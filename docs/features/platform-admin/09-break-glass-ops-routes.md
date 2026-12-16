@@ -30,6 +30,8 @@ production (review, cold #4).
       (unnamed environment = production); tests for each. `bootstrap-exercise` gets the same gate if it lacks it.
 - [ ] Every successful break-glass call writes a `PlatformAuditEvent` (`ActorKind = opsSecret`, ticket, salted IP
       hash); wrong-secret attempts are aggregated in logs only (08).
+- [ ] `docs/OPERATE.md`: a **"Unexpected platform-admin disable"** response (re-enable the victims via ops; disable the
+      actor via ops if a takeover is suspected; ask Dynamis IT to check the actor's Entra sign-ins).
 - [ ] `docs/OPERATE.md`: a **Break-glass** section with when to use each route, the alert it fires, the ticket
       requirement, and "rotate the secret in Key Vault after use". Day-to-day provisioning points at the console. The
       limiter's per-IP partition is meaningful only once forwarded headers are configured (03); the runbook says so.
