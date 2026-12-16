@@ -13,7 +13,7 @@ side-effect import (`import './features/weather'`). Importing it also registers 
 |---|---|---|
 | `/weather` | site, default zone | 08 |
 | `/weather/zones/:zoneSlug` | site, one zone | 08 |
-| `/weather/:outletSlug/:contentSlug` | product / forecast permalink | 09 |
+| `/weather/:outletSlug/:contentSlug` | product / forecast permalink (built) | 09 |
 | `/weather/:outletSlug` | redirects to `/weather` when the slug is a weather outlet (the server's `homeRoute`); otherwise not-found | 06 |
 
 Anything else is the participant `ChannelNotFound`. A permalink or outlet-home whose
@@ -117,3 +117,31 @@ Site home follow-ups and calls (gate-1 fold):
 - No page-view telemetry from the home yet. FOLLOW-UP: add the forecast `id` to the site DTO so the
   home can emit `article_view` keyed by content id (a permalink-keyed view would double-count against
   story 09; the server accepts any `entityType` string but has no honest permalink type).
+
+## Product and forecast permalink (story 09)
+`/weather/:outletSlug/:contentSlug` renders `pages/ProductPageContainer` (reads and the page seam)
+over `ProductPage` (a `weather_product`), `ForecastPermalinkPage` (a `forecast`) or `ProductTombstone`
+(retracted). Reads: `hooks/useWeatherProduct.ts` (a narrowing wrapper over the foundation's
+`useContentItem`, so its fail-closed cache, live tombstone swap and one 404 apply unchanged; a wrong
+kind, a response for another permalink or a payload that fails its guard is never rendered),
+`useZones` (names) and, for a product, `hooks/useWeatherProductStatus.ts`.
+
+- **State.** The permalink item does not say what replaced or cancelled it, so a product also reads
+  the site of one of its zones (the product's zones in order; a zone that answers 404 is skipped) and
+  finds its row (`supersededBy`, `state`). The page waits for that confirmed read;
+  `pages/productPageModel.ts` applies story 03's rules through the same `alertDisplayState` as the home
+  (sticky `cancelled` / `supersededBy`, a cancel is a notice, window states recomputed only under a
+  real scenario clock). With a confirmed read and NO row the server does not list the product, and
+  because it never leaves an in-force product off (`WeatherReadService` step 1, uncapped current group)
+  that means not in force now (ended / cancelled / superseded past the historic cap of 10, or published
+  after scenario now): NOT AMONG THE CURRENT ALERTS, calm, with a link to the zone's alerts. STATUS NOT
+  CONFIRMED is only for no confirmed read (it failed, or every zone answered 404). Never IN EFFECT.
+  Stream frames and clock changes revalidate the read. "Issued" can show a time after now after a
+  backward jump. Follow-up (server): `state` and `supersededBy` on the permalink read.
+- **Tombstone.** A retracted permalink is the foundation tombstone in the Weather Desk skin ("This
+  product has been withdrawn" + scenario time): its input has no headline or body to leak.
+- **Telemetry.** `useContentViewTelemetry` from `ProductPage` (`extraPayload.productType`) and
+  `ForecastPermalinkPage` (`payload.kind: forecast`), keyed by the real content id.
+- **Mock mode.** `mocks/weatherContentMock.ts` registers the permalinks the site fixtures link to with
+  the channels mock's permalink-only registry (`registerMockPermalinkContent`, additive).
+- Known limit: a soft-deleted zone's name cannot be recovered client-side (slug-derived fallback).

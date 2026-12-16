@@ -26,6 +26,7 @@ import type { AxiosAdapter, AxiosRequestConfig, AxiosResponse, InternalAxiosRequ
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import type {
   ChannelContentListDto,
+  ChannelContentReadDto,
   ChannelContentSummaryDto,
   ChannelContentDto,
   LinkPreviewDto,
@@ -43,6 +44,18 @@ import {
  * (or with the explicit `VITE_USE_MOCK_DATA=true` opt-in); live otherwise.
  */
 export const USE_MOCK_CHANNELS = USE_MOCK_DATA
+
+/**
+ * Extra PERMALINK-only fixtures a channel feature registers for its own pages (weather story 09:
+ * the product permalinks the site fixtures link to). They answer `GET .../content/{outlet}/{slug}`
+ * only: they are never in a list, an alert or a link preview, so the foundation's own fixtures and
+ * their tests are unchanged. Registering the same permalink again replaces the earlier entry.
+ */
+const registeredPermalinkContent = new Map<string, ChannelContentReadDto>()
+
+export function registerMockPermalinkContent(items: readonly ChannelContentReadDto[]): void {
+  for (const item of items) registeredPermalinkContent.set(item.permalink, item)
+}
 
 function respond(config: InternalAxiosRequestConfig, status: number, data: unknown): AxiosResponse {
   // A deep copy per response, so a consumer that mutates what it received
@@ -120,6 +133,8 @@ function route(config: InternalAxiosRequestConfig): [number, unknown] {
       const published = MOCK_PUBLISHED_CONTENT.find(i => i.permalink === permalink)
       if (published) return [200, published]
       if (MOCK_RETRACTED_RELEASE.permalink === permalink) return [200, MOCK_RETRACTED_RELEASE]
+      const registered = registeredPermalinkContent.get(permalink)
+      if (registered) return [200, registered]
     }
     return [404, null]
   }

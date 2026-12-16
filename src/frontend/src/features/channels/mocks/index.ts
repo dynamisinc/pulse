@@ -4,4 +4,4 @@
  */
 
 export * from './fixtures'
-export { USE_MOCK_CHANNELS, channelsMockAdapter, withChannelsMock } from './channelsMock'
+export { USE_MOCK_CHANNELS, channelsMockAdapter, registerMockPermalinkContent, withChannelsMock } from './channelsMock'
