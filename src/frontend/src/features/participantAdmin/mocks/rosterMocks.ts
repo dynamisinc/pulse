@@ -1235,7 +1235,11 @@ const ACTION_BY_SEGMENT: Readonly<Record<string, RosterActionKind>> = {
 
 function listBody(): RosterListDto {
   return {
-    participants: state.entries.map(entry => ({ ...entry, link: { ...entry.link } })),
+    participants: state.entries.map(entry => ({
+      ...entry,
+      hasEmail: (entry.email ?? '').trim().length > 0,
+      link: { ...entry.link },
+    })),
     joinLinksAvailable: state.joinLinksAvailable,
     capabilities: { emailLinks: false },
   }
@@ -1398,6 +1402,40 @@ function runAction(config: InternalAxiosRequestConfig, id: string, kind: RosterA
   return respond(config, body)
 }
 
+/** Mock `{ error }` rejection for the #576 credential actions (the real routes' stable codes). */
+function rejectWithCode(config: InternalAxiosRequestConfig, status: number, error: string) {
+  return Promise.reject(
+    new AxiosError(
+      `Request failed with status code ${status}`,
+      undefined,
+      config,
+      undefined,
+      { status, statusText: '', data: { error }, headers: {}, config },
+    ),
+  )
+}
+
+const CREDENTIAL_PATH = /^\/staff\/roster\/([^/]+)\/(password-reset|temporary-password)$/
+
+/** Mock reset link / temporary password (#576): fake values, never a real credential. */
+function runCredentialAction(
+  config: InternalAxiosRequestConfig,
+  id: string,
+  action: 'password-reset' | 'temporary-password',
+) {
+  const entry = state.entries.find(candidate => candidate.id === id)
+  if (entry === undefined) return reject(config, 404, 'No such participant on this roster.')
+  if (entry.access === 'disabled') return rejectWithCode(config, 409, 'account-disabled')
+  if (action === 'password-reset') {
+    return respond(config, { resetUrl: `https://pulse.example.test/reset#token=MOCK-RESET-${id}` })
+  }
+  if ((entry.email ?? '').trim().length > 0) return rejectWithCode(config, 409, 'account-has-email')
+  return respond(config, {
+    temporaryPassword: 'mock-Temp-4829-pass',
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  })
+}
+
 /**
  * The mock adapter: routes `(method, url)` to the contract's behaviour. Pass it
  * as `adapter` on a request through the shared axios client so the request shape
@@ -1414,6 +1452,12 @@ export const rosterMockAdapter: AxiosAdapter = config => {
   if (method === 'get' && url === ROSTER_PATH) return respond(config, listBody())
   if (method === 'post' && url === ROSTER_PATH) return addParticipant(config)
   if (method === 'post' && url === `${ROSTER_PATH}/import`) return importRoster(config)
+
+  const credential = method === 'post' ? CREDENTIAL_PATH.exec(url) : null
+  if (credential?.[1] !== undefined) {
+    const which = credential[2] === 'temporary-password' ? 'temporary-password' : 'password-reset'
+    return runCredentialAction(config, decodeURIComponent(credential[1]), which)
+  }
 
   const action = method === 'post' ? ACTION_PATH.exec(url) : null
   const id = action?.[1]

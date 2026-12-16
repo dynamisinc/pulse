@@ -8,13 +8,17 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// Sets a staff person's password from a single-use link (identity-auth-roles/21, ADMIN-IDENTITY-MODEL §3.3):
-/// <c>POST /api/auth/password/reset {token, newPassword}</c>. Works for both <c>reset</c> and <c>invite</c> tokens.
+/// <c>POST /api/auth/password/reset {token, newPassword}</c>. Works for both <c>reset</c> and <c>invite</c> tokens. An
+/// ACCOUNT-keyed reset token (a one-off participant's, #576 participant reset) is redeemed by the participant branch in
+/// <c>PasswordResetService.Account.cs</c>: participant policy, <c>Account.CredentialHash</c>, an XC-004 event.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -65,6 +69,8 @@ public sealed partial class PasswordResetService
     private readonly TimeProvider _timeProvider;
     private readonly ISessionConnectionRevoker _connectionRevoker;
     private readonly ILogger<PasswordResetService> _logger;
+    private readonly ParticipantPasswordHasher _participantHasher;
+    private readonly IExerciseClock? _exerciseClock;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The request-scoped persistence context (one unit of work).</param>
@@ -72,12 +78,19 @@ public sealed partial class PasswordResetService
     /// <param name="timeProvider">The server wall clock.</param>
     /// <param name="connectionRevoker">Cuts the live hub connections of the sessions the change revokes.</param>
     /// <param name="logger">Logs a post-commit connection cut that failed (never the token or the password).</param>
+    /// <param name="participantHasher">
+    /// The participant credential hasher (an account token sets <c>Account.CredentialHash</c> with the SAME hasher the
+    /// participant sign-in verifies with); a shared instance when not supplied.
+    /// </param>
+    /// <param name="exerciseClock">The native exercise clock for an account change's scenario time, when the host has one.</param>
     public PasswordResetService(
         PulseDbContext dbContext,
         CredentialTokenService tokens,
         TimeProvider timeProvider,
         ISessionConnectionRevoker connectionRevoker,
-        ILogger<PasswordResetService>? logger = null)
+        ILogger<PasswordResetService>? logger = null,
+        ParticipantPasswordHasher? participantHasher = null,
+        IExerciseClock? exerciseClock = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(tokens);
@@ -89,6 +102,8 @@ public sealed partial class PasswordResetService
         _timeProvider = timeProvider;
         _connectionRevoker = connectionRevoker;
         _logger = logger ?? NullLogger<PasswordResetService>.Instance;
+        _participantHasher = participantHasher ?? SharedParticipantHasher.Value;
+        _exerciseClock = exerciseClock;
     }
 
     /// <summary>Redeems <paramref name="request"/>'s token and sets the new password.</summary>
@@ -123,9 +138,14 @@ public sealed partial class PasswordResetService
         var now = _timeProvider.GetUtcNow();
 
         var token = await _tokens.FindRedeemableAsync(request?.Token, now, cancellationToken);
+        if (token?.AccountId is not null)
+        {
+            // An ACCOUNT (one-off participant) token: the participant reset (PasswordResetService.Account.cs).
+            return await ResetAccountAsync(token, request!, now, cancellationToken);
+        }
+
         if (token?.PersonId is not { } personId)
         {
-            // Account (one-off participant) tokens belong to the participant reset, which is not this route.
             return PasswordResetResult.Invalid(InvalidTokenError);
         }
 

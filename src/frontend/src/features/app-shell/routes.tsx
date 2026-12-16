@@ -89,9 +89,15 @@ import {
   StaffInvitePage,
   StaffSetPasswordPage,
 } from '@/features/staffPasswordReset/pages/StaffSetPasswordPage' // #576
+import { StaffForgotPasswordPage } from '@/features/staffPasswordReset/pages/StaffForgotPasswordPage' // #576
+import { ParticipantForgotPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantForgotPasswordPage' // #576
+import { ParticipantResetPasswordPage } from '@/features/participantPasswordReset/pages/ParticipantResetPasswordPage' // #576
 import {
   JOIN_PATH,
   LOGIN_PATH,
+  PARTICIPANT_FORGOT_PATH,
+  PARTICIPANT_RESET_PATH,
+  STAFF_FORGOT_PATH,
   STAFF_INVITE_PATH,
   STAFF_LOGIN_PATH,
   STAFF_ORG_LOGIN_PATH,
@@ -116,6 +122,11 @@ export function createRoleAwareRoutes(surfaces: RoleAwareEntryProps): RouteObjec
     { path: STAFF_ORG_LOGIN_PATH, element: <StaffSignInPage /> }, // #835 org address (/o/{slug})
     { path: STAFF_RESET_PATH, element: <StaffSetPasswordPage /> }, // #576 pre-auth set-password
     { path: STAFF_INVITE_PATH, element: <StaffInvitePage /> }, // #575b pre-auth invite
+    { path: STAFF_FORGOT_PATH, element: <StaffForgotPasswordPage /> }, // #576 staff forgot password
+    // #576 participant forgot / reset (brand skin, pre-auth; the reset token is a fragment or
+    // router state, never a query string).
+    { path: PARTICIPANT_FORGOT_PATH, element: <ParticipantForgotPasswordPage /> },
+    { path: PARTICIPANT_RESET_PATH, element: <ParticipantResetPasswordPage /> },
     // Personal-link sign-in (easy-login 08). Pre-auth like the two above. The bare
     // path is the scrubbed address after a reload (the token is gone by then).
     {

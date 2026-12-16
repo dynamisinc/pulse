@@ -132,4 +132,13 @@ public sealed class Account : IExerciseScoped
     /// opposed to a bound org persona or a seeded one. Defaults to <c>false</c>.
     /// </summary>
     public bool PersonaAutoCreated { get; set; }
+
+    /// <summary>
+    /// identity-auth-roles/21 (#576, decision 8): when the current <see cref="CredentialHash"/> is a one-time TEMPORARY
+    /// password a planner or controller minted for a participant with no email, the instant it stops working (72 h after
+    /// it was set); <c>null</c> for an ordinary password or none. A sign-in with an unexpired temporary password mints NO
+    /// session: it spends the password (this column and <see cref="CredentialHash"/> become <c>null</c>) and answers a
+    /// short-lived reset token instead, so the participant must choose their own password. Staff-only (XC-002).
+    /// </summary>
+    public DateTimeOffset? TemporaryPasswordExpiresAt { get; set; }
 }

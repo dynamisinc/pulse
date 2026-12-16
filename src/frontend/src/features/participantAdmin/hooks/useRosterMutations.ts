@@ -30,7 +30,10 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import {
   addParticipant,
   importRoster,
+  issueResetLink,
+  issueTemporaryPassword,
   runRosterAction,
+  type IssuedTemporaryPassword,
   type RosterError,
 } from '../services/rosterService'
 import type {
@@ -114,5 +117,38 @@ export function useRosterAction(): UseMutationResult<
     gcTime: MUTATION_GC_TIME_MS,
     onSuccess: () => refetch(),
     onError: error => (error.status === 404 ? refetch() : undefined),
+  })
+}
+
+/**
+ * Creates a one-time reset link for a participant (#576). The URL is a bearer credential, so it
+ * lives ONLY in this mutation's `data`: `gcTime: 0` drops it as soon as the dialog that shows it
+ * unmounts, and nothing here writes it to the roster list or any other cache. A 404 means the
+ * person is no longer on this roster, so the list is refetched.
+ */
+export function useIssueResetLink(): UseMutationResult<string, RosterError, string> {
+  const refetch = useRefetchRoster()
+  return useMutation<string, RosterError, string>({
+    mutationFn: participantId => issueResetLink(participantId),
+    gcTime: MUTATION_GC_TIME_MS,
+    onError: error => (error.status === 404 ? refetch() : undefined),
+  })
+}
+
+/**
+ * Creates a one-time temporary password for a participant without an email (#576). Same secret
+ * handling as {@link useIssueResetLink}: `gcTime: 0`, never in a cache the list reads. A 404 or
+ * 409 (the row on screen is stale: now disabled, or now has an email) refetches the list.
+ */
+export function useIssueTemporaryPassword(): UseMutationResult<
+  IssuedTemporaryPassword,
+  RosterError,
+  string
+> {
+  const refetch = useRefetchRoster()
+  return useMutation<IssuedTemporaryPassword, RosterError, string>({
+    mutationFn: participantId => issueTemporaryPassword(participantId),
+    gcTime: MUTATION_GC_TIME_MS,
+    onError: error => (error.status === 404 || error.status === 409 ? refetch() : undefined),
   })
 }

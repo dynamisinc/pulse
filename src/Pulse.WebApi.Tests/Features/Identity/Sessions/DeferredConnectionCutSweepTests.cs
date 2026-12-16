@@ -25,6 +25,7 @@ public sealed class DeferredConnectionCutSweepTests
     private static readonly System.Collections.Generic.Dictionary<string, string> IssuesOutsideTheirTransaction = new(StringComparer.Ordinal)
     {
         ["JoinLoginService.cs"] = "the personal-link sign-in issues first, then records the link use in its own transaction",
+        ["ParticipantLoginService.cs"] = "the password sign-in's only transaction spends a temporary password, a branch that mints NO session (identity-auth-roles/21)",
     };
 
     [Fact]

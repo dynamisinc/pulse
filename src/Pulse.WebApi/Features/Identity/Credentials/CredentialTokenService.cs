@@ -129,26 +129,55 @@ public sealed class CredentialTokenService
             await EnsureSelfDeliveryAsync(subject, organizationId, deliverToEmail, cancellationToken);
         }
 
-        await OutstandingFor(subject, organizationId)
-            .Where(t => t.Purpose == purpose)
-            .ExecuteUpdateAsync(set => set.SetProperty(t => t.UsedAt, now), cancellationToken);
+        return await StageCoreAsync(purpose, subject, organizationId, issuedByPersonId, now, LifetimeFor(purpose), cancellationToken);
+    }
 
-        var raw = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenByteLength));
-        var row = new CredentialToken
+    /// <summary>
+    /// STAGES (does not save) a SHORT-LIVED <c>reset</c> token for a one-off participant ACCOUNT that is handed, in the
+    /// response, to the caller who has just verified AND spent that account's own temporary password in the SAME unit of
+    /// work (identity-auth-roles/21 decision 8: a temporary-password sign-in mints no session, it answers this token so the
+    /// participant must choose their own password). Voids the account's earlier unused reset tokens, like
+    /// <see cref="StageIssueAsync"/>. Run it inside the caller's transaction.
+    /// </summary>
+    /// <param name="subject">The account (a person is refused: staff have no temporary password).</param>
+    /// <param name="organizationId">The account's exercise's organization (server-resolved).</param>
+    /// <param name="now">The single wall-clock read of the calling operation.</param>
+    /// <param name="lifetime">How long the token lives: positive and no longer than <see cref="ResetLifetime"/>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The staged row and the raw token, which exists ONLY here.</returns>
+    /// <remarks>
+    /// <b>The null-issuer rule's second self-delivery case.</b> The token has no issuer, and the account has no email (that
+    /// is why it has a temporary password), so <see cref="StageIssueAsync"/>'s "delivered to the subject's own email" proof
+    /// cannot apply. The proof here is possession: the caller presented the account's own unexpired temporary password, a
+    /// secret a planner or controller handed to that participant, and the same unit of work spends it (one conditional
+    /// statement), so the token goes to whoever holds the credential it replaces and to nobody else. It is never returned
+    /// to staff. Only <c>ParticipantLoginService</c> calls this.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A person subject, or a lifetime outside (0, <see cref="ResetLifetime"/>].</exception>
+    public Task<IssuedCredentialToken> StageIssueToVerifiedHolderAsync(
+        CredentialSubject subject,
+        Guid organizationId,
+        DateTimeOffset now,
+        TimeSpan lifetime,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        if (subject.AccountId is null)
         {
-            Id = Guid.NewGuid(),
-            TokenHash = SessionTokens.Hash(raw),
-            Purpose = purpose,
-            PersonId = subject.PersonId,
-            AccountId = subject.AccountId,
-            OrganizationId = organizationId,
-            ExpiresAt = now + LifetimeFor(purpose),
-            IssuedByPersonId = issuedByPersonId,
-            CreatedAt = now,
-        };
-        _dbContext.CredentialTokens.Add(row);
+            throw new ArgumentException("Only a one-off participant account can be issued a token on a verified temporary password.", nameof(subject));
+        }
 
-        return new IssuedCredentialToken(row, raw);
+        if (lifetime <= TimeSpan.Zero || lifetime > ResetLifetime)
+        {
+            throw new ArgumentException("The lifetime must be positive and no longer than a reset link's.", nameof(lifetime));
+        }
+
+        if (organizationId == Guid.Empty)
+        {
+            throw new ArgumentException("A credential token must belong to a resolved organization.", nameof(organizationId));
+        }
+
+        return StageCoreAsync(CredentialTokenPurposes.Reset, subject, organizationId, issuedByPersonId: null, now, lifetime, cancellationToken);
     }
 
     /// <summary>
@@ -249,6 +278,38 @@ public sealed class CredentialTokenService
     {
         ArgumentNullException.ThrowIfNull(token);
         return passwordChangedAt is { } changedAt && token.CreatedAt < changedAt;
+    }
+
+    /// <summary>Voids the subject's earlier unused tokens of <paramref name="purpose"/> (one statement) and stages the new one.</summary>
+    private async Task<IssuedCredentialToken> StageCoreAsync(
+        string purpose,
+        CredentialSubject subject,
+        Guid organizationId,
+        Guid? issuedByPersonId,
+        DateTimeOffset now,
+        TimeSpan lifetime,
+        CancellationToken cancellationToken)
+    {
+        await OutstandingFor(subject, organizationId)
+            .Where(t => t.Purpose == purpose)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.UsedAt, now), cancellationToken);
+
+        var raw = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenByteLength));
+        var row = new CredentialToken
+        {
+            Id = Guid.NewGuid(),
+            TokenHash = SessionTokens.Hash(raw),
+            Purpose = purpose,
+            PersonId = subject.PersonId,
+            AccountId = subject.AccountId,
+            OrganizationId = organizationId,
+            ExpiresAt = now + lifetime,
+            IssuedByPersonId = issuedByPersonId,
+            CreatedAt = now,
+        };
+        _dbContext.CredentialTokens.Add(row);
+
+        return new IssuedCredentialToken(row, raw);
     }
 
     /// <summary>
