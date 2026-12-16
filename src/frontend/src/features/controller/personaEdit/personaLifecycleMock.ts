@@ -95,7 +95,9 @@ export const personaLifecycleMockAdapter: AxiosAdapter = async config => {
   if (action === 'save-to-library') {
     // The server's cast seeder writes the seed catalog's notes onto a seeded persona, so a seeded
     // persona has voice notes of its own; the mock reads them from the seed template.
-    const voiceNotes = current.voiceNotes ?? personaTemplateById(current.templateId)?.voiceNotes
+    const voiceNotes = current.voiceNotes?.trim()
+      ? current.voiceNotes
+      : personaTemplateById(current.templateId)?.voiceNotes
     const result = addMockTemplateFromPersona({
       ...current,
       ...(voiceNotes !== undefined ? { voiceNotes } : {}),
