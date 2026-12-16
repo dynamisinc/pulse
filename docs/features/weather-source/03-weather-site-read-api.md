@@ -1,6 +1,6 @@
 # Story: Weather site read API (site, zone, widget summary)
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Progress (backend half built on `claude/weather-03-site-read`; frontend half pending)
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Built (backend half merged from `claude/weather-03-site-read`; frontend half on `claude/weather-03-frontend`)
 **Requirements:** WX-001, WX-002, WX-003, WX-004, WX-021  ·  **Design decisions:** D4-009, D4-010  ·  **Issue:** #754
 **Stack:** fullstack (backend + one TS contract file)  ·  **World:** participant (read)  ·  **Wave:** 4  ·  **Effort:** M
 
@@ -69,6 +69,15 @@ The client holds only the selected zone's list and recomputes time-based state f
 - **Next lever:** no cache this pass (the story asks for none). If load testing shows the read is hot, add a per-exercise memo keyed on the latest weather publish/revise/retract and the scenario minute.
 - **Pinned by:** `WeatherReadBoundsTests.*` (both bounds, the instant comparison), `WeatherReadOrderingTests.AtTheHistoryBound_AnInForceProductsOldExpiredSuperseder_IsStillLoaded_SoItIsNeverCurrent`, `.TheSupersederRowRule_KeepsOnlySupersedersOfALoadedPermalink`, `WeatherReadSqlTests.TheRawSqlReads_NeverReachAnotherExercise_WithTheSameSlugsAndPermalinks_AndKeepEveryAuthoredExpiryFormat` (Docker), `WeatherReadSupersessionTests.AnOldInEffectWarning_AndItsZonesForecast_SurviveHundredsOfNewerItemsElsewhere`, `WeatherReadSqlTests.TheSqlJsonFilters_KeepEveryInForceProduct_WithMixedOffsets_AndNeverStarveAZonesForecast` (Docker).
 - **Tie-break:** the current forecast at an identical publish instant is the later-authored one (creation instant), then slug (ordinal), then id (`Guid.CompareTo`), ordered in memory. The foundation list orders by publish instant then database id order, which differs between providers.
+
+## Frontend half (TS) — done
+- [x] `contract/site.ts` (types + fail-closed guards), `contract/zones.ts` (`WeatherZoneDto` + guard), `contract/site.fixtures.ts` (default zone, second zone, every product case, summary with and without `top`, `nowScenarioTime: null` variant), `services/weatherSiteService.ts`, `hooks/{useZones,useWeatherSite,useWeatherSummary}.ts`, `mocks/weatherSiteMock.ts`.
+- Parity (`siteShapes` keys + `$nullable`): `site.test.ts` `site/summary contract parity` (`pins every record...`, `%s key set equals the golden key set`, `the nullable keys equal siteShapes.$nullable...`, `the fixtures carry exactly the golden keys at every wire level`, `no fixture carries a staff-only key`).
+- Fixtures pass the guards, cover every case, use both instant formats (D-03-5): `site.test.ts` `site fixtures pass the guards`.
+- Guards fail closed (AC-1 shape, D-03-2 `supersededBy`, D-03-3 null now): `site.test.ts` `site guards fail closed`.
+- Mock mode (`?zone=`, unknown zone 404): `hooks/weatherReads.test.tsx` `weather mock adapter (mock mode)`.
+- 404 vs error vs bad shape: `weatherReads.test.tsx` `service: 404 vs error vs bad shape`, `hooks` (`an unknown zone is not-found`, `a server error and a bad-shape body are error`).
+- Isolation (XC-001): `sends only the zone slug: no exercise id...`, `caches per exercise and per zone`.
 
 ## Tests (gate-1 folds)
 - D-03-1: `WeatherReadSupersessionTests.ACancelNotice_IsNeverCountedOrTop_AndBothItAndItsTargetAreHistoric`.

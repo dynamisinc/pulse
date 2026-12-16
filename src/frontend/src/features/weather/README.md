@@ -54,3 +54,38 @@ by design). There are no icon keys: `components/product/severity.ts` owns the se
   on the server side.
 - The client and server skin-override validators are separate and may differ (as for news).
 - No webfont is shipped: Public Sans is named first and falls back to system faces.
+
+## Site, summary and zones reads (story 03 frontend half, #754)
+Plain read hooks over the shared axios client, guarded (`contract/site.ts`, `contract/zones.ts`),
+with fixtures answering in mock mode (`mocks/weatherSiteMock.ts`, same `USE_MOCK_DATA` flip as
+channels). `useWeatherSite(zone?)` (story 08), `useWeatherSummary(zone?)` (story 10) and `useZones()`
+return `{ status, <data>, isFetching, error, refetch }`; `status` is `loading` | `ready` |
+`not-found` (the server's bare 404: unknown zone, disabled channel; render the not-found state) |
+`error` (network, 5xx, a 404 that carries a body, or a body that fails its guard: never rendered).
+Keys are `weatherSiteKey` / `weatherSummaryKey` / `weatherZonesKey` (exercise id keys the cache only;
+`weatherReadKey(exerciseId)` = `['channels', ex, 'weather', 'read']` invalidates all of them and matches none of the foundation's weather outlets/content keys). Fixtures for 08 / 10 are in `contract/site.fixtures.ts`
+(`WEATHER_SITE_FIXTURE`, `WEATHER_SITE_EMPTY_ZONE_FIXTURE`, `WEATHER_SITE_NO_CLOCK_FIXTURE`,
+`WEATHER_SUMMARY_FIXTURE`, ...). Rules for recomputing state from `supersededBy` / `cancelled` are in
+story 03, "Rules the client mirrors".
+
+**Layering read confirmation (story 08, and story 10 for `top.headline`).** `useWeatherSite(zone?, options?)`
+and `useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
+options they are the plain read (React Query defaults, 60 s `staleTime`: a remount inside it does not
+refetch). `onRead` runs first in every `queryFn`. **`status: 'ready'` is NOT safe on its own**: it maps
+from cached data even while no read of this mount has been confirmed, so a product retracted or
+cancelled while the reader was away would show. Rendering must gate on the confirmation hook's
+`confirmed` / `failed`. The recipe, as `useContentItem` does it:
+
+```ts
+const queryClient = useQueryClient()
+const queryKey = useWeatherSiteKey(zone)            // memoized: one identity per exercise + zone
+const site = useWeatherSite(zone, {
+  onRead: (signal, key) => stampRead(queryClient, key, signal, true),
+  refetchOnMount: 'always',
+})
+const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabled: true })
+// render site.site only when confirmed; show the error state when failed; otherwise loading
+```
+
+(`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
+For the widget use `useWeatherSummaryKey` / `useWeatherSummary` the same way.

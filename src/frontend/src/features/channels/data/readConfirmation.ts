@@ -66,7 +66,7 @@
  * hook even when the data is structurally identical.
  */
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CancelledError, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query'
 
 interface FetchRecord {
@@ -207,8 +207,13 @@ interface Baseline {
 export interface ReadConfirmationOptions<TData = unknown> {
   readonly queryClient: QueryClient
   readonly queryKey: QueryKey
-  /** `JSON.stringify(queryKey)`: the baseline resets when it changes. */
-  readonly keyId: string
+  /**
+   * Optional and IGNORED: the hook derives the key id itself (`JSON.stringify(queryKey)`; the
+   * baseline resets when it changes). Kept so existing callers compile; in development a value
+   * that differs from the derived one is reported, since two independent key inputs would let the
+   * baseline and the query disagree.
+   */
+  readonly keyId?: string
   readonly enabled: boolean
   /**
    * Whether the cached `data` of an unconfirmed baseline needs a confirming read started on
@@ -242,7 +247,16 @@ export interface ReadConfirmation {
 export function useReadConfirmation<TData = unknown>(
   options: ReadConfirmationOptions<TData>,
 ): ReadConfirmation {
-  const { queryClient, queryKey, keyId, enabled, needsRead = always } = options
+  const { queryClient, queryKey, enabled, needsRead = always } = options
+  const keyId = JSON.stringify(queryKey)
+  if (import.meta.env.DEV && options.keyId !== undefined && options.keyId !== keyId) {
+    console.error(`useReadConfirmation: keyId "${options.keyId}" does not match queryKey ${keyId}`)
+  }
+  // Held in a ref so an inline `needsRead` cannot churn the effect (it would re-run every render).
+  const needsReadRef = useRef(needsRead)
+  useEffect(() => {
+    needsReadRef.current = needsRead
+  })
   ensureListening(queryClient)
 
   // State set during render (the supported "adjust state on prop change" pattern), so
@@ -283,18 +297,23 @@ export function useReadConfirmation<TData = unknown>(
     let disposed = false
     let scheduled = false
 
-    /** Starts a read of this baseline's own when none is running. `heal`: after an action. */
-    const ensureRead = (heal: boolean): void => {
+    /** Starts a read of this baseline's own when none is running. */
+    const ensureRead = (): void => {
       const query = findQuery(queryClient, queryKey)
       if (query === undefined) return
       const ledger = ledgerOf(query)
       if (ledger.confirmedTicket > baseline.ticket) return
       const { state } = query
-      if (!needsRead(state.data as TData | undefined)) return
+      if (!needsReadRef.current(state.data as TData | undefined)) return
       // THIS baseline's own failed read is the error state: not retried (no loop; the page's retry
       // starts the next read). An error that is not this baseline's (an earlier refetch's, which a
       // cancel-with-revert restores; a load-more's) is not an answer: read.
-      if (heal && state.status === 'error' && state.fetchStatus === 'idle'
+      // Applies to every check, the first included: an effect that re-runs after the failure (a
+      // flipped `enabled`, any churn of its inputs) must not start the next read. A new baseline's
+      // first read is never blocked: `failedTicket` is the ticket of a read that STARTED after
+      // this baseline began (a fetch action clears it, a stamp replaces it), and a baseline made
+      // after an old failure (a key change back to a failed key) has a greater ticket than it.
+      if (state.status === 'error' && state.fetchStatus === 'idle'
         && ledger.failedTicket > baseline.ticket) return
       const running = state.fetchStatus !== 'idle' // fetching, or paused (offline)
       // A read of this baseline's own, running or paused: one that reached its `queryFn` and is
@@ -312,7 +331,7 @@ export function useReadConfirmation<TData = unknown>(
       void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: running })
     }
 
-    ensureRead(false)
+    ensureRead()
     // Self-heal: re-check after any action on this query (a cancel of the confirming read, a
     // settle), in a microtask so the action that caused it, and a fetch it is part of, finish
     // first and a read started meanwhile is seen as running.
@@ -322,14 +341,18 @@ export function useReadConfirmation<TData = unknown>(
       scheduled = true
       queueMicrotask(() => {
         scheduled = false
-        if (!disposed) ensureRead(true)
+        if (!disposed) ensureRead()
       })
     })
     return () => {
       disposed = true
       unsubscribe()
     }
-  }, [baseline, enabled, needsRead, queryClient, queryKey])
+    // `keyId` (the key's JSON) stands for `queryKey`: a caller that builds a fresh key array every
+    // render must not re-run this effect (it would start a read per render, so a failed read would
+    // loop). `baseline.key` is `keyId`, so a real key change still re-runs it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseline, enabled, queryClient, keyId])
 
   return { confirmed, failed }
 }
