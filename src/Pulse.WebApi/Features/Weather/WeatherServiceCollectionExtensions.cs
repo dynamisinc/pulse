@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Weather;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Identity.EasyLogin;
@@ -45,7 +46,10 @@ public static class WeatherServiceCollectionExtensions
         // The observer serializes each exercise's lifecycle steps through a singleton gate.
         services.TryAddScoped<IWeatherDeliveryPlanner, WeatherDeliveryPlanner>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishedObserver, WeatherPublishedObserver>());
-        services.TryAddSingleton<WeatherAlertLifecycleGate>(); // the one singleton: a per-exercise lock (gate-1 M-2)
+        services.TryAddSingleton<WeatherAlertLifecycleGate>(); // a per-exercise lock (gate-1 M-2)
+
+        // The re-reconcile sweep (fresh-review CR-B): converges the alert bar on the site every 15 s, per running exercise.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, WeatherAlertReconcileSweeper>());
         return services;
     }
 }

@@ -37,13 +37,14 @@ using Pulse.WebApi.Features.Weather.Read;
 /// <item><description><b>Restore</b> (retracted → published; the funnel replays no options) gives the product its alert back
 /// on the same terms, even before the site can see it again after a backward jump, and re-retires its target, but only
 /// when the site can see the restored product (cold-review H-1, D-03-4).</description></item>
-/// <item><description><b>Revise</b> replaces the product's active alert when its headline, severity or expiry no longer match,
-/// so the alert message and the headline never diverge; it raises an alert the product did not have only for a non-cancel
-/// warning.</description></item>
+/// <item><description><b>Revise</b> brings the product's alert in line with it: a wrong one is replaced (raised first, then
+/// cleared), a missing one is raised whatever its severity (fresh-review M-A), and one the product no longer asks for is
+/// cleared.</description></item>
 /// </list>
 /// <para>
 /// There is deliberately no time-jump hook: a backward jump leaves raised alerts as they are (D-03-4), and an alert expires
-/// by its own <c>expires</c> (the alert source's sweep).
+/// by its own <c>expires</c> (the alert source's sweep). The per-product rule is <see cref="WeatherAlertConverger"/>, shared with
+/// <see cref="WeatherAlertReconcileSweeper"/>, which repairs whatever a failed, timed-out or skipped step here left.
 /// </para>
 /// <para>
 /// <b>Isolation (XC-001).</b> It acts only when the ambient scope (<see cref="IExerciseContext"/>) is the item's exercise
@@ -97,29 +98,27 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
     }
 
     /// <summary>The result note when a superseded product's alert was left up because the new product has no alert yet.</summary>
-    public const string SupersededAlertKeptMessage =
-        "alert: kept_superseded. The new product's alert could not be raised, so the alert of the product it replaces was left up. Revise the new product to try again; the old alert is cleared once the new one is up.";
+    public const string SupersededAlertKeptMessage = WeatherAlertConverger.SupersededAlertKeptMessage;
+
+    /// <summary>
+    /// The result note when the funnel's own raise failed and the lifecycle's retry raised the alert (fresh-review L-A): the
+    /// funnel's failure warning stays on the result, so this says the alert is up after all.
+    /// </summary>
+    public const string RaisedOnRetryMessage =
+        "alert: raised_on_retry. The alert was raised on a second attempt; it is on the alert bar.";
 
     /// <summary>The result note when the lifecycle could not get the exercise's gate in time.</summary>
     public const string GateTimeoutMessage =
-        "alert: lifecycle_busy. The weather alert lifecycle was busy for too long, so the alerts for this change were not updated. Check the alert bar.";
+        "alert: lifecycle_busy. The weather alert lifecycle was busy for too long, so the alerts for this change were not updated yet. The alert bar is re-checked automatically within a minute.";
 
     /// <summary>The result note when a clear or raise failed twice.</summary>
     /// <param name="step">"clear" or "raise".</param>
     /// <param name="productId">The product whose alert it was.</param>
     /// <returns>The note.</returns>
-    public static string StepFailedMessage(string step, Guid productId) =>
-        $"alert: lifecycle_failed. Could not {step} the alert for weather product {productId} after a retry. Check the alert bar.";
+    public static string StepFailedMessage(string step, Guid productId) => WeatherAlertConverger.StepFailedMessage(step, productId);
 
     /// <summary>The acting human recorded when an item carries none usable (staff-only telemetry; never on the wire).</summary>
-    private const string FallbackActingHuman = "weather-lifecycle";
-
-    private enum Raise
-    {
-        Never,
-        EmergencyOnly,
-        Always,
-    }
+    internal const string FallbackActingHuman = "weather-lifecycle";
 
     private enum Lifecycle
     {
@@ -146,7 +145,7 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(outcome);
-        return ReconcileAsync(item, Lifecycle.Published);
+        return ReconcileAsync(item, Lifecycle.Published, outcome);
     }
 
     /// <inheritdoc />
@@ -163,7 +162,7 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         return ReconcileAsync(item, Lifecycle.Retracted);
     }
 
-    private async Task ReconcileAsync(ContentItem item, Lifecycle lifecycle)
+    private async Task ReconcileAsync(ContentItem item, Lifecycle lifecycle, PublishSideEffectsOutcome? sideEffects = null)
     {
         if (item.ChannelId != ChannelVocabulary.Weather || item.Kind != ChannelVocabulary.KindWeatherProduct)
         {
@@ -193,7 +192,7 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
 
         try
         {
-            await ReconcileInScopeAsync(item, lifecycle, exerciseId, caller);
+            await ReconcileInScopeAsync(item, lifecycle, exerciseId, caller, sideEffects);
         }
         finally
         {
@@ -201,7 +200,8 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         }
     }
 
-    private async Task ReconcileInScopeAsync(ContentItem item, Lifecycle lifecycle, Guid exerciseId, ContentCaller caller)
+    private async Task ReconcileInScopeAsync(
+        ContentItem item, Lifecycle lifecycle, Guid exerciseId, ContentCaller caller, PublishSideEffectsOutcome? sideEffects)
     {
         await using var scope = _scopes.CreateAsyncScope();
         if (scope.ServiceProvider.GetRequiredService<IExerciseContext>() is not ExerciseContext context)
@@ -223,9 +223,10 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         var now = scope.ServiceProvider.GetRequiredService<IExerciseClock>().CurrentScenarioTime(exerciseId)
             ?? (await scope.ServiceProvider.GetRequiredService<ExerciseFactsReader>().GetAsync(exerciseId, CancellationToken.None))
                 ?.StoredScenarioTime;
+        var converger = new WeatherAlertConverger(db, raiser, caller, _notes, _logger);
 
         // The item as it is NOW (inside the gate), not as the step that queued this saw it: a retract that committed between
-        // a publish and its alert (cold-review M-1) is seen here, and the item's alert is cleared.
+        // a publish and its alert (M-1) is seen here, and the item's alert is cleared.
         var status = await db.ContentItems
             .AsNoTracking()
             .Where(row => row.Id == item.Id)
@@ -233,7 +234,7 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
             .FirstOrDefaultAsync(CancellationToken.None);
         var gone = lifecycle == Lifecycle.Retracted || !string.Equals(status, ChannelVocabulary.StatusPublished, StringComparison.Ordinal);
 
-        var stored = Read(item.PayloadJson);
+        var stored = WeatherAlertConverger.Read(item.PayloadJson);
         var targetId = stored?.Action is { } action && WeatherVocabulary.SupersedingActions.Contains(action, StringComparer.Ordinal)
             ? stored.SupersedesContentId
             : null;
@@ -247,295 +248,37 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         // A restore re-raises even before the site can see the item again (published after now, after a backward jump):
         // like D-03-4, where alerts already raised stay through a backward jump (M-3).
         var restoring = !gone && lifecycle == Lifecycle.Restored;
-        var snapshot = await LoadAsync(db, affected, now, restoring ? item.Id : null);
+        var snapshot = await WeatherAlertConverger.LoadAsync(db, affected, now, restoring ? item.Id : null);
         var visibleOnlyByOverride = restoring
             && now is { } at
             && snapshot.Rows.FirstOrDefault(row => row.Id == item.Id) is { } self
             && self.Published > at;
 
-        // The item itself. On a first issuance the funnel has already raised (or failed to raise) its alert: this only
-        // checks it (and clears it if the item is gone), never raises a second.
-        var mayRaiseSelf = gone
-            ? Raise.Never
-            : lifecycle switch
-            {
-                Lifecycle.Restored => Raise.Always,
-                Lifecycle.Revised => Raise.EmergencyOnly, // a non-cancel warning always carries its alert (CR-2)
-                _ => Raise.Never,
-            };
-        var selfCarriesItsAlert = await ReconcileProductAsync(
-            db, raiser, caller, snapshot, item.Id, now, mayRaiseSelf, gone, holdClearsFor: null);
+        // The item itself, on every lifecycle step: it converges on the site (raise first, then clear). On a first issuance
+        // the funnel has already raised its alert, so this only checks it; if the funnel's raise failed, this is the one
+        // retry (L-A), and it can never double an alert that exists (it raises only when none matches).
+        var selfOutcome = await converger.ConvergeAsync(snapshot, item.Id, now, gone);
+        if (selfOutcome == WeatherAlertConverger.Outcome.Raised && sideEffects is { AlertRequested: true, AlertId: null })
+        {
+            _notes?.Add(RaisedOnRetryMessage);
+        }
 
         if (targetId is not { } target || target == item.Id)
         {
             return;
         }
 
-        if (gone)
-        {
-            // Re-raised only when the gone item was the newer superseder the site honoured (it un-supersedes the target).
-            var mayRaise = WasHonouredSuperseder(item, stored!, snapshot, target) ? Raise.Always : Raise.Never;
-            await ReconcileProductAsync(db, raiser, caller, snapshot, target, now, mayRaise, gone: false, holdClearsFor: null);
-            return;
-        }
-
-        // Cold-review H-1: a product the site cannot see yet never retires a target the site still shows.
+        // H-1: a product the site cannot see yet never retires a target the site still shows.
         if (visibleOnlyByOverride)
         {
             return;
         }
 
-        // Cold-review CR-1: the target's alert is cleared only once the item carries the alert it should.
-        await ReconcileProductAsync(
-            db, raiser, caller, snapshot, target, now, Raise.Never, gone: false, holdClearsFor: selfCarriesItsAlert ? null : item.Id);
+        // CR-1: the target's alert is cleared only once the item carries the alert it should. When the item is gone the
+        // target converges on its own (an un-superseded target in force gets its alert back).
+        var holdFor = !gone && selfOutcome == WeatherAlertConverger.Outcome.Missing ? item.Id : (Guid?)null;
+        await converger.ConvergeAsync(snapshot, target, now, gone: false, holdFor);
     }
-
-    /// <summary>
-    /// Brings one product's active alert(s) in line with what it should carry: none when it is not in force, requests none
-    /// or has expired; otherwise exactly one with its headline verbatim, its mapped severity and its expiry. A product the
-    /// site cannot see right now (published after scenario now after a backward jump, or in a disabled outlet) is left as
-    /// it is (D-03-4: alerts already raised stay), unless it is <paramref name="gone"/> (retracted or deleted).
-    /// </summary>
-    /// <param name="holdClearsFor">
-    /// When set, the superseding product that has no alert yet: nothing is cleared (CR-1), and that is logged and reported.
-    /// </param>
-    /// <returns>False only when the product should carry an alert and, after this, does not.</returns>
-    private async Task<bool> ReconcileProductAsync(
-        PulseDbContext db,
-        IAlertRaiser raiser,
-        ContentCaller caller,
-        Snapshot snapshot,
-        Guid productId,
-        DateTimeOffset? now,
-        Raise mayRaise,
-        bool gone,
-        Guid? holdClearsFor)
-    {
-        var resolved = snapshot.Resolved.FirstOrDefault(product => product.Candidate.Source.Item.Id == productId);
-        var row = snapshot.Rows.FirstOrDefault(candidate => candidate.Id == productId);
-        if (!gone && (resolved is null || row is null))
-        {
-            return true;
-        }
-
-        WeatherDesiredAlert? desired = null;
-        if (!gone && resolved is not null && row is not null && WeatherSiteResolver.IsInForce(resolved) && Read(row.PayloadJson) is { } product)
-        {
-            desired = WeatherDeliveryRules.DesiredAlert(product, now);
-        }
-
-        // The central filter confines this to the scope's exercise.
-        var active = await db.ChannelAlerts
-            .AsNoTracking()
-            .Where(alert => alert.SourceContentId == productId
-                && alert.SourceChannel == ChannelVocabulary.Weather
-                && alert.ClearedScenarioTime == null)
-            .Select(alert => new ActiveAlert(alert.Id, alert.Severity, alert.Headline, alert.ExpiresScenarioTime))
-            .ToListAsync(CancellationToken.None);
-        if (now is { } at)
-        {
-            active = [.. active.Where(alert => alert.Expires is null || alert.Expires > at)];
-        }
-
-        ActiveAlert? keep = null;
-        if (desired is not null && row is not null && WeatherSiteResolver.TryInstant(desired.ExpiresScenarioTime, out var expires))
-        {
-            keep = active.FirstOrDefault(alert =>
-                string.Equals(alert.Severity, desired.Severity, StringComparison.Ordinal)
-                && string.Equals(alert.Headline, row.Headline, StringComparison.Ordinal)
-                && alert.Expires == expires);
-        }
-
-        // Clear everything but the one matching alert (never two for one product), unless the clear is held (CR-1).
-        var toClear = active.Where(alert => alert != keep).ToList();
-        if (holdClearsFor is { } superseder && toClear.Count > 0)
-        {
-            LogSupersededAlertKept(productId, superseder);
-            _notes?.Add(SupersededAlertKeptMessage);
-            return true;
-        }
-
-        foreach (var alert in toClear)
-        {
-            await TryAsync(db, productId, "clear", () => raiser.ClearAsync(alert.Id, caller, CancellationToken.None));
-        }
-
-        if (desired is null || keep is not null)
-        {
-            return true;
-        }
-
-        var allowed = mayRaise == Raise.Always
-            || (mayRaise == Raise.EmergencyOnly && desired.Severity == ChannelVocabulary.SeverityEmergency);
-        if (row is null || !(allowed || active.Count > 0))
-        {
-            return false;
-        }
-
-        return await TryAsync(db, productId, "raise", () => raiser.RaiseAsync(
-            new AlertRaise
-            {
-                Severity = desired.Severity,
-                Headline = row.Headline,
-                Href = row.Permalink,
-                SourceChannel = ChannelVocabulary.Weather,
-                SourceContentId = productId,
-                ExpiresScenarioTime = desired.ExpiresScenarioTime,
-            },
-            caller,
-            CancellationToken.None));
-    }
-
-    /// <summary>
-    /// Whether the (now retracted) item was the superseder the site honoured for <paramref name="targetId"/>: it named the
-    /// target's permalink and was newer than it (D-03-11). Only then does its retract un-supersede the target.
-    /// </summary>
-    private static bool WasHonouredSuperseder(ContentItem item, WeatherProductPayload stored, Snapshot snapshot, Guid targetId)
-    {
-        var target = snapshot.Resolved.FirstOrDefault(product => product.Candidate.Source.Item.Id == targetId);
-        if (target is null || item.PublishedScenarioTime is not { } published
-            || !string.Equals(stored.SupersedesPermalink, target.Candidate.Source.Permalink, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var self = new WeatherSiteCandidate(
-            new ContentItem
-            {
-                Id = item.Id,
-                ChannelId = item.ChannelId,
-                Kind = item.Kind,
-                OutletId = item.OutletId,
-                Slug = item.Slug,
-                Status = item.Status,
-                Headline = item.Headline,
-                PayloadJson = string.Empty,
-                CreatedScenarioTime = item.CreatedScenarioTime,
-                CreatedWallClock = default,
-                Origin = string.Empty,
-                ActingHumanId = string.Empty,
-            },
-            target.Candidate.Source.Outlet,
-            string.Empty,
-            published,
-            []);
-        return WeatherSiteResolver.NewestFirst.Compare(self, target.Candidate.Source) < 0;
-    }
-
-    /// <summary>
-    /// The site's view of <paramref name="ids"/>: those that are candidates now (published, enabled weather outlet, published
-    /// at or before now), each resolved against EVERY candidate superseder of its permalink (story 03's rule and order).
-    /// </summary>
-    private static async Task<Snapshot> LoadAsync(
-        PulseDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset? now, Guid? visibleAnyTime)
-    {
-        // The listed ids are read without the "published at or before now" bound and then filtered here, so the one item
-        // being restored can be kept even if it is not visible yet; its superseders stay bounded (only visible ones count).
-        var rows = (await ReadRowsAsync(db, db.ContentItems.Where(item => ids.Contains(item.Id)), now: null))
-            .Where(row => now is not { } at || row.Published <= at || row.Id == visibleAnyTime)
-            .ToList();
-        var listed = rows.Select(ToCandidate).OfType<WeatherProductCandidate>().ToList();
-
-        var supersedersOnly = new List<WeatherProductCandidate>();
-        if (listed.Count > 0)
-        {
-            var loaded = rows.Select(row => row.Id).ToHashSet();
-            var permalinks = listed.Select(product => product.Source.Permalink).ToHashSet(StringComparer.Ordinal);
-            supersedersOnly = (await ReadRowsAsync(db, WeatherCandidateQueries.SupersederSource(db, permalinks), now))
-                .Where(row => !loaded.Contains(row.Id) && WeatherCandidateQueries.IsSupersederOf(row.PayloadJson, permalinks))
-                .Select(ToCandidate)
-                .OfType<WeatherProductCandidate>()
-                .ToList();
-        }
-
-        return new Snapshot(rows, WeatherSiteResolver.ResolveStates(listed, supersedersOnly, now));
-    }
-
-    private static async Task<List<ProductRow>> ReadRowsAsync(PulseDbContext db, IQueryable<ContentItem> source, DateTimeOffset? now)
-    {
-        var query =
-            from item in source.AsNoTracking()
-            join outlet in db.Outlets.AsNoTracking() on item.OutletId equals outlet.Id
-            where item.ChannelId == ChannelVocabulary.Weather
-                && item.Kind == ChannelVocabulary.KindWeatherProduct
-                && item.Status == ChannelVocabulary.StatusPublished
-                && item.PublishedScenarioTime != null
-                && outlet.ChannelId == ChannelVocabulary.Weather
-                && outlet.Enabled
-            select new { item, outlet };
-        if (now is { } bound)
-        {
-            query = query.Where(row => row.item.PublishedScenarioTime <= bound);
-        }
-
-        var rows = await query
-            .Select(row => new
-            {
-                row.item.Id,
-                row.item.OutletId,
-                row.item.Slug,
-                row.item.Headline,
-                row.item.PayloadJson,
-                Published = row.item.PublishedScenarioTime!.Value,
-                Created = row.item.CreatedScenarioTime,
-                OutletSlug = row.outlet.Slug,
-            })
-            .ToListAsync(CancellationToken.None);
-
-        return [.. rows.Select(row => new ProductRow(
-            row.Id,
-            row.OutletId,
-            row.OutletSlug,
-            row.Slug,
-            row.Headline,
-            row.PayloadJson,
-            row.Published,
-            row.Created,
-            ContentPermalinks.Build(ChannelVocabulary.Weather, row.OutletSlug, row.Slug)))];
-    }
-
-    /// <summary>A detached stand-in carrying exactly what the resolver reads, and the participant projection it matches on.</summary>
-    private static WeatherProductCandidate? ToCandidate(ProductRow row)
-    {
-        if (WeatherKindSupport.TryParseObject(row.PayloadJson) is not { } stored)
-        {
-            return null;
-        }
-
-        var item = new ContentItem
-        {
-            Id = row.Id,
-            ChannelId = ChannelVocabulary.Weather,
-            Kind = ChannelVocabulary.KindWeatherProduct,
-            OutletId = row.OutletId,
-            Slug = row.Slug,
-            Status = ChannelVocabulary.StatusPublished,
-            Headline = row.Headline,
-            PayloadJson = row.PayloadJson,
-            PublishedScenarioTime = row.Published,
-            CreatedScenarioTime = row.Created,
-            CreatedWallClock = default,
-            Origin = string.Empty,
-            ActingHumanId = string.Empty,
-        };
-        var outlet = new Outlet
-        {
-            Id = row.OutletId,
-            ChannelId = ChannelVocabulary.Weather,
-            Slug = row.OutletSlug,
-            Name = string.Empty,
-            SkinKey = string.Empty,
-            Enabled = true,
-        };
-        return WeatherSiteResolver.ReadProduct(new WeatherSiteCandidate(
-            item, outlet, row.Permalink, row.Published, ProjectionKind.ProjectPayload(stored)));
-    }
-
-    /// <summary>The stored product, read leniently (as for projection), or null when it does not read.</summary>
-    private static WeatherProductPayload? Read(string payloadJson) =>
-        WeatherKindSupport.TryParseObject(payloadJson) is { } stored
-            ? WeatherPayloadReader.ReadProduct(stored, fromStore: true, [])
-            : null;
 
     /// <summary>
     /// The staff session's human when the change comes from a staff request; otherwise the item's provenance. A provenance
@@ -570,39 +313,6 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
         };
     }
 
-    /// <summary>
-    /// Runs one clear or raise, retrying once (cold-review M-2). A second failure is logged at Error and reported on the
-    /// change's result; it never throws (the content change has already committed).
-    /// </summary>
-    /// <returns>Whether the step succeeded.</returns>
-    private async Task<bool> TryAsync<T>(PulseDbContext db, Guid productId, string step, Func<Task<T>> action)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                await action();
-                return true;
-            }
-#pragma warning disable CA1031 // A lifecycle fault must never fail a change that has already committed; it is logged.
-            catch (Exception ex) when (attempt == 1)
-            {
-                LogStepRetrying(ex, step, productId);
-                db.ChangeTracker.Clear(); // a half-made write must not ride along on the retry
-            }
-            catch (Exception ex)
-            {
-                LogStepFailed(ex, step, productId);
-                _notes?.Add(StepFailedMessage(step, productId));
-                return false;
-            }
-#pragma warning restore CA1031
-        }
-    }
-
-    /// <summary>The participant projection is a pure method of the kind; no planner is needed for it.</summary>
-    private static readonly WeatherProductDescriptor ProjectionKind = new();
-
     [LoggerMessage(
         EventId = 7550,
         Level = LogLevel.Warning,
@@ -610,41 +320,8 @@ public sealed partial class WeatherPublishedObserver : IContentPublishedObserver
     private partial void LogOutOfScope(Guid itemId);
 
     [LoggerMessage(
-        EventId = 7551,
-        Level = LogLevel.Error,
-        Message = "Weather alert lifecycle step ({Step}) failed twice for product {ProductId}; the content change itself was committed.")]
-    private partial void LogStepFailed(Exception exception, string step, Guid productId);
-
-    [LoggerMessage(
-        EventId = 7552,
-        Level = LogLevel.Error,
-        Message = "Weather alert for product {ProductId} was kept: its superseder {SupersederId} has no alert yet, so an active warning is not left without one.")]
-    private partial void LogSupersededAlertKept(Guid productId, Guid supersederId);
-
-    [LoggerMessage(
         EventId = 7553,
         Level = LogLevel.Error,
         Message = "Weather alert lifecycle skipped for item {ItemId}: the exercise's lifecycle gate was not free within {Timeout}.")]
     private partial void LogGateTimeout(Guid itemId, TimeSpan timeout);
-
-    [LoggerMessage(
-        EventId = 7554,
-        Level = LogLevel.Warning,
-        Message = "Weather alert lifecycle step ({Step}) failed for product {ProductId}; retrying once.")]
-    private partial void LogStepRetrying(Exception exception, string step, Guid productId);
-
-    private sealed record ProductRow(
-        Guid Id,
-        Guid OutletId,
-        string OutletSlug,
-        string Slug,
-        string Headline,
-        string PayloadJson,
-        DateTimeOffset Published,
-        DateTimeOffset Created,
-        string Permalink);
-
-    private sealed record ActiveAlert(Guid Id, string Severity, string Headline, DateTimeOffset? Expires);
-
-    private sealed record Snapshot(IReadOnlyList<ProductRow> Rows, IReadOnlyList<WeatherResolvedProduct> Resolved);
 }

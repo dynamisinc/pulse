@@ -176,18 +176,24 @@ public sealed class WeatherDeliveryGate1Tests
     }
 
     [Fact]
-    public async Task AWatchRevisedWithoutBecomingAWarning_NeverGainsAnAlertItDidNotHave()
+    public async Task AWatchRevised_CarriesAnAlertExactlyWhenItNowAsksForOne()
     {
+        // Fresh-review M-A: the bar converges on the product. A revise that switches the watch's alert on raises it; one that
+        // switches it off clears it.
         using var harness = WeatherDeliveryHarness.Create();
         var watchPayload = WeatherPayloads.Watch();
         watchPayload["delivery"]!["raiseAlert"] = false;
         var watch = await harness.IssueAsync(watchPayload, WatchHeadline);
 
-        var result = await WeatherDeliveryFunnelTests.TryReviseAsync(
+        var on = await WeatherDeliveryFunnelTests.TryReviseAsync(
             harness, watch, "correction", "Tornado Watch for Kestrel County until 8 PM", payload => payload["delivery"]!["raiseAlert"] = true);
+        on.Outcome.Should().Be(ContentPublishOutcome.Ok);
+        (await harness.ActiveAlertsForAsync(watch)).Should().ContainSingle().Which.Severity.Should().Be("advisory");
 
-        result.Outcome.Should().Be(ContentPublishOutcome.Ok);
-        (await harness.ActiveAlertsForAsync(watch)).Should().BeEmpty("a revise replaces, it does not newly raise a non-warning alert");
+        var off = await WeatherDeliveryFunnelTests.TryReviseAsync(
+            harness, watch, "correction", "Tornado Watch for Kestrel County until 8 PM", payload => payload["delivery"]!["raiseAlert"] = false);
+        off.Outcome.Should().Be(ContentPublishOutcome.Ok);
+        (await harness.ActiveAlertsForAsync(watch)).Should().BeEmpty();
     }
 
     // ---- H-1: the headline an alert can carry verbatim -------------------------------------------------------

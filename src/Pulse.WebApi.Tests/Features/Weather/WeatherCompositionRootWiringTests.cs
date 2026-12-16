@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather;
@@ -71,7 +72,9 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().Equal(typeof(WeatherPublishedObserver));
         services.Where(d => d.ServiceType == typeof(WeatherAlertLifecycleGate)).Select(d => d.Lifetime)
             .Should().Equal(ServiceLifetime.Singleton);
-        services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate))
+        services.Where(d => d.ServiceType == typeof(IHostedService)).Select(d => d.ImplementationType)
+            .Should().Equal(typeof(WeatherAlertReconcileSweeper));
+        services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate) && d.ServiceType != typeof(IHostedService))
             .Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
 

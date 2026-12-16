@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Tests.Features.Weather.Delivery;
 
+using Pulse.WebApi.Features.Weather.Delivery;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -205,6 +206,13 @@ internal sealed class WeatherDeliveryHarness : IDisposable
         using var scope = In(exerciseId ?? ExerciseId);
         return await scope.Db.TelemetryEvents.AsNoTracking().OrderBy(e => e.EmittedAt).ToListAsync();
     }
+
+    /// <summary>The registered re-reconcile sweep (resolved from DI, not started: tests call it directly).</summary>
+    public WeatherAlertReconcileSweeper Sweeper =>
+        _root.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<WeatherAlertReconcileSweeper>().Single();
+
+    /// <summary>The per-exercise lifecycle gate.</summary>
+    public WeatherAlertLifecycleGate Gate => _root.GetRequiredService<WeatherAlertLifecycleGate>();
 
     public void Dispose() => _root.Dispose();
 

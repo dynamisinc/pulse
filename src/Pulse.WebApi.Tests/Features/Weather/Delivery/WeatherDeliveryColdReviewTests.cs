@@ -255,50 +255,5 @@ public sealed class WeatherDeliveryColdReviewTests
         (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle("the skipped step changed nothing");
     }
 
-    private static WeatherDeliveryHarness Create(AlertScript script) =>
-        WeatherDeliveryHarness.Create(configure: services =>
-        {
-            services.RemoveAll<IAlertRaiser>();
-            services.AddScoped<IAlertRaiser>(provider => new ScriptedAlertRaiser(provider.GetRequiredService<AlertService>(), script));
-        });
-
-    /// <summary>What the scripted alert source does; shared by every scope (the funnel's and the observer's).</summary>
-    private sealed class AlertScript
-    {
-        public HashSet<Guid> FailRaisesFor { get; } = [];
-
-        public bool FailAllRaises { get; set; }
-
-        public int FailNextRaises { get; set; }
-
-        public Func<AlertRaise, Task>? BeforeRaise { get; set; }
-    }
-
-    /// <summary>The real alert source, failing or interleaving raises as scripted.</summary>
-    private sealed class ScriptedAlertRaiser(IAlertRaiser inner, AlertScript script) : IAlertRaiser
-    {
-        public async Task<AlertDto> RaiseAsync(AlertRaise raise, ContentCaller caller, CancellationToken cancellationToken = default)
-        {
-            if (script.BeforeRaise is { } before)
-            {
-                await before(raise);
-            }
-
-            if (script.FailAllRaises || (raise.SourceContentId is { } source && script.FailRaisesFor.Contains(source)))
-            {
-                throw new InvalidOperationException("alert store down");
-            }
-
-            if (script.FailNextRaises > 0)
-            {
-                script.FailNextRaises--;
-                throw new InvalidOperationException("alert store blip");
-            }
-
-            return await inner.RaiseAsync(raise, caller, cancellationToken);
-        }
-
-        public Task<bool> ClearAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
-            inner.ClearAsync(id, caller, cancellationToken);
-    }
+    private static WeatherDeliveryHarness Create(AlertScript script) => ScriptedAlerts.Create(script);
 }

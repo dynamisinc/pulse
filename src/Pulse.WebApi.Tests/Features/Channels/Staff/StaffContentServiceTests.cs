@@ -249,6 +249,53 @@ public sealed class StaffContentServiceTests
     }
 
     [Fact]
+    public async Task RetractRestoreReviseDelete_CarryTheFunnelsSideEffectWarnings_OnlyWhenThereAreSome()
+    {
+        // Weather 04 fresh-review CR-B: a follow-up step that could not finish is shown to staff on every action, not only
+        // publish. With nothing to report, every body is exactly what it was.
+        using var t = Harness.Create(configure: services =>
+            services.AddScoped<IContentPublishedObserver>(provider => new NotingObserver(provider.GetRequiredService<ContentPublishNotes>())));
+        var item = await t.CreatePublishedAsync();
+        var id = Guid.Parse(item.Id);
+
+        var retracted = await t.RunAsync(s => s.RetractAsync(id));
+        var body = retracted.Value.Should().BeOfType<JsonObject>().Subject;
+        body["sideEffectWarnings"]!.AsArray().Select(node => node!.GetValue<string>()).Should().Equal("noted: retracted");
+        body["status"]!.GetValue<string>().Should().Be("retracted");
+        body["id"]!.GetValue<string>().Should().Be(item.Id);
+
+        var restored = await t.RunAsync(s => s.RestoreAsync(id));
+        restored.Value.Should().BeOfType<JsonObject>().Which["sideEffectWarnings"]!.AsArray().Should().ContainSingle();
+
+        var current = await t.OkAsync(s => s.GetAsync(id));
+        var revised = await t.RunAsync(s => s.ReviseAsync(id, new ContentReviseRequest
+        {
+            Kind = "update",
+            Fields = t.F.Request("Bridge reopened") with { Version = current.Version },
+        }));
+        revised.Value.Should().BeOfType<JsonObject>().Which["sideEffectWarnings"]!.AsArray()
+            .Select(node => node!.GetValue<string>()).Should().Equal("noted: revised");
+
+        var deleted = await t.RunAsync(s => s.DeleteAsync(id));
+        deleted.Outcome.Should().Be(StaffContentOutcome.Ok);
+        deleted.Value.Should().BeOfType<ContentActionWarningsResponse>().Which.SideEffectWarnings.Should().Equal("noted: retracted");
+    }
+
+    [Fact]
+    public async Task AnItemWithWarnings_IsTheItemsOwnJson_PlusOneArray()
+    {
+        using var t = Harness.Create();
+        var item = await t.CreatePublishedAsync();
+
+        var composed = StaffContentResult.WithWarnings(item, ["one", "two"]);
+        var plain = JsonSerializer.SerializeToNode(item, JsonSerializerOptions.Web)!.AsObject();
+
+        composed.Select(pair => pair.Key).Should().BeEquivalentTo(plain.Select(pair => pair.Key).Append("sideEffectWarnings"));
+        composed.Remove("sideEffectWarnings");
+        JsonNode.DeepEquals(composed, plain).Should().BeTrue("the item's fields are exactly its usual JSON");
+    }
+
+    [Fact]
     public async Task Preview_IsTheParticipantShape_ForADraft_AndTheTombstoneForARetractedItem()
     {
         using var t = Harness.Create();
@@ -388,11 +435,15 @@ public sealed class StaffContentServiceTests
 
         public SessionHolder Session { get; }
 
-        public static Harness Create(bool withAlertRaiser = true)
+        public static Harness Create(bool withAlertRaiser = true, Action<IServiceCollection>? configure = null)
         {
             var session = new SessionHolder { Current = Staff() };
             var funnel = FunnelHarness.Create(
-                services => services.Replace(ServiceDescriptor.Singleton<ICurrentStaffSessionAccessor>(session)),
+                services =>
+                {
+                    services.Replace(ServiceDescriptor.Singleton<ICurrentStaffSessionAccessor>(session));
+                    configure?.Invoke(services);
+                },
                 withAlertRaiser: withAlertRaiser);
             return new Harness(funnel, session);
         }
@@ -449,5 +500,31 @@ public sealed class StaffContentServiceTests
 
         public Task<CurrentStaffSession?> GetCurrentStaffSessionAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Current);
+    }
+}
+
+/// <summary>Adds one note per retract / revise (as the weather lifecycle does when an alert step cannot finish).</summary>
+internal sealed class NotingObserver(ContentPublishNotes notes) : IContentPublishedObserver
+{
+    public Task OnPublishedAsync(Pulse.WebApi.Data.Entities.ContentItem item, CancellationToken cancellationToken = default)
+    {
+        if (item.RetractedScenarioTime is not null)
+        {
+            notes.Add("noted: restored");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task OnRevisedAsync(Pulse.WebApi.Data.Entities.ContentItem item, CancellationToken cancellationToken = default)
+    {
+        notes.Add("noted: revised");
+        return Task.CompletedTask;
+    }
+
+    public Task OnRetractedAsync(Pulse.WebApi.Data.Entities.ContentItem item, CancellationToken cancellationToken = default)
+    {
+        notes.Add("noted: retracted");
+        return Task.CompletedTask;
     }
 }
