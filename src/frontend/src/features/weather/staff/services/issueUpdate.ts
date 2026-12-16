@@ -9,9 +9,12 @@
  *   -> 409                          an invalid transition (upgrade of a warning; any action on an
  *                                   expired, cancelled, replaced, retracted or ahead-of-clock
  *                                   product); its `detail` is a readable sentence and is shown
- *   -> 400 / other                  a fixed message: a validation detail can name a field
- *                                   path (`payload.ibw: ...`), which is not for people, so it
- *                                   is never shown
+ *   -> 400                          `invalid`: the copied payload no longer validates (a
+ *                                   retry cannot help); a fixed sentence says to create a new
+ *                                   product. Its detail can name a field path
+ *                                   (`payload.ibw: ...`), which is not for people, so it is
+ *                                   never shown
+ *   -> other                        a fixed message
  *
  * The story-05 server route is not live yet, so with mock data on (`USE_MOCK_DATA`, the one flip
  * point every service uses) the helper is answered by the in-memory content mock: it applies the
@@ -30,7 +33,7 @@ import { isChannelContentStaffDto, type ChannelContentStaffDto } from '@/feature
 import { getContentService } from '@/features/controller/content/contentService'
 import { availableFollowUps, buildFollowUpDraft, type FollowUpAction } from '../model/followUp'
 
-export type IssueUpdateErrorKind = 'conflict' | 'not-found' | 'forbidden' | 'failed'
+export type IssueUpdateErrorKind = 'conflict' | 'invalid' | 'not-found' | 'forbidden' | 'failed'
 
 export class IssueUpdateError extends Error {
   readonly kind: IssueUpdateErrorKind
@@ -45,6 +48,9 @@ export class IssueUpdateError extends Error {
 const MESSAGES: Readonly<Record<IssueUpdateErrorKind, string>> = {
   conflict:
     'That follow-up no longer applies to this product (it may be expired, cancelled or already replaced).',
+  // A 400: the funnel refused the copied payload (a zone deleted since, or old data that fails
+  // today's rules). Retrying cannot help, so the sentence says what to do instead.
+  invalid: 'This product can\'t be copied as it stands. Create a new product instead.',
   'not-found': 'That product could not be found.',
   forbidden: 'Only a controller can issue a follow-up.',
   failed: 'The follow-up could not be created. Try again.',
@@ -60,12 +66,18 @@ function problemDetail(error: unknown): string | null {
   return null
 }
 
+function kindOf(status: number | undefined): IssueUpdateErrorKind {
+  if (status === 409) return 'conflict'
+  if (status === 400) return 'invalid'
+  if (status === 404) return 'not-found'
+  if (status === 401 || status === 403) return 'forbidden'
+  return 'failed'
+}
+
 function toError(error: unknown): IssueUpdateError {
   if (error instanceof IssueUpdateError) return error
   const status = axios.isAxiosError(error) ? error.response?.status : undefined
-  const kind: IssueUpdateErrorKind = status === 409 ? 'conflict'
-    : status === 404 ? 'not-found'
-      : status === 401 || status === 403 ? 'forbidden' : 'failed'
+  const kind = kindOf(status)
   // Only a 409's detail is shown (the server's readable transition sentence); anything else
   // gets the fixed message, so a raw field path (`payload.ibw: ...`) never reaches the screen.
   const detail = kind === 'conflict' ? problemDetail(error) : null

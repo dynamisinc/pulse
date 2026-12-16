@@ -43,6 +43,16 @@ public sealed class WeatherTimelineContractParityTests
     }
 
     [Fact]
+    public void TheStateRule_IsTheSameOnBothSides_OnlyPublishedRowsCarryAState()
+    {
+        // The server nulls `state` on any row that is not published (cold review M-1); the TS type documents it and its guard
+        // refuses a state on any other status, so a story 12 UI can never show a retracted or scheduled row as in force.
+        TimelineTs.Value.Should().Contain("The state is only set for published rows");
+        Regex.IsMatch(TimelineTs.Value, @"c\.state === null\s*\|\| \(product && c\.status === 'published' && ")
+            .Should().BeTrue("the TS guard rejects a state on a row that is not published");
+    }
+
+    [Fact]
     public void TheFlagLiterals_MatchTheTsList()
     {
         var list = Regex.Match(TimelineTs.Value, @"WEATHER_TIMELINE_FLAGS = \[(?<body>[^\]]*)\]");

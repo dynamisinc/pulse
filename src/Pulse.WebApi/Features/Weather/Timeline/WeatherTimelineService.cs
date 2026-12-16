@@ -326,7 +326,8 @@ public sealed partial class WeatherTimelineService
             Headline = row.Headline,
             Status = row.Status,
             ScenarioTime = time is { } at ? ContentProjector.Iso(at) : null,
-            State = resolution?.State,
+            // Only a published row is in the site's world; a retracted, draft or scheduled row has no state (cold review M-1).
+            State = row.Status == ChannelVocabulary.StatusPublished ? resolution?.State : null,
             SupersedesContentId = entry.SupersedesContentId?.ToString(),
             SupersededBy = resolution?.SupersededBy is { } by
                 ? new WeatherTimelineSupersededByDto { Id = by.Source.Item.Id.ToString(), Action = by.Product.Action }

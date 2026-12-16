@@ -128,6 +128,24 @@ public sealed class WeatherTimelineServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AC1_OnlyAPublishedRowCarriesAState_ARetractedWarningInItsWindowAndAScheduledItemPastItsEffectiveAreNull()
+    {
+        var a = _harness.NewExercise();
+        var retracted = Seed(a, Product, Warning(), "retracted-warning", T0.AddMinutes(-30), ChannelVocabulary.StatusRetracted);
+        var scheduled = Seed(a, Product, Watch(effective: T0.AddHours(-1), expires: T0.AddHours(4)), "scheduled-watch", T0.AddHours(1),
+            ChannelVocabulary.StatusScheduled);
+        var draft = Seed(a, Product, Watch(), "draft-watch", T0, ChannelVocabulary.StatusDraft);
+        var published = Seed(a, Product, Warning(), "published-warning", T0.AddMinutes(-20));
+
+        var items = (await TimelineAsync(a, T0)).Items.ToDictionary(i => i.Id);
+
+        items[retracted.Id.ToString()].State.Should().BeNull("a retracted warning inside its window is not in force (cold review M-1)");
+        items[scheduled.Id.ToString()].State.Should().BeNull("a scheduled item past its effective time has not gone out");
+        items[draft.Id.ToString()].State.Should().BeNull();
+        items[published.Id.ToString()].State.Should().Be("active", "a published row keeps story 03's state");
+    }
+
+    [Fact]
     public async Task AC1_ARetractedSuperseder_SupersedesNothing()
     {
         var a = _harness.NewExercise();

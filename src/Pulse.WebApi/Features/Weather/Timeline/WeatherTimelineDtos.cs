@@ -80,7 +80,10 @@ public sealed record WeatherTimelineItemDto
     [JsonPropertyName("scenarioTime")]
     public required string? ScenarioTime { get; init; }
 
-    /// <summary>A product's state at scenario now (<c>pending</c> / <c>active</c> / <c>expired</c> / <c>cancelled</c>); null for a forecast.</summary>
+    /// <summary>
+    /// A product's state at scenario now (<c>pending</c> / <c>active</c> / <c>expired</c> / <c>cancelled</c>). The state is only
+    /// set for published rows: null for a forecast and for a draft, scheduled or retracted product.
+    /// </summary>
     [JsonPropertyName("state")]
     public required string? State { get; init; }
 

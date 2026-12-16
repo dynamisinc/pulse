@@ -1,5 +1,7 @@
 namespace Pulse.WebApi.Features.Weather.Kinds;
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Contracts;
@@ -12,9 +14,11 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// warning can never reach the participant world without it. Scoped (registered by <c>AddWeather()</c>), stateless.
 /// </summary>
 /// <remarks>
-/// Only a <c>weather_product</c> whose stored payload reads as a warning with no IBW is held. Anything else is allowed: other
-/// kinds are not this gate's, and a payload that does not read is the funnel's and the projection's concern, not a reason
-/// to hold here. The item is the funnel's tracked instance and is only read.
+/// <b>Fail closed (cold review L-1).</b> The gate reads the RAW stored payload and never relies on a successful typed read. A
+/// <c>weather_product</c> whose payload is not a JSON object is held (<see cref="UnreadableMessage"/>). One whose raw
+/// <c>productType</c> is <c>warning</c> is held unless all four IBW fields are non-blank strings, whatever else in it does or
+/// does not read. Other kinds, and a non-warning product, are allowed. The item is the funnel's tracked instance and is only
+/// read.
 /// </remarks>
 public sealed class WeatherWarningIbwPublishGate : IContentPublishGate
 {
@@ -26,6 +30,12 @@ public sealed class WeatherWarningIbwPublishGate : IContentPublishGate
     public const string ScheduleMessage =
         "A warning needs its impact statement (what, where, when and impacts) before it can be scheduled.";
 
+    /// <summary>The hold reason for a weather product whose stored data cannot be read.</summary>
+    public const string UnreadableMessage =
+        "This weather product's stored data can't be read, so it can't go out. Create a new product instead.";
+
+    private static readonly string[] IbwFields = ["what", "where", "when", "impacts"];
+
     /// <inheritdoc />
     public Task<ContentPublishGateDecision> EvaluateAsync(
         ContentItem item, PublishContext context, CancellationToken cancellationToken = default)
@@ -33,12 +43,17 @@ public sealed class WeatherWarningIbwPublishGate : IContentPublishGate
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(context);
 
-        if (item.ChannelId != ChannelVocabulary.Weather
-            || item.Kind != ChannelVocabulary.KindWeatherProduct
-            || WeatherKindSupport.TryParseObject(item.PayloadJson) is not { } stored
-            || WeatherPayloadReader.ReadProduct(stored, fromStore: true, []) is not { } product
-            || product.ProductType != WeatherVocabulary.ProductWarning
-            || product.Ibw is not null)
+        if (item.ChannelId != ChannelVocabulary.Weather || item.Kind != ChannelVocabulary.KindWeatherProduct)
+        {
+            return Task.FromResult(ContentPublishGateDecision.Allow());
+        }
+
+        if (WeatherKindSupport.TryParseObject(item.PayloadJson) is not { } stored)
+        {
+            return Task.FromResult(ContentPublishGateDecision.Hold(UnreadableMessage));
+        }
+
+        if (Text(stored, "productType") != WeatherVocabulary.ProductWarning || HasCompleteIbw(stored))
         {
             return Task.FromResult(ContentPublishGateDecision.Allow());
         }
@@ -46,4 +61,14 @@ public sealed class WeatherWarningIbwPublishGate : IContentPublishGate
         return Task.FromResult(ContentPublishGateDecision.Hold(
             context.Action == PublishContext.Schedule ? ScheduleMessage : PublishMessage));
     }
+
+    private static bool HasCompleteIbw(JsonObject stored) =>
+        stored.TryGetPropertyValue("ibw", out var node)
+        && node is JsonObject ibw
+        && Array.TrueForAll(IbwFields, field => !string.IsNullOrWhiteSpace(Text(ibw, field)));
+
+    private static string? Text(JsonObject value, string key) =>
+        value.TryGetPropertyValue(key, out var node) && node is JsonValue text && text.GetValueKind() == JsonValueKind.String
+            ? text.GetValue<string>()
+            : null;
 }

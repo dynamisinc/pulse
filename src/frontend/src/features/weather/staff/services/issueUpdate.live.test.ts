@@ -5,8 +5,8 @@
  * own file because the mock/live flip is a module-level constant (`vi.mock` hoisting).
  *
  * Pins: a 409's readable `detail` is shown as is; a 400 (the funnel's validation, whose detail can
- * be a raw field path such as `payload.ibw: ...`) and any other failure get the fixed message, so
- * no field path ever reaches the screen.
+ * be a raw field path such as `payload.ibw: ...`) gets a fixed "create a new product" sentence (a
+ * retry cannot help); any other failure gets the generic message. No field path is ever shown.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -44,8 +44,19 @@ describe('issueUpdate (live) error text', () => {
 
     const error: unknown = await issueUpdate(ID, 'upgrade').catch((caught: unknown) => caught)
 
-    expect(error).toMatchObject({ kind: 'failed' })
+    expect(error).toMatchObject({ kind: 'invalid' })
     expect((error as Error).message).not.toMatch(/payload\./)
-    expect((error as Error).message).toBe('The follow-up could not be created. Try again.')
+    expect((error as Error).message).not.toMatch(/try again/i)
+    expect((error as Error).message)
+      .toBe('This product can\'t be copied as it stands. Create a new product instead.')
+  })
+
+  it('any other failure keeps the generic retry message', async () => {
+    postMock.mockRejectedValue(httpError(500, 'payload.zoneSlugs[0]: boom'))
+
+    await expect(issueUpdate(ID, 'update')).rejects.toMatchObject({
+      kind: 'failed',
+      message: 'The follow-up could not be created. Try again.',
+    })
   })
 })

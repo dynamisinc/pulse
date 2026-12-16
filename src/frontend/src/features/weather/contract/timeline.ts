@@ -14,7 +14,7 @@
  *  - Items are in scenario-time order (`scenarioTime`: the publish instant once
  *    published or retracted, else the scheduled one); untimed drafts come last.
  *  - `state` and `supersededBy` are the server's (story 03's rules); never
- *    re-derive them.
+ *    re-derive them. The state is only set for published rows.
  *  - `nowScenarioTime` is null when the exercise has no known scenario time;
  *    never fall back to `nowWallClock` (COR-053). The wall clock is the staff
  *    pair only.
@@ -69,7 +69,10 @@ export interface WeatherTimelineItemDto {
   readonly status: ContentStatus
   /** Null only for a draft with neither a publish nor a scheduled instant. */
   readonly scenarioTime: string | null
-  /** Null for a forecast. */
+  /**
+   * The state is only set for published rows: null for a forecast and for a draft, scheduled
+   * or retracted product (none of them is in force on the site).
+   */
   readonly state: WeatherProductState | null
   readonly supersedesContentId: string | null
   readonly supersededBy: WeatherTimelineSupersededByDto | null
@@ -158,7 +161,8 @@ export function isWeatherTimelineItemDto(value: unknown): value is WeatherTimeli
     c.headline.length > 0 &&
     isOneOfList(CONTENT_STATUSES, c.status) &&
     (c.scenarioTime === null || isIsoScenarioTime(c.scenarioTime)) &&
-    (c.state === null || (product && isOneOfList(WEATHER_PRODUCT_STATES, c.state))) &&
+    (c.state === null
+      || (product && c.status === 'published' && isOneOfList(WEATHER_PRODUCT_STATES, c.state))) &&
     (c.supersedesContentId === null || isId(c.supersedesContentId)) &&
     (c.supersededBy === null || isWeatherTimelineSupersededByDto(c.supersededBy)) &&
     (c.lastError === null || typeof c.lastError === 'string') &&

@@ -64,7 +64,9 @@ describe('weather timeline contract (story 05)', () => {
   it('accepts a well-formed timeline, an unknown clock and an untimed draft', () => {
     expect(isWeatherTimelineDto(TIMELINE)).toBe(true)
     expect(isWeatherTimelineDto({ ...TIMELINE, nowScenarioTime: null, items: [] })).toBe(true)
-    expect(isWeatherTimelineItemDto({ ...PRODUCT, status: 'draft', scenarioTime: null, flags: [] })).toBe(true)
+    expect(isWeatherTimelineItemDto({
+      ...PRODUCT, status: 'draft', scenarioTime: null, state: null, flags: [],
+    })).toBe(true)
     expect(isWeatherTimelineItemDto({ ...PRODUCT, flags: ['ahead_of_clock'] })).toBe(true)
     expect(isWeatherTimelineItemDto({ ...PRODUCT, flags: ['manual', 'disabled_outlet'] })).toBe(true)
   })
@@ -73,6 +75,9 @@ describe('weather timeline contract (story 05)', () => {
     ['an unknown flag', { flags: ['urgent'] }],
     ['an unknown status', { status: 'live' }],
     ['an unknown state', { state: 'superseded' }],
+    ['a state on a retracted row', { status: 'retracted', state: 'active' }],
+    ['a state on a scheduled row', { status: 'scheduled', state: 'pending' }],
+    ['a state on a draft row', { status: 'draft', state: 'active' }],
     ['a non-guid id', { id: 'item-1' }],
     ['a string-ordered time without an offset', { scenarioTime: '2026-12-02T08:40:00' }],
     ['a superseder with action new', { supersededBy: { id: PRODUCT.id, action: 'new' } }],
