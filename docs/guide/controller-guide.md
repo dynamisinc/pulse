@@ -940,7 +940,8 @@ persona's row in **Exercise Settings > Personas**, beside **Archive**, and in th
 switch reads **In AI cast** or **Not in AI cast** in words. (If you do not see the switch, the server is an
 older version that does not report it.)
 
-- **On:** the AI posts as the persona in ambient chatter and in storyline bursts, from the **next engine tick**.
+- **On:** the AI posts as the persona in storyline bursts, and in ambient chatter when the persona is a
+  resident or helper on the ambient allow-list, from the **next engine tick**.
   The change applies at once; it is not part of **Save** in the edit dialog. It works for personas staff created
   too, which start **off**.
 - **Off:** the AI stops posting as the persona. Engine posts already **drafted or queued** for it are kept (you

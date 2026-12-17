@@ -225,6 +225,89 @@ public sealed class PersonaCastToggleEndpointTests
             "restore never puts a switched-off persona into the cast");
     }
 
+    [RequiresDockerFact]
+    public async Task ARowBoundAndCastableFromBeforeTheSwitch_IsRefusedOn_AndRestoreKeepsItOutOfTheLoop()
+    {
+        // A row bound before #971 can still read Castable = true. "On" is refused (not the same-value 200), and a
+        // restore never admits it to a running loop.
+        var exercise = await _seeder.SeedExerciseAsync();
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        await using (var db = _fixture.CreateContext())
+        {
+            var row = await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == persona);
+            row.Castable = true;
+            row.ArchivedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        await BindToParticipantAsync(exercise.Id, persona);
+        using var factory = _seeder.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+        var registration = PersonaCastTestLoops.Registration(exercise.Id);
+        factory.Services.GetRequiredService<IReactionLoopRegistry>().Register(registration);
+
+        var on = await PutCastableAsync(client, persona, castable: true);
+        on.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await PersonaAdminHttp.ReadMessageAsync(on)).Should().Be(PersonaAdminMessages.CastArchived);
+
+        (await SendAsync(client, HttpMethod.Post, $"/api/staff/personas/{persona}/restore")).StatusCode.Should().Be(HttpStatusCode.OK);
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == persona,
+            "a participant posts as it, so restore must not admit it");
+
+        var onAfterRestore = await PutCastableAsync(client, persona, castable: true);
+        onAfterRestore.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await PersonaAdminHttp.ReadMessageAsync(onAfterRestore)).Should().Be(PersonaAdminMessages.CastParticipantBound);
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == persona);
+    }
+
+    [RequiresDockerFact]
+    public async Task ASeededPersona_SwitchedOffThenOn_ComesBackWithItsSeededDossier()
+    {
+        var exercise = await _seeder.SeedExerciseAsync();
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        var handle = (await _seeder.ReadPersonaAsync(persona)).Handle;
+        await using (var db = _fixture.CreateContext())
+        {
+            (await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == persona)).Castable = true;
+            await db.SaveChangesAsync();
+        }
+
+        using var factory = _seeder.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+        var seeded = new EnginePersona(persona, new PersonaDossier
+        {
+            Handle = handle, DisplayName = "Seeded", Type = PersonaType.Agency, VoiceNotes = "the seeded catalog voice",
+        });
+        var registration = PersonaCastTestLoops.Registration(exercise.Id, seeded);
+        factory.Services.GetRequiredService<IReactionLoopRegistry>().Register(registration);
+
+        (await PutCastableAsync(client, persona, castable: false)).StatusCode.Should().Be(HttpStatusCode.OK);
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == persona);
+
+        (await PutCastableAsync(client, persona, castable: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        registration.PersonasByHandle.Values.Should().ContainSingle(p => p.InstanceId == persona)
+            .Which.Dossier.VoiceNotes.Should().Be("the seeded catalog voice", "the seeded entry is re-included, not rebuilt");
+        registration.StorylineParticipants(registration.Storylines[0]).Should().Contain(p => p.InstanceId == persona);
+    }
+
+    [RequiresDockerFact]
+    public async Task RenamingACastablePersona_ReAdmitsItUnderTheNewHandle()
+    {
+        var exercise = await _seeder.SeedExerciseAsync();
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id, handle: "KestrelWatr", createdByStaffUserId: Guid.NewGuid());
+        using var factory = _seeder.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+        var registration = PersonaCastTestLoops.Registration(exercise.Id);
+        factory.Services.GetRequiredService<IReactionLoopRegistry>().Register(registration);
+
+        (await PutCastableAsync(client, persona, castable: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PersonaAdminHttp.PatchAsync(client, persona, new { handle = "@KestrelWater" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        registration.PersonasByHandle.Should().ContainKey("KestrelWater")
+            .WhoseValue.InstanceId.Should().Be(persona);
+        registration.PersonasByHandle.Should().NotContainKey("KestrelWatr");
+    }
+
     private static Uri CastableUri(Guid personaId) => new($"/api/staff/personas/{personaId}/castable", UriKind.Relative);
 
     private static Task<HttpResponseMessage> PutCastableAsync(HttpClient client, Guid personaId, bool castable) =>

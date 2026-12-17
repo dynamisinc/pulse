@@ -21,8 +21,8 @@ approval ("Add the story").
       reflects the change (on: eligible; off: never voiced again until switched back on).
 - [ ] **Refused for a participant-bound persona.** Switching a persona on is refused (409, plain words) while any
       participant is bound to it. Binding a participant to a persona that is already castable (roster import,
-      ops binding, bootstrap) is refused the same way, naming the persona. A human-voiced persona is never also
-      voiced by the engine.
+      ops binding, bootstrap) is NOT refused: it switches the persona out of the cast and warns, naming the
+      persona (Tom's decision 2 below). A human-voiced persona is never also voiced by the engine.
 - [ ] An archived persona (story 01) cannot be switched on.
 - [ ] **XC-002.** `castable` appears only on the staff persona DTO the switch needs. No participant DTO, export or
       participant-visible payload carries it (demo-feedback/27 relies on the staff projection staying narrow: it

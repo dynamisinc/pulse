@@ -16,6 +16,9 @@ using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
+using Pulse.Core.Features.Generation.Models;
+using Pulse.Core.Features.ReactionLoop.Models;
+using Pulse.WebApi.Features.EngineRuntime;
 using Xunit;
 
 /// <summary>
@@ -108,8 +111,14 @@ public sealed class RosterServiceTests
         var world = await RosterSeed.ExerciseAsync(_fixture);
         var importedId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoEM", "org");
         var addedId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoPIO", "org");
+        var loops = new ReactionLoopRegistry();
+        var registration = PersonaCastTestLoops.Registration(
+            world.ExerciseId,
+            new EnginePersona(importedId, new PersonaDossier { Handle = "FulcoEM", DisplayName = "FulcoEM", Type = PersonaType.Agency }),
+            new EnginePersona(addedId, new PersonaDossier { Handle = "FulcoPIO", DisplayName = "FulcoPIO", Type = PersonaType.Agency }));
+        loops.Register(registration);
 
-        await using (var harness = RosterHarness.For(_fixture, world))
+        await using (var harness = RosterHarness.Create(_fixture, world.ExerciseId, world.StaffSession, loops: loops))
         {
             var report = (await harness.Service.ImportAsync(
                 Header + "Ana Lima,Fulco EM,,,@fulcoem,\nBo Diaz,Fulco EM,,,@fulcoem,", dryRun: false)).Report!;
@@ -123,6 +132,9 @@ public sealed class RosterServiceTests
             added.Outcome.Should().Be(RosterOutcome.Ok);
             added.Entry!.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding("FulcoPIO"));
         }
+
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == importedId || p.InstanceId == addedId,
+            "the running loop stops voicing both bound personas at once");
 
         await using var db = _fixture.CreateContext();
         foreach (var personaId in new[] { importedId, addedId })

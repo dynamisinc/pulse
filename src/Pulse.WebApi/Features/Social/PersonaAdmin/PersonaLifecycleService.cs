@@ -202,15 +202,24 @@ public sealed partial class PersonaLifecycleService
         }
 
         // #971: back into a running loop's cast only when it is castable (admitted from its row if the seed never cast
-        // it); a non-castable persona stays out.
-        _castSwitch.ApplyLive(persona);
+        // it) and no participant posts as it (a row bound before #971 can still read castable); otherwise it stays out.
+        if (persona.Castable
+            && await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, personaId, cancellationToken))
+        {
+            _castSwitch.ExcludeLive(exerciseId, personaId);
+        }
+        else
+        {
+            _castSwitch.ApplyLive(persona);
+        }
+
         return await ReadBackAsync(personaId, cancellationToken);
     }
 
     /// <summary>
     /// Switches a persona in the caller's exercise into or out of the AI cast (persona-management 07, #971). The same
-    /// value again is a 200 that writes nothing. Switching on is refused for an archived persona and for one a
-    /// participant is bound to (409).
+    /// value again is a 200 that writes nothing (it only re-applies the value to a running loop). Switching on is
+    /// refused for an archived persona and for one a participant is bound to (409), whatever the stored value.
     /// </summary>
     /// <param name="personaId">The persona.</param>
     /// <param name="castable">The new value.</param>
@@ -231,11 +240,8 @@ public sealed partial class PersonaLifecycleService
             return new PersonaLifecycleResult(PersonaLifecycleOutcome.NotFound);
         }
 
-        if (persona.Castable == castable)
-        {
-            return await ReadBackAsync(personaId, cancellationToken);
-        }
-
+        // Switching on is refused for an archived or bound persona BEFORE the same-value check, so a row that still reads
+        // castable from before #971 (bound or archived) is refused rather than reported as in the cast.
         if (castable)
         {
             if (persona.ArchivedAt is not null)
@@ -247,6 +253,14 @@ public sealed partial class PersonaLifecycleService
             {
                 return new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: PersonaAdminMessages.CastParticipantBound);
             }
+        }
+
+        if (persona.Castable == castable)
+        {
+            // Nothing to write, but the running loop is brought in line with the row: this heals a loop that missed an
+            // earlier change (two toggles applied out of order, or a loop registered from an older seed).
+            _castSwitch.ApplyLive(persona);
+            return await ReadBackAsync(personaId, cancellationToken);
         }
 
         // The scope is server-resolved, so its facts row exists; fail closed if it somehow does not.
@@ -263,6 +277,21 @@ public sealed partial class PersonaLifecycleService
             staffUserId);
         await _dbContext.SaveChangesAsync(cancellationToken);
         LogPersonaLifecycle(castable ? "added to the AI cast" : "taken out of the AI cast", personaId, exerciseId, staffUserId);
+
+        // A binding that committed while this request ran (roster, ops bind, bootstrap) wins: a participant now posts as
+        // the persona, so it is switched straight back off (audited as a binding) and refused.
+        if (castable && await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, personaId, cancellationToken))
+        {
+            _castSwitch.Stage(
+                persona,
+                castable: false,
+                PersonaCastSwitch.ReasonBinding,
+                new PersonaCastExercise(facts.OrganizationId, facts.StoredScenarioTime),
+                actorPersonId: null);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            _castSwitch.ExcludeLive(exerciseId, personaId);
+            return new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: PersonaAdminMessages.CastParticipantBound);
+        }
 
         // After the commit: the running loop admits or excludes it on its next tick.
         _castSwitch.ApplyLive(persona);

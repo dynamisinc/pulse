@@ -36,10 +36,15 @@ configure({ asyncUtilTimeout: 10_000 })
 
 vi.mock('../services/rosterService', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/rosterService')>()
-  return { ...actual, getRoster: vi.fn(actual.getRoster) }
+  return {
+    ...actual,
+    getRoster: vi.fn(actual.getRoster),
+    addParticipant: vi.fn(actual.addParticipant),
+  }
 })
 
 const getRosterSpy = vi.mocked(rosterService.getRoster)
+const addParticipantSpy = vi.mocked(rosterService.addParticipant)
 
 const EMPTY_LIST: RosterListDto = {
   participants: [],
@@ -583,6 +588,24 @@ describe('RosterPage — import toggle', () => {
 })
 
 describe('RosterPage — add participant', () => {
+  it('appends the add answer\'s warnings to the announcement (#971)', async () => {
+    const warning = '@FulcoEM was taken out of the AI cast because a participant now posts as it.'
+    addParticipantSpy.mockImplementationOnce(async row => ({
+      ...(await (await vi.importActual<typeof import('../services/rosterService')>(
+        '../services/rosterService',
+      )).addParticipant(row)),
+      warnings: [warning],
+    }))
+    const { user } = await renderPage()
+    await user.click(screen.getByRole('button', { name: 'Add participant' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add participant' })
+    await fill(user, within(dialog).getByLabelText(/^name/i), 'Zed Zimmer')
+    await user.click(within(dialog).getByRole('button', { name: 'Add participant' }))
+
+    await waitFor(() => expect(screen.getByTestId('roster-announcement'))
+      .toHaveTextContent(`Added Zed Zimmer. Their sign-in name is zzimmer. ${warning}`))
+  })
+
   it('adds a person: the dialog closes, the list refetches, the new row is focused and announced', async () => {
     const { user } = await renderPage()
     await user.click(screen.getByRole('button', { name: 'Add participant' }))
