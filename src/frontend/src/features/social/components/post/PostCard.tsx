@@ -86,6 +86,7 @@ import { PostActions } from './PostActions'
 import { PostBody } from './PostBody'
 import { PostHeader } from './PostHeader'
 import { PostLinkCard } from './PostLinkCard'
+import { textWithoutCardPermalink } from './linkCardText'
 import { PostMediaSlot } from './PostMediaSlot'
 import { PostReplyContext } from './PostReplyContext'
 import type { PostCardProps } from './types'
@@ -159,7 +160,10 @@ export function PostCard({
             onOpenProfile={onOpenProfile}
           />
           <PostReplyContext inReplyTo={post.inReplyTo} />
-          <PostBody text={post.text} onHashtagOpen={onHashtagOpen} />
+          <PostBody
+            text={textWithoutCardPermalink(post.text, post.linkPreview)}
+            onHashtagOpen={onHashtagOpen}
+          />
           <PostMediaSlot postId={post.id} media={post.media} />
           <PostLinkCard linkPreview={post.linkPreview} />
         </div>

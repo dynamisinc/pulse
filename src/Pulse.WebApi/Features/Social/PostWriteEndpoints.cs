@@ -65,7 +65,7 @@ public static class PostWriteEndpoints
         services.TryAddScoped<ICurrentSessionPersonaAccessor, CurrentSessionPersonaAccessor>();
 
         services.AddScoped<PostAttributionResolver>();
-        services.AddScoped<PostIngestService>();
+        services.TryAddScoped<PostIngestService>(); // TryAdd: the paired social poster (story 18) may have registered it first.
         services.TryAddPostSeamFallbacks();
         services.TryAddParticipantWriteGate();
 

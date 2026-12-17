@@ -183,6 +183,11 @@ public sealed partial class ContentPublishService
             }
         }
 
+        // Story 18 Gate-1 L-3: the paired post shares this unit of work, so the post's own save also flushes a pending
+        // item.AlertId from the alert above. If that item write conflicts, the save fails as a whole: the post is really
+        // not made (PairedPostFailedMessage is true, though the cause is the item), and the final id-recording save below
+        // meets the same conflict and adds SideEffectIdsNotRecordedMessage. The alert stays raised either way. Kept as is
+        // on purpose: recording the alert id first would add a save to every alert-and-post publish for a rare race.
         if (options.PairedPost is { } paired)
         {
             var before = PendingEntities();

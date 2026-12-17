@@ -157,6 +157,7 @@ public sealed partial class PostIngestService
     private readonly IParticipantPostProjector? _projector;
     private readonly IPostEngagementReader? _engagementReader;
     private readonly IExerciseClock? _exerciseClock;
+    private readonly IPostLinkPreviewReader? _linkPreviews;
 
     /// <summary>Creates the ingest service with its persistence, scope, and broadcast collaborators.</summary>
     /// <param name="dbContext">The persistence context the post and its telemetry event are written through.</param>
@@ -185,6 +186,10 @@ public sealed partial class PostIngestService
     /// scenario time for every origin (see <see cref="ResolveScenarioTime"/>). Optional: DI always supplies it; a test
     /// that builds the service by hand without one keeps the client-supplied value.
     /// </param>
+    /// <param name="linkPreviews">
+    /// The link card reader (channels-foundation story 18, Gate-1 M-2): a share's live broadcast carries the shared item's
+    /// card. Optional: without it the broadcast carries none.
+    /// </param>
     public PostIngestService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
@@ -194,7 +199,8 @@ public sealed partial class PostIngestService
         IReplyParentResolver? replyParentResolver = null,
         IParticipantPostProjector? projector = null,
         IPostEngagementReader? engagementReader = null,
-        IExerciseClock? exerciseClock = null)
+        IExerciseClock? exerciseClock = null,
+        IPostLinkPreviewReader? linkPreviews = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -209,6 +215,7 @@ public sealed partial class PostIngestService
         _projector = projector;
         _engagementReader = engagementReader;
         _exerciseClock = exerciseClock;
+        _linkPreviews = linkPreviews;
     }
 
     /// <summary>
@@ -541,6 +548,11 @@ public sealed partial class PostIngestService
         //    the post has committed, so a throw here would answer 500 (whose retry duplicates the post) and abort an
         //    engine burst mid-loop. Connected participants pick the post up on their next feed read.
         var participantView = await ProjectCommittedPostAsync(post, mediaItems.Count > 0, inReplyTo, CancellationToken.None);
+        if (share is not null)
+        {
+            participantView = await WithShareCardAsync(participantView, share, post.Id);
+        }
+
         try
         {
             await _broadcaster.BroadcastPostAsync(exerciseId, participantView, CancellationToken.None);
@@ -672,6 +684,33 @@ public sealed partial class PostIngestService
         {
             LogProjectionFailed(ex, post.Id);
             return BaselineView(post, inReplyTo);
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>
+    /// The share's live view with the shared item's link card (story 18, Gate-1 M-2). The reader applies the card rules
+    /// (same exercise, published, enabled channel, participant permalink only). No reader, no card, or a failure leaves the
+    /// view as it is: the post has committed, so a card never fails it. The request's token is not used (the post has
+    /// committed; see step 7).
+    /// </summary>
+    private async Task<ParticipantPostDto> WithShareCardAsync(ParticipantPostDto view, SharedContentReference share, Guid postId)
+    {
+        if (_linkPreviews is null || view.LinkPreview is not null)
+        {
+            return view;
+        }
+
+        try
+        {
+            var card = await _linkPreviews.GetForContentAsync(share.ContentItemId, CancellationToken.None);
+            return card is null ? view : view.WithLinkPreview(card);
+        }
+#pragma warning disable CA1031 // A link card must never fail a post that has already committed.
+        catch (Exception ex)
+        {
+            LogShareCardFailed(ex, postId);
+            return view;
         }
 #pragma warning restore CA1031
     }
@@ -946,6 +985,12 @@ public sealed partial class PostIngestService
         Level = LogLevel.Warning,
         Message = "PostEngagementChanged push failed for reply parent {PostId} in exercise {ExerciseId}. The reply is committed; connected participants see the new count on their next read.")]
     private partial void LogParentEngagementBroadcastFailed(Exception exception, Guid exerciseId, Guid postId);
+
+    [LoggerMessage(
+        EventId = 7,
+        Level = LogLevel.Warning,
+        Message = "Reading the link card for shared post {PostId} failed; it is broadcast without a card. Participants see the card on their next read.")]
+    private partial void LogShareCardFailed(Exception exception, Guid postId);
 
     /// <summary>One validated attachment: the asset, its optional poster override, and the sanitized alt text.</summary>
     private sealed record RequestedMedia(Guid AssetId, Guid? PosterId, string Alt);

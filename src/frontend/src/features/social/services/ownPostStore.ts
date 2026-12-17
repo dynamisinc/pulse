@@ -51,6 +51,7 @@ import type {
   PostViewerState,
 } from '../types/post'
 import { narrowMedia } from './narrowMedia'
+import { narrowLinkPreview } from './narrowLinkPreview'
 
 /** How many own posts one session keeps (a session posts a handful, never hundreds). */
 export const OWN_POST_CAP = 50
@@ -70,13 +71,10 @@ function narrowViewer(value: PostViewerState): PostViewerState {
   }
 }
 
-function narrowLinkPreview(value: PostLinkPreview): PostLinkPreview {
-  return {
-    title: value.title,
-    domain: value.domain,
-    ...(value.imageLabel != null ? { imageLabel: value.imageLabel } : {}),
-    ...(value.imageUrl != null ? { imageUrl: value.imageUrl } : {}),
-  }
+/** `{ linkPreview }` when the card is well-formed (`narrowLinkPreview`), else `{}`. */
+function withLinkPreview(value: unknown): { linkPreview?: PostLinkPreview } {
+  const linkPreview = narrowLinkPreview(value)
+  return linkPreview !== undefined ? { linkPreview } : {}
 }
 
 /**
@@ -101,7 +99,7 @@ export function narrowCreatedPost(created: CreatedPostView): ParticipantPostView
     },
     ...(created.media != null ? { media: created.media.map(narrowMedia) } : {}),
     ...(created.inReplyTo != null ? { inReplyTo: narrowInReplyTo(created.inReplyTo) } : {}),
-    ...(created.linkPreview != null ? { linkPreview: narrowLinkPreview(created.linkPreview) } : {}),
+    ...withLinkPreview(created.linkPreview),
     ...(created.viewer != null ? { viewer: narrowViewer(created.viewer) } : {}),
     ...(created.edited != null
       ? { edited: { count: created.edited.count, scenarioTime: created.edited.scenarioTime } }

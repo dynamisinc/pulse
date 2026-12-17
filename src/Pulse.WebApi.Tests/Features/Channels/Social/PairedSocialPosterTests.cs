@@ -113,6 +113,23 @@ public sealed class PairedSocialPosterTests
         post.CreatedScenarioTime.Should().NotBe(post.CreatedWallClock);
     }
 
+    [Fact]
+    public async Task WithTheClockNotStarted_ThePostsScenarioTime_IsStillThePublishInstant()
+    {
+        // Gate-1 L-2: with no running clock the ingest funnel keeps the poster's stated time, so this pins the poster
+        // itself (a poster that stated the wall clock would pass the started-clock test above, never this one).
+        using var harness = PairedPostWorld.Create();
+        await PairedPostWorld.PairAsync(harness, harness.OutletId);
+        var draft = await harness.CreateAsync();
+
+        await PairedPostWorld.PublishPairedAsync(harness, draft.Id);
+
+        var item = await harness.ItemAsync(draft.Id);
+        var post = (await PairedPostWorld.PostsAsync(harness, harness.ExerciseId)).Single();
+        item.PublishedScenarioTime.Should().NotBeNull();
+        post.CreatedScenarioTime.Should().Be(item.PublishedScenarioTime!.Value, "COR-053: the publish's scenario time, never the wall clock");
+    }
+
     // ---- AC-2 "Default text" ------------------------------------------------------------------------------------
 
     [Theory]
@@ -329,25 +346,24 @@ public sealed class PairedSocialPosterTests
     }
 
     [Fact]
-    public async Task RetractThenRestore_MakesNoSecondPost_AndLeavesThePostAsIs()
+    public async Task RetractThenRestore_MakesNoSecondPost_AndNeverRewritesThePost()
     {
-        using var harness = PairedPostWorld.Create();
-        await PairedPostWorld.PairAsync(harness, harness.OutletId);
-        var draft = await harness.CreateAsync();
-        await PairedPostWorld.PublishPairedAsync(harness, draft.Id);
+        using var harness = PairedPostLifecycleObserverTests.Create(out _);
+        var (itemId, postId) = await PairedPostLifecycleObserverTests.PublishPairedAsync(harness);
         var before = (await PairedPostWorld.PostsAsync(harness, harness.ExerciseId)).Single();
 
         using (var scope = harness.InA())
         {
-            (await scope.Funnel.RetractAsync(Guid.Parse(draft.Id), FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
-            (await scope.Funnel.RestoreAsync(Guid.Parse(draft.Id), FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+            (await scope.Funnel.RetractAsync(itemId, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+            (await scope.Funnel.RestoreAsync(itemId, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
         }
 
-        var after = (await PairedPostWorld.PostsAsync(harness, harness.ExerciseId)).Should().ContainSingle().Which;
-        after.Id.Should().Be(before.Id);
-        after.Body.Should().Be(before.Body, "the story does not change the post on retract (open question, recorded)");
-        after.DeletedAt.Should().BeNull();
-        (await harness.ItemAsync(draft.Id)).PairedPostId.Should().Be(before.Id);
+        // Gate-1 decision 1: the retract hid the post (PairedPostLifecycleObserverTests). Bringing it back on restore is
+        // pending (Social's takedown has no reverse path), so the post's visibility after the restore is not pinned here.
+        var after = (await PairedPostWorld.AllPostsAsync(harness)).Should().ContainSingle("a restore never posts again").Which;
+        after.Id.Should().Be(postId);
+        after.Body.Should().Be(before.Body, "the post's text is never rewritten");
+        (await harness.ItemAsync(itemId.ToString())).PairedPostId.Should().Be(postId);
     }
 
     [Fact]

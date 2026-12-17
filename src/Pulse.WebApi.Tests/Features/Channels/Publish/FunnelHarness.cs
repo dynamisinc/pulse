@@ -304,11 +304,20 @@ internal sealed class RecordingBroadcaster : IFeedBroadcaster
     /// <summary>Every post broadcast (story 18's paired post rides the post funnel's own broadcast), with its exercise.</summary>
     public List<(Guid ExerciseId, ParticipantPostDto Post)> Posts { get; } = [];
 
+    /// <summary>Every <c>PostRemoved</c> (story 18 Gate-1: a retracted or deleted item's paired post), with its exercise.</summary>
+    public List<(Guid ExerciseId, Guid PostId)> RemovedPosts { get; } = [];
+
     public bool Throw { get; set; }
 
     public Task BroadcastPostAsync(Guid exerciseId, ParticipantPostDto post, CancellationToken cancellationToken = default)
     {
         Posts.Add((exerciseId, post));
+        return Task.CompletedTask;
+    }
+
+    public Task BroadcastPostRemovedAsync(Guid exerciseId, Guid postId, CancellationToken cancellationToken = default)
+    {
+        RemovedPosts.Add((exerciseId, postId));
         return Task.CompletedTask;
     }
 

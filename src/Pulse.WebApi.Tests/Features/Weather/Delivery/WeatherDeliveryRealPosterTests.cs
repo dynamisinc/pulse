@@ -150,7 +150,10 @@ public sealed class WeatherDeliveryRealPosterTests
         post.Body.Split('\n')[0].Should().Be("Take shelter now.");
         post.ExerciseId.Should().Be(harness.ExerciseId);
         (await harness.PostsAsync(harness.OtherExerciseId)).Should().BeEmpty("nothing reaches another exercise");
-        (await harness.ItemAsync(id)).PairedPostId.Should().Be(post.Id);
+        var item = await harness.ItemAsync(id);
+        item.PairedPostId.Should().Be(post.Id);
+        post.CreatedScenarioTime.Should().Be(
+            item.PublishedScenarioTime!.Value, "Gate-1 L-2: the scheduled publish's scenario instant, never the wall clock (COR-053)");
     }
 
     [Fact]

@@ -103,6 +103,15 @@ public sealed class ChannelsCompositionRootWiringTests
         twice.Should().ContainSingle(d => d.ServiceType == typeof(IPairedPostPublisher))
             .Which.ImplementationType.Should().Be<FunnelPairedPostPublisher>();
         twice.Count(d => d.ServiceType == typeof(PostIngestService)).Should().Be(1);
+
+        // Story 18 Gate-1: the paired post's lifecycle observer, its takedown and the link card reader register once.
+        twice.Count(d => d.ServiceType == typeof(IContentPublishedObserver) && d.ImplementationType == typeof(PairedPostLifecycleObserver))
+            .Should().Be(1, "a retract must hide the paired post once, not once per AddChannels() call");
+        twice.Should().ContainSingle(d => d.ServiceType == typeof(IPairedPostTakedown))
+            .Which.ImplementationType.Should().Be<ModerationPairedPostTakedown>();
+        twice.Count(d => d.ServiceType == typeof(Pulse.WebApi.Features.Social.Moderation.PostTakedownService)).Should().Be(1);
+        twice.Should().ContainSingle(d => d.ServiceType == typeof(IPostLinkPreviewReader))
+            .Which.ImplementationType.Should().Be<PairedPostLinkPreviewReader>();
     }
 
     [Fact]
@@ -131,6 +140,12 @@ public sealed class ChannelsCompositionRootWiringTests
         scope.ServiceProvider.GetRequiredService<IPairedPostPublisher>().Should().BeOfType<FunnelPairedPostPublisher>();
         scope.ServiceProvider.GetRequiredService<PostIngestService>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<IContentPublishService>().Should().BeOfType<ContentPublishService>();
+
+        // Gate-1: the retract/delete hide goes through Social's real takedown, and Social's reads get the real card reader.
+        scope.ServiceProvider.GetRequiredService<IPairedPostTakedown>().Should().BeOfType<ModerationPairedPostTakedown>();
+        scope.ServiceProvider.GetServices<IContentPublishedObserver>().OfType<PairedPostLifecycleObserver>().Should().ContainSingle();
+        scope.ServiceProvider.GetRequiredService<IPostLinkPreviewReader>().Should().BeOfType<PairedPostLinkPreviewReader>();
+        scope.ServiceProvider.GetRequiredService<IParticipantPostProjector>().Should().BeOfType<ParticipantPostProjector>();
     }
 
     [Fact]
