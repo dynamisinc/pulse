@@ -8,6 +8,9 @@
  *   POST /staff/personas/{id}/archive         200 the persona with `archived: true` (idempotent)
  *   POST /staff/personas/{id}/restore         200 the persona (idempotent)
  *   POST /staff/personas/{id}/save-to-library 201 a new template built from the persona
+ *   PUT  /staff/personas/{id}/castable        200 the persona with `castable` set (#971); the same
+ *                                             value again is a 200 no-op; a body that is not
+ *                                             `{ castable: boolean }` is 400
  *
  * EXACT texts the console shows verbatim (`PERSONA_LIFECYCLE_MESSAGES`, pinned by a test):
  *   409 archive  `"This persona is a participant's account and cannot be archived."` while an
@@ -32,6 +35,10 @@ import { mockDirectory, updateMockPersona } from './personaEditMock'
 /** The server's refusal texts. */
 export const PERSONA_LIFECYCLE_MESSAGES = {
   participantAccount: 'This persona is a participant\'s account and cannot be archived.',
+  /** 409 on the cast toggle: a bound persona cannot be switched ON (#971). */
+  castBound: 'This persona is a participant\'s account, so the AI cannot also post as it.',
+  /** 409 on the cast toggle: an archived persona cannot be switched ON (#971). */
+  castArchived: 'This persona is archived. Restore it before adding it to the AI cast.',
 } as const
 
 /** The persona the mock participant session posts as (`sessionResolver` mock): enrolled. */
@@ -73,10 +80,46 @@ function idAndAction(url: string | undefined): readonly [string, string] {
   }
 }
 
+/** The `castable` member of a PUT body (axios hands the adapter a JSON string or an object). */
+function readCastable(data: unknown): boolean | undefined {
+  let body: unknown = data
+  if (typeof data === 'string') {
+    try {
+      body = JSON.parse(data)
+    } catch {
+      return undefined
+    }
+  }
+  if (typeof body !== 'object' || body === null) return undefined
+  const value = (body as { castable?: unknown }).castable
+  return typeof value === 'boolean' ? value : undefined
+}
+
 export const personaLifecycleMockAdapter: AxiosAdapter = async config => {
   const [id, action] = idAndAction(config.url)
   const current = mockDirectory().find(entry => entry.id === id)
   if (current === undefined) return refuse(config, 404, '')
+
+  if (action === 'castable') {
+    const castable = readCastable(config.data)
+    if (castable === undefined) return refuse(config, 400, '')
+    // Same value again: 200, nothing written (the server writes no audit either).
+    if (current.castable === castable) {
+      return { data: current, status: 200, statusText: 'OK', headers: {}, config }
+    }
+    // Only switching ON is refused (a bound or archived persona may always be taken OUT).
+    if (castable) {
+      if (id === MOCK_PARTICIPANT_PERSONA_ID || extraEnrolled.has(id)) {
+        return refuse(config, 409, PERSONA_LIFECYCLE_MESSAGES.castBound)
+      }
+      if (current.archived === true) {
+        return refuse(config, 409, PERSONA_LIFECYCLE_MESSAGES.castArchived)
+      }
+    }
+    const next = { ...current, castable }
+    updateMockPersona(next)
+    return { data: next, status: 200, statusText: 'OK', headers: {}, config }
+  }
 
   if (action === 'archive') {
     if (id === MOCK_PARTICIPANT_PERSONA_ID || extraEnrolled.has(id)) {

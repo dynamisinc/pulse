@@ -756,6 +756,27 @@ public static class PersonaAdminMessages
         return "persona '@" + handle.TrimStart('@') + "' is archived.";
     }
 
+    /// <summary>The 409 when "Include in AI cast" is switched on for a participant-bound persona (#971).</summary>
+    public const string CastParticipantBound = "This persona is a participant's account, so the AI cannot also post as it.";
+
+    /// <summary>The 409 when "Include in AI cast" is switched on for an archived persona (#971).</summary>
+    public const string CastArchived = "This persona is archived. Restore it before adding it to the AI cast.";
+
+    /// <summary>The 400 when the cast-toggle body is not <c>{ "castable": true|false }</c> (#971).</summary>
+    public const string CastBodyInvalid = "The request body must be a JSON object: { \"castable\": true } or { \"castable\": false }.";
+
+    /// <summary>
+    /// The warning a binding path returns when binding a participant took a persona out of the AI cast (#971): roster
+    /// rows, <c>bind-participant-persona</c> and <c>bootstrap-exercise</c> all use this text.
+    /// </summary>
+    /// <param name="handle">The persona's handle; a leading <c>@</c> is dropped so the text never doubles it.</param>
+    /// <returns>The warning.</returns>
+    public static string CastRemovedByBinding(string handle)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        return "@" + handle.TrimStart('@') + " was taken out of the AI cast because a participant now posts as it.";
+    }
+
     /// <summary><c>location</c> was neither a string nor <c>null</c>.</summary>
     public const string LocationType = "location must be a string or null.";
 

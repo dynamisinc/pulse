@@ -77,6 +77,9 @@ public static class PersonaAdminEndpoints
     /// <summary>The persona restore route (#53).</summary>
     public const string RestoreRoute = "/api/staff/personas/{personaId:guid}/restore";
 
+    /// <summary>The persona "Include in AI cast" route (persona-management 07, #971).</summary>
+    public const string CastableRoute = "/api/staff/personas/{personaId:guid}/castable";
+
     /// <summary>The persona save-to-library route (#53).</summary>
     public const string SaveToLibraryRoute = "/api/staff/personas/{personaId:guid}/save-to-library";
 
@@ -106,6 +109,8 @@ public static class PersonaAdminEndpoints
         services.TryAddScoped<PersonaProfileEditService>();
         services.TryAddScoped<PersonaCreateService>();
         services.TryAddScoped<PersonaLifecycleService>();
+        services.TryAddScoped<PersonaCastSwitch>();
+        services.TryAddScoped<Pulse.WebApi.Features.Identity.EasyLogin.ExerciseFactsReader>();
 
         // persona-management 01 (#53): the org persona library rides on this registration (save-to-library needs it),
         // so it needs no Program.cs line of its own.
@@ -151,6 +156,9 @@ public static class PersonaAdminEndpoints
         writable.MapPost(ArchiveRoute, ArchivePersonaAsync);
         writable.MapPost(RestoreRoute, RestorePersonaAsync);
         writable.MapPost(SaveToLibraryRoute, SaveToLibraryAsync);
+
+        // persona-management 07 (#971): the "Include in AI cast" switch (persona gates).
+        writable.MapPut(CastableRoute, SetCastableAsync);
 
         // The org persona library (#53) rides on this mapping, so it needs no Program.cs line of its own.
         endpoints.MapPersonaLibraryEndpoints();
@@ -328,6 +336,87 @@ public static class PersonaAdminEndpoints
         ToResult(await service.RestoreAsync(personaId, SessionPrincipal.Read(user)?.StaffUserId, cancellationToken));
 
     /// <summary>
+    /// Switches a persona into or out of the AI cast (persona-management 07, #971). The body is
+    /// <c>{ "castable": true|false }</c>, read only after every gate. 200 with the staff read-back (the same value again
+    /// is a 200 that writes nothing); 400 for any other body; 404 for an unknown or another exercise's id; 409 when
+    /// switching on an archived or participant-bound persona; 415 for a non-JSON content type.
+    /// </summary>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="request">The request whose body carries the new value.</param>
+    /// <param name="user">The server-resolved session principal (the acting staff user, the audit actor).</param>
+    /// <param name="service">The lifecycle service.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>200, 400, 401, 404, 409 or 415.</returns>
+    private static async Task<IResult> SetCastableAsync(
+        Guid personaId,
+        HttpRequest request,
+        ClaimsPrincipal user,
+        [FromServices] PersonaLifecycleService service,
+        CancellationToken cancellationToken)
+    {
+        if (!HasAcceptedContentType(request))
+        {
+            return Results.Json(PersonaAdminMessages.UnsupportedContentType, statusCode: StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        var body = await ReadBodyAsync(request, cancellationToken);
+        if (body.TooLarge)
+        {
+            return Results.BadRequest(PersonaAdminMessages.BodyTooLarge);
+        }
+
+        if (!TryReadCastable(body.Bytes, out var castable))
+        {
+            return Results.BadRequest(PersonaAdminMessages.CastBodyInvalid);
+        }
+
+        return ToResult(await service.SetCastableAsync(
+            personaId, castable, SessionPrincipal.Read(user)?.StaffUserId, cancellationToken));
+    }
+
+    /// <summary>
+    /// Reads a cast-toggle body: exactly one property, <c>castable</c>, holding <c>true</c> or <c>false</c>. Anything
+    /// else (malformed JSON, invalid UTF-8, another property, a string or null value) answers <c>false</c>.
+    /// </summary>
+    /// <param name="bytes">The body.</param>
+    /// <param name="castable">The value read.</param>
+    /// <returns><c>true</c> when the body is valid.</returns>
+    internal static bool TryReadCastable(byte[] bytes, out bool castable)
+    {
+        castable = false;
+        try
+        {
+            using var document = JsonDocument.Parse(bytes);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            var seen = false;
+            foreach (var property in root.EnumerateObject())
+            {
+                if (seen
+                    || !string.Equals(property.Name, "castable", StringComparison.Ordinal)
+                    || property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    return false;
+                }
+
+                castable = property.Value.GetBoolean();
+                seen = true;
+            }
+
+            return seen;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Same reasoning as the PATCH: malformed JSON or invalid UTF-8 / UTF-16; the exception text is never echoed.
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Saves a persona to the organization's library as a new template (#53). The persona gates have authorized a planner
     /// or controller of this exercise; the TEMPLATE write gate is checked here, before the persona is looked up, so a
     /// caller without it learns nothing (403). 201 with the template; 400 when the persona has no voice notes; 404 for an
@@ -364,7 +453,7 @@ public static class PersonaAdminEndpoints
         };
     }
 
-    /// <summary>Maps an archive / restore result to its status.</summary>
+    /// <summary>Maps an archive / restore / cast-toggle result to its status.</summary>
     /// <param name="result">The service result.</param>
     /// <returns>The HTTP result.</returns>
     private static IResult ToResult(PersonaLifecycleResult result) => result.Outcome switch
@@ -374,7 +463,8 @@ public static class PersonaAdminEndpoints
         PersonaLifecycleOutcome.Conflict => Results.Conflict(result.Error),
         PersonaLifecycleOutcome.ScopeUnresolved => Results.Unauthorized(),
 
-        // Unreachable: archive / restore never answer another outcome. Fail closed rather than fall through to a 200.
+        // Unreachable: archive / restore / cast toggle never answer another outcome. Fail closed rather than fall through
+        // to a 200.
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 

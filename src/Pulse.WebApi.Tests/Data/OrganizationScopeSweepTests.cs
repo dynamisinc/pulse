@@ -419,7 +419,9 @@ public sealed class OrganizationScopeSweepTests
         ["TenantChecked"] = 21,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
-        ["ResolvedScope"] = 1,
+        // persona-management 07 (#971): +1 — PersonaCastSeeder.BoundPersonaIdsAsync, the personas the seeded exercise's own
+        // active participant/PIO enrollments name (never cast), confined to the exercise the seed request host-resolved.
+        ["ResolvedScope"] = 2,
 
         // SessionService.IsLeadAsync: the caller's own enrollment, by the person + exercise on their own session row.
         ["OwnIdentity"] = 1,

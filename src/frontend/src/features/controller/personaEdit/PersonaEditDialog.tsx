@@ -111,6 +111,7 @@ import { CobraLinkButton, CobraPrimaryButton, CobraTextField } from '@/theme/sty
 import { swallowConsoleChord } from './consoleChords'
 import { DiscardChangesDialog } from './DiscardChangesDialog'
 import { ImageChooser } from './ImageChooser'
+import { PersonaCastToggle } from './PersonaCastToggle'
 import { VerifiedConfirmDialog } from './VerifiedConfirmDialog'
 import {
   BACKSTORY_MAX,
@@ -650,6 +651,17 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                 onChoose={chooseBanner}
                 upload={bannerUpload}
               />
+
+              {persona.castable === undefined ? null : (
+                <Box data-testid="persona-edit-cast">
+                  <PersonaCastToggle persona={persona} />
+                  <Typography variant="body2" sx={{ color: MUTED_TEXT, fontSize: 12, mt: 0.25 }}>
+                    When on, the AI posts as this persona in storylines (and in ambient chatter
+                    for a resident or helper on the ambient allow-list) from the next engine
+                    tick. This applies at once and is not part of Save.
+                  </Typography>
+                </Box>
+              )}
 
               <Box role="alert" data-testid="persona-edit-error">
                 {error !== undefined ? (

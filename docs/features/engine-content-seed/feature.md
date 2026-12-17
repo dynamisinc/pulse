@@ -137,11 +137,14 @@ are seeded with **`Persona.Castable = false`** (`Data/Entities/Persona.cs`). The
 participant can browse the lookalike's profile (the SOC-052 training material, `profiles-social-graph/03`)
 and a controller can see it in the cast — but `EngineContentSeedService` filters non-`Castable` personas
 out of the reaction loop's eligible cast and the starter storyline's participating personas, so the
-engine cannot voice them until a scenario explicitly opts in. `Castable` is server-side only, projected
-onto **no** DTO (participant or staff) — see story 06 for why. **`Castable` is the toggle's STORAGE
-only; the UI/surface to flip it live for a running scenario is still unbuilt** — that remains a
-`persona-management` + `world-steering` follow-up, same as before, just no longer blocked on "there's
-no column to flip."
+engine cannot voice them until a staff user switches them on. **Castable is now a live switch
+(`persona-management/07`, #971).** `PUT /api/staff/personas/{id}/castable` flips it, audits the change
+(`org.persona.castable-changed`) and reaches a running loop at once (the persona joins or leaves the cast and every
+storyline's participants). The staff persona DTO carries `castable`; the participant DTO never does. The seed no
+longer closes a staff "on" for the lookalike (`personasCastableClosed` stays on the wire, always 0, because
+`scripts/uat/Reset-DemoState.ps1` reads it), leaves any persona bound to a participant or PIO out of the cast, and
+adds castable non-catalog personas (staff-created, switched on) to the cast. Binding a persona to a participant
+(roster, ops bind, bootstrap) switches it off with a warning.
 
 **Naming disambiguation (like `login`'s COR-030 note).** "Persona seeding" here is narrower than
 `persona-management/02`'s COR-021 ("Casts & one-action seeding with derived state"): that story is the

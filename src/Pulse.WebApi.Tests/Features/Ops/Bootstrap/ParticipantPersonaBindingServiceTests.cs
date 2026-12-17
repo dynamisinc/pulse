@@ -13,6 +13,11 @@ using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
+using Pulse.Core.Features.Generation.Models;
+using Pulse.Core.Features.ReactionLoop.Models;
+using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Story identity-auth-roles/10 (Tier-2) integration tests for <see cref="ParticipantPersonaBindingService"/> — the guarded
@@ -40,8 +45,13 @@ public sealed class ParticipantPersonaBindingServiceTests
 
     private static string NewHostname() => $"uat-{Guid.NewGuid():N}.example.com";
 
-    private static ParticipantPersonaBindingService NewService(PulseDbContext context, string? secret = Secret) =>
-        new(context, Options.Create(new BootstrapOptions { Secret = secret ?? string.Empty }), new OpsPersonaResolver(context));
+    private static ParticipantPersonaBindingService NewService(
+        PulseDbContext context, string? secret = Secret, IReactionLoopRegistry? loops = null) =>
+        new(
+            context,
+            Options.Create(new BootstrapOptions { Secret = secret ?? string.Empty }),
+            new OpsPersonaResolver(context),
+            new PersonaCastSwitch(context, TimeProvider.System, loops));
 
     /// <summary>
     /// Seeds a host-bound exercise plus one UNBOUND participant account and two personas — the exact state a live
@@ -180,6 +190,64 @@ public sealed class ParticipantPersonaBindingServiceTests
             .Should().BeNull("nothing was written");
         (await read.TelemetryEvents.CountAsync(e => e.EventType == "account.persona_bound"))
             .Should().Be(0, "a refused bind emits no audit event (no mutation happened)");
+    }
+
+    [RequiresDockerFact]
+    public async Task Bind_ACastablePersona_TakesItOutOfTheAiCast_WithTheWarning_AnAudit_AndTheRunningLoop()
+    {
+        // #971: a participant now posts as the persona, so the AI must stop. The seeded persona is castable (default).
+        var seeded = await SeedAsync(NewHostname());
+        var loops = new ReactionLoopRegistry();
+        var registration = PersonaCastTestLoops.Registration(
+            seeded.ExerciseId,
+            new EnginePersona(seeded.FirstPersonaId, new PersonaDossier
+            {
+                Handle = "@" + seeded.FirstHandle, DisplayName = "Kestrel County EM", Type = PersonaType.Agency,
+            }));
+        loops.Register(registration);
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var result = await NewService(context, loops: loops).BindPersonaAsync(
+                new BindParticipantPersonaRequest
+                {
+                    Hostname = seeded.Hostname,
+                    Username = seeded.Username,
+                    PersonaHandle = seeded.FirstHandle,
+                },
+                Secret);
+
+            result.Outcome.Should().Be(ParticipantPersonaBindingOutcome.Bound);
+            result.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding(seeded.FirstHandle));
+        }
+
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == seeded.FirstPersonaId,
+            "the running loop stops voicing the bound persona at once");
+
+        await using (var read = _fixture.CreateContext())
+        {
+            (await read.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == seeded.FirstPersonaId)).Castable.Should().BeFalse();
+            var audits = await PersonaCastTestLoops.ReadCastAuditsAsync(read, seeded.FirstPersonaId);
+            audits.Should().ContainSingle();
+            PersonaCastTestLoops.ReasonOf(audits[0]).Should().Be(PersonaCastSwitch.ReasonBinding);
+            audits[0].ActorPersonId.Should().BeNull("the ops path has no staff actor");
+        }
+
+        // Re-running the bind is still a no-op success, and nothing is left to switch off.
+        await using (var context = _fixture.CreateContext())
+        {
+            var again = await NewService(context).BindPersonaAsync(
+                new BindParticipantPersonaRequest
+                {
+                    Hostname = seeded.Hostname,
+                    Username = seeded.Username,
+                    PersonaHandle = seeded.FirstHandle,
+                },
+                Secret);
+
+            again.Changed.Should().BeFalse();
+            again.Warnings.Should().BeEmpty();
+        }
     }
 
     [RequiresDockerFact]

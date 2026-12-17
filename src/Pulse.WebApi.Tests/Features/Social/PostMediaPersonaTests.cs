@@ -70,7 +70,7 @@ public class PostMediaPersonaTests
         persona.GetProperty("personaType").GetString().Should().Be("citizen", "the staff shape keeps the archetype");
         persona.GetProperty("avatarUrl").GetString().Should().Be(FakeMediaUrlSigner.UrlFor(avatar.Id));
         persona.GetProperty("location").GetString().Should().Be("Fairhaven, OH");
-        persona.TryGetProperty("castable", out _).Should().BeFalse();
+        persona.TryGetProperty("castable", out _).Should().BeTrue("the staff shape carries the switch's state (#971)");
     }
 
     [RequiresDockerFact]

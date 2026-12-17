@@ -440,6 +440,28 @@ already running at the **next engine seed**, not instantly. Restore before you s
 Pulse refuses to archive a persona that a participant is signed in as: "This persona is a participant's account
 and cannot be archived." Change or remove the participant's enrollment first.
 
+### To include a persona in the AI cast
+
+Each persona has an **Include in AI cast** switch that decides whether the AI engine posts as it. It is on the
+persona's row in **Exercise Settings > Personas**, beside **Archive**, and in the **Edit persona** dialog. The
+switch reads **In AI cast** or **Not in AI cast** in words. (If you do not see the switch, the server is an
+older version that does not report it.)
+
+- **On:** the AI posts as the persona in storyline bursts, and in ambient chatter when the persona is a
+  resident or helper on the ambient allow-list, from the **next engine tick**.
+  The change applies at once; it is not part of **Save** in the edit dialog. It works for personas staff created
+  too, which start **off**.
+- **Off:** the AI stops posting as the persona. Engine posts already **drafted or queued** for it are kept (you
+  can still skip them); only new engine posts stop.
+- **A participant's account cannot be in the AI cast.** Pulse refuses to switch it on: "This persona is a
+  participant's account, so the AI cannot also post as it." Binding a participant to a persona that is in the
+  cast takes it **out** of the cast and warns you: "@{handle} was taken out of the AI cast because a participant
+  now posts as it."
+- **Archived personas** cannot be switched on; the switch is unavailable until you **Restore** the persona.
+  Archived: "This persona is archived. Restore it before adding it to the AI cast."
+- Re-seeding the engine keeps your choice; the built-in default only applies to a persona the first time it is
+  created.
+
 ### To save a persona to the library
 
 Select **Save to library** on a persona's row to keep a copy for future exercises. Pulse creates a new template

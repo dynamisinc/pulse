@@ -275,7 +275,7 @@ export function parseStaffPersonaResponse(
     id, exerciseId, templateId, displayName, handle, kind, personaType, verified,
     avatarColor, initials, bio, audienceBand, followerCount, followingCount,
     audienceMagnitude, joinedAt, avatarUrl, bannerUrl, location, imitatesPersonaId,
-    createdByStaff, voiceNotes, backstory, archived,
+    createdByStaff, voiceNotes, backstory, archived, castable,
   } = data
 
   // An edit names the persona it expects; a create (`expectedId` undefined) accepts the new id.
@@ -327,6 +327,9 @@ export function parseStaffPersonaResponse(
     ...(typeof backstory === 'string' ? { backstory } : {}),
     // Only a literal `true` counts (absent / null = not archived).
     ...(archived === true ? { archived: true } : {}),
+    // Engine cast toggle (#971): only a literal boolean counts; absent / null / anything else
+    // leaves it undefined, which hides the switch (an older backend).
+    ...(typeof castable === 'boolean' ? { castable } : {}),
     ...(typeof followingCount === 'number' ? { followingCount } : {}),
     ...(typeof audienceMagnitude === 'number' ? { audienceMagnitude } : {}),
   }
