@@ -88,12 +88,15 @@ export function zoneTimeline(zoneSlug: string, scope: string): Outcome {
   return [200, found ?? emptyTimeline()]
 }
 
-/** Published products in force: the rule the server's delete guard and the client share. */
+/**
+ * Products that still use a zone: draft, scheduled or published `weather_product`s, not retracted
+ * and not expired (the timeline has no expiry, so a draft or scheduled one always counts). The rule
+ * the server's delete guard and the client share.
+ */
 export function inForceIn(timeline: WeatherTimelineDto): readonly WeatherTimelineItemDto[] {
   return timeline.items.filter(item =>
-    item.kind === 'weather_product' && item.status === 'published' &&
-    (item.state === 'active' || item.state === 'pending') &&
-    item.supersededBy === null && item.action !== 'cancel')
+    item.kind === 'weather_product' && item.status !== 'retracted' &&
+    !(item.status === 'published' && item.state === 'expired'))
 }
 
 function ordered(scope: string): MockZoneRow[] {
@@ -175,7 +178,8 @@ export function writeZone(
     const inForce = inForceIn(found as WeatherTimelineDto).length
     if (inForce > 0) {
       return [409, {
-        detail: `${inForce} product(s) are in force in this zone. Cancel them or let them expire first.`,
+        detail: `${inForce} product(s) still use this zone. Cancel, retract or delete them, or `
+          + 'move them to another zone, first.',
         item: { ...row },
         inForceCount: inForce,
       }]

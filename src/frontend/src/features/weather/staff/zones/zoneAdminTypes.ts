@@ -117,18 +117,29 @@ export function moved<T>(list: readonly T[], index: number, delta: -1 | 1): read
   return next
 }
 
+/** A product that still uses a zone, as the delete dialog lists it. */
+export interface ZoneUser {
+  readonly headline: string
+  readonly status: 'draft' | 'scheduled' | 'published'
+}
+
 /**
- * The published products still in force from a zone's timeline: published, `active` or `pending`,
- * not superseded, not a cancel. The server's delete guard (CR-001) applies the same rule; the
- * client reads it first so the dialog can say which products block the delete.
+ * The products that still USE a zone, from its timeline: any `weather_product` that is a draft,
+ * scheduled or published (not retracted) and not known to be expired, whatever its publish time or
+ * supersession. The server's delete guard applies the same rule (it also counts a product whose
+ * expiry is unreadable) and stays the source of truth.
+ *
+ * The timeline carries no expiry. `state` is only set on published rows, so a draft or scheduled
+ * item has none and always counts (its expiry is unknown); a published row counts unless its
+ * `state` is `expired`. A published row with no `state` is unknown, so it counts (fail closed).
  */
-export function inForceProducts(
-  items: readonly WeatherTimelineItemDto[],
-): readonly WeatherTimelineItemDto[] {
-  return items.filter(item =>
-    item.kind === 'weather_product' &&
-    item.status === 'published' &&
-    (item.state === 'active' || item.state === 'pending') &&
-    item.supersededBy === null &&
-    item.action !== 'cancel')
+export function productsUsingZone(items: readonly WeatherTimelineItemDto[]): readonly ZoneUser[] {
+  const users: ZoneUser[] = []
+  for (const item of items) {
+    if (item.kind !== 'weather_product') continue
+    if (item.status !== 'draft' && item.status !== 'scheduled' && item.status !== 'published') continue
+    if (item.status === 'published' && item.state === 'expired') continue
+    users.push({ headline: item.headline, status: item.status })
+  }
+  return users
 }

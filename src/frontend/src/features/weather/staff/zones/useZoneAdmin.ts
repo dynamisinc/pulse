@@ -31,9 +31,10 @@ import {
   updateZone,
 } from './zoneAdminService'
 import {
-  inForceProducts,
+  productsUsingZone,
   type WeatherZoneStaff,
   type WeatherZoneStaffList,
+  type ZoneUser,
   type WeatherZoneWrite,
 } from './zoneAdminTypes'
 
@@ -49,10 +50,10 @@ export type ZoneInForce =
   | { readonly status: 'loading' }
   /** The read failed, or the timeline was cut off: refuse the delete (fail closed). */
   | { readonly status: 'unknown'; readonly reason: 'failed' | 'truncated' }
-  | { readonly status: 'ready'; readonly headlines: readonly string[] }
+  | { readonly status: 'ready'; readonly users: readonly ZoneUser[] }
 
 /**
- * The delete guard's client half (CR-001): the published products still in force in `zoneSlug`,
+ * The delete guard's client half (CR-001): the products that still use `zoneSlug`,
  * read FRESH from the staff timeline each time the delete dialog opens (never a cached answer).
  * Anything but a clean, complete read is `unknown`, which the dialog treats as "refuse".
  */
@@ -69,7 +70,7 @@ export function useZoneInForce(zoneSlug: string): ZoneInForce {
   if (isPending) return { status: 'loading' }
   if (isError || data === undefined) return { status: 'unknown', reason: 'failed' }
   if (data.truncated) return { status: 'unknown', reason: 'truncated' }
-  return { status: 'ready', headlines: inForceProducts(data.items).map(item => item.headline) }
+  return { status: 'ready', users: productsUsingZone(data.items) }
 }
 
 /** An edit body that changes nothing but what `change` says. */
@@ -108,7 +109,11 @@ export function useZoneAdmin(): ZoneAdminActions {
       // Stay busy until the refetch lands: a second action sent before it would carry a
       // stale version.
       try {
-        await client.invalidateQueries({ queryKey: weatherReadKey(exerciseId) })
+        // Not the delete dialog's own check: refetching a just-deleted zone's timeline is waste.
+        await client.invalidateQueries({
+          queryKey: weatherReadKey(exerciseId),
+          predicate: query => !query.queryKey.includes('zone-in-force'),
+        })
       } finally {
         setPending(count => count - 1)
       }

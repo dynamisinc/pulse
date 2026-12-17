@@ -22,6 +22,7 @@
  * the last row's "Move down" are disabled, and a move sends focus to the same zone's button, or
  * the opposite direction when the zone is now at an end. After a delete, focus goes to the next
  * row's Edit button (the previous row's if it was last), or to the heading when none is left.
+ * A pending target is dropped once the action settles, so it can never fire on a later refetch.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -110,6 +111,13 @@ export function ZoneAdminPanel() {
     } catch (error) {
       focusAfter.current = null
       fail(error, suffix)
+    } finally {
+      // The effect consumes the target when the list re-renders. If the list did not change (an
+      // identical refetch), drop it, or a later, unrelated refetch would steal focus.
+      const armed = focusAfter.current
+      setTimeout(() => {
+        if (focusAfter.current === armed) focusAfter.current = null
+      }, 0)
     }
   }
 

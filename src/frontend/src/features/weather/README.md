@@ -182,12 +182,15 @@ refuses a change). Delete is refused while a product is in force in the zone (se
 - **Reach.** The editors' "add a zone first" prompt has "Manage zones", which opens `ZoneAdminDialog`
   in the console. `WeatherZoneAdminRoute` is the standalone page, registered as `weather-zones` at
   `/staff/weather-zones`.
-- **Delete guard (CR-001).** Deleting a zone hides it from the site, widget and permalinks while the alert
-  bar still shows a warning in force, so the delete dialog first reads `GET /weather/timeline?zone=`
-  (fresh each open) and counts published `weather_product`s that are `active` or `pending`, not
-  superseded and not a `cancel`. Any in force: "Delete zone" is disabled and the headlines are listed.
-  A failed or truncated read refuses too (fail closed). The server refuses the same case with a 409
-  whose `detail` the dialog shows; a stale-version 409 (`item` but no `inForceCount`) is the reload prompt instead.
+- **Delete guard (CR-001).** A zone that a product still uses must not be deleted (it would vanish from the
+  site, widget and permalinks while the alert bar still shows the warning). The delete dialog first reads
+  `GET /weather/timeline?zone=` (fresh each open) and counts `weather_product`s that are draft, scheduled or
+  published (not retracted) and not known to be expired (`state` is only set on published rows, so a draft or
+  scheduled one always counts), whatever their publish time or supersession (`productsUsingZone`). Any: "Delete
+  zone" is disabled and the headlines are listed, marked "(draft)" or "(scheduled)". A failed or truncated read
+  refuses too (fail closed). The server applies the same rule and stays the source of truth: its 409 carries
+  `detail`, `item` and `inForceCount`, and the dialog shows the `detail`; a stale-version 409 (`item` but no
+  `inForceCount`) is the reload prompt. The dialog's own timeline query is not refetched after a delete.
 - **Focus.** Buttons are not disabled while a save runs (handlers ignore the press), so focus survives;
   after a move focus returns to that zone's button (or the opposite direction at an end); after a delete
   it goes to the next row's Edit button, or the heading.
@@ -199,4 +202,4 @@ refuses a change). Delete is refused while a product is in force in the zone (se
   `ex-mock-0001`) and cleared by the session reset. Slug unique, immutable and reserved after delete;
   version 409 carrying the current zone; one default (the zone losing the flag gets a version bump);
   delete promotes the next and is refused while the mock timeline (`setMockZoneTimeline`) has a product
-  in force. The site and summary mocks stay fixture-driven and do not read the store.
+  still using the zone. The site and summary mocks stay fixture-driven and do not read the store.

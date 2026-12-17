@@ -205,7 +205,7 @@ describe('AC delete with consequence', () => {
     expect(consequence).toHaveTextContent('tidied-up version of its slug')
     expect(consequence).toHaveTextContent('a current forecast for it drops off the weather site')
     expect(consequence).toHaveTextContent('can no longer choose this zone')
-    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('No product is in force')
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('No product is known to use this zone')
     // Nothing is deleted until the confirm.
     expect(screen.getByTestId(`zone-row-${HARBOR}`)).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('zone-delete-confirm'))
@@ -232,33 +232,66 @@ describe('AC delete with consequence', () => {
   })
 })
 
-describe('CR-001: delete is refused while a product is in force', () => {
-  it('blocks, counts and lists the products in force, and keeps Delete zone disabled', async () => {
+describe('CR-001: delete is refused while a product still uses the zone', () => {
+  const ID2 = '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5002'
+  const ID3 = '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5003'
+
+  it('blocks, counts and lists the products, and keeps Delete zone disabled', async () => {
     setMockZoneTimeline(HARBOR, timelineOf([
       item(),
-      item({ id: '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5002', headline: 'Watch not yet started', state: 'pending' }),
+      item({ id: ID2, headline: 'Watch not yet started', state: 'pending' }),
     ]))
     renderRunSheet(<ZoneAdminPanel />)
     await openDelete(HARBOR)
     expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent(
-      '2 products are in force in this zone. Cancel them or let them expire first.',
+      '2 products still use this zone. Cancel, retract or delete them, or move them to another zone, first.',
     )
     expect(screen.getByTestId('zone-delete-blockers')).toHaveTextContent('Tornado Warning for the harbor')
     expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
   })
 
-  it('does not count expired, cancelled, superseded, cancel-action, draft or forecast items', async () => {
-    const other = { id: '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5009' }
+  it('a draft blocks, marked "(draft)"', async () => {
     setMockZoneTimeline(HARBOR, timelineOf([
-      item({ ...other, state: 'expired' }),
-      item({ ...other, state: 'cancelled' }),
-      item({ ...other, supersededBy: { id: other.id, action: 'upgrade' } }),
-      item({ ...other, action: 'cancel' }),
-      item({ ...other, status: 'draft', state: null }),
-      item({ ...other, kind: 'forecast', productType: null, hazard: null, action: null, state: null }),
+      item({ status: 'draft', state: null, headline: 'Unsent warning' }),
     ]))
     renderRunSheet(<ZoneAdminPanel />)
     await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('1 product still uses this zone.')
+    expect(screen.getByTestId('zone-delete-blockers')).toHaveTextContent('Unsent warning (draft)')
+    expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('a scheduled item blocks, marked "(scheduled)"', async () => {
+    setMockZoneTimeline(HARBOR, timelineOf([
+      item({ status: 'scheduled', state: null, headline: 'Later warning' }),
+    ]))
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-blockers')).toHaveTextContent('Later warning (scheduled)')
+    expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('a published product that is pending, superseded or a cancel still blocks, whatever its time', async () => {
+    setMockZoneTimeline(HARBOR, timelineOf([
+      item({ state: 'pending', scenarioTime: '2026-12-02T20:00:00.0000000-06:00', flags: ['ahead_of_clock'] }),
+      item({ id: ID2, supersededBy: { id: ID3, action: 'upgrade' } }),
+      item({ id: ID3, action: 'cancel', state: 'cancelled' }),
+    ]))
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('3 products still use this zone.')
+    expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('an expired or retracted product, and a forecast, do not block; the allowed copy shows', async () => {
+    setMockZoneTimeline(HARBOR, timelineOf([
+      item({ state: 'expired' }),
+      item({ id: ID2, status: 'retracted', state: null }),
+      item({ id: ID3, kind: 'forecast', productType: null, hazard: null, action: null, state: null }),
+    ]))
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('No product is known to use this zone.')
     expect(screen.getByTestId('zone-delete-confirm')).toBeEnabled()
   })
 
@@ -291,7 +324,7 @@ describe('CR-001: delete is refused while a product is in force', () => {
     setMockZoneTimeline(HARBOR, timelineOf([item()]))
     fireEvent.click(screen.getByTestId('zone-delete-confirm'))
     expect(await screen.findByTestId('zone-delete-errors')).toHaveTextContent(
-      '1 product(s) are in force in this zone. Cancel them or let them expire first.',
+      '1 product(s) still use this zone. Cancel, retract or delete them, or move them to another zone, first.',
     )
     expect(screen.queryByTestId('zone-reload')).toBeNull()
     expect(screen.getByTestId(`zone-row-${HARBOR}`)).toBeInTheDocument()
@@ -333,6 +366,25 @@ describe('409 shapes (real field names)', () => {
 })
 
 describe('keyboard focus (W-3)', () => {
+  it('M-3: a focus target left armed by an unchanged list never fires on a later refetch', async () => {
+    const { queryClient } = renderRunSheet(<ZoneAdminPanel />)
+    const down = await screen.findByTestId(`zone-down-${NORTH}`)
+    // The save "succeeds" but changes nothing, so the refetched list is identical.
+    const [, body] = staffZoneList() as StaffList
+    const row = body.zones.find(zone => zone.slug === NORTH)
+    vi.spyOn(api, 'put').mockResolvedValue({ data: { ...row, id: row?.id } } as never)
+    fireEvent.click(down)
+    await waitFor(() => expect(screen.getByTestId('zone-admin-status')).toHaveTextContent('Moved'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const add = screen.getByTestId('zone-add')
+    add.focus()
+    // A later refetch with a real change must not pull focus to the zone's button.
+    writeZone('post', null, JSON.stringify({ slug: 'late-zone', name: 'Late zone', kind: 'city' }), null)
+    await queryClient.invalidateQueries()
+    await screen.findByTestId('zone-row-late-zone')
+    expect(document.activeElement).toBe(add)
+  })
+
   it('keeps focus on the moved zone\'s button, then on the opposite one at an end', async () => {
     renderRunSheet(<ZoneAdminPanel />)
     const down = await screen.findByTestId(`zone-down-${NORTH}`)

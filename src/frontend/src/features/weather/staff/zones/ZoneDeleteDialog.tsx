@@ -6,7 +6,8 @@
  *
  * WHY IT CAN REFUSE. Deleting a zone hides it from the participant weather site, the portal widget
  * and the permalink pages, but the alert bar keeps showing a warning that is still in force. So a
- * zone with a product in force must not be deleted. The SERVER refuses it too (a 409 whose `detail`
+ * zone that a product still uses must not be deleted. The SERVER refuses it too (a 409 whose
+ * `detail`
  * is shown here as it is, in the alert region); this dialog reads the zone's timeline FIRST
  * (`useZoneInForce`), so the controller sees which products block the delete before pressing
  * anything. It fails CLOSED: while the read is loading, and when it fails or is cut off, "Delete
@@ -41,8 +42,9 @@ export interface ZoneDeleteDialogProps {
 export function ZoneDeleteDialog(props: ZoneDeleteDialogProps) {
   const { zone, zoneCount, busy, errors, onConfirm, onCancel } = props
   const guard = useZoneInForce(zone.slug)
-  const blocked = guard.status === 'ready' && guard.headlines.length > 0
-  const allowed = guard.status === 'ready' && guard.headlines.length === 0
+  const users = guard.status === 'ready' ? guard.users : []
+  const blocked = users.length > 0
+  const allowed = guard.status === 'ready' && users.length === 0
 
   return (
     <ContentDialog
@@ -71,24 +73,26 @@ export function ZoneDeleteDialog(props: ZoneDeleteDialogProps) {
           ? (
             <>
               <strong>
-                {guard.headlines.length}{' '}
-                {guard.headlines.length === 1 ? 'product is' : 'products are'} in force in this zone.
+                {users.length} {users.length === 1 ? 'product still uses' : 'products still use'} this zone.
               </strong>{' '}
-              Cancel {guard.headlines.length === 1 ? 'it' : 'them'} or let{' '}
-              {guard.headlines.length === 1 ? 'it' : 'them'} expire first.
+              Cancel, retract or delete {users.length === 1 ? 'it' : 'them'}, or move{' '}
+              {users.length === 1 ? 'it' : 'them'} to another zone, first.
               <Box component="ul" data-testid="zone-delete-blockers" sx={{ my: 0.5 }}>
-                {guard.headlines.slice(0, SHOWN_HEADLINES).map((headline, index) => (
+                {users.slice(0, SHOWN_HEADLINES).map((user, index) => (
                   // A headline can repeat, so the index is part of the key.
-                  <li key={`${index}-${headline}`}>{headline}</li>
+                  <li key={`${index}-${user.headline}`}>
+                    {user.headline}
+                    {user.status === 'published' ? '' : ` (${user.status})`}
+                  </li>
                 ))}
-                {guard.headlines.length > SHOWN_HEADLINES
-                  ? <li>and {guard.headlines.length - SHOWN_HEADLINES} more</li>
+                {users.length > SHOWN_HEADLINES
+                  ? <li>and {users.length - SHOWN_HEADLINES} more</li>
                   : null}
               </Box>
             </>
           )
           : null}
-        {allowed ? 'No product is in force in this zone.' : null}
+        {allowed ? 'No product is known to use this zone.' : null}
       </Box>
       <Box data-testid="zone-delete-consequence" sx={{ fontSize: 14 }}>
         After you delete it, participants and the editors can no longer choose this zone, and a
