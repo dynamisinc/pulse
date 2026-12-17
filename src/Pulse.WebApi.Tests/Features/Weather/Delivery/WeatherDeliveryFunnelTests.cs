@@ -20,7 +20,7 @@ using Pulse.WebApi.Tests.Features.Weather.Kinds;
 /// <summary>
 /// Weather story 04 (#755), end to end through the REAL funnel, alert source, weather kinds, planner and observer (in-memory
 /// store with the central exercise filter; no Docker). Each test maps to an acceptance criterion; the paired poster is the
-/// recording seam (F18 not built).
+/// recording seam here; <see cref="WeatherDeliveryRealPosterTests"/> re-proves the post ACs with F18's real poster.
 /// </summary>
 public sealed class WeatherDeliveryFunnelTests
 {

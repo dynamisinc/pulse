@@ -136,6 +136,18 @@ public sealed partial class PostIngestService
     /// </summary>
     private const string ParentNotFoundMessage = "parentPostId does not name a post in this exercise.";
 
+    /// <summary>
+    /// The 400 for a shared content id that does not resolve in the exercise (story 18): unknown and cross-exercise read
+    /// the same (COR-001). Only an in-process caller can reach it; no request field carries a shared content id.
+    /// </summary>
+    public const string SharedContentNotFoundMessage = "The shared content item was not found in this exercise.";
+
+    /// <summary>Null-omitting options for the opaque telemetry payloads (a reply has no share id, a share no parent).</summary>
+    private static readonly JsonSerializerOptions PayloadOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly IFeedBroadcaster _broadcaster;
@@ -221,10 +233,42 @@ public sealed partial class PostIngestService
     /// <see cref="PostIngestOutcome.Invalid"/> when the request fails validation, or
     /// <see cref="PostIngestOutcome.Created"/> carrying the persisted post.
     /// </returns>
-    public async Task<PostIngestResult> IngestAsync(
+    public Task<PostIngestResult> IngestAsync(
         CreatePostRequest request,
         PostAttribution attribution,
+        CancellationToken cancellationToken = default) =>
+        IngestCoreAsync(request, attribution, share: null, cancellationToken);
+
+    /// <summary>
+    /// Ingests one post that SHARES a published channel content item (channels-foundation story 18): exactly the same
+    /// funnel as <see cref="IngestAsync(CreatePostRequest, PostAttribution, CancellationToken)"/>, plus the share-out
+    /// telemetry FC-6 assigns to the server. The post's own <c>post</c> event carries <c>payload.sharedContentId</c>, and
+    /// ONE <c>content_share</c> event is written in the SAME unit of work as the post and its event.
+    /// </summary>
+    /// <param name="request">The create-post request (read exactly as the other overload reads it).</param>
+    /// <param name="attribution">Who is really posting, stated by the trusted in-process caller (COR-018).</param>
+    /// <param name="share">
+    /// The shared content, stated by a trusted in-process caller (the paired social poster) and NEVER read from a request
+    /// body. It must name a content item in the resolved exercise; another exercise's item, or an unknown one, is a 400
+    /// with nothing written (COR-001).
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The same outcomes as the other overload.</returns>
+    public Task<PostIngestResult> IngestAsync(
+        CreatePostRequest request,
+        PostAttribution attribution,
+        SharedContentReference share,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(share);
+        return IngestCoreAsync(request, attribution, share, cancellationToken);
+    }
+
+    private async Task<PostIngestResult> IngestCoreAsync(
+        CreatePostRequest request,
+        PostAttribution attribution,
+        SharedContentReference? share,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(attribution);
@@ -329,6 +373,15 @@ public sealed partial class PostIngestService
         var parentPostId = parent?.Id;
         var inReplyTo = parent?.InReplyTo;
 
+        // 2c. Story 18: a shared content item must exist in THIS exercise. The explicit ExerciseId predicate restates the
+        //     central filter (defense in depth): another exercise's item reads exactly like an unknown id.
+        if (share is not null
+            && !await _dbContext.ContentItems.AsNoTracking().AnyAsync(
+                item => item.Id == share.ContentItemId && item.ExerciseId == exerciseId, cancellationToken))
+        {
+            return PostIngestResult.Invalid(SharedContentNotFoundMessage);
+        }
+
         // 3. Sanitize server-side (NFR-004) — strip, never encode — then bound what would be stored (L-3). Nothing has
         //    been added to the unit of work yet, so a refusal writes nothing.
         var body = PostSanitizer.Sanitize(request.Text);
@@ -421,8 +474,45 @@ public sealed partial class PostIngestService
         if (parentPostId is { } parentId)
         {
             telemetryEvent.EventType = "reply";
-            telemetryEvent.Payload = JsonSerializer.Serialize(new ReplyTelemetryPayload(parentId.ToString()));
         }
+
+        // The opaque payload: a reply names its parent, a share names the shared content (story 18); a plain post has none.
+        if (parentPostId is not null || share is not null)
+        {
+            telemetryEvent.Payload = JsonSerializer.Serialize(
+                new PostTelemetryPayload(parentPostId?.ToString(), share?.ContentItemId.ToString()), PayloadOptions);
+        }
+
+        // Story 18 (FC-6): ONE content_share for the share, attributed exactly like the post (a fresh owned actor: an owned
+        // instance cannot be shared between two rows), in the same unit of work as the post and its event.
+        var shareEvent = share is null
+            ? null
+            : new TelemetryEvent
+            {
+                EventId = Guid.NewGuid().ToString(),
+                SchemaVersion = "v0",
+                ExerciseId = exerciseId,
+                EventType = SharedContentReference.ShareEventType,
+                Channel = share.ChannelId,
+                Actor = new TelemetryActor
+                {
+                    Kind = "persona",
+                    PersonaId = authorPersonaId.ToString(),
+                    ActingHumanId = telemetryActingHumanId,
+                },
+                Origin = origin,
+                InjectId = injectId,
+                WallClockTime = now,
+                ScenarioTime = scenarioTime,
+                TimeZone = request.TimeZone,
+                Target = new TelemetryTarget
+                {
+                    EntityType = SharedContentReference.ShareTargetEntityType,
+                    EntityId = share.ContentItemId.ToString(),
+                },
+                Payload = JsonSerializer.Serialize(new ShareTelemetryPayload(post.Id.ToString())),
+                EmittedAt = now,
+            };
 
         // Add the post, its media items AND its telemetry event, then persist ONCE — one unit of work. The
         // write-guard validates ExerciseId != Guid.Empty on every scoped row (COR-001), so exactly one telemetry
@@ -430,6 +520,11 @@ public sealed partial class PostIngestService
         _dbContext.Posts.Add(post);
         _dbContext.PostMediaItems.AddRange(mediaItems);
         _dbContext.TelemetryEvents.Add(telemetryEvent);
+        if (shareEvent is not null)
+        {
+            _dbContext.TelemetryEvents.Add(shareEvent);
+        }
+
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // 6. Tell in-process observers (the engine's response-reaction inbox, engine-runtime/06) the moment the
@@ -872,8 +967,16 @@ public sealed partial class PostIngestService
     /// <summary>A resolved, in-scope reply parent and the <c>inReplyTo</c> a reply to it carries.</summary>
     private sealed record ResolvedParent(Guid Id, PostInReplyToDto InReplyTo);
 
-    /// <summary>The opaque XC-004 payload of a <c>reply</c> event.</summary>
-    private sealed record ReplyTelemetryPayload([property: JsonPropertyName("parentPostId")] string ParentPostId);
+    /// <summary>
+    /// The opaque XC-004 payload of a <c>post</c>/<c>reply</c> event: a reply's <c>parentPostId</c> and a share's
+    /// <c>sharedContentId</c> (story 18), each omitted when absent.
+    /// </summary>
+    private sealed record PostTelemetryPayload(
+        [property: JsonPropertyName("parentPostId")] string? ParentPostId,
+        [property: JsonPropertyName("sharedContentId")] string? SharedContentId);
+
+    /// <summary>The opaque XC-004 payload of a <c>content_share</c> event: the post that made the share.</summary>
+    private sealed record ShareTelemetryPayload([property: JsonPropertyName("postId")] string PostId);
 }
 
 /// <summary>The outcome kind of a <see cref="PostIngestService.IngestAsync"/> call.</summary>

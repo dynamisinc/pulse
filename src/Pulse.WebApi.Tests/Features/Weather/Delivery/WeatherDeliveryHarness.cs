@@ -30,9 +30,11 @@ using Pulse.WebApi.Tests.Features.Weather.Kinds;
 /// Weather story 04 harness (no Docker): the REAL funnel (<c>AddChannels()</c>), the REAL alert source (story 10's
 /// <c>AlertService</c>, so alerts are rows with telemetry), and the REAL weather kinds, planner and observer
 /// (<c>AddWeather()</c>), over the EF in-memory provider with the central exercise filter and write guard. The native
-/// exercise clock runs on a manual wall clock. The paired poster is a recording fake: F18 is not built yet, so the post ACs
-/// are proved against the <see cref="IPairedSocialPoster"/> seam. Two exercises (A, the caller's, and B) each have a
-/// Weather Desk outlet and the three fixture zones.
+/// exercise clock runs on a manual wall clock. The paired poster is a recording fake by default, so the post ACs are proved
+/// against the <see cref="IPairedSocialPoster"/> seam; <c>Create(realPoster: true)</c> uses channels-foundation story 18's
+/// REAL poster and post ingest funnel instead (<see cref="WeatherDeliveryRealPosterTests"/>). Two exercises (A, the
+/// caller's, and B) each have a Weather Desk outlet paired with its own <c>@WeatherDesk</c> persona, and the three fixture
+/// zones.
 /// </summary>
 internal sealed class WeatherDeliveryHarness : IDisposable
 {
@@ -61,6 +63,12 @@ internal sealed class WeatherDeliveryHarness : IDisposable
 
     public Guid OtherOutletId { get; private set; }
 
+    /// <summary>A's <c>@WeatherDesk</c> persona (the Weather Desk outlet's paired persona).</summary>
+    public Guid WeatherDeskPersonaId { get; private set; }
+
+    /// <summary>B's <c>@WeatherDesk</c> persona.</summary>
+    public Guid OtherWeatherDeskPersonaId { get; private set; }
+
     public ManualTimeProvider Time { get; }
 
     public ExerciseClockService Clock { get; }
@@ -81,7 +89,8 @@ internal sealed class WeatherDeliveryHarness : IDisposable
 
     public ListLoggerProvider Logs { get; }
 
-    public static WeatherDeliveryHarness Create(bool withAlertRaiser = true, Action<IServiceCollection>? configure = null)
+    public static WeatherDeliveryHarness Create(
+        bool withAlertRaiser = true, Action<IServiceCollection>? configure = null, bool realPoster = false)
     {
         var time = new ManualTimeProvider(WallStart);
         var clock = new ExerciseClockService(time);
@@ -100,7 +109,11 @@ internal sealed class WeatherDeliveryHarness : IDisposable
         services.AddDbContext<PulseDbContext>(options => options.UseInMemoryDatabase(dbName));
         services.AddSingleton<IFeedBroadcaster>(_ => harness!.Broadcaster);
         services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(null));
-        services.AddScoped<IPairedSocialPoster>(_ => harness!.PosterThrows ? harness.ThrowingPoster : harness.Poster);
+        if (!realPoster)
+        {
+            // Registered BEFORE AddChannels(), whose TryAdd then keeps this fake instead of story 18's real poster.
+            services.AddScoped<IPairedSocialPoster>(_ => harness!.PosterThrows ? harness.ThrowingPoster : harness.Poster);
+        }
 
         services.AddChannels();
         services.AddWeather();
@@ -201,6 +214,22 @@ internal sealed class WeatherDeliveryHarness : IDisposable
     public async Task<List<ChannelAlert>> ActiveAlertsForAsync(Guid productId) =>
         [.. (await AlertsAsync()).Where(alert => alert.SourceContentId == productId && alert.ClearedScenarioTime is null)];
 
+    /// <summary>Every post of exercise <paramref name="exerciseId"/> (A by default), through the central filter.</summary>
+    public async Task<List<Post>> PostsAsync(Guid? exerciseId = null)
+    {
+        using var scope = In(exerciseId ?? ExerciseId);
+        return await scope.Db.Posts.AsNoTracking().ToListAsync();
+    }
+
+    /// <summary>Points A's Weather Desk outlet at <paramref name="personaId"/> (null = unpaired).</summary>
+    public async Task SetPairedPersonaAsync(Guid? personaId)
+    {
+        using var scope = InA();
+        var outlet = await scope.Db.Outlets.SingleAsync(candidate => candidate.Id == OutletId);
+        outlet.PairedPersonaId = personaId;
+        await scope.Db.SaveChangesAsync();
+    }
+
     public async Task<List<TelemetryEvent>> EventsAsync(Guid? exerciseId = null)
     {
         using var scope = In(exerciseId ?? ExerciseId);
@@ -239,7 +268,17 @@ internal sealed class WeatherDeliveryHarness : IDisposable
                 TimeZone = "America/Chicago",
                 Status = "live",
             });
+            var weatherDesk = new Persona
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = exerciseId,
+                Handle = "@WeatherDesk",
+                DisplayName = "The Weather Desk",
+                Kind = "organization",
+            };
+            scope.Db.Personas.Add(weatherDesk);
             var outlet = ChannelRows.Outlet(exerciseId, "weather-desk", ChannelVocabulary.Weather);
+            outlet.PairedPersonaId = weatherDesk.Id;
             scope.Db.Outlets.Add(outlet);
             var order = 0;
             foreach (var zone in WeatherPayloads.Zones)
@@ -262,10 +301,12 @@ internal sealed class WeatherDeliveryHarness : IDisposable
             if (exerciseId == ExerciseId)
             {
                 OutletId = outlet.Id;
+                WeatherDeskPersonaId = weatherDesk.Id;
             }
             else
             {
                 OtherOutletId = outlet.Id;
+                OtherWeatherDeskPersonaId = weatherDesk.Id;
             }
 
             Clock.Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
@@ -288,7 +329,7 @@ internal sealed class WeatherDeliveryHarness : IDisposable
     }
 }
 
-/// <summary>A paired poster that always fails (F18 not built; the seam's failure path).</summary>
+/// <summary>A paired poster that always fails (the seam's failure path).</summary>
 internal sealed class ThrowingPairedPoster : IPairedSocialPoster
 {
     public int Calls { get; private set; }
