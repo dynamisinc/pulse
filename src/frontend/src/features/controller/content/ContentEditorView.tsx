@@ -225,7 +225,8 @@ export function ContentEditorView({
   const actions = useContentActions()
   const attach = useContentInjectAttach()
   const { chord } = usePlatformModifier()
-  const { personas, loading: personasLoading } = useStaffPersonas()
+  // INCLUDING archived (#53): the outlet's paired persona is a lookup and must still resolve.
+  const { personas, loading: personasLoading } = useStaffPersonas(true)
   const inDataRouter = useInDataRouter()
   const [previewOpen, setPreviewOpen] = useState(startWithPreview)
   const [busyAction, setBusyAction] = useState(false)

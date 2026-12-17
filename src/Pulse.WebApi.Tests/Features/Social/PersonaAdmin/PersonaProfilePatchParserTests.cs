@@ -130,7 +130,7 @@ public sealed class PersonaProfilePatchParserTests
 
         message.Should().Be(PersonaAdminMessages.UnknownField(field));
         message.Should().Be(
-            $"Unknown field '{field}'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId, handle.");
+            $"Unknown field '{field}'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.");
     }
 
     [Fact]

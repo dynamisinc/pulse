@@ -58,11 +58,21 @@ const personasPanelFiles = import.meta.glob('../../planner/components/PersonasPa
   eager: true, query: '?raw', import: 'default',
 })
 
+// Persona templates story (#53): the Persona library feature and the archive dialog are STAFF too.
+const libraryFiles = import.meta.glob('../../personaLibrary/**/*.{ts,tsx}', {
+  eager: true, query: '?raw', import: 'default',
+})
+
 const isTestFile = (path: string) => /\.test\.|\.testUtils\./.test(path)
 
 /** This folder's production sources (no tests, no test harness). */
 const FEATURE_SOURCES: Record<string, string> = Object.fromEntries(
   Object.entries(ownFiles as Record<string, string>).filter(([path]) => !isTestFile(path)),
+)
+
+/** The persona library's production sources (no tests). */
+const LIBRARY_SOURCES: Record<string, string> = Object.fromEntries(
+  Object.entries(libraryFiles as Record<string, string>).filter(([path]) => !isTestFile(path)),
 )
 
 const PARTICIPANT_SOURCES: Record<string, string> = {
@@ -215,6 +225,8 @@ const DIALOG_FILES = [
   // Persona create (#55)
   'PersonaCreateDialog',
   'PersonaCreateButton',
+  // Persona templates story (#53)
+  'ArchiveConfirmDialog',
 ]
 
 describe('the persona edit stays in the STAFF world', () => {
@@ -238,7 +250,7 @@ describe('the persona edit stays in the STAFF world', () => {
   it('the dialogs are COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {
     const dialogFiles = Object.entries(FEATURE_SOURCES).filter(([path]) =>
       new RegExp(`(${DIALOG_FILES.join('|')})\\.tsx$`).test(path))
-    expect(dialogFiles).toHaveLength(7)
+    expect(dialogFiles).toHaveLength(8)
 
     const cobraNames = dialogFiles.flatMap(([, source]) =>
       namedImportsFrom(source, '@/theme/styledComponents'))
@@ -294,6 +306,44 @@ describe('persona create + the Settings Personas panel stay STAFF (#55)', () => 
       expect(namedImportsFrom(source, '@/theme/styledComponents'))
         .toEqual(expect.arrayContaining(['CobraSecondaryButton', 'CobraTextField']))
     }
+  })
+})
+
+describe('the persona library + archive flow stay STAFF (#53)', () => {
+  it('scans real files (cannot pass vacuously)', () => {
+    const paths = Object.keys(LIBRARY_SOURCES)
+    expect(paths.length).toBeGreaterThanOrEqual(8)
+    expect(paths.some(path => path.endsWith('PersonaLibraryPage.tsx'))).toBe(true)
+    expect(paths.some(path => path.endsWith('TemplateEditorDialog.tsx'))).toBe(true)
+  })
+
+  it('imports no participant styling, no icons-material, no participant social module', () => {
+    expect(staffViolations(LIBRARY_SOURCES)).toEqual([])
+  })
+
+  it('every library component is COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {
+    const components = Object.entries(LIBRARY_SOURCES).filter(([path]) => path.endsWith('.tsx'))
+    expect(components.length).toBeGreaterThanOrEqual(5)
+    expect(components.flatMap(([, source]) => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraPrimaryButton', 'CobraSecondaryButton', 'CobraTextField']))
+    for (const [file, source] of components) {
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton', 'Fab', 'ToggleButton'].includes(name))
+      expect({ file, bare }).toEqual({ file, bare: [] })
+    }
+  })
+
+  it('participant surfaces never import the persona library either', () => {
+    const offenders: string[] = []
+    for (const [file, source] of Object.entries(PARTICIPANT_SOURCES)) {
+      const dir = dirOfGlobKey(file)
+      for (const specifier of specifiersOf(source)) {
+        if (/^features\/personaLibrary(\/|$)/.test(resolveSpecifier(dir, specifier))) {
+          offenders.push(`${file} imports "${specifier}"`)
+        }
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })
 

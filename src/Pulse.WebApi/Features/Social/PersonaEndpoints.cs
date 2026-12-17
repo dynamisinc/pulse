@@ -84,6 +84,7 @@ public static class PersonaEndpoints
             IExerciseContext exerciseContext,
             ICurrentStaffSessionAccessor currentStaffSession,
             PersonaReadService personaReadService,
+            bool? includeArchived,
             CancellationToken cancellationToken) =>
         {
             // Fail-closed scoping (COR-001): an unresolved exercise scope refuses the request outright
@@ -102,7 +103,9 @@ public static class PersonaEndpoints
                 return Results.Ok(await personaReadService.GetParticipantPersonasAsync(cancellationToken));
             }
 
-            return Results.Ok(await personaReadService.GetStaffPersonasAsync(cancellationToken));
+            // persona-management 01 (#53): the STAFF list leaves archived personas out unless asked. The participant
+            // projection above never filters them (an archived persona's posts and profile keep rendering).
+            return Results.Ok(await personaReadService.GetStaffPersonasAsync(includeArchived == true, cancellationToken));
         });
 
         // profiles-social-graph/07: POST/DELETE /api/personas/{id}/follow and the two directed reads. Mapped
@@ -327,9 +330,10 @@ public sealed class PersonaResponseDto
 /// </summary>
 /// <remarks>
 /// Carries no operator/session/attribution field either (XC-002) and never
-/// <see cref="Persona.Castable"/> — this type widens the participant shape by exactly THREE authoring fields,
-/// deliberately, and nothing else: <c>personaType</c>, <c>imitatesPersonaId</c> (DF-49, story 33), and the
-/// <c>createdByStaff</c> boolean (persona-management 03).
+/// <see cref="Persona.Castable"/> — this type widens the participant shape by exactly SIX authoring fields,
+/// deliberately, and nothing else: <c>personaType</c>, <c>imitatesPersonaId</c> (DF-49, story 33), the
+/// <c>createdByStaff</c> boolean (persona-management 03), and <c>voiceNotes</c>, <c>backstory</c> and the
+/// <c>archived</c> boolean (persona-management 01, #53).
 /// </remarks>
 public sealed class StaffPersonaResponseDto
 {
@@ -435,6 +439,26 @@ public sealed class StaffPersonaResponseDto
     public required bool CreatedByStaff { get; init; }
 
     /// <summary>
+    /// The persona's own voice notes (#53; <see cref="Data.Entities.Persona.VoiceNotes"/>); OMITTED when it has none.
+    /// Staff world only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("voiceNotes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VoiceNotes { get; init; }
+
+    /// <summary>The persona's backstory (#53); OMITTED when it has none. Staff world only (XC-002).</summary>
+    [JsonPropertyName("backstory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Backstory { get; init; }
+
+    /// <summary>
+    /// <c>true</c> when the persona is archived (#53; <see cref="Data.Entities.Persona.ArchivedAt"/> set). Only the boolean,
+    /// never the instant. Staff world only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("archived")]
+    public required bool Archived { get; init; }
+
+    /// <summary>
     /// Projects a persisted <see cref="Data.Entities.Persona"/> to the staff shape — the participant fields
     /// plus the authoring archetype and the imitated persona. Never projects <see cref="Data.Entities.Persona.Castable"/>.
     /// </summary>
@@ -476,6 +500,9 @@ public sealed class StaffPersonaResponseDto
             Location = persona.Location,
             ImitatesPersonaId = persona.ImitatesPersonaId?.ToString(),
             CreatedByStaff = persona.CreatedByStaffUserId is not null,
+            VoiceNotes = persona.VoiceNotes,
+            Backstory = persona.Backstory,
+            Archived = persona.ArchivedAt is not null,
         };
     }
 }

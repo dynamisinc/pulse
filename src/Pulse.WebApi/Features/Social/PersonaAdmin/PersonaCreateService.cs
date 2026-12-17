@@ -23,8 +23,12 @@ using Pulse.WebApi.Features.Ops.EngineContentSeed;
 /// <b>What is written.</b> <c>Kind</c> derived from the type (<see cref="PersonaTypeDefaults"/>), the band (or the
 /// type's default) with <see cref="PersonaCastSeeder.DeriveAudienceMagnitude"/>, <c>Castable = false</c> written
 /// explicitly (a staff-created persona is never in the AI cast; the column's sentinel is <c>true</c>, so
-/// <c>false</c> always reaches the INSERT), no template, the fixed pre-exercise <see cref="Persona.DefaultJoinedAt"/>
-/// (never the wall clock, COR-053), no bio, location or banner, and <see cref="Persona.CreatedByStaffUserId"/>.
+/// <c>false</c> always reaches the INSERT), the fixed pre-exercise <see cref="Persona.DefaultJoinedAt"/>
+/// (never the wall clock, COR-053), no location or banner, and <see cref="Persona.CreatedByStaffUserId"/>. Since
+/// persona-management 01 (#53) the request may also carry a <c>templateId</c> (recorded as
+/// <see cref="Persona.PersonaTemplateId"/> after it resolves in the caller's organization), a bio, voice notes and a
+/// backstory: the persona stores the REQUEST's values, a snapshot of what the client pre-filled from the template,
+/// never a live link.
 /// </para>
 /// <para>
 /// <b>Handle races.</b> The pre-write check answers 409 for the common case; two creates racing for one handle are
@@ -39,27 +43,35 @@ public sealed partial class PersonaCreateService
 {
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
+    private readonly IOrganizationContext _organizationContext;
     private readonly PersonaReadService _personaReadService;
     private readonly ILogger<PersonaCreateService> _logger;
 
     /// <summary>Creates the service over its persistence, scope, read-back and logging collaborators.</summary>
     /// <param name="dbContext">The persistence context. Its central exercise filter scopes every read.</param>
     /// <param name="exerciseContext">The server-resolved exercise scope (COR-001), the only scope source.</param>
+    /// <param name="organizationContext">
+    /// The server-resolved customer tenant (COR-010), the only source of the organization a <c>templateId</c> must belong
+    /// to (#53).
+    /// </param>
     /// <param name="personaReadService">BP's persona read, used for the signed staff read-back.</param>
     /// <param name="logger">Operational log (the create record). Never telemetry.</param>
     public PersonaCreateService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
+        IOrganizationContext organizationContext,
         PersonaReadService personaReadService,
         ILogger<PersonaCreateService> logger)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
+        ArgumentNullException.ThrowIfNull(organizationContext);
         ArgumentNullException.ThrowIfNull(personaReadService);
         ArgumentNullException.ThrowIfNull(logger);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
+        _organizationContext = organizationContext;
         _personaReadService = personaReadService;
         _logger = logger;
     }
@@ -110,6 +122,14 @@ public sealed partial class PersonaCreateService
             return PersonaCreateResult.Invalid(PersonaAdminMessages.AvatarMediaNotFound);
         }
 
+        // 3b. A templateId (#53) must name a template of the caller's organization: the central org filter AND the
+        //     restated OrganizationId. Another organization's id, an unknown id and an unresolved tenant all read the
+        //     same (400, one text), so nothing about another customer's library is disclosed.
+        if (normalized.TemplateId is { } templateId && !await IsTemplateInOrganizationAsync(templateId, cancellationToken))
+        {
+            return PersonaCreateResult.Invalid(PersonaAdminMessages.TemplateNotFound);
+        }
+
         // 4. The handle must be free in this exercise (case-insensitive). The index settles a race below.
         var handle = normalized.Handle;
         if (await PersonaAdminQueries.IsHandleTakenAsync(_dbContext, exerciseId, handle, exceptPersonaId: null, cancellationToken))
@@ -132,9 +152,11 @@ public sealed partial class PersonaCreateService
             Verified = normalized.Verified,
             AvatarMediaId = normalized.AvatarMediaId,
             Castable = false,
-            PersonaTemplateId = null,
+            PersonaTemplateId = normalized.TemplateId,
             JoinedAt = Persona.DefaultJoinedAt,
-            Bio = null,
+            Bio = normalized.Bio,
+            VoiceNotes = normalized.VoiceNotes,
+            Backstory = normalized.Backstory,
             Location = null,
             BannerMediaId = null,
             CreatedByStaffUserId = staffUserId,
@@ -160,6 +182,18 @@ public sealed partial class PersonaCreateService
         return created is null
             ? throw new InvalidOperationException("The persona just created could not be read back in its own exercise.")
             : PersonaCreateResult.Created(created);
+    }
+
+    private async Task<bool> IsTemplateInOrganizationAsync(Guid templateId, CancellationToken cancellationToken)
+    {
+        if (_organizationContext.CurrentOrganizationId is not { } organizationId || organizationId == Guid.Empty)
+        {
+            return false;
+        }
+
+        return await _dbContext.PersonaTemplates
+            .AsNoTracking()
+            .AnyAsync(template => template.Id == templateId && template.OrganizationId == organizationId, cancellationToken);
     }
 
     [LoggerMessage(

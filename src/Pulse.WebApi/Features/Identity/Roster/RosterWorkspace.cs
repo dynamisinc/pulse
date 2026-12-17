@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Identity.Roster;
 
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The roster as one request sees it, and the ONE place a roster row is judged (<see cref="Apply"/>): the CSV import
@@ -241,6 +242,15 @@ public sealed class RosterWorkspace
         if (row.PersonaHandle.Length > 0 && !_orgPersonasByHandle.TryGetValue(HandleKey(row.PersonaHandle), out org))
         {
             return RosterRowOutcome.Failed(RosterRowFailure.Invalid, UnknownPersonaMessage);
+        }
+
+        // persona-management 01 (#53): an archived persona keeps its handle (so it matched) but is never bound to anyone.
+        // Known edge (accepted): a participant already bound to this persona through the archive/bind race (see
+        // PersonaLifecycleService.ArchiveAsync) gets this refusal on a re-upload of an unchanged row, not Unchanged;
+        // restoring the persona, or binding the row to another persona, clears it.
+        if (org is { Archived: true })
+        {
+            return RosterRowOutcome.Failed(RosterRowFailure.Invalid, PersonaAdminMessages.PersonaArchived(org.Handle));
         }
 
         var signInName = row.SignInName;
@@ -543,7 +553,8 @@ public static class RosterRoles
 /// <param name="Handle">The stored handle.</param>
 /// <param name="DisplayName">The display name.</param>
 /// <param name="Kind"><c>human</c> or <c>org</c>.</param>
-public sealed record RosterPersonaRef(Guid Id, string Handle, string DisplayName, string Kind);
+/// <param name="Archived">Whether the persona is archived (persona-management 01, #53): a roster row never binds one.</param>
+public sealed record RosterPersonaRef(Guid Id, string Handle, string DisplayName, string Kind, bool Archived = false);
 
 /// <summary>A participant on the roster, as a workspace holds and changes it. Mirrors the <c>Account</c> columns the roster owns.</summary>
 public sealed class RosterParticipant

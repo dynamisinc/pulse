@@ -192,14 +192,25 @@ const participantMockAdapter: AxiosAdapter = config => Promise.resolve({
   config,
 })
 
-/** Short-circuits the network with the STAFF projection (archetype included). */
-const staffMockAdapter: AxiosAdapter = config => Promise.resolve({
-  data: SEEDED_PERSONAS.map(withMockFollowEdges),
-  status: 200,
-  statusText: 'OK',
-  headers: {},
-  config,
-})
+/**
+ * Short-circuits the network with the STAFF projection (archetype included). Like the server
+ * (persona-templates story, #53) it LEAVES OUT archived personas unless the request carries
+ * `?includeArchived=true`; the participant projection above never filters (an archived
+ * persona's posts and profile keep rendering).
+ */
+const staffMockAdapter: AxiosAdapter = config => {
+  const includeArchived = (config.params as { includeArchived?: unknown } | undefined)
+    ?.includeArchived === true
+  return Promise.resolve({
+    data: SEEDED_PERSONAS
+      .filter(persona => includeArchived || persona.archived !== true)
+      .map(withMockFollowEdges),
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+  })
+}
 
 /** Single env-guarded mock/live flip point (mirrors exerciseContextResolver). */
 const USE_MOCK_PERSONAS = USE_MOCK_DATA
@@ -300,6 +311,26 @@ export async function resolveStaffPersonas(): Promise<StaffPersona[]> {
       'resolveStaffPersonas: resolution returned a malformed or participant-shaped persona ' +
       'set (no personaType). A staff persona read requires a live staff session — failing ' +
       'closed rather than rendering an unfiltered, uncategorized persona list.',
+    )
+  }
+  return response.data
+}
+
+/**
+ * The staff read INCLUDING archived personas (`GET /api/personas?includeArchived=true`), for the
+ * Settings -> Personas list's "Show archived" filter only. A separate module-level function (not
+ * an options argument) because `usePersonaResolution` needs a stable resolver reference.
+ */
+export async function resolveStaffPersonasIncludingArchived(): Promise<StaffPersona[]> {
+  const response = await api.get<StaffPersona[]>('/personas', {
+    params: { includeArchived: true },
+    ...(USE_MOCK_PERSONAS ? { adapter: staffMockAdapter } : {}),
+  })
+  if (!isStaffPersonaArray(response.data)) {
+    throw new Error(
+      'resolveStaffPersonasIncludingArchived: resolution returned a malformed or '
+      + 'participant-shaped persona set (no personaType). A staff persona read requires a live '
+      + 'staff session.',
     )
   }
   return response.data
@@ -530,9 +561,12 @@ export function usePersonas(): UsePersonasResult {
  * reads the new one, and a late answer for the exercise just left is dropped.
  * See `usePersonaResolution`.
  */
-export function useStaffPersonas(): UseStaffPersonasResult {
+export function useStaffPersonas(includeArchived = false): UseStaffPersonasResult {
   const exerciseId = useActiveExerciseIdIfScoped()
-  return usePersonaResolution(resolveStaffPersonas, exerciseId)
+  return usePersonaResolution(
+    includeArchived ? resolveStaffPersonasIncludingArchived : resolveStaffPersonas,
+    exerciseId,
+  )
 }
 
 /**

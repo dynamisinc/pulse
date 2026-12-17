@@ -84,6 +84,18 @@ public sealed class OrgScopeRouteSweepTests
             "story 20 (#575a): change a staff role; for an org admin the enrollment's exercise is joined to the caller's organization (a foreign id is the bare 404)",
         ["DELETE /api/staff/enrollments/{id:guid}"] =
             "story 20 (#575a): revoke a staff role; for an org admin the enrollment's exercise is joined to the caller's organization (a foreign id is the bare 404)",
+        ["GET /api/staff/persona-templates"] =
+            "persona-management 01 (#53): the org persona library list; any staff session of the organization, the caller's own organization only (central org filter + restated OrganizationId)",
+        ["POST /api/staff/persona-templates"] =
+            "persona-management 01 (#53): create a library template in the caller's own organization (org admin, or a planner of any of its exercises); no id in the route or body",
+        ["PATCH /api/staff/persona-templates/{templateId:guid}"] =
+            "persona-management 01 (#53): edit a library template, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-templates/{templateId:guid}/clone"] =
+            "persona-management 01 (#53): clone a library template, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-templates/{templateId:guid}/archive"] =
+            "persona-management 01 (#53): archive a library template, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-templates/{templateId:guid}/restore"] =
+            "persona-management 01 (#53): restore a library template, resolved in the caller's organization (a foreign id is the bare 404)",
     };
 
     /// <summary>

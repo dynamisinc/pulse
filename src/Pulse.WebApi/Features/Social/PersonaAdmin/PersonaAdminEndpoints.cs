@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Identity.RoleMatrix;
+using Pulse.WebApi.Features.Social.PersonaLibrary;
 
 /// <summary>
 /// The staff persona endpoints: <c>PATCH /api/staff/personas/{personaId:guid}</c> (demo-polish PE-BE, story 21;
@@ -64,10 +65,20 @@ public static class PersonaAdminEndpoints
     public const string PersonasRoute = "/api/staff/personas";
 
     /// <summary>
-    /// The largest body the endpoint reads. A legitimate patch is well under 4 KiB (512 + 100 + 100 characters
-    /// and two ids); the cap bounds the sanitizer's work on an oversized body.
+    /// The largest body the endpoint reads. Raised from 16 KiB to 64 KiB by persona-management 01 (#53): a body may now
+    /// carry 4000-character voice notes and backstory, which in a non-Latin script take up to three UTF-8 bytes per
+    /// character. The cap still bounds the sanitizer's work on an oversized body.
     /// </summary>
-    public const int MaxBodyBytes = 16 * 1024;
+    public const int MaxBodyBytes = 64 * 1024;
+
+    /// <summary>The persona archive route (#53).</summary>
+    public const string ArchiveRoute = "/api/staff/personas/{personaId:guid}/archive";
+
+    /// <summary>The persona restore route (#53).</summary>
+    public const string RestoreRoute = "/api/staff/personas/{personaId:guid}/restore";
+
+    /// <summary>The persona save-to-library route (#53).</summary>
+    public const string SaveToLibraryRoute = "/api/staff/personas/{personaId:guid}/save-to-library";
 
     /// <summary>The plain JSON media type (accepted).</summary>
     public const string JsonContentType = "application/json";
@@ -94,6 +105,11 @@ public static class PersonaAdminEndpoints
 
         services.TryAddScoped<PersonaProfileEditService>();
         services.TryAddScoped<PersonaCreateService>();
+        services.TryAddScoped<PersonaLifecycleService>();
+
+        // persona-management 01 (#53): the org persona library rides on this registration (save-to-library needs it),
+        // so it needs no Program.cs line of its own.
+        services.AddPersonaLibrary();
 
         return services;
     }
@@ -129,6 +145,15 @@ public static class PersonaAdminEndpoints
 
         writable.MapPatch(PersonaRoute, PatchPersonaAsync);
         writable.MapPost(PersonasRoute, CreatePersonaAsync);
+
+        // persona-management 01 (#53): archive / restore (persona gates) and save-to-library (persona gates, then the
+        // template write gate inside the handler).
+        writable.MapPost(ArchiveRoute, ArchivePersonaAsync);
+        writable.MapPost(RestoreRoute, RestorePersonaAsync);
+        writable.MapPost(SaveToLibraryRoute, SaveToLibraryAsync);
+
+        // The org persona library (#53) rides on this mapping, so it needs no Program.cs line of its own.
+        endpoints.MapPersonaLibraryEndpoints();
 
         return endpoints;
     }
@@ -274,13 +299,93 @@ public static class PersonaAdminEndpoints
     }
 
     /// <summary>
+    /// Archives a persona (#53; soft, idempotent). 200 with the staff read-back; 404 for an unknown or another exercise's
+    /// id; 409 while an active participant enrollment names the persona.
+    /// </summary>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="user">The server-resolved session principal (the acting staff user, for the log line only).</param>
+    /// <param name="service">The lifecycle service.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>200, 401, 404 or 409.</returns>
+    private static async Task<IResult> ArchivePersonaAsync(
+        Guid personaId,
+        ClaimsPrincipal user,
+        [FromServices] PersonaLifecycleService service,
+        CancellationToken cancellationToken) =>
+        ToResult(await service.ArchiveAsync(personaId, SessionPrincipal.Read(user)?.StaffUserId, cancellationToken));
+
+    /// <summary>Restores an archived persona (#53; idempotent). 200 with the staff read-back; 404 for an unknown id.</summary>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="user">The server-resolved session principal (the acting staff user, for the log line only).</param>
+    /// <param name="service">The lifecycle service.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>200, 401 or 404.</returns>
+    private static async Task<IResult> RestorePersonaAsync(
+        Guid personaId,
+        ClaimsPrincipal user,
+        [FromServices] PersonaLifecycleService service,
+        CancellationToken cancellationToken) =>
+        ToResult(await service.RestoreAsync(personaId, SessionPrincipal.Read(user)?.StaffUserId, cancellationToken));
+
+    /// <summary>
+    /// Saves a persona to the organization's library as a new template (#53). The persona gates have authorized a planner
+    /// or controller of this exercise; the TEMPLATE write gate is checked here, before the persona is looked up, so a
+    /// caller without it learns nothing (403). 201 with the template; 400 when the persona has no voice notes; 404 for an
+    /// unknown or another exercise's persona; 409 when the handle is taken in the library.
+    /// </summary>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="access">The persona-library access resolver (template write gate).</param>
+    /// <param name="service">The lifecycle service.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>201, 400, 401, 403, 404 or 409.</returns>
+    private static async Task<IResult> SaveToLibraryAsync(
+        Guid personaId,
+        [FromServices] PersonaLibraryAccess access,
+        [FromServices] PersonaLifecycleService service,
+        CancellationToken cancellationToken)
+    {
+        var decision = await access.ResolveAsync(PersonaLibraryGate.Write, cancellationToken);
+        if (decision.Caller is not { } caller)
+        {
+            return decision.Refusal == PersonaLibraryRefusal.Unauthenticated
+                ? Results.Unauthorized()
+                : Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var result = await service.SaveToLibraryAsync(personaId, caller, cancellationToken);
+        return result.Outcome switch
+        {
+            PersonaLifecycleOutcome.Saved => Results.Json(result.Template, statusCode: StatusCodes.Status201Created),
+            PersonaLifecycleOutcome.Invalid => Results.BadRequest(result.Error),
+            PersonaLifecycleOutcome.NotFound => Results.NotFound(),
+            PersonaLifecycleOutcome.Conflict => Results.Conflict(result.Error),
+            PersonaLifecycleOutcome.ScopeUnresolved => Results.Unauthorized(),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
+
+    /// <summary>Maps an archive / restore result to its status.</summary>
+    /// <param name="result">The service result.</param>
+    /// <returns>The HTTP result.</returns>
+    private static IResult ToResult(PersonaLifecycleResult result) => result.Outcome switch
+    {
+        PersonaLifecycleOutcome.Updated => Results.Ok(result.Persona),
+        PersonaLifecycleOutcome.NotFound => Results.NotFound(),
+        PersonaLifecycleOutcome.Conflict => Results.Conflict(result.Error),
+        PersonaLifecycleOutcome.ScopeUnresolved => Results.Unauthorized(),
+
+        // Unreachable: archive / restore never answer another outcome. Fail closed rather than fall through to a 200.
+        _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+    };
+
+    /// <summary>
     /// Whether the request declares <see cref="JsonContentType"/> or <see cref="MergePatchContentType"/>
     /// (parameters such as <c>charset</c> allowed; media type compared case-insensitively). A missing or
     /// unparseable <c>Content-Type</c> is not accepted.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns><c>true</c> when the content type is one of the two accepted JSON types.</returns>
-    private static bool HasAcceptedContentType(HttpRequest request)
+    internal static bool HasAcceptedContentType(HttpRequest request)
     {
         if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var contentType))
         {
@@ -299,7 +404,7 @@ public static class PersonaAdminEndpoints
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The body bytes, or a too-large marker.</returns>
-    private static async Task<BodyRead> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
+    internal static async Task<BodyRead> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
     {
         if (request.ContentLength > MaxBodyBytes)
         {
@@ -325,7 +430,7 @@ public static class PersonaAdminEndpoints
     /// <summary>The outcome of reading the body.</summary>
     /// <param name="Bytes">The body (empty when too large).</param>
     /// <param name="TooLarge"><c>true</c> when the body exceeded <see cref="MaxBodyBytes"/>.</param>
-    private sealed record BodyRead(byte[] Bytes, bool TooLarge)
+    internal sealed record BodyRead(byte[] Bytes, bool TooLarge)
     {
         public static BodyRead Oversized { get; } = new([], TooLarge: true);
     }

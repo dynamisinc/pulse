@@ -39,6 +39,72 @@ public sealed class PersonaTemplate : IOrganizationScoped
     /// <summary>Display name of the templated character.</summary>
     public required string DisplayName { get; set; }
 
-    /// <summary>Social handle of the templated character (handle-uniqueness policy is out of scope here).</summary>
+    /// <summary>
+    /// Social handle of the templated character, stored without a leading <c>@</c> (persona-management 01, #53; the
+    /// persona handle rule). Unique PER ORGANIZATION and case-insensitively, archived templates included — enforced by
+    /// <c>IX_PersonaTemplates_OrganizationId_Handle</c> (migration <c>PersonaTemplatesAndArchive</c>) under the
+    /// model-wide <c>SQL_Latin1_General_CP1_CI_AS</c> collation. Two organizations may each hold the same handle.
+    /// </summary>
     public required string Handle { get; set; }
+
+    /// <summary>
+    /// The frontend <c>PersonaKind</c> (<c>human</c> / <c>org</c>), DERIVED from <see cref="PersonaType"/> by the
+    /// persona type table on every write (never authored directly). Copied onto a persona created from the template.
+    /// </summary>
+    public string Kind { get; set; } = DefaultKind;
+
+    /// <summary>The frontend <c>PersonaType</c> union value (COR-020's archetype). Staff-world authoring data only.</summary>
+    public string PersonaType { get; set; } = Persona.DefaultPersonaType;
+
+    /// <summary>The SOC-052 verified mark a persona created from this template starts with (a plain flag).</summary>
+    public bool Verified { get; set; }
+
+    /// <summary>The SOC-054 audience band (<c>nano</c> … <c>mega</c>).</summary>
+    public string AudienceBand { get; set; } = Persona.DefaultAudienceBand;
+
+    /// <summary>
+    /// Optional profile bio (≤ <see cref="Persona.MaxBioLength"/>). Every writer sanitizes it with
+    /// <c>PostSanitizer.Sanitize</c> (NFR-004) before assigning it here.
+    /// </summary>
+    public string? Bio { get; set; }
+
+    /// <summary>
+    /// The voice / personality notes (COR-020): required, non-blank, ≤ <see cref="MaxVoiceNotesLength"/>. The engine
+    /// (E8) and the controller's ghost-writing read the persona's own copy, which is snapshotted from here at create
+    /// time. Sanitized on every write (NFR-004). Staff-world only: never on a participant DTO.
+    /// </summary>
+    public string VoiceNotes { get; set; } = DefaultVoiceNotes;
+
+    /// <summary>Optional backstory (≤ <see cref="MaxBackstoryLength"/>). Sanitized on every write. Staff-world only.</summary>
+    public string? Backstory { get; set; }
+
+    /// <summary>When the template was archived (soft, restorable, XC-010), or <c>null</c> while it is active.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+
+    /// <summary>When the template was created (server wall clock; staff-world only, never participant-visible).</summary>
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>When the template last changed (server wall clock; staff-world only).</summary>
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>
+    /// The staff user who created the template, or <c>null</c> (rows that predate the column). A LOGICAL reference with
+    /// no foreign key: a staff user can be deleted and the library must outlive that. Never projected onto any DTO.
+    /// </summary>
+    public Guid? CreatedByStaffUserId { get; set; }
+
+    /// <summary>The maximum stored <see cref="VoiceNotes"/> length.</summary>
+    public const int MaxVoiceNotesLength = 4000;
+
+    /// <summary>The maximum stored <see cref="Backstory"/> length.</summary>
+    public const int MaxBackstoryLength = 4000;
+
+    /// <summary>The kind a row carries when none was derived (also the SQL column default for pre-existing rows).</summary>
+    public const string DefaultKind = "human";
+
+    /// <summary>
+    /// The voice notes a row carries when none was authored — the SQL column default that makes the rows that predate
+    /// the column valid (the field is otherwise required and non-blank).
+    /// </summary>
+    public const string DefaultVoiceNotes = "(none yet)";
 }

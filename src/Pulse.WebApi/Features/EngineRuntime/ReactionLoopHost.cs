@@ -267,8 +267,26 @@ public sealed class ReactionLoopRegistration
     /// <summary>The storylines the loop advances (mutable domain objects; ticked in place each pass).</summary>
     public required IReadOnlyList<Storyline> Storylines { get; init; }
 
-    /// <summary>The eligible persona cast, keyed by handle — the dossier + instance id for each participant.</summary>
-    public required IReadOnlyDictionary<string, EnginePersona> PersonasByHandle { get; init; }
+    /// <summary>
+    /// The eligible persona cast, keyed by handle — the dossier + instance id for each participant — LESS any persona
+    /// withdrawn by <see cref="ExcludePersona"/> (an archived persona, persona-management 01, #53). Every engine read
+    /// (storyline casting, ambient chatter, attribution, the voiceable-id read) goes through this property, so an
+    /// archived persona is never voiced by a running loop. The filtered view keeps the original key comparer.
+    /// </summary>
+    /// <remarks>
+    /// The read is a field load: the filtered view is an immutable snapshot rebuilt only when
+    /// <see cref="ExcludePersona"/> or <see cref="IncludePersona"/> changes the withdrawn set, so the tick path never
+    /// allocates. A reader holds a consistent snapshot even while a change swaps in the next one.
+    /// </remarks>
+    public required IReadOnlyDictionary<string, EnginePersona> PersonasByHandle
+    {
+        get => Volatile.Read(ref _castView);
+        init
+        {
+            _personasByHandle = value ?? throw new ArgumentNullException(nameof(value));
+            _castView = value;
+        }
+    }
 
     /// <summary>The per-exercise rate caps / quiet floors (ADP-011).</summary>
     public RateGovernanceConfig RateConfig { get; init; } = RateGovernanceConfig.Default;
@@ -297,6 +315,82 @@ public sealed class ReactionLoopRegistration
     /// Per registration, so a re-seed starts clean.
     /// </summary>
     public PendingResponseSlows PendingSlows { get; } = new();
+
+    private readonly IReadOnlyDictionary<string, EnginePersona> _personasByHandle = new Dictionary<string, EnginePersona>();
+
+    private readonly HashSet<Guid> _excludedPersonaIds = [];
+
+    private readonly Lock _castGate = new();
+
+    private IReadOnlyDictionary<string, EnginePersona> _castView = new Dictionary<string, EnginePersona>();
+
+    /// <summary>
+    /// Withdraws a persona instance from the live cast (#53: the persona was archived after the loop was seeded).
+    /// Thread-safe; idempotent. A re-seed builds a fresh registration from the database, where the archive already
+    /// keeps the persona out.
+    /// </summary>
+    /// <remarks>
+    /// <b>Single-instance assumption.</b> The archive route calls this on the loop registry of the App Service instance
+    /// that served the request. That is correct while one instance hosts the reaction loops (the current deployment).
+    /// With more than one instance, another instance's loop keeps voicing the persona until its next engine seed.
+    /// </remarks>
+    /// <param name="personaInstanceId">The persona instance id.</param>
+    /// <returns><c>true</c> when the persona was newly withdrawn.</returns>
+    public bool ExcludePersona(Guid personaInstanceId)
+    {
+        lock (_castGate)
+        {
+            if (!_excludedPersonaIds.Add(personaInstanceId))
+            {
+                return false;
+            }
+
+            Volatile.Write(ref _castView, FilteredCast());
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Re-admits a persona withdrawn by <see cref="ExcludePersona"/> (#53: restored). Only a persona that was part of the
+    /// seeded cast comes back; this never adds a persona the seed did not cast.
+    /// </summary>
+    /// <remarks>
+    /// Two changes wait for the next engine seed rather than reaching a running loop: restoring a persona that was not in
+    /// the seeded cast (for example one archived before the seed, or created after it), and editing a persona's voice
+    /// notes mid-run (the loop voices the notes its dossier was seeded with). The single-instance assumption of
+    /// <see cref="ExcludePersona"/> applies here too.
+    /// </remarks>
+    /// <param name="personaInstanceId">The persona instance id.</param>
+    /// <returns><c>true</c> when the persona had been withdrawn.</returns>
+    public bool IncludePersona(Guid personaInstanceId)
+    {
+        lock (_castGate)
+        {
+            if (!_excludedPersonaIds.Remove(personaInstanceId))
+            {
+                return false;
+            }
+
+            Volatile.Write(ref _castView, _excludedPersonaIds.Count == 0 ? _personasByHandle : FilteredCast());
+            return true;
+        }
+    }
+
+    // Called under _castGate only.
+    private Dictionary<string, EnginePersona> FilteredCast()
+    {
+        var comparer = (_personasByHandle as Dictionary<string, EnginePersona>)?.Comparer ?? StringComparer.OrdinalIgnoreCase;
+        var filtered = new Dictionary<string, EnginePersona>(comparer);
+        foreach (var (handle, persona) in _personasByHandle)
+        {
+            if (!_excludedPersonaIds.Contains(persona.InstanceId))
+            {
+                filtered[handle] = persona;
+            }
+        }
+
+        return filtered;
+    }
 }
 
 /// <summary>

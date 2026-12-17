@@ -37,6 +37,22 @@ public sealed record PersonaCreateRequest
     public Guid? AvatarMediaId { get; init; }
 
     /// <summary>
+    /// The library template the client pre-filled the form from (persona-management 01, #53), or none. Recorded as
+    /// <c>PersonaTemplateId</c> only; the persona stores THIS request's values (a snapshot, never live-linked). Resolved
+    /// by the service in the caller's organization (another organization's id reads exactly like an unknown one).
+    /// </summary>
+    public Guid? TemplateId { get; init; }
+
+    /// <summary>The profile bio (#53; sanitized, ≤ 512, line breaks allowed), or none.</summary>
+    public string? Bio { get; init; }
+
+    /// <summary>The persona's own voice notes (#53; sanitized, ≤ 4000, line breaks allowed), or none.</summary>
+    public string? VoiceNotes { get; init; }
+
+    /// <summary>The persona's backstory (#53; sanitized, ≤ 4000, line breaks allowed), or none.</summary>
+    public string? Backstory { get; init; }
+
+    /// <summary>
     /// Applies every value rule that needs no database: display-name sanitizing and bounds (the PATCH's rules), the
     /// handle rule, the closed <c>PersonaType</c> / <c>AudienceBand</c> vocabularies, and the type's default band.
     /// Idempotent: normalizing a normalized request yields the same request.
@@ -102,9 +118,50 @@ public sealed record PersonaCreateRequest
             return false;
         }
 
-        normalized = this with { DisplayName = displayName, Handle = handle, AudienceBand = band };
+        if (TemplateId == Guid.Empty)
+        {
+            error = PersonaAdminMessages.TemplateNotFound;
+            return false;
+        }
+
+        // #53: the long text fields, through the same sanitizer pipeline as the PATCH (NFR-004). Blank = none.
+        if (!TryCleanOptional(LongTextField.Bio, Bio, out var bio, out error)
+            || !TryCleanOptional(LongTextField.VoiceNotes, VoiceNotes, out var voiceNotes, out error)
+            || !TryCleanOptional(LongTextField.Backstory, Backstory, out var backstory, out error))
+        {
+            return false;
+        }
+
+        normalized = this with
+        {
+            DisplayName = displayName,
+            Handle = handle,
+            AudienceBand = band,
+            Bio = bio,
+            VoiceNotes = voiceNotes,
+            Backstory = backstory,
+        };
         kind = defaults.Kind;
         error = null;
+        return true;
+    }
+
+    private static bool TryCleanOptional(LongTextField field, string? raw, out string? text, [NotNullWhen(false)] out string? error)
+    {
+        text = null;
+        if (raw is null)
+        {
+            error = null;
+            return true;
+        }
+
+        error = PersonaProfilePatchParser.CleanLongText(field, raw, out var cleaned);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        text = cleaned.Length == 0 ? null : cleaned;
         return true;
     }
 }

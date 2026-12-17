@@ -21,7 +21,7 @@ public readonly record struct PatchField<T>(bool IsPresent, T Value);
 /// against the scoped <c>MediaAssets</c> set.
 /// </summary>
 /// <remarks>
-/// <b>What it can express.</b> Only the eight editable fields. <c>kind</c>, <c>personaType</c> and
+/// <b>What it can express.</b> Only the ten editable fields. <c>kind</c>, <c>personaType</c> and
 /// <c>exerciseId</c> have no member here at all, so a patch that would change them cannot even be represented;
 /// the parser refuses such a body with a 400 instead of ignoring the field. <see cref="Handle"/> is representable
 /// (persona-management 03), but <see cref="PersonaProfileEditService"/> applies it only to a staff-created, unused
@@ -37,6 +37,12 @@ public sealed class PersonaProfilePatch
 
     /// <summary>The upper bound of <see cref="Location"/> after sanitization — the schema bound (DP-4).</summary>
     public const int MaxLocationLength = Persona.MaxLocationLength;
+
+    /// <summary>The upper bound of <see cref="VoiceNotes"/> after sanitization (#53).</summary>
+    public const int MaxVoiceNotesLength = Persona.MaxVoiceNotesLength;
+
+    /// <summary>The upper bound of <see cref="Backstory"/> after sanitization (#53).</summary>
+    public const int MaxBackstoryLength = Persona.MaxBackstoryLength;
 
     /// <summary>The new display name (never null when present; 1..100 characters).</summary>
     public PatchField<string> DisplayName { get; init; }
@@ -71,6 +77,12 @@ public sealed class PersonaProfilePatch
     /// </summary>
     public PatchField<string> Handle { get; init; }
 
+    /// <summary>The persona's own voice notes (#53; at most 4000 characters), or a present <c>null</c> to clear them.</summary>
+    public PatchField<string?> VoiceNotes { get; init; }
+
+    /// <summary>The persona's backstory (#53; at most 4000 characters), or a present <c>null</c> to clear it.</summary>
+    public PatchField<string?> Backstory { get; init; }
+
     /// <summary>
     /// The wire names of the fields this patch sets, in a fixed order. Used for the operational log line only
     /// (names, never values).
@@ -79,7 +91,7 @@ public sealed class PersonaProfilePatch
     {
         get
         {
-            var names = new List<string>(8);
+            var names = new List<string>(10);
             AddIfPresent(names, DisplayName.IsPresent, PersonaProfilePatchParser.DisplayNameField);
             AddIfPresent(names, Bio.IsPresent, PersonaProfilePatchParser.BioField);
             AddIfPresent(names, Location.IsPresent, PersonaProfilePatchParser.LocationField);
@@ -88,6 +100,8 @@ public sealed class PersonaProfilePatch
             AddIfPresent(names, BannerMediaId.IsPresent, PersonaProfilePatchParser.BannerMediaIdField);
             AddIfPresent(names, ImitatesPersonaId.IsPresent, PersonaProfilePatchParser.ImitatesPersonaIdField);
             AddIfPresent(names, Handle.IsPresent, PersonaProfilePatchParser.HandleField);
+            AddIfPresent(names, VoiceNotes.IsPresent, PersonaProfilePatchParser.VoiceNotesField);
+            AddIfPresent(names, Backstory.IsPresent, PersonaProfilePatchParser.BackstoryField);
             return names;
         }
     }
@@ -138,6 +152,16 @@ public sealed class PersonaProfilePatch
         if (ImitatesPersonaId.IsPresent)
         {
             persona.ImitatesPersonaId = ImitatesPersonaId.Value;
+        }
+
+        if (VoiceNotes.IsPresent)
+        {
+            persona.VoiceNotes = VoiceNotes.Value;
+        }
+
+        if (Backstory.IsPresent)
+        {
+            persona.Backstory = Backstory.Value;
         }
 
         if (Handle.IsPresent && !string.Equals(persona.Handle, Handle.Value, StringComparison.Ordinal))

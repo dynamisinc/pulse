@@ -5,11 +5,12 @@
  * story 03 "Composer shows persona context while writing"; CTL-003, COR-020,
  * SOC-054, D5-014/2.4). Staff world (COBRA) — no UI here, just data reads.
  *
- * GROUNDING CORRECTION this module encodes: `voiceNotes` (COR-020) lives on
- * the org-library `PersonaTemplate`, NOT on the exercise-scoped `Persona`
- * instance — an instance only carries `templateId`. `resolveVoiceNotes` is
- * the one place that indirection happens, so the panel never reads
- * `persona.voiceNotes` (which does not exist on the type) directly.
+ * WHERE VOICE NOTES COME FROM (COR-020). Since persona-management story 01 (#53) a staff
+ * persona carries its OWN copy of `voiceNotes` / `backstory` (copied from its template at
+ * create time, editable afterwards; STAFF-ONLY, never on the participant `Persona`).
+ * `resolveVoiceNotes` reads that first and only falls back to the org-library seed template
+ * lookup (`templateId`) for a persona that has none (the seeded demo cast before the cast
+ * seeder writes the catalog notes), so the panel never reads either source directly.
  *
  * `categoryChipLabel` derives the D5-014/2.4 "POSTING AS {category}"
  * wrong-persona-defense label from `PersonaType` — text-only, never
@@ -31,13 +32,24 @@
 import { personaTemplateById, type Persona, type PersonaType, type AudienceBand } from '@/features/personas'
 
 /**
- * Resolves a persona instance's voice/personality notes (COR-020) via its
- * template. Returns `undefined` if the template cannot be found (e.g. a
- * stale/unknown `templateId`) rather than throwing — the panel renders a
- * clear "not available" state instead of crashing the composer.
+ * Resolves a persona's voice/personality notes (COR-020): the persona's OWN notes when
+ * non-blank, else its seed template's. Returns `undefined` if neither exists (e.g. a
+ * stale/unknown `templateId`) rather than throwing — the panel renders a clear "not
+ * available" state instead of crashing the composer. Takes a participant-shaped `Persona`
+ * (or a `StaffPersona`, whose own `voiceNotes` is read).
  */
-export function resolveVoiceNotes(persona: Persona): string | undefined {
+export function resolveVoiceNotes(
+  persona: Persona & { readonly voiceNotes?: string },
+): string | undefined {
+  const own = persona.voiceNotes
+  if (typeof own === 'string' && own.trim() !== '') return own
   return personaTemplateById(persona.templateId)?.voiceNotes
+}
+
+/** The persona's own backstory (STAFF-ONLY), or `undefined` when none is set. */
+export function resolveBackstory(persona: { readonly backstory?: string }): string | undefined {
+  const own = persona.backstory
+  return typeof own === 'string' && own.trim() !== '' ? own : undefined
 }
 
 /**

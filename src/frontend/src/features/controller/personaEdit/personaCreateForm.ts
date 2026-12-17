@@ -18,7 +18,13 @@
  * So changing the type re-defaults the band only while the user has not touched it.
  */
 
-import { PERSONA_TYPES, type AudienceBand, type PersonaKind, type PersonaType } from '@/features/personas'
+import {
+  PERSONA_TYPES,
+  type AudienceBand,
+  type PersonaKind,
+  type PersonaLibraryTemplate,
+  type PersonaType,
+} from '@/features/personas'
 import { handleProblem, normalizeHandle } from './handleRule'
 import { DISPLAY_NAME_MAX, validateDraft } from './personaEditForm'
 import type { ImageChoice } from './types'
@@ -70,10 +76,24 @@ export interface CreatePersonaDraft {
   readonly audienceBand: AudienceBand | null
   readonly verified: boolean
   readonly avatar: ImageChoice
+  /**
+   * Persona-templates story (#53): the library template this draft was started from, or `null`.
+   * Sent as `templateId` (a snapshot: the template's fields were copied into the draft and the
+   * server stores what the body says; later template edits never change the persona).
+   */
+  readonly templateId: string | null
+  readonly bio: string
+  /** Optional on create (the template's notes pre-fill it). */
+  readonly voiceNotes: string
+  readonly backstory: string
 }
 
 export function emptyCreateDraft(): CreatePersonaDraft {
   return {
+    templateId: null,
+    bio: '',
+    voiceNotes: '',
+    backstory: '',
     displayName: '',
     handle: '',
     personaType: '',
@@ -92,6 +112,34 @@ export interface CreateProblems {
   readonly displayName?: string
   readonly handle?: string
   readonly personaType?: string
+  readonly bio?: string
+  readonly voiceNotes?: string
+  readonly backstory?: string
+}
+
+/**
+ * Starts a draft from a library template (persona-templates story, #53): copies EVERY template
+ * field (name, handle, type, band, verified, bio, voice notes, backstory) and remembers the
+ * template id. The avatar is left as it is (templates carry none until #57). The handle is the
+ * template's; the exercise may already use it, which the server answers with the 409 shown on
+ * the Handle field.
+ */
+export function draftFromTemplate(
+  draft: CreatePersonaDraft,
+  template: PersonaLibraryTemplate,
+): CreatePersonaDraft {
+  return {
+    ...draft,
+    templateId: template.id,
+    displayName: template.displayName,
+    handle: template.handle,
+    personaType: template.personaType,
+    audienceBand: template.audienceBand,
+    verified: template.verified,
+    bio: template.bio ?? '',
+    voiceNotes: template.voiceNotes,
+    backstory: template.backstory ?? '',
+  }
 }
 
 /**
@@ -101,21 +149,26 @@ export interface CreateProblems {
  * field was touched or a Create was attempted) but always blocks Create and says why.
  */
 export function validateCreateDraft(draft: CreatePersonaDraft): CreateProblems {
-  const name = validateDraft(
+  const fields = validateDraft(
     {
       handle: '',
       displayName: draft.displayName,
-      bio: '',
+      bio: draft.bio,
       location: '',
       verified: false,
       imitatesPersonaId: null,
+      voiceNotes: draft.voiceNotes,
+      backstory: draft.backstory,
       avatar: { mode: 'keep' },
       banner: { mode: 'keep' },
     },
-  ).displayName
+  )
   const handle = handleProblem(draft.handle)
   return {
-    ...(name !== undefined ? { displayName: name } : {}),
+    ...(fields.displayName !== undefined ? { displayName: fields.displayName } : {}),
+    ...(fields.voiceNotes !== undefined ? { voiceNotes: fields.voiceNotes } : {}),
+    ...(fields.backstory !== undefined ? { backstory: fields.backstory } : {}),
+    ...(fields.bio !== undefined ? { bio: fields.bio } : {}),
     ...(handle !== undefined ? { handle } : {}),
     ...(draft.personaType === '' ? { personaType: 'Choose a persona type.' } : {}),
   }
@@ -129,6 +182,11 @@ export interface CreatePersonaBody {
   readonly audienceBand: AudienceBand
   readonly verified: boolean
   readonly avatarMediaId?: string
+  /** Persona-templates story (#53): only the members that have a value are sent. */
+  readonly templateId?: string
+  readonly bio?: string
+  readonly voiceNotes?: string
+  readonly backstory?: string
 }
 
 export function buildCreateBody(draft: CreatePersonaDraft): CreatePersonaBody | undefined {
@@ -142,5 +200,9 @@ export function buildCreateBody(draft: CreatePersonaDraft): CreatePersonaBody | 
     audienceBand: band,
     verified: draft.verified,
     ...(draft.avatar.mode === 'set' ? { avatarMediaId: draft.avatar.mediaId } : {}),
+    ...(draft.templateId !== null ? { templateId: draft.templateId } : {}),
+    ...(draft.bio.trim() !== '' ? { bio: draft.bio.trim() } : {}),
+    ...(draft.voiceNotes.trim() !== '' ? { voiceNotes: draft.voiceNotes.trim() } : {}),
+    ...(draft.backstory.trim() !== '' ? { backstory: draft.backstory.trim() } : {}),
   }
 }

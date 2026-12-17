@@ -610,6 +610,9 @@ public sealed class BootstrapService
 
         switch (resolution.Outcome)
         {
+            case PersonaBindingOutcome.Invalid when resolution.Archived:
+                // persona-management 01 (#53): an archived persona is never bound; the text is a sentence, not a field error.
+                return AccountProvisionOutcome.Failed($"participantAccount persona binding refused: {resolution.Error}");
             case PersonaBindingOutcome.Invalid:
                 return AccountProvisionOutcome.Failed($"participantAccount.{resolution.Error}");
             case PersonaBindingOutcome.NotFound:
