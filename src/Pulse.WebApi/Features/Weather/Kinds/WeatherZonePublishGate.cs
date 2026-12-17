@@ -9,16 +9,18 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// The funnel's <c>publish</c> and <c>schedule</c> never re-run payload validation, so a draft written while its zone existed
 /// could otherwise be published after the zone was deleted, giving a product in force (and an alert) that no site zone
 /// shows. This FC-7 publish gate holds that publish or schedule with a readable reason naming the missing zone(s) (a 409
-/// <c>held</c>, state unchanged). Scoped (registered by <c>AddWeather()</c>, after <see cref="WeatherWarningIbwPublishGate"/>),
-/// stateless; the catalog answers for the resolved exercise only (central filter).
+/// <c>held</c>, state unchanged). The same check runs on <c>restore</c> through the opt-in <see cref="IContentRestoreGate"/>
+/// seam, so a retracted product whose zone was deleted stays retracted. Scoped (registered by <c>AddWeather()</c> as both
+/// gates; the publish one after <see cref="WeatherWarningIbwPublishGate"/>), stateless; the catalog answers for the resolved
+/// exercise only (central filter).
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Grandfathering is unchanged.</b> Story 01's "a zone soft-deleted after publish never invalidates the published item"
-/// is about edits (<c>revise</c>) of an item that has been published, and those still accept the slugs it already stores
-/// (<see cref="WeatherKindSupport.StoredPayloadAsync"/>). A never-published draft was never grandfathered at validation; this
-/// gate closes the remaining path, the state change itself. <c>restore</c> (FC-2: put back what was published) runs no gate
-/// and is not covered.
+/// <b>Grandfathering.</b> Story 01's "a zone soft-deleted after publish never invalidates the published item" is read as
+/// the item STANDING: a revise of a product still in force keeps the slugs it stores
+/// (<see cref="WeatherKindSupport.GrandfatheredZoneSlugsAsync"/>). Bringing an item (back) into force is not standing: a
+/// never-published draft's publish or schedule, and a retracted item's restore, need live zones, and so does a revise of
+/// an expired product.
 /// </para>
 /// <para>
 /// Applies to <c>weather_product</c> and <c>forecast</c>. A payload that does not parse names no zone and is allowed here (a
@@ -26,7 +28,7 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// project shows nowhere). The item is the funnel's tracked instance and is only read.
 /// </para>
 /// </remarks>
-public sealed class WeatherZonePublishGate : IContentPublishGate
+public sealed class WeatherZonePublishGate : IContentPublishGate, IContentRestoreGate
 {
     private readonly IWeatherZoneCatalog _catalog;
 
@@ -39,8 +41,20 @@ public sealed class WeatherZonePublishGate : IContentPublishGate
     }
 
     /// <inheritdoc />
-    public async Task<ContentPublishGateDecision> EvaluateAsync(
-        ContentItem item, PublishContext context, CancellationToken cancellationToken = default)
+    public Task<ContentPublishGateDecision> EvaluateAsync(
+        ContentItem item, PublishContext context, CancellationToken cancellationToken = default) =>
+        EvaluateZonesAsync(item, context, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ContentPublishGateDecision> EvaluateRestoreAsync(
+        ContentItem item, PublishContext context, CancellationToken cancellationToken = default) =>
+        EvaluateZonesAsync(item, context, cancellationToken);
+
+    /// <summary>
+    /// The one zone check for publish, schedule and restore: hold when any zone the stored payload names is not live.
+    /// </summary>
+    private async Task<ContentPublishGateDecision> EvaluateZonesAsync(
+        ContentItem item, PublishContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(context);
@@ -72,7 +86,10 @@ public sealed class WeatherZonePublishGate : IContentPublishGate
 
     /// <summary>The readable hold reason.</summary>
     /// <param name="kind">The item's kind.</param>
-    /// <param name="action">The funnel action (<see cref="PublishContext.Publish"/> or <see cref="PublishContext.Schedule"/>).</param>
+    /// <param name="action">
+    /// The funnel action (<see cref="PublishContext.Publish"/>, <see cref="PublishContext.Schedule"/> or
+    /// <see cref="PublishContext.Restore"/>).
+    /// </param>
     /// <param name="missing">The slugs that are not live zones, in payload order.</param>
     /// <param name="names">The names of those that still resolve (soft-deleted), by slug.</param>
     /// <returns>The message.</returns>
@@ -83,7 +100,12 @@ public sealed class WeatherZonePublishGate : IContentPublishGate
         var zones = string.Join(", ", missing.Select(slug => names.TryGetValue(slug, out var name) && name != slug
             ? $"{name} ({slug})"
             : slug));
-        var verb = action == PublishContext.Schedule ? "scheduling" : "publishing";
+        var verb = action switch
+        {
+            PublishContext.Schedule => "scheduling",
+            PublishContext.Restore => "restoring",
+            _ => "publishing",
+        };
         return missing.Count == 1
             ? $"{what} names a zone that no longer exists: {zones}. Choose a live zone before {verb} it."
             : $"{what} names zones that no longer exist: {zones}. Choose live zones before {verb} it.";

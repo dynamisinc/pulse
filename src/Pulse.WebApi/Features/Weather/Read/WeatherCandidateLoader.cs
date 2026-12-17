@@ -13,7 +13,7 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// The ONE candidate load of the Weather Desk (weather-source story 03, reviews H-2 / M-3): the scenario now, the published
 /// product and forecast rows as the site reads them, and their participant projections. Shared by the site read
 /// (<see cref="WeatherReadService"/>); the zone delete guard shares only its scenario-now rule
-/// (<see cref="ScenarioNowAsync(IExerciseClock, ExerciseFactsReader, Guid, CancellationToken)"/>) and the product expiry
+/// (<see cref="ScenarioNowAsync(IExerciseClock?, ExerciseFactsReader, Guid, CancellationToken)"/>) and the product expiry
 /// source (<see cref="WeatherCandidateQueries.ProductSource"/>), not the site's "current" rule, because it must be more
 /// conservative than the site (it also counts drafts, scheduled products and products published after a backward jump).
 /// </summary>
@@ -74,17 +74,16 @@ internal sealed class WeatherCandidateLoader
     /// The site's scenario now rule, for a caller without a loader (the zone delete guard): the native clock, falling back to
     /// the exercise's stored scenario instant; never the wall clock. Null when neither is known.
     /// </summary>
-    /// <param name="clock">The native per-exercise scenario clock.</param>
+    /// <param name="clock">The native per-exercise scenario clock, or null when none is registered (stored instant only).</param>
     /// <param name="exerciseFacts">The exercise-row read.</param>
     /// <param name="exerciseId">The resolved exercise.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The scenario now, or null.</returns>
     public static async Task<DateTimeOffset?> ScenarioNowAsync(
-        IExerciseClock clock, ExerciseFactsReader exerciseFacts, Guid exerciseId, CancellationToken cancellationToken)
+        IExerciseClock? clock, ExerciseFactsReader exerciseFacts, Guid exerciseId, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(exerciseFacts);
-        return clock.CurrentScenarioTime(exerciseId)
+        return clock?.CurrentScenarioTime(exerciseId)
             ?? (await exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
     }
 

@@ -83,6 +83,8 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().Equal(
                 [typeof(WeatherWarningIbwPublishGate), typeof(WeatherZonePublishGate)],
                 "story 05 Gate 1 M-1's IBW gate, then story 13's live-zone gate, each registered once, in that order");
+        services.Where(d => d.ServiceType == typeof(IContentRestoreGate)).Select(d => d.ImplementationType)
+            .Should().Equal([typeof(WeatherZonePublishGate)], "story 13's live-zone check on restore, registered once");
         services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate) && d.ServiceType != typeof(IHostedService))
             .Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
@@ -246,6 +248,8 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().ContainSingle("a warning's publish / schedule is held until its IBW is filled in (Gate 1 M-1)");
         scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherZonePublishGate>()
             .Should().ContainSingle("a weather item is published or scheduled only while its zones are live (story 13 H-2)");
+        scope.ServiceProvider.GetServices<IContentRestoreGate>().OfType<WeatherZonePublishGate>()
+            .Should().ContainSingle("a weather item is restored only while its zones are live (story 13 cold review)");
     }
 
     /// <summary>Story 05: the staff timeline and issue-update routes, mapped by <c>MapWeather()</c>.</summary>

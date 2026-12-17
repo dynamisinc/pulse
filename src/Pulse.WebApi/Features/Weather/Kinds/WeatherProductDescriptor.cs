@@ -82,7 +82,7 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
         CheckSupersessionUnchanged(product, stored, errors);
         await WeatherKindSupport.CheckZonesAsync(
             [.. product.ZoneSlugs.Select((slug, i) => (slug, $"payload.zoneSlugs[{i}]"))],
-            WeatherKindSupport.StoredZoneSlugs(stored),
+            await WeatherKindSupport.GrandfatheredZoneSlugsAsync(context, stored, requireUnexpired: true, cancellationToken),
             context,
             errors,
             cancellationToken);

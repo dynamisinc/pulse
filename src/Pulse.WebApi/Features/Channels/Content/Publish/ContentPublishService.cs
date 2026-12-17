@@ -84,6 +84,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     private readonly IServiceProvider _services;
     private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
     private readonly IReadOnlyList<IContentPublishGate> _gates;
+    private readonly List<IContentRestoreGate> _restoreGates;
     private readonly IReadOnlyList<IContentPublishedObserver> _observers;
     private readonly IAlertRaiser? _alertRaiser;
     private readonly IPairedSocialPoster? _pairedPoster;
@@ -108,6 +109,9 @@ public sealed partial class ContentPublishService : IContentPublishService
     /// <param name="timeProvider">The wall clock; <see cref="TimeProvider.System"/> when absent.</param>
     /// <param name="logger">Diagnostics for post-commit failures.</param>
     /// <param name="notes">Observer notes for the change's result (story 04 cold-review M-2); optional.</param>
+    /// <param name="restoreGates">
+    /// Restore gates (weather-source story 13, additive), in registration order; none = restore is unchanged.
+    /// </param>
     public ContentPublishService(
         PulseDbContext db,
         IExerciseContext exerciseContext,
@@ -123,7 +127,8 @@ public sealed partial class ContentPublishService : IContentPublishService
         IExerciseClock? clock = null,
         TimeProvider? timeProvider = null,
         ILogger<ContentPublishService>? logger = null,
-        ContentPublishNotes? notes = null)
+        ContentPublishNotes? notes = null,
+        IEnumerable<IContentRestoreGate>? restoreGates = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -147,6 +152,7 @@ public sealed partial class ContentPublishService : IContentPublishService
         _time = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<ContentPublishService>.Instance;
         _notes = notes;
+        _restoreGates = restoreGates?.ToList() ?? [];
     }
 
     /// <inheritdoc />
@@ -475,8 +481,14 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         // A restore puts back what was already published: PublishedScenarioTime keeps the FIRST publish (FC-2), and
-        // the publish options and gates (a decision about first publication) are not replayed.
+        // the publish options and gates (a decision about first publication) are not replayed. Only the opt-in restore
+        // gates are asked (none by default; weather holds a restore that names a deleted zone).
         var item = load.Item!;
+        if (await EvaluateRestoreGatesAsync(item, caller, cancellationToken) is { } held)
+        {
+            return held;
+        }
+
         var time = await ClockAsync(load.ExerciseId, cancellationToken);
         item.Status = ChannelVocabulary.StatusPublished;
         item.Version++;
@@ -745,6 +757,41 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         return (null, notes.Count == 0 ? null : string.Join("; ", notes));
+    }
+
+    /// <summary>
+    /// Runs every restore gate in registration order; the first <c>Hold</c> wins and nothing changes (409 <c>held</c>, the
+    /// item still retracted). Null when all allow (or none is registered).
+    /// </summary>
+    private async Task<ContentPublishResult?> EvaluateRestoreGatesAsync(
+        ContentItem item, ContentCaller caller, CancellationToken cancellationToken)
+    {
+        if (_restoreGates.Count == 0)
+        {
+            return null;
+        }
+
+        var context = new PublishContext
+        {
+            Action = PublishContext.Restore,
+            Origin = caller.Origin,
+            ActingHumanId = caller.ActingHumanId,
+        };
+        foreach (var gate in _restoreGates)
+        {
+            var decision = await gate.EvaluateRestoreAsync(item, context, cancellationToken);
+            if (!decision.Allowed)
+            {
+                return new ContentPublishResult
+                {
+                    Outcome = ContentPublishOutcome.Held,
+                    Item = await _projector.ToStaffAsync(item, cancellationToken),
+                    Errors = [decision.Reason ?? "The restore is held."],
+                };
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

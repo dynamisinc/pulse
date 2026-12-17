@@ -20,11 +20,14 @@ using Xunit;
 /// zone it names is live (<see cref="WeatherZonePublishGate"/>), so a draft cannot outlive its deleted zone into force. Unit
 /// cases over a fake catalog, then the REAL funnel + <c>AddWeather()</c> (<see cref="WeatherDeliveryHarness"/>, in-memory, no
 /// Docker): a draft whose zone was deleted is held on publish and schedule, an already-published product's revise keeps its
-/// grandfathered slug, and another exercise's zones never decide.
+/// grandfathered slug, and another exercise's zones never decide. The same check holds a RESTORE (F04's opt-in restore seam),
+/// and a revise of an EXPIRED product gets no grandfathering, so neither brings a product back into force with no live zone.
 /// </summary>
 public sealed class WeatherZonePublishGateTests
 {
     private const string South = "kestrel-county-south";
+
+    private const string North = "kestrel-county-north";
 
     // ---- unit ------------------------------------------------------------------------------------
 
@@ -131,6 +134,127 @@ public sealed class WeatherZonePublishGateTests
         var publish = await harness.PublishAsync(id);
 
         publish.Outcome.Should().Be(ContentPublishOutcome.Ok, "only the resolved exercise's zones decide (XC-001)");
+    }
+
+    [Fact]
+    public async Task TheRestoreGate_UsesTheSameCheck_WithRestoringInTheReason()
+    {
+        var gate = new WeatherZonePublishGate(new NamedCatalog(["kestrel-county-north"], []));
+
+        var decision = await gate.EvaluateRestoreAsync(Item(WeatherPayloads.Watch()), Context(PublishContext.Restore));
+
+        decision.Allowed.Should().BeFalse();
+        decision.Reason.Should().Be(
+            $"This weather product names a zone that no longer exists: {South}. Choose a live zone before restoring it.");
+    }
+
+    // ---- restore -----------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ARestore_OfARetractedProductWhoseZoneWasDeleted_IsHeld_AndItStaysRetracted()
+    {
+        using var harness = WeatherDeliveryHarness.Create();
+        var id = await harness.IssueAsync(WeatherPayloads.Watch(), "Tornado Watch");
+        await RetractAsync(harness, id);
+        await DeleteZoneAsync(harness, harness.ExerciseId, South);
+        var alertsBefore = await harness.ActiveAlertsForAsync(id);
+
+        var restore = await RestoreAsync(harness, id);
+
+        restore.Outcome.Should().Be(ContentPublishOutcome.Held);
+        restore.Errors.Should().ContainSingle().Which.Should().Be(
+            $"This weather product names a zone that no longer exists: Zone {South} ({South}). Choose a live zone before restoring it.");
+        (await harness.ItemAsync(id)).Status.Should().Be(ChannelVocabulary.StatusRetracted);
+        (await harness.ActiveAlertsForAsync(id)).Should().HaveCount(alertsBefore.Count, "no alert came back");
+    }
+
+    [Fact]
+    public async Task ARestore_WithLiveZones_Succeeds_AndAnotherExercisesDeletedZoneDoesNotHoldIt()
+    {
+        using var harness = WeatherDeliveryHarness.Create();
+        var id = await harness.IssueAsync(WeatherPayloads.Watch(), "Tornado Watch");
+        await RetractAsync(harness, id);
+        await DeleteZoneAsync(harness, harness.OtherExerciseId, South);
+
+        var restore = await RestoreAsync(harness, id);
+
+        restore.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", restore.Errors));
+        (await harness.ItemAsync(id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
+    }
+
+    // ---- revise --------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ARevise_ThatExtendsAnExpiredProduct_WhoseZoneWasDeleted_IsRefused_NamingTheZone()
+    {
+        using var harness = WeatherDeliveryHarness.Create();
+        var id = await harness.IssueAsync(WeatherPayloads.Warning(), "Tornado Warning"); // expires 15:15
+        harness.Jump(TimeSpan.FromHours(2)); // now about 16:01: expired
+        await DeleteZoneAsync(harness, harness.ExerciseId, North);
+
+        var revised = await WeatherDeliveryFunnelTests.TryReviseAsync(
+            harness, id, "update", "Tornado Warning (extended)", payload => payload["expiresScenarioTime"] = "2026-12-02T18:00:00Z");
+
+        revised.Outcome.Should().Be(ContentPublishOutcome.Invalid);
+        revised.Errors.Should().ContainSingle().Which.Should().Be(
+            $"payload.zoneSlugs[0]: unknown_zone '{North}' is not a zone in this exercise");
+        var item = await harness.ItemAsync(id);
+        item.PayloadJson.Should().Contain("2026-12-02T15:15:00", "the expired product was not extended");
+    }
+
+    [Fact]
+    public async Task ARevise_OfAnExpiredProduct_IsAllowed_WhileItsZoneIsLive_EvenIfAnotherExerciseDeletedTheSlug()
+    {
+        using var harness = WeatherDeliveryHarness.Create();
+        var id = await harness.IssueAsync(WeatherPayloads.Warning(), "Tornado Warning");
+        harness.Jump(TimeSpan.FromHours(2));
+        await DeleteZoneAsync(harness, harness.OtherExerciseId, North);
+
+        var revised = await WeatherDeliveryFunnelTests.TryReviseAsync(
+            harness, id, "update", "Tornado Warning (extended)", payload => payload["expiresScenarioTime"] = "2026-12-02T18:00:00Z");
+
+        revised.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", revised.Errors));
+    }
+
+    [Fact]
+    public async Task ARevise_OfAWarningStillInForce_KeepsItsGrandfatheredSlug()
+    {
+        using var harness = WeatherDeliveryHarness.Create();
+        var id = await harness.IssueAsync(WeatherPayloads.Warning(), "Tornado Warning"); // in force until 15:15
+        await DeleteZoneAsync(harness, harness.ExerciseId, North);
+
+        var revised = await WeatherDeliveryFunnelTests.TryReviseAsync(harness, id, "correction", "Tornado Warning (corrected)");
+
+        revised.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", revised.Errors));
+    }
+
+    [Fact]
+    public async Task ARevise_OfAPublishedProductWhoseStoredExpiryDoesNotRead_GetsNoGrandfathering()
+    {
+        using var harness = new WeatherKindHarness();
+        var exercise = harness.NewExercise();
+        var stored = WeatherPayloads.Watch();
+        stored["expiresScenarioTime"] = "not an instant";
+        var published = await harness.SeedAsync(exercise, ChannelVocabulary.KindWeatherProduct, ChannelVocabulary.StatusPublished, stored);
+        harness.Catalog(exercise).Live.Remove(South);
+
+        var result = await new WeatherProductDescriptor().ValidatePayloadAsync(
+            WeatherPayloads.Watch(), harness.ValidationContext(exercise, published.Id, targetStatus: ChannelVocabulary.StatusPublished));
+
+        result.Errors.Should().ContainSingle().Which.Should().StartWith($"payload.zoneSlugs[1]: unknown_zone '{South}'",
+            "an item whose expiry cannot be read is not known to be standing, so it keeps nothing");
+    }
+
+    private static async Task RetractAsync(WeatherDeliveryHarness harness, Guid id)
+    {
+        using var scope = harness.InA();
+        (await scope.Funnel.RetractAsync(id, WeatherDeliveryHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+    }
+
+    private static async Task<ContentPublishResult> RestoreAsync(WeatherDeliveryHarness harness, Guid id)
+    {
+        using var scope = harness.InA();
+        return await scope.Funnel.RestoreAsync(id, WeatherDeliveryHarness.Controller);
     }
 
     private static async Task DeleteZoneAsync(WeatherDeliveryHarness harness, Guid exerciseId, string slug)

@@ -39,6 +39,10 @@ public static class WeatherServiceCollectionExtensions
         // revise is unchanged. After the IBW gate (first hold wins). TryAddEnumerable: idempotent.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishGate, WeatherZonePublishGate>());
 
+        // Story 13 cold review: the same live-zone check on restore, through F04's opt-in restore seam (no other kind
+        // registers one, so restore is unchanged for them). A retracted product whose zone was deleted stays retracted.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentRestoreGate, WeatherZonePublishGate>());
+
         // Story 02: the zone model. The catalog backs story 01's zone validation; the service backs /api/weather/zones*.
         // Both scoped, over the request's PulseDbContext. ExerciseFactsReader is AddChannels()'s too (TryAdd: no double).
         services.TryAddScoped<IWeatherZoneCatalog, WeatherZoneCatalog>();
