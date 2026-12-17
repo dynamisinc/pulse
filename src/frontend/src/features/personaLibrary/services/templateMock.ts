@@ -12,6 +12,12 @@
  *   POST  /staff/persona-templates/{id}/clone              201 the copy (archived source allowed)
  *   POST  /staff/persona-templates/{id}/archive | /restore 200 (idempotent)
  *
+ * Avatars (persona-management story 05, #57): `avatarLibraryId` (a bundled-library id) or
+ * `avatarOrganizationMediaId` (an id from `POST /staff/persona-templates/avatar`) on create /
+ * patch; `null` clears; the template answers `avatar: { source, libraryId?, mediaId?, url }`. The
+ * 400 texts are the server's: "Unknown avatar library item: {id}." and "That image does not
+ * belong to this organization's library."
+ *
  * The EXACT texts the console shows verbatim (`TEMPLATE_MESSAGES`, pinned by a test):
  *   409  `"@{handle} is already used in this organization's library."` (case-insensitive, archived
  *        templates included) on create, patch (and save-to-library);
@@ -35,7 +41,9 @@ import {
   type AudienceBand,
   type PersonaLibraryTemplate,
   type PersonaType,
+  type TemplateAvatar,
 } from '@/features/personas'
+import { mockAvatarLibraryItem } from '@/features/controller/avatarLibrary/avatarLibraryMock'
 
 const HANDLE_PATTERN = /^[A-Za-z0-9_]{1,30}$/
 const BANDS: readonly AudienceBand[] = ['nano', 'micro', 'mid', 'large', 'mega']
@@ -78,7 +86,14 @@ export const TEMPLATE_MESSAGES = {
   backstoryTooLong: 'backstory must be at most 4000 characters.',
   unknownField: (field: string) =>
     `Unknown field '${field}'. Allowed fields: displayName, handle, personaType, audienceBand, `
-    + 'verified, bio, voiceNotes, backstory.',
+    + 'verified, bio, voiceNotes, backstory, avatarLibraryId, avatarOrganizationMediaId.',
+  /** `{id}` is the request's library id, verbatim. */
+  unknownLibraryAvatar: (id: string) => `Unknown avatar library item: ${id}.`,
+  /** An organization media id that is unknown or another organization's. */
+  foreignAvatarMedia: 'That image does not belong to this organization\'s library.',
+  /** Assumed wording: the contract says at most one avatar source is set. */
+  avatarBoth: 'Send either avatarLibraryId or avatarOrganizationMediaId, not both.',
+  avatarImageRequired: 'An image file is required.',
 } as const
 
 // ---------------------------------------------------------------------------
@@ -105,6 +120,9 @@ function seedTemplates(): PersonaLibraryTemplate[] {
 
 let store: PersonaLibraryTemplate[] = seedTemplates()
 let nextSerial = 1
+/** Organization media uploaded this session: id -> read URL. */
+const orgMedia = new Map<string, string>()
+let nextMediaSerial = 1
 
 /** The mock library (read-only view). */
 export function mockTemplates(): readonly PersonaLibraryTemplate[] {
@@ -119,6 +137,8 @@ export function mockTemplateById(id: string): PersonaLibraryTemplate | undefined
 export function resetMockTemplates(): void {
   store = seedTemplates()
   nextSerial = 1
+  orgMedia.clear()
+  nextMediaSerial = 1
 }
 
 /** True when `handle` (any case) is used by a template, archived ones included. */
@@ -227,10 +247,13 @@ interface ParsedFields {
   bio?: string | null
   voiceNotes?: string
   backstory?: string | null
+  /** `null` clears; a value replaces. */
+  avatar?: TemplateAvatar | null
 }
 
 const FIELDS: readonly string[] = [
   'displayName', 'handle', 'personaType', 'audienceBand', 'verified', 'bio', 'voiceNotes', 'backstory',
+  'avatarLibraryId', 'avatarOrganizationMediaId',
 ]
 
 function cleaned(value: string): string {
@@ -315,7 +338,35 @@ function parseFields(
       return { ok: false, message: TEMPLATE_MESSAGES.backstoryTooLong }
     } else fields.backstory = cleaned(value) === '' ? null : cleaned(value)
   }
+  const avatar = parseAvatarFields(record)
+  if (!avatar.ok) return avatar
+  if (avatar.avatar !== undefined) fields.avatar = avatar.avatar
   return { ok: true, fields }
+}
+
+/** The avatar members of a body: a value wins; an explicit `null` (and nothing set) clears. */
+function parseAvatarFields(
+  record: Record<string, unknown>,
+): { readonly ok: true; readonly avatar: TemplateAvatar | null | undefined } | Failure {
+  const library = record.avatarLibraryId
+  const media = record.avatarOrganizationMediaId
+  const libraryGiven = typeof library === 'string'
+  const mediaGiven = typeof media === 'string'
+  if (libraryGiven && mediaGiven) return { ok: false, message: TEMPLATE_MESSAGES.avatarBoth }
+  if (libraryGiven) {
+    const item = mockAvatarLibraryItem(library)
+    if (item === undefined) {
+      return { ok: false, message: TEMPLATE_MESSAGES.unknownLibraryAvatar(library) }
+    }
+    return { ok: true, avatar: { source: 'library', libraryId: item.id, url: item.url } }
+  }
+  if (mediaGiven) {
+    const url = orgMedia.get(media)
+    if (url === undefined) return { ok: false, message: TEMPLATE_MESSAGES.foreignAvatarMedia }
+    return { ok: true, avatar: { source: 'upload', mediaId: media, url } }
+  }
+  if (library === null || media === null) return { ok: true, avatar: null }
+  return { ok: true, avatar: undefined }
 }
 
 function parseJson(raw: unknown): unknown {
@@ -351,8 +402,11 @@ function applyFields(
   const nextBio = fields.bio === undefined ? bio : (fields.bio ?? undefined)
   const nextBackstory = fields.backstory === undefined ? backstory : (fields.backstory ?? undefined)
   const personaType = fields.personaType ?? current.personaType
+  const { avatar: currentAvatar, ...withoutAvatar } = rest
+  const nextAvatar = fields.avatar === undefined ? currentAvatar : (fields.avatar ?? undefined)
   return {
-    ...rest,
+    ...withoutAvatar,
+    ...(nextAvatar !== undefined ? { avatar: nextAvatar } : {}),
     displayName: fields.displayName ?? current.displayName,
     handle: fields.handle ?? current.handle,
     personaType,
@@ -372,6 +426,20 @@ export const templateMockAdapter: AxiosAdapter = async config => {
   const segments = rest.split('/').filter(part => part !== '')
   const id = segments[0] === undefined ? undefined : decodeURIComponent(segments[0])
   const action = segments[1]
+
+  // POST /persona-templates/avatar: an organization-level avatar upload (story 05, #57).
+  if (id === 'avatar' && action === undefined && method === 'post') {
+    const form = config.data
+    const file = form instanceof FormData ? form.get('file') : null
+    if (!(file instanceof Blob)) return refuse(config, 400, TEMPLATE_MESSAGES.avatarImageRequired)
+    const mediaId = `org-media-mock-${String(nextMediaSerial).padStart(4, '0')}`
+    nextMediaSerial += 1
+    const url = typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(file)
+      : '/mock-media/photos/water-plant.svg'
+    orgMedia.set(mediaId, url)
+    return respond(config, 201, { id: mediaId, url })
+  }
 
   if (id === undefined) {
     if (method === 'get') {
@@ -404,6 +472,7 @@ export const templateMockAdapter: AxiosAdapter = async config => {
         ...(fields.bio ? { bio: fields.bio } : {}),
         voiceNotes: fields.voiceNotes ?? VOICE_NOTES_PLACEHOLDER,
         ...(fields.backstory ? { backstory: fields.backstory } : {}),
+        ...(fields.avatar ? { avatar: fields.avatar } : {}),
         archived: false,
         createdAt: new Date(0).toISOString(),
         updatedAt: new Date(0).toISOString(),

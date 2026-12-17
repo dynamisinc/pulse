@@ -10,6 +10,7 @@
  *   PATCH /api/staff/persona-templates/{id}                          200 template (merge-patch)
  *   POST  /api/staff/persona-templates/{id}/clone                    201 the copy
  *   POST  /api/staff/persona-templates/{id}/archive | /restore       200 (idempotent)
+ *   POST  /api/staff/persona-templates/avatar                        201 { id, url } (multipart)
  *
  * The organization comes from the server-resolved session, never the body (and another
  * organization's id is a bare 404). The write gate is an `orgAdmin` session or a planner
@@ -32,10 +33,12 @@
 
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { api } from '@/core/services/api'
+import { MediaUploadError, mediaUploadErrorMessage, validateMediaFile } from '@/core/media'
 import {
   isPersonaType,
   type AudienceBand,
   type PersonaLibraryTemplate,
+  type TemplateAvatar,
 } from '@/features/personas'
 import {
   PersonaEditError,
@@ -73,6 +76,13 @@ export interface TemplateBody {
   readonly bio?: string | null
   readonly voiceNotes?: string
   readonly backstory?: string | null
+  /**
+   * Template avatar (persona-management story 05, #57): a bundled-library id OR an organization
+   * media id (never both set); `null` clears. A patch that switches source sets the new field and
+   * nulls the other.
+   */
+  readonly avatarLibraryId?: string | null
+  readonly avatarOrganizationMediaId?: string | null
 }
 
 /** Maps anything thrown by a template call to a ready-to-show error. */
@@ -103,12 +113,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Reads a template's `avatar` member; `null`, absent or malformed all read as "no avatar". */
+function parseAvatar(value: unknown): TemplateAvatar | undefined {
+  if (!isRecord(value)) return undefined
+  const { source, libraryId, mediaId, url } = value
+  if (source !== 'library' && source !== 'upload') return undefined
+  if (typeof url !== 'string' || url === '') return undefined
+  return {
+    source,
+    url,
+    ...(typeof libraryId === 'string' && libraryId !== '' ? { libraryId } : {}),
+    ...(typeof mediaId === 'string' && mediaId !== '' ? { mediaId } : {}),
+  }
+}
+
 /** Reads one template body, or `undefined` when it is not a template. Tolerant of nulls. */
 export function parseTemplate(data: unknown): PersonaLibraryTemplate | undefined {
   if (!isRecord(data)) return undefined
   const {
     id, displayName, handle, kind, personaType, verified, audienceBand, bio, voiceNotes,
-    backstory, archived, archivedAt, createdAt, updatedAt,
+    backstory, archived, archivedAt, createdAt, updatedAt, avatar,
   } = data
   if (typeof id !== 'string' || id === '') return undefined
   if (typeof displayName !== 'string' || displayName === '') return undefined
@@ -131,6 +155,7 @@ export function parseTemplate(data: unknown): PersonaLibraryTemplate | undefined
     archived: archived === true || typeof archivedAt === 'string',
     ...(typeof bio === 'string' && bio !== '' ? { bio } : {}),
     ...(typeof backstory === 'string' && backstory !== '' ? { backstory } : {}),
+    ...(parseAvatar(avatar) !== undefined ? { avatar: parseAvatar(avatar) } : {}),
     ...(typeof createdAt === 'string' ? { createdAt } : {}),
     ...(typeof updatedAt === 'string' ? { updatedAt } : {}),
   }
@@ -200,3 +225,50 @@ export const patchTemplate = (id: string, body: TemplateBody) => send('patch', i
 export const cloneTemplate = (id: string) => send('post', `${itemUrl(id)}/clone`, undefined)
 export const archiveTemplate = (id: string) => send('post', `${itemUrl(id)}/archive`, undefined)
 export const restoreTemplate = (id: string) => send('post', `${itemUrl(id)}/restore`, undefined)
+
+/** The organization-media upload's answer (`POST /persona-templates/avatar`, 201). */
+export interface TemplateAvatarUpload {
+  readonly id: string
+  readonly url: string
+}
+
+/** Staff copy for an upload the server turned away that the upload texts do not cover. */
+export const TEMPLATE_AVATAR_ERROR_TEXT = {
+  notImage: 'The avatar must be an image: JPEG, PNG, GIF or WebP.',
+  malformed: 'The image was uploaded, but this console could not read the reply. Try again.',
+} as const
+
+/**
+ * Uploads one image as an ORGANIZATION-level template avatar (multipart, field `file`, like the
+ * media upload). Checks size / type first (same texts as every other upload). Resolves with the
+ * new organization media `{ id, url }` (the id goes in `avatarOrganizationMediaId`); rejects with
+ * a `MediaUploadError` carrying words (the upload copy, plus the template write-gate 403).
+ */
+export async function uploadTemplateAvatar(file: File): Promise<TemplateAvatarUpload> {
+  const checked = validateMediaFile(file)
+  if (!checked.ok) throw new MediaUploadError(checked.error)
+  if (checked.kind !== 'image') throw new MediaUploadError(TEMPLATE_AVATAR_ERROR_TEXT.notImage)
+  const form = new FormData()
+  form.append('file', file)
+  let data: unknown
+  try {
+    const response = await api.post<unknown>(`${BASE}/avatar`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: TIMEOUT_MS,
+      ...(USE_MOCK_DATA ? { adapter: templateMockAdapter } : {}),
+    })
+    data = response.data
+  } catch (failure) {
+    const status = (failure as { response?: { status?: unknown } } | null)?.response?.status
+    const code = typeof status === 'number' ? status : undefined
+    throw new MediaUploadError(
+      code === 403 ? TEMPLATE_ERROR_TEXT.forbidden : mediaUploadErrorMessage(code, 'image'),
+      code,
+    )
+  }
+  if (!isRecord(data) || typeof data.id !== 'string' || data.id === ''
+    || typeof data.url !== 'string' || data.url === '') {
+    throw new MediaUploadError(TEMPLATE_AVATAR_ERROR_TEXT.malformed)
+  }
+  return { id: data.id, url: data.url }
+}

@@ -75,6 +75,7 @@ public sealed partial class PersonaLifecycleService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PersonaLifecycleService> _logger;
     private readonly IReactionLoopRegistry? _loops;
+    private readonly PersonaAvatarCopyService? _avatarCopies;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context.</param>
@@ -84,6 +85,10 @@ public sealed partial class PersonaLifecycleService
     /// <param name="timeProvider">The server clock (the archive instant).</param>
     /// <param name="logger">Operational log.</param>
     /// <param name="loops">The running reaction loops, when the engine runtime is registered (optional).</param>
+    /// <param name="avatarCopies">
+    /// Copies the persona's avatar into the organization's media on save-to-library (persona-management 05, #57; optional:
+    /// when absent, the template is saved without an avatar).
+    /// </param>
     public PersonaLifecycleService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
@@ -91,7 +96,8 @@ public sealed partial class PersonaLifecycleService
         PersonaTemplateService templateService,
         TimeProvider timeProvider,
         ILogger<PersonaLifecycleService> logger,
-        IReactionLoopRegistry? loops = null)
+        IReactionLoopRegistry? loops = null,
+        PersonaAvatarCopyService? avatarCopies = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -107,6 +113,7 @@ public sealed partial class PersonaLifecycleService
         _timeProvider = timeProvider;
         _logger = logger;
         _loops = loops;
+        _avatarCopies = avatarCopies;
     }
 
     /// <summary>Archives a persona in the caller's exercise.</summary>
@@ -230,6 +237,15 @@ public sealed partial class PersonaLifecycleService
             return new PersonaLifecycleResult(PersonaLifecycleOutcome.Invalid, Error: PersonaAdminMessages.SaveToLibraryTypeUnfit);
         }
 
+        // #57: the persona's avatar, if any, is COPIED into the organization's media and becomes the template's avatar. A
+        // source that cannot be read gives a template without an avatar (the copier logs a warning).
+        Guid? templateAvatarId = null;
+        if (persona.AvatarMediaId is { } avatarMediaId && _avatarCopies is not null)
+        {
+            templateAvatarId = await _avatarCopies.CopyExerciseImageToOrganizationAsync(
+                exerciseId, avatarMediaId, caller, cancellationToken);
+        }
+
         var result = await _templateService.CreateAsync(
             caller,
             new PersonaTemplateInput
@@ -242,6 +258,7 @@ public sealed partial class PersonaLifecycleService
                 Bio = persona.Bio,
                 VoiceNotes = persona.VoiceNotes,
                 Backstory = persona.Backstory,
+                AvatarOrganizationMediaId = templateAvatarId,
             },
             cancellationToken);
 

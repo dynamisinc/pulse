@@ -317,8 +317,25 @@ describe('the persona library + archive flow stay STAFF (#53)', () => {
     expect(paths.some(path => path.endsWith('TemplateEditorDialog.tsx'))).toBe(true)
   })
 
+  // ONE deliberate exemption (#57): the template editor's avatar preview renders the participant
+  // `Avatar` unchanged, so staff see exactly what a persona gets (photo, else the org monogram /
+  // human silhouette). `Avatar` is pure (inline styles, no theme, no CSS module). Only that file.
+  const PREVIEW_AVATAR = 'features/social/components/Avatar'
+  const PREVIEW_AVATAR_FILE = 'TemplateAvatarField.tsx'
+
   it('imports no participant styling, no icons-material, no participant social module', () => {
-    expect(staffViolations(LIBRARY_SOURCES)).toEqual([])
+    const exempt = (violation: string) =>
+      violation.startsWith(`../../personaLibrary/components/${PREVIEW_AVATAR_FILE} imports`)
+      && violation.includes(`(${PREVIEW_AVATAR})`)
+    expect(staffViolations(LIBRARY_SOURCES).filter(violation => !exempt(violation))).toEqual([])
+  })
+
+  it('lets only the template avatar preview import the participant Avatar', () => {
+    const importers = Object.entries(LIBRARY_SOURCES).filter(([file, source]) =>
+      specifiersOf(source).some(
+        specifier => resolveSpecifier(dirOfGlobKey(file), specifier) === PREVIEW_AVATAR,
+      ))
+    expect(importers.map(([file]) => file.split('/').pop())).toEqual([PREVIEW_AVATAR_FILE])
   })
 
   it('every library component is COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {

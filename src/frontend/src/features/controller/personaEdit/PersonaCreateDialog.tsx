@@ -547,6 +547,7 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
               onChoose={(avatar: ImageChoice) => set({ avatar })}
               upload={avatarUpload}
               creating
+              {...(draft.personaType !== '' ? { personaType: draft.personaType } : {})}
             />
 
             <Box role="alert" data-testid="persona-create-error">

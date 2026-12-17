@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Page with columns, charcoal">
+<defs><linearGradient id="bg-newsoutletcolumnspagecharcoal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#50545a"/><stop offset="1" stop-color="#2a2d32"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-newsoutletcolumnspagecharcoal)"/>
+<rect x="122" y="112" width="268" height="288" rx="18" fill="#f1eee6"/><rect x="152" y="144" width="208" height="46" rx="8" fill="#34383f"/><rect x="152" y="212" width="60" height="150" rx="8" fill="#9aa0aa"/><rect x="226" y="212" width="60" height="150" rx="8" fill="#9aa0aa"/><rect x="300" y="212" width="60" height="150" rx="8" fill="#9aa0aa"/>
+</svg>

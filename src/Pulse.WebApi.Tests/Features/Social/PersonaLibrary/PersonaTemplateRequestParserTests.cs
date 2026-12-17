@@ -108,7 +108,7 @@ public sealed class PersonaTemplateRequestParserTests
 
         message.Should().Be(PersonaTemplateMessages.UnknownField(field));
         message.Should().Be(
-            $"Unknown field '{field}'. Allowed fields: displayName, handle, personaType, audienceBand, verified, bio, voiceNotes, backstory.");
+            $"Unknown field '{field}'. Allowed fields: displayName, handle, personaType, audienceBand, verified, bio, voiceNotes, backstory, avatarLibraryId, avatarOrganizationMediaId.");
     }
 
     [Theory]

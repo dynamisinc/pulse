@@ -15,6 +15,10 @@
  *   - `buildCreateBody` / `buildPatchBody`: the wire bodies. The patch carries ONLY changed
  *     members (RFC 7396); `null` clears bio / backstory, never `""`; voice notes can be changed
  *     but never cleared.
+ *   - The AVATAR (story 05, #57) is one `TemplateAvatar | null` in the draft: a library pick
+ *     (`avatarLibraryId`) or an organization upload (`avatarOrganizationMediaId`). Create sends the
+ *     one that is set; a patch sends the new one (and `null` for the other when the source
+ *     changed), or `null` for the current source to remove it, and nothing when it is unchanged.
  */
 
 import {
@@ -23,6 +27,7 @@ import {
   type AudienceBand,
   type PersonaLibraryTemplate,
   type PersonaType,
+  type TemplateAvatar,
 } from '@/features/personas'
 import { handleProblem, normalizeHandle } from '@/features/controller/personaEdit/handleRule'
 import { typeOption } from '@/features/controller/personaEdit/personaCreateForm'
@@ -42,6 +47,8 @@ export interface TemplateDraft {
   readonly bio: string
   readonly voiceNotes: string
   readonly backstory: string
+  /** The chosen avatar (a library pick or an uploaded image), or `null` for none. */
+  readonly avatar: TemplateAvatar | null
 }
 
 export function emptyTemplateDraft(): TemplateDraft {
@@ -54,6 +61,7 @@ export function emptyTemplateDraft(): TemplateDraft {
     bio: '',
     voiceNotes: '',
     backstory: '',
+    avatar: null,
   }
 }
 
@@ -68,6 +76,7 @@ export function draftFromTemplate(template: PersonaLibraryTemplate): TemplateDra
     bio: template.bio ?? '',
     voiceNotes: template.voiceNotes,
     backstory: template.backstory ?? '',
+    avatar: template.avatar ?? null,
   }
 }
 
@@ -141,7 +150,47 @@ export function buildCreateBody(draft: TemplateDraft): TemplateBody | undefined 
     voiceNotes: draft.voiceNotes.trim(),
     ...(draft.bio.trim() !== '' ? { bio: draft.bio.trim() } : {}),
     ...(draft.backstory.trim() !== '' ? { backstory: draft.backstory.trim() } : {}),
+    ...avatarFields(draft.avatar),
   }
+}
+
+/** The request member naming `avatar` (create, or the new value of a patch). */
+function avatarFields(avatar: TemplateAvatar | null): Pick<
+  TemplateBody,
+  'avatarLibraryId' | 'avatarOrganizationMediaId'
+> {
+  if (avatar === null) return {}
+  if (avatar.source === 'library' && avatar.libraryId !== undefined) {
+    return { avatarLibraryId: avatar.libraryId }
+  }
+  if (avatar.source === 'upload' && avatar.mediaId !== undefined) {
+    return { avatarOrganizationMediaId: avatar.mediaId }
+  }
+  return {}
+}
+
+/** True when two avatars are the same image (same source and id). */
+function sameAvatar(a: TemplateAvatar | null, b: TemplateAvatar | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.source === b.source && a.libraryId === b.libraryId && a.mediaId === b.mediaId
+}
+
+/** The avatar part of a merge-patch: set, switch (null the other), remove, or nothing. */
+function avatarPatch(
+  current: TemplateAvatar | null,
+  next: TemplateAvatar | null,
+): Pick<TemplateBody, 'avatarLibraryId' | 'avatarOrganizationMediaId'> {
+  if (sameAvatar(current, next)) return {}
+  if (next === null) {
+    return current?.source === 'upload'
+      ? { avatarOrganizationMediaId: null }
+      : { avatarLibraryId: null }
+  }
+  const set = avatarFields(next)
+  if (current === null || current.source === next.source) return set
+  return next.source === 'library'
+    ? { ...set, avatarOrganizationMediaId: null }
+    : { ...set, avatarLibraryId: null }
 }
 
 function clearable(next: string, previous: string | undefined): string | null | undefined {
@@ -175,5 +224,6 @@ export function buildPatchBody(
       : {}),
     ...(bio !== undefined ? { bio } : {}),
     ...(backstory !== undefined ? { backstory } : {}),
+    ...avatarPatch(template.avatar ?? null, draft.avatar),
   }
 }

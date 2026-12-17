@@ -180,6 +180,12 @@ public class PulseDbContext : DbContext
     /// <summary>Organization-tier audit records (ADMIN-IDENTITY-MODEL §7.5). Org-scoped (<see cref="IOrganizationScoped"/>).</summary>
     public DbSet<OrgAuditEvent> OrgAuditEvents => Set<OrgAuditEvent>();
 
+    /// <summary>
+    /// Organization-owned images: persona template avatars (persona-management 05, #57). Org-scoped
+    /// (<see cref="IOrganizationScoped"/>); never read by a participant surface.
+    /// </summary>
+    public DbSet<OrganizationMediaAsset> OrganizationMediaAssets => Set<OrganizationMediaAsset>();
+
     /// <summary>Single-use slugless sign-in org choices (ADMIN-IDENTITY-MODEL §1.2). Unscoped resolution root, looked up by token hash.</summary>
     public DbSet<LoginChoice> LoginChoices => Set<LoginChoice>();
 
@@ -404,6 +410,36 @@ public class PulseDbContext : DbContext
 
             // A nullable LOGICAL reference with no foreign key (staff users can be deleted) and no index.
             entity.Property(e => e.CreatedByStaffUserId);
+
+            // persona-management 05 (#57): the template avatar, from the bundled library (a logical id) OR an
+            // organization upload (a real foreign key, Restrict: no cascade, no delete path, XC-010). Never both.
+            entity.Property(e => e.AvatarLibraryId).HasMaxLength(PersonaTemplate.MaxAvatarLibraryIdLength);
+            entity.HasOne<OrganizationMediaAsset>()
+                .WithMany()
+                .HasForeignKey(e => e.AvatarOrganizationMediaId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_PersonaTemplates_OneAvatarSource",
+                "[AvatarLibraryId] IS NULL OR [AvatarOrganizationMediaId] IS NULL"));
+        });
+
+        modelBuilder.Entity<OrganizationMediaAsset>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            // IOrganizationScoped (#57): required tenant + lookup index; the org reflection loop below gives it the
+            // central filter, and GuardOrganizationScope refuses an empty OrganizationId.
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.HasIndex(e => e.OrganizationId);
+
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxKindLength);
+            entity.Property(e => e.ContentType).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxContentTypeLength);
+            entity.Property(e => e.BlobName).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxBlobNameLength);
+            entity.HasIndex(e => e.BlobName).IsUnique();
+            entity.Property(e => e.OriginalFileName).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxOriginalFileNameLength);
+
+            // A LOGICAL reference with no foreign key (staff users can be deleted) and no index.
+            entity.Property(e => e.UploadedByStaffUserId);
         });
 
         modelBuilder.Entity<Persona>(entity =>

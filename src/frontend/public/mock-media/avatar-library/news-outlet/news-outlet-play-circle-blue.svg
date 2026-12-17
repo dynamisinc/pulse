@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Play triangle in circle, blue">
+<defs><linearGradient id="bg-newsoutletplaycircleblue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3e75b2"/><stop offset="1" stop-color="#194c85"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-newsoutletplaycircleblue)"/>
+<circle cx="256" cy="256" r="148" fill="none" stroke="#f2f7fd" stroke-width="20"/><polygon points="222,190 222,322 330,256" fill="#f2f7fd" stroke="#f2f7fd" stroke-width="12" stroke-linejoin="round"/>
+</svg>

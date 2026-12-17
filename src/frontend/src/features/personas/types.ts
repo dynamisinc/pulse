@@ -142,13 +142,25 @@ export interface PersonaTemplate {
 }
 
 /**
+ * A template's avatar as the staff API serves it (persona-management story 05, #57): either a pick
+ * from the bundled library (`libraryId` = `{personaType}/{slug}`) or an organization-level upload
+ * (`mediaId` of the organization media asset). `url` is the read URL, used as an `<img src>` only.
+ */
+export interface TemplateAvatar {
+  readonly source: 'library' | 'upload'
+  readonly libraryId?: string
+  readonly mediaId?: string
+  readonly url: string
+}
+
+/**
  * An org-library persona template as the STAFF API serves it (persona-templates story, #53;
  * `GET /api/staff/persona-templates`). Distinct from the seed `PersonaTemplate` above (the mock
  * cast's fixture, which carries derived styling): this is the editable library row. Org-scoped,
  * never exercise-scoped; staff-only (voice notes and backstory never reach a participant DTO).
  *
- * `kind` is derived by the server from `personaType`. Templates carry NO avatar until the bundled
- * avatar library (#57) lands: they render initials.
+ * `kind` is derived by the server from `personaType`. A template may carry an avatar (#57): a
+ * bundled-library pick or an organization-level upload (`avatar`); without one it renders initials.
  */
 export interface PersonaLibraryTemplate {
   readonly id: string
@@ -163,6 +175,8 @@ export interface PersonaLibraryTemplate {
   /** Required, non-blank, <= 4000 (COR-020). */
   readonly voiceNotes: string
   readonly backstory?: string
+  /** The template's avatar (story 05, #57); absent when it has none (`null` on the wire). */
+  readonly avatar?: TemplateAvatar
   /** True when archived (soft, restorable). Derived from `archived` / `archivedAt` on the wire. */
   readonly archived: boolean
   readonly createdAt?: string
