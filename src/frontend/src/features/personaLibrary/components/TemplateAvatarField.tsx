@@ -31,6 +31,8 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { ACCEPT_IMAGES_ONLY } from '@/core/media'
 import type { PersonaType, TemplateAvatar } from '@/features/personas'
+import { useAuthedImageUrl } from '@/features/controller/avatarLibrary/useAuthedImageUrl'
+import { resolveSafeMediaUrl } from '@/features/social/components/media/safeMediaUrl'
 import { Avatar } from '@/features/social/components/Avatar'
 import { AvatarLibraryPicker } from '@/features/controller/avatarLibrary/AvatarLibraryPicker'
 import { initialsForDisplayName } from '@/features/controller/personaEdit/personaEditMock'
@@ -62,6 +64,13 @@ export function TemplateAvatarField({
   const [problem, setProblem] = useState<string | undefined>(undefined)
 
   const kind = typeOption(personaType)?.kind ?? 'human'
+  // A library avatar's URL is the bearer-only staff route (`/api/staff/avatar-library/...`): fetch
+  // it with the token. An upload keeps its signed URL as is. A missing url (storage outage) or a
+  // failed fetch leaves no avatarUrl, so the Avatar shows its monogram / silhouette fallback.
+  const wireUrl = resolveSafeMediaUrl(avatar?.url)
+  const needsAuth = avatar?.source === 'library'
+  const authed = useAuthedImageUrl(needsAuth ? wireUrl : undefined)
+  const previewUrl = needsAuth ? authed.url : wireUrl
   const busy = disabled || uploading
 
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -120,7 +129,7 @@ export function TemplateAvatarField({
               avatarColor: '#5b6b8c',
               initials: initialsForDisplayName(displayName),
               displayName,
-              ...(avatar !== null ? { avatarUrl: avatar.url } : {}),
+              ...(previewUrl !== undefined ? { avatarUrl: previewUrl } : {}),
             }}
           />
         </Box>

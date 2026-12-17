@@ -74,6 +74,9 @@ public sealed class AvatarLibraryWebApplicationFactory : WebApplicationFactory<P
     /// <summary>The exercise signer's call log.</summary>
     public SignerProbe Signer { get; } = new();
 
+    /// <summary>Set <see cref="SignerFault.Fault"/> to make the organization signer throw (a SAS outage).</summary>
+    public SignerFault OrganizationSignerFault { get; } = new();
+
     /// <summary>Every log entry the host has written.</summary>
     public CapturingLoggerProvider Logs { get; } = new();
 
@@ -113,7 +116,7 @@ public sealed class AvatarLibraryWebApplicationFactory : WebApplicationFactory<P
             services.AddScoped<IMediaUrlSigner>(sp => new FakeMediaUrlSigner(sp.GetRequiredService<IExerciseContext>(), Signer));
             services.RemoveAll<IOrganizationMediaUrlSigner>();
             services.AddScoped<IOrganizationMediaUrlSigner>(sp =>
-                new FakeOrganizationMediaUrlSigner(sp.GetRequiredService<IOrganizationContext>()));
+                new FakeOrganizationMediaUrlSigner(sp.GetRequiredService<IOrganizationContext>(), OrganizationSignerFault));
         });
     }
 
@@ -135,12 +138,23 @@ public sealed class InMemoryMediaStore : IMediaStore, IMediaBlobReader
     /// <summary>The stored blobs.</summary>
     public ConcurrentDictionary<string, (string ContentType, byte[] Bytes)> Blobs { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>When set, every read throws it (a Blob outage).</summary>
+    public Exception? ReadFault { get; set; }
+
+    /// <summary>When set, every save throws it (a Blob outage).</summary>
+    public Exception? SaveFault { get; set; }
+
     /// <inheritdoc />
     public bool IsConfigured => true;
 
     /// <inheritdoc />
     public async Task<long> SaveAsync(string blobName, string contentType, Stream content, long maxBytes, CancellationToken cancellationToken)
     {
+        if (SaveFault is not null)
+        {
+            throw SaveFault;
+        }
+
         if (!MediaBlobNames.IsStorable(blobName))
         {
             throw new ArgumentException("Not a media blob name.", nameof(blobName));
@@ -172,17 +186,32 @@ public sealed class InMemoryMediaStore : IMediaStore, IMediaBlobReader
 
     /// <inheritdoc />
     public Task<Stream?> OpenReadAsync(string blobName, CancellationToken cancellationToken) =>
-        Task.FromResult<Stream?>(Blobs.TryGetValue(blobName, out var blob) ? new MemoryStream(blob.Bytes, writable: false) : null);
+        ReadFault is not null
+            ? Task.FromException<Stream?>(ReadFault)
+            : Task.FromResult<Stream?>(Blobs.TryGetValue(blobName, out var blob) ? new MemoryStream(blob.Bytes, writable: false) : null);
+}
+
+/// <summary>A switch a test flips to make a fake signer throw.</summary>
+public sealed class SignerFault
+{
+    /// <summary>The exception to throw, or <c>null</c> to sign normally.</summary>
+    public Exception? Fault { get; set; }
 }
 
 /// <summary>A deterministic organization signer that runs the REAL guard first (throws outside the caller's organization).</summary>
 public sealed class FakeOrganizationMediaUrlSigner : IOrganizationMediaUrlSigner
 {
     private readonly IOrganizationContext _organizationContext;
+    private readonly SignerFault? _fault;
 
     /// <summary>Creates the signer.</summary>
     /// <param name="organizationContext">The request's organization.</param>
-    public FakeOrganizationMediaUrlSigner(IOrganizationContext organizationContext) => _organizationContext = organizationContext;
+    /// <param name="fault">An optional switch that makes every call throw (after the guard).</param>
+    public FakeOrganizationMediaUrlSigner(IOrganizationContext organizationContext, SignerFault? fault = null)
+    {
+        _organizationContext = organizationContext;
+        _fault = fault;
+    }
 
     /// <summary>The URL minted for a blob.</summary>
     /// <param name="blobName">The blob name.</param>
@@ -194,6 +223,11 @@ public sealed class FakeOrganizationMediaUrlSigner : IOrganizationMediaUrlSigner
         IReadOnlyCollection<OrganizationMediaAsset> assets, CancellationToken cancellationToken)
     {
         OrganizationMediaScopeGuard.EnsureInScope(_organizationContext, assets);
+        if (_fault?.Fault is { } fault)
+        {
+            throw fault;
+        }
+
         return Task.FromResult<IReadOnlyDictionary<Guid, string>>(assets.ToDictionary(asset => asset.Id, asset => UrlFor(asset.BlobName)));
     }
 }

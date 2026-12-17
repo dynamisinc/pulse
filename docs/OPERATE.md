@@ -616,6 +616,10 @@ head-and-shoulders portraits. The API reads the folder once, at startup.
   extension) and at most 5 MB.
 - **Labels.** Optionally add `library.json` to a type folder: `[{ "file": "flood-volunteer-02.png", "label": "Volunteer
   in a rain jacket" }]`. Without it, the label comes from the file name (`flood-volunteer-02` reads "Flood Volunteer 02").
+- **Re-running the generator.** The folder is shared with `npm --prefix src/frontend run avatars:render`. The generator
+  only removes files it lists in that folder's `.generated.json` and merges its labels into `library.json`, so your own
+  files and label entries survive a re-run. Do not edit `.generated.json`, and do not delete a folder to "reset" it:
+  the generated files come back on the next run. The API ignores dotfiles in these folders.
 - **Replace the generated set.** Delete the generated PNGs from a folder and add the licensed ones. A template that named a
   removed image keeps the id, and a persona created from it starts without an avatar (the API logs a warning). Personas that
   already copied the image keep their copy.

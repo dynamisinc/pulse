@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Social.AvatarLibrary;
 
 using System;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -338,6 +339,123 @@ public sealed class TemplateAvatarTests
         template.AvatarOrganizationMediaId.Should().Be(row.Id);
         (await read.Personas.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.Id == personaId))
             .AvatarMediaId.Should().Be(avatarId, "the persona keeps its own exercise image");
+    }
+
+    [RequiresDockerFact]
+    public async Task TemplateReadsAndWrites_WhenOrganizationSigningIsDown_Are2xx_WithTheUploadAvatarNull()
+    {
+        var world = await PersonaLibraryWorld.SeedAsync(_fixture);
+        using var factory = new AvatarLibraryWebApplicationFactory(_fixture.ConnectionString!);
+        using var client = factory.ClientFor(world.Host, await world.OrgAdminTokenAsync());
+        var image = await SeedOrganizationImageAsync(_fixture, factory.Store, world.OrganizationId, AvatarImageBytes.Png());
+        var uploadTemplate = await SeedTemplateWithAvatarAsync(world, null, image.Id);
+        var libraryTemplate = await SeedTemplateWithAvatarAsync(world, AvatarLibraryWebApplicationFactory.CitizenId, null);
+        factory.OrganizationSignerFault.Fault = new InvalidOperationException("user delegation key unavailable");
+
+        using var listed = await client.GetAsync(new Uri(TemplatesPath, UriKind.Relative));
+        listed.StatusCode.Should().Be(HttpStatusCode.OK, "a signing outage is no avatar, never a 500");
+        var rows = (await ReadJsonAsync(listed)).EnumerateArray().ToList();
+        rows.Single(t => t.GetProperty("id").GetString() == uploadTemplate.ToString())
+            .GetProperty("avatar").ValueKind.Should().Be(JsonValueKind.Null, "the unsigned upload reads as no avatar");
+        rows.Single(t => t.GetProperty("id").GetString() == libraryTemplate.ToString())
+            .GetProperty("avatar").GetProperty("source").GetString().Should().Be("library", "library avatars need no signing");
+
+        using var patched = await SendJsonAsync(client, HttpMethod.Patch, $"{TemplatesPath}/{uploadTemplate}", new { displayName = "Renamed" });
+        patched.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadJsonAsync(patched)).GetProperty("avatar").ValueKind.Should().Be(JsonValueKind.Null);
+        (await world.ReadTemplateAsync(uploadTemplate))!.AvatarOrganizationMediaId.Should().Be(image.Id, "the stored avatar is untouched");
+
+        using var cloned = await client.PostAsync(new Uri($"{TemplatesPath}/{uploadTemplate}/clone", UriKind.Relative), null);
+        cloned.StatusCode.Should().Be(HttpStatusCode.Created);
+        factory.Logs.Entries.Should().Contain(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && entry.Message.Contains(world.OrganizationId.ToString(), StringComparison.Ordinal));
+    }
+
+    [RequiresDockerFact]
+    public async Task CreatePersonaFromTemplate_WhenTheBlobReadFaults_CreatesThePersonaWithoutAnAvatar()
+    {
+        var world = await PersonaLibraryWorld.SeedAsync(_fixture);
+        using var factory = new AvatarLibraryWebApplicationFactory(_fixture.ConnectionString!);
+        var image = await SeedOrganizationImageAsync(_fixture, factory.Store, world.OrganizationId, AvatarImageBytes.Png());
+        var templateId = await SeedTemplateWithAvatarAsync(world, null, image.Id);
+        factory.Store.ReadFault = new IOException("blob service unavailable");
+        using var client = factory.ClientFor(world.Host, await world.ExerciseStaffTokenAsync(EnrollmentRoles.Controller));
+
+        var handle = $"f_{Guid.NewGuid():N}"[..20];
+        using var response = await SendJsonAsync(client, HttpMethod.Post, "/api/staff/personas", new
+        {
+            displayName = "Blob outage",
+            handle,
+            personaType = "citizen",
+            templateId = templateId.ToString(),
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, "the avatar copy is best effort");
+        await using var read = _fixture.CreateContext();
+        (await read.Personas.IgnoreQueryFilters().AsNoTracking().SingleAsync(p => p.ExerciseId == world.ExerciseId && p.Handle == handle))
+            .AvatarMediaId.Should().BeNull();
+        (await ExerciseMediaAsync(_fixture, world.ExerciseId)).Should().BeEmpty();
+    }
+
+    [RequiresDockerFact]
+    public async Task SaveToLibrary_WhenTheBlobReadFaults_SavesTheTemplateWithoutAnAvatar()
+    {
+        var world = await PersonaLibraryWorld.SeedAsync(_fixture);
+        using var factory = new AvatarLibraryWebApplicationFactory(_fixture.ConnectionString!);
+        var avatarId = await SeedExerciseImageAsync(_fixture, factory.Store, world.ExerciseId, AvatarImageBytes.Png());
+        var (personaId, _) = await SeedPersonaWithAvatarAsync(world, avatarId);
+        factory.Store.ReadFault = new IOException("blob service unavailable");
+
+        using var client = factory.ClientFor(world.Host, await world.ExerciseStaffTokenAsync(EnrollmentRoles.Planner));
+        using var response = await client.PostAsync(new Uri($"/api/staff/personas/{personaId}/save-to-library", UriKind.Relative), null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created, "the avatar copy is best effort");
+        (await ReadJsonAsync(response)).GetProperty("avatar").ValueKind.Should().Be(JsonValueKind.Null);
+        (await OrganizationMediaAsync(_fixture, world.OrganizationId)).Should().BeEmpty();
+    }
+
+    [RequiresDockerFact]
+    public async Task SaveToLibrary_Twice_TheSecondIs409_AndLeavesNoOrphanImage()
+    {
+        var world = await PersonaLibraryWorld.SeedAsync(_fixture);
+        using var factory = new AvatarLibraryWebApplicationFactory(_fixture.ConnectionString!);
+        var avatarId = await SeedExerciseImageAsync(_fixture, factory.Store, world.ExerciseId, AvatarImageBytes.Png(640));
+        var (personaId, _) = await SeedPersonaWithAvatarAsync(world, avatarId);
+        using var client = factory.ClientFor(world.Host, await world.ExerciseStaffTokenAsync(EnrollmentRoles.Planner));
+        var path = new Uri($"/api/staff/personas/{personaId}/save-to-library", UriKind.Relative);
+
+        using var first = await client.PostAsync(path, null);
+        using var second = await client.PostAsync(path, null);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        second.StatusCode.Should().Be(HttpStatusCode.Conflict, "the handle is taken by the first save");
+        (await OrganizationMediaAsync(_fixture, world.OrganizationId)).Should().ContainSingle(
+            "the handle check runs before the avatar copy, so the refused save copies nothing");
+        factory.Store.Blobs.Keys.Count(name => name.StartsWith($"org/{world.OrganizationId:D}/", StringComparison.Ordinal))
+            .Should().Be(1);
+    }
+
+    private async Task<(Guid PersonaId, string Handle)> SeedPersonaWithAvatarAsync(PersonaLibraryWorld world, Guid avatarId)
+    {
+        var personaId = Guid.NewGuid();
+        var handle = $"s_{Guid.NewGuid():N}"[..20];
+        await using var seed = _fixture.CreateContext();
+        seed.Personas.Add(new Persona
+        {
+            Id = personaId,
+            ExerciseId = world.ExerciseId,
+            DisplayName = "Saved persona",
+            Handle = handle,
+            Kind = "human",
+            PersonaType = "citizen",
+            AudienceBand = "nano",
+            AudienceMagnitude = 40,
+            Castable = false,
+            VoiceNotes = "Plain and calm.",
+            AvatarMediaId = avatarId,
+        });
+        await seed.SaveChangesAsync();
+        return (personaId, handle);
     }
 
     private async Task<Guid> SeedTemplateWithAvatarAsync(PersonaLibraryWorld world, string? libraryId, Guid? organizationMediaId)

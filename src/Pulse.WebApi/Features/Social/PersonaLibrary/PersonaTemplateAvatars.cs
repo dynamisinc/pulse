@@ -153,11 +153,14 @@ public sealed partial class PersonaTemplateAvatarService
         {
             urls = await _signer.GetReadUrlsAsync(assets, cancellationToken);
         }
-        catch (MediaStoreUnavailableException ex)
+#pragma warning disable CA1031 // Any signing fault (a SAS / user-delegation-key outage, a transport fault) is "no avatar", never a 500.
+        catch (Exception ex) when (ex is not OperationCanceledException and not OrganizationScopeViolationException)
         {
+            // A scope violation still throws: that is a bug, not an outage.
             LogAvatarUnsigned(ex, organizationId);
             return avatars;
         }
+#pragma warning restore CA1031
 
         foreach (var template in templates)
         {
@@ -191,11 +194,17 @@ public sealed partial class PersonaTemplateAvatarService
 /// "no avatar" and a warning, never a failed create. Scoped.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>No rate limiter (decision).</b> A copy happens at most once per persona create-from-template or save-to-library, and
+/// each of those is itself a gated staff write, so the copies are bounded by the write they belong to.
+/// </para>
+/// <para>
 /// <b>Isolation.</b> The exercise side goes through <see cref="MediaUploadService.ImportImageAssetAsync"/>, which takes the
 /// exercise from <see cref="IExerciseContext"/> only and re-checks the staff caller's assignment. The organization side
 /// reads the template's image through the org-filtered set with the organization restated, and writes through
 /// <see cref="OrganizationMediaService"/> under the caller's own organization. Bytes are re-sniffed and re-bounded on every
 /// copy.
+/// </para>
 /// </remarks>
 public sealed partial class PersonaAvatarCopyService
 {
@@ -257,40 +266,50 @@ public sealed partial class PersonaAvatarCopyService
             return null;
         }
 
-        string fileName;
-        Stream? source;
-        if (template.AvatarLibraryId is { } libraryId)
+        try
         {
-            source = _catalog.TryGet(libraryId, out var item) ? AvatarLibraryCatalog.OpenRead(item) : null;
-            fileName = item is null ? "avatar" : Path.GetFileName(item.FilePath);
-        }
-        else
-        {
-            var mediaId = template.AvatarOrganizationMediaId!.Value;
-            var asset = await _dbContext.OrganizationMediaAssets
-                .AsNoTracking()
-                .FirstOrDefaultAsync(row => row.Id == mediaId && row.OrganizationId == organizationId, cancellationToken);
-            source = asset is null ? null : await _blobReader.OpenReadAsync(asset.BlobName, cancellationToken);
-            fileName = asset?.OriginalFileName ?? "avatar";
-        }
-
-        if (source is null)
-        {
-            LogTemplateAvatarMissing(templateId, organizationId);
-            return null;
-        }
-
-        await using (source)
-        {
-            var imported = await _uploadService.ImportImageAssetAsync(source, fileName, cancellationToken);
-            if (imported.Asset is { } created)
+            string fileName;
+            Stream? source;
+            if (template.AvatarLibraryId is { } libraryId)
             {
-                return created.Id;
+                source = _catalog.TryGet(libraryId, out var item) ? AvatarLibraryCatalog.OpenRead(item) : null;
+                fileName = item is null ? "avatar" : Path.GetFileName(item.FilePath);
+            }
+            else
+            {
+                var mediaId = template.AvatarOrganizationMediaId!.Value;
+                var asset = await _dbContext.OrganizationMediaAssets
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(row => row.Id == mediaId && row.OrganizationId == organizationId, cancellationToken);
+                source = asset is null ? null : await _blobReader.OpenReadAsync(asset.BlobName, cancellationToken);
+                fileName = asset?.OriginalFileName ?? "avatar";
             }
 
-            LogTemplateAvatarNotCopied(templateId, organizationId, imported.Outcome.ToString());
+            if (source is null)
+            {
+                LogTemplateAvatarMissing(templateId, organizationId);
+                return null;
+            }
+
+            await using (source)
+            {
+                var imported = await _uploadService.ImportImageAssetAsync(source, fileName, cancellationToken);
+                if (imported.Asset is { } created)
+                {
+                    return created.Id;
+                }
+
+                LogTemplateAvatarNotCopied(templateId, organizationId, imported.Outcome.ToString());
+                return null;
+            }
+        }
+#pragma warning disable CA1031 // Best effort: a Blob / I/O fault is "no avatar", never a failed create (scope violations still throw).
+        catch (Exception ex) when (IsCopyFault(ex))
+        {
+            LogTemplateAvatarNotCopied(templateId, organizationId, ex.GetType().Name);
             return null;
         }
+#pragma warning restore CA1031
     }
 
     /// <summary>
@@ -311,26 +330,45 @@ public sealed partial class PersonaAvatarCopyService
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 row => row.Id == mediaId && row.ExerciseId == exerciseId && row.Kind == MediaKinds.Image, cancellationToken);
-        var source = asset is null ? null : await _blobReader.OpenReadAsync(asset.BlobName, cancellationToken);
-        if (source is null)
+        try
         {
-            LogPersonaAvatarMissing(mediaId, exerciseId);
-            return null;
-        }
-
-        await using (source)
-        {
-            var imported = await _organizationMedia.ImportAsync(
-                caller.OrganizationId, caller.StaffUserId, source, asset!.OriginalFileName, cancellationToken);
-            if (imported.Asset is { } created)
+            var source = asset is null ? null : await _blobReader.OpenReadAsync(asset.BlobName, cancellationToken);
+            if (source is null)
             {
-                return created.Id;
+                LogPersonaAvatarMissing(mediaId, exerciseId);
+                return null;
             }
 
-            LogPersonaAvatarNotCopied(mediaId, exerciseId, imported.Outcome.ToString());
+            await using (source)
+            {
+                var imported = await _organizationMedia.ImportAsync(
+                    caller.OrganizationId, caller.StaffUserId, source, asset!.OriginalFileName, cancellationToken);
+                if (imported.Asset is { } created)
+                {
+                    return created.Id;
+                }
+
+                LogPersonaAvatarNotCopied(mediaId, exerciseId, imported.Outcome.ToString());
+                return null;
+            }
+        }
+#pragma warning disable CA1031 // Best effort: a Blob / I/O fault is "no avatar", never a failed create (scope violations still throw).
+        catch (Exception ex) when (IsCopyFault(ex))
+        {
+            LogPersonaAvatarNotCopied(mediaId, exerciseId, ex.GetType().Name);
             return null;
         }
+#pragma warning restore CA1031
     }
+
+    /// <summary>
+    /// A fault the best-effort copy absorbs (a Blob outage, an I/O error): anything but cancellation and a scope violation,
+    /// which must still surface (a scope violation is a bug, never "no avatar").
+    /// </summary>
+    private static bool IsCopyFault(Exception exception) =>
+        exception is not OperationCanceledException
+            and not ExerciseScopeViolationException
+            and not OrganizationScopeViolationException;
 
     [LoggerMessage(
         EventId = 1,

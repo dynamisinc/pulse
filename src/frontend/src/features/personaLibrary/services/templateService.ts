@@ -118,10 +118,15 @@ function parseAvatar(value: unknown): TemplateAvatar | undefined {
   if (!isRecord(value)) return undefined
   const { source, libraryId, mediaId, url } = value
   if (source !== 'library' && source !== 'upload') return undefined
-  if (typeof url !== 'string' || url === '') return undefined
+  const hasUrl = typeof url === 'string' && url !== ''
+  const hasId = (typeof libraryId === 'string' && libraryId !== '')
+    || (typeof mediaId === 'string' && mediaId !== '')
+  // A url-less avatar is kept when it still names its source id (the server degrades the url, not
+  // the choice); with neither there is nothing to show or save.
+  if (!hasUrl && !hasId) return undefined
   return {
     source,
-    url,
+    ...(hasUrl ? { url } : {}),
     ...(typeof libraryId === 'string' && libraryId !== '' ? { libraryId } : {}),
     ...(typeof mediaId === 'string' && mediaId !== '' ? { mediaId } : {}),
   }

@@ -34,7 +34,6 @@
  */
 
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from 'axios'
-import { sanitizeText } from '@/features/social/services/sanitize'
 import {
   PERSONA_TEMPLATES,
   isPersonaType,
@@ -43,6 +42,7 @@ import {
   type PersonaType,
   type TemplateAvatar,
 } from '@/features/personas'
+import { sanitizeText } from '@/features/social/services/sanitize'
 import { mockAvatarLibraryItem } from '@/features/controller/avatarLibrary/avatarLibraryMock'
 
 const HANDLE_PATTERN = /^[A-Za-z0-9_]{1,30}$/
@@ -87,18 +87,47 @@ export const TEMPLATE_MESSAGES = {
   unknownField: (field: string) =>
     `Unknown field '${field}'. Allowed fields: displayName, handle, personaType, audienceBand, `
     + 'verified, bio, voiceNotes, backstory, avatarLibraryId, avatarOrganizationMediaId.',
-  /** `{id}` is the request's library id, verbatim. */
-  unknownLibraryAvatar: (id: string) => `Unknown avatar library item: ${id}.`,
+  /** `{id}` is the request's library id, trimmed and echo-safe like the server's `EchoSafe`. */
+  unknownLibraryAvatar: (id: string) => `Unknown avatar library item: ${echoSafe(id)}.`,
   /** An organization media id that is unknown or another organization's. */
   foreignAvatarMedia: 'That image does not belong to this organization\'s library.',
   /** Assumed wording: the contract says at most one avatar source is set. */
   avatarBoth: 'Send either avatarLibraryId or avatarOrganizationMediaId, not both.',
-  avatarImageRequired: 'An image file is required.',
+  /** The server's `OrganizationMediaService` texts for the avatar upload's multipart body. */
+  avatarImageRequired: "A 'file' part is required.",
+  avatarNotMultipart: "The request must be multipart/form-data with a 'file' part.",
+  avatarTooManyFiles: "Exactly one 'file' part is allowed.",
 } as const
 
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
+
+const MAX_ECHOED_LENGTH = 64
+const RAW_LENGTH_FACTOR = 4
+
+/** Cuts at `max` UTF-16 units, one fewer when that would split a surrogate pair. */
+function truncateAtCharBoundary(text: string, max: number): string {
+  if (text.length <= max) return text
+  const last = text.charCodeAt(max - 1)
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)
+}
+
+/**
+ * Mirrors the server's `PersonaProfilePatchParser.EchoSafe`: cut to 4x the cap before stripping
+ * markup (bounded work), strip markup, cap at 64 UTF-16 units without splitting a surrogate pair;
+ * a cut value ends with an ellipsis.
+ */
+export function echoSafe(name: string): string {
+  const preCap = MAX_ECHOED_LENGTH * RAW_LENGTH_FACTOR
+  let cut = name.length > preCap
+  let stripped = sanitizeText(cut ? truncateAtCharBoundary(name, preCap) : name)
+  if (stripped.length > MAX_ECHOED_LENGTH) {
+    stripped = truncateAtCharBoundary(stripped, MAX_ECHOED_LENGTH)
+    cut = true
+  }
+  return cut ? `${stripped}…` : stripped
+}
 
 function seedTemplates(): PersonaLibraryTemplate[] {
   return PERSONA_TEMPLATES.map(template => ({
@@ -350,13 +379,15 @@ function parseAvatarFields(
 ): { readonly ok: true; readonly avatar: TemplateAvatar | null | undefined } | Failure {
   const library = record.avatarLibraryId
   const media = record.avatarOrganizationMediaId
-  const libraryGiven = typeof library === 'string'
+  // The server trims the id; a blank one clears (like null).
+  const libraryTrimmed = typeof library === 'string' ? library.trim() : undefined
+  const libraryGiven = libraryTrimmed !== undefined && libraryTrimmed.length > 0
   const mediaGiven = typeof media === 'string'
   if (libraryGiven && mediaGiven) return { ok: false, message: TEMPLATE_MESSAGES.avatarBoth }
   if (libraryGiven) {
-    const item = mockAvatarLibraryItem(library)
+    const item = mockAvatarLibraryItem(libraryTrimmed)
     if (item === undefined) {
-      return { ok: false, message: TEMPLATE_MESSAGES.unknownLibraryAvatar(library) }
+      return { ok: false, message: TEMPLATE_MESSAGES.unknownLibraryAvatar(libraryTrimmed) }
     }
     return { ok: true, avatar: { source: 'library', libraryId: item.id, url: item.url } }
   }
@@ -365,7 +396,7 @@ function parseAvatarFields(
     if (url === undefined) return { ok: false, message: TEMPLATE_MESSAGES.foreignAvatarMedia }
     return { ok: true, avatar: { source: 'upload', mediaId: media, url } }
   }
-  if (library === null || media === null) return { ok: true, avatar: null }
+  if (library === null || libraryTrimmed === '' || media === null) return { ok: true, avatar: null }
   return { ok: true, avatar: undefined }
 }
 
@@ -430,7 +461,13 @@ export const templateMockAdapter: AxiosAdapter = async config => {
   // POST /persona-templates/avatar: an organization-level avatar upload (story 05, #57).
   if (id === 'avatar' && action === undefined && method === 'post') {
     const form = config.data
-    const file = form instanceof FormData ? form.get('file') : null
+    if (!(form instanceof FormData)) {
+      return refuse(config, 400, TEMPLATE_MESSAGES.avatarNotMultipart)
+    }
+    if (form.getAll('file').length > 1) {
+      return refuse(config, 400, TEMPLATE_MESSAGES.avatarTooManyFiles)
+    }
+    const file = form.get('file')
     if (!(file instanceof Blob)) return refuse(config, 400, TEMPLATE_MESSAGES.avatarImageRequired)
     const mediaId = `org-media-mock-${String(nextMediaSerial).padStart(4, '0')}`
     nextMediaSerial += 1

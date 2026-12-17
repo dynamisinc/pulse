@@ -16,7 +16,9 @@
  * Lifetime: without `cache`, the object URL is revoked when the component unmounts or `url`
  * changes. With a `cache` (a `Map` the HOST owns, keyed by `url`), a fetched URL is stored there so
  * remounting tiles (tab switches) never refetch; the host then revokes the cache's URLs on its own
- * unmount (`revokeAll`).
+ * unmount (`revokeAll`). A result that arrives after this component unmounted is still stored in
+ * the cache (not discarded), and a duplicate for a key already cached is revoked and the cached
+ * URL reused.
  *
  * A server url of `/api/...` is requested without the `/api` prefix, because the shared client's
  * base URL already supplies it.
@@ -64,12 +66,21 @@ export function useAuthedImageUrl(
     api.get<Blob>(requestPath(sourceUrl), { responseType: 'blob' })
       .then(response => {
         const objectUrl = URL.createObjectURL(response.data)
+        if (cache !== undefined) {
+          // A host cache outlives this component: keep a result that lands after unmount (fast tab
+          // switching then never refetches). If a concurrent fetch already filled the key, keep
+          // that one and release ours, so the cache never holds two object URLs for one key.
+          const existing = cache.get(sourceUrl)
+          if (existing !== undefined) URL.revokeObjectURL(objectUrl)
+          else cache.set(sourceUrl, objectUrl)
+          if (!cancelled) setSettled({ source: sourceUrl, url: existing ?? objectUrl })
+          return
+        }
         if (cancelled) {
           URL.revokeObjectURL(objectUrl)
           return
         }
-        if (cache !== undefined) cache.set(sourceUrl, objectUrl)
-        else created = objectUrl
+        created = objectUrl
         setSettled({ source: sourceUrl, url: objectUrl })
       })
       .catch(() => {

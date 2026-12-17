@@ -24,7 +24,7 @@
  * alert), with a Retry on error.
  *
  * SAFETY (NFR-004 / XC-009): thumbnail URLs are opaque wire strings, so each passes the shared
- * image allow-list first. Live, the staff-only image route needs the bearer token, so thumbnails
+ * media allow-list first. Live, the staff-only image route needs the bearer token, so thumbnails
  * load through `useAuthedImageUrl` (blob -> object URL, cached per picker, revoked on unmount);
  * while loading, or if one fails, the tile says so in words and keeps its label.
  */
@@ -34,7 +34,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faImage } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton } from '@/theme/styledComponents'
 import { PERSONA_TYPES, type PersonaType } from '@/features/personas'
-import { safeImageUrl } from '@/features/social/utils/safeImageUrl'
+import { resolveSafeMediaUrl } from '@/features/social/components/media/safeMediaUrl'
 import { typeOption } from '../personaEdit/personaCreateForm'
 import { useAvatarLibrary } from './useAvatarLibrary'
 import { revokeAll, useAuthedImageUrl, type AuthedImageCache } from './useAuthedImageUrl'
@@ -67,7 +67,7 @@ interface ThumbProps {
 
 /** One tile's image: loaded with the staff bearer (live), a word while loading / on failure. */
 function Thumb({ item, cache }: ThumbProps) {
-  const safe = safeImageUrl(item.url)
+  const safe = resolveSafeMediaUrl(item.url)
   const { url, status } = useAuthedImageUrl(safe, cache)
   const [broken, setBroken] = useState(false)
   if (url !== undefined && !broken) {

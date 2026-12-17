@@ -150,7 +150,8 @@ export interface TemplateAvatar {
   readonly source: 'library' | 'upload'
   readonly libraryId?: string
   readonly mediaId?: string
-  readonly url: string
+  /** Absent when the server could not produce one (outage degrade): the preview falls back. */
+  readonly url?: string
 }
 
 /**

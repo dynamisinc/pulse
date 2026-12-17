@@ -43,8 +43,8 @@ public sealed record AvatarLibraryItem(
 /// <b>What is admitted.</b> A file in a KNOWN persona type folder (<see cref="PersonaTypeDefaults.PersonaTypes"/>), whose
 /// name without the extension is a slug (lower-case <c>[a-z0-9-]</c>, at most 64), whose bytes SNIFF as png, jpeg or
 /// webp (<see cref="MediaSniffer"/>; the extension is not trusted), and whose size is at most the image ceiling. Anything
-/// else (an unknown folder, a bad slug, other bytes, an oversize file, a duplicate slug) is skipped with a warning and is
-/// never served. A missing folder is an empty library plus a warning.
+/// else (an unknown folder, a bad slug, other bytes, an oversize file, a duplicate slug, a symbolic link or junction) is
+/// skipped with a warning and is never served. A missing folder is an empty library plus a warning.
 /// </para>
 /// <para>
 /// <b>Labels.</b> An optional <c>library.json</c> in a type folder (<c>[{ "file": "x.png", "label": "…" }]</c>) sets
@@ -108,6 +108,12 @@ public sealed partial class AvatarLibraryCatalog
         foreach (var directory in Directory.EnumerateDirectories(rootPath).Order(StringComparer.Ordinal))
         {
             var personaType = System.IO.Path.GetFileName(directory);
+            if (IsReparsePoint(directory))
+            {
+                LogSkipped(logger, "(root)", personaType, "symbolic links and junctions are not followed");
+                continue;
+            }
+
             if (!PersonaCastSeeder.IsKnownPersonaType(personaType) || !PersonaTypeDefaults.TryGet(personaType, out var defaults))
             {
                 LogUnknownTypeFolder(logger, personaType);
@@ -119,8 +125,15 @@ public sealed partial class AvatarLibraryCatalog
             foreach (var file in Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal))
             {
                 var fileName = System.IO.Path.GetFileName(file);
-                if (string.Equals(fileName, LabelFileName, StringComparison.OrdinalIgnoreCase))
+                // library.json is read above; dotfiles (the generator's .generated.json) are bookkeeping, not images.
+                if (string.Equals(fileName, LabelFileName, StringComparison.OrdinalIgnoreCase) || fileName.StartsWith('.'))
                 {
+                    continue;
+                }
+
+                if (IsReparsePoint(file))
+                {
+                    LogSkipped(logger, personaType, fileName, "symbolic links and junctions are not followed");
                     continue;
                 }
 
@@ -201,6 +214,22 @@ public sealed partial class AvatarLibraryCatalog
     /// <param name="slug">The candidate.</param>
     /// <returns><c>true</c> when it is 1–64 characters of <c>[a-z0-9-]</c>.</returns>
     public static bool IsSlug(string? slug) => slug is not null && SlugRegex().IsMatch(slug);
+
+    /// <summary>
+    /// Whether <paramref name="path"/> is a symbolic link or junction. The library serves only files that physically sit in
+    /// the folder, so a link cannot pull in a file from elsewhere on the host. An unreadable entry counts as a link (skip).
+    /// </summary>
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     private static AvatarLibraryItem? TryAdmit(
         string file,

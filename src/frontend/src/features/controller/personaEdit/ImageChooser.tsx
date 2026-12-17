@@ -189,6 +189,12 @@ export function ImageChooser({
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [avatarLibraryOpen, setAvatarLibraryOpen] = useState(false)
   const [copying, setCopying] = useState(false)
+  // The library id behind the avatar this chooser copied in, with the media id the copy got. The
+  // chooser can only know it for a pick made in this session (the persisted avatar carries no
+  // library id), and only while that copy is still the chosen image.
+  const [pickedLibrary, setPickedLibrary] = useState<
+    { readonly itemId: string; readonly mediaId: string } | undefined
+  >(undefined)
   const [copyProblem, setCopyProblem] = useState<string | undefined>(undefined)
   const [fileProblem, setFileProblem] = useState<string | undefined>(undefined)
   // The upload whose result may still be applied. Cleared by Cancel and on unmount, replaced
@@ -246,6 +252,7 @@ export function ImageChooser({
         }
         focusNextRef.current = 'undo'
         onChoose({ mode: 'set', mediaId: asset.id, previewUrl: asset.url })
+        setPickedLibrary({ itemId, mediaId: asset.id })
         setAvatarLibraryOpen(false)
       })
       .catch((failure: unknown) => {
@@ -260,6 +267,10 @@ export function ImageChooser({
   }
 
   const uploading = upload.state === 'uploading'
+  const selectedLibraryId =
+    choice.mode === 'set' && pickedLibrary?.mediaId === choice.mediaId
+      ? pickedLibrary.itemId
+      : undefined
   const previewSource =
     choice.mode === 'set' ? choice.previewUrl : choice.mode === 'keep' ? currentUrl : undefined
   const previewUrl = resolveSafeMediaUrl(previewSource)
@@ -493,6 +504,7 @@ export function ImageChooser({
         >
           <AvatarLibraryPicker
             {...(personaType !== undefined ? { personaType } : {})}
+            {...(selectedLibraryId !== undefined ? { selectedId: selectedLibraryId } : {})}
             busy={copying}
             onSelect={item => pickAvatar(item.id)}
           />

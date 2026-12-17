@@ -187,6 +187,27 @@ public sealed class AvatarLibraryCatalogTests : IDisposable
         catalog.TryGet(null, out _).Should().BeFalse();
     }
 
+    [RequiresSymlinkFact]
+    public void SymbolicLinks_ToAFileOrAFolder_AreSkipped_WithAWarning()
+    {
+        var outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        var target = Path.Combine(outside, "secret.png");
+        File.WriteAllBytes(target, AvatarImageBytes.Png());
+        Write("citizen", "real.png", AvatarImageBytes.Png());
+        File.CreateSymbolicLink(Path.Combine(_root, "citizen", "linked.png"), target);
+        Directory.CreateSymbolicLink(Path.Combine(_root, "influencer"), outside);
+
+        var catalog = Load();
+
+        catalog.Items.Select(item => item.Id).Should().Equal(
+            ["citizen/real"], "a link could pull in a file from anywhere on the host, so only real files are served");
+        Warnings().Should().Contain(message => message.Contains("linked.png", StringComparison.Ordinal)
+            && message.Contains("symbolic links", StringComparison.Ordinal));
+        Warnings().Should().Contain(message => message.Contains("influencer", StringComparison.Ordinal)
+            && message.Contains("symbolic links", StringComparison.Ordinal));
+    }
+
     private AvatarLibraryCatalog Load() => AvatarLibraryCatalog.Load(_root, Ceiling, _logger);
 
     private string[] Warnings() =>
@@ -224,5 +245,49 @@ internal static class AvatarImageBytes
         BitConverter.GetBytes(length - 8).CopyTo(bytes, 4);
         Encoding.ASCII.GetBytes("WEBPVP8 ").CopyTo(bytes, 8);
         return bytes;
+    }
+}
+
+/// <summary>
+/// A fact that needs to create symbolic links. On Windows that takes Developer Mode or an elevated process; without it the
+/// test is reported Skipped (never a silent pass).
+/// </summary>
+public sealed class RequiresSymlinkFactAttribute : FactAttribute
+{
+    private static readonly Lazy<bool> CanCreate = new(Probe);
+
+    public RequiresSymlinkFactAttribute()
+    {
+        if (!CanCreate.Value)
+        {
+            Skip = "This machine cannot create symbolic links (on Windows: enable Developer Mode or run elevated).";
+        }
+    }
+
+    private static bool Probe()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "pulse-symlink-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var target = Path.Combine(folder, "target.txt");
+            File.WriteAllText(target, "x");
+            File.CreateSymbolicLink(Path.Combine(folder, "link.txt"), target);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 }

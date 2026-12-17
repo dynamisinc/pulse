@@ -334,6 +334,31 @@ public sealed partial class PersonaTemplateService
     }
 
     /// <summary>
+    /// Runs the create checks that do not depend on the avatar (normalization and the handle-taken check), without writing
+    /// anything. Save-to-library (#57) calls it BEFORE copying the persona's avatar into organization media, so a 400 or a
+    /// double-click 409 leaves no orphan image behind.
+    /// </summary>
+    /// <param name="caller">The server-resolved caller.</param>
+    /// <param name="input">The template that would be created (its avatar members are ignored here).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The Invalid or Conflict result that <see cref="CreateAsync"/> would return, or <c>null</c> when it would pass.</returns>
+    public async Task<PersonaTemplateResult?> PrecheckCreateAsync(
+        PersonaLibraryCaller caller, PersonaTemplateInput input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(input);
+
+        if (!input.TryNormalize(out var normalized, out _, out var error))
+        {
+            return PersonaTemplateResult.Invalid(error);
+        }
+
+        return await IsHandleTakenAsync(caller.OrganizationId, normalized.Handle, exceptTemplateId: null, cancellationToken)
+            ? PersonaTemplateResult.Conflict(PersonaTemplateMessages.HandleTaken(normalized.Handle))
+            : null;
+    }
+
+    /// <summary>
     /// The avatar rule (#57): a library id must be in the bundled library, a media id an image of the caller's own
     /// organization. Without the avatar service, any avatar is refused (fail closed).
     /// </summary>

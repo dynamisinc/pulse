@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import type { PersonaLibraryTemplate } from '@/features/personas'
 import { TemplateEditorDialog } from './components/TemplateEditorDialog'
-import { TEMPLATE_MESSAGES, resetMockTemplates } from './services/templateMock'
+import { TEMPLATE_MESSAGES, echoSafe, resetMockTemplates } from './services/templateMock'
 import * as service from './services/templateService'
 import { buildCreateBody, buildPatchBody, draftFromTemplate } from './templateForm'
 
@@ -91,6 +91,26 @@ describe('mock parity (templateService)', () => {
     expect(TEMPLATE_MESSAGES.unknownLibraryAvatar('x')).toBe('Unknown avatar library item: x.')
   })
 
+  it('echoes the trimmed, markup-stripped, 64-capped id like the server (EchoSafe)', async () => {
+    await expect(service.createTemplate({
+      displayName: 'A', handle: 'A5', personaType: 'agency', voiceNotes: 'v',
+      avatarLibraryId: '  agency/<b>nope</b>  ',
+    })).rejects.toMatchObject({ message: 'Unknown avatar library item: agency/nope.' })
+    expect(TEMPLATE_MESSAGES.unknownLibraryAvatar('x'.repeat(100)))
+      .toBe(`Unknown avatar library item: ${'x'.repeat(64)}….`)
+    // A cut never splits a surrogate pair.
+    expect(echoSafe(`${'x'.repeat(63)}😀tail`)).toBe(`${'x'.repeat(63)}…`)
+  })
+
+  it('treats a blank library id as a clear, like the server', async () => {
+    const created = await service.createTemplate({
+      displayName: 'A', handle: 'A6', personaType: 'agency', voiceNotes: 'v',
+      avatarLibraryId: LIBRARY_AVATAR.libraryId,
+    })
+    const cleared = await service.patchTemplate(created.id, { avatarLibraryId: '   ' })
+    expect(cleared.avatar).toBeUndefined()
+  })
+
   it('refuses an organization media id it never issued, with the server text', async () => {
     await expect(service.createTemplate({
       displayName: 'A', handle: 'A3', personaType: 'agency', voiceNotes: 'v',
@@ -111,6 +131,13 @@ describe('mock parity (templateService)', () => {
       avatarOrganizationMediaId: uploaded.id, avatarLibraryId: null,
     })
     expect(switched.avatar).toMatchObject({ source: 'upload', mediaId: uploaded.id, url: uploaded.url })
+  })
+
+  it('words the avatar upload multipart refusals like the server', () => {
+    expect(TEMPLATE_MESSAGES.avatarImageRequired).toBe("A 'file' part is required.")
+    expect(TEMPLATE_MESSAGES.avatarNotMultipart)
+      .toBe("The request must be multipart/form-data with a 'file' part.")
+    expect(TEMPLATE_MESSAGES.avatarTooManyFiles).toBe("Exactly one 'file' part is allowed.")
   })
 
   it('refuses a non-image upload before sending, in words', async () => {

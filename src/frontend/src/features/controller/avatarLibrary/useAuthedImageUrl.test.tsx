@@ -81,6 +81,38 @@ describe('useAuthedImageUrl', () => {
     expect(cache.size).toBe(0)
   })
 
+  it('with a host cache, keeps a result that arrives after unmount (no revoke, no refetch)', async () => {
+    let resolve: (value: { data: Blob }) => void = () => undefined
+    const get = vi.spyOn(api, 'get').mockReturnValue(new Promise(done => { resolve = done }))
+    const cache: AuthedImageCache = new Map()
+    const first = renderHook(() => useAuthedImageUrl('/api/x/a', cache))
+    first.unmount()
+    resolve({ data: new Blob(['x']) })
+    await waitFor(() => expect(cache.get('/api/x/a')).toBe('blob:test/1'))
+    expect(revoke).not.toHaveBeenCalled()
+    const second = renderHook(() => useAuthedImageUrl('/api/x/a', cache))
+    expect(second.result.current).toEqual({ url: 'blob:test/1', status: 'ready' })
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('with a host cache, revokes a duplicate result and reuses the cached URL', async () => {
+    const resolvers: Array<(value: { data: Blob }) => void> = []
+    vi.spyOn(api, 'get').mockImplementation(
+      () => new Promise(done => { resolvers.push(done) }),
+    )
+    const cache: AuthedImageCache = new Map()
+    // Two tiles for the same url mount before either fetch lands.
+    const one = renderHook(() => useAuthedImageUrl('/api/x/a', cache))
+    const two = renderHook(() => useAuthedImageUrl('/api/x/a', cache))
+    resolvers[0]?.({ data: new Blob(['x']) })
+    await waitFor(() => expect(one.result.current.url).toBe('blob:test/1'))
+    resolvers[1]?.({ data: new Blob(['x']) })
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:test/2'))
+    await waitFor(() => expect(two.result.current.url).toBe('blob:test/1'))
+    expect(cache.get('/api/x/a')).toBe('blob:test/1')
+    expect(revoke).not.toHaveBeenCalledWith('blob:test/1')
+  })
+
   it('returns the url untouched in mock mode', () => {
     mode.mock = true
     const get = ok()

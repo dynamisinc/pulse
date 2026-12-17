@@ -1,6 +1,13 @@
 /**
  * assets/avatar-library/generate.mjs
  * ---------------------------------------------------------------------------
+ * WARNING - src/Pulse.WebApi/AvatarLibrary/{type}/ is ALSO the operator DROP-IN folder (licensed
+ * photos, docs/OPERATE.md). This script therefore owns ONLY the files it generated: it records
+ * them in `AvatarLibrary/{type}/.generated.json`, deletes only files listed there (when their
+ * spec is gone), and MERGES its labels into `library.json`, never touching entries for files it
+ * did not generate. Never rely on it to clear the folder, and never hand-edit `.generated.json`.
+ * (The SVG and mock-media folders are wholly generator-owned and are rebuilt each run.)
+ *
  * Deterministic, parametric generator for Pulse's BUNDLED AVATAR LIBRARY
  * (persona-management story 05, #57; COR-024).
  *
@@ -12,12 +19,13 @@
  * instead, do NOT touch this file: drop the photos into `src/Pulse.WebApi/AvatarLibrary/{type}/`
  * (see docs/OPERATE.md).
  *
- * Outputs (all overwritten each run):
+ * Outputs (overwritten each run; see the warning above for the server folder):
  *   assets/avatar-library/svg/{type}/{slug}.svg                  the SVG sources (committed)
  *   src/frontend/public/mock-media/avatar-library/{type}/{slug}.svg   copies the mock-data mode serves
  *   src/frontend/public/mock-media/avatar-library/{type}/library.json  labels for the mock
  *   src/Pulse.WebApi/AvatarLibrary/{type}/{slug}.png             512x512 renders the server serves
- *   src/Pulse.WebApi/AvatarLibrary/{type}/library.json           [{ file, label }] labels
+ *   src/Pulse.WebApi/AvatarLibrary/{type}/library.json           [{ file, label }] labels (merged)
+ *   src/Pulse.WebApi/AvatarLibrary/{type}/.generated.json        the generator's own file manifest
  *   src/frontend/src/features/controller/avatarLibrary/avatarLibraryManifest.generated.ts
  *                                                                the mock catalogue (kept in sync here)
  *
@@ -31,7 +39,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -426,10 +434,26 @@ function write(path, contents) {
   writeFileSync(path, contents)
 }
 
+const GENERATED_MANIFEST = '.generated.json'
+
+function readJson(path, fallback) {
+  if (!existsSync(path)) return fallback
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
 const types = [...new Set(LIBRARY.map(item => item.personaType))]
 for (const type of types) {
-  // Start clean so a removed avatar does not linger (generated folders only).
-  for (const base of [SVG_DIR, MOCK_DIR, PNG_DIR]) rmSync(join(base, type), { recursive: true, force: true })
+  // Start clean so a removed avatar does not linger. SVG + mock folders are wholly ours; the
+  // server folder is shared with the drop-in, so only previously GENERATED files are removed.
+  for (const base of [SVG_DIR, MOCK_DIR]) rmSync(join(base, type), { recursive: true, force: true })
+  const ours = new Set(LIBRARY.filter(item => item.personaType === type).map(item => `${item.slug}.png`))
+  for (const file of readJson(join(PNG_DIR, type, GENERATED_MANIFEST), [])) {
+    if (!ours.has(file)) rmSync(join(PNG_DIR, type, file), { force: true })
+  }
 }
 
 const require = createRequire(join(ROOT, 'src', 'frontend', 'package.json'))
@@ -448,12 +472,21 @@ try {
     pngBytes += statSync(join(PNG_DIR, item.personaType, `${item.slug}.png`)).size
   }
   for (const type of types) {
-    const labels = JSON.stringify(
-      LIBRARY.filter(item => item.personaType === type).map(item => ({ file: `${item.slug}.png`, label: item.label })),
-      null, 2,
-    )
-    write(join(PNG_DIR, type, 'library.json'), `${labels}\n`)
-    write(join(MOCK_DIR, type, 'library.json'), `${labels.replace(/\.png"/g, '.svg"')}\n`)
+    const mine = LIBRARY.filter(item => item.personaType === type)
+    const generated = mine.map(item => ({ file: `${item.slug}.png`, label: item.label }))
+    // MERGE: keep entries for files this script did not generate (drop-in photos), after ours.
+    const known = new Set([
+      ...generated.map(entry => entry.file),
+      ...readJson(join(PNG_DIR, type, GENERATED_MANIFEST), []),
+    ])
+    const existing = readJson(join(PNG_DIR, type, 'library.json'), [])
+    const foreign = Array.isArray(existing)
+      ? existing.filter(entry => entry && typeof entry.file === 'string' && !known.has(entry.file))
+      : []
+    write(join(PNG_DIR, type, 'library.json'), `${JSON.stringify([...generated, ...foreign], null, 2)}\n`)
+    write(join(PNG_DIR, type, GENERATED_MANIFEST), `${JSON.stringify(generated.map(entry => entry.file), null, 2)}\n`)
+    const mockLabels = JSON.stringify(generated, null, 2)
+    write(join(MOCK_DIR, type, 'library.json'), `${mockLabels.replace(/\.png"/g, '.svg"')}\n`)
   }
 
   const sorted = [...LIBRARY].sort((a, b) =>

@@ -65,6 +65,24 @@ describe('tabs', () => {
     await user.click(screen.getByRole('tab', { name: 'Business' }))
     expect(await screen.findByRole('listbox', { name: 'Business avatars' })).toBeInTheDocument()
   })
+
+  it('activates the tab on arrow navigation (automatic activation): the panel follows focus', async () => {
+    const user = userEvent.setup()
+    renderPicker({ personaType: 'citizen' })
+    await screen.findByRole('listbox', { name: 'Citizen avatars' })
+    const tabs = screen.getAllByRole('tab')
+    tabs[0]?.focus()
+    await user.keyboard('{ArrowRight}')
+    const next = tabs[1]
+    expect(next).toHaveFocus()
+    expect(next).toHaveAttribute('aria-selected', 'true')
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'false')
+    expect(next).toHaveAttribute('tabindex', '0')
+    expect(tabs[0]).toHaveAttribute('tabindex', '-1')
+    const panel = screen.getByRole('tabpanel')
+    expect(panel).toHaveAttribute('aria-labelledby', next?.id)
+    expect(within(panel).getByRole('listbox')).toHaveAccessibleName(`${next?.textContent} avatars`)
+  })
 })
 
 describe('tiles', () => {
