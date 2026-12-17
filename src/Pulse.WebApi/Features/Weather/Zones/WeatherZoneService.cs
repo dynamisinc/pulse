@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
@@ -49,8 +50,10 @@ using Pulse.WebApi.Features.Weather.Read;
 /// "current" one): a <c>409</c> carrying the count. The alert bar does not read zones, so deleting the zone under such a
 /// product would leave the bar announcing a warning the site no longer shows, now or later (a backward time jump, a draft
 /// published later, a superseder retracted). A forecast does not block: it simply drops off the site with the zone. The
-/// publish path is closed separately (<c>WeatherZonePublishGate</c>); a publish committing between this check and the delete's
-/// save is the one accepted window (story 02 doc).
+/// publish, schedule and restore paths are closed separately (<c>WeatherZonePublishGate</c>). The backstop is the alert
+/// converger (fresh review C-1): a product that names no live zone carries no alert, so a publish committing between this
+/// check and the delete's save, or a product un-expired by a backward jump after its zone was deleted, never leaves the bar
+/// showing a warning the site does not; the observer clears it in the same request, or the sweep within 15 seconds.
 /// </para>
 /// </remarks>
 public sealed partial class WeatherZoneService
@@ -67,6 +70,9 @@ public sealed partial class WeatherZoneService
 
     /// <summary>The readable refusal when another zone changed during a write that also moved the default.</summary>
     public const string ZonesChangedMessage = "The weather zones changed while you were saving. Refresh and try again.";
+
+    /// <summary>The most products <c>GET /api/weather/zones/{id}/usage</c> lists (<c>count</c> is always the full count).</summary>
+    public const int UsageItemCap = 25;
 
     /// <summary>How many in-force product headlines the delete refusal names before summarizing the rest.</summary>
     internal const int InForceHeadlinesNamed = 3;
@@ -163,6 +169,47 @@ public sealed partial class WeatherZoneService
             Zones = ToStaffList(zones),
             CanAuthor = zones.Count > 0,
             AuthoringBlockedReason = zones.Count > 0 ? null : WeatherZoneStaffListDto.NoZones,
+        });
+    }
+
+    /// <summary>
+    /// <c>GET /api/weather/zones/{id}/usage</c> (story 13 fresh review M-1): the products that would block deleting the zone,
+    /// by the delete guard's EXACT rule (<see cref="WeatherZoneUsage"/>, through the same <see cref="UsersAsync"/>), so the
+    /// staff UI can show what the server will decide. Any assigned staff role; not gated by channel enablement.
+    /// </summary>
+    /// <param name="zoneId">The zone id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The usage, the one 404 (unknown, deleted or another exercise's zone), or the fail-closed 401.</returns>
+    public async Task<WeatherZoneResult<WeatherZoneUsageDto>> UsageAsync(Guid zoneId, CancellationToken cancellationToken = default)
+    {
+        var caller = await ResolveCallerAsync(cancellationToken);
+        if (caller is null)
+        {
+            return WeatherZoneResult.ScopeUnresolved<WeatherZoneUsageDto>();
+        }
+
+        var slug = await _dbContext.WeatherZones
+            .AsNoTracking()
+            .Where(zone => zone.Id == zoneId)
+            .Select(zone => zone.Slug)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (slug is null)
+        {
+            return WeatherZoneResult.NotFound<WeatherZoneUsageDto>();
+        }
+
+        var users = await UsersAsync(caller.ExerciseId, slug, cancellationToken);
+        return WeatherZoneResult.Ok(new WeatherZoneUsageDto
+        {
+            Count = users.Count,
+            Items = [.. users.Take(UsageItemCap).Select(user => new WeatherZoneUsageItemDto
+            {
+                Id = user.Id.ToString(),
+                Headline = user.Headline,
+                Status = user.Status,
+                ExpiresScenarioTime = user.Expires is { } expires ? ContentProjector.Iso(expires) : null,
+            })],
+            Truncated = users.Count > UsageItemCap,
         });
     }
 
@@ -367,8 +414,7 @@ public sealed partial class WeatherZoneService
 
         // Every unexpired draft, scheduled or published product naming the slug blocks (one query, scoped by the central
         // filter), even when it also names other live zones. Not the site's "current" rule: see WeatherZoneUsage.
-        var now = await WeatherCandidateLoader.ScenarioNowAsync(_exerciseClock, _exerciseFacts, caller.ExerciseId, cancellationToken);
-        var users = await WeatherZoneUsage.ProductsUsingAsync(_dbContext, zone.Slug, now, cancellationToken);
+        var users = await UsersAsync(caller.ExerciseId, zone.Slug, cancellationToken);
         if (users.Count > 0)
         {
             return WeatherZoneResult.InForce<WeatherZoneStaffDto>(
@@ -413,6 +459,16 @@ public sealed partial class WeatherZoneService
     }
 
     // ---- plumbing ------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The ONE call behind the delete guard and the usage read: the products that use <paramref name="slug"/> at the site's
+    /// scenario now (<see cref="WeatherZoneUsage"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<WeatherZoneUser>> UsersAsync(Guid exerciseId, string slug, CancellationToken cancellationToken)
+    {
+        var now = await WeatherCandidateLoader.ScenarioNowAsync(_exerciseClock, _exerciseFacts, exerciseId, cancellationToken);
+        return await WeatherZoneUsage.ProductsUsingAsync(_dbContext, slug, now, cancellationToken);
+    }
 
     /// <summary>
     /// The readable delete refusal: how many products still use the zone, the first <see cref="InForceHeadlinesNamed"/>

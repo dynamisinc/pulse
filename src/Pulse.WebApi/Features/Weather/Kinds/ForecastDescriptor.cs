@@ -48,7 +48,8 @@ public sealed class ForecastDescriptor : IContentKindDescriptor
         var stored = await WeatherKindSupport.StoredPayloadAsync(context, Kind, cancellationToken);
         await WeatherKindSupport.CheckZonesAsync(
             [(forecast.ZoneSlug, "payload.zoneSlug")],
-            await WeatherKindSupport.GrandfatheredZoneSlugsAsync(context, stored, requireUnexpired: false, cancellationToken),
+            await WeatherKindSupport.GrandfatheredZoneSlugsAsync(
+                context, stored, requireUnexpired: false, revisedExpires: null, cancellationToken),
             context,
             errors,
             cancellationToken);

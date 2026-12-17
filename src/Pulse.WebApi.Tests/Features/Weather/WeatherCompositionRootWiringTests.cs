@@ -298,6 +298,31 @@ public sealed class WeatherCompositionRootWiringTests
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} {1}: a participant or anonymous caller is refused by the staff filter (an unwired route would 404)", method, path);
     }
 
+    [Fact]
+    public void ProgramCs_MapsTheZoneUsageRoute_ExactlyOnce_AsAGet()
+    {
+        using var factory = new WiringProbeFactory();
+        var dataSource = factory.Services.GetRequiredService<EndpointDataSource>();
+
+        dataSource.Endpoints
+            .OfType<RouteEndpoint>()
+            .Count(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText, WeatherZoneEndpoints.UsageRoute, StringComparison.OrdinalIgnoreCase)
+                && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") ?? false))
+            .Should().Be(1, "GET {0} must be wired exactly once (MapWeather -> MapWeatherZones)", WeatherZoneEndpoints.UsageRoute);
+    }
+
+    [Fact]
+    public async Task AnAnonymousCallToTheZoneUsageRoute_IsRefused_NeverA404()
+    {
+        using var factory = new WiringProbeFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(new Uri("/api/weather/zones/00000000-0000-0000-0000-000000000001/usage", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the staff filter refuses an anonymous caller (an unwired route would 404)");
+    }
+
     /// <summary>Boots the real <c>Program</c> host with a dummy, never-connecting connection string. Overrides nothing else.</summary>
     private sealed class WiringProbeFactory : WebApplicationFactory<Program>
     {

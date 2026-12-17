@@ -203,6 +203,25 @@ public sealed class WeatherZonePublishGateTests
     }
 
     [Fact]
+    public async Task ARevise_OfAnExpiredProduct_ThatLeavesItExpired_KeepsTheDeletedZoneSlug()
+    {
+        // Fresh review M-2: a typo fix on an expired product brings nothing into force, so its stored slugs stand.
+        using var harness = WeatherDeliveryHarness.Create();
+        var id = await harness.IssueAsync(WeatherPayloads.Warning(), "Tornado Warning"); // expires 15:15
+        harness.Jump(TimeSpan.FromHours(2)); // about 16:01
+        await DeleteZoneAsync(harness, harness.ExerciseId, North);
+
+        var revised = await WeatherDeliveryFunnelTests.TryReviseAsync(harness, id, "correction", "Tornado Warning (typo fixed)");
+        var atNow = await WeatherDeliveryFunnelTests.TryReviseAsync(
+            harness, id, "correction", "Tornado Warning (typo fixed again)",
+            payload => payload["expiresScenarioTime"] = harness.Clock.CurrentScenarioTime(harness.ExerciseId)!.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+
+        revised.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", revised.Errors));
+        atNow.Outcome.Should().Be(ContentPublishOutcome.Ok, "an expiry AT now is not in force: " + string.Join("; ", atNow.Errors));
+        (await harness.ItemAsync(id)).Headline.Should().Be("Tornado Warning (typo fixed again)");
+    }
+
+    [Fact]
     public async Task ARevise_OfAnExpiredProduct_IsAllowed_WhileItsZoneIsLive_EvenIfAnotherExerciseDeletedTheSlug()
     {
         using var harness = WeatherDeliveryHarness.Create();

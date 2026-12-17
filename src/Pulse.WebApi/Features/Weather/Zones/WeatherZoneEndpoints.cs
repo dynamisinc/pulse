@@ -28,7 +28,8 @@ using Pulse.WebApi.Features.EngineRuntime;
 /// the exercise → <c>403</c>) and every MUTATION also behind <see cref="EngineCockpitControllerRoleFilter"/> (controllers
 /// only). The staff list (<c>GET /api/weather/zones/staff</c>) is open to any assigned staff role and is not channel-gated,
 /// so zones can be prepared before the channel is switched on. <c>/staff</c> is GET-only and <c>{id:guid}</c> is
-/// PUT/DELETE-only, so they never collide.
+/// PUT/DELETE-only, so they never collide. <c>GET /api/weather/zones/{id:guid}/usage</c> (the products that would block a
+/// delete, by the guard's exact rule) has the staff list's gate: any assigned staff role, not channel-gated.
 /// </para>
 /// <para>
 /// <b>Errors are ProblemDetails</b> with a readable <c>detail</c>; a <c>409</c> carries the zone's current state as the
@@ -46,6 +47,9 @@ public static class WeatherZoneEndpoints
     /// The ProblemDetails extension member carrying, on a refused delete, how many products in force still name the zone.
     /// </summary>
     public const string InForceCountExtension = "inForceCount";
+
+    /// <summary>The staff usage read: the products that would block deleting a zone (story 13 fresh review M-1).</summary>
+    public const string UsageRoute = "/api/weather/zones/{id:guid}/usage";
 
     /// <summary>Maps the <c>/api/weather/zones*</c> routes.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -65,6 +69,7 @@ public static class WeatherZoneEndpoints
             .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
 
         staff.MapGet("/api/weather/zones/staff", ListStaffAsync);
+        staff.MapGet(UsageRoute, UsageAsync);
         controllerOnly.MapPost("/api/weather/zones", CreateAsync);
         controllerOnly.MapPut("/api/weather/zones/{id:guid}", UpdateAsync);
         controllerOnly.MapDelete("/api/weather/zones/{id:guid}", DeleteAsync);
@@ -81,6 +86,12 @@ public static class WeatherZoneEndpoints
         [FromServices] WeatherZoneService service,
         CancellationToken cancellationToken) =>
         ToResult(await service.ListStaffAsync(cancellationToken));
+
+    private static async Task<IResult> UsageAsync(
+        Guid id,
+        [FromServices] WeatherZoneService service,
+        CancellationToken cancellationToken) =>
+        ToResult(await service.UsageAsync(id, cancellationToken));
 
     private static async Task<IResult> CreateAsync(
         WeatherZoneWriteRequest? request,

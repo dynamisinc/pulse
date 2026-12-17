@@ -49,8 +49,11 @@ internal sealed class WeatherZoneHarness : IDisposable
         return (exerciseId, Guid.NewGuid());
     }
 
-    /// <summary>The service as one request in <paramref name="exerciseId"/> as <paramref name="staffUserId"/> would get it.</summary>
-    public WeatherZoneService Service(Guid? exerciseId, Guid? staffUserId)
+    /// <summary>
+    /// The service as one request in <paramref name="exerciseId"/> as <paramref name="staffUserId"/> would get it. With
+    /// <paramref name="clockUnknown"/>, the scenario clock has not started (and the seeded exercise stores no instant).
+    /// </summary>
+    public WeatherZoneService Service(Guid? exerciseId, Guid? staffUserId, bool clockUnknown = false)
     {
         Time.Advance(TimeSpan.FromMilliseconds(10));
         var db = Db(exerciseId);
@@ -61,7 +64,7 @@ internal sealed class WeatherZoneHarness : IDisposable
             new StubCurrentStaffSessionAccessor(staffUserId is { } staff
                 ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = staff }
                 : null),
-            new StubExerciseClock(ScenarioNow),
+            new StubExerciseClock(clockUnknown ? null : ScenarioNow),
             new ExerciseFactsReader(db),
             Time,
             NullLogger<WeatherZoneService>.Instance);

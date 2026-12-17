@@ -23,6 +23,12 @@ using Pulse.WebApi.Features.Weather.Read;
 /// its superseder is retracted, and a disabled outlet can be re-enabled.
 /// </para>
 /// <para>
+/// <b>Not the only line of defence.</b> The rule decides deletes; the alert bar's own backstop is the converger (fresh review
+/// C-1): a product that names no live zone carries no alert. So what this rule cannot see (an expired product un-expired by
+/// a backward jump after its zone was deleted, or a publish committing between this read and the delete's save) does not
+/// put a warning on the bar that the site cannot show.
+/// </para>
+/// <para>
 /// <b>Bounded.</b> ONE query, over the same expiry source as the site (<see cref="WeatherCandidateQueries.ProductSource"/>:
 /// on SQL Server a <c>JSON_VALUE</c> safe superset of "not expired"), composed under the central exercise + soft-delete
 /// filter, selecting four columns. The exact expiry rule (<see cref="WeatherCandidateQueries.KeepProductRow"/>) and the
@@ -54,7 +60,7 @@ internal static class WeatherZoneUsage
             .Where(item => item.ChannelId == ChannelVocabulary.Weather
                 && item.Kind == ChannelVocabulary.KindWeatherProduct
                 && UsingStatuses.Contains(item.Status))
-            .Select(item => new { item.Headline, item.Status, item.PayloadJson })
+            .Select(item => new { item.Id, item.Headline, item.Status, item.PayloadJson })
             .ToListAsync(cancellationToken);
 
         return rows
@@ -63,15 +69,20 @@ internal static class WeatherZoneUsage
             .Where(pair => pair.Stored is not null
                 && WeatherKindSupport.StoredZoneSlugs(pair.Stored).Contains(zoneSlug))
             .Select(pair => new WeatherZoneUser(
+                pair.Row.Id,
                 pair.Row.Headline,
                 pair.Row.Status,
-                pair.Stored!.TryGetPropertyValue("productType", out var type) && type is System.Text.Json.Nodes.JsonValue value
-                    && value.TryGetValue<string>(out var text) ? text : null))
+                Text(pair.Stored!, "productType"),
+                WeatherSiteResolver.TryInstant(Text(pair.Stored!, "expiresScenarioTime"), out var expires) ? expires : null))
             .OrderBy(user => StatusRank(user.Status))
             .ThenBy(user => WeatherSiteResolver.SeverityRank(user.ProductType ?? string.Empty))
             .ThenBy(user => user.Headline, StringComparer.Ordinal)
             .ToList();
     }
+
+    private static string? Text(System.Text.Json.Nodes.JsonObject stored, string key) =>
+        stored.TryGetPropertyValue(key, out var node) && node is System.Text.Json.Nodes.JsonValue value
+            && value.TryGetValue<string>(out var text) ? text : null;
 
     /// <summary>Published first, then scheduled, then drafts.</summary>
     private static int StatusRank(string status) => status switch
@@ -82,8 +93,10 @@ internal static class WeatherZoneUsage
     };
 }
 
-/// <summary>A product that still uses a zone, as the delete refusal names it.</summary>
+/// <summary>A product that still uses a zone, as the delete refusal and the usage read name it.</summary>
+/// <param name="Id">The content item id.</param>
 /// <param name="Headline">The product's headline.</param>
 /// <param name="Status">Its status: <c>draft</c>, <c>scheduled</c> or <c>published</c>.</param>
 /// <param name="ProductType">The stored <c>productType</c> (<see cref="WeatherVocabulary.ProductTypes"/>), when readable.</param>
-internal sealed record WeatherZoneUser(string Headline, string Status, string? ProductType);
+/// <param name="Expires">The stored expiry, when it reads.</param>
+internal sealed record WeatherZoneUser(Guid Id, string Headline, string Status, string? ProductType, DateTimeOffset? Expires);

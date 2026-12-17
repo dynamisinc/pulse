@@ -308,6 +308,53 @@ public sealed class WeatherZoneEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task TheUsageRead_RefusesParticipants401_UnassignedStaff403_ServesAnyRole_IsNotChannelGated_And404sForeignIds()
+    {
+        await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
+        var seeded = await host.SeedExerciseAsync(enabledChannels: "social,news,press");
+        var elsewhere = await host.SeedExerciseAsync();
+        var evaluator = await host.AddStaffAsync(seeded.ExerciseId, "evaluator");
+        var zone = await host.AddZoneAsync(seeded.ExerciseId, "kestrel-county-north", isDefault: true);
+        var foreign = await host.AddZoneAsync(elsewhere.ExerciseId, "kestrel-county-north", isDefault: true);
+        var t0 = WeatherReadRows.T0;
+        await using (var db = host.Db(seeded.ExerciseId))
+        {
+            var outlet = WeatherReadRows.Outlet(seeded.ExerciseId, WeatherReadHarness.OutletSlug);
+            db.Outlets.Add(outlet);
+            db.ContentItems.Add(WeatherReadRows.Item(
+                seeded.ExerciseId, outlet.Id, "weather_product",
+                WeatherReadRows.Product("warning", ["kestrel-county-north"], t0.AddMinutes(-10), t0.AddHours(1)),
+                "tor-1", t0.AddMinutes(-10), status: "draft", headline: "Tornado Warning"));
+            await db.SaveChangesAsync();
+        }
+
+        var path = $"/api/weather/zones/{zone.Id}/usage";
+
+        host.ActAs(seeded.ExerciseId, staffUserId: null);
+        (await host.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a participant session is not staff");
+
+        host.ActAs(seeded.ExerciseId, elsewhere.StaffUserId);
+        (await host.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden, "staff not assigned to the exercise");
+
+        foreach (var staff in new[] { seeded.StaffUserId, evaluator })
+        {
+            host.ActAs(seeded.ExerciseId, staff);
+            using var response = await host.GetAsync(path);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, "any assigned staff role reads, with the weather channel off");
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            json.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal("count", "items", "truncated");
+            json.RootElement.GetProperty("count").GetInt32().Should().Be(1);
+            var item = json.RootElement.GetProperty("items").EnumerateArray().Should().ContainSingle().Subject;
+            item.EnumerateObject().Select(p => p.Name).Should().Equal("id", "headline", "status", "expiresScenarioTime");
+            item.GetProperty("status").GetString().Should().Be("draft");
+        }
+
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        (await host.GetAsync($"/api/weather/zones/{foreign.Id}/usage")).StatusCode.Should().Be(HttpStatusCode.NotFound, "another exercise's zone");
+        (await host.GetAsync($"/api/weather/zones/{Guid.NewGuid()}/usage")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [RequiresDockerFact]
     public async Task AddingTheDefaultWeatherOutlet_CreatesNoZone()
     {
         await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);

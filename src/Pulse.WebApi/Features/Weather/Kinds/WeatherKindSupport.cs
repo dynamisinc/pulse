@@ -165,17 +165,24 @@ internal static class WeatherKindSupport
     /// The slugs a revise may keep even though their zone was soft-deleted (story 01: "a zone soft-deleted after publish never
     /// invalidates the published item", read as the item STANDING, story 13 cold review). <paramref name="stored"/> is the
     /// published, unretracted item's payload (<see cref="StoredPayloadAsync"/>). A forecast keeps its stored slugs. A product
-    /// keeps them only while it is still in force, i.e. its stored expiry is after scenario now (the site's now rule; with no
-    /// known now the site treats it as active, so it keeps them); an expired product, or one whose stored expiry does not
-    /// read, keeps none, so a revise that brings it back into force must name live zones.
+    /// keeps them when the revise brings nothing (back) into force: while it is still in force (its stored expiry is after
+    /// scenario now, the site's now rule; with no known now the site treats it as active, so it keeps them), or when the
+    /// REVISED expiry is at or before now (fresh review M-2: a typo fix on an expired product stays expired). Otherwise (an
+    /// expired product, or one whose stored expiry does not read, revised to expire in the future) it keeps none, so the
+    /// revise must name live zones.
     /// </summary>
     /// <param name="context">The validation context.</param>
     /// <param name="stored">The stored payload, or null.</param>
     /// <param name="requireUnexpired">True for a <c>weather_product</c> (it has an expiry and raises alerts).</param>
+    /// <param name="revisedExpires">The revised payload's <c>expiresScenarioTime</c> text (products only), or null.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The grandfathered slugs (possibly none).</returns>
     public static async Task<IReadOnlySet<string>> GrandfatheredZoneSlugsAsync(
-        PayloadValidationContext context, JsonObject? stored, bool requireUnexpired, CancellationToken cancellationToken)
+        PayloadValidationContext context,
+        JsonObject? stored,
+        bool requireUnexpired,
+        string? revisedExpires,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (stored is null || !requireUnexpired)
@@ -187,14 +194,14 @@ internal static class WeatherKindSupport
             && node is JsonValue value && value.GetValueKind() == JsonValueKind.String
                 ? value.GetValue<string>()
                 : null;
-        if (!WeatherSiteResolver.TryInstant(expiresText, out var expires))
-        {
-            return new HashSet<string>(StringComparer.Ordinal);
-        }
-
         var now = await WeatherCandidateLoader.ScenarioNowAsync(
             context.Services.GetService<IExerciseClock>(), new ExerciseFactsReader(context.Db), context.ExerciseId, cancellationToken);
-        return now is null || expires > now ? StoredZoneSlugs(stored) : new HashSet<string>(StringComparer.Ordinal);
+
+        var standing = WeatherSiteResolver.TryInstant(expiresText, out var expires) && (now is null || expires > now);
+        var staysExpired = now is { } at
+            && WeatherSiteResolver.TryInstant(revisedExpires, out var revised)
+            && revised <= at;
+        return standing || staysExpired ? StoredZoneSlugs(stored) : new HashSet<string>(StringComparer.Ordinal);
     }
 
     /// <summary>The zone slugs a stored weather payload references (<c>zoneSlugs</c> or <c>zoneSlug</c>).</summary>

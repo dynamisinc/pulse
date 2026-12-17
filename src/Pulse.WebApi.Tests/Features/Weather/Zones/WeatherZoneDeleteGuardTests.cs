@@ -262,6 +262,122 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
         root.TryGetProperty(WeatherZoneEndpoints.ConflictItemExtension, out _).Should().BeTrue();
     }
 
+    // ---- L-4: the branches that make a product block --------------------------------------------------
+
+    [Fact]
+    public async Task AProductWhoseStoredExpiryDoesNotRead_Blocks()
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        var payload = WeatherReadRows.Product("warning", ["north"], Now.AddHours(-3), Now.AddHours(-2));
+        payload["expiresScenarioTime"] = "not an instant";
+        AddItem(exercise, AddOutlet(exercise), ChannelVocabulary.KindWeatherProduct, payload, "tor-x", Now.AddHours(-3));
+
+        var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
+
+        result.InForceCount.Should().Be(1, "an expiry that cannot be read is never assumed past");
+    }
+
+    [Fact]
+    public async Task WithNoKnownScenarioNow_EvenAnExpiredLookingProductBlocks()
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        AddProduct(exercise, AddOutlet(exercise), "tor-old", ["north"], effective: Now.AddHours(-3), expires: Now.AddHours(-2));
+
+        var unknown = await _harness.Service(exercise, staff, clockUnknown: true).DeleteAsync(north.Id, north.Version);
+        var known = await _harness.Service(exercise, staff).UsageAsync(north.Id);
+
+        unknown.InForceCount.Should().Be(1, "with no scenario now nothing can be called expired");
+        known.Value!.Count.Should().Be(0, "control: with the clock known the same product has expired");
+    }
+
+    // ---- M-1: the usage read is the guard's rule on the wire ------------------------------------------
+
+    [Fact]
+    public async Task TheUsageRead_MatchesTheDeleteGuard_ItemForItem_InTheSameOrder()
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        _harness.AddZone(exercise, "harbor", sortOrder: 2);
+        var outlet = AddOutlet(exercise);
+        AddProduct(exercise, outlet, "d-1", ["north"], status: ChannelVocabulary.StatusDraft, headline: "Flood Watch");
+        AddProduct(exercise, outlet, "w-1", ["north", "harbor"], headline: "Tornado Warning");
+        AddProduct(exercise, outlet, "later", ["north"], headline: "Later Warning", published: Now.AddHours(1),
+            effective: Now.AddHours(1), expires: Now.AddHours(2));
+        AddProduct(exercise, outlet, "exp", ["north"], headline: "Expired", effective: Now.AddHours(-3), expires: Now.AddHours(-1));
+        AddProduct(exercise, outlet, "ret", ["north"], headline: "Retracted", status: ChannelVocabulary.StatusRetracted);
+        AddProduct(exercise, outlet, "other", ["harbor"], headline: "Harbor only");
+        AddItem(exercise, outlet, ChannelVocabulary.KindForecast, WeatherReadRows.Forecast("north", 60), "fc", Now.AddMinutes(-5));
+
+        var usage = (await _harness.Service(exercise, staff).UsageAsync(north.Id)).Value!;
+        var refused = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
+
+        usage.Count.Should().Be(3).And.Be(refused.InForceCount, "the same rule, the same count");
+        usage.Truncated.Should().BeFalse();
+        usage.Items.Select(item => (item.Headline, item.Status)).Should().Equal(
+            ("Later Warning", "published"), ("Tornado Warning", "published"), ("Flood Watch", "draft"));
+        usage.Items[1].ExpiresScenarioTime.Should().Be(Now.AddHours(1).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        usage.Items.Select(item => Guid.TryParse(item.Id, out var parsed)).Should().OnlyContain(ok => ok);
+        refused.Message.Should().StartWith("3 products still use this zone (Later Warning; Tornado Warning; Flood Watch (draft)).");
+    }
+
+    [Fact]
+    public async Task TheUsageRead_IsZero_WhenTheDeleteWouldSucceed()
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        AddProduct(exercise, AddOutlet(exercise), "ret", ["north"], status: ChannelVocabulary.StatusRetracted);
+
+        var usage = (await _harness.Service(exercise, staff).UsageAsync(north.Id)).Value!;
+
+        usage.Count.Should().Be(0);
+        usage.Items.Should().BeEmpty();
+        (await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version)).Outcome.Should().Be(WeatherZoneOutcome.Deleted);
+    }
+
+    [Fact]
+    public async Task TheUsageRead_IsCapped_AndSaysSo_WhileCountStaysFull()
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        var outlet = AddOutlet(exercise);
+        for (var i = 0; i < WeatherZoneService.UsageItemCap + 2; i++)
+        {
+            AddProduct(exercise, outlet, $"d-{i:D2}", ["north"], status: ChannelVocabulary.StatusDraft, headline: $"Draft {i:D2}");
+        }
+
+        var usage = (await _harness.Service(exercise, staff).UsageAsync(north.Id)).Value!;
+
+        usage.Count.Should().Be(WeatherZoneService.UsageItemCap + 2);
+        usage.Items.Should().HaveCount(WeatherZoneService.UsageItemCap);
+        usage.Truncated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheUsageRead_IsExerciseScoped_AndAnUnknownDeletedOrForeignZoneIsTheOne404()
+    {
+        var (exerciseA, staffA) = _harness.NewExercise();
+        var (exerciseB, staffB) = _harness.NewExercise();
+        var northA = _harness.AddZone(exerciseA, "north", isDefault: true);
+        var northB = _harness.AddZone(exerciseB, "north", isDefault: true);
+        var gone = _harness.AddZone(exerciseA, "gone", sortOrder: 2, deleted: true);
+        AddProduct(exerciseB, AddOutlet(exerciseB), "tor-b", ["north"]);
+
+        (await _harness.Service(exerciseA, staffA).UsageAsync(northA.Id)).Value!.Count.Should().Be(0, "B's product is invisible from A");
+        (await _harness.Service(exerciseB, staffB).UsageAsync(northB.Id)).Value!.Count.Should().Be(1);
+        foreach (var id in new[] { northB.Id, gone.Id, Guid.NewGuid() })
+        {
+            var result = await _harness.Service(exerciseA, staffA).UsageAsync(id);
+            result.Outcome.Should().Be(WeatherZoneOutcome.NotFound);
+            result.Message.Should().Be(WeatherZoneResult.NotFoundMessage, "indistinguishable from unknown (XC-001)");
+        }
+
+        (await _harness.Service(exerciseA, staffUserId: null).UsageAsync(northA.Id)).Outcome.Should().Be(
+            WeatherZoneOutcome.ScopeUnresolved, "no staff session: fail closed");
+        (await _harness.Service(null, staffA).UsageAsync(northA.Id)).Outcome.Should().Be(WeatherZoneOutcome.ScopeUnresolved);
+    }
+
     private static async Task<(int Status, JsonElement Root)> ExecuteAsync(IResult result)
     {
         await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
