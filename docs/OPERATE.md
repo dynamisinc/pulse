@@ -614,6 +614,26 @@ an ordinary exercise image. The uploaded template images stay in the container u
 them; they are harmless and can be deleted by hand. EF generates the rollback script with
 `dotnet ef migrations script 20261217142550_PersonaTemplateAvatars 20261216210733_PersonaTemplatesAndArchive --project src/Pulse.WebApi`.
 
+### PersonaCasts (#54): deploy and rollback
+
+Casts (persona-management story 02). Creates two tables. `PersonaCasts` holds an organization's named casts (unique
+`IX_PersonaCasts_OrganizationId_Name`, case-insensitive under the database collation, archived casts included).
+`PersonaCastMembers` holds each cast's templates in order (key `CastId` + `PersonaTemplateId`; both foreign keys
+Restrict, the house rule, because casts and templates are only archived, never deleted). Additive only: no existing table, column or row
+changes, and nothing is backfilled. New routes: `GET/POST /api/staff/persona-casts`, `GET/PATCH
+/api/staff/persona-casts/{id}`, `POST /api/staff/persona-casts/{id}/archive` and `/restore`, and the exercise-scoped
+`POST /api/staff/personas/seed-cast` (build and staged only). A seed writes one `org.persona.cast-seeded` org-audit row,
+plus one `org.persona.castable-changed` row (reason `seed`) per persona put into the AI cast.
+
+**Deploy.** The migration only creates the two tables, so it takes no lock on any existing table. The old process on
+the new schema is harmless: it ignores both tables. Deploy the backend first, then the frontend from the same merge. A
+new bundle against the old backend gets `404` from the cast routes and the seed route.
+
+**Rollback.** Forward-fix is preferred. `Down` drops both tables, so every cast is lost; templates are untouched.
+Personas already seeded stay as ordinary exercise personas (they point only at their template, never at a cast). EF
+generates the rollback script with
+`dotnet ef migrations script 20261217225739_PersonaCasts 20261217142550_PersonaTemplateAvatars --project src/Pulse.WebApi`.
+
 ### Avatar library drop-in folder (#57)
 
 The bundled avatar library ships with the API in `AvatarLibrary/{personaType}/` next to the app (in the repo,
