@@ -107,7 +107,8 @@ silhouette or monogram when there is no URL or the image fails to load).
   persona type, the persona's own type first) that calls `copy` and reports the new media id like an upload.
 - The template editor (`features/personaLibrary`) gains an avatar field: pick from the library or upload an image.
 - The org monogram stays the fallback for org personas; nothing in `Avatar.tsx` changes.
-- Mock mode: the library is served from `public/mock-media/avatar-library/` (the same PNGs), and the mocks mirror
+- Mock mode: the library is served from `public/mock-media/avatar-library/` (the generated SVG sources, loaded only as
+  `<img>` sources, so no script runs), and the mocks mirror
   the server's texts.
 
 ### Migration
