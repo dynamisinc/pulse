@@ -13,12 +13,14 @@
  *    polite loading line. They report the live slugs through `useZoneSlugs` for validation.
  */
 
+import { useState } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faMapLocationDot, faRotateRight } from '@fortawesome/free-solid-svg-icons'
 import { ContentButton } from '@/features/controller/content/ContentButton'
 import { WEATHER_LIMITS, type WeatherZoneDto } from '@/features/weather/contract'
 import type { UseZonesResult } from '../../hooks/useZones'
+import { ZoneAdminDialog } from '../zones/ZoneAdminDialog'
 import { NativeSelect } from './NativeSelect'
 import { ProblemText } from './FieldProblem'
 
@@ -33,6 +35,7 @@ export const ADD_ZONE_FIRST =
   'There are no weather zones yet. Add a zone first: a product or forecast needs at least one.'
 
 function ZoneState({ zones }: { readonly zones: UseZonesResult }) {
+  const [managing, setManaging] = useState(false)
   if (zones.status === 'loading') {
     return <Box role="status" sx={{ fontSize: 13 }}>Loading zones</Box>
   }
@@ -48,12 +51,20 @@ function ZoneState({ zones }: { readonly zones: UseZonesResult }) {
   if ((zones.zones ?? []).length === 0) {
     return (
       <Box
-        role="status"
         data-testid="weather-add-zone-first"
-        sx={{ display: 'flex', gap: 1, alignItems: 'center', fontSize: 13 }}
+        sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}
       >
-        <FontAwesomeIcon icon={faMapLocationDot} aria-hidden="true" />
-        {ADD_ZONE_FIRST}
+        <Box role="status" sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          <FontAwesomeIcon icon={faMapLocationDot} aria-hidden="true" />
+          {ADD_ZONE_FIRST}
+        </Box>
+        <ContentButton
+          label="Manage zones"
+          icon={faMapLocationDot}
+          testId="weather-manage-zones"
+          onClick={() => setManaging(true)}
+        />
+        {managing ? <ZoneAdminDialog onClose={() => setManaging(false)} /> : null}
       </Box>
     )
   }

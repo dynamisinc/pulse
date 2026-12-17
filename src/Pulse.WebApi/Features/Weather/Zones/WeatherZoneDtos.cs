@@ -127,3 +127,45 @@ public sealed record WeatherZoneWriteRequest
     [JsonPropertyName("version")]
     public int? Version { get; init; }
 }
+
+/// <summary>
+/// <c>GET /api/weather/zones/{id}/usage</c> (story 13 fresh review M-1): the products that would block deleting the zone, by
+/// the delete guard's EXACT rule (<see cref="WeatherZoneUsage"/>), so the staff UI shows what the server will decide.
+/// </summary>
+public sealed record WeatherZoneUsageDto
+{
+    /// <summary>How many products use the zone (the delete guard's <c>inForceCount</c>; 0 = the delete is allowed).</summary>
+    [JsonPropertyName("count")]
+    public required int Count { get; init; }
+
+    /// <summary>
+    /// The first <see cref="WeatherZoneService.UsageItemCap"/> of them, most relevant first: published, then scheduled, then
+    /// drafts; within each, warning, watch, advisory; then headline.
+    /// </summary>
+    [JsonPropertyName("items")]
+    public required IReadOnlyList<WeatherZoneUsageItemDto> Items { get; init; }
+
+    /// <summary>Whether <see cref="Items"/> was capped (<see cref="Count"/> is always the full count).</summary>
+    [JsonPropertyName("truncated")]
+    public required bool Truncated { get; init; }
+}
+
+/// <summary>One product that uses a zone (staff-only: the zone admin surface).</summary>
+public sealed record WeatherZoneUsageItemDto
+{
+    /// <summary>The content item id.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>The product's headline.</summary>
+    [JsonPropertyName("headline")]
+    public required string Headline { get; init; }
+
+    /// <summary><c>draft</c>, <c>scheduled</c> or <c>published</c>.</summary>
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+
+    /// <summary>The stored expiry (scenario time, ISO-8601 round-trip), or null when it does not read.</summary>
+    [JsonPropertyName("expiresScenarioTime")]
+    public string? ExpiresScenarioTime { get; init; }
+}

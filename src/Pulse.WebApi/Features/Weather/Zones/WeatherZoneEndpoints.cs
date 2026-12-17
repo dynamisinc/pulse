@@ -28,17 +28,28 @@ using Pulse.WebApi.Features.EngineRuntime;
 /// the exercise → <c>403</c>) and every MUTATION also behind <see cref="EngineCockpitControllerRoleFilter"/> (controllers
 /// only). The staff list (<c>GET /api/weather/zones/staff</c>) is open to any assigned staff role and is not channel-gated,
 /// so zones can be prepared before the channel is switched on. <c>/staff</c> is GET-only and <c>{id:guid}</c> is
-/// PUT/DELETE-only, so they never collide.
+/// PUT/DELETE-only, so they never collide. <c>GET /api/weather/zones/{id:guid}/usage</c> (the products that would block a
+/// delete, by the guard's exact rule) has the staff list's gate: any assigned staff role, not channel-gated.
 /// </para>
 /// <para>
 /// <b>Errors are ProblemDetails</b> with a readable <c>detail</c>; a <c>409</c> carries the zone's current state as the
-/// top-level <c>item</c> extension when it exists. A taken slug (live or soft-deleted) is a <c>409</c>.
+/// top-level <c>item</c> extension when it exists. A taken slug (live or soft-deleted) is a <c>409</c>. A delete refused
+/// while published products in force still name the zone is a <c>409</c> with <c>item</c> and the top-level
+/// <c>inForceCount</c> extension (an integer, at least 1).
 /// </para>
 /// </remarks>
 public static class WeatherZoneEndpoints
 {
     /// <summary>The ProblemDetails extension member carrying the current zone on a <c>409</c>.</summary>
     public const string ConflictItemExtension = "item";
+
+    /// <summary>
+    /// The ProblemDetails extension member carrying, on a refused delete, how many products in force still name the zone.
+    /// </summary>
+    public const string InForceCountExtension = "inForceCount";
+
+    /// <summary>The staff usage read: the products that would block deleting a zone (story 13 fresh review M-1).</summary>
+    public const string UsageRoute = "/api/weather/zones/{id:guid}/usage";
 
     /// <summary>Maps the <c>/api/weather/zones*</c> routes.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -58,6 +69,7 @@ public static class WeatherZoneEndpoints
             .AddEndpointFilter<EngineCockpitControllerRoleFilter>();
 
         staff.MapGet("/api/weather/zones/staff", ListStaffAsync);
+        staff.MapGet(UsageRoute, UsageAsync);
         controllerOnly.MapPost("/api/weather/zones", CreateAsync);
         controllerOnly.MapPut("/api/weather/zones/{id:guid}", UpdateAsync);
         controllerOnly.MapDelete("/api/weather/zones/{id:guid}", DeleteAsync);
@@ -74,6 +86,12 @@ public static class WeatherZoneEndpoints
         [FromServices] WeatherZoneService service,
         CancellationToken cancellationToken) =>
         ToResult(await service.ListStaffAsync(cancellationToken));
+
+    private static async Task<IResult> UsageAsync(
+        Guid id,
+        [FromServices] WeatherZoneService service,
+        CancellationToken cancellationToken) =>
+        ToResult(await service.UsageAsync(id, cancellationToken));
 
     private static async Task<IResult> CreateAsync(
         WeatherZoneWriteRequest? request,
@@ -96,7 +114,7 @@ public static class WeatherZoneEndpoints
         ToResult(await service.DeleteAsync(id, version, cancellationToken));
 
     /// <summary>Maps a service result onto exactly one status: fail closed, never a default/empty <c>200</c>.</summary>
-    private static IResult ToResult<TValue>(WeatherZoneResult<TValue> result)
+    internal static IResult ToResult<TValue>(WeatherZoneResult<TValue> result)
         where TValue : class => result.Outcome switch
         {
             WeatherZoneOutcome.Ok when result.Value is { } value => Results.Json(value),
@@ -108,10 +126,26 @@ public static class WeatherZoneEndpoints
             WeatherZoneOutcome.Conflict => Results.Problem(
                 detail: result.Message,
                 statusCode: StatusCodes.Status409Conflict,
-                extensions: result.CurrentItem is null
-                    ? null
-                    : new Dictionary<string, object?> { [ConflictItemExtension] = result.CurrentItem }),
+                extensions: ConflictExtensions(result)),
             WeatherZoneOutcome.ScopeUnresolved => Results.Unauthorized(),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
+
+    /// <summary>The <c>409</c> extensions: <c>item</c> when the zone exists, <c>inForceCount</c> on a refused delete.</summary>
+    private static Dictionary<string, object?>? ConflictExtensions<TValue>(WeatherZoneResult<TValue> result)
+        where TValue : class
+    {
+        var extensions = new Dictionary<string, object?>();
+        if (result.CurrentItem is not null)
+        {
+            extensions[ConflictItemExtension] = result.CurrentItem;
+        }
+
+        if (result.InForceCount is { } inForceCount)
+        {
+            extensions[InForceCountExtension] = inForceCount;
+        }
+
+        return extensions.Count == 0 ? null : extensions;
+    }
 }

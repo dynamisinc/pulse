@@ -20,7 +20,7 @@ export function useStaffZones(): UseZonesResult {
   const { exerciseId } = useExerciseContext()
   const { data, isError, isFetching, error, refetch } = useQuery({
     queryKey: [...weatherReadKey(exerciseId), 'staff-zones'],
-    queryFn: ({ signal }) => fetchStaffZones(signal),
+    queryFn: ({ signal }) => fetchStaffZones(signal, exerciseId),
   })
   let status: UseZonesResult['status'] = 'loading'
   if (data !== undefined) status = 'ready'

@@ -1,6 +1,6 @@
 # Story: Staff timeline read model and issue-update helper
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review (built on `claude/weather-05-timeline-api`)
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Built (merged to main, PR #958)
 **Requirements:** WX-002, WX-003, WX-012  ·  **Design decisions:** D4-011  ·  **Issue:** #756
 **Stack:** backend  ·  **World:** staff  ·  **Wave:** 4  ·  **Effort:** S
 

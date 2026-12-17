@@ -24,8 +24,11 @@ function toZone(value: unknown): WeatherZoneDto | null {
 }
 
 /** The exercise's live zones, in the server's display order, as participant-shaped zones. */
-export async function fetchStaffZones(signal?: AbortSignal): Promise<readonly WeatherZoneDto[]> {
-  const response = await api.get<unknown>('/weather/zones/staff', withWeatherMock({ signal }))
+export async function fetchStaffZones(
+  signal?: AbortSignal,
+  mockExerciseId?: string,
+): Promise<readonly WeatherZoneDto[]> {
+  const response = await api.get<unknown>('/weather/zones/staff', withWeatherMock({ signal }, mockExerciseId))
   const body = response.data
   const list = typeof body === 'object' && body !== null
     ? (body as Record<string, unknown>).zones

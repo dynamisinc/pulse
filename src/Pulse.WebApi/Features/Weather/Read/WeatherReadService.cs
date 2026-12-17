@@ -1,9 +1,7 @@
 namespace Pulse.WebApi.Features.Weather.Read;
 
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
-using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -213,60 +211,25 @@ public sealed class WeatherReadService
             return (ContentReadOutcome.NotFound, null);
         }
 
-        var now = _clock.CurrentScenarioTime(exerciseId)
-            ?? (await _exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
+        var loader = Loader();
+        var now = await loader.ScenarioNowAsync(exerciseId, cancellationToken);
 
         // (1) Everything in force or pending: never bounded by a count. With no known now, every product.
-        var productRows = (await ReadRowsAsync(
-                WeatherCandidateQueries.ProductSource(_db, now), ChannelVocabulary.KindWeatherProduct, now, take: null, cancellationToken))
-            .Where(row => WeatherCandidateQueries.KeepProductRow(row.PayloadJson, now))
-            .ToList();
-        var loaded = productRows.Select(row => row.Id).ToHashSet();
+        var loaded = new HashSet<Guid>();
+        var listed = await loader.InForceProductsAsync(now, loaded, cancellationToken);
 
         // (2) Site only: recent products for the historic context (already all loaded when now is unknown).
-        if (includeHistory && now is not null)
+        if (includeHistory && now is { } at)
         {
-            productRows.AddRange((await ReadRowsAsync(
-                    _db.ContentItems, ChannelVocabulary.KindWeatherProduct, now, MaxRecentProducts, cancellationToken))
-                .Where(row => loaded.Add(row.Id)));
+            listed.AddRange(await loader.RecentProductsAsync(at, MaxRecentProducts, loaded, cancellationToken));
         }
-
-        var listed = productRows
-            .Select(ToCandidate)
-            .Select(source => ReadOrLog(source, WeatherSiteResolver.ReadProduct))
-            .OfType<WeatherProductCandidate>()
-            .ToList();
 
         // (3) Every superseder of a loaded product, and only those: no count bound, so a product in force can never be shown
         // current while its superseder exists (already all loaded when now is unknown).
-        var supersedersOnly = new List<WeatherProductCandidate>();
-        if (now is not null && listed.Count > 0)
-        {
-            var permalinks = listed.Select(product => product.Source.Permalink).ToHashSet(StringComparer.Ordinal);
-            supersedersOnly = (await ReadRowsAsync(
-                    WeatherCandidateQueries.SupersederSource(_db, permalinks), ChannelVocabulary.KindWeatherProduct, now, take: null, cancellationToken))
-                .Where(row => !loaded.Contains(row.Id) && WeatherCandidateQueries.IsSupersederOf(row.PayloadJson, permalinks))
-                .Select(ToCandidate)
-                .Select(source => ReadOrLog(source, WeatherSiteResolver.ReadProduct))
-                .OfType<WeatherProductCandidate>()
-                .ToList();
-        }
+        var supersedersOnly = await loader.SupersedersOfAsync(now, listed, loaded, cancellationToken);
 
-        // (4) This zone's forecasts only. In SQL the zone filter precedes the probe bound; in memory it is applied here, before
-        // the same bound, so both providers read the same rows.
-        var sqlFilters = WeatherCandidateQueries.UsesSqlJsonFilters(_db);
-        var forecasts = (await ReadRowsAsync(
-                WeatherCandidateQueries.ForecastSource(_db, selected.Slug),
-                ChannelVocabulary.KindForecast,
-                now,
-                sqlFilters ? ForecastProbe : null,
-                cancellationToken))
-            .Where(row => WeatherCandidateQueries.IsForecastForZone(row.PayloadJson, selected.Slug))
-            .Take(ForecastProbe)
-            .Select(ToCandidate)
-            .Select(source => ReadOrLog(source, WeatherSiteResolver.ReadForecast))
-            .OfType<WeatherForecastCandidate>()
-            .ToList();
+        // (4) This zone's forecasts only, the newest ForecastProbe.
+        var forecasts = await loader.ForecastsAsync(selected.Slug, now, ForecastProbe, cancellationToken);
         var products = WeatherSiteResolver.ResolveStates(listed, supersedersOnly, now);
 
         return (ContentReadOutcome.Ok, new Snapshot(
@@ -277,150 +240,8 @@ public sealed class WeatherReadService
             WeatherSiteResolver.ForZone(products, selected.Slug)));
     }
 
-    /// <summary>
-    /// ONE query: PUBLISHED items of <paramref name="kind"/> from <paramref name="source"/> at or before <paramref name="now"/>
-    /// (unbounded when unknown) in ENABLED weather outlets, newest first (database order; the meaningful final order is
-    /// <see cref="WeatherSiteResolver.NewestFirst"/>), participant-safe columns only, at most <paramref name="take"/>.
-    /// </summary>
-    private async Task<List<ItemRow>> ReadRowsAsync(
-        IQueryable<ContentItem> source, string kind, DateTimeOffset? now, int? take, CancellationToken cancellationToken)
-    {
-        var query =
-            from item in source.AsNoTracking()
-            join outlet in _db.Outlets.AsNoTracking() on item.OutletId equals outlet.Id
-            where item.ChannelId == ChannelVocabulary.Weather
-                && item.Kind == kind
-                && item.Status == ChannelVocabulary.StatusPublished
-                && item.PublishedScenarioTime != null
-                && outlet.ChannelId == ChannelVocabulary.Weather
-                && outlet.Enabled
-            select new { item, outlet };
-
-        if (now is { } bound)
-        {
-            query = query.Where(row => row.item.PublishedScenarioTime <= bound);
-        }
-
-        query = query
-            .OrderByDescending(row => row.item.PublishedScenarioTime)
-            .ThenByDescending(row => row.item.CreatedScenarioTime)
-            .ThenBy(row => row.item.Id);
-        if (take is { } limit)
-        {
-            query = query.Take(limit);
-        }
-
-        return await query
-            .Select(row => new ItemRow(
-                row.item.Id,
-                row.item.Kind,
-                row.item.OutletId,
-                row.item.Slug,
-                row.item.Headline,
-                row.item.Dek,
-                row.item.Kicker,
-                row.item.Category,
-                row.item.HeroMediaId,
-                row.item.PayloadJson,
-                row.item.PublishedScenarioTime!.Value,
-                row.item.CreatedScenarioTime,
-                row.item.UpdatedScenarioTime,
-                row.item.FeaturedRank != null,
-                row.outlet.ChannelId,
-                row.outlet.Slug,
-                row.outlet.Name,
-                row.outlet.SkinKey))
-            .ToListAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// A detached, participant-safe stand-in for the projector (which reads only these columns, <c>PayloadJson</c> included,
-    /// for <c>summary.payload</c>) and the candidate's one payload projection. The staff-only columns were never selected; the
-    /// required ones are filled with inert values nothing downstream reads.
-    /// </summary>
-    private WeatherSiteCandidate ToCandidate(ItemRow row)
-    {
-        var outlet = new Outlet
-        {
-            Id = row.OutletId,
-            ChannelId = row.OutletChannelId,
-            Slug = row.OutletSlug,
-            Name = row.OutletName,
-            SkinKey = row.OutletSkinKey,
-            Enabled = true,
-        };
-        var item = new ContentItem
-        {
-            Id = row.Id,
-            ChannelId = ChannelVocabulary.Weather,
-            Kind = row.Kind,
-            OutletId = row.OutletId,
-            Slug = row.Slug,
-            Status = ChannelVocabulary.StatusPublished,
-            Headline = row.Headline,
-            Dek = row.Dek,
-            Kicker = row.Kicker,
-            Category = row.Category,
-            HeroMediaId = row.HeroMediaId,
-            PayloadJson = row.PayloadJson,
-            PublishedScenarioTime = row.Published,
-            UpdatedScenarioTime = row.UpdatedScenarioTime,
-            FeaturedRank = row.Featured ? 0 : null,
-            CreatedScenarioTime = row.Created,
-            CreatedWallClock = default,
-            Origin = string.Empty,
-            ActingHumanId = string.Empty,
-        };
-
-        return new WeatherSiteCandidate(
-            item,
-            outlet,
-            ContentPermalinks.Build(ChannelVocabulary.Weather, outlet.Slug, item.Slug),
-            row.Published,
-            ParticipantPayloadProjection.Project(_descriptors, item, _logger));
-    }
-
-    /// <summary>
-    /// Reads one candidate; a row whose projection does not read as the contract shape is dropped (fail closed) and logged
-    /// as a warning with its id and kind only, never payload content. Each row is read once per request, so once per item.
-    /// </summary>
-    private T? ReadOrLog<T>(WeatherSiteCandidate source, Func<WeatherSiteCandidate, T?> read)
-        where T : class
-    {
-        var candidate = read(source);
-        if (candidate is null)
-        {
-            LogDropped(_logger, source.Item.Id, source.Item.Kind, null);
-        }
-
-        return candidate;
-    }
-
-    private static readonly Action<ILogger, Guid, string, Exception?> LogDropped = LoggerMessage.Define<Guid, string>(
-        LogLevel.Warning,
-        new EventId(7540, "WeatherReadRowDropped"),
-        "Weather read dropped content item {ItemId} of kind {Kind}: its participant projection does not read as the contract shape.");
-
-    /// <summary>The participant-safe columns of one item and its outlet.</summary>
-    private sealed record ItemRow(
-        Guid Id,
-        string Kind,
-        Guid OutletId,
-        string Slug,
-        string Headline,
-        string? Dek,
-        string? Kicker,
-        string? Category,
-        Guid? HeroMediaId,
-        string PayloadJson,
-        DateTimeOffset Published,
-        DateTimeOffset Created,
-        DateTimeOffset? UpdatedScenarioTime,
-        bool Featured,
-        string OutletChannelId,
-        string OutletSlug,
-        string OutletName,
-        string OutletSkinKey);
+    /// <summary>The shared candidate load (the zone delete guard runs the same one), over this request's context.</summary>
+    private WeatherCandidateLoader Loader() => new(_db, _descriptors, _clock, _exerciseFacts, _logger);
 
     /// <summary>One resolved read.</summary>
     private sealed record Snapshot(
