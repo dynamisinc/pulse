@@ -103,3 +103,10 @@ writable group (planner or controller in the exercise, read-only denied).
   then one action; the result lists created and skipped in words. Hidden outside build/staged
   with the reason shown.
 - Planner guide updated. The mock `casts.ts`/`seedCast.ts` stay for mock mode only.
+
+**As built (deviations from the contract above).**
+- `PersonaCastMember` → `PersonaCast` is **Restrict**, not Cascade: XC-010's schema test forbids cascade paths. No cast
+  delete path exists; a membership replace deletes the dropped rows itself.
+- `description` is always returned as a string (empty when unset).
+- Extra refusals: a template listed twice → 400 "Template {id} is listed more than once."; `templateIds` is required on
+  create (an empty list is allowed). Legacy `scheduled` exercises count as build for seeding.
