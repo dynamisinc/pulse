@@ -17,7 +17,17 @@
  *     confirmation: here it is part of a form the controller is deliberately filling in and
  *     submits with an explicit Create, so a second dialog would only slow the fast path;
  *   - AVATAR is optional (upload or library); without one the persona shows its initials.
- * `kind` is derived by the server from the type and never asked. Bio and location stay in Edit.
+ * `kind` is derived by the server from the type and never asked. Location stays in Edit.
+ *
+ * ## Start from a template (persona-management story 01, #53)
+ * A searchable select of the organization's ACTIVE library templates (`usePersonaLibrary`, the
+ * staff read; archived templates are not offered) sits at the top. Choosing one PRE-FILLS every
+ * field (name, handle, type, audience, verified, bio, voice notes, backstory; `draftFromTemplate`)
+ * and the request sends its `templateId`. The persona is a SNAPSHOT: what the form holds when you
+ * press Create is what is stored, and later template edits never change it. Bio, VOICE NOTES and
+ * backstory are also plain optional fields here (voice notes drive how the persona is voiced; a
+ * chosen template's notes pre-fill it). If the template list cannot load, the picker says so
+ * and the form works without it.
  *
  * ## Errors (keyboard-accessible)
  * Create is NOT disabled by an invalid form (a disabled button tells a keyboard user nothing):
@@ -47,6 +57,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import {
+  Autocomplete,
   Box,
   Checkbox,
   Dialog,
@@ -67,7 +78,8 @@ import {
   faUserPlus,
 } from '@fortawesome/free-solid-svg-icons'
 import { useMediaUpload } from '@/core/media'
-import type { PersonaType, StaffPersona } from '@/features/personas'
+import type { PersonaLibraryTemplate, PersonaType, StaffPersona } from '@/features/personas'
+import { usePersonaLibrary } from '@/features/personaLibrary/hooks/usePersonaLibrary'
 import CobraStyles from '@/theme/CobraStyles'
 import { CobraLinkButton, CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
 import { swallowConsoleChord } from './consoleChords'
@@ -79,13 +91,14 @@ import {
   DISPLAY_NAME_MAX,
   PERSONA_TYPE_OPTIONS,
   buildCreateBody,
+  draftFromTemplate,
   effectiveAudienceBand,
   emptyCreateDraft,
   typeOption,
   validateCreateDraft,
   type CreatePersonaDraft,
 } from './personaCreateForm'
-import { countedLength } from './personaEditForm'
+import { BACKSTORY_MAX, BIO_MAX, VOICE_NOTES_MAX, countedLength } from './personaEditForm'
 import { initialsForDisplayName } from './personaEditMock'
 import { MUTED_TEXT, STAFF_FIELD_SX } from './personaEditStyles'
 import { usePersonaCreate } from './usePersonaCreate'
@@ -126,6 +139,9 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
   const nameRef = useRef<HTMLInputElement>(null)
   const handleRef = useRef<HTMLInputElement>(null)
   const typeRef = useRef<HTMLSelectElement>(null)
+  const bioRef = useRef<HTMLTextAreaElement>(null)
+  const voiceRef = useRef<HTMLTextAreaElement>(null)
+  const backstoryRef = useRef<HTMLTextAreaElement>(null)
   const createButtonRef = useRef<HTMLButtonElement>(null)
 
   const [draft, setDraft] = useState<CreatePersonaDraft>(emptyCreateDraft)
@@ -135,6 +151,8 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   const avatarUpload = useMediaUpload()
   const { create, creating, error, errorKind, clearError } = usePersonaCreate()
+  const library = usePersonaLibrary()
+  const activeTemplates = library.templates.filter(template => !template.archived)
 
   const problems = validateCreateDraft(draft)
   const show = (field: 'displayName' | 'handle' | 'personaType') =>
@@ -146,6 +164,8 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
   const dirty =
     draft.displayName !== '' || draft.handle !== '' || draft.personaType !== ''
     || draft.audienceBand !== null || draft.verified || draft.avatar.mode !== 'keep'
+    || draft.templateId !== null || draft.bio !== '' || draft.voiceNotes !== ''
+    || draft.backstory !== ''
 
   // After a FAILED create focus goes somewhere useful: the Handle for a 409 (the fix), else the
   // Create button (retry is one keypress). Not on success: the dialog closes.
@@ -171,6 +191,10 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
     if (problems.displayName !== undefined) return void nameRef.current?.focus()
     if (problems.handle !== undefined) return void handleRef.current?.focus()
     if (problems.personaType !== undefined) return void typeRef.current?.focus()
+    // Only the optional long-text fields can be left invalid: focus the first.
+    if (problems.bio !== undefined) return void bioRef.current?.focus()
+    if (problems.voiceNotes !== undefined) return void voiceRef.current?.focus()
+    if (problems.backstory !== undefined) return void backstoryRef.current?.focus()
     const body = buildCreateBody(draft)
     if (body === undefined) return
     const created = await create(body)
@@ -257,6 +281,40 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                 by the AI — only you post as it.
               </Typography>
             </Stack>
+
+            <Autocomplete<PersonaLibraryTemplate>
+              options={activeTemplates}
+              value={activeTemplates.find(template => template.id === draft.templateId) ?? null}
+              disabled={creating}
+              getOptionLabel={template => `${template.displayName} (@${template.handle})`}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
+              onChange={(_event, template) => {
+                if (error !== undefined) clearError()
+                setDraft(previous =>
+                  template === null
+                    ? { ...previous, templateId: null }
+                    : draftFromTemplate(previous, template))
+              }}
+              noOptionsText={
+                library.error !== undefined && library.error !== null
+                  ? 'The template library could not be loaded.'
+                  : library.loading ? 'Loading templates…' : 'No active templates match.'
+              }
+              renderInput={params => (
+                <CobraTextField
+                  {...params}
+                  label="Start from a template"
+                  size="small"
+                  sx={STAFF_FIELD_SX}
+                  helperText={
+                    draft.templateId !== null
+                      ? 'Fields below were copied from the template. Change anything: only what you '
+                        + 'create is stored.'
+                      : 'Optional. Search your organization\'s library; it pre-fills every field below.'
+                  }
+                />
+              )}
+            />
 
             <CobraTextField
               label="Display name"
@@ -422,6 +480,63 @@ function PersonaCreateForm({ onClose, onCreated }: PersonaCreateFormProps) {
                 </Typography>
               </Stack>
             </Box>
+
+            <CobraTextField
+              label="Bio (optional)"
+              size="small"
+              sx={STAFF_FIELD_SX}
+              fullWidth
+              multiline
+              minRows={2}
+              maxRows={6}
+              value={draft.bio}
+              onChange={event => set({ bio: event.target.value })}
+              error={problems.bio !== undefined}
+              helperText={
+                problems.bio !== undefined
+                  ? <Problem message={problems.bio} />
+                  : `Shown on the profile (${countedLength(draft.bio)}/${BIO_MAX}).`
+              }
+              slotProps={{ input: readOnly, htmlInput: { ref: bioRef, 'data-testid': 'persona-create-bio' } }}
+            />
+
+            <CobraTextField
+              label="Voice notes (optional)"
+              size="small"
+              sx={STAFF_FIELD_SX}
+              fullWidth
+              multiline
+              minRows={4}
+              maxRows={12}
+              value={draft.voiceNotes}
+              onChange={event => set({ voiceNotes: event.target.value })}
+              error={problems.voiceNotes !== undefined}
+              helperText={
+                problems.voiceNotes !== undefined
+                  ? <Problem message={problems.voiceNotes} />
+                  : `How this account sounds, so every controller writes in the same voice (${countedLength(draft.voiceNotes)}/${VOICE_NOTES_MAX}).`
+              }
+              slotProps={{ input: readOnly, htmlInput: { ref: voiceRef, 'data-testid': 'persona-create-voice-notes' } }}
+            />
+
+            <CobraTextField
+              label="Backstory (optional)"
+              size="small"
+              sx={STAFF_FIELD_SX}
+              fullWidth
+              multiline
+              minRows={2}
+              maxRows={8}
+              value={draft.backstory}
+              onChange={event => set({ backstory: event.target.value })}
+              error={problems.backstory !== undefined}
+              helperText={
+                problems.backstory !== undefined
+                  ? <Problem message={problems.backstory} />
+                  : `Staff-only history (${countedLength(draft.backstory)}/${BACKSTORY_MAX}).`
+              }
+              slotProps={{ input: readOnly, htmlInput: { ref: backstoryRef, 'data-testid': 'persona-create-backstory' } }}
+            />
 
             <ImageChooser
               slot="avatar"

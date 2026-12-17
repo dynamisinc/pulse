@@ -19,13 +19,27 @@
  * (`useOptionalActivePersona`). The create/edit buttons hide for a session that cannot author
  * content (`useCanEditContent`); the rows still list (read-only view).
  *
+ * ## Archive, restore, Save to library (persona-management story 01, #53)
+ * Each row also offers Archive (or Restore, for an archived persona) and **Save to library** (a
+ * new org template built from the persona; a snapshot, never linked). "Show archived" (off by
+ * default; the server list omits archived personas) lists archived ones, marked "Archived" in
+ * words with an icon. Archive asks first and says what happens (hidden from search and MSEL
+ * import, its posts stay, restorable); the server's 409 ("... a participant's account and cannot
+ * be archived.") appears in that dialog verbatim. The console hook emits one `steering_action`
+ * per action (`persona_archive` / `persona_restore` / `persona_save_template`) and, on archive,
+ * clears the persona from the console's active/recent/pinned state. A link opens the org-level
+ * Persona library page.
+ *
  * Successes are announced in a polite `role="status"` region; the dialogs own their own errors.
  */
 
-import { useId, useMemo, useRef, useState } from 'react'
-import { Box, Stack, Typography } from '@mui/material'
+import { useId, useMemo, useRef, useState, type InputHTMLAttributes } from 'react'
+import { Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faBoxArchive,
+  faBoxOpen,
+  faBookBookmark,
   faCircleCheck,
   faCircleNotch,
   faCircleXmark,
@@ -39,6 +53,10 @@ import CobraStyles from '@/theme/CobraStyles'
 import { useStaffPersonas, type StaffPersona } from '@/features/personas'
 import { useCanEditContent } from '@/features/controller/access/useCanControl'
 import { PersonaCreateButton, PersonaEditDialog } from '@/features/controller/personaEdit'
+import { ArchiveConfirmDialog } from '@/features/controller/personaEdit/ArchiveConfirmDialog'
+import { usePersonaLifecycle } from '@/features/controller/personaEdit/usePersonaLifecycle'
+import { PersonaLibraryLink } from '@/features/personaLibrary/components/PersonaLibraryLink'
+import { useCanWriteLibrary } from '@/features/personaLibrary/hooks/useCanWriteLibrary'
 import { PERSONA_TYPE_OPTIONS } from '@/features/controller/personaEdit/personaCreateForm'
 import { resolveSafeMediaUrl } from '@/features/social/components/media/safeMediaUrl'
 import { CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
@@ -92,8 +110,12 @@ const CELL_SX = { padding: '6px 8px', borderBottom: '1px solid', borderColor: 'd
 
 export function PersonasPanel() {
   const headingId = useId()
-  const { personas, loading, error } = useStaffPersonas()
+  const [showArchived, setShowArchived] = useState(false)
+  const { personas, loading, error } = useStaffPersonas(showArchived)
   const canEdit = useCanEditContent()
+  const canSaveToLibrary = useCanWriteLibrary()
+  const lifecycle = usePersonaLifecycle()
+  const [archiving, setArchiving] = useState<StaffPersona | null>(null)
   const [filter, setFilter] = useState('')
   const [announcement, setAnnouncement] = useState('')
   const [editing, setEditing] = useState<StaffPersona | null>(null)
@@ -103,9 +125,12 @@ export function PersonasPanel() {
   const query = filter.trim().toLowerCase()
   const rows = useMemo(
     () => [...personas]
+      // The staff list already omits archived personas; this also covers a stale list that
+      // still holds one right after the filter is turned off.
+      .filter(persona => showArchived || persona.archived !== true)
       .filter(persona => matches(persona, query))
       .sort((a, b) => a.displayName.localeCompare(b.displayName)),
-    [personas, query],
+    [personas, query, showArchived],
   )
 
   const closeEdit = () => {
@@ -159,7 +184,20 @@ export function PersonasPanel() {
             htmlInput: { 'aria-label': 'Filter personas', 'data-testid': 'personas-filter' },
           }}
         />
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={showArchived}
+              onChange={event => setShowArchived(event.target.checked)}
+              slotProps={{
+                input: { 'data-testid': 'personas-show-archived' } as InputHTMLAttributes<HTMLInputElement>,
+              }}
+            />
+          }
+          label="Show archived"
+        />
         <Box sx={{ flex: 1 }} />
+        <PersonaLibraryLink />
         <PersonaCreateButton
           label="New persona"
           onCreated={created => setAnnouncement(`Created ${created.displayName} (@${created.handle}).`)}
@@ -171,6 +209,15 @@ export function PersonasPanel() {
           <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
             <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
             <Typography variant="body2">{announcement}</Typography>
+          </Stack>
+        ) : null}
+      </Box>
+
+      <Box role="alert" data-testid="personas-action-error">
+        {lifecycle.error !== undefined && archiving === null ? (
+          <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center', color: 'notifications.errorText' }}>
+            <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
+            <Typography variant="body2">{lifecycle.error}</Typography>
           </Stack>
         ) : null}
       </Box>
@@ -231,6 +278,17 @@ export function PersonasPanel() {
                     <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
                       <MiniAvatar persona={persona} />
                       <span>{persona.displayName}</span>
+                      {persona.archived === true ? (
+                        <Stack
+                          direction="row"
+                          component="span"
+                          data-testid={`persona-archived-${persona.id}`}
+                          sx={{ gap: 0.5, alignItems: 'center', fontWeight: 400, fontStyle: 'italic' }}
+                        >
+                          <FontAwesomeIcon icon={faBoxArchive} aria-hidden />
+                          Archived
+                        </Stack>
+                      ) : null}
                     </Stack>
                   </Box>
                   <td>@{persona.handle}</td>
@@ -256,19 +314,77 @@ export function PersonasPanel() {
                   </td>
                   {canEdit ? (
                     <td>
-                      <CobraSecondaryButton
-                        size="small"
-                        aria-label={`Edit ${persona.displayName}`}
-                        data-testid={`persona-row-edit-${persona.id}`}
-                        onClick={() => {
-                          lastEditedId.current = persona.id
-                          setEditing(persona)
-                        }}
-                        startIcon={<FontAwesomeIcon icon={faPenToSquare} />}
-                        sx={{ fontSize: 12 }}
-                      >
-                        Edit
-                      </CobraSecondaryButton>
+                      <Stack direction="row" sx={{ gap: 0.5, flexWrap: 'wrap' }}>
+                        <CobraSecondaryButton
+                          size="small"
+                          aria-label={`Edit ${persona.displayName}`}
+                          data-testid={`persona-row-edit-${persona.id}`}
+                          onClick={() => {
+                            lastEditedId.current = persona.id
+                            setEditing(persona)
+                          }}
+                          startIcon={<FontAwesomeIcon icon={faPenToSquare} />}
+                          sx={{ fontSize: 12 }}
+                        >
+                          Edit
+                        </CobraSecondaryButton>
+                        {persona.archived === true ? (
+                          <CobraSecondaryButton
+                            size="small"
+                            disabled={lifecycle.busy}
+                            aria-label={`Restore ${persona.displayName}`}
+                            data-testid={`persona-row-restore-${persona.id}`}
+                            onClick={() => {
+                              lastEditedId.current = persona.id
+                              void lifecycle.restore(persona).then(ok => {
+                                if (ok) setAnnouncement(`Restored ${persona.displayName}.`)
+                              })
+                            }}
+                            startIcon={<FontAwesomeIcon icon={faBoxOpen} />}
+                            sx={{ fontSize: 12 }}
+                          >
+                            Restore
+                          </CobraSecondaryButton>
+                        ) : (
+                          <CobraSecondaryButton
+                            size="small"
+                            disabled={lifecycle.busy}
+                            aria-label={`Archive ${persona.displayName}`}
+                            data-testid={`persona-row-archive-${persona.id}`}
+                            onClick={() => {
+                              lastEditedId.current = persona.id
+                              lifecycle.clearError()
+                              setArchiving(persona)
+                            }}
+                            startIcon={<FontAwesomeIcon icon={faBoxArchive} />}
+                            sx={{ fontSize: 12 }}
+                          >
+                            Archive
+                          </CobraSecondaryButton>
+                        )}
+                        {canSaveToLibrary ? (
+                          <CobraSecondaryButton
+                            size="small"
+                            disabled={lifecycle.busy}
+                            aria-label={`Save ${persona.displayName} to library`}
+                            data-testid={`persona-row-save-template-${persona.id}`}
+                            onClick={() => {
+                              lastEditedId.current = persona.id
+                              void lifecycle.saveToLibrary(persona).then(template => {
+                                if (template !== undefined) {
+                                  setAnnouncement(
+                                    `Saved ${persona.displayName} to the library as @${template.handle}.`,
+                                  )
+                                }
+                              })
+                            }}
+                            startIcon={<FontAwesomeIcon icon={faBookBookmark} />}
+                            sx={{ fontSize: 12 }}
+                          >
+                            Save to library
+                          </CobraSecondaryButton>
+                        ) : null}
+                      </Stack>
                     </td>
                   ) : null}
                 </Box>
@@ -277,6 +393,44 @@ export function PersonasPanel() {
           </Box>
         </Box>
       )}
+
+      <ArchiveConfirmDialog
+        open={archiving !== null}
+        title={`Archive ${archiving?.displayName ?? 'this persona'}?`}
+        body={
+          <Stack component="ul" sx={{ m: 0, pl: 2.5, gap: 0.5 }}>
+            <Typography component="li" variant="body2">
+              It is hidden from persona search and the MSEL import, and the engine will not cast it.
+            </Typography>
+            <Typography component="li" variant="body2">
+              Its existing posts stay, and participants still see its profile.
+            </Typography>
+            <Typography component="li" variant="body2">
+              Run-sheet items already scheduled for this persona still fire.
+            </Typography>
+            <Typography component="li" variant="body2">
+              It keeps its handle. You can restore it any time with &quot;Show archived&quot; and
+              Restore.
+            </Typography>
+          </Stack>
+        }
+        confirmLabel="Archive persona"
+        busy={lifecycle.busy}
+        error={archiving !== null ? lifecycle.error : undefined}
+        onConfirm={() => {
+          if (archiving === null) return
+          const target = archiving
+          void lifecycle.archive(target).then(ok => {
+            if (!ok) return
+            setArchiving(null)
+            setAnnouncement(`Archived ${target.displayName}.`)
+          })
+        }}
+        onCancel={() => {
+          setArchiving(null)
+          lifecycle.clearError()
+        }}
+      />
 
       {editing !== null ? (
         <PersonaEditDialog

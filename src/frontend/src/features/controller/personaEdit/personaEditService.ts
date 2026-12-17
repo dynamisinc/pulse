@@ -275,7 +275,7 @@ export function parseStaffPersonaResponse(
     id, exerciseId, templateId, displayName, handle, kind, personaType, verified,
     avatarColor, initials, bio, audienceBand, followerCount, followingCount,
     audienceMagnitude, joinedAt, avatarUrl, bannerUrl, location, imitatesPersonaId,
-    createdByStaff,
+    createdByStaff, voiceNotes, backstory, archived,
   } = data
 
   // An edit names the persona it expects; a create (`expectedId` undefined) accepts the new id.
@@ -299,6 +299,8 @@ export function parseStaffPersonaResponse(
   if (!optionalString(bannerUrl) || !optionalString(location)) return undefined
   // Story 33: the named imitation target; absent/null both mean none.
   if (!optionalString(imitatesPersonaId)) return undefined
+  // Persona-templates story (#53): the persona's own voice notes / backstory; null = absent.
+  if (!optionalString(voiceNotes) || !optionalString(backstory)) return undefined
 
   return {
     id,
@@ -321,6 +323,10 @@ export function parseStaffPersonaResponse(
     ...(typeof imitatesPersonaId === 'string' ? { imitatesPersonaId } : {}),
     // Tolerant: only a literal `true` counts (absent / null / anything else = seeded persona).
     ...(createdByStaff === true ? { createdByStaff: true } : {}),
+    ...(typeof voiceNotes === 'string' ? { voiceNotes } : {}),
+    ...(typeof backstory === 'string' ? { backstory } : {}),
+    // Only a literal `true` counts (absent / null = not archived).
+    ...(archived === true ? { archived: true } : {}),
     ...(typeof followingCount === 'number' ? { followingCount } : {}),
     ...(typeof audienceMagnitude === 'number' ? { audienceMagnitude } : {}),
   }

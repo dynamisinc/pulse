@@ -29,7 +29,7 @@
  *                         ("This handle can no longer change: ...") or a taken handle
  *   kind, personaType, exerciseId, any unknown field   400 (never ignored)
  *   `{}`                  valid, 200, no change
- *   body > 16384 bytes    400
+ *   body > 65536 bytes    400
  *   unknown persona       404 with an empty body
  *   Content-Type          application/merge-patch+json or application/json, else 415
  *
@@ -94,7 +94,7 @@ import {
 export const PERSONA_ADMIN_MESSAGES = {
   bodyNotObject:
     'The request body must be a JSON object naming the fields to change (JSON merge-patch).',
-  bodyTooLarge: 'The request body must be at most 16384 bytes.',
+  bodyTooLarge: 'The request body must be at most 65536 bytes.',
   displayNameNull: 'displayName cannot be null.',
   displayNameNotString: 'displayName must be a string.',
   displayNameLength: 'displayName must be 1 to 100 characters.',
@@ -111,6 +111,18 @@ export const PERSONA_ADMIN_MESSAGES = {
   bioNotString: 'bio must be a string or null.',
   bioTooLong: 'bio must be at most 512 characters.',
   locationNotString: 'location must be a string or null.',
+  // Persona-templates story (#53). ASSUMED wording (the contract names the fields, not the
+  // texts): the console shows whatever sentence the server sends verbatim.
+  voiceNotesNotString: 'voiceNotes must be a string or null.',
+  voiceNotesTooLong: 'voiceNotes must be at most 4000 characters.',
+  voiceNotesControlOrBidi:
+    'voiceNotes must not contain control characters (line breaks and tabs are allowed) or '
+    + 'bidirectional override characters.',
+  backstoryNotString: 'backstory must be a string or null.',
+  backstoryTooLong: 'backstory must be at most 4000 characters.',
+  backstoryControlOrBidi:
+    'backstory must not contain control characters (line breaks and tabs are allowed) or '
+    + 'bidirectional override characters.',
   locationTooLong: 'location must be at most 100 characters.',
   verifiedNull: 'verified cannot be null.',
   verifiedNotBoolean: 'verified must be true or false.',
@@ -133,10 +145,10 @@ export const PERSONA_ADMIN_MESSAGES = {
   handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
   unknownField: (field: string) =>
     `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, ` +
-    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.',
+    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.',
 } as const
 
-const MAX_BODY_BYTES = 16384
+const MAX_BODY_BYTES = 65536
 /** Raw text longer than this many times a field's bound is refused before sanitizing. */
 const RAW_LENGTH_FACTOR = 4
 const IMMUTABLE_FIELDS: readonly string[] = ['kind', 'personaType', 'exerciseId']
@@ -149,6 +161,8 @@ const EDITABLE_FIELDS: readonly string[] = [
   'avatarMediaId',
   'bannerMediaId',
   'imitatesPersonaId',
+  'voiceNotes',
+  'backstory',
 ]
 
 // ---------------------------------------------------------------------------
@@ -177,6 +191,11 @@ function replaceInDirectory(next: StaffPersona): boolean {
 /** The mock directory (read-only view for the create adapter). */
 export function mockDirectory(): readonly StaffPersona[] {
   return directory()
+}
+
+/** Replaces a persona in the directory (the archive / restore adapter's write seam). */
+export function updateMockPersona(next: StaffPersona): void {
+  replaceInDirectory(next)
 }
 
 /** Ids of personas ADDED by the create adapter, so the reset can remove exactly those. */
@@ -227,6 +246,8 @@ interface ParsedPatch {
   readonly avatarMediaId?: string | null
   readonly bannerMediaId?: string | null
   readonly imitatesPersonaId?: string | null
+  readonly voiceNotes?: string | null
+  readonly backstory?: string | null
 }
 
 function fail(message: string): MockPatchFailure {
@@ -356,6 +377,23 @@ function parseBody(
     if (!parsed.ok) return parsed
     patch.location = parsed.value
   }
+  for (const [field, max, messages] of [
+    ['voiceNotes', 4000, {
+      notString: PERSONA_ADMIN_MESSAGES.voiceNotesNotString,
+      tooLong: PERSONA_ADMIN_MESSAGES.voiceNotesTooLong,
+      controlOrBidi: PERSONA_ADMIN_MESSAGES.voiceNotesControlOrBidi,
+    }],
+    ['backstory', 4000, {
+      notString: PERSONA_ADMIN_MESSAGES.backstoryNotString,
+      tooLong: PERSONA_ADMIN_MESSAGES.backstoryTooLong,
+      controlOrBidi: PERSONA_ADMIN_MESSAGES.backstoryControlOrBidi,
+    }],
+  ] as const) {
+    if (!(field in record)) continue
+    const parsed = parseClearableText(record[field], max, messages, true)
+    if (!parsed.ok) return parsed
+    patch[field] = parsed.value
+  }
   if ('verified' in record) {
     const value = record.verified
     if (value === null) return fail(PERSONA_ADMIN_MESSAGES.verifiedNull)
@@ -450,12 +488,18 @@ function applyPatch(
   patch: ParsedPatch,
   urls: { readonly avatarUrl?: string; readonly bannerUrl?: string },
 ): StaffPersona {
-  const { bio, location, avatarUrl, bannerUrl, imitatesPersonaId, ...rest } = current
+  const {
+    bio, location, avatarUrl, bannerUrl, imitatesPersonaId, voiceNotes, backstory, ...rest
+  } = current
   const nextImitates = patch.imitatesPersonaId === undefined
     ? imitatesPersonaId
     : (patch.imitatesPersonaId ?? undefined)
   const nextBio = patch.bio === undefined ? bio : (patch.bio ?? undefined)
   const nextLocation = patch.location === undefined ? location : (patch.location ?? undefined)
+  const nextVoiceNotes = patch.voiceNotes === undefined
+    ? voiceNotes
+    : (patch.voiceNotes ?? undefined)
+  const nextBackstory = patch.backstory === undefined ? backstory : (patch.backstory ?? undefined)
   const nextAvatarUrl = patch.avatarMediaId === undefined ? avatarUrl : urls.avatarUrl
   const nextBannerUrl = patch.bannerMediaId === undefined ? bannerUrl : urls.bannerUrl
   return {
@@ -470,6 +514,8 @@ function applyPatch(
     ...(nextImitates !== undefined ? { imitatesPersonaId: nextImitates } : {}),
     ...(nextBio !== undefined ? { bio: nextBio } : {}),
     ...(nextLocation !== undefined ? { location: nextLocation } : {}),
+    ...(nextVoiceNotes !== undefined ? { voiceNotes: nextVoiceNotes } : {}),
+    ...(nextBackstory !== undefined ? { backstory: nextBackstory } : {}),
     ...(nextAvatarUrl !== undefined ? { avatarUrl: nextAvatarUrl } : {}),
     ...(nextBannerUrl !== undefined ? { bannerUrl: nextBannerUrl } : {}),
   }

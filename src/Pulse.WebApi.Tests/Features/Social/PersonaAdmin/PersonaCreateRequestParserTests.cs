@@ -177,7 +177,7 @@ public sealed class PersonaCreateRequestParserTests
     [InlineData("exerciseId")]
     [InlineData("kind")]
     [InlineData("castable")]
-    [InlineData("bio")]
+    [InlineData("location")]
     [InlineData("Handle")]
     [InlineData("createdByStaffUserId")]
     public void UnknownProperty_IsRefused_NamingTheAllowedFields(string field)
@@ -186,7 +186,8 @@ public sealed class PersonaCreateRequestParserTests
 
         message.Should().Be(PersonaAdminMessages.UnknownCreateField(field));
         message.Should().Be(
-            $"Unknown field '{field}'. Allowed fields: displayName, handle, personaType, audienceBand, verified, avatarMediaId.");
+            $"Unknown field '{field}'. Allowed fields: displayName, handle, personaType, audienceBand, verified, avatarMediaId, "
+            + "templateId, bio, voiceNotes, backstory.");
     }
 
     [Fact]

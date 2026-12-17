@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Social;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Turns a read <see cref="MselTable"/> into one planned outcome per data row (demo-feedback story 03): the header check,
@@ -239,6 +240,12 @@ public static class MselImportPlanner
         }
 
         var handle = NormalizeHandle(persona.Handle);
+
+        // persona-management 01 (#53): an archived persona keeps its handle (so it matched above) but is never scheduled.
+        if (persona.Archived)
+        {
+            return Fail(ArchivedPersonaMessage(handle), handle);
+        }
 
         // Post text.
         var text = Clean(cells[DescriptionHeader]);
@@ -718,6 +725,11 @@ public static class MselImportPlanner
     }
 
     private sealed record PlannedMinuteResult(int? Minute, string? Warning);
+
+    /// <summary>The row refusal for an archived persona (#53).</summary>
+    /// <param name="handle">The persona's handle, without a leading <c>@</c>.</param>
+    /// <returns>The message, e.g. <c>persona '@x' is archived.</c></returns>
+    public static string ArchivedPersonaMessage(string handle) => PersonaAdminMessages.PersonaArchived(handle);
 }
 
 /// <summary>The in-scope facts the planner maps a row against. Every list holds rows of the resolved exercise only.</summary>
@@ -733,7 +745,11 @@ public sealed record MselImportFacts(
 /// <param name="Id">The persona id.</param>
 /// <param name="Handle">The stored handle.</param>
 /// <param name="DisplayName">The display name.</param>
-public sealed record ImportPersona(Guid Id, string Handle, string DisplayName);
+/// <param name="Archived">
+/// Whether the persona is archived (persona-management 01, #53). An archived persona still resolves by handle or name
+/// (so the row is not misreported as unknown) but the row is refused: an MSEL import never schedules an archived voice.
+/// </param>
+public sealed record ImportPersona(Guid Id, string Handle, string DisplayName, bool Archived = false);
 
 /// <summary>A media-library file of the exercise.</summary>
 /// <param name="Id">The asset id.</param>

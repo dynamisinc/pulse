@@ -198,11 +198,15 @@ function InjectPostEditorImpl({
         hint={personasUnavailable ? 'Personas unavailable' : undefined}
       >
         <option value="">Choose a persona…</option>
-        {personas.map(persona => (
-          <option key={persona.id} value={persona.id}>
-            {`${persona.displayName} (@${persona.handle})`}
-          </option>
-        ))}
+        {/* An archived persona is not OFFERED (it cannot be picked), but the post's CURRENT one
+            stays listed, marked in words, so the editor never silently re-saves another. */}
+        {personas
+          .filter(persona => persona.archived !== true || persona.id === post.personaId)
+          .map(persona => (
+            <option key={persona.id} value={persona.id}>
+              {`${persona.displayName} (@${persona.handle})${persona.archived === true ? ' - Archived' : ''}`}
+            </option>
+          ))}
         {post.personaId !== '' && !personaKnown ? (
           <option value={post.personaId}>{post.personaId}</option>
         ) : null}

@@ -55,6 +55,7 @@ import {
   faFilePdf,
   faFolderOpen,
   faGear,
+  faIdCard,
   faNewspaper,
   faSliders,
   faUsers,
@@ -67,6 +68,7 @@ import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
 import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
 import { ParticipantAdminSurface } from '@/features/participantAdmin'
+import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLibrary'
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 
@@ -217,6 +219,21 @@ const REGISTRY_TABLE = [
     allowedRoles: ['orgAdmin'],
     group: 'administer',
     description: 'See your organization\'s people, grant org admin, disable and reset passwords.',
+  },
+  {
+    // SURFACE #9 (persona-management 01, #53): the org's persona-template library. READ is any
+    // live staff session of the org, so every staff role (and org admin) may open it; WRITE
+    // (create / edit / clone / archive / restore) is an org admin or a planner assigned to any
+    // exercise of the org, enforced by the server (the page offers the controls per
+    // `useCanWriteLibrary` and shows the 403 as copy). Nobody's home page.
+    id: 'persona-library',
+    path: PERSONA_LIBRARY_PATH,
+    label: 'Persona Library',
+    icon: faIdCard,
+    element: <PersonaLibraryRoute />,
+    allowedRoles: ['planner', 'controller', 'evaluator', 'orgAdmin'],
+    group: 'administer',
+    description: 'Reusable persona templates: create, edit, clone and archive the accounts you cast.',
   },
 ] as const satisfies StaffRouteRegistry
 

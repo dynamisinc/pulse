@@ -414,7 +414,9 @@ public sealed class OrganizationScopeSweepTests
         // resolved inside their scope and organization, locked in the grant / set-lead transaction (1).
         // identity-auth-roles/30 (#885): EnrollmentService.StageRemoveAllStaffEnrollmentsAsync — the deleted person's live
         // enrollments, inner-joined to exercises of the caller's own InOrganization-bounded organization (1).
-        ["TenantChecked"] = 20,
+        // persona-management 01 (#53): PersonaLibraryAccess's template write gate — does the caller hold an active planner
+        // enrollment on ANY exercise of their organization (own-only, Contains over InOrganization-bounded exercise ids) (1).
+        ["TenantChecked"] = 21,
 
         // BootstrapService.ProvisionStaffAsync: the exercise this ops request itself created or host-resolved.
         ["ResolvedScope"] = 1,

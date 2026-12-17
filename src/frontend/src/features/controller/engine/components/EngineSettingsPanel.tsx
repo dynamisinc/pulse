@@ -228,7 +228,8 @@ export function EngineSettingsPanel({ open, onClose }: EngineSettingsPanelProps)
     refetch,
   } = useEngineSettings()
   // Ambient-chatter persona allow-list options: this exercise's personas (#168 AC2).
-  const { personas, loading: personasLoading } = useStaffPersonas()
+  // INCLUDING archived (#53): an archived persona already on the allow-list must still be listed.
+  const { personas, loading: personasLoading } = useStaffPersonas(true)
 
   useEffect(() => {
     if (open) {
