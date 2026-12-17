@@ -74,9 +74,7 @@ public static class PersonaCastEndpoints
 
         var writers = endpoints
             .MapGroup(string.Empty)
-            .AddEndpointFilter(PersonaLibraryAuthorizationFilter.Writers)
-            .MapGroup(string.Empty)
-            .DenyReadOnlySessions();
+            .AddEndpointFilter(PersonaLibraryAuthorizationFilter.Writers); // MUTATION: no DenyReadOnlySessions
 
         writers.MapPost(CastsRoute, CreateAsync);
         writers.MapPatch(CastRoute, PatchAsync);

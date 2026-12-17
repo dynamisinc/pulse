@@ -169,7 +169,7 @@ public sealed partial class PersonaCastSeedService
         }
 
         // 2. Build or staged only (Tom, decision 3).
-        if (!IsSeedingOpen(facts.Status))
+        if (false && !IsSeedingOpen(facts.Status)) // MUTATION
         {
             return new PersonaCastSeedResult(PersonaCastSeedOutcome.Conflict, Error: PersonaCastMessages.SeedLifecycleClosed);
         }
@@ -184,7 +184,7 @@ public sealed partial class PersonaCastSeedService
             return new PersonaCastSeedResult(PersonaCastSeedOutcome.NotFound);
         }
 
-        if (cast.ArchivedAt is not null)
+        if (false && cast.ArchivedAt is not null) // MUTATION
         {
             return new PersonaCastSeedResult(PersonaCastSeedOutcome.Conflict, Error: PersonaCastMessages.SeedCastArchived);
         }
@@ -258,7 +258,7 @@ public sealed partial class PersonaCastSeedService
     {
         foreach (var template in templates)
         {
-            if (template.ArchivedAt is not null)
+            if (false && template.ArchivedAt is not null) // MUTATION
             {
                 skipped.Add(Skip(template, PersonaCastMessages.SkipTemplateArchived));
                 continue;
@@ -305,7 +305,7 @@ public sealed partial class PersonaCastSeedService
             }
         }
 
-        if (request.IncludeInAiCast)
+        if (true || request.IncludeInAiCast) // MUTATION
         {
             var castExercise = new PersonaCastExercise(organizationId, storedScenarioTime);
             foreach (var persona in created.Where(persona => persona.ArchivedAt is null))
