@@ -139,6 +139,31 @@ public sealed partial class PersonaCastSeedService
         _avatarCopies = avatarCopies;
     }
 
+    /// <summary>What the seed does with a persona-create refusal for one template.</summary>
+    internal enum SeedRefusal
+    {
+        /// <summary>The handle is taken (a race after the seed's own read): skip "already in this exercise".</summary>
+        AlreadyInExercise,
+
+        /// <summary>A value rule refused the template: skip "template could not be created".</summary>
+        NotCreatable,
+
+        /// <summary>Anything else (an unresolved scope, the org-isolation refusal of the template): roll the seed back.</summary>
+        Fail,
+    }
+
+    /// <summary>
+    /// Classifies a create refusal. The org-isolation refusal (<see cref="PersonaAdminMessages.TemplateNotFound"/>) is
+    /// never a skip: it can only mean a scoping bug, so the seed fails closed.
+    /// </summary>
+    internal static SeedRefusal ClassifyRefusal(PersonaCreateResult? refusal) => refusal?.Outcome switch
+    {
+        PersonaCreateOutcome.Conflict => SeedRefusal.AlreadyInExercise,
+        PersonaCreateOutcome.Invalid when !string.Equals(refusal.Error, PersonaAdminMessages.TemplateNotFound, StringComparison.Ordinal)
+            => SeedRefusal.NotCreatable,
+        _ => SeedRefusal.Fail,
+    };
+
     /// <summary>Whether a cast may be seeded in an exercise in <paramref name="status"/> (build or staged).</summary>
     /// <param name="status">The stored lifecycle status (legacy literals accepted).</param>
     /// <returns><c>true</c> for build and staged.</returns>
@@ -281,27 +306,27 @@ public sealed partial class PersonaCastSeedService
                 created.Add(persona);
                 taken.Add(persona.Handle);
             }
-            else if (write.Refusal?.Outcome == PersonaCreateOutcome.Conflict)
-            {
-                // A concurrent create took the handle after the read above: the same skip, never a failed seed.
-                skipped.Add(Skip(template, PersonaCastMessages.SkipAlreadyInExercise));
-            }
-            else if (write.Refusal?.Outcome == PersonaCreateOutcome.Invalid
-                && !string.Equals(write.Refusal.Error, PersonaAdminMessages.TemplateNotFound, StringComparison.Ordinal))
-            {
-                // The create rules refuse this template's values (e.g. authored before a rule tightened). Nothing was
-                // written for it (every 400 is decided before the avatar copy and the insert); the rest still seed.
-                LogTemplateNotCreatable(template.Id, exerciseId, write.Refusal.Error);
-                skipped.Add(Skip(template, PersonaCastMessages.SkipTemplateNotCreatable));
-            }
             else
             {
-                // Any other refusal (an unresolved scope mid-seed, or the create service's org-isolation refusal of
-                // the template: a scoping bug, never a skip) is unexpected: the exception rolls the transaction
-                // back, and nothing is created.
-                throw new InvalidOperationException(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Template {template.Id} could not be seeded into exercise {exerciseId}: {write.Refusal?.Outcome}."));
+                switch (ClassifyRefusal(write.Refusal))
+                {
+                    case SeedRefusal.AlreadyInExercise:
+                        // A concurrent create took the handle after the read above: the same skip, never a failed seed.
+                        skipped.Add(Skip(template, PersonaCastMessages.SkipAlreadyInExercise));
+                        break;
+                    case SeedRefusal.NotCreatable:
+                        // The create rules refuse this template's values (e.g. authored before a rule tightened).
+                        // Nothing was written for it (every 400 is decided before the avatar copy and the insert).
+                        LogTemplateNotCreatable(template.Id, exerciseId, write.Refusal!.Error);
+                        skipped.Add(Skip(template, PersonaCastMessages.SkipTemplateNotCreatable));
+                        break;
+                    default:
+                        // An unresolved scope mid-seed, or the create service's org-isolation refusal of the template
+                        // (a scoping bug, never a skip): the exception rolls the transaction back; nothing is created.
+                        throw new InvalidOperationException(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"Template {template.Id} could not be seeded into exercise {exerciseId}: {write.Refusal?.Outcome} ({write.Refusal?.Error})."));
+                }
             }
         }
 
