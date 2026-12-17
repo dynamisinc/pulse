@@ -51,9 +51,11 @@ using Pulse.WebApi.Features.Weather.Read;
 /// product would leave the bar announcing a warning the site no longer shows, now or later (a backward time jump, a draft
 /// published later, a superseder retracted). A forecast does not block: it simply drops off the site with the zone. The
 /// publish, schedule and restore paths are closed separately (<c>WeatherZonePublishGate</c>). The backstop is the alert
-/// converger (fresh review C-1): a product that names no live zone carries no alert, so a publish committing between this
-/// check and the delete's save, or a product un-expired by a backward jump after its zone was deleted, never leaves the bar
-/// showing a warning the site does not; the observer clears it in the same request, or the sweep within 15 seconds.
+/// converger (fresh review C-1): a product that names no live zone carries no alert. A product un-expired by a backward
+/// jump after its zone was deleted never gets one. A publish committing between this check and the delete's save can show
+/// one briefly (the funnel's first raise does not read zones): the publish's observer clears it in the same request when
+/// the delete has already committed; otherwise the sweep clears it once the product leaves the sweep's raise grace window,
+/// so at worst about 45 seconds (the 30-second grace window plus one 15-second sweep).
 /// </para>
 /// </remarks>
 public sealed partial class WeatherZoneService

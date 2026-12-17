@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Tests.Features.Weather.Kinds;
 using Xunit;
 
@@ -111,6 +112,80 @@ public sealed class WeatherAlertZoneConvergenceTests
 
         changed.Should().Be(0, "only the exercise's own zones decide (XC-001)");
         (await harness.ActiveAlertsForAsync(warning)).Should().ContainSingle().Which.Id.Should().Be(raised.Id);
+    }
+
+    // ---- fresh review M-1: the hold path is zone-aware too --------------------------------------------
+
+    [Fact]
+    public async Task ASuperseder_WhoseOnlyZoneIsGone_HoldsNothing_SoTheSweepClearsTheOlderAlert_AndRaisesNoneForIt()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var (older, head) = await HeadWithoutItsAlertAsync(harness, script);
+
+        await harness.SweeperPastGrace().SweepAsync();
+
+        (await harness.ActiveAlertsForAsync(older)).Should().BeEmpty(
+            "the head names no live zone, so it lacks nothing and holds nothing: the superseded product's alert goes");
+        (await harness.ActiveAlertsForAsync(head)).Should().BeEmpty("nothing is raised for a product the site cannot show");
+    }
+
+    [Fact]
+    public async Task ASuperseder_InsideItsRaiseGraceWindow_WhoseOnlyZoneIsGone_HoldsNothing_ForTheSweep()
+    {
+        // The sweep's grace branch is where it asks LacksAlertAsync (past the window it converges the head itself).
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var (older, head) = await HeadWithoutItsAlertAsync(harness, script, settleOlder: true);
+
+        await harness.Sweeper.SweepAsync(); // the head was published just now: the funnel owns it
+
+        (await harness.ActiveAlertsForAsync(older)).Should().BeEmpty("a head with no live zone lacks nothing, so holds nothing");
+        (await harness.ActiveAlertsForAsync(head)).Should().BeEmpty("the sweep never raises inside the grace window");
+    }
+
+    [Fact]
+    public async Task ASuperseder_WhoseOnlyZoneIsGone_HoldsNothing_ForTheObserverEither()
+    {
+        var script = new AlertScript();
+        using var harness = ScriptedAlerts.Create(script);
+        var (older, head) = await HeadWithoutItsAlertAsync(harness, script);
+
+        var revised = await WeatherDeliveryFunnelTests.TryReviseAsync(harness, head, "correction", "Tornado Warning for Harbor Point (corrected)");
+
+        revised.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", revised.Errors));
+        (await harness.ActiveAlertsForAsync(older)).Should().BeEmpty("the observer walks the same zone-aware chain, in the same request");
+        (await harness.ActiveAlertsForAsync(head)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// P (north) is in force with its alert. H supersedes P and names only <c>harbor-point</c>; H's first raise fails, so P
+    /// keeps its alert (CR-1 hold). Then <c>harbor-point</c> is soft-deleted (the publish-versus-delete race, simulated).
+    /// </summary>
+    /// <param name="harness">The harness.</param>
+    /// <param name="script">The alert script.</param>
+    /// <param name="settleOlder">Move the server clock past P's raise grace window before H is published.</param>
+    private static async Task<(Guid Older, Guid Head)> HeadWithoutItsAlertAsync(
+        WeatherDeliveryHarness harness, AlertScript script, bool settleOlder = false)
+    {
+        var older = await harness.IssueAsync(WeatherPayloads.Warning(), "Tornado Warning for northern Kestrel County");
+        if (settleOlder)
+        {
+            harness.Time.Advance(WeatherAlertReconcileSweeper.RaiseGrace + TimeSpan.FromSeconds(1));
+        }
+
+        var payload = WeatherPayloads.Warning("update", older);
+        payload["zoneSlugs"] = new System.Text.Json.Nodes.JsonArray("harbor-point");
+        var head = await harness.DraftAsync(payload, "Tornado Warning for Harbor Point");
+        script.FailRaisesFor.Add(head);
+        harness.Jump(TimeSpan.FromMinutes(1));
+        await harness.PublishAsync(head);
+        script.FailRaisesFor.Clear();
+        (await harness.ActiveAlertsForAsync(older)).Should().ContainSingle("setup: the head lacks its alert, so the older one is held");
+        (await harness.ActiveAlertsForAsync(head)).Should().BeEmpty("setup: the head's raise failed");
+
+        await DeleteZoneAsync(harness, harness.ExerciseId, "harbor-point");
+        return (older, head);
     }
 
     /// <summary>The product's alerts the bar would show at <paramref name="now"/>: uncleared and not yet expired.</summary>
