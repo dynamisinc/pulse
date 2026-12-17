@@ -210,6 +210,17 @@ public sealed class AvatarLibraryCatalogTests : IDisposable
 
     private AvatarLibraryCatalog Load() => AvatarLibraryCatalog.Load(_root, Ceiling, _logger);
 
+    [Fact]
+    public void Dotfiles_AreNotAdmitted_AndNotWarnedAbout_EvenAValidPng()
+    {
+        Write("citizen", ".generated.json", Encoding.UTF8.GetBytes("{ \"generator\": \"generate.mjs\" }"));
+        Write("citizen", ".hidden.png", AvatarImageBytes.Png());
+        Write("citizen", "visible.png", AvatarImageBytes.Png());
+
+        Load().Items.Select(item => item.Id).Should().Equal(["citizen/visible"], "a dotfile is generator bookkeeping, never an avatar");
+        Warnings().Should().BeEmpty("a dotfile is skipped silently, not as a malformed avatar");
+    }
+
     private string[] Warnings() =>
         _logger.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToArray();
 

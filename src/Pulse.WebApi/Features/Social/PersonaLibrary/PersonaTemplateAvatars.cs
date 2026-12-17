@@ -42,6 +42,24 @@ public sealed class PersonaTemplateAvatarDto
 }
 
 /// <summary>
+/// The one fault predicate of the best-effort avatar paths (persona-management 05, #57): template avatar signing and both
+/// avatar copies.
+/// </summary>
+internal static class PersonaAvatarFaults
+{
+    /// <summary>
+    /// A fault the best-effort path absorbs as "no avatar" (a Blob / SAS outage, an I/O error): anything but cancellation
+    /// and a scope violation, which must still surface (a scope violation is a bug, never "no avatar").
+    /// </summary>
+    /// <param name="exception">The fault.</param>
+    /// <returns><c>true</c> when the fault degrades to "no avatar".</returns>
+    public static bool IsStorageFault(Exception exception) =>
+        exception is not OperationCanceledException
+            and not ExerciseScopeViolationException
+            and not OrganizationScopeViolationException;
+}
+
+/// <summary>
 /// Validates and projects template avatars (persona-management 05, #57). Scoped, matching the request's
 /// <see cref="PulseDbContext"/> (whose central organization filter bounds every read here).
 /// </summary>
@@ -154,7 +172,7 @@ public sealed partial class PersonaTemplateAvatarService
             urls = await _signer.GetReadUrlsAsync(assets, cancellationToken);
         }
 #pragma warning disable CA1031 // Any signing fault (a SAS / user-delegation-key outage, a transport fault) is "no avatar", never a 500.
-        catch (Exception ex) when (ex is not OperationCanceledException and not OrganizationScopeViolationException)
+        catch (Exception ex) when (PersonaAvatarFaults.IsStorageFault(ex))
         {
             // A scope violation still throws: that is a bug, not an outage.
             LogAvatarUnsigned(ex, organizationId);
@@ -304,7 +322,7 @@ public sealed partial class PersonaAvatarCopyService
             }
         }
 #pragma warning disable CA1031 // Best effort: a Blob / I/O fault is "no avatar", never a failed create (scope violations still throw).
-        catch (Exception ex) when (IsCopyFault(ex))
+        catch (Exception ex) when (PersonaAvatarFaults.IsStorageFault(ex))
         {
             LogTemplateAvatarNotCopied(templateId, organizationId, ex.GetType().Name);
             return null;
@@ -353,22 +371,13 @@ public sealed partial class PersonaAvatarCopyService
             }
         }
 #pragma warning disable CA1031 // Best effort: a Blob / I/O fault is "no avatar", never a failed create (scope violations still throw).
-        catch (Exception ex) when (IsCopyFault(ex))
+        catch (Exception ex) when (PersonaAvatarFaults.IsStorageFault(ex))
         {
             LogPersonaAvatarNotCopied(mediaId, exerciseId, ex.GetType().Name);
             return null;
         }
 #pragma warning restore CA1031
     }
-
-    /// <summary>
-    /// A fault the best-effort copy absorbs (a Blob outage, an I/O error): anything but cancellation and a scope violation,
-    /// which must still surface (a scope violation is a bug, never "no avatar").
-    /// </summary>
-    private static bool IsCopyFault(Exception exception) =>
-        exception is not OperationCanceledException
-            and not ExerciseScopeViolationException
-            and not OrganizationScopeViolationException;
 
     [LoggerMessage(
         EventId = 1,

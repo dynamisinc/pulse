@@ -72,6 +72,10 @@ public sealed class PersonaAvatarFaultTests : IDisposable
         await FluentActions.Awaiting(() => scope.ProjectAsync(_organizationId, templates))
             .Should().ThrowAsync<OrganizationScopeViolationException>("a scope violation is a bug, never 'no avatar'");
 
+        var exerciseScope = AvatarService(new ThrowingOrganizationSigner(() => new ExerciseScopeViolationException("outside")));
+        await FluentActions.Awaiting(() => exerciseScope.ProjectAsync(_organizationId, templates))
+            .Should().ThrowAsync<ExerciseScopeViolationException>("the signer catch shares the copies' fault predicate");
+
         var cancelled = AvatarService(new ThrowingOrganizationSigner(() => new OperationCanceledException()));
         await FluentActions.Awaiting(() => cancelled.ProjectAsync(_organizationId, templates))
             .Should().ThrowAsync<OperationCanceledException>();
@@ -103,6 +107,38 @@ public sealed class PersonaAvatarFaultTests : IDisposable
 
         copied.Should().BeNull();
         harness.AllAssets().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CopyTemplateAvatar_WhenTheImportSaveFails_ThePersonaCreateStillSucceeds_WithoutAvatarOrMediaRow()
+    {
+        var templateId = await SeedTemplateWithUploadAsync();
+        var saves = new Pulse.WebApi.Tests.Features.Channels.Publish.FailingSaveInterceptor();
+        using var harness = new Pulse.WebApi.Tests.Features.Media.UploadHarness(
+            participantKind: null, staffUserId: Guid.NewGuid(), store: _store, serviceInterceptor: saves);
+        var blobsBefore = _store.Blobs.Keys.ToList();
+        saves.FailNext = true;
+
+        var copied = await CopyService(harness.Service).CopyTemplateAvatarToExerciseAsync(_organizationId, templateId);
+
+        copied.Should().BeNull("a failed import commit is 'no avatar'");
+        harness.Db.ChangeTracker.Entries<MediaAsset>().Should().BeEmpty("the failed row is detached, not left Added");
+
+        // The persona create's own SaveChanges on the SAME scoped context must not resurrect the import's row.
+        harness.Db.Personas.Add(new Persona
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = harness.ExerciseId,
+            DisplayName = "From template",
+            Handle = "from_template",
+            Kind = "citizen",
+            PersonaTemplateId = templateId,
+            AvatarMediaId = copied,
+        });
+        await FluentActions.Awaiting(() => harness.Db.SaveChangesAsync()).Should().NotThrowAsync();
+
+        harness.AllAssets().Should().BeEmpty("no media row points at the deleted blob");
+        _store.Blobs.Keys.Should().BeEquivalentTo(blobsBefore, "the imported blob was cleaned up");
     }
 
     [Fact]
@@ -154,6 +190,35 @@ public sealed class PersonaAvatarFaultTests : IDisposable
     }
 
     [Fact]
+    public async Task CopyPersonaAvatar_WhenTheImportSaveFails_TheTemplateSaveStillSucceeds_WithoutAvatarOrMediaRow()
+    {
+        var mediaId = await SeedExerciseImageAsync();
+        var saves = new Pulse.WebApi.Tests.Features.Channels.Publish.FailingSaveInterceptor();
+        using var db = new PulseDbContext(
+            new DbContextOptionsBuilder<PulseDbContext>().UseInMemoryDatabase(_databaseName).AddInterceptors(saves).Options,
+            new ExerciseContext { CurrentExerciseId = _exerciseId },
+            new OrganizationContext { CurrentOrganizationId = _organizationId });
+        using var harness = new Pulse.WebApi.Tests.Features.Media.UploadHarness(participantKind: null, staffUserId: Guid.NewGuid(), store: _store);
+        var blobsBefore = _store.Blobs.Keys.ToList();
+        saves.FailNext = true;
+
+        var copied = await CopyService(harness.Service, db).CopyExerciseImageToOrganizationAsync(_exerciseId, mediaId, Caller());
+
+        copied.Should().BeNull("a failed import commit is 'no avatar'");
+        db.ChangeTracker.Entries<OrganizationMediaAsset>().Should().BeEmpty("the failed row is detached, not left Added");
+
+        // The save-to-library's own SaveChanges on the SAME scoped context must not resurrect the import's row.
+        var template = Template(mediaId: copied);
+        db.PersonaTemplates.Add(template);
+        await FluentActions.Awaiting(() => db.SaveChangesAsync()).Should().NotThrowAsync();
+
+        (await _db.OrganizationMediaAssets.IgnoreQueryFilters().CountAsync()).Should().Be(0, "no media row points at the deleted blob");
+        (await _db.PersonaTemplates.IgnoreQueryFilters().SingleAsync(row => row.Id == template.Id))
+            .AvatarOrganizationMediaId.Should().BeNull();
+        _store.Blobs.Keys.Should().BeEquivalentTo(blobsBefore, "the imported blob was cleaned up");
+    }
+
+    [Fact]
     public async Task CopyPersonaAvatar_AScopeViolationOrCancellation_StillThrows()
     {
         var mediaId = await SeedExerciseImageAsync();
@@ -178,13 +243,13 @@ public sealed class PersonaAvatarFaultTests : IDisposable
         IOrganizationMediaUrlSigner signer, ILogger<PersonaTemplateAvatarService>? logger = null) =>
         new(_db, _catalog, signer, logger ?? NullLogger<PersonaTemplateAvatarService>.Instance);
 
-    private PersonaAvatarCopyService CopyService(MediaUploadService uploadService) =>
+    private PersonaAvatarCopyService CopyService(MediaUploadService uploadService, PulseDbContext? db = null) =>
         new(
-            _db,
+            db ?? _db,
             _catalog,
             uploadService,
             new OrganizationMediaService(
-                _db,
+                db ?? _db,
                 _store,
                 new FakeOrganizationMediaUrlSigner(new OrganizationContext { CurrentOrganizationId = _organizationId }),
                 TimeProvider.System,

@@ -121,8 +121,8 @@ function parseAvatar(value: unknown): TemplateAvatar | undefined {
   const hasUrl = typeof url === 'string' && url !== ''
   const hasId = (typeof libraryId === 'string' && libraryId !== '')
     || (typeof mediaId === 'string' && mediaId !== '')
-  // A url-less avatar is kept when it still names its source id (the server degrades the url, not
-  // the choice); with neither there is nothing to show or save.
+  // A url-less avatar is kept when it still names its source id (defensive: today the server sends
+  // `avatar: null` when it cannot sign an upload); with neither there is nothing to show or save.
   if (!hasUrl && !hasId) return undefined
   return {
     source,

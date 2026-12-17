@@ -40,7 +40,7 @@
 
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -451,7 +451,10 @@ for (const type of types) {
   // server folder is shared with the drop-in, so only previously GENERATED files are removed.
   for (const base of [SVG_DIR, MOCK_DIR]) rmSync(join(base, type), { recursive: true, force: true })
   const ours = new Set(LIBRARY.filter(item => item.personaType === type).map(item => `${item.slug}.png`))
-  for (const file of readJson(join(PNG_DIR, type, GENERATED_MANIFEST), [])) {
+  const previous = readJson(join(PNG_DIR, type, GENERATED_MANIFEST), [])
+  for (const file of Array.isArray(previous) ? previous : []) {
+    // Only a bare file name this generator could have written; never a path out of the folder.
+    if (typeof file !== 'string' || basename(file) !== file || !file.endsWith('.png')) continue
     if (!ours.has(file)) rmSync(join(PNG_DIR, type, file), { force: true })
   }
 }

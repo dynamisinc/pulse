@@ -828,7 +828,18 @@ public sealed partial class MediaUploadService
         };
 
         _dbContext.MediaAssets.Add(asset);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            // The caller deletes the blob; a still-tracked Added row would be re-inserted (pointing at a deleted blob) by
+            // the scoped context's next SaveChanges — e.g. a persona create that absorbs this as "no avatar".
+            _dbContext.Entry(asset).State = EntityState.Detached;
+            throw;
+        }
+
         return asset;
     }
 

@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.Media;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -315,7 +316,18 @@ public sealed partial class OrganizationMediaService
         };
 
         _dbContext.OrganizationMediaAssets.Add(asset);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            // The caller deletes the blob; a still-tracked Added row would be re-inserted (pointing at a deleted blob) by
+            // the scoped context's next SaveChanges — e.g. a save-to-library that absorbs this as "no avatar".
+            _dbContext.Entry(asset).State = EntityState.Detached;
+            throw;
+        }
+
         LogStored(asset.Id, organizationId, staffUserId, asset.Bytes);
         return asset;
     }
