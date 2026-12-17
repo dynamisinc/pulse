@@ -99,6 +99,7 @@ writable group (planner or controller in the exercise, read-only denied).
 - Persona library page gains a **Casts** section: list, create/edit dialog (name, description, pick and order
   templates; archived templates shown as such), archive/restore. Read-only for library readers.
 - Planner Personas panel gains **Seed from cast**: pick a cast, the AI cast checkbox, a preview of what will be
-  created vs skipped, then one action; the result lists created and skipped in words. Hidden outside build/staged
+  created vs skipped (computed in the client from the cast detail and the exercise persona list; no dry-run route),
+  then one action; the result lists created and skipped in words. Hidden outside build/staged
   with the reason shown.
 - Planner guide updated. The mock `casts.ts`/`seedCast.ts` stay for mock mode only.
