@@ -1,6 +1,6 @@
 # Story: Mid-exercise persona creation (≤60s)
 
-**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** In Progress
+**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Complete
 **Requirements:** COR-022  ·  **Design decisions:** none  ·  **Issue:** #55
 
 ## Context
@@ -9,15 +9,15 @@ pick) — supporting E7's "spin up personas in response to unexpected participan
 This is the E1 data/create capability behind the E7 console quick-create UI (persona-operation/05).
 
 ## Acceptance Criteria
-- [ ] A controller can create a usable `Persona` in the active exercise in ≤60s with just name, handle,
+- [x] A controller can create a usable `Persona` in the active exercise in ≤60s with just name, handle,
       type, and avatar.
-- [ ] The new persona is exercise-scoped (exercise-isolation), immediately usable, and enrichable later
+- [x] The new persona is exercise-scoped (exercise-isolation), immediately usable, and enrichable later
       via template fields (story 01).
-- [ ] Handle uniqueness is enforced per-exercise (§7 Q3, **resolved**: per-exercise, case-insensitive). The
+- [x] Handle uniqueness is enforced per-exercise (§7 Q3, **resolved**: per-exercise, case-insensitive). The
       database constraint already exists (`IX_Personas_ExerciseId_Handle`, `backend-host/03`) — this story adds
       the pre-write validation and its error surface, so a taken handle never reaches a raw
       `DbUpdateException`.
-- [ ] The create is a controller action, logged (XC-004), staff-only (XC-002).
+- [x] The create is a controller action, logged (XC-004), staff-only (XC-002).
 
 ## Out of Scope
 The console quick-create UI (E7 persona-operation/05, which calls this); full template authoring

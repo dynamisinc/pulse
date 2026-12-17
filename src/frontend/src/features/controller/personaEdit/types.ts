@@ -39,6 +39,8 @@ export type PersonaEditField =
   | 'avatarMediaId'
   | 'bannerMediaId'
   | 'imitatesPersonaId'
+  | 'voiceNotes'
+  | 'backstory'
 
 /**
  * The JSON merge-patch body. Every member is optional; an absent member is
@@ -58,6 +60,12 @@ export interface PersonaPatch {
   readonly bannerMediaId?: string | null
   /** Story 33 (DF-49): the verified persona this unverified one imitates; `null` clears. */
   readonly imitatesPersonaId?: string | null
+  /**
+   * Persona-templates story (#53): the persona's own voice notes / backstory (<= 4000 each);
+   * `null` clears.
+   */
+  readonly voiceNotes?: string | null
+  readonly backstory?: string | null
 }
 
 /**
@@ -83,6 +91,9 @@ export interface PersonaEditDraft {
   readonly verified: boolean
   /** Story 33: the imitation target while unverified; always null once Verified is on. */
   readonly imitatesPersonaId: string | null
+  /** Persona-templates story (#53): voice notes (COR-020) and backstory, as typed. */
+  readonly voiceNotes: string
+  readonly backstory: string
   readonly avatar: ImageChoice
   readonly banner: ImageChoice
 }
@@ -93,4 +104,6 @@ export interface DraftProblems {
   readonly displayName?: string
   readonly bio?: string
   readonly location?: string
+  readonly voiceNotes?: string
+  readonly backstory?: string
 }

@@ -135,7 +135,7 @@ public sealed class InjectImportService
             .AsNoTracking()
             .Where(persona => persona.ExerciseId == exerciseId)
             .OrderBy(persona => persona.Id)
-            .Select(persona => new ImportPersona(persona.Id, persona.Handle, persona.DisplayName))
+            .Select(persona => new ImportPersona(persona.Id, persona.Handle, persona.DisplayName, persona.ArchivedAt != null))
             .ToListAsync(cancellationToken);
 
     /// <summary>

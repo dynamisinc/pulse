@@ -110,6 +110,45 @@ internal static class PersonaAdminQueries
     /// <param name="exception">The save failure.</param>
     /// <returns><c>true</c> only for a handle-index violation.</returns>
     public static bool IsHandleUniqueViolation(DbUpdateException exception) =>
-        exception.InnerException is SqlException { Number: 2601 or 2627 } sql
-        && sql.Message.Contains(HandleIndexName, StringComparison.OrdinalIgnoreCase);
+        IsUniqueViolation(exception, HandleIndexName);
+
+    /// <summary>
+    /// Whether a save failed on the unique index <paramref name="indexName"/> (SQL Server 2601 duplicate key / 2627
+    /// unique constraint whose message names the index). Generalized by persona-management 01 (#53) so the template
+    /// library's per-organization handle index (<c>IX_PersonaTemplates_OrganizationId_Handle</c>) maps its race to the
+    /// same 409. Any other unique violation answers <c>false</c>, so callers let it propagate.
+    /// </summary>
+    /// <param name="exception">The save failure.</param>
+    /// <param name="indexName">The unique index whose violation the caller maps to a 409.</param>
+    /// <returns><c>true</c> only for a violation of <paramref name="indexName"/>.</returns>
+    public static bool IsUniqueViolation(DbUpdateException exception, string indexName)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentException.ThrowIfNullOrEmpty(indexName);
+
+        return exception.InnerException is SqlException { Number: 2601 or 2627 } sql
+            && sql.Message.Contains(indexName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether an ACTIVE participant-world enrollment (<c>participant</c> or <c>pio</c>) in <paramref name="exerciseId"/>
+    /// names <paramref name="personaId"/> — a participant's account, which cannot be archived (#53). A revoked enrollment
+    /// grants nothing and does not count.
+    /// </summary>
+    /// <param name="dbContext">The scoped context.</param>
+    /// <param name="exerciseId">The resolved exercise.</param>
+    /// <param name="personaId">The persona.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> when a participant is bound to the persona.</returns>
+    public static Task<bool> IsParticipantBoundAsync(
+        PulseDbContext dbContext, Guid exerciseId, Guid personaId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+
+        return dbContext.Enrollments.Active().AnyAsync(
+            row => row.ExerciseId == exerciseId
+                && row.PersonaId == personaId
+                && (row.Role == EnrollmentRoles.Participant || row.Role == EnrollmentRoles.Pio),
+            cancellationToken);
+    }
 }

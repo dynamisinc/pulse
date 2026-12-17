@@ -161,7 +161,7 @@ describe('mock persona edit — the server\'s exact 400 texts', () => {
   it('an unknown field (and the whole-persona echo) is a 400 naming the editable fields', async () => {
     const expected = (field: string) =>
       `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, `
-      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle.'
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.'
     expect(await refusal(WATER, { nickname: 'x' })).toBe(expected('nickname'))
     expect(await refusal(WATER, { id: WATER })).toBe(expected('id'))
     expect(await refusal(WATER, { avatarUrl: '/x.svg' })).toBe(expected('avatarUrl'))
@@ -211,10 +211,10 @@ describe('mock persona edit — the server\'s exact 400 texts', () => {
     expect((await raw(WATER, 'null')).data).toBe(text)
   })
 
-  it('a body over 16384 bytes is a 400', async () => {
-    const response = await raw(WATER, { bio: 'x'.repeat(20000) })
+  it('a body over 65536 bytes is a 400', async () => {
+    const response = await raw(WATER, { bio: 'x'.repeat(70000) })
     expect(response.status).toBe(400)
-    expect(response.data).toBe('The request body must be at most 16384 bytes.')
+    expect(response.data).toBe('The request body must be at most 65536 bytes.')
   })
 
   it('exports the texts used above (so the UI tests can quote the same strings)', () => {

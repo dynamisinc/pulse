@@ -204,6 +204,36 @@ public sealed class ParticipantPersonaBindingServiceTests
     }
 
     [RequiresDockerFact]
+    public async Task Bind_AnArchivedPersona_ByHandleOrId_IsInvalid_NamingTheArchive_AndBindsNothing()
+    {
+        // persona-management 01 (#53): the bind-side half of the archive guard.
+        var seeded = await SeedAsync(NewHostname());
+        await using (var archive = _fixture.CreateContext())
+        {
+            var persona = await archive.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == seeded.FirstPersonaId);
+            persona.ArchivedAt = DateTimeOffset.UtcNow;
+            await archive.SaveChangesAsync();
+        }
+
+        foreach (var request in new[]
+        {
+            new BindParticipantPersonaRequest { Hostname = seeded.Hostname, Username = seeded.Username, PersonaHandle = seeded.FirstHandle },
+            new BindParticipantPersonaRequest { Hostname = seeded.Hostname, Username = seeded.Username, PersonaId = seeded.FirstPersonaId.ToString() },
+        })
+        {
+            await using var context = _fixture.CreateContext();
+            var result = await NewService(context).BindPersonaAsync(request, Secret);
+
+            result.Outcome.Should().Be(ParticipantPersonaBindingOutcome.Invalid);
+            result.Error.Should().Be($"persona '@{seeded.FirstHandle}' is archived.");
+        }
+
+        await using var read = _fixture.CreateContext();
+        var account = await read.Accounts.IgnoreQueryFilters().Include(a => a.Enrollment).SingleAsync(a => a.Id == seeded.AccountId);
+        account.Enrollment.PersonaId.Should().BeNull("a refused bind writes nothing");
+    }
+
+    [RequiresDockerFact]
     public async Task Bind_ById_BindsThePersona()
     {
         var seeded = await SeedAsync(NewHostname());

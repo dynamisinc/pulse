@@ -81,17 +81,32 @@ public sealed partial class PersonaReadService
             UrlFor(persona.BannerMediaId, urls)));
     }
 
+    /// <summary>The staff list without archived personas (#53); see <see cref="GetStaffPersonasAsync(bool, CancellationToken)"/>.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Every active persona instance in scope.</returns>
+    public Task<IReadOnlyList<StaffPersonaResponseDto>> GetStaffPersonasAsync(CancellationToken cancellationToken) =>
+        GetStaffPersonasAsync(includeArchived: false, cancellationToken);
+
     /// <summary>
     /// The same exercise-scoped read projected to the STAFF <see cref="StaffPersonaResponseDto"/> shape, which
     /// additionally carries the COR-020 archetype. The endpoint calls this ONLY for a caller with a live
     /// staff-kind session; isolation is identical (the central filter, COR-001) — the staff widening is about
     /// WHICH FIELDS are projected, never which exercise's rows are visible.
     /// </summary>
+    /// <param name="includeArchived">
+    /// Whether archived personas are included (persona-management 01, #53). <c>false</c> (the default list) leaves them out.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Every persona instance in scope, in no particular guaranteed order.</returns>
-    public async Task<IReadOnlyList<StaffPersonaResponseDto>> GetStaffPersonasAsync(CancellationToken cancellationToken)
+    /// <returns>Every (active, unless <paramref name="includeArchived"/>) persona instance in scope, in no particular order.</returns>
+    public async Task<IReadOnlyList<StaffPersonaResponseDto>> GetStaffPersonasAsync(
+        bool includeArchived, CancellationToken cancellationToken)
     {
         var personas = await ReadScopedAsync(cancellationToken);
+        if (!includeArchived)
+        {
+            personas = personas.FindAll(persona => persona.ArchivedAt is null);
+        }
+
         var edges = await _followService.GetEdgeCountsAsync(cancellationToken);
         var urls = await SignProfileImagesAsync(personas, cancellationToken);
 

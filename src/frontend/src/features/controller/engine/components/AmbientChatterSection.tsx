@@ -64,6 +64,8 @@ export interface AmbientPersonaOption {
   readonly id: string
   readonly displayName: string
   readonly handle: string
+  /** An archived persona is only listed while it is still selected (marked in words). */
+  readonly archived?: boolean
 }
 
 /** Id of the unauthorized note; the disabled Autonomous option points at it. */
@@ -270,7 +272,6 @@ export function AmbientChatterSection(props: AmbientChatterSectionProps) {
   const voiceable = policy.voiceablePersonaIds ?? null
   const personaNote = (id: string): string | null =>
     voiceable !== null && !voiceable.includes(id) ? 'not eligible for ambient' : null
-  const personaOptions = personas.map(p => ({ id: p.id, label: `${p.displayName} (${p.handle})` }))
 
   // Story 17: raising the ambient policy needs the lead (server `isLead`); lowering is open.
   const isLead = usePermissions().can('raiseAutonomy')
@@ -279,6 +280,15 @@ export function AmbientChatterSection(props: AmbientChatterSectionProps) {
   const perHour = parseCap(perHourText)
   const capsValid = perMinute !== null && perHour !== null
   const editing = canControl
+  // An ARCHIVED persona is not offered to ADD, but one already on the allow-list stays listed
+  // (marked "Archived" in words) so the controller can see and remove it.
+  const allowedIds = editing ? draft.personaAllowList : policy.personaAllowList
+  const personaOptions = personas
+    .filter(p => p.archived !== true || allowedIds.includes(p.id))
+    .map(p => ({
+      id: p.id,
+      label: `${p.displayName} (${p.handle})${p.archived === true ? ' - Archived' : ''}`,
+    }))
   const controlsDisabled = disabled || pending
   // Would saving the current draft be a raise? (null caps are not saveable anyway.)
   const draftIsRaise =

@@ -135,6 +135,45 @@ public sealed class BootstrapPersonaBindingTests
     }
 
     [RequiresDockerFact]
+    public async Task Bootstrap_WithAnArchivedPersona_IsInvalid_NamingTheArchive_AndCreatesNoAccount()
+    {
+        // persona-management 01 (#53): the bind-side half of the archive guard, on the ops bootstrap path.
+        var host = NewHostname();
+        var (exerciseId, personaId, handle) = await SeedExerciseWithPersonaAsync(host);
+        await using (var archive = _fixture.CreateContext())
+        {
+            var persona = await archive.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == personaId);
+            persona.ArchivedAt = DateTimeOffset.UtcNow;
+            await archive.SaveChangesAsync();
+        }
+
+        var username = $"participant-{Guid.NewGuid():N}";
+        await using (var context = _fixture.CreateContext())
+        {
+            var result = await NewService(context).BootstrapAsync(
+                new BootstrapExerciseRequest
+                {
+                    Hostname = host,
+                    ParticipantAccount = new BootstrapParticipantAccountRequest
+                    {
+                        Username = username,
+                        DisplayName = "Participant One",
+                        Role = "participant",
+                        Password = Password,
+                        PersonaHandle = handle,
+                    },
+                },
+                Secret);
+
+            result.Outcome.Should().Be(BootstrapOutcome.Invalid);
+            result.Error.Should().Be($"participantAccount persona binding refused: persona '@{handle}' is archived.");
+        }
+
+        await using var read = _fixture.CreateContext(ScopeFor(exerciseId));
+        (await read.Accounts.AnyAsync(a => a.Username == username)).Should().BeFalse("a refused binding writes nothing");
+    }
+
+    [RequiresDockerFact]
     public async Task Bootstrap_WithPersonaId_BindsPersonaToTheAccount()
     {
         var host = NewHostname();

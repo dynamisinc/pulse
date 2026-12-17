@@ -138,6 +138,8 @@ describe('draftFromPersona / buildPersonaPatch — the merge-patch diff', () => 
       location: 'New place',
       verified: false,
       imitatesPersonaId: null,
+      voiceNotes: '',
+      backstory: '',
       avatar: { mode: 'set', mediaId: 'm-a' },
       banner: { mode: 'set', mediaId: 'm-b' },
     })

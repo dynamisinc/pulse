@@ -84,3 +84,19 @@ cannot see "used": it allows the edit for a staff-created persona and 409s a see
 **Settings.** `planner/components/PersonasPanel.tsx` (section `personas` of `ExerciseSettingsPage`,
 shown to planner/controller): list, filter, New persona, per-row Edit (the same dialogs). Neither dialog
 needs the console's `ActivePersonaProvider` (`useOptionalActivePersona`).
+
+## Persona templates (#53: persona-management 01)
+
+Voice notes, backstory, templates, archive. Same folder, same worlds rules.
+
+| File | Role |
+|---|---|
+| `PersonaCreateDialog.tsx` | Gains **Start from a template** (searchable select of ACTIVE library templates via `usePersonaLibrary`): pre-fills every field (`draftFromTemplate`) and sends `templateId`; plus optional Bio, **Voice notes**, **Backstory**. A snapshot: what the form holds is what is stored. |
+| `PersonaEditDialog.tsx` | Voice notes + Backstory fields (patch: changed only, `null` clears). |
+| `ArchiveConfirmDialog.tsx` | Shared confirmation shell (what happens + the server's sentence verbatim). |
+| `personaLifecycleService.ts` / `personaLifecycleMock.ts` | `POST /staff/personas/{id}/archive`, `/restore`, `/save-to-library`. 409 texts verbatim: `This persona is a participant's account and cannot be archived.` and `@{handle} is already used in this organization's library.` The mock treats the mock participant's persona (`persona-dreyes_fh`) as enrolled. |
+| `usePersonaLifecycle.ts` | Success: `invalidatePersonas()`, archive also `deselectPersona(id)` (clears the console's active / recent / pinned persona), save also `invalidateTemplates()`; ONE `steering_action` `persona_archive` / `persona_restore` / `persona_save_template`, target `{ persona, id }`. |
+
+`StaffPersona` gains `voiceNotes?`, `backstory?`, `archived?` (parsed tolerantly). `useStaffPersonas(includeArchived)`
+adds `?includeArchived=true` (Settings "Show archived"); the default staff list, and so the console picker, omits
+archived personas, while the participant projection never does.

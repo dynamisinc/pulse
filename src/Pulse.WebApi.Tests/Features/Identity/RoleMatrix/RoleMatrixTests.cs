@@ -270,6 +270,22 @@ public sealed class RoleMatrixTests
         // ---- Personas and the run sheet: planner + controller. ----
         Probe("PATCH /api/staff/personas/{personaId:guid}", PlannerOrController);
         Probe("POST /api/staff/personas", PlannerOrController); // persona-management 03 (#55): minimal body → handler 400, nothing written
+
+        // persona-management 01 (#53): archive / restore are the persona gates (a fresh id is the bare 404); save-to-library
+        // is the persona gates AND the template write gate, so only the exercise's planner passes (a controller without a
+        // planner enrollment anywhere is 403 before the persona is looked up; the org admin's org-scope session has no
+        // exercise).
+        Probe("POST /api/staff/personas/{personaId:guid}/archive", PlannerOrController);
+        Probe("POST /api/staff/personas/{personaId:guid}/restore", PlannerOrController);
+        Probe("POST /api/staff/personas/{personaId:guid}/save-to-library", PlannerOnly);
+
+        // ---- Org persona library (persona-management 01, #53): org admin, or a planner of any exercise of the org. The
+        //      probes write nothing: {} is a 400 on create, and the by-id routes target a fresh id (the bare 404). ----
+        Probe("POST /api/staff/persona-templates", OrgAdminOrPlanner);
+        Probe("PATCH /api/staff/persona-templates/{templateId:guid}", OrgAdminOrPlanner);
+        Probe("POST /api/staff/persona-templates/{templateId:guid}/clone", OrgAdminOrPlanner);
+        Probe("POST /api/staff/persona-templates/{templateId:guid}/archive", OrgAdminOrPlanner);
+        Probe("POST /api/staff/persona-templates/{templateId:guid}/restore", OrgAdminOrPlanner);
         Probe("POST /api/injects", PlannerOrController);
         Probe("PUT /api/injects/{id:guid}", PlannerOrController);
         Probe("DELETE /api/injects/{id:guid}", PlannerOrController);

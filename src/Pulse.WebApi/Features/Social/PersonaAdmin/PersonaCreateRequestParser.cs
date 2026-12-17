@@ -10,7 +10,7 @@ using System.Text.Json;
 /// <remarks>
 /// <para>
 /// <b>Shape.</b> A JSON object naming only <see cref="Fields"/> (matched exactly, camelCase), each at most once.
-/// Any other field (including <c>exerciseId</c>, <c>kind</c>, <c>castable</c>, <c>bio</c>) is refused with a 400,
+/// Any other field (including <c>exerciseId</c>, <c>kind</c>, <c>castable</c>, <c>location</c>) is refused with a 400,
 /// never ignored; field names are checked before any value. The exercise is never read from the body (COR-001).
 /// </para>
 /// <para>
@@ -20,7 +20,8 @@ using System.Text.Json;
 /// <c>audienceBand</c> must be values of their closed unions; <c>audienceBand</c> <c>null</c> or absent means the
 /// type's default. <c>verified</c> is <c>true</c>/<c>false</c> (absent = <c>false</c>, never <c>null</c>).
 /// <c>avatarMediaId</c> <c>null</c> or absent means no avatar; a malformed id gets the same text as an unknown or
-/// cross-exercise one (DP-16).
+/// cross-exercise one (DP-16). <c>templateId</c>, <c>bio</c>, <c>voiceNotes</c> and <c>backstory</c> (#53) are
+/// optional and nullable; a malformed <c>templateId</c> gets the same text as an unknown or foreign-organization one.
 /// </para>
 /// </remarks>
 public static class PersonaCreateRequestParser
@@ -31,7 +32,10 @@ public static class PersonaCreateRequestParser
     /// <summary>Wire name of the audience-band field.</summary>
     public const string AudienceBandField = "audienceBand";
 
-    /// <summary>The six fields a create body may name, in their canonical order.</summary>
+    /// <summary>Wire name of the template-id field (persona-management 01, #53).</summary>
+    public const string TemplateIdField = "templateId";
+
+    /// <summary>The ten fields a create body may name, in their canonical order (#53 added the last four).</summary>
     public static IReadOnlyList<string> Fields { get; } =
     [
         PersonaProfilePatchParser.DisplayNameField,
@@ -40,6 +44,10 @@ public static class PersonaCreateRequestParser
         AudienceBandField,
         PersonaProfilePatchParser.VerifiedField,
         PersonaProfilePatchParser.AvatarMediaIdField,
+        TemplateIdField,
+        PersonaProfilePatchParser.BioField,
+        PersonaProfilePatchParser.VoiceNotesField,
+        PersonaProfilePatchParser.BackstoryField,
     ];
 
     /// <summary>Validates <paramref name="body"/> as a persona-create request.</summary>
@@ -74,6 +82,10 @@ public static class PersonaCreateRequestParser
         string? audienceBand = null;
         var verified = false;
         Guid? avatarMediaId = null;
+        Guid? templateId = null;
+        string? bio = null;
+        string? voiceNotes = null;
+        string? backstory = null;
 
         foreach (var property in body.EnumerateObject())
         {
@@ -100,8 +112,24 @@ public static class PersonaCreateRequestParser
                     error = PersonaProfilePatchParser.ParseMediaId(property.Value, PersonaAdminMessages.AvatarMediaNotFound, out var avatar);
                     avatarMediaId = avatar.Value;
                     break;
+                case TemplateIdField:
+                    error = PersonaProfilePatchParser.ParseMediaId(property.Value, PersonaAdminMessages.TemplateNotFound, out var template);
+                    templateId = template.Value;
+                    break;
+                case PersonaProfilePatchParser.BioField:
+                    error = PersonaProfilePatchParser.ParseBio(property.Value, out var bioField);
+                    bio = bioField.Value;
+                    break;
+                case PersonaProfilePatchParser.VoiceNotesField:
+                    error = PersonaProfilePatchParser.ParseVoiceNotes(property.Value, out var notesField);
+                    voiceNotes = notesField.Value;
+                    break;
+                case PersonaProfilePatchParser.BackstoryField:
+                    error = PersonaProfilePatchParser.ParseBackstory(property.Value, out var backstoryField);
+                    backstory = backstoryField.Value;
+                    break;
                 default:
-                    // Unreachable: pass 1 admitted only the six known names.
+                    // Unreachable: pass 1 admitted only the known names.
                     error = PersonaAdminMessages.UnknownCreateField(property.Name);
                     break;
             }
@@ -138,6 +166,10 @@ public static class PersonaCreateRequestParser
             AudienceBand = audienceBand,
             Verified = verified,
             AvatarMediaId = avatarMediaId,
+            TemplateId = templateId,
+            Bio = bio,
+            VoiceNotes = voiceNotes,
+            Backstory = backstory,
         };
 
         // The same normalization the service re-applies: resolves the default band from the type.

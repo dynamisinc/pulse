@@ -142,6 +142,34 @@ export interface PersonaTemplate {
 }
 
 /**
+ * An org-library persona template as the STAFF API serves it (persona-templates story, #53;
+ * `GET /api/staff/persona-templates`). Distinct from the seed `PersonaTemplate` above (the mock
+ * cast's fixture, which carries derived styling): this is the editable library row. Org-scoped,
+ * never exercise-scoped; staff-only (voice notes and backstory never reach a participant DTO).
+ *
+ * `kind` is derived by the server from `personaType`. Templates carry NO avatar until the bundled
+ * avatar library (#57) lands: they render initials.
+ */
+export interface PersonaLibraryTemplate {
+  readonly id: string
+  readonly displayName: string
+  /** Without a leading '@'. Unique per organization, case-insensitive. */
+  readonly handle: string
+  readonly kind: PersonaKind
+  readonly personaType: PersonaType
+  readonly verified: boolean
+  readonly audienceBand: AudienceBand
+  readonly bio?: string
+  /** Required, non-blank, <= 4000 (COR-020). */
+  readonly voiceNotes: string
+  readonly backstory?: string
+  /** True when archived (soft, restorable). Derived from `archived` / `archivedAt` on the wire. */
+  readonly archived: boolean
+  readonly createdAt?: string
+  readonly updatedAt?: string
+}
+
+/**
  * An exercise-scoped persona INSTANCE, produced by `seedCast` (story 02,
  * COR-021), in the PARTICIPANT projection. Carries believable derived state
  * (`followerCount`, `joinedAt`) that a template does not and cannot have,
@@ -229,6 +257,23 @@ export interface StaffPersona extends Persona {
    * until first use. Absent/false for the seeded cast. Staff-only: never on a participant DTO.
    */
   readonly createdByStaff?: boolean
+  /**
+   * Persona-templates story (#53): this persona's OWN copy of the voice/personality notes
+   * (COR-020), copied from its template at create time and editable afterwards. The console's
+   * PERSONA CONTEXT panel and the engine read this first. Optional and parsed tolerantly: absent
+   * for a persona that has none (the seeded cast falls back to the template lookup). STAFF-ONLY
+   * (never on a participant DTO).
+   */
+  readonly voiceNotes?: string
+  /** Optional backstory (<= 4000), same copy-then-edit rule as `voiceNotes`. STAFF-ONLY. */
+  readonly backstory?: string
+  /**
+   * Persona-templates story (#53): true when a staff member archived this persona (soft, XC-010,
+   * restorable). The staff list omits archived personas unless asked (`?includeArchived=true`);
+   * the participant projection never changes (an archived persona's posts and profile still
+   * render). Absent reads as false.
+   */
+  readonly archived?: boolean
 }
 
 /**

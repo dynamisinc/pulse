@@ -145,7 +145,7 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
     const administer = staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'planner')
       .filter(candidate => candidate.group === 'administer')
       .map(candidate => candidate.id)
-    expect(administer).toEqual(['exercise-management', 'participant-admin'])
+    expect(administer).toEqual(['exercise-management', 'participant-admin', 'persona-library'])
   })
 
   it('is invisible to the evaluator and the org admin', () => {
@@ -166,6 +166,7 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
       'exercise-report',
       'channel-content',
       'weather-zones',
+      'persona-library',
     ])
   })
 })
@@ -240,9 +241,11 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
       'exercise-report',
       'channel-content',
       'weather-zones',
+      'persona-library',
     ])
-    expect(ids(false))
-      .toEqual(['controller-console', 'exercise-report', 'channel-content', 'weather-zones'])
+    expect(ids(false)).toEqual([
+      'controller-console', 'exercise-report', 'channel-content', 'weather-zones', 'persona-library',
+    ])
     expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
   })
 })
