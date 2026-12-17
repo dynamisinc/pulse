@@ -660,6 +660,47 @@ public sealed class ContentPublishServiceTests
     }
 
     [Fact]
+    public async Task AfterSideEffects_ObserversHearWhatTheyDid_AndTheirNotesReachTheResult()
+    {
+        var observer = new SideEffectsObserver();
+        using var harness = FunnelHarness.Create(services =>
+            services.AddScoped<IContentPublishedObserver>(provider =>
+            {
+                observer.Notes = provider.GetRequiredService<ContentPublishNotes>();
+                return observer;
+            }));
+        harness.Article.Derive = _ => new PublishOptions { Alert = new PublishAlertOptions { Severity = "advisory" } };
+        var draft = await harness.CreateAsync();
+
+        ContentPublishResult result;
+        using (var scope = harness.InA())
+        {
+            result = await scope.Funnel.PublishAsync(Guid.Parse(draft.Id), null, FunnelHarness.Controller);
+        }
+
+        observer.Outcomes.Should().ContainSingle();
+        observer.Outcomes[0].AlertRequested.Should().BeTrue();
+        observer.Outcomes[0].AlertId.Should().NotBeNull("the hook runs after the alert was raised and recorded");
+        result.SideEffectWarnings.Should().Equal("note from the observer");
+    }
+
+    [Fact]
+    public async Task WithNoObserverNotes_ResultsAreUnchanged_AndTheHookIsADefaultNoOp()
+    {
+        var defaults = new DefaultOnlyObserver();
+        using var harness = FunnelHarness.Create(services => services.AddSingleton<IContentPublishedObserver>(defaults));
+        var draft = await harness.CreateAsync();
+
+        using var scope = harness.InA();
+        var result = await scope.Funnel.PublishAsync(Guid.Parse(draft.Id), null, FunnelHarness.Controller);
+        var retracted = await scope.Funnel.RetractAsync(Guid.Parse(draft.Id), FunnelHarness.Controller);
+
+        result.SideEffectWarnings.Should().BeNull("no observer added a note: a non-weather publish reads exactly as before");
+        retracted.SideEffectWarnings.Should().BeNull();
+        defaults.Published.Should().Be(1);
+    }
+
+    [Fact]
     public async Task PublishOptions_RaiseTheAlertAndThePairedPost_AndRecordTheirIds()
     {
         using var harness = FunnelHarness.Create();
@@ -759,6 +800,68 @@ public sealed class ContentPublishServiceTests
             .Which.Raise.Severity.Should().Be("emergency");
         harness.AlertRaiser.Raised.Should().NotContain(r => r.Raise.Headline == "DEFAULT MAPPING");
         harness.PairedPoster!.Posts.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SkippedSideEffects_AreReportedVerbatim_NeverAttempted_AndNeverStored()
+    {
+        using var harness = FunnelHarness.Create();
+        var draft = await harness.CreateAsync();
+        var id = Guid.Parse(draft.Id);
+        harness.Article.Derive = _ => new PublishOptions { SkippedSideEffects = ["alert: skipped_stale. Too late."] };
+
+        using var scope = harness.InA();
+        var result = await scope.Funnel.PublishAsync(id, null, FunnelHarness.Controller);
+
+        result.Outcome.Should().Be(ContentPublishOutcome.Ok);
+        result.SideEffectWarnings.Should().Equal("alert: skipped_stale. Too late.");
+        harness.AlertRaiser!.Raised.Should().BeEmpty();
+        harness.PairedPoster!.Posts.Should().BeEmpty();
+        PublishOptionsResolver.Serialize(new PublishOptions { SkippedSideEffects = ["x"] }).Should().Be(
+            "{\"pairedPost\":null,\"alert\":null}", "the notes are server-internal: never part of the stored PublishOptionsJson");
+        PublishOptionsResolver.Deserialize("{\"skippedSideEffects\":[\"forged\"]}")!.SkippedSideEffects.Should().BeNull(
+            "and never read from a request body");
+    }
+
+    [Fact]
+    public async Task AKindThatDoesNotOwnItsOptions_KeepsTheFc7aOrder()
+    {
+        using var harness = FunnelHarness.Create();
+        harness.Article.Derive = _ => new PublishOptions { Alert = new PublishAlertOptions { Severity = "emergency" } };
+        var persisted = Guid.Parse((await harness.CreateAsync()).Id);
+        var called = Guid.Parse((await harness.CreateAsync()).Id);
+
+        using var scope = harness.InA();
+        await scope.Funnel.ScheduleAsync(
+            persisted, "2033-09-04T10:00:00Z", new PublishOptions { Alert = new PublishAlertOptions { Severity = "advisory" } }, FunnelHarness.Controller);
+        await scope.Funnel.PublishAsync(persisted, null, FunnelHarness.Controller);
+        var result = await scope.Funnel.PublishAsync(called, new PublishOptions(), FunnelHarness.Controller);
+
+        harness.AlertRaiser!.Raised.Select(r => r.Raise.Severity).Should().Equal(
+            ["advisory"], "persisted beat the descriptor, and an empty call set beat both: FC-7a unchanged for a non-owning kind");
+        (await harness.ItemAsync(persisted.ToString())).PublishOptionsJson.Should().NotBeNull();
+        (result.SideEffectWarnings ?? []).Should().NotContain(ContentPublishService.OwnedOptionsIgnoredMessage);
+    }
+
+    [Fact]
+    public async Task AKindThatOwnsItsOptions_UsesOnlyItsOwn_IgnoringCallAndPersisted()
+    {
+        using var harness = FunnelHarness.Create();
+        harness.Article.Owns = true;
+        harness.Article.Derive = _ => new PublishOptions { Alert = new PublishAlertOptions { Severity = "emergency" } };
+        var scheduled = Guid.Parse((await harness.CreateAsync()).Id);
+        var called = Guid.Parse((await harness.CreateAsync()).Id);
+
+        using var scope = harness.InA();
+        var schedule = await scope.Funnel.ScheduleAsync(
+            scheduled, "2033-09-04T10:00:00Z", new PublishOptions { Alert = new PublishAlertOptions { Severity = "info" } }, FunnelHarness.Controller);
+        await scope.Funnel.PublishAsync(scheduled, null, FunnelHarness.Controller);
+        var publish = await scope.Funnel.PublishAsync(called, new PublishOptions(), FunnelHarness.Controller);
+
+        schedule.SideEffectWarnings.Should().Equal(ContentPublishService.OwnedOptionsIgnoredMessage);
+        (await harness.ItemAsync(scheduled.ToString())).PublishOptionsJson.Should().BeNull();
+        harness.AlertRaiser!.Raised.Select(r => r.Raise.Severity).Should().Equal(["emergency", "emergency"]);
+        (publish.SideEffectWarnings ?? []).Should().NotContain(ContentPublishService.OwnedOptionsIgnoredMessage, "{} asks for nothing");
     }
 
     [Fact]

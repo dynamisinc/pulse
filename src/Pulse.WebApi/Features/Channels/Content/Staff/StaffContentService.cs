@@ -1,6 +1,8 @@
 namespace Pulse.WebApi.Features.Channels.Content.Staff;
 
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Content.Publish;
@@ -250,14 +252,29 @@ public sealed class StaffContentService
             ? Task.FromResult(StaffContentResult.Invalid(BodyRequiredMessage))
             : RunAsync(caller => _funnel.UpdateDraftAsync(id, request, caller.Content, cancellationToken), cancellationToken: cancellationToken);
 
-    /// <summary><c>DELETE /api/content-items/{id}</c>: soft-deletes (a published item also fires <c>ContentRetracted</c>).</summary>
+    /// <summary>
+    /// <c>DELETE /api/content-items/{id}</c>: soft-deletes (a published item also fires <c>ContentRetracted</c>). A 204, or a 200
+    /// with <see cref="ContentActionWarningsResponse"/> when a follow-up step reported something (CR-B).
+    /// </summary>
     /// <param name="id">The content item id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Deleted (204) or the funnel's refusal.</returns>
+    /// <returns>Deleted (204), the notes (200), or the funnel's refusal.</returns>
     public async Task<StaffContentResult> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var result = await RunAsync(caller => _funnel.SoftDeleteAsync(id, caller.Content, cancellationToken), cancellationToken: cancellationToken);
-        return result.Outcome == StaffContentOutcome.Ok ? StaffContentResult.Deleted : result;
+        if (await CallerAsync(cancellationToken) is not { } caller)
+        {
+            return StaffContentResult.Unauthorized;
+        }
+
+        var result = await _funnel.SoftDeleteAsync(id, caller.Content, cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok)
+        {
+            return StaffContentResult.From(result, created: false);
+        }
+
+        return result.SideEffectWarnings is { Count: > 0 } warnings
+            ? StaffContentResult.Ok(new ContentActionWarningsResponse { SideEffectWarnings = warnings })
+            : StaffContentResult.Deleted;
     }
 
     /// <summary><c>POST /api/content-items/{id}/publish</c>, with optional explicit <see cref="PublishOptions"/>.</summary>
@@ -504,12 +521,36 @@ public sealed record StaffContentResult(
     /// <param name="result">The funnel's result.</param>
     /// <param name="created">Whether success is a 201.</param>
     /// <returns>The result.</returns>
+    /// <remarks>
+    /// A success that carries side-effect warnings (weather story 04 fresh-review CR-B: a retract, restore or revise whose alert
+    /// step could not finish) returns the item with one extra top-level <c>sideEffectWarnings</c> array. Without warnings the
+    /// body is exactly the item, as before, so no client sees a change unless there is something to report.
+    /// </remarks>
     public static StaffContentResult From(ContentPublishResult result, bool created)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return result.Outcome == ContentPublishOutcome.Ok
-            ? new(created ? StaffContentOutcome.Created : StaffContentOutcome.Ok, result.Item)
-            : Refused(result.Outcome, result.Errors, result.Item);
+        if (result.Outcome != ContentPublishOutcome.Ok)
+        {
+            return Refused(result.Outcome, result.Errors, result.Item);
+        }
+
+        object? value = result.Item is { } item && result.SideEffectWarnings is { Count: > 0 } warnings
+            ? WithWarnings(item, warnings)
+            : result.Item;
+        return new(created ? StaffContentOutcome.Created : StaffContentOutcome.Ok, value);
+    }
+
+    /// <summary>The item's JSON with a top-level <c>sideEffectWarnings</c> array added.</summary>
+    /// <param name="item">The item.</param>
+    /// <param name="warnings">The warnings (non-empty).</param>
+    /// <returns>The composed JSON object.</returns>
+    public static JsonObject WithWarnings(ChannelContentStaffDto item, IReadOnlyList<string> warnings)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(warnings);
+        var node = JsonSerializer.SerializeToNode(item, JsonSerializerOptions.Web)!.AsObject();
+        node["sideEffectWarnings"] = new JsonArray([.. warnings.Select(warning => (JsonNode?)JsonValue.Create(warning))]);
+        return node;
     }
 
     /// <summary>Maps a funnel refusal.</summary>

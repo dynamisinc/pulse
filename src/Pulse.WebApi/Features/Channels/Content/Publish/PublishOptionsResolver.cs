@@ -45,6 +45,12 @@ public static class PublishOptionsResolver
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(descriptor);
 
+        // A kind that owns its options (weather) answers alone: steps 1 and 2 never apply to it.
+        if (descriptor.OwnsPublishOptions)
+        {
+            return descriptor.ResolvePublishOptions(item) is { } owned ? (owned, Source.Descriptor) : (null, Source.None);
+        }
+
         if (callOptions is not null)
         {
             return (callOptions, Source.Call);
@@ -62,6 +68,20 @@ public static class PublishOptionsResolver
         }
 
         return (null, Source.None);
+    }
+
+    /// <summary>
+    /// Whether options SUPPLIED for an item (on the call, or persisted) ask for a side effect that its kind's
+    /// <see cref="IContentKindDescriptor.OwnsPublishOptions"/> makes the funnel ignore. An empty set (<c>{}</c>, or both
+    /// halves null, what the staff shell sends) asks for nothing, so it is ignored silently.
+    /// </summary>
+    /// <param name="supplied">The supplied options, or null.</param>
+    /// <param name="descriptor">The item's kind descriptor.</param>
+    /// <returns>True when a requested side effect is being ignored.</returns>
+    public static bool IgnoresRequestedOptions(PublishOptions? supplied, IContentKindDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        return descriptor.OwnsPublishOptions && supplied is { } options && (options.Alert is not null || options.PairedPost is not null);
     }
 
     /// <summary>The stored form of <paramref name="options"/>, or null for none.</summary>

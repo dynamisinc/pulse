@@ -40,4 +40,16 @@ public interface IContentPublishedObserver
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the observer is done.</returns>
     Task OnRetractedAsync(ContentItem item, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>
+    /// Called once per publish-now or runner publish (never a restore, which replays no side effects) AFTER the publish's
+    /// side effects (alert, paired post) have run, so an observer can act on what they did: weather clears a superseded
+    /// product's alert only once the new one exists (story 04 cold-review CR-1). Default no-op (additive).
+    /// </summary>
+    /// <param name="item">The committed item (the funnel's tracked instance: read-only).</param>
+    /// <param name="outcome">What the side effects did.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the observer is done.</returns>
+    Task OnPublishSideEffectsCompletedAsync(
+        ContentItem item, PublishSideEffectsOutcome outcome, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

@@ -69,3 +69,14 @@ public sealed record ContentPublishResponse
     [JsonPropertyName("sideEffectWarnings")]
     public IReadOnlyList<string> SideEffectWarnings { get; init; } = [];
 }
+
+/// <summary>
+/// The <c>DELETE</c> response when the delete committed but a follow-up step reported something (weather story 04 fresh-review
+/// CR-B): a 200 with the notes instead of the usual 204 (which stays the response when there is nothing to report).
+/// </summary>
+public sealed record ContentActionWarningsResponse
+{
+    /// <summary>What a follow-up step could not do; the delete itself committed.</summary>
+    [JsonPropertyName("sideEffectWarnings")]
+    public required IReadOnlyList<string> SideEffectWarnings { get; init; }
+}

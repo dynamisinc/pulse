@@ -19,10 +19,12 @@
  *   GET    /content-items/{id}/preview            -> ChannelContentDto | tombstone (participant)
  *   POST   /content-items                                       -> 201 ChannelContentStaffDto
  *   PUT    /content-items/{id}                    -> ChannelContentStaffDto (body has `version`)
- *   DELETE /content-items/{id}                                  -> 204
+ *   DELETE /content-items/{id}                      -> 204, or 200 { sideEffectWarnings }
  *   POST   /content-items/{id}/publish      body PublishOptions? -> { item, sideEffectWarnings }
  *   POST   /content-items/{id}/schedule     body { scenarioTime, options? }
  *   POST   /content-items/{id}/unschedule | retract | restore
+ *          (schedule / unschedule / retract / restore / revise: the item, plus `sideEffectWarnings`
+ *          when there are some)
  *   POST   /content-items/{id}/revise       body { kind, note?, fields, touchUpdatedStamp? }
  *   POST   /content-items/{id}/feature      body { rank }  (published items only)
  *   GET    /outlets/staff                                       -> StaffOutletDto[]
@@ -38,6 +40,7 @@
 
 import axios from 'axios'
 import { api } from '@/core/services/api'
+import { sideEffectWarningsOf } from './sideEffectWarnings'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import {
   isChannelContentReadDto,
@@ -158,7 +161,8 @@ export function createLiveContentService(): ContentService {
       return expectItem(await call(() => api.put<unknown>(itemPath(id), body)), `PUT /api${itemPath(id)}`)
     },
     async remove(id) {
-      await call(() => api.delete<unknown>(itemPath(id)))
+      // 204 with no body, or 200 `{ sideEffectWarnings }` when a follow-up step reported something.
+      return sideEffectWarningsOf(await call(() => api.delete<unknown>(itemPath(id))))
     },
     async publish(id, options: PublishOptions | null): Promise<ContentPublishResponse> {
       const route = `${itemPath(id)}/publish`

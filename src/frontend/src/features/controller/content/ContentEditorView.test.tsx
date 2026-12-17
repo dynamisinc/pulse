@@ -60,6 +60,86 @@ const rankOnServer = (id: string): number | null | undefined =>
 const serverStatus = (id: string): string | undefined =>
   contentMockControls.snapshot().find(item => item.id === id)?.status
 
+describe('side-effect warnings on every action (weather 04 CR-B)', () => {
+  it('shows a retract\'s, a restore\'s and a delete\'s warnings in the notice', async () => {
+    const published = firstWithStatus('published')
+    const retract = contentMock.retract.bind(contentMock)
+    const restore = contentMock.restore.bind(contentMock)
+    vi.spyOn(contentMock, 'retract').mockImplementation(async id =>
+      ({ ...await retract(id), sideEffectWarnings: ['alert: lifecycle_busy. Check later.'] }))
+    vi.spyOn(contentMock, 'restore').mockImplementation(async id =>
+      ({ ...await restore(id), sideEffectWarnings: ['alert: lifecycle_failed.'] }))
+    const { onNotice } = await renderEditorView({ item: published })
+
+    click('action-retract')
+    fireEvent.change(await screen.findByTestId('retract-confirm-input'), { target: { value: 'retract' } })
+    fireEvent.click(screen.getByTestId('retract-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Retracted. Participants now see a notice that it was retracted. alert: lifecycle_busy. Check later.'))
+
+    click('action-restore')
+    fireEvent.click(await screen.findByTestId('restore-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Restored. It is live for participants again. alert: lifecycle_failed.'))
+  })
+
+  it('shows the plain notice when there is nothing to report', async () => {
+    const published = firstWithStatus('published')
+    const { onNotice } = await renderEditorView({ item: published })
+    click('action-retract')
+    fireEvent.change(await screen.findByTestId('retract-confirm-input'), { target: { value: 'retract' } })
+    fireEvent.click(screen.getByTestId('retract-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Retracted. Participants now see a notice that it was retracted.'))
+  })
+
+  it('shows a delete\'s warnings', async () => {
+    vi.spyOn(contentMock, 'remove').mockResolvedValue(['alert: lifecycle_failed.'])
+    const scheduled = serverItem(SCHEDULED_ID)
+    const { onNotice } = await renderEditorView({ item: scheduled })
+    click('action-delete')
+    fireEvent.click(await screen.findByTestId('delete-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      `Deleted "${scheduled.headline}". alert: lifecycle_failed.`))
+  })
+
+  it('shows a revise\'s warnings', async () => {
+    registerContentKindEditor('article', TestEditor)
+    const revise = contentMock.revise.bind(contentMock)
+    vi.spyOn(contentMock, 'revise').mockImplementation(async (id, body) =>
+      ({ ...await revise(id, body), sideEffectWarnings: ['alert: kept_superseded.'] }))
+    const { onNotice } = await renderEditorView({ item: firstWithStatus('published') })
+    fireEvent.change(screen.getByLabelText('Test headline'), { target: { value: 'Corrected' } })
+    click('action-revise')
+    await screen.findByTestId('revise-dialog')
+    fireEvent.click(screen.getByTestId('revise-kind-silent_rewrite'))
+    fireEvent.click(screen.getByTestId('revise-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Revision published. alert: kept_superseded.'))
+  })
+
+  it('shows a schedule\'s and an unschedule\'s warnings (the owned-options note)', async () => {
+    const schedule = contentMock.schedule.bind(contentMock)
+    const unschedule = contentMock.unschedule.bind(contentMock)
+    vi.spyOn(contentMock, 'schedule').mockImplementation(async (id, body) =>
+      ({ ...await schedule(id, body), sideEffectWarnings: ['options: ignored.'] }))
+    vi.spyOn(contentMock, 'unschedule').mockImplementation(async id =>
+      ({ ...await unschedule(id), sideEffectWarnings: ['alert: lifecycle_failed.'] }))
+    const { onNotice } = await renderEditorView({ item: serverItem(DRAFT_ID) })
+
+    click('action-schedule')
+    fireEvent.change(await screen.findByTestId('schedule-time'), { target: { value: '2099-06-01T10:00' } })
+    fireEvent.click(screen.getByTestId('schedule-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Scheduled. It publishes at the scenario time you chose. options: ignored.'))
+
+    click('action-unschedule')
+    fireEvent.click(await screen.findByTestId('unschedule-dialog-confirm'))
+    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(
+      'Unscheduled. It is a draft again. alert: lifecycle_failed.'))
+  })
+})
+
 describe('no editor registered (H-1)', () => {
   it('shows the placeholder and no Save, no Revise, but the lifecycle actions work', async () => {
     const published = firstWithStatus('published')
