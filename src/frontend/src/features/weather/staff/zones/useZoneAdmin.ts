@@ -11,24 +11,65 @@
  * failed one, so a stale panel heals) the whole root is invalidated, so the editors' zone
  * picker, the participant site's zone list and the site reads all refetch without a reload.
  *
- * REORDER is a PUT per zone whose `sortOrder` has to change (a swap rewrites two) (the API has no reorder route). They
+ * REORDER is a PUT per zone whose `sortOrder` has to change (a swap rewrites two; the API has
+ * no reorder route). They
  * run one after another and stop at the first failure; the list is refetched either way.
- * Nothing here sends an exercise id: the session scopes the calls (XC-001).
+ * Nothing here sends an exercise id to the server: the session scopes the calls (XC-001). The
+ * id only
+ * keys the cache and, in mock mode, picks the mock store (a header the mock adapter swallows).
  */
 
 import { useCallback, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { weatherReadKey } from '../../hooks/weatherQueryKeys'
-import { createZone, deleteZone, fetchZoneAdminList, updateZone } from './zoneAdminService'
-import type { WeatherZoneStaff, WeatherZoneStaffList, WeatherZoneWrite } from './zoneAdminTypes'
+import {
+  createZone,
+  deleteZone,
+  fetchZoneAdminList,
+  fetchZoneTimeline,
+  updateZone,
+} from './zoneAdminService'
+import {
+  inForceProducts,
+  type WeatherZoneStaff,
+  type WeatherZoneStaffList,
+  type WeatherZoneWrite,
+} from './zoneAdminTypes'
 
 export function useZoneAdminList() {
   const { exerciseId } = useExerciseContext()
   return useQuery<WeatherZoneStaffList>({
     queryKey: [...weatherReadKey(exerciseId), 'staff-zones-admin'],
-    queryFn: ({ signal }) => fetchZoneAdminList(signal),
+    queryFn: ({ signal }) => fetchZoneAdminList(signal, exerciseId),
   })
+}
+
+export type ZoneInForce =
+  | { readonly status: 'loading' }
+  /** The read failed, or the timeline was cut off: refuse the delete (fail closed). */
+  | { readonly status: 'unknown'; readonly reason: 'failed' | 'truncated' }
+  | { readonly status: 'ready'; readonly headlines: readonly string[] }
+
+/**
+ * The delete guard's client half (CR-001): the published products still in force in `zoneSlug`,
+ * read FRESH from the staff timeline each time the delete dialog opens (never a cached answer).
+ * Anything but a clean, complete read is `unknown`, which the dialog treats as "refuse".
+ */
+export function useZoneInForce(zoneSlug: string): ZoneInForce {
+  const { exerciseId } = useExerciseContext()
+  const { data, isError, isPending } = useQuery({
+    queryKey: [...weatherReadKey(exerciseId), 'zone-in-force', zoneSlug],
+    queryFn: ({ signal }) => fetchZoneTimeline(zoneSlug, signal, exerciseId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  if (isPending) return { status: 'loading' }
+  if (isError || data === undefined) return { status: 'unknown', reason: 'failed' }
+  if (data.truncated) return { status: 'unknown', reason: 'truncated' }
+  return { status: 'ready', headlines: inForceProducts(data.items).map(item => item.headline) }
 }
 
 /** An edit body that changes nothing but what `change` says. */
@@ -64,16 +105,22 @@ export function useZoneAdmin(): ZoneAdminActions {
     try {
       await work()
     } finally {
-      setPending(count => count - 1)
-      await client.invalidateQueries({ queryKey: weatherReadKey(exerciseId) })
+      // Stay busy until the refetch lands: a second action sent before it would carry a
+      // stale version.
+      try {
+        await client.invalidateQueries({ queryKey: weatherReadKey(exerciseId) })
+      } finally {
+        setPending(count => count - 1)
+      }
     }
   }, [client, exerciseId])
 
   return {
     busy: pending > 0,
-    create: values => run(() => createZone({ ...values })),
-    edit: (zone, values) => run(() => updateZone(zone.id, bodyOf(zone, values))),
-    makeDefault: zone => run(() => updateZone(zone.id, bodyOf(zone, { isDefault: true }))),
+    create: values => run(() => createZone({ ...values }, exerciseId)),
+    edit: (zone, values) => run(() => updateZone(zone.id, bodyOf(zone, values), exerciseId)),
+    makeDefault: zone => run(() =>
+      updateZone(zone.id, bodyOf(zone, { isDefault: true }), exerciseId)),
     reorder: inOrder => run(async () => {
       // Hand out the orders already in use, so a swap rewrites two zones, not all of them. Ties or
       // a single zone fall back to 1..n so the result is a strict order.
@@ -82,9 +129,9 @@ export function useZoneAdmin(): ZoneAdminActions {
       for (const [index, zone] of inOrder.entries()) {
         const sortOrder = strict ? (used[index] ?? index + 1) : index + 1
         if (zone.sortOrder === sortOrder) continue
-        await updateZone(zone.id, bodyOf(zone, { sortOrder }))
+        await updateZone(zone.id, bodyOf(zone, { sortOrder }), exerciseId)
       }
     }),
-    remove: zone => run(() => deleteZone(zone.id, zone.version)),
+    remove: zone => run(() => deleteZone(zone.id, zone.version, exerciseId)),
   }
 }

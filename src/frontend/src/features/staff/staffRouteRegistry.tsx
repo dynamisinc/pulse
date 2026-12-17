@@ -214,7 +214,8 @@ const REGISTRY_TABLE = [
     // SURFACE #8 (weather 13, #764): the exercise's weather zones (named counties and cities a
     // product or forecast is issued for). An exercise starts with none, and the product and
     // forecast editors cannot author without one; their "Add a zone first" prompt opens the same
-    // panel in a dialog. `allowedRoles` mirrors the server's READ gate for `GET /api/weather/zones/staff`
+    // panel in a dialog. `allowedRoles` mirrors the server's READ gate for
+    // `GET /api/weather/zones/staff`
     // (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the exercise). Every write is
     // controller-only on the server (`EngineCockpitControllerRoleFilter`) and the panel shows no
     // mutating control without `useCanControl()`. Nobody's home page.

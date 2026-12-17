@@ -33,7 +33,7 @@ import {
   WEATHER_SUMMARY_FIXTURES_BY_ZONE,
   WEATHER_ZONE_FIXTURES,
 } from '../contract/site.fixtures'
-import { participantZones, staffZoneList, writeZone } from './weatherZoneStore'
+import { MOCK_SCOPE, participantZones, staffZoneList, writeZone, zoneTimeline } from './weatherZoneStore'
 
 /** The single mock/live flip point for the weather reads. */
 export const USE_MOCK_WEATHER = USE_MOCK_DATA
@@ -54,21 +54,29 @@ function route(config: InternalAxiosRequestConfig): [number, unknown] {
   const method = (config.method ?? 'get').toLowerCase()
   const url = new URL(config.url ?? '', 'http://mock.invalid')
   const path = url.pathname.replace(/\/+$/, '')
+  const scope = String(config.headers?.get?.('X-Mock-Exercise') ?? MOCK_SCOPE)
 
   // The zone API (stories 02 and 13) is stateful, so the admin's writes show in every read.
   if (method !== 'get') {
-    if (path === '/weather/zones' && method === 'post') return writeZone('post', null, config.data, null)
+    if (path === '/weather/zones' && method === 'post') return writeZone('post', null, config.data, null, scope)
     const match = /^\/weather\/zones\/([^/]+)$/.exec(path)
     if (match?.[1] && (method === 'put' || method === 'delete')) {
       const params = config.params as Record<string, unknown> | undefined
       const version = params?.version ?? url.searchParams.get('version')
-      return writeZone(method, decodeURIComponent(match[1]), config.data, version === undefined || version === null ? null : String(version))
+      return writeZone(
+        method,
+        decodeURIComponent(match[1]),
+        config.data,
+        version === undefined || version === null ? null : String(version),
+        scope,
+      )
     }
     return [404, null]
   }
 
-  if (path === '/weather/zones') return [200, participantZones()]
-  if (path === '/weather/zones/staff') return staffZoneList()
+  if (path === '/weather/zones') return [200, participantZones(scope)]
+  if (path === '/weather/zones/staff') return staffZoneList(scope)
+  if (path === '/weather/timeline') return zoneTimeline(zoneParam(config, url) ?? '', scope)
 
   if (path === '/weather/site' || path === '/weather/summary') {
     const requested = zoneParam(config, url)
@@ -98,6 +106,13 @@ export const weatherSiteMockAdapter: AxiosAdapter = config => {
 /** The config every weather read passes to `api`: the mock adapter when mocks are on. */
 export function withWeatherMock<D = unknown>(
   config?: AxiosRequestConfig<D>,
+  mockExerciseId?: string,
 ): AxiosRequestConfig<D> | undefined {
-  return USE_MOCK_WEATHER ? { ...config, adapter: weatherSiteMockAdapter } : config
+  if (!USE_MOCK_WEATHER) return config
+  // `X-Mock-Exercise` scopes the mock zone store. The mock adapter answers, so it never
+  // reaches a network.
+  const headers = mockExerciseId === undefined
+    ? config?.headers
+    : { ...config?.headers, 'X-Mock-Exercise': mockExerciseId }
+  return { ...config, ...(headers ? { headers } : {}), adapter: weatherSiteMockAdapter }
 }

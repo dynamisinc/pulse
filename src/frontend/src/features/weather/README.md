@@ -177,14 +177,26 @@ as icon + text) and, for a controller (`useCanControl`), adds, edits, moves up/d
 drag), makes default and deletes behind one confirmation; other roles see the list only. There is no
 reorder or default route: both are a PUT carrying `sortOrder` / `isDefault`, and a move rewrites only
 the zones whose order changes. The slug is set when adding and is read-only afterwards (the server
-refuses a change). Delete cannot show a usage count until the server sends `usageCount`.
+refuses a change). Delete is refused while a product is in force in the zone (see below).
 
 - **Reach.** The editors' "add a zone first" prompt has "Manage zones", which opens `ZoneAdminDialog`
-  in the console. `WeatherZoneAdminRoute` is a standalone page for the staff registry (orchestrator adds
-  the entry; not registered yet).
+  in the console. `WeatherZoneAdminRoute` is the standalone page, registered as `weather-zones` at
+  `/staff/weather-zones`.
+- **Delete guard (CR-001).** Deleting a zone hides it from the site, widget and permalinks while the alert
+  bar still shows a warning in force, so the delete dialog first reads `GET /weather/timeline?zone=`
+  (fresh each open) and counts published `weather_product`s that are `active` or `pending`, not
+  superseded and not a `cancel`. Any in force: "Delete zone" is disabled and the headlines are listed.
+  A failed or truncated read refuses too (fail closed). The server refuses the same case with a 409
+  whose `detail` the dialog shows; a stale-version 409 (it carries `item`) is the reload prompt instead.
+- **Focus.** Buttons are not disabled while a save runs (handlers ignore the press), so focus survives;
+  after a move focus returns to that zone's button (or the opposite direction at an end); after a delete
+  it goes to the next row's Edit button, or the heading.
 - **Cache.** Every write (and every failed write) invalidates `weatherReadKey(exerciseId)`, the root of
   the editors' `useStaffZones`, the participant `useZones` and the site reads, so they refresh with no
   reload. Nothing sends an exercise id (XC-001).
-- **Mock mode.** `mocks/weatherZoneStore.ts` is a stateful zone store behind the mock adapter (slug unique
-  and immutable, version 409 carrying the current zone, one default, delete promotes the next);
-  `resetWeatherZoneMock()` resets it in tests.
+- **Mock mode.** `mocks/weatherZoneStore.ts` is a stateful zone store behind the mock adapter, keyed by
+  exercise id (`X-Mock-Exercise` header from `withWeatherMock(config, exerciseId)`, default
+  `ex-mock-0001`) and cleared by the session reset. Slug unique, immutable and reserved after delete;
+  version 409 carrying the current zone; one default (the zone losing the flag gets a version bump);
+  delete promotes the next and is refused while the mock timeline (`setMockZoneTimeline`) has a product
+  in force. The site and summary mocks stay fixture-driven and do not read the store.

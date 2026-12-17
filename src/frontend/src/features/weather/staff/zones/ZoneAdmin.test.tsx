@@ -10,7 +10,8 @@ import { api } from '@/core/services/api'
 import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
 import { resetContentMock } from '@/features/controller/content/contentMock'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
-import { resetWeatherZoneMock } from '../../mocks'
+import { resetWeatherZoneMock, setMockZoneTimeline } from '../../mocks'
+import type { WeatherTimelineItemDto } from '../../contract/timeline'
 import { staffZoneList, writeZone } from '../../mocks/weatherZoneStore'
 import { ForecastEditor } from '../ForecastEditor'
 import { EditorHost, blank, weatherOutlet } from '../staffTestKit'
@@ -29,6 +30,27 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+function item(over: Partial<WeatherTimelineItemDto> = {}): WeatherTimelineItemDto {
+  return {
+    id: '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5001', kind: 'weather_product', productType: 'warning',
+    hazard: 'tornado', action: 'new', zones: [HARBOR], headline: 'Tornado Warning for the harbor',
+    status: 'published', scenarioTime: '2026-12-02T08:40:00.0000000-06:00', state: 'active',
+    supersedesContentId: null, supersededBy: null, lastError: null, flags: [], ...over,
+  }
+}
+
+function timelineOf(items: WeatherTimelineItemDto[], truncated = false) {
+  return { nowScenarioTime: null, nowWallClock: '2026-12-02T14:40:00Z', items, truncated }
+}
+
+async function openDelete(slug: string) {
+  fireEvent.click(await screen.findByTestId(`zone-delete-${slug}`))
+  await screen.findByTestId('zone-delete')
+  await waitFor(() => expect(screen.getByTestId('zone-delete-guard')).not.toHaveTextContent('Checking'))
+}
+
+type StaffList = [number, { zones: { id: string; slug: string; version: number }[] }]
+
 const NORTH = 'kestrel-county-north'
 const HARBOR = 'harbor-point'
 
@@ -41,9 +63,16 @@ function names(): string[] {
 function emptyTheStore(): void {
   // Re-read each time: deleting the default bumps the version of the zone promoted in its place.
   for (let guard = 0; guard < 10; guard += 1) {
-    const [, body] = staffZoneList() as [number, { zones: { id: string; version: number }[] }]
+    const [, body] = staffZoneList() as StaffList
     const zone = body.zones[0]
     if (!zone) return
+    writeZone('delete', zone.id, null, String(zone.version))
+  }
+}
+
+function emptyTheStoreExcept(keep: string): void {
+  const [, body] = staffZoneList() as StaffList
+  for (const zone of body.zones.filter(entry => entry.slug !== keep)) {
     writeZone('delete', zone.id, null, String(zone.version))
   }
 }
@@ -156,7 +185,7 @@ describe('AC edit, reorder, default', () => {
     fireEvent.click(await screen.findByTestId(`zone-edit-${HARBOR}`))
     fireEvent.change(await screen.findByTestId('zone-name'), { target: { value: 'Stale edit' } })
     // Someone else saves first, so the version the panel holds is stale.
-    const [, body] = staffZoneList() as [number, { zones: { id: string; slug: string; version: number; kind: string }[] }]
+    const [, body] = staffZoneList() as StaffList
     const other = body.zones.find(zone => zone.slug === HARBOR)
     writeZone('put', other?.id ?? '', JSON.stringify({ name: 'Theirs', kind: 'city', version: other?.version }), null)
     fireEvent.click(screen.getByTestId('zone-form-confirm'))
@@ -171,10 +200,12 @@ describe('AC edit, reorder, default', () => {
 describe('AC delete with consequence', () => {
   it('needs one explicit confirmation that says what happens to existing products', async () => {
     renderRunSheet(<ZoneAdminPanel />)
-    fireEvent.click(await screen.findByTestId(`zone-delete-${HARBOR}`))
-    const consequence = await screen.findByTestId('zone-delete-consequence')
-    expect(consequence).toHaveTextContent('keep the zone name')
-    expect(consequence).toHaveTextContent('participants can no longer pick this zone')
+    await openDelete(HARBOR)
+    const consequence = screen.getByTestId('zone-delete-consequence')
+    expect(consequence).toHaveTextContent('tidied-up version of its slug')
+    expect(consequence).toHaveTextContent('a current forecast for it drops off the weather site')
+    expect(consequence).toHaveTextContent('can no longer choose this zone')
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('No product is in force')
     // Nothing is deleted until the confirm.
     expect(screen.getByTestId(`zone-row-${HARBOR}`)).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('zone-delete-confirm'))
@@ -184,18 +215,172 @@ describe('AC delete with consequence', () => {
 
   it('cancel changes nothing', async () => {
     renderRunSheet(<ZoneAdminPanel />)
-    fireEvent.click(await screen.findByTestId(`zone-delete-${HARBOR}`))
-    fireEvent.click(await screen.findByTestId('zone-delete-cancel'))
+    await openDelete(HARBOR)
+    fireEvent.click(screen.getByTestId('zone-delete-cancel'))
     expect(screen.queryByTestId('zone-delete')).toBeNull()
     expect(screen.getByTestId(`zone-row-${HARBOR}`)).toBeInTheDocument()
   })
 
   it('names the zone default promotion when deleting the default', async () => {
     renderRunSheet(<ZoneAdminPanel />)
-    fireEvent.click(await screen.findByTestId(`zone-delete-${NORTH}`))
-    expect(await screen.findByTestId('zone-delete-consequence')).toHaveTextContent('the first remaining zone becomes the default')
+    await openDelete(NORTH)
+    expect(screen.getByTestId('zone-delete-consequence')).toHaveTextContent(
+      'the first remaining zone becomes the default',
+    )
     fireEvent.click(screen.getByTestId('zone-delete-confirm'))
     await waitFor(() => expect(screen.getByTestId(`zone-default-${HARBOR}`)).toBeInTheDocument())
+  })
+})
+
+describe('CR-001: delete is refused while a product is in force', () => {
+  it('blocks, counts and lists the products in force, and keeps Delete zone disabled', async () => {
+    setMockZoneTimeline(HARBOR, timelineOf([
+      item(),
+      item({ id: '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5002', headline: 'Watch not yet started', state: 'pending' }),
+    ]))
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent(
+      '2 products are in force in this zone. Cancel them or let them expire first.',
+    )
+    expect(screen.getByTestId('zone-delete-blockers')).toHaveTextContent('Tornado Warning for the harbor')
+    expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('does not count expired, cancelled, superseded, cancel-action, draft or forecast items', async () => {
+    const other = { id: '5b2c9e10-7a41-4d3f-9c60-1a2b3c4d5009' }
+    setMockZoneTimeline(HARBOR, timelineOf([
+      item({ ...other, state: 'expired' }),
+      item({ ...other, state: 'cancelled' }),
+      item({ ...other, supersededBy: { id: other.id, action: 'upgrade' } }),
+      item({ ...other, action: 'cancel' }),
+      item({ ...other, status: 'draft', state: null }),
+      item({ ...other, kind: 'forecast', productType: null, hazard: null, action: null, state: null }),
+    ]))
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-confirm')).toBeEnabled()
+  })
+
+  it('refuses when the timeline read fails', async () => {
+    setMockZoneTimeline(HARBOR, 'fail')
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('so the delete is refused')
+    expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('refuses when the timeline is truncated', async () => {
+    setMockZoneTimeline(HARBOR, timelineOf([], true))
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('too long to check completely')
+    expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('keeps Delete zone disabled while the check is loading', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    fireEvent.click(await screen.findByTestId(`zone-delete-${HARBOR}`))
+    expect(await screen.findByTestId('zone-delete-confirm')).toBeDisabled()
+  })
+
+  it('shows the server 409 detail, not the reload prompt, when the server refuses', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    // A product goes in force after the dialog's check: only the server's guard catches it.
+    setMockZoneTimeline(HARBOR, timelineOf([item()]))
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
+    expect(await screen.findByTestId('zone-delete-errors')).toHaveTextContent(
+      '1 product(s) are in force in this zone. Cancel them or let them expire first.',
+    )
+    expect(screen.queryByTestId('zone-reload')).toBeNull()
+    expect(screen.getByTestId(`zone-row-${HARBOR}`)).toBeInTheDocument()
+  })
+
+  it('a stale-version 409 on delete still asks for a reload', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    const [, body] = staffZoneList() as StaffList
+    const other = body.zones.find(zone => zone.slug === HARBOR)
+    writeZone('put', other?.id ?? '', JSON.stringify({ name: 'Theirs', kind: 'city', version: other?.version }), null)
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
+    expect(await screen.findByTestId('zone-reload')).toBeInTheDocument()
+  })
+
+  it('says what deleting the last zone does', async () => {
+    emptyTheStoreExcept(HARBOR)
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-consequence')).toHaveTextContent('This is the last zone')
+    expect(screen.getByTestId('zone-delete-consequence')).toHaveTextContent('show "not found"')
+  })
+})
+
+describe('keyboard focus (W-3)', () => {
+  it('keeps focus on the moved zone\'s button, then on the opposite one at an end', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    const down = await screen.findByTestId(`zone-down-${NORTH}`)
+    down.focus()
+    fireEvent.click(down)
+    // NORTH is now last, so Move down is disabled and focus goes to Move up on the same zone.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(`zone-up-${NORTH}`)))
+    fireEvent.click(screen.getByTestId(`zone-up-${NORTH}`))
+    // Back at the top: Move up is disabled, so Move down.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(`zone-down-${NORTH}`)))
+  })
+
+  it('does not disable a row button just because a save is running', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    const down = await screen.findByTestId(`zone-down-${NORTH}`)
+    fireEvent.click(down)
+    expect(screen.getByTestId(`zone-edit-${HARBOR}`)).toBeEnabled()
+    expect(screen.getByTestId(`zone-delete-${HARBOR}`)).toBeEnabled()
+    await waitFor(() => expect(screen.getByTestId('zone-admin-status')).toHaveTextContent('Moved'))
+  })
+
+  it('after a delete, focus goes to the next row\'s Edit button', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(NORTH)
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
+    await waitFor(() => expect(screen.queryByTestId(`zone-row-${NORTH}`)).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId(`zone-edit-${HARBOR}`)))
+  })
+
+  it('after deleting the last zone left, focus goes to the heading', async () => {
+    emptyTheStoreExcept(HARBOR)
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
+    await waitFor(() => expect(screen.queryByTestId(`zone-row-${HARBOR}`)).toBeNull())
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Weather zones' }))
+    })
+  })
+})
+
+describe('mock store', () => {
+  it('is keyed by exercise: a write in one is not seen in another', () => {
+    writeZone('post', null, JSON.stringify({ slug: 'only-here', name: 'Only here', kind: 'city' }), null, 'ex-a')
+    const slugs = (scope: string) =>
+      ((staffZoneList(scope) as [number, { zones: { slug: string }[] }])[1]).zones.map(z => z.slug)
+    expect(slugs('ex-a')).toContain('only-here')
+    expect(slugs('ex-b')).not.toContain('only-here')
+  })
+
+  it('reserves a deleted slug and bumps the zone that loses the default', () => {
+    const [, body] = staffZoneList() as StaffList
+    const harbor = body.zones.find(zone => zone.slug === HARBOR)
+    const north = body.zones.find(zone => zone.slug === NORTH)
+    const put = writeZone('put', harbor?.id ?? '', JSON.stringify({
+      name: 'Harbor Point', kind: 'city', version: harbor?.version, isDefault: true,
+    }), null)
+    expect(put[0]).toBe(200)
+    const after = (staffZoneList() as StaffList)[1].zones
+    expect(after.find(zone => zone.slug === NORTH)?.version).toBe((north?.version ?? 0) + 1)
+    const gone = after.find(zone => zone.slug === NORTH)
+    writeZone('delete', north?.id ?? '', null, String(gone?.version))
+    const again = writeZone('post', null, JSON.stringify({ slug: NORTH, name: 'Again', kind: 'city' }), null)
+    expect(again[0]).toBe(409)
   })
 })
 
@@ -216,15 +401,15 @@ describe('AC access and staff world', () => {
     const form = await screen.findByTestId('zone-form')
     expect(await seriousAxeViolations(form)).toEqual([])
     fireEvent.click(screen.getByTestId('zone-form-cancel'))
-    fireEvent.click(screen.getByTestId(`zone-delete-${HARBOR}`))
-    expect(await seriousAxeViolations(await screen.findByTestId('zone-delete'))).toEqual([])
+    await openDelete(HARBOR)
+    expect(await seriousAxeViolations(screen.getByTestId('zone-delete'))).toEqual([])
   })
 
   it('says a problem in words (icon and "Problem:"), not colour alone', async () => {
     renderRunSheet(<ZoneAdminPanel />)
     fireEvent.click(await screen.findByTestId(`zone-edit-${HARBOR}`))
     await screen.findByTestId('zone-name')
-    const [, body] = staffZoneList() as [number, { zones: { id: string; slug: string; version: number }[] }]
+    const [, body] = staffZoneList() as StaffList
     const other = body.zones.find(zone => zone.slug === HARBOR)
     writeZone('delete', other?.id ?? '', null, String(other?.version))
     fireEvent.click(screen.getByTestId('zone-form-confirm'))
@@ -277,8 +462,8 @@ describe('isolation', () => {
     await fillAndAdd('Cedar Falls', 'city')
     fireEvent.click(screen.getByTestId('zone-form-confirm'))
     await screen.findByTestId('zone-row-cedar-falls')
-    fireEvent.click(screen.getByTestId(`zone-delete-${HARBOR}`))
-    fireEvent.click(await screen.findByTestId('zone-delete-confirm'))
+    await openDelete(HARBOR)
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
     await waitFor(() => expect(screen.queryByTestId(`zone-row-${HARBOR}`)).toBeNull())
     expect(calls.length).toBeGreaterThanOrEqual(2)
     for (const call of calls) {

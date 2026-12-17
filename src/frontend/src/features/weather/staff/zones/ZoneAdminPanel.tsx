@@ -2,9 +2,9 @@
  * features/weather/staff/zones/ZoneAdminPanel.tsx
  * ---------------------------------------------------------------------------
  * THE WEATHER ZONE ADMIN (weather-source story 13, WX-004). STAFF world: COBRA controls
- * (`ContentButton`, `CobraTextField`), FontAwesome icons, MUI 9 `sx`-only. Mounted inside the
- * controller console by `ZoneAdminDialog` (opened from the editors' "add a zone first" prompt) and,
- * when the orchestrator adds the registry entry, by `WeatherZoneAdminRoute`.
+ * (`ContentButton`, `CobraTextField`), FontAwesome icons, MUI 9 `sx`-only. Mounted by
+ * `WeatherZoneAdminRoute` (registry entry `weather-zones`, `/staff/weather-zones`) and, inside the
+ * controller console, by `ZoneAdminDialog` (opened from the editors' "add a zone first" prompt).
  *
  * What it does: lists the exercise's zones in display order (name, slug, kind, default marker as
  * icon AND text), and for a CONTROLLER adds, edits, reorders (Move up / Move down buttons, never
@@ -12,12 +12,19 @@
  * are absent, not disabled; the server is the authority, this mirrors it).
  *
  * Feedback: every outcome is spoken (polite `role="status"` for success, `role="alert"` for a
- * problem). A 409 says someone else changed the zone and offers "Reload zones". Delete is one
- * explicit confirmation that says what happens to existing products and forecasts. Nothing here
- * sends an exercise id; writes invalidate the weather read root so the editors' picker updates.
+ * problem). A stale-version 409 says someone else changed the zone and offers "Reload zones".
+ * Delete is one explicit confirmation (`ZoneDeleteDialog`) that refuses while a product is in
+ * force in the zone. Nothing here sends an exercise id; writes invalidate the weather read root
+ * so the editors' picker updates.
+ *
+ * KEYBOARD FOCUS. A button is never disabled just because a save is running (that would drop focus
+ * to the page): the handlers ignore a press while busy instead. Only the first row's "Move up" and
+ * the last row's "Move down" are disabled, and a move sends focus to the same zone's button, or
+ * the opposite direction when the zone is now at an end. After a delete, focus goes to the next
+ * row's Edit button (the previous row's if it was last), or to the heading when none is left.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -33,21 +40,33 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useCanControl } from '@/features/controller/access/useCanControl'
 import { ContentButton } from '@/features/controller/content/ContentButton'
-import { ContentDialog } from '@/features/controller/content/ContentDialog'
+import { ZoneDeleteDialog } from './ZoneDeleteDialog'
 import { ZoneFormDialog } from './ZoneFormDialog'
 import { ZoneAdminError } from './zoneAdminService'
 import { useZoneAdmin, useZoneAdminList } from './useZoneAdmin'
 import { ZONE_KIND_LABELS, moved, type WeatherZoneStaff } from './zoneAdminTypes'
 
 export const ZONE_ADMIN_EMPTY =
-  'There are no weather zones yet. Weather products and forecasts need at least one zone, so add one before you author weather.'
+  'There are no weather zones yet. Weather products and forecasts need at least one zone, '
+  + 'so add one before you author weather.'
 
-type Dialog = { kind: 'form'; zone: WeatherZoneStaff | null } | { kind: 'delete'; zone: WeatherZoneStaff } | null
+const REORDER_PARTIAL =
+  ' Some zones may have moved: the order can show by name until your next move.'
+
+type Dialog =
+  | { kind: 'form'; zone: WeatherZoneStaff | null }
+  | { kind: 'delete'; zone: WeatherZoneStaff }
+  | null
+
+/** Where focus goes once the list has re-rendered: a zone's button, or the heading. */
+type FocusTarget = { slug: string; action: 'up' | 'down' | 'edit' } | { heading: true }
 
 export function ZoneAdminPanel() {
   const canMutate = useCanControl()
   const list = useZoneAdminList()
   const admin = useZoneAdmin()
+  const root = useRef<HTMLElement | null>(null)
+  const focusAfter = useRef<FocusTarget | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [announce, setAnnounce] = useState('')
   const [problem, setProblem] = useState<{ message: string; conflict: boolean } | null>(null)
@@ -56,65 +75,98 @@ export function ZoneAdminPanel() {
 
   const zones = list.data?.zones ?? []
 
-  const fail = (error: unknown): void => {
+  // Move focus after the new list (and any closing dialog) has rendered.
+  useEffect(() => {
+    const target = focusAfter.current
+    if (!target || dialog !== null || !root.current) return
+    focusAfter.current = null
+    if ('heading' in target) {
+      root.current.querySelector<HTMLElement>('h2')?.focus()
+      return
+    }
+    const find = (action: string) =>
+      root.current?.querySelector<HTMLButtonElement>(`[data-testid="zone-${action}-${target.slug}"]`)
+    const wanted = find(target.action)
+    const opposite = target.action === 'up' ? find('down') : target.action === 'down' ? find('up') : null
+    const button = wanted && !wanted.disabled ? wanted : opposite && !opposite.disabled ? opposite : find('edit')
+    button?.focus()
+  }, [list.data, dialog])
+
+  const fail = (error: unknown, suffix = ''): void => {
     const failure = error instanceof ZoneAdminError ? error : null
     setAnnounce('')
     setProblem({
-      message: failure?.message ?? 'The change could not be saved. Try again.',
+      message: (failure?.message ?? 'The change could not be saved. Try again.') + suffix,
       conflict: failure?.kind === 'conflict' || failure?.kind === 'not-found',
     })
   }
 
-  const act = async (work: () => Promise<void>, done: string): Promise<void> => {
+  const act = async (work: () => Promise<void>, done: string, suffix = ''): Promise<void> => {
+    if (admin.busy) return
     setProblem(null)
     try {
       await work()
       setAnnounce(done)
     } catch (error) {
-      fail(error)
+      focusAfter.current = null
+      fail(error, suffix)
     }
   }
 
   const move = (index: number, delta: -1 | 1): void => {
     const zone = zones[index]
-    if (!zone) return
+    if (!zone || admin.busy) return
     const next = moved(zones, index, delta)
     const position = next.indexOf(zone) + 1
+    focusAfter.current = { slug: zone.slug, action: delta === -1 ? 'up' : 'down' }
     void act(
       () => admin.reorder(next),
       `Moved ${zone.name} to position ${position} of ${zones.length}.`,
+      REORDER_PARTIAL,
     )
   }
 
   const confirmDelete = async (zone: WeatherZoneStaff): Promise<void> => {
+    if (admin.busy) return
+    const index = zones.findIndex(entry => entry.id === zone.id)
+    const neighbour = zones[index + 1] ?? zones[index - 1]
     setDeleting(true)
     setDeleteErrors([])
     try {
       await admin.remove(zone)
+      focusAfter.current = neighbour ? { slug: neighbour.slug, action: 'edit' } : { heading: true }
       setDialog(null)
       setProblem(null)
       setAnnounce(`Deleted ${zone.name}.`)
     } catch (error) {
-      if (error instanceof ZoneAdminError && (error.kind === 'conflict' || error.kind === 'not-found')) {
+      const failure = error instanceof ZoneAdminError ? error : null
+      // Stale version or already gone: the list is out of date, so reload. Anything else (the
+      // server's "products are in force" refusal) stays in the dialog, with its own words.
+      if (failure?.kind === 'conflict' || failure?.kind === 'not-found') {
         setDialog(null)
         fail(error)
       } else {
-        setDeleteErrors([error instanceof ZoneAdminError ? error.message : 'The zone could not be deleted.'])
+        setDeleteErrors([failure?.message ?? 'The zone could not be deleted.'])
       }
     } finally {
       setDeleting(false)
     }
   }
 
+  const rowGap = { display: 'flex', gap: 0.75, flexWrap: 'wrap' } as const
+
   return (
     <Box
       component="section"
+      ref={root}
       aria-label="Weather zones"
       data-testid="zone-admin"
       sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, fontSize: 14 }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Box component="h2" sx={{ m: 0, fontSize: 16, fontWeight: 700, flex: 1 }}>Weather zones</Box>
+        <Box component="h2" tabIndex={-1} sx={{ m: 0, fontSize: 16, fontWeight: 700, flex: 1 }}>
+          Weather zones
+        </Box>
         {canMutate ? (
           <ContentButton
             label="Add zone"
@@ -131,7 +183,7 @@ export function ZoneAdminPanel() {
         </Box>
       ) : null}
 
-      <Box role="status" aria-live="polite" data-testid="zone-admin-status" sx={{ fontSize: 13, minHeight: announce ? undefined : 0 }}>
+      <Box role="status" aria-live="polite" data-testid="zone-admin-status" sx={{ fontSize: 13 }}>
         {announce}
       </Box>
       {problem ? (
@@ -173,36 +225,56 @@ export function ZoneAdminPanel() {
       ) : null}
 
       {zones.length > 0 ? (
-        <Box component="ol" aria-label="Zones in display order" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Box
+          component="ol"
+          aria-label="Zones in display order"
+          sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}
+        >
           {zones.map((zone, index) => (
             <Box
               component="li"
               key={zone.id}
               data-testid={`zone-row-${zone.slug}`}
-              sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '4px', p: 1.25, display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: '4px',
+                p: 1.25,
+                display: 'flex',
+                gap: 1.5,
+                alignItems: 'center',
+                flexWrap: 'wrap',
+              }}
             >
               <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                   <strong>{zone.name}</strong>
                   {zone.isDefault ? (
-                    <Box component="span" data-testid={`zone-default-${zone.slug}`} sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 12, fontWeight: 700 }}>
+                    <Box
+                      component="span"
+                      data-testid={`zone-default-${zone.slug}`}
+                      sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 12, fontWeight: 700 }}
+                    >
                       <FontAwesomeIcon icon={faStar} aria-hidden="true" />
                       Default zone
                     </Box>
                   ) : null}
                 </Box>
                 <Box sx={{ fontSize: 12, color: 'text.secondary' }}>
-                  Kind: {ZONE_KIND_LABELS[zone.kind]}. Slug: <code>{zone.slug}</code>. Position {index + 1} of {zones.length}.
+                  Kind: {ZONE_KIND_LABELS[zone.kind]}. Slug: <code>{zone.slug}</code>.
+                  {' '}Position {index + 1} of {zones.length}.
                 </Box>
-                {zone.description ? <Box sx={{ fontSize: 12, mt: 0.25 }}>{zone.description}</Box> : null}
+                {zone.description
+                  ? <Box sx={{ fontSize: 12, mt: 0.25 }}>{zone.description}</Box>
+                  : null}
               </Box>
               {canMutate ? (
-                <Box role="group" aria-label={`Actions for ${zone.name}`} sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                <Box role="group" aria-label={`Actions for ${zone.name}`} sx={rowGap}>
                   <ContentButton
                     label="Move up"
                     ariaLabel={`Move up, ${zone.name}`}
                     icon={faArrowUp}
-                    disabled={index === 0 || admin.busy}
+                    disabled={index === 0}
                     testId={`zone-up-${zone.slug}`}
                     onClick={() => move(index, -1)}
                   />
@@ -210,7 +282,7 @@ export function ZoneAdminPanel() {
                     label="Move down"
                     ariaLabel={`Move down, ${zone.name}`}
                     icon={faArrowDown}
-                    disabled={index === zones.length - 1 || admin.busy}
+                    disabled={index === zones.length - 1}
                     testId={`zone-down-${zone.slug}`}
                     onClick={() => move(index, 1)}
                   />
@@ -218,18 +290,19 @@ export function ZoneAdminPanel() {
                     label="Edit"
                     ariaLabel={`Edit, ${zone.name}`}
                     icon={faPenToSquare}
-                    disabled={admin.busy}
                     testId={`zone-edit-${zone.slug}`}
-                    onClick={() => setDialog({ kind: 'form', zone })}
+                    onClick={() => !admin.busy && setDialog({ kind: 'form', zone })}
                   />
                   {!zone.isDefault ? (
                     <ContentButton
                       label="Make default"
                       ariaLabel={`Make default, ${zone.name}`}
                       icon={faStar}
-                      disabled={admin.busy}
                       testId={`zone-default-btn-${zone.slug}`}
-                      onClick={() => void act(() => admin.makeDefault(zone), `${zone.name} is now the default zone.`)}
+                      onClick={() => {
+                        focusAfter.current = { slug: zone.slug, action: 'edit' }
+                        void act(() => admin.makeDefault(zone), `${zone.name} is now the default zone.`)
+                      }}
                     />
                   ) : null}
                   <ContentButton
@@ -237,9 +310,9 @@ export function ZoneAdminPanel() {
                     ariaLabel={`Delete, ${zone.name}`}
                     icon={faTrash}
                     kind="danger"
-                    disabled={admin.busy}
                     testId={`zone-delete-${zone.slug}`}
                     onClick={() => {
+                      if (admin.busy) return
                       setDeleteErrors([])
                       setDialog({ kind: 'delete', zone })
                     }}
@@ -261,51 +334,29 @@ export function ZoneAdminPanel() {
           }}
           onSubmit={async values => {
             const edited = dialog.zone
+            const name = values.name.trim()
+            const description = values.description.trim() === '' ? null : values.description.trim()
             if (edited) {
-              await admin.edit(edited, {
-                name: values.name.trim(),
-                kind: values.kind,
-                description: values.description.trim() === '' ? null : values.description.trim(),
-              })
+              await admin.edit(edited, { name, kind: values.kind, description })
             } else {
-              await admin.create({
-                slug: values.slug.trim(),
-                name: values.name.trim(),
-                kind: values.kind,
-                description: values.description.trim() === '' ? null : values.description.trim(),
-              })
+              await admin.create({ slug: values.slug.trim(), name, kind: values.kind, description })
             }
             setProblem(null)
-            setAnnounce(edited ? `Saved ${values.name.trim()}.` : `Added ${values.name.trim()}.`)
+            setAnnounce(edited ? `Saved ${name}.` : `Added ${name}.`)
             setDialog(null)
           }}
         />
       ) : null}
 
       {dialog?.kind === 'delete' ? (
-        <ContentDialog
-          testId="zone-delete"
-          title={`Delete ${dialog.zone.name}?`}
-          icon={faTrash}
-          confirmLabel="Delete zone"
-          confirmIcon={faTrash}
-          destructive
+        <ZoneDeleteDialog
+          zone={dialog.zone}
+          zoneCount={zones.length}
           busy={deleting}
           errors={deleteErrors}
           onConfirm={() => void confirmDelete(dialog.zone)}
           onCancel={() => setDialog(null)}
-        >
-          <Box data-testid="zone-delete-consequence" sx={{ fontSize: 14 }}>
-            {dialog.zone.usageCount === undefined
-              ? 'The number of products and forecasts that use this zone is not available here. '
-              : `${dialog.zone.usageCount} published ${dialog.zone.usageCount === 1 ? 'item uses' : 'items use'} this zone. `}
-            After you delete it, participants can no longer pick this zone, and you can no longer choose it
-            in the editors. Products and forecasts already written keep the zone name.
-            {dialog.zone.isDefault && zones.length > 1
-              ? ' This is the default zone: the first remaining zone becomes the default.'
-              : ''}
-          </Box>
-        </ContentDialog>
+        />
       ) : null}
     </Box>
   )

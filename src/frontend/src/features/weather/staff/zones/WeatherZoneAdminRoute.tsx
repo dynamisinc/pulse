@@ -1,10 +1,11 @@
 /**
  * features/weather/staff/zones/WeatherZoneAdminRoute.tsx
  * ---------------------------------------------------------------------------
- * A standalone page for the zone admin: `StaffShellFrame` (COBRA) around `ZoneAdminPanel`, modelled
- * on `ContentAuthoringRoute`. It is NOT registered: the staff route registry is orchestrator-owned.
- * The one entry to add (see story 13's delivery notes) points `element` at this component; the
- * panel itself already works without it through `ZoneAdminDialog`. STAFF world.
+ * The standalone page for the zone admin: `StaffShellFrame` (COBRA) around `ZoneAdminPanel`,
+ * modelled on `ContentAuthoringRoute`. The staff route registry mounts it as `weather-zones` at
+ * `/staff/weather-zones` (any assigned staff role may open it; only a controller sees the write
+ * controls). The same panel also opens in a dialog from the editors' "add a zone first" prompt
+ * (`ZoneAdminDialog`). STAFF world.
  */
 
 import { Box } from '@mui/material'

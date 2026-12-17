@@ -1,17 +1,18 @@
 /**
  * features/weather/staff/zones/zoneAdminTypes.ts
  * ---------------------------------------------------------------------------
- * Types, limits, guards and pure helpers for the staff zone admin (weather-source story 13, WX-004).
+ * Types, limits, guards and pure helpers for the staff zone admin (weather-source story 13,
+ * WX-004).
  * The TS twin of `Features/Weather/Zones/WeatherZoneDtos.cs` `WeatherZoneStaffDto` and
  * `WeatherZoneWriteRequest`. STAFF world data (no React, no UI).
  *
  * The staff shape is NEVER the participant `WeatherZoneDto`: it carries the id, order and version a
- * write needs. `usageCount` is OPTIONAL and not sent by the server yet (story 02 has no usage
- * count); when it appears the delete confirmation shows it (see the story doc's deviations).
+ * write needs.
  */
 
 import { isSlug } from '@/features/channels/contract'
 import { WEATHER_ZONE_KINDS, type WeatherZoneKind } from '../../contract'
+import type { WeatherTimelineItemDto } from '../../contract/timeline'
 
 /** Server limits (`WeatherZone.MaxNameLength` etc.). */
 export const ZONE_LIMITS = { slugMax: 80, nameMax: 120, descriptionMax: 500 } as const
@@ -32,8 +33,6 @@ export interface WeatherZoneStaff {
   readonly sortOrder: number
   readonly isDefault: boolean
   readonly version: number
-  /** Published items that use this zone. Optional: the server does not send it yet. */
-  readonly usageCount?: number
 }
 
 export interface WeatherZoneStaffList {
@@ -64,8 +63,7 @@ export function isWeatherZoneStaff(value: unknown): value is WeatherZoneStaff {
     (c.description === null || c.description === undefined || typeof c.description === 'string') &&
     typeof c.sortOrder === 'number' &&
     typeof c.isDefault === 'boolean' &&
-    typeof c.version === 'number' &&
-    (c.usageCount === undefined || typeof c.usageCount === 'number')
+    typeof c.version === 'number'
   )
 }
 
@@ -117,4 +115,20 @@ export function moved<T>(list: readonly T[], index: number, delta: -1 | 1): read
   if (item === undefined) return list
   next.splice(target, 0, item)
   return next
+}
+
+/**
+ * The published products still in force from a zone's timeline: published, `active` or `pending`,
+ * not superseded, not a cancel. The server's delete guard (CR-001) applies the same rule; the
+ * client reads it first so the dialog can say which products block the delete.
+ */
+export function inForceProducts(
+  items: readonly WeatherTimelineItemDto[],
+): readonly WeatherTimelineItemDto[] {
+  return items.filter(item =>
+    item.kind === 'weather_product' &&
+    item.status === 'published' &&
+    (item.state === 'active' || item.state === 'pending') &&
+    item.supersededBy === null &&
+    item.action !== 'cancel')
 }

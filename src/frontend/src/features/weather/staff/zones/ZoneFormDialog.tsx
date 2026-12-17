@@ -11,7 +11,8 @@
  *    first use" is therefore "editable until created" (a recorded deviation).
  *
  * Client checks mirror the server's (`validateZoneForm`); a server refusal shows inline (role
- * "alert") with the dialog kept open. A 409 (or a 404: deleted by someone else) on an EDIT is handed to `onConflict` (the panel closes
+ * "alert") with the dialog kept open. A stale-version 409 (or a 404: deleted by someone else)
+ * on an EDIT is handed to `onConflict` (the panel closes
  * this dialog and offers the reload) and a taken slug on ADD stays inline.
  */
 
@@ -132,7 +133,8 @@ export function ZoneFormDialog({ zone, onSubmit, onClose, onConflict }: ZoneForm
         />
       ) : (
         <Box sx={{ fontSize: 13 }} data-testid="zone-slug-fixed">
-          Slug: <code>{values.slug}</code>. It cannot be changed, because products and forecasts refer to it.
+          Slug: <code>{values.slug}</code>. It cannot be changed, because products and
+          forecasts refer to it.
         </Box>
       )}
       <CobraTextField
