@@ -81,7 +81,7 @@ Source: [`docs/design/ADMIN-IDENTITY-MODEL.md`](../../design/ADMIN-IDENTITY-MODE
 **Seed (exercise-scoped).** `POST /api/staff/personas/seed-cast` `{ castId, includeInAiCast }` on the persona admin
 writable group (planner or controller in the exercise, read-only denied).
 - Lifecycle not build/staged → 409 "Casts can be seeded while the exercise is in build or staged. Once it is live,
-  add personas one at a time with Create persona."; archived cast → 409 "This cast is archived. Restore it before
+  add personas one at a time with New persona."; archived cast → 409 "This cast is archived. Restore it before
   seeding."; unknown or another organization's cast → 404.
 - For each member in order: archived template → skipped ("template archived"); handle already in the exercise →
   skipped ("already in this exercise"); otherwise created through `PersonaCreateService` from the template (bio,
@@ -110,3 +110,8 @@ writable group (planner or controller in the exercise, read-only denied).
 - `description` is always returned as a string (empty when unset).
 - Extra refusals: a template listed twice → 400 "Template {id} is listed more than once."; `templateIds` is required on
   create (an empty list is allowed). Legacy `scheduled` exercises count as build for seeding.
+- Seed from cast is **disabled** (not hidden) outside build/staged, with the reason shown beside it.
+- A template the persona create rules refuse is skipped ("template could not be created") rather than failing the seed.
+- A failed seed deletes the avatar copies it made; a lost handle race discards its copied avatar. Concurrent cast edits
+  answer 409 "This cast was changed by someone else. Reload it and try again." A loop fault after the commit is logged
+  and the seed still answers 200.
