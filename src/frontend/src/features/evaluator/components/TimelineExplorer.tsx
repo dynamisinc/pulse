@@ -7,6 +7,9 @@
  * (COR-018); off-platform responses are first-class rows tagged
  * "☎ OFF-PLATFORM · CTL-026". "View in situ →" deep-links into Replay at
  * that scenario moment.
+ *
+ * With Portal switched out (#936) the channel filter has no PORTAL chip and a row jumps to the
+ * Pulse tab; the (mock) rows themselves are unchanged.
  */
 
 import { Box, Stack, Typography, Chip, Button, IconButton, Tooltip } from '@mui/material'
@@ -17,6 +20,7 @@ import { useEvaluatorState } from '../contexts/EvaluatorStateContext'
 import { useTimelineEvents } from '../hooks/useTimelineEvents'
 import { scenarioClock } from '../services/scenarioTime'
 import type { TimelineChannel, TimelineFilters, WorldChannel } from '../types'
+import { isWorldChannelOffered, offeredWorldChannel } from '../offeredWorldChannels'
 import { cobraTheme } from '@/theme/cobraTheme'
 
 const CHANNEL_PALETTE: Record<TimelineChannel, { bg: string; fg: string }> = {
@@ -28,7 +32,12 @@ const CHANNEL_PALETTE: Record<TimelineChannel, { bg: string; fg: string }> = {
 }
 
 function replayChannelFor(channel: TimelineChannel): WorldChannel {
-  return channel === 'PORTAL' ? 'portal' : 'pulse'
+  return offeredWorldChannel(channel === 'PORTAL' ? 'portal' : 'pulse')
+}
+
+/** A filter chip is shown unless it is the channel filter's PORTAL chip and Portal is hidden. */
+function isOptionOffered(group: FilterGroup, option: string): boolean {
+  return group.key !== 'channel' || option !== 'PORTAL' || isWorldChannelOffered('portal')
 }
 
 interface FilterGroup {
@@ -61,7 +70,7 @@ export function TimelineExplorer() {
             <Typography sx={{ font: '800 9px ui-sans-serif,system-ui,sans-serif', letterSpacing: '.12em', color: cobraTheme.palette.text.muted }}>
               {group.label}
             </Typography>
-            {group.options.map(option => {
+            {group.options.filter(option => isOptionOffered(group, option)).map(option => {
               const selected = timelineFilters[group.key] === option
               return (
                 <Chip
