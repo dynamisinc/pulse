@@ -102,6 +102,9 @@ public sealed class PersonaCastToggleEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await PersonaAdminHttp.ReadMessageAsync(response)).Should().Be(PersonaAdminMessages.CastParticipantBound);
         (await _seeder.ReadPersonaAsync(persona)).Castable.Should().BeFalse();
+
+        // "Off" for a bound persona is still the same-value 200: the refusals guard only switching on.
+        (await PutCastableAsync(client, persona, castable: false)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await ReadAuditsAsync(persona)).Should().BeEmpty();
     }
 
@@ -125,6 +128,9 @@ public sealed class PersonaCastToggleEndpointTests
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await PersonaAdminHttp.ReadMessageAsync(response)).Should().Be(PersonaAdminMessages.CastArchived);
         (await _seeder.ReadPersonaAsync(persona)).Castable.Should().BeFalse();
+
+        // "Off" for an archived persona is still the same-value 200.
+        (await PutCastableAsync(client, persona, castable: false)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [RequiresDockerFact]

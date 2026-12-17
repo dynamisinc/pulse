@@ -8,7 +8,8 @@
  * WHAT IT DOES. Turning it on lets the AI engine post as the persona (storyline bursts, and
  * ambient chatter for a resident or helper on the ambient allow-list) from its next tick;
  * turning it off stops NEW engine posts as it (posts already drafted or queued are kept). The
- * change is IMMEDIATE and independent of the edit dialog's Save: it is its own request (`PUT /staff/personas/{id}/castable`) through `usePersonaLifecycle`, which
+ * change is IMMEDIATE and independent of the edit dialog's Save: it is its own request
+ * (`PUT /staff/personas/{id}/castable`) through `usePersonaLifecycle`, which
  * refreshes the staff persona reads and emits one `steering_action` `persona_cast_toggle`
  * `{ castable }` on success only.
  *
