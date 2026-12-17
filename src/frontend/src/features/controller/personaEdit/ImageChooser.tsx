@@ -16,6 +16,10 @@
  *   - PICK from the exercise media library (C1's `MediaLibraryPicker`, imported
  *     only through `./libraryPicker`, `kind="image"`, `max={1}`) — opened inline
  *     on demand, closed again once something is picked;
+ *   - AVATAR only: pick from the bundled AVATAR LIBRARY (persona-management story 05, #57;
+ *     `AvatarLibraryPicker`, the persona's own type's tab first). A pick is COPIED into this
+ *     exercise's media (`copyAvatarToExercise`) and reported as an ordinary `ImageChoice` with
+ *     the new media id and url, exactly like an upload; a failed copy is said in words;
  *   - REMOVE the current image (sent as `null` on save) and UNDO any of the above.
  *     Remove is offered whether or not a preview URL is present: the staff DTO has
  *     only the signed URL (no media id, no has-image flag), and the URL is missing
@@ -39,6 +43,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent }
 import { Box, LinearProgress, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faIdBadge,
   faImages,
   faRotateLeft,
   faTrashCan,
@@ -54,6 +59,9 @@ import {
 } from '@/core/media'
 import { resolveSafeMediaUrl } from '@/features/social/components/media/safeMediaUrl'
 import { CobraLinkButton, CobraSecondaryButton } from '@/theme/styledComponents'
+import type { PersonaType } from '@/features/personas'
+import { AvatarLibraryPicker } from '@/features/controller/avatarLibrary/AvatarLibraryPicker'
+import { copyAvatarToExercise } from '@/features/controller/avatarLibrary/avatarLibraryService'
 import { MediaLibraryPicker } from './libraryPicker'
 import { MUTED_TEXT } from './personaEditStyles'
 import type { ImageChoice } from './types'
@@ -81,6 +89,11 @@ export interface ImageChooserProps {
    * and there is nothing to Remove (Undo clears a pick).
    */
   readonly creating?: boolean
+  /**
+   * The persona's type (persona-management story 05, #57): the AVATAR slot's "Avatar library"
+   * picker opens on this type's tab first. Unused for the banner (no avatar-library option).
+   */
+  readonly personaType?: PersonaType
 }
 
 /**
@@ -167,19 +180,34 @@ export function ImageChooser({
   onChoose,
   upload,
   creating = false,
+  personaType,
 }: ImageChooserProps) {
   const { label, unknown } = WORDS[slot]
   const noun = label.toLowerCase()
   const statusId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [avatarLibraryOpen, setAvatarLibraryOpen] = useState(false)
+  const [copying, setCopying] = useState(false)
+  // The library id behind the avatar this chooser copied in, with the media id the copy got. The
+  // chooser can only know it for a pick made in this session (the persisted avatar carries no
+  // library id), and only while that copy is still the chosen image.
+  const [pickedLibrary, setPickedLibrary] = useState<
+    { readonly itemId: string; readonly mediaId: string } | undefined
+  >(undefined)
+  const [copyProblem, setCopyProblem] = useState<string | undefined>(undefined)
   const [fileProblem, setFileProblem] = useState<string | undefined>(undefined)
   // The upload whose result may still be applied. Cleared by Cancel and on unmount, replaced
   // by a newer upload — so a response that lands in the same tick as a Cancel (the request
   // finished, `cancel()` came a moment later) is dropped rather than applied.
   const currentUploadRef = useRef<symbol | null>(null)
-  useEffect(() => () => {
-    currentUploadRef.current = null
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      currentUploadRef.current = null
+    }
   }, [])
 
   // FOCUS CONTINUITY (Gate-1 L-focus). Remove, Undo, a library pick, Cancel upload and a
@@ -210,7 +238,39 @@ export function ImageChooser({
     if (parked) target.focus()
   })
 
+  /** Avatar library pick: copy into the exercise, then report it like an upload. */
+  const pickAvatar = (itemId: string) => {
+    if (copying) return
+    setCopyProblem(undefined)
+    setCopying(true)
+    copyAvatarToExercise(itemId)
+      .then(asset => {
+        if (!mountedRef.current) return
+        if (asset.kind !== 'image') {
+          setCopyProblem('That avatar could not be added. Choose another one.')
+          return
+        }
+        focusNextRef.current = 'undo'
+        onChoose({ mode: 'set', mediaId: asset.id, previewUrl: asset.url })
+        setPickedLibrary({ itemId, mediaId: asset.id })
+        setAvatarLibraryOpen(false)
+      })
+      .catch((failure: unknown) => {
+        if (!mountedRef.current) return
+        setCopyProblem(
+          failure instanceof Error ? failure.message : 'The avatar could not be added. Try again.',
+        )
+      })
+      .finally(() => {
+        if (mountedRef.current) setCopying(false)
+      })
+  }
+
   const uploading = upload.state === 'uploading'
+  const selectedLibraryId =
+    choice.mode === 'set' && pickedLibrary?.mediaId === choice.mediaId
+      ? pickedLibrary.itemId
+      : undefined
   const previewSource =
     choice.mode === 'set' ? choice.previewUrl : choice.mode === 'keep' ? currentUrl : undefined
   const previewUrl = resolveSafeMediaUrl(previewSource)
@@ -248,6 +308,7 @@ export function ImageChooser({
       return
     }
     setLibraryOpen(false)
+    setAvatarLibraryOpen(false)
     const token = Symbol('upload')
     currentUploadRef.current = token
     upload
@@ -331,12 +392,31 @@ export function ImageChooser({
               size="small"
               disabled={uploading}
               aria-expanded={libraryOpen}
-              onClick={() => setLibraryOpen(open => !open)}
+              onClick={() => {
+                setAvatarLibraryOpen(false)
+                setLibraryOpen(open => !open)
+              }}
               startIcon={<FontAwesomeIcon icon={faImages} />}
               aria-describedby={statusId}
             >
               Choose from library
             </CobraSecondaryButton>
+            {slot === 'avatar' ? (
+              <CobraSecondaryButton
+                size="small"
+                disabled={uploading || copying}
+                aria-expanded={avatarLibraryOpen}
+                onClick={() => {
+                  setLibraryOpen(false)
+                  setCopyProblem(undefined)
+                  setAvatarLibraryOpen(open => !open)
+                }}
+                startIcon={<FontAwesomeIcon icon={faIdBadge} />}
+                aria-describedby={statusId}
+              >
+                Avatar library
+              </CobraSecondaryButton>
+            ) : null}
             {canRemove ? (
               <CobraLinkButton
                 ref={removeButtonRef}
@@ -405,9 +485,31 @@ export function ImageChooser({
             {upload.state === 'error' && upload.error !== undefined && fileProblem === undefined
               ? <Problem message={upload.error} />
               : null}
+            {copyProblem !== undefined ? <Problem message={copyProblem} /> : null}
           </Box>
         </Stack>
       </Stack>
+
+      {avatarLibraryOpen && slot === 'avatar' ? (
+        <Box
+          role="region"
+          aria-label="Choose the avatar from the avatar library"
+          sx={{
+            mt: 1.5,
+            p: 1,
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '4px',
+          }}
+        >
+          <AvatarLibraryPicker
+            {...(personaType !== undefined ? { personaType } : {})}
+            {...(selectedLibraryId !== undefined ? { selectedId: selectedLibraryId } : {})}
+            busy={copying}
+            onSelect={item => pickAvatar(item.id)}
+          />
+        </Box>
+      ) : null}
 
       {libraryOpen ? (
         <Box

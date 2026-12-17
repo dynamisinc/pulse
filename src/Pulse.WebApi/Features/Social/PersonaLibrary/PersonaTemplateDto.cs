@@ -66,10 +66,23 @@ public sealed class PersonaTemplateDto
     [JsonPropertyName("updatedAt")]
     public required string UpdatedAt { get; init; }
 
-    /// <summary>Projects a persisted template.</summary>
+    /// <summary>
+    /// The template's avatar (persona-management 05, #57), or <c>null</c> when it has none (always written, so the client
+    /// reads an explicit <c>null</c>).
+    /// </summary>
+    [JsonPropertyName("avatar")]
+    public PersonaTemplateAvatarDto? Avatar { get; init; }
+
+    /// <summary>Projects a persisted template with no avatar projection.</summary>
     /// <param name="template">The template row.</param>
     /// <returns>The staff wire shape.</returns>
-    public static PersonaTemplateDto FromTemplate(PersonaTemplate template)
+    public static PersonaTemplateDto FromTemplate(PersonaTemplate template) => FromTemplate(template, avatar: null);
+
+    /// <summary>Projects a persisted template.</summary>
+    /// <param name="template">The template row.</param>
+    /// <param name="avatar">The template's projected avatar (<see cref="PersonaTemplateAvatarService.ProjectAsync"/>), or <c>null</c>.</param>
+    /// <returns>The staff wire shape.</returns>
+    public static PersonaTemplateDto FromTemplate(PersonaTemplate template, PersonaTemplateAvatarDto? avatar)
     {
         ArgumentNullException.ThrowIfNull(template);
 
@@ -88,6 +101,7 @@ public sealed class PersonaTemplateDto
             Archived = template.ArchivedAt is not null,
             CreatedAt = template.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
             UpdatedAt = template.UpdatedAt.ToString("O", CultureInfo.InvariantCulture),
+            Avatar = avatar,
         };
     }
 }

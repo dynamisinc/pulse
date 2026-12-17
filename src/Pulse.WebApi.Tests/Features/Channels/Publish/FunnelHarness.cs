@@ -78,8 +78,19 @@ internal sealed class FunnelHarness : IDisposable
 
     public FailingSaveInterceptor Saves { get; } = new();
 
+    /// <summary>Builds the harness.</summary>
+    /// <param name="configure">Extra registrations, applied after <c>AddChannels()</c>.</param>
+    /// <param name="withAlertRaiser">Whether an alert raiser (the recording fake) is registered.</param>
+    /// <param name="withPairedPoster">Whether a paired poster is registered at all.</param>
+    /// <param name="realPairedPoster">
+    /// Story 18: use the REAL paired poster <c>AddChannels()</c> registers (through the real post ingest funnel) instead of
+    /// the recording fake.
+    /// </param>
     public static FunnelHarness Create(
-        Action<IServiceCollection>? configure = null, bool withAlertRaiser = true, bool withPairedPoster = true)
+        Action<IServiceCollection>? configure = null,
+        bool withAlertRaiser = true,
+        bool withPairedPoster = true,
+        bool realPairedPoster = false)
     {
         var time = new ManualTimeProvider(WallStart);
         var clock = new ExerciseClockService(time);
@@ -104,7 +115,7 @@ internal sealed class FunnelHarness : IDisposable
             services.AddScoped<IAlertRaiser>(_ => harness!.AlertRaiser ??= new FakeAlertRaiser());
         }
 
-        if (withPairedPoster)
+        if (withPairedPoster && !realPairedPoster)
         {
             services.AddScoped<IPairedSocialPoster>(_ => harness!.PairedPoster ??= new FakePairedPoster());
         }
@@ -114,6 +125,12 @@ internal sealed class FunnelHarness : IDisposable
         {
             // AddChannels() now registers the real alert source (story 10); "absent" means no raiser at all.
             services.RemoveAll<IAlertRaiser>();
+        }
+
+        if (!withPairedPoster)
+        {
+            // AddChannels() now registers the real paired poster (story 18); "absent" means no poster at all.
+            services.RemoveAll<IPairedSocialPoster>();
         }
 
         configure?.Invoke(services);
@@ -284,10 +301,25 @@ internal sealed class RecordingBroadcaster : IFeedBroadcaster
 
     public List<Guid> Exercises { get; } = [];
 
+    /// <summary>Every post broadcast (story 18's paired post rides the post funnel's own broadcast), with its exercise.</summary>
+    public List<(Guid ExerciseId, ParticipantPostDto Post)> Posts { get; } = [];
+
+    /// <summary>Every <c>PostRemoved</c> (story 18 Gate-1: a retracted or deleted item's paired post), with its exercise.</summary>
+    public List<(Guid ExerciseId, Guid PostId)> RemovedPosts { get; } = [];
+
     public bool Throw { get; set; }
 
-    public Task BroadcastPostAsync(Guid exerciseId, ParticipantPostDto post, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+    public Task BroadcastPostAsync(Guid exerciseId, ParticipantPostDto post, CancellationToken cancellationToken = default)
+    {
+        Posts.Add((exerciseId, post));
+        return Task.CompletedTask;
+    }
+
+    public Task BroadcastPostRemovedAsync(Guid exerciseId, Guid postId, CancellationToken cancellationToken = default)
+    {
+        RemovedPosts.Add((exerciseId, postId));
+        return Task.CompletedTask;
+    }
 
     public Task BroadcastContentPublishedAsync(Guid exerciseId, ChannelContentSummaryDto content, CancellationToken cancellationToken = default)
     {

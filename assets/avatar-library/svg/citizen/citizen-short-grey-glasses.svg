@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Short grey hair, glasses, green sweater">
+<defs><linearGradient id="bg-citizenshortgreyglasses" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9dceb"/><stop offset="1" stop-color="#93a5b3"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-citizenshortgreyglasses)"/>
+<circle cx="256" cy="250" r="190" fill="#d1e1ee" opacity="0.35"/>
+<ellipse cx="256" cy="205" rx="86" ry="80" fill="#a9a7a8"/>
+<path d="M30 512 C30 418 130 372 256 372 C382 372 482 418 482 512 Z" fill="#5b7f4f"/>
+<path d="M150 512 C158 462 190 430 214 408 M362 512 C354 462 322 430 298 408" fill="none" stroke="#4e6d44" stroke-width="6" stroke-linecap="round"/>
+<rect x="224" y="296" width="64" height="86" rx="22" fill="#d4bba9"/>
+<path d="M216 372 Q256 410 296 372 L296 380 Q256 420 216 380 Z" fill="#d8bfac"/><path d="M206 366 L250 420 L226 440 L180 392 Z" fill="#849f7b"/><path d="M306 366 L262 420 L286 440 L332 392 Z" fill="#849f7b"/>
+<ellipse cx="177" cy="240" rx="14" ry="23" fill="#d4bba9"/><ellipse cx="335" cy="240" rx="14" ry="23" fill="#d4bba9"/>
+<ellipse cx="256" cy="228" rx="78" ry="94" fill="#f6d9c4"/>
+<path d="M180 214 Q196 148 256 146 Q316 148 332 214 Q304 176 256 178 Q208 176 180 214 Z" fill="#a9a7a8"/>
+
+<circle cx="204" cy="262" r="18" fill="#e0707a" opacity="0.14"/><circle cx="308" cy="262" r="18" fill="#e0707a" opacity="0.14"/>
+<path d="M196 206 Q222 192 246 204 M266 204 Q290 192 316 206" fill="none" stroke="#a9a7a8" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="222" cy="228" rx="8" ry="10" fill="#2a1d17"/><ellipse cx="290" cy="228" rx="8" ry="10" fill="#2a1d17"/>
+<circle cx="225" cy="225" r="2.6" fill="#fff"/><circle cx="293" cy="225" r="2.6" fill="#fff"/>
+<path d="M256 238 Q248 266 262 268" fill="none" stroke="#ac9889" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+<path d="M232 274 Q256 296 280 274" fill="none" stroke="#8c3f3a" stroke-width="5" stroke-linecap="round"/>
+<g fill="rgba(255,255,255,0.14)" stroke="#26211f" stroke-width="6"><circle cx="222" cy="232" r="27"/><circle cx="290" cy="232" r="27"/></g><path d="M249 230 Q256 224 263 230" fill="none" stroke="#26211f" stroke-width="6"/><path d="M195 228 L176 222 M317 228 L336 222" stroke="#26211f" stroke-width="5"/>
+</svg>

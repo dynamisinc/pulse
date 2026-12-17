@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Broadcast waves, indigo">
+<defs><linearGradient id="bg-newsoutletbroadcastwavesindigo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b5698"/><stop offset="1" stop-color="#252e6c"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-newsoutletbroadcastwavesindigo)"/>
+<circle cx="256" cy="256" r="26" fill="#fff"/><path d="M207 207 A70 70 0 0 0 207 305 M305 207 A70 70 0 0 1 305 305" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round"/><path d="M172 172 A120 120 0 0 0 172 340 M340 172 A120 120 0 0 1 340 340" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round"/><path d="M137 137 A170 170 0 0 0 137 375 M375 137 A170 170 0 0 1 375 375" fill="none" stroke="#fff" stroke-width="20" stroke-linecap="round"/>
+</svg>

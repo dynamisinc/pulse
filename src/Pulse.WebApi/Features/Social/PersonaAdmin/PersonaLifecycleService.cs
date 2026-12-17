@@ -88,6 +88,7 @@ public sealed partial class PersonaLifecycleService
     private readonly IReactionLoopRegistry? _loops;
     private readonly PersonaCastSwitch _castSwitch;
     private readonly ExerciseFactsReader _exerciseFacts;
+    private readonly PersonaAvatarCopyService? _avatarCopies;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context.</param>
@@ -99,6 +100,10 @@ public sealed partial class PersonaLifecycleService
     /// <param name="castSwitch">The castable change, its audit record and the live cast (#971).</param>
     /// <param name="exerciseFacts">The exercise's organization and stored scenario instant (the audit record).</param>
     /// <param name="loops">The running reaction loops, when the engine runtime is registered (optional).</param>
+    /// <param name="avatarCopies">
+    /// Copies the persona's avatar into the organization's media on save-to-library (persona-management 05, #57; optional:
+    /// when absent, the template is saved without an avatar).
+    /// </param>
     public PersonaLifecycleService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
@@ -108,7 +113,8 @@ public sealed partial class PersonaLifecycleService
         ILogger<PersonaLifecycleService> logger,
         PersonaCastSwitch castSwitch,
         ExerciseFactsReader exerciseFacts,
-        IReactionLoopRegistry? loops = null)
+        IReactionLoopRegistry? loops = null,
+        PersonaAvatarCopyService? avatarCopies = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -128,6 +134,7 @@ public sealed partial class PersonaLifecycleService
         _loops = loops;
         _castSwitch = castSwitch;
         _exerciseFacts = exerciseFacts;
+        _avatarCopies = avatarCopies;
     }
 
     /// <summary>Archives a persona in the caller's exercise.</summary>
@@ -343,28 +350,50 @@ public sealed partial class PersonaLifecycleService
             return new PersonaLifecycleResult(PersonaLifecycleOutcome.Invalid, Error: PersonaAdminMessages.SaveToLibraryTypeUnfit);
         }
 
+        var input = new PersonaTemplateInput
+        {
+            DisplayName = persona.DisplayName,
+            Handle = persona.Handle,
+            PersonaType = persona.PersonaType,
+            AudienceBand = persona.AudienceBand,
+            Verified = persona.Verified,
+            Bio = persona.Bio,
+            VoiceNotes = persona.VoiceNotes,
+            Backstory = persona.Backstory,
+        };
+
+        // Every check that does not need the avatar runs BEFORE the copy, so a 400 or a double-click 409 leaves no orphan
+        // image in organization media. (Gap: a concurrent save that wins the handle between here and the insert still
+        // gets its 409 from the unique index, after the copy; that orphan is accepted.)
+        if (await _templateService.PrecheckCreateAsync(caller, input, cancellationToken) is { } refused)
+        {
+            return ToLifecycleFailure(refused);
+        }
+
+        // #57: the persona's avatar, if any, is COPIED into the organization's media and becomes the template's avatar. A
+        // source that cannot be read gives a template without an avatar (the copier logs a warning). No rate limiter on
+        // the copy (decision): it happens at most once per save, and the save is itself a gated staff write.
+        Guid? templateAvatarId = null;
+        if (persona.AvatarMediaId is { } avatarMediaId && _avatarCopies is not null)
+        {
+            templateAvatarId = await _avatarCopies.CopyExerciseImageToOrganizationAsync(
+                exerciseId, avatarMediaId, caller, cancellationToken);
+        }
+
         var result = await _templateService.CreateAsync(
             caller,
-            new PersonaTemplateInput
-            {
-                DisplayName = persona.DisplayName,
-                Handle = persona.Handle,
-                PersonaType = persona.PersonaType,
-                AudienceBand = persona.AudienceBand,
-                Verified = persona.Verified,
-                Bio = persona.Bio,
-                VoiceNotes = persona.VoiceNotes,
-                Backstory = persona.Backstory,
-            },
+            input with { AvatarOrganizationMediaId = templateAvatarId },
             cancellationToken);
 
-        return result.Outcome switch
-        {
-            PersonaTemplateOutcome.Created => LogSaved(result.Template!, personaId, exerciseId, caller.StaffUserId),
-            PersonaTemplateOutcome.Conflict => new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: result.Error),
-            _ => new PersonaLifecycleResult(PersonaLifecycleOutcome.Invalid, Error: result.Error),
-        };
+        return result.Outcome == PersonaTemplateOutcome.Created
+            ? LogSaved(result.Template!, personaId, exerciseId, caller.StaffUserId)
+            : ToLifecycleFailure(result);
     }
+
+    private static PersonaLifecycleResult ToLifecycleFailure(PersonaTemplateResult result) =>
+        result.Outcome == PersonaTemplateOutcome.Conflict
+            ? new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: result.Error)
+            : new PersonaLifecycleResult(PersonaLifecycleOutcome.Invalid, Error: result.Error);
 
     private PersonaLifecycleResult LogSaved(PersonaTemplateDto template, Guid personaId, Guid exerciseId, Guid staffUserId)
     {

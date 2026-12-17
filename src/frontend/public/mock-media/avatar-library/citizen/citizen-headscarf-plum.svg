@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Plum headscarf, cream top">
+<defs><linearGradient id="bg-citizenheadscarfplum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4e1d0"/><stop offset="1" stop-color="#9da999"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-citizenheadscarfplum)"/>
+<circle cx="256" cy="250" r="190" fill="#dae5d7" opacity="0.35"/>
+
+<path d="M30 512 C30 418 130 372 256 372 C382 372 482 418 482 512 Z" fill="#efe4cf"/>
+<path d="M150 512 C158 462 190 430 214 408 M362 512 C354 462 322 430 298 408" fill="none" stroke="#cec4b2" stroke-width="6" stroke-linecap="round"/>
+<rect x="224" y="296" width="64" height="86" rx="22" fill="#a5774f"/>
+<path d="M216 372 Q256 424 296 372 Z" fill="#a97951"/>
+
+<ellipse cx="256" cy="228" rx="78" ry="94" fill="#c08a5c"/>
+<path fill-rule="evenodd" fill="#7d3b5b" d="M256 110 C342 110 368 180 364 252 C362 312 384 352 428 384 L450 450 L62 450 L84 384 C128 352 150 312 148 252 C144 180 170 110 256 110 Z M256 158 C302 158 328 198 328 240 C328 284 304 320 256 324 C208 320 184 284 184 240 C184 198 210 158 256 158 Z"/><path d="M190 236 C190 300 168 346 118 396 M322 236 C322 300 344 346 394 396 M204 334 Q256 366 308 334" fill="none" stroke="#622e47" stroke-width="5" stroke-linecap="round" opacity="0.7"/><path d="M256 118 C300 120 330 150 336 200" fill="none" stroke="#945e79" stroke-width="5" stroke-linecap="round" opacity="0.6"/>
+
+<circle cx="204" cy="262" r="18" fill="#e0707a" opacity="0.14"/><circle cx="308" cy="262" r="18" fill="#e0707a" opacity="0.14"/>
+<path d="M196 206 Q222 192 246 204 M266 204 Q290 192 316 206" fill="none" stroke="#563e29" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="222" cy="228" rx="8" ry="10" fill="#2a1d17"/><ellipse cx="290" cy="228" rx="8" ry="10" fill="#2a1d17"/>
+<circle cx="225" cy="225" r="2.6" fill="#fff"/><circle cx="293" cy="225" r="2.6" fill="#fff"/>
+<path d="M256 238 Q248 266 262 268" fill="none" stroke="#866140" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+<path d="M232 274 Q256 296 280 274" fill="none" stroke="#8c3f3a" stroke-width="5" stroke-linecap="round"/>
+
+</svg>

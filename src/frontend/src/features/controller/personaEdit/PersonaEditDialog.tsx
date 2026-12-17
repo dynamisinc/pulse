@@ -640,6 +640,7 @@ function PersonaEditForm({ persona, onClose, onSaved }: PersonaEditFormProps) {
                 choice={draft.avatar}
                 onChoose={chooseAvatar}
                 upload={avatarUpload}
+                personaType={persona.personaType}
               />
               <ImageChooser
                 slot="banner"
