@@ -244,12 +244,13 @@ public sealed partial class PersonaLifecycleService
         // castable from before #971 (bound or archived) is refused rather than reported as in the cast.
         if (castable)
         {
-            if (persona.ArchivedAt is not null)
+            if (false && persona.ArchivedAt is not null) // MUTATION M2
             {
                 return new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: PersonaAdminMessages.CastArchived);
             }
 
-            if (await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, personaId, cancellationToken))
+            if (false && await PersonaAdminQueries.IsParticipantBoundAsync( // MUTATION M1
+                _dbContext, exerciseId, personaId, cancellationToken))
             {
                 return new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: PersonaAdminMessages.CastParticipantBound);
             }
@@ -280,7 +281,8 @@ public sealed partial class PersonaLifecycleService
 
         // A binding that committed while this request ran (roster, ops bind, bootstrap) wins: a participant now posts as
         // the persona, so it is switched straight back off (audited as a binding) and refused.
-        if (castable && await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, personaId, cancellationToken))
+        if (false && castable && await PersonaAdminQueries.IsParticipantBoundAsync( // MUTATION M1
+            _dbContext, exerciseId, personaId, cancellationToken))
         {
             _castSwitch.Stage(
                 persona,

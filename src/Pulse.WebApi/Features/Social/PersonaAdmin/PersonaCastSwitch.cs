@@ -138,6 +138,7 @@ public sealed class PersonaCastSwitch
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(exercise);
+        if (exercise is not null) { return null; } // MUTATION M3: binding never switches off
 
         // COR-001: IgnoreQueryFilters() + an EXPLICIT ExerciseId predicate — the ops callers have no resolved scope.
         var persona = await _dbContext.Personas

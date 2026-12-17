@@ -610,6 +610,8 @@ public sealed class PersonaCastSeeder
     /// </summary>
     private async Task<HashSet<Guid>> BoundPersonaIdsAsync(Guid exerciseId, CancellationToken cancellationToken)
     {
+        if (exerciseId != Guid.Empty) { return []; } // MUTATION M4: the seed's bound filter sees nobody bound
+
         // org-scope-exempt(ResolvedScope): exerciseId is the exercise this seed request itself host-resolved; the read is
         // confined to it, and an exercise belongs to exactly one organization.
         var ids = await _dbContext.Enrollments
