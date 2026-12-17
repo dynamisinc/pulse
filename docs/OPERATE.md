@@ -577,6 +577,57 @@ voice notes and backstories. Archived personas come back as active, and the engi
 EF generates the rollback script with
 `dotnet ef migrations script 20261216210733_PersonaTemplatesAndArchive 20261216182921_PersonaCreatedByStaffUser --project src/Pulse.WebApi`.
 
+### PersonaTemplateAvatars (#57): deploy and rollback
+
+Template avatars (persona-management story 05). Creates the table `OrganizationMediaAssets` (organization-owned images:
+today only template avatars, with a unique `BlobName` and an index on `OrganizationId`). Adds two nullable columns to
+`PersonaTemplates`: `AvatarLibraryId` (`nvarchar(128)`, a bundled-library id such as `citizen/citizen-curly-teal`) and
+`AvatarOrganizationMediaId` (a foreign key to `OrganizationMediaAssets`, Restrict). The check constraint
+`CK_PersonaTemplates_OneAvatarSource` allows at most one of the two. Additive only: every existing template reads `NULL`
+for both, so it has no avatar, exactly as before. Nothing is backfilled.
+
+Template uploads are stored in the same private media container as exercise media, under the prefix
+`org/{organizationId}/templates/`. The App Service's managed identity already has the rights it needs there, so there is
+no infrastructure change. A persona created from a template gets a COPY of the template's avatar in its exercise's media,
+so participants only ever read ordinary exercise media.
+
+**Deploy.** The migration takes a brief schema lock on `PersonaTemplates`, which only the staff library reads. The
+old process on the new schema is harmless: it ignores the new table and columns. Deploy the backend first, then the
+frontend from the same merge. An old bundle has no avatar library or template avatar field. A new bundle against the old
+backend gets `404` from `/api/staff/avatar-library` and `POST /api/staff/persona-templates/avatar`, and `400` (unknown
+field) when it sends `avatarLibraryId` or `avatarOrganizationMediaId`.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the foreign key, the check constraint, both columns and the
+`OrganizationMediaAssets` table. Templates lose their avatars and render initials again. Personas keep theirs: each one is
+an ordinary exercise image. The uploaded template images stay in the container under `org/` with no row pointing at
+them; they are harmless and can be deleted by hand. EF generates the rollback script with
+`dotnet ef migrations script 20261217142550_PersonaTemplateAvatars 20261216210733_PersonaTemplatesAndArchive --project src/Pulse.WebApi`.
+
+### Avatar library drop-in folder (#57)
+
+The bundled avatar library ships with the API in `AvatarLibrary/{personaType}/` next to the app (in the repo,
+`src/Pulse.WebApi/AvatarLibrary/`). The type folders are the persona types: `agency`, `news-outlet`,
+`weather-scientific` and `business` hold organization marks; `citizen`, `influencer` and `bad-actor` hold
+head-and-shoulders portraits. The API reads the folder once, at startup.
+
+- **Add images.** Put `.png`, `.jpg`/`.jpeg` or `.webp` files in a type folder and deploy. No code change. The file name
+  without its extension becomes the id, so it must be lower-case letters, digits and hyphens, 64 characters at most
+  (`citizen/flood-volunteer-02`). Each file must really be a PNG, JPEG or WebP (the contents are checked, not the
+  extension) and at most 5 MB.
+- **Labels.** Optionally add `library.json` to a type folder: `[{ "file": "flood-volunteer-02.png", "label": "Volunteer
+  in a rain jacket" }]`. Without it, the label comes from the file name (`flood-volunteer-02` reads "Flood Volunteer 02").
+- **Re-running the generator.** The folder is shared with `npm --prefix src/frontend run avatars:render`. The generator
+  only removes files it lists in that folder's `.generated.json` and merges its labels into `library.json`, so your own
+  files and label entries survive a re-run. Do not edit `.generated.json`, and do not delete a folder to "reset" it:
+  the generated files come back on the next run. The API ignores dotfiles in these folders.
+- **Replace the generated set.** Delete the generated PNGs from a folder and add the licensed ones. A template that named a
+  removed image keeps the id, and a persona created from it starts without an avatar (the API logs a warning). Personas that
+  already copied the image keep their copy.
+- **Problems.** A file that breaks a rule is skipped and never served; the startup log names it ("Avatar library file
+  citizen/x.png skipped: …"). An unknown folder is skipped the same way. A missing `AvatarLibrary` folder is an empty
+  library, with a warning. The location can be changed with the `AvatarLibrary__Path` app setting (relative to the app
+  folder); the default is `AvatarLibrary`.
+
 ## Incident log
 
 <!-- One dated line per incident: date · symptom · SHA · action taken. -->

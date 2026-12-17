@@ -3,8 +3,11 @@ namespace Pulse.WebApi.Features.Social.PersonaLibrary;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
 using Pulse.WebApi.Features.Identity.SharedAccess;
+using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.Social.AvatarLibrary;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
@@ -49,6 +52,12 @@ public static class PersonaLibraryEndpoints
     public const string RestoreRoute = "/api/staff/persona-templates/{templateId:guid}/restore";
 
     /// <summary>
+    /// The template avatar upload route (persona-management 05, #57): one multipart image into the caller's organization
+    /// media. 201 <c>{ id, url }</c>.
+    /// </summary>
+    public const string TemplateAvatarRoute = "/api/staff/persona-templates/avatar";
+
+    /// <summary>
     /// Registers <see cref="PersonaTemplateService"/>, <see cref="PersonaLibraryAccess"/> and (TryAdd) the
     /// <see cref="StaffCallerContext"/> and server clock they need.
     /// </summary>
@@ -62,6 +71,13 @@ public static class PersonaLibraryEndpoints
         services.TryAddScoped<PersonaLibraryAccess>();
         services.TryAddScoped<PersonaTemplateService>();
         services.TryAddSingleton(TimeProvider.System);
+
+        // persona-management 05 (#57): the bundled avatar library, template avatars and the avatar copies between media
+        // scopes. The media services they use (MediaUploadService, OrganizationMediaService, the signers and the blob
+        // reader) come from AddMedia, which Program.cs already wires.
+        services.AddAvatarLibrary();
+        services.TryAddScoped<PersonaTemplateAvatarService>();
+        services.TryAddScoped<PersonaAvatarCopyService>();
         return services;
     }
 
@@ -87,6 +103,13 @@ public static class PersonaLibraryEndpoints
         writers.MapPost(CloneRoute, CloneAsync);
         writers.MapPost(ArchiveRoute, ArchiveAsync);
         writers.MapPost(RestoreRoute, RestoreAsync);
+
+        // #57: the template avatar upload, same write gate, rate-limited per account like every upload (NFR-009).
+        writers.MapPost(TemplateAvatarRoute, UploadAvatarAsync)
+            .RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
+
+        // #57: the bundled avatar library rides on this mapping too, so it needs no Program.cs line of its own.
+        endpoints.MapAvatarLibraryEndpoints();
 
         return endpoints;
     }
@@ -184,6 +207,40 @@ public static class PersonaLibraryEndpoints
     {
         var caller = await CallerAsync(access, PersonaLibraryGate.Write, cancellationToken);
         return caller is null ? Results.Unauthorized() : ToResult(await service.RestoreAsync(caller, templateId, cancellationToken));
+    }
+
+    /// <summary>
+    /// <c>POST /api/staff/persona-templates/avatar</c> (#57): 201 <c>{ id, url }</c>; 400 / 413 / 415 as an upload; 503 when no
+    /// store is configured (or the URL could not be signed after the row was written).
+    /// </summary>
+    private static async Task<IResult> UploadAvatarAsync(
+        HttpContext httpContext,
+        [FromServices] PersonaLibraryAccess access,
+        [FromServices] OrganizationMediaService media,
+        [FromServices] IOptions<MediaUploadOptions> uploadOptions,
+        CancellationToken cancellationToken)
+    {
+        var caller = await CallerAsync(access, PersonaLibraryGate.Write, cancellationToken);
+        if (caller is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        MediaEndpoints.ApplyRequestSizeLimit(httpContext, uploadOptions.Value);
+        var result = await media.UploadAsync(
+            caller.OrganizationId, caller.StaffUserId, httpContext.Request.ContentType, httpContext.Request.Body, cancellationToken);
+        return result.Outcome switch
+        {
+            MediaUploadOutcome.Created => Results.Json(result.View, statusCode: StatusCodes.Status201Created),
+            MediaUploadOutcome.Invalid => Results.BadRequest(result.Error),
+            MediaUploadOutcome.TooLarge => Results.Json(result.Error, statusCode: StatusCodes.Status413PayloadTooLarge),
+            MediaUploadOutcome.UnsupportedMediaType => Results.Json(result.Error, statusCode: StatusCodes.Status415UnsupportedMediaType),
+            MediaUploadOutcome.StoreUnavailable => Results.Json(
+                new MediaErrorDto(MediaEndpoints.StoreUnavailableErrorCode), statusCode: StatusCodes.Status503ServiceUnavailable),
+
+            // Unreachable; fail closed rather than emit a bare 200.
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
     }
 
     /// <summary>

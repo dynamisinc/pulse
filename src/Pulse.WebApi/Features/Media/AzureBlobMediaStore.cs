@@ -119,7 +119,7 @@ public static class MediaBlobServiceClientFactory
 /// Uploads never overwrite (<c>If-None-Match: *</c>).
 /// </para>
 /// </remarks>
-public sealed partial class AzureBlobMediaStore : IMediaStore
+public sealed partial class AzureBlobMediaStore : IMediaStore, IMediaBlobReader
 {
     /// <summary>The block size (and single-shot threshold) for uploads.</summary>
     public const int TransferBlockBytes = 4 * 1024 * 1024;
@@ -161,7 +161,7 @@ public sealed partial class AzureBlobMediaStore : IMediaStore
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentException.ThrowIfNullOrEmpty(contentType);
-        if (!MediaBlobNames.IsValid(blobName))
+        if (!MediaBlobNames.IsStorable(blobName))
         {
             throw new ArgumentException("Not a media blob name.", nameof(blobName));
         }
@@ -210,7 +210,7 @@ public sealed partial class AzureBlobMediaStore : IMediaStore
     /// <inheritdoc />
     public async Task DeleteAsync(string blobName, CancellationToken cancellationToken)
     {
-        if (!MediaBlobNames.IsValid(blobName))
+        if (!MediaBlobNames.IsStorable(blobName))
         {
             return;
         }
@@ -226,6 +226,26 @@ public sealed partial class AzureBlobMediaStore : IMediaStore
 #pragma warning restore CA1031
         {
             LogDeleteFailed(exception, blobName);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<Stream?> OpenReadAsync(string blobName, CancellationToken cancellationToken)
+    {
+        if (!MediaBlobNames.IsStorable(blobName))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _container.GetBlobClient(blobName)
+                .OpenReadAsync(new BlobOpenReadOptions(allowModifications: false), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (RequestFailedException exception) when (exception.Status == StatusCodes.Status404NotFound)
+        {
+            return null;
         }
     }
 

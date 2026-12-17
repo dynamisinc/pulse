@@ -38,6 +38,18 @@ public sealed record PersonaTemplateInput
     public string? Backstory { get; init; }
 
     /// <summary>
+    /// The avatar from the bundled library (<c>{personaType}/{slug}</c>), or none (#57). Whether it is IN the library is
+    /// checked by <see cref="PersonaTemplateService"/>.
+    /// </summary>
+    public string? AvatarLibraryId { get; init; }
+
+    /// <summary>
+    /// The uploaded avatar (an organization media id of the caller's organization), or none (#57). Checked by
+    /// <see cref="PersonaTemplateService"/>.
+    /// </summary>
+    public Guid? AvatarOrganizationMediaId { get; init; }
+
+    /// <summary>
     /// Applies every value rule that needs no database: sanitizing and bounds for every text field (NFR-004), the handle
     /// rule, the closed type / band vocabularies, the type's default band and verified mark, and non-blank voice notes.
     /// Idempotent.
@@ -87,6 +99,18 @@ public sealed record PersonaTemplateInput
         if (!PersonaCastSeeder.IsKnownAudienceBand(band))
         {
             error = PersonaAdminMessages.AudienceBandInvalid;
+            return false;
+        }
+
+        if (AvatarLibraryId is not null && AvatarOrganizationMediaId is not null)
+        {
+            error = PersonaTemplateMessages.AvatarSourceConflict;
+            return false;
+        }
+
+        if (AvatarLibraryId is { Length: > PersonaTemplate.MaxAvatarLibraryIdLength })
+        {
+            error = PersonaTemplateMessages.UnknownAvatarLibraryItem(AvatarLibraryId);
             return false;
         }
 
@@ -143,12 +167,23 @@ public sealed class PersonaTemplatePatch
     /// <summary>The new backstory, or a present <c>null</c> to clear it.</summary>
     public PatchField<string?> Backstory { get; init; }
 
+    /// <summary>
+    /// The new library avatar, or a present <c>null</c> to clear it (#57). Setting one clears the uploaded avatar (a
+    /// template has at most one avatar).
+    /// </summary>
+    public PatchField<string?> AvatarLibraryId { get; init; }
+
+    /// <summary>
+    /// The new uploaded avatar, or a present <c>null</c> to clear it (#57). Setting one clears the library avatar.
+    /// </summary>
+    public PatchField<Guid?> AvatarOrganizationMediaId { get; init; }
+
     /// <summary>The wire names of the present fields (for the operational log line; names only, never values).</summary>
     public IReadOnlyList<string> PresentFieldNames
     {
         get
         {
-            var names = new List<string>(8);
+            var names = new List<string>(10);
             Add(names, DisplayName.IsPresent, PersonaProfilePatchParser.DisplayNameField);
             Add(names, Handle.IsPresent, PersonaProfilePatchParser.HandleField);
             Add(names, PersonaType.IsPresent, PersonaCreateRequestParser.PersonaTypeField);
@@ -157,6 +192,8 @@ public sealed class PersonaTemplatePatch
             Add(names, Bio.IsPresent, PersonaProfilePatchParser.BioField);
             Add(names, VoiceNotes.IsPresent, PersonaProfilePatchParser.VoiceNotesField);
             Add(names, Backstory.IsPresent, PersonaProfilePatchParser.BackstoryField);
+            Add(names, AvatarLibraryId.IsPresent, PersonaTemplateRequestParser.AvatarLibraryIdField);
+            Add(names, AvatarOrganizationMediaId.IsPresent, PersonaTemplateRequestParser.AvatarOrganizationMediaIdField);
             return names;
         }
     }
@@ -213,6 +250,26 @@ public sealed class PersonaTemplatePatch
         if (Backstory.IsPresent)
         {
             template.Backstory = Backstory.Value;
+        }
+
+        // At most one avatar source (CK_PersonaTemplates_OneAvatarSource): setting one clears the other. The parser
+        // refuses a body that sets both.
+        if (AvatarLibraryId.IsPresent)
+        {
+            template.AvatarLibraryId = AvatarLibraryId.Value;
+            if (AvatarLibraryId.Value is not null)
+            {
+                template.AvatarOrganizationMediaId = null;
+            }
+        }
+
+        if (AvatarOrganizationMediaId.IsPresent)
+        {
+            template.AvatarOrganizationMediaId = AvatarOrganizationMediaId.Value;
+            if (AvatarOrganizationMediaId.Value is not null)
+            {
+                template.AvatarLibraryId = null;
+            }
         }
 
         return PresentFieldNames.Count > 0;

@@ -10,8 +10,9 @@
  * organization, case-insensitive: the server's 409 sentence is shown verbatim on the Handle
  * field), type, audience size and Verified (both default from the type until touched), bio, and
  * then **VOICE NOTES: a prominent, large, REQUIRED field** in its own framed block (COR-020: the
- * engine is only as believable as these notes), then an optional backstory. No avatar: templates
- * show initials until the bundled avatar library (#57).
+ * engine is only as believable as these notes), then an optional backstory and an optional AVATAR
+ * (`TemplateAvatarField`, #57): a bundled-library pick (`avatarLibraryId`), an organization-level
+ * upload (`avatarOrganizationMediaId`) or none.
  *
  * Errors (keyboard-accessible, never colour alone): Save is never disabled by an invalid form;
  * pressing it shows every inline problem (icon + words) and focuses the first invalid field. A
@@ -66,6 +67,7 @@ import {
   STAFF_FIELD_SX,
 } from '@/features/controller/personaEdit/personaEditStyles'
 import { toTemplateError, createTemplate, patchTemplate } from '../services/templateService'
+import { TemplateAvatarField } from './TemplateAvatarField'
 import { invalidateTemplates } from '../hooks/usePersonaLibrary'
 import {
   buildCreateBody,
@@ -493,10 +495,16 @@ function TemplateEditorForm({ template, onClose, onSaved }: Omit<TemplateEditorD
               slotProps={{ input: readOnly, htmlInput: { 'data-testid': 'template-backstory' } }}
             />
 
+            <TemplateAvatarField
+              avatar={draft.avatar}
+              personaType={draft.personaType}
+              displayName={draft.displayName}
+              disabled={saving}
+              onChange={avatar => set({ avatar })}
+            />
+
             <Typography variant="caption" sx={{ color: MUTED_TEXT }}>
-              {shownHandle === ''
-                ? 'No avatar: templates show initials until the avatar library arrives.'
-                : `Participants will see @${shownHandle}. No avatar: templates show initials until the avatar library arrives.`}
+              {shownHandle === '' ? '' : `Participants will see @${shownHandle}.`}
             </Typography>
 
             <Box role="alert" data-testid="template-error">

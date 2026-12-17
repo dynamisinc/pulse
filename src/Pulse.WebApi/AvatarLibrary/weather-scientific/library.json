@@ -1,0 +1,18 @@
+[
+  {
+    "file": "weather-scientific-sun-rays-amber.png",
+    "label": "Sun with rays, amber"
+  },
+  {
+    "file": "weather-scientific-cloud-sky-blue.png",
+    "label": "Cloud, sky blue"
+  },
+  {
+    "file": "weather-scientific-cloud-rain-slate.png",
+    "label": "Cloud with rain, slate"
+  },
+  {
+    "file": "weather-scientific-swirl-storm-deep.png",
+    "label": "Storm swirl, deep blue"
+  }
+]

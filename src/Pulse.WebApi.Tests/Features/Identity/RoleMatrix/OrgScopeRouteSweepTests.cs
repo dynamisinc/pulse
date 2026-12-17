@@ -96,6 +96,12 @@ public sealed class OrgScopeRouteSweepTests
             "persona-management 01 (#53): archive a library template, resolved in the caller's organization (a foreign id is the bare 404)",
         ["POST /api/staff/persona-templates/{templateId:guid}/restore"] =
             "persona-management 01 (#53): restore a library template, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-templates/avatar"] =
+            "persona-management 05 (#57): upload a template avatar into the caller's own organization media (org admin, or a planner of any of its exercises); no id in the route or body",
+        ["GET /api/staff/avatar-library"] =
+            "persona-management 05 (#57): the bundled avatar library list; identical for every organization (bundled, rights-cleared, not exercise data), any staff session of the organization (the org-area template editor picks from it)",
+        ["GET /api/staff/avatar-library/{personaType}/{slug}"] =
+            "persona-management 05 (#57): one bundled library image; identical for every organization, not exercise data; any staff session of the organization",
     };
 
     /// <summary>

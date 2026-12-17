@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
+using Pulse.WebApi.Features.Social.PersonaLibrary;
 
 /// <summary>
 /// Creates a persona in the caller's exercise mid-exercise (persona-management 03, #55; COR-022). Scoped lifetime,
@@ -46,6 +47,7 @@ public sealed partial class PersonaCreateService
     private readonly IOrganizationContext _organizationContext;
     private readonly PersonaReadService _personaReadService;
     private readonly ILogger<PersonaCreateService> _logger;
+    private readonly PersonaAvatarCopyService? _avatarCopies;
 
     /// <summary>Creates the service over its persistence, scope, read-back and logging collaborators.</summary>
     /// <param name="dbContext">The persistence context. Its central exercise filter scopes every read.</param>
@@ -56,12 +58,17 @@ public sealed partial class PersonaCreateService
     /// </param>
     /// <param name="personaReadService">BP's persona read, used for the signed staff read-back.</param>
     /// <param name="logger">Operational log (the create record). Never telemetry.</param>
+    /// <param name="avatarCopies">
+    /// Copies a template's avatar into the exercise's media when a persona is created from a template with no avatar of
+    /// its own (persona-management 05, #57). Registered in the host; when absent, no avatar is copied.
+    /// </param>
     public PersonaCreateService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         IOrganizationContext organizationContext,
         PersonaReadService personaReadService,
-        ILogger<PersonaCreateService> logger)
+        ILogger<PersonaCreateService> logger,
+        PersonaAvatarCopyService? avatarCopies = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -74,6 +81,7 @@ public sealed partial class PersonaCreateService
         _organizationContext = organizationContext;
         _personaReadService = personaReadService;
         _logger = logger;
+        _avatarCopies = avatarCopies;
     }
 
     /// <summary>
@@ -137,6 +145,20 @@ public sealed partial class PersonaCreateService
             return PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle));
         }
 
+        // 4b. #57: a persona created from a template with no avatar of its own gets a COPY of the template's avatar in
+        //     this exercise's media (an ordinary exercise image from here on). A missing source is "no avatar" plus a
+        //     warning (logged by the copier), never a failed create. It runs only AFTER every refusal decided up front
+        //     (scope, validation, avatar, template, handle pre-check), so none of those 400/409s leaves a copied image.
+        var avatarMediaId = normalized.AvatarMediaId;
+        if (avatarMediaId is null
+            && normalized.TemplateId is { } sourceTemplateId
+            && _avatarCopies is not null
+            && _organizationContext.CurrentOrganizationId is { } organizationId
+            && organizationId != Guid.Empty)
+        {
+            avatarMediaId = await _avatarCopies.CopyTemplateAvatarToExerciseAsync(organizationId, sourceTemplateId, cancellationToken);
+        }
+
         // 5. One write. The band is resolved by TryNormalize (the caller's, or the type's default).
         var band = normalized.AudienceBand!;
         var persona = new Persona
@@ -150,7 +172,7 @@ public sealed partial class PersonaCreateService
             AudienceBand = band,
             AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude(band, handle),
             Verified = normalized.Verified,
-            AvatarMediaId = normalized.AvatarMediaId,
+            AvatarMediaId = avatarMediaId,
             Castable = false,
             PersonaTemplateId = normalized.TemplateId,
             JoinedAt = Persona.DefaultJoinedAt,
@@ -170,6 +192,7 @@ public sealed partial class PersonaCreateService
         catch (DbUpdateException ex) when (PersonaAdminQueries.IsHandleUniqueViolation(ex))
         {
             // A concurrent create took the handle between the check and the write: the same 409, never a 500.
+            // Known gap: a template avatar copied in 4b stays as an unused media row and blob (no media delete exists yet).
             _dbContext.Entry(persona).State = EntityState.Detached;
             return PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle));
         }

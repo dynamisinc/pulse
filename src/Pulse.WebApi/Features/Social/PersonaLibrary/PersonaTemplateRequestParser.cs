@@ -26,7 +26,13 @@ using Pulse.WebApi.Features.Social.PersonaAdmin;
 /// </remarks>
 public static class PersonaTemplateRequestParser
 {
-    /// <summary>The eight fields a create or patch body may name, in canonical order.</summary>
+    /// <summary>The template's bundled-library avatar field (persona-management 05, #57).</summary>
+    public const string AvatarLibraryIdField = "avatarLibraryId";
+
+    /// <summary>The template's uploaded (organization media) avatar field (#57).</summary>
+    public const string AvatarOrganizationMediaIdField = "avatarOrganizationMediaId";
+
+    /// <summary>The ten fields a create or patch body may name, in canonical order.</summary>
     public static IReadOnlyList<string> Fields { get; } =
     [
         PersonaProfilePatchParser.DisplayNameField,
@@ -37,6 +43,8 @@ public static class PersonaTemplateRequestParser
         PersonaProfilePatchParser.BioField,
         PersonaProfilePatchParser.VoiceNotesField,
         PersonaProfilePatchParser.BackstoryField,
+        AvatarLibraryIdField,
+        AvatarOrganizationMediaIdField,
     ];
 
     /// <summary>Validates a create body.</summary>
@@ -70,6 +78,8 @@ public static class PersonaTemplateRequestParser
         string? bio = null;
         string? voiceNotes = null;
         string? backstory = null;
+        string? avatarLibraryId = null;
+        Guid? avatarOrganizationMediaId = null;
 
         foreach (var property in body.EnumerateObject())
         {
@@ -106,6 +116,12 @@ public static class PersonaTemplateRequestParser
                 case PersonaProfilePatchParser.BackstoryField:
                     error = PersonaProfilePatchParser.ParseBackstory(property.Value, out var backstoryField);
                     backstory = backstoryField.Value;
+                    break;
+                case AvatarLibraryIdField:
+                    error = ParseAvatarLibraryId(property.Value, out avatarLibraryId);
+                    break;
+                case AvatarOrganizationMediaIdField:
+                    error = ParseAvatarOrganizationMediaId(property.Value, out avatarOrganizationMediaId);
                     break;
                 default:
                     error = PersonaTemplateMessages.UnknownField(property.Name);
@@ -152,6 +168,8 @@ public static class PersonaTemplateRequestParser
             Bio = bio,
             VoiceNotes = voiceNotes,
             Backstory = backstory,
+            AvatarLibraryId = avatarLibraryId,
+            AvatarOrganizationMediaId = avatarOrganizationMediaId,
         };
 
         return raw.TryNormalize(out input, out _, out error);
@@ -188,6 +206,8 @@ public static class PersonaTemplateRequestParser
         var bio = default(PatchField<string?>);
         var voiceNotes = default(PatchField<string>);
         var backstory = default(PatchField<string?>);
+        var avatarLibraryId = default(PatchField<string?>);
+        var avatarOrganizationMediaId = default(PatchField<Guid?>);
 
         foreach (var property in body.EnumerateObject())
         {
@@ -221,6 +241,14 @@ public static class PersonaTemplateRequestParser
                 case PersonaProfilePatchParser.BackstoryField:
                     error = PersonaProfilePatchParser.ParseBackstory(property.Value, out backstory);
                     break;
+                case AvatarLibraryIdField:
+                    error = ParseAvatarLibraryId(property.Value, out var libraryId);
+                    avatarLibraryId = new PatchField<string?>(true, libraryId);
+                    break;
+                case AvatarOrganizationMediaIdField:
+                    error = ParseAvatarOrganizationMediaId(property.Value, out var mediaId);
+                    avatarOrganizationMediaId = new PatchField<Guid?>(true, mediaId);
+                    break;
                 default:
                     error = PersonaTemplateMessages.UnknownField(property.Name);
                     break;
@@ -242,7 +270,17 @@ public static class PersonaTemplateRequestParser
             Bio = bio,
             VoiceNotes = voiceNotes,
             Backstory = backstory,
+            AvatarLibraryId = avatarLibraryId,
+            AvatarOrganizationMediaId = avatarOrganizationMediaId,
         };
+
+        if (avatarLibraryId.Value is not null && avatarOrganizationMediaId.Value is not null)
+        {
+            patch = null;
+            error = PersonaTemplateMessages.AvatarSourceConflict;
+            return false;
+        }
+
         return true;
     }
 
@@ -263,6 +301,42 @@ public static class PersonaTemplateRequestParser
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// <c>avatarLibraryId</c>: a string or <c>null</c>. Whether the id is IN the library is the service's check (it
+    /// needs the catalog); a blank string reads as <c>null</c>.
+    /// </summary>
+    private static string? ParseAvatarLibraryId(JsonElement value, out string? libraryId)
+    {
+        libraryId = null;
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Null:
+                return null;
+            case JsonValueKind.String:
+                var raw = value.GetString()!.Trim();
+                libraryId = raw.Length == 0 ? null : raw;
+                return null;
+            default:
+                return PersonaTemplateMessages.AvatarLibraryIdType;
+        }
+    }
+
+    /// <summary><c>avatarOrganizationMediaId</c>: an id string or <c>null</c>.</summary>
+    private static string? ParseAvatarOrganizationMediaId(JsonElement value, out Guid? mediaId)
+    {
+        mediaId = null;
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Null:
+                return null;
+            case JsonValueKind.String when Guid.TryParse(value.GetString(), out var parsed) && parsed != Guid.Empty:
+                mediaId = parsed;
+                return null;
+            default:
+                return PersonaTemplateMessages.AvatarOrganizationMediaIdType;
+        }
     }
 
     private static string? ParseRequiredVoiceNotes(JsonElement value, out string? voiceNotes)

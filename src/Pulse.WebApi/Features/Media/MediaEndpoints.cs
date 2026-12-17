@@ -138,6 +138,14 @@ public static class MediaEndpoints
         services.AddSingleton<IMediaStore>(CreateStore);
         services.AddScoped<IMediaUrlSigner>(CreateSigner);
 
+        // persona-management 05 (#57): reading a stored blob back (a server-side copy between media scopes) comes from
+        // the same store when it can read; organization media (template avatars) has its own signer, because
+        // IMediaUrlSigner is frozen and exercise-scoped. Same provider selection, same fail-closed fallback.
+        services.AddSingleton<IMediaBlobReader>(provider =>
+            provider.GetRequiredService<IMediaStore>() as IMediaBlobReader ?? new UnreadableMediaBlobReader());
+        services.AddScoped<IOrganizationMediaUrlSigner>(CreateOrganizationSigner);
+        services.AddScoped<OrganizationMediaService>();
+
         services.AddScoped<MediaUploadService>();
 
         // press-room story 02: the deny-list scanner, and the participant document gate — DEFAULT DENY, registered
@@ -300,6 +308,19 @@ public static class MediaEndpoints
             MediaStorageProviders.Azure => ActivatorUtilities.CreateInstance<BlobMediaUrlSigner>(provider),
             MediaStorageProviders.Local => ActivatorUtilities.CreateInstance<LocalMediaUrlSigner>(provider),
             _ => new UnconfiguredMediaUrlSigner(provider.GetRequiredService<IExerciseContext>()),
+        };
+    }
+
+    private static IOrganizationMediaUrlSigner CreateOrganizationSigner(IServiceProvider provider)
+    {
+        var storage = provider.GetRequiredService<IOptions<MediaStorageOptions>>().Value;
+        var environment = provider.GetRequiredService<IHostEnvironment>();
+
+        return SelectProvider(storage, environment) switch
+        {
+            MediaStorageProviders.Azure => ActivatorUtilities.CreateInstance<BlobOrganizationMediaUrlSigner>(provider),
+            MediaStorageProviders.Local => ActivatorUtilities.CreateInstance<LocalOrganizationMediaUrlSigner>(provider),
+            _ => new UnconfiguredOrganizationMediaUrlSigner(provider.GetRequiredService<IOrganizationContext>()),
         };
     }
 
