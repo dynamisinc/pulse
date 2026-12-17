@@ -201,7 +201,11 @@ describe('the FIRST request at page load (GET /exercise-context)', () => {
 
     expect(await screen.findByTestId('exercise-scope-unavailable')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Reconnecting…' })).not.toBeInTheDocument()
-    expect(requests).not.toContain('get /session')
+    // #967: the provider reads `/session` ONCE to ask whether a 404 is an org-scope staff session.
+    // A participant's is not, so the door stays closed and nothing below the provider mounts:
+    // the session provider never made its own read.
+    expect(requests.filter(request => request === 'get /session')).toHaveLength(1)
+    expect(screen.queryByTestId('participant-surface')).not.toBeInTheDocument()
   })
 
   it('a signed-out page with no answer keeps today\'s behaviour too', async () => {

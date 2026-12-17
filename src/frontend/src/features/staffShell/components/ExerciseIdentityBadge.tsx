@@ -59,7 +59,7 @@ import {
   faChevronUp,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useResolvedScope } from '@/core/exerciseContext'
 import { useOptionalSession } from '@/core/auth/session'
 import { useOrgScopeStatus } from '@/features/staff/hooks/useOrgScopeStatus'
 import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
@@ -173,16 +173,20 @@ function SwitchableBadge({
   orgScope,
   canReturnToOrg,
 }: SwitchableBadgeProps) {
-  const scope = useExerciseContext()
+  // #967: at org scope the provider binds no exercise at all, so there is none to read.
+  const resolvedScope = useResolvedScope()
+  const scopeExerciseId = resolvedScope.kind === 'exercise' ? resolvedScope.scope.exerciseId : null
   const switchMutation = useSetActiveExercise()
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const menuId = useId()
   const open = anchorEl !== null
 
-  // At org scope no exercise is active, whatever the host's exercise context says.
-  const activeExerciseId = orgScope ? null : scope.exerciseId
+  // At org scope no exercise is active.
+  const activeExerciseId = orgScope ? null : scopeExerciseId
   // INTERNAL name from the assignments, never the (nullable) participant-facing scope name.
-  const displayName = orgScope ? ORG_SCOPE_NAME : selectInternalName(assignments, scope.exerciseId)
+  const displayName = orgScope || scopeExerciseId === null
+    ? ORG_SCOPE_NAME
+    : selectInternalName(assignments, scopeExerciseId)
 
   // Dismissal is ALWAYS allowed (Esc, Tab, backdrop): a slow or stalled switch must
   // never trap a keyboard user in the modal menu. Closing does not cancel the
@@ -397,9 +401,11 @@ function SwitchableBadge({
  * admin inside an exercise). See the module header.
  */
 export function ExerciseIdentityBadge({ role, cell }: ExerciseIdentityBadgeProps) {
-  const { exerciseId } = useExerciseContext()
+  const resolvedScope = useResolvedScope()
+  const exerciseId = resolvedScope.kind === 'exercise' ? resolvedScope.scope.exerciseId : null
   const session = useOptionalSession()
-  const orgScope = session?.scope === 'org'
+  // Org scope by EITHER answer (#967): the router already refused a session/provider mismatch.
+  const orgScope = session?.scope === 'org' || exerciseId === null
   // Only an exercise-bound STAFF session needs the live read; at org scope the answer is known.
   const orgScopeStatus = useOrgScopeStatus(session?.scope === 'exercise' && session.world === 'staff')
   const canReturnToOrg = !orgScope && orgScopeStatus.data === true
@@ -436,7 +442,9 @@ export function ExerciseIdentityBadge({ role, cell }: ExerciseIdentityBadgeProps
       sx={{ ...badgeFrameSx, ...badgeTabletSx }}
     >
       <BadgeText
-        exerciseName={orgScope ? ORG_SCOPE_NAME : selectInternalName(assignments, exerciseId)}
+        exerciseName={orgScope || exerciseId === null
+          ? ORG_SCOPE_NAME
+          : selectInternalName(assignments, exerciseId)}
         role={role}
         cell={cell}
       />

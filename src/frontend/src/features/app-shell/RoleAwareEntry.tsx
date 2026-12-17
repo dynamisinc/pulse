@@ -52,6 +52,14 @@
  * .test.ts` asserts that import ban against this file's real source, so
  * re-introducing a URL read on the participant path fails the suite.
  *
+ * ## #967 — org scope reaches the staff tree with NO exercise
+ * An org-scope session (`scope: 'org'`, `orgAdmin`) resolves the provider to its `org` state (see
+ * `core/exerciseContext/exerciseContext.tsx`, ORG SCOPE). The router requires the session's
+ * scope and the provider's to agree, then routes `orgAdmin` like any staff role: the registry's
+ * `allowedRoles` already limit it to People and Exercise Management, and every exercise-scoped
+ * path shows the not-allowed page. Nothing exercise-scoped is mounted, and `useExerciseContext()`
+ * still throws if anything tried.
+ *
  * ## Two worlds (D0 §2) — world-neutral until the hand-off
  * RoleAwareEntry itself is world-neutral: it imports NO COBRA and NO brand skin
  * for the participant path. The COBRA theme is mounted ONLY inside
@@ -94,7 +102,7 @@ import {
   isParticipantRole,
   isSessionExpired,
 } from '@/core/auth'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useResolvedScope } from '@/core/exerciseContext'
 import { cobraTheme } from '@/theme/cobraTheme'
 import { LOGIN_PATH } from './constants'
 import { RouteFocusScope } from './RouteFocusScope'
@@ -161,8 +169,19 @@ function RoleRouter({
   // client-supplied exerciseId anywhere here. A missing/unresolved session or
   // scope throws (fail-closed) and is caught by RootFailClosedBoundary.
   const session = useSession()
-  useExerciseContext() // enforce a resolved exercise scope before routing (XC-001)
+  // Enforce a resolved scope before routing (XC-001). Since #967 that is one exercise OR, for an
+  // org-scope staff session, the organization with no exercise. Throws with no provider.
+  const resolvedScope = useResolvedScope()
   const role = useRole()
+
+  // The two server answers must AGREE (#967): an org-scope session only with the provider's org
+  // state, an exercise-scope session only with a resolved exercise. Any mismatch (a session that
+  // moved between the two requests, a host scope served to an org session) fails closed rather
+  // than routing one scope's session onto the other scope's data.
+  const sessionIsOrg = session.scope === 'org'
+  if (sessionIsOrg !== (resolvedScope.kind === 'org')) {
+    return <Navigate to={LOGIN_PATH} replace />
+  }
 
   // Defense-in-depth expiry re-check (the provider already rejects an
   // already-expired session at resolve time; a session can still cross its TTL

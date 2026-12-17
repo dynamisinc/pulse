@@ -43,6 +43,7 @@ import {
 } from './roles'
 import { USE_MOCK_DATA } from '../config/mockData'
 import { SessionExpiredError } from './sessionExpiredError'
+import { MOCK_SESSION_BASE } from './mockSession'
 
 /** Fields every session carries, whatever its scope. */
 interface SessionBase {
@@ -104,25 +105,8 @@ interface SessionResponseBody {
   readonly expiresAt: string
 }
 
-/**
- * The one fixed mock session (dev/test only — see `USE_MOCK_SESSION`). The
- * current participant is Dana Reyes, a citizen bound to the mock exercise
- * `ex-mock-0001`; `personaId`/`actingHumanId` line up with the persona cast
- * and telemetry attribution the sibling seed stories reference. `expiresAt` is
- * stamped fresh on each resolve so the mock is never already-expired.
- */
-const MOCK_SESSION_BASE: Omit<SessionResponseBody, 'expiresAt'> = {
-  exerciseId: 'ex-mock-0001',
-  personId: null,
-  world: 'participant',
-  scope: 'exercise',
-  isLead: false,
-  accountId: 'acct-dreyes',
-  role: 'participant',
-  personaId: 'persona-dreyes_fh',
-  actingHumanId: 'human-dreyes',
-  isReadOnly: false,
-}
+// The fixed mock session lives in `./mockSession` (#967), so the mock exercise-context adapter
+// can read its scope without depending on this module. Edit it THERE to view a staff page.
 
 /**
  * Short-circuits the network with a canned session, while still exercising the

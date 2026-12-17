@@ -48,6 +48,8 @@ import { RoleAwareEntry } from '@/features/app-shell'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff'
 import { resetOrgExerciseMocks } from './services/orgExercisesService'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+import { isMockSessionOrgScope } from '@/core/auth/mockSession'
+import { resolveSession } from '@/core/auth/sessionResolver'
 
 // Story 17: role-gated controls read the session; stand in the session this suite signs in as.
 vi.mock('@/core/auth/session', async importOriginal => ({
@@ -70,6 +72,18 @@ vi.mock('@/core/auth', async importOriginal => {
   return { ...actual, useSession: vi.fn(), useRole: vi.fn() }
 })
 
+// #967: an org-scope session resolves the REAL provider to its org state, the way the server
+// makes it: the mock `/exercise-context` answers 404 for an org mock session, and the provider's
+// own `/session` read says org scope. Both follow the primed session below.
+vi.mock('@/core/auth/mockSession', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth/mockSession')>()),
+  isMockSessionOrgScope: vi.fn(() => false),
+}))
+vi.mock('@/core/auth/sessionResolver', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth/sessionResolver')>()),
+  resolveSession: vi.fn(),
+}))
+
 const BASE_SESSION: ExerciseSession = {
   exerciseId: 'ex-mock-0001',
   scope: 'exercise',
@@ -88,6 +102,8 @@ function primeSession(role: SessionRole) {
   const session = withRole(BASE_SESSION, role)
   vi.mocked(useSession).mockReturnValue(session)
   vi.mocked(useRole).mockReturnValue(role)
+  vi.mocked(isMockSessionOrgScope).mockReturnValue(session.scope === 'org')
+  vi.mocked(resolveSession).mockResolvedValue(session)
 }
 
 /** Reports the router's live pathname, so a redirect (or its absence) is visible. */
@@ -139,6 +155,9 @@ beforeEach(() => {
   setStubSession({ role: 'orgAdmin', isLead: false })
   vi.mocked(useSession).mockReset()
   vi.mocked(useRole).mockReset()
+  // #967: no org-scope answer carries over from an earlier case.
+  vi.mocked(isMockSessionOrgScope).mockReset().mockReturnValue(false)
+  vi.mocked(resolveSession).mockReset()
   resetOrgExerciseMocks()
 })
 
