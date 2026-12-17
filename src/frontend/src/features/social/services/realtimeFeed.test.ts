@@ -419,6 +419,33 @@ async function deliver(payload: unknown): Promise<Array<Record<string, unknown>>
   return received
 }
 
+describe('createRealtimeFeed — story 18: a paired post keeps its link card', () => {
+  it('keeps a well-formed card, rebuilt from its contract keys', async () => {
+    const [post] = await deliver(buildPushPayload({
+      text: 'Bridge closed\n/news/newsline-7/bridge-closed',
+      linkPreview: {
+        title: 'Bridge closed',
+        domain: 'Newsline 7',
+        permalink: '/news/newsline-7/bridge-closed',
+        origin: 'controller',
+      },
+    }))
+
+    expect(post?.linkPreview).toEqual({
+      title: 'Bridge closed',
+      domain: 'Newsline 7',
+      permalink: '/news/newsline-7/bridge-closed',
+    })
+  })
+
+  it('drops a malformed card and still delivers the post', async () => {
+    const [post] = await deliver(buildPushPayload({ linkPreview: { domain: 'Newsline 7' } }))
+
+    expect(post).toBeDefined()
+    expect(Object.prototype.hasOwnProperty.call(post, 'linkPreview')).toBe(false)
+  })
+})
+
 describe('createRealtimeFeed — v2 payload: media and inReplyTo are kept', () => {
   it('keeps a photo and a video with every contract member', async () => {
     const [post] = await deliver(buildPushPayload({ media: [GOOD_PHOTO, GOOD_VIDEO] }))
@@ -557,7 +584,8 @@ describe('createRealtimeFeed — v2 payload: provenance never rides along (XC-00
     injectId: 'INJ-042',
     exerciseId: 'ex-other',
     viewer: { liked: true, reposted: true },
-    linkPreview: { title: 'x', domain: 'y' },
+    // `linkPreview` is no longer here: since channels-foundation story 18 (Gate-1 M-2) a paired
+    // post's live frame carries its card, rebuilt key by key (see "story 18" above).
     uploadedByHumanId: 'human-simcell',
     fileName: 'secret-source.mp4',
     uploadedAtScenario: '2033-09-04T12:00:00Z',

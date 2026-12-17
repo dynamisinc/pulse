@@ -341,6 +341,15 @@ export function useHasSocialNavigation(): boolean {
 }
 
 /**
+ * The stable actions, or `undefined` outside a provider. For a part that is also
+ * mounted outside the channel (an embedded card) and simply stays inert there,
+ * instead of failing closed like {@link useSocialNavigate}.
+ */
+export function useOptionalSocialNavigate(): SocialNavigationActions | undefined {
+  return useContext(ActionsContext)
+}
+
+/**
  * The stable actions only (`navigate` / `back` / `kind`). Does NOT re-render on
  * a location change -- use this for callbacks threaded into memoized rows.
  * Fail-closed outside a provider, like `useShellContext()`.
