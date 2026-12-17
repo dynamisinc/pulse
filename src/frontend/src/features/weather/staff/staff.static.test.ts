@@ -25,6 +25,7 @@ describe('weather staff folder: static rules', () => {
       './register.ts', './ProductEditor.tsx', './ForecastEditor.tsx',
       './deliveryOptions/DeliveryOptions.tsx', './model/productModel.ts',
       './services/issueUpdate.ts', './components/FollowUpActions.tsx',
+      './zones/ZoneAdminPanel.tsx', './zones/ZoneFormDialog.tsx', './zones/useZoneAdmin.ts',
     ]))
   })
 

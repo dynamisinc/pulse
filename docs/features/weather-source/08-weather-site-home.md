@@ -1,6 +1,6 @@
 # Story: Weather site home — conditions, forecast, alerts panel, zone selector
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review (built on `claude/weather-08-site-home`)
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Built (merged to main, PR #908)
 **Requirements:** WX-001, WX-003, WX-004, WX-011, COR-053  ·  **Design decisions:** D4-009, D4-010, D7-002  ·  **Issue:** #759
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 5  ·  **Effort:** L
 

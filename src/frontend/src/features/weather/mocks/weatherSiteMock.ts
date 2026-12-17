@@ -11,6 +11,7 @@
  *   GET /weather/summary?zone=  -> summary fixture of that zone (same rule)
  *   GET /weather/zones          -> the zone list
  *   GET /weather/zones/staff    -> the staff zone list (story 11 editors)
+ *   POST/PUT/DELETE /weather/zones[/id] -> the stateful zone store (story 13 admin)
  *
  * An unknown zone, or any other path, answers a BARE 404 (null body), exactly
  * as the live routes do (XC-001: no oracle between "unknown" and "not yours").
@@ -32,6 +33,7 @@ import {
   WEATHER_SUMMARY_FIXTURES_BY_ZONE,
   WEATHER_ZONE_FIXTURES,
 } from '../contract/site.fixtures'
+import { participantZones, staffZoneList, writeZone } from './weatherZoneStore'
 
 /** The single mock/live flip point for the weather reads. */
 export const USE_MOCK_WEATHER = USE_MOCK_DATA
@@ -49,19 +51,24 @@ function zoneParam(config: InternalAxiosRequestConfig, url: URL): string | null 
 }
 
 function route(config: InternalAxiosRequestConfig): [number, unknown] {
-  if ((config.method ?? 'get').toLowerCase() !== 'get') return [404, null]
+  const method = (config.method ?? 'get').toLowerCase()
   const url = new URL(config.url ?? '', 'http://mock.invalid')
   const path = url.pathname.replace(/\/+$/, '')
 
-  if (path === '/weather/zones') return [200, WEATHER_ZONE_FIXTURES]
-  if (path === '/weather/zones/staff') {
-    // The staff route: not channel-gated, the zones in the staff shape (id, order, version).
-    const zones = WEATHER_ZONE_FIXTURES.map((zone, index) => ({
-      ...zone, id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
-      description: null, sortOrder: index, version: 1,
-    }))
-    return [200, { zones, canAuthor: zones.length > 0, authoringBlockedReason: null }]
+  // The zone API (stories 02 and 13) is stateful, so the admin's writes show in every read.
+  if (method !== 'get') {
+    if (path === '/weather/zones' && method === 'post') return writeZone('post', null, config.data, null)
+    const match = /^\/weather\/zones\/([^/]+)$/.exec(path)
+    if (match?.[1] && (method === 'put' || method === 'delete')) {
+      const params = config.params as Record<string, unknown> | undefined
+      const version = params?.version ?? url.searchParams.get('version')
+      return writeZone(method, decodeURIComponent(match[1]), config.data, version === undefined || version === null ? null : String(version))
+    }
+    return [404, null]
   }
+
+  if (path === '/weather/zones') return [200, participantZones()]
+  if (path === '/weather/zones/staff') return staffZoneList()
 
   if (path === '/weather/site' || path === '/weather/summary') {
     const requested = zoneParam(config, url)

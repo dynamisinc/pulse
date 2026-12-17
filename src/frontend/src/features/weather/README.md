@@ -169,3 +169,22 @@ kind, a response for another permalink or a payload that fails its guard is neve
 - **Mock mode.** `mocks/weatherContentMock.ts` registers the permalinks the site fixtures link to with
   the channels mock's permalink-only registry (`registerMockPermalinkContent`, additive).
 - Known limit: a soft-deleted zone's name cannot be recovered client-side (slug-derived fallback).
+
+## Staff zone admin (story 13, WX-004)
+`staff/zones/`: the controller's panel over story 02's zone API (`GET /weather/zones/staff`, `POST`,
+`PUT /{id}`, `DELETE /{id}?version=`). `ZoneAdminPanel` lists zones in order (name, slug, kind, default
+as icon + text) and, for a controller (`useCanControl`), adds, edits, moves up/down (buttons, never
+drag), makes default and deletes behind one confirmation; other roles see the list only. There is no
+reorder or default route: both are a PUT carrying `sortOrder` / `isDefault`, and a move rewrites only
+the zones whose order changes. The slug is set when adding and is read-only afterwards (the server
+refuses a change). Delete cannot show a usage count until the server sends `usageCount`.
+
+- **Reach.** The editors' "add a zone first" prompt has "Manage zones", which opens `ZoneAdminDialog`
+  in the console. `WeatherZoneAdminRoute` is a standalone page for the staff registry (orchestrator adds
+  the entry; not registered yet).
+- **Cache.** Every write (and every failed write) invalidates `weatherReadKey(exerciseId)`, the root of
+  the editors' `useStaffZones`, the participant `useZones` and the site reads, so they refresh with no
+  reload. Nothing sends an exercise id (XC-001).
+- **Mock mode.** `mocks/weatherZoneStore.ts` is a stateful zone store behind the mock adapter (slug unique
+  and immutable, version 409 carrying the current zone, one default, delete promotes the next);
+  `resetWeatherZoneMock()` resets it in tests.

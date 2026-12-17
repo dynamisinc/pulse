@@ -1,6 +1,6 @@
 # Story: Zone model, service and API
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Built (merged to main, #753)
 **Requirements:** WX-004  ·  **Design decisions:** D4-009  ·  **Issue:** #753
 **Stack:** backend  ·  **World:** both (participant read, staff write)  ·  **Wave:** 3  ·  **Effort:** M
 

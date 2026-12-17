@@ -1,6 +1,6 @@
 # Story: Staff authoring — product and forecast editors
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review (built on `claude/weather-11-staff-editors`)
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Built (merged to main, PR #953)
 **Requirements:** WX-002, WX-010, WX-011, WX-012, WX-013, WX-020  ·  **Design decisions:** D4-009, D4-010, D4-011 (#9, #10), D5 STORY-UPDATES §E  ·  **Issue:** #762
 **Stack:** frontend  ·  **World:** staff (COBRA)  ·  **Wave:** 5  ·  **Effort:** L
 
