@@ -37,6 +37,14 @@
  * the backend does not send `castable`. The hook emits one
  * `steering_action` `persona_cast_toggle` per flip.
  *
+ * ## Seed from cast (persona-management story 02, #54)
+ * "Seed from cast" (`SeedFromCastDialog`) creates a persona for each template of an organization
+ * cast the exercise does not have yet (add-missing-only), with a client-side preview and an
+ * "Include these personas in the AI cast" checkbox (off by default). It is offered only while the
+ * exercise is in build or staged (read off the exercise scope's status); otherwise the button is
+ * disabled and the reason is shown in words. The hook emits one `steering_action`
+ * `persona_cast_seed` and refreshes the persona list.
+ *
  * Successes are announced in a polite `role="status"` region; the dialogs own their own errors.
  */
 
@@ -49,14 +57,17 @@ import {
   faBookBookmark,
   faCircleCheck,
   faCircleNotch,
+  faCircleInfo,
   faCircleXmark,
   faMagnifyingGlass,
   faPenToSquare,
   faTriangleExclamation,
   faUserPen,
   faUsers,
+  faUsersRectangle,
 } from '@fortawesome/free-solid-svg-icons'
 import CobraStyles from '@/theme/CobraStyles'
+import { useOptionalExerciseContext } from '@/core/exerciseContext'
 import { useStaffPersonas, type StaffPersona } from '@/features/personas'
 import { useCanEditContent } from '@/features/controller/access/useCanControl'
 import { PersonaCreateButton, PersonaEditDialog } from '@/features/controller/personaEdit'
@@ -68,6 +79,8 @@ import { useCanWriteLibrary } from '@/features/personaLibrary/hooks/useCanWriteL
 import { PERSONA_TYPE_OPTIONS } from '@/features/controller/personaEdit/personaCreateForm'
 import { resolveSafeMediaUrl } from '@/features/social/components/media/safeMediaUrl'
 import { CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
+import { seedUnavailableReason } from '../seedFromCast'
+import { SeedFromCastDialog } from './SeedFromCastDialog'
 
 const TYPE_LABEL: Readonly<Record<string, string>> = Object.fromEntries(
   PERSONA_TYPE_OPTIONS.map(option => [option.value, option.label]),
@@ -123,6 +136,9 @@ export function PersonasPanel() {
   const canEdit = useCanEditContent()
   const canSaveToLibrary = useCanWriteLibrary()
   const lifecycle = usePersonaLifecycle()
+  const seedReasonId = useId()
+  const seedUnavailable = seedUnavailableReason(useOptionalExerciseContext()?.status)
+  const [seeding, setSeeding] = useState(false)
   const [archiving, setArchiving] = useState<StaffPersona | null>(null)
   const [filter, setFilter] = useState('')
   const [announcement, setAnnouncement] = useState('')
@@ -206,11 +222,39 @@ export function PersonasPanel() {
         />
         <Box sx={{ flex: 1 }} />
         <PersonaLibraryLink />
+        {canEdit ? (
+          <CobraSecondaryButton
+            size="small"
+            aria-haspopup="dialog"
+            disabled={seedUnavailable !== undefined}
+            aria-describedby={seedUnavailable !== undefined ? seedReasonId : undefined}
+            data-testid="personas-seed-from-cast"
+            onClick={() => setSeeding(true)}
+            startIcon={<FontAwesomeIcon icon={faUsersRectangle} />}
+            sx={{ fontSize: 12, whiteSpace: 'nowrap' }}
+          >
+            Seed from cast
+          </CobraSecondaryButton>
+        ) : null}
         <PersonaCreateButton
           label="New persona"
           onCreated={created => setAnnouncement(`Created ${created.displayName} (@${created.handle}).`)}
         />
       </Stack>
+
+      {canEdit && seedUnavailable !== undefined ? (
+        <Stack
+          direction="row"
+          id={seedReasonId}
+          data-testid="personas-seed-unavailable"
+          sx={{ gap: 0.75, alignItems: 'flex-start', mt: 1 }}
+        >
+          <Box component="span" sx={{ mt: '2px' }}>
+            <FontAwesomeIcon icon={faCircleInfo} aria-hidden />
+          </Box>
+          <Typography variant="body2">{seedUnavailable}</Typography>
+        </Stack>
+      ) : null}
 
       <Box role="status" aria-live="polite" data-testid="personas-status" sx={{ mt: 1 }}>
         {announcement !== '' ? (
@@ -440,6 +484,15 @@ export function PersonasPanel() {
           lifecycle.clearError()
         }}
       />
+
+      {seeding ? (
+        <SeedFromCastDialog
+          onClose={() => setSeeding(false)}
+          onSeeded={result => setAnnouncement(
+            `Seeded from a cast: created ${result.created.length}, skipped ${result.skipped.length}.`,
+          )}
+        />
+      ) : null}
 
       {editing !== null ? (
         <PersonaEditDialog

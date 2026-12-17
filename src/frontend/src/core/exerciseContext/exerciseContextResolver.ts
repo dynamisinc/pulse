@@ -174,6 +174,11 @@ export function setMockExerciseStatus(status: ExerciseStatus): void {
   mockStatus = status
 }
 
+/** Mock-only read of the status the mock scope reports (mock adapters mirroring a lifecycle gate). */
+export function getMockExerciseStatus(): ExerciseStatus {
+  return mockStatus
+}
+
 /** Restores the canned mock status (`live`). For test isolation between cases. */
 export function resetMockExerciseStatus(): void {
   mockStatus = MOCK_EXERCISE_CONTEXT.status

@@ -462,6 +462,31 @@ older version that does not report it.)
 - Re-seeding the engine keeps your choice; the built-in default only applies to a persona the first time it is
   created.
 
+### To seed the exercise from a cast
+
+A **cast** is a named, ordered set of your organization's persona templates, kept in the persona library (see
+below). Seeding creates a persona for every template in the cast in one action, so you do not add them one at a
+time.
+
+1. In **Exercise Settings > Personas**, select **Seed from cast**.
+2. Choose a cast. Archived casts are not offered. Pulse lists what will happen before you commit: each template
+   reads **will create**, or **will skip** with the reason in words, either **already in this exercise** (a
+   persona with that handle is already here, archived ones included) or **template archived**.
+3. Decide whether to tick **Include these personas in the AI cast**. It is off by default. When it is on, the AI
+   engine may post as the personas this seed creates, exactly as if you had switched each one on (see **To
+   include a persona in the AI cast**). A participant's account or an archived persona never joins.
+4. Select **Seed personas**. Pulse lists what it **created** and what it **skipped**, in words, and the persona
+   list refreshes.
+
+Seeding only **adds what is missing**. A persona that already exists is left exactly as it is, so your edits are
+never overwritten, and seeding the same cast again is safe: everything that is already here is skipped.
+
+Seeding is available while the exercise is in **build** or **staged**. In any other state the button is disabled
+and Pulse says so; once the exercise is live, add personas one at a time with **New persona**. If the exercise
+changes state while the dialog is open, Pulse refuses with "Casts can be seeded while the exercise is in build
+or staged. Once it is live, add personas one at a time with Create persona." and creates nothing. An archived cast
+is refused too: "This cast is archived. Restore it before seeding."
+
 ### To save a persona to the library
 
 Select **Save to library** on a persona's row to keep a copy for future exercises. Pulse creates a new template
@@ -495,6 +520,21 @@ its voice notes. Use **Filter templates** to search, and **Show archived** to in
 
 If a handle is taken, Pulse says "@handle is already used in this organization's library." Capital letters do not
 make a handle different, and archived templates still hold their handle.
+
+### Casts
+
+Below the templates, the persona library has a **Casts** section. Organization admins and planners can create,
+edit, archive and restore casts; everyone else on staff can read the list but sees no buttons.
+
+- **New cast**: give it a **Name** (up to 80 characters, unique in your organization, archived casts included)
+  and an optional **Description**. Under **Add templates from the library**, select **Add** on each template you
+  want, then use **Up** and **Down** to set the order (the order personas are created in) and **Remove** to take
+  one out. A cast holds up to 200 templates, each at most once. If the name is taken Pulse says "A cast named
+  '{name}' already exists in this organization."
+- **Edit**: change the name, description, members or order. A template that has since been archived stays in the
+  list, marked **Archived (skipped when seeding)**.
+- **Archive** stops a cast being used to seed; the templates stay in the library and personas already seeded are
+  not affected. **Restore** brings it back.
 
 ---
 

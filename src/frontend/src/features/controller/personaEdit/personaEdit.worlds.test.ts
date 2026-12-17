@@ -54,7 +54,7 @@ const weatherFiles = import.meta.glob('../../weather/**/*.{ts,tsx}', {
 })
 // Persona create (#55): the planner's Exercise Settings -> Personas panel is STAFF too and mounts
 // this folder's dialogs; it is held to the same staff rules (it lives in `planner/`, not here).
-const personasPanelFiles = import.meta.glob('../../planner/components/PersonasPanel.tsx', {
+const personasPanelFiles = import.meta.glob('../../planner/components/{PersonasPanel,SeedFromCastDialog}.tsx', {
   eager: true, query: '?raw', import: 'default',
 })
 
@@ -300,7 +300,8 @@ describe('persona create + the Settings Personas panel stay STAFF (#55)', () => 
 
   it('the planner Personas panel: scanned, COBRA, no participant styling, no bare MUI Button/TextField', () => {
     const files = personasPanelFiles as Record<string, string>
-    expect(Object.keys(files)).toHaveLength(1)
+    // The panel and the Seed from cast dialog it opens (#54).
+    expect(Object.keys(files)).toHaveLength(2)
     // `PersonasPanel.tsx` is not in this folder, so its relative paths resolve from `planner/`.
     for (const [file, source] of Object.entries(files)) {
       const dir = dirOfGlobKey(file)
@@ -314,9 +315,10 @@ describe('persona create + the Settings Personas panel stay STAFF (#55)', () => 
       const bare = namedImportsFrom(source, '@mui/material')
         .filter(name => ['Button', 'TextField', 'IconButton'].includes(name))
       expect(bare).toEqual([])
-      expect(namedImportsFrom(source, '@/theme/styledComponents'))
-        .toEqual(expect.arrayContaining(['CobraSecondaryButton', 'CobraTextField']))
+      expect(namedImportsFrom(source, '@/theme/styledComponents')).toContain('CobraTextField')
     }
+    expect(Object.values(files).flatMap(source => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraSecondaryButton', 'CobraPrimaryButton']))
   })
 })
 

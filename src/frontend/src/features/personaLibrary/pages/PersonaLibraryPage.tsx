@@ -18,6 +18,9 @@
  * unaffected; restorable). Successes are announced in a polite `role="status"` region; failures
  * (the server's sentence verbatim) in a `role="alert"` banner.
  *
+ * Below the template table sits the CASTS section (`CastsSection`, story 02, #54): named, ordered
+ * sets of templates that a planner seeds an exercise from.
+ *
  * Template actions are outside any exercise: the server writes an operational log line only, so
  * this page emits no telemetry event.
  */
@@ -38,6 +41,7 @@ import type { PersonaLibraryTemplate } from '@/features/personas'
 import CobraStyles from '@/theme/CobraStyles'
 import { CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
 import { ArchiveConfirmDialog } from '@/features/controller/personaEdit/ArchiveConfirmDialog'
+import { CastsSection } from '../components/CastsSection'
 import { TemplateEditorDialog } from '../components/TemplateEditorDialog'
 import { TemplateRow } from '../components/TemplateRow'
 import { BAND_LABEL, TYPE_LABEL } from '../templateLabels'
@@ -353,6 +357,8 @@ export function PersonaLibraryPage() {
           refocusRow()
         }}
       />
+
+      <CastsSection />
     </Box>
   )
 }
