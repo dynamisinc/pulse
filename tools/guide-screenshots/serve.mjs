@@ -46,22 +46,36 @@ export const ROLE_STORAGE_KEY = 'pulse.guideShots.role'
  */
 const MOCK_SEAM_REWRITES = [
   {
-    // Mock session role (participant | controller | evaluator | planner | orgAdmin | pio)
-    file: 'src/core/auth/sessionResolver.ts',
+    // Mock session role (participant | controller | evaluator | planner | orgAdmin | pio).
+    // The mock session lives in mockSession.ts since #967 (it moved out of sessionResolver.ts).
+    file: 'src/core/auth/mockSession.ts',
     find: "role: 'participant',",
-    replace: k => `role: (${readOverride(k, false)} ?? 'participant') as ExerciseRole,`,
+    replace: k => `role: (${readOverride(k, false)} ?? 'participant') as MockSessionBody['role'],`,
     key: ROLE_STORAGE_KEY,
   },
   {
     // Mock session world must follow the overridden role: the resolver rejects a world that
     // contradicts the role, so a controller left in the participant world lands on /login.
-    // Mirrors the resolver's `worldForRole` (participant/pio -> participant, else staff). It is
-    // inlined: calling `worldForRole` here runs at module init, before roles.ts (a circular
-    // import) has initialized PARTICIPANT_ROLES.
-    file: 'src/core/auth/sessionResolver.ts',
+    // Mirrors the resolver's `worldForRole` (participant/pio -> participant, else staff).
+    file: 'src/core/auth/mockSession.ts',
     find: "world: 'participant',",
     replace: k => `world: ((r => r === 'participant' || r === 'pio' ? 'participant' : 'staff')` +
-      `(${readOverride(k, false)} ?? 'participant')) as SessionWorld,`,
+      `(${readOverride(k, false)} ?? 'participant')) as MockSessionBody['world'],`,
+    key: ROLE_STORAGE_KEY,
+  },
+  {
+    // #967: `orgAdmin` is an ORG-SCOPE role: scope 'org' and no exercise, as the server mints it
+    // (an `orgAdmin` with an exercise scope fails the resolver's scope/role check). The mock
+    // exercise-context adapter then answers 404, like the server, and the console opens at org scope.
+    file: 'src/core/auth/mockSession.ts',
+    find: "scope: 'exercise',",
+    replace: k => `scope: (${readOverride(k, false)} === 'orgAdmin' ? 'org' : 'exercise'),`,
+    key: ROLE_STORAGE_KEY,
+  },
+  {
+    file: 'src/core/auth/mockSession.ts',
+    find: "exerciseId: 'ex-mock-0001',",
+    replace: k => `exerciseId: (${readOverride(k, false)} === 'orgAdmin' ? null : 'ex-mock-0001'),`,
     key: ROLE_STORAGE_KEY,
   },
   {

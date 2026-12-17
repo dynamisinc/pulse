@@ -24,9 +24,12 @@ import {
   useControllerIdentity,
 } from './controllerIdentity'
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: vi.fn(),
-}))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    useExerciseContext: vi.fn(),
+  })
+})
 
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/auth/session')>()),

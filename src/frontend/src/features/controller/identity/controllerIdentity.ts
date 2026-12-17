@@ -52,7 +52,7 @@
  */
 
 import { useMemo } from 'react'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useResolvedScope } from '@/core/exerciseContext'
 // Deep imports (not the `@/core/auth` barrel): suites that mock the barrel narrowly stay valid.
 import { isParticipantRole } from '@/core/auth/roles'
 import type { SessionRole } from '@/core/auth/roles'
@@ -176,16 +176,23 @@ export function resolveSessionControllerIdentity(
 /**
  * Returns the operating staff member's exercise-scoped identity (COR-018):
  * from the real staff session when one is bound, else the mock. Throws outside
- * an `<ExerciseContextProvider>` (fail-closed, via `useExerciseContext()`).
+ * an `<ExerciseContextProvider>` (fail-closed, via `useResolvedScope()`), and at
+ * org scope without a staff session (there is no exercise to key the mock on).
  */
 export function useControllerIdentity(): ControllerIdentity {
-  const { exerciseId } = useExerciseContext()
+  // #967: an org-scope session has no exercise. Its identity comes from the session ("Org
+  // admin"); the exercise id is only the MOCK fallback's key, and there is no mock at org scope.
+  const resolvedScope = useResolvedScope()
+  const exerciseId = resolvedScope.kind === 'exercise' ? resolvedScope.scope.exerciseId : null
   const session = useOptionalSession()
   const displayName = useStaffDisplayName()
-  return useMemo(
-    () =>
-      resolveSessionControllerIdentity(session, displayName)
-      ?? resolveMockControllerIdentity(exerciseId),
-    [exerciseId, session, displayName],
-  )
+  return useMemo(() => {
+    const fromSession = resolveSessionControllerIdentity(session, displayName)
+    if (fromSession !== null) return fromSession
+    // No staff session to name, and no exercise to key a mock on: fail closed, never a default.
+    if (exerciseId === null) {
+      throw new Error('useControllerIdentity(): org scope without a staff session (COR-001).')
+    }
+    return resolveMockControllerIdentity(exerciseId)
+  }, [exerciseId, session, displayName])
 }

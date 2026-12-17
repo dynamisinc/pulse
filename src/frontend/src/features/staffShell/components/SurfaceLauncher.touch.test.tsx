@@ -22,10 +22,13 @@ import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
 import { mediaRuleDeclarations } from '../tabletTestUtils'
 import { STAFF_TOUCH_TARGET_PX } from '../staffShellTokens'
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: vi.fn(),
-  useExerciseScopeRefresh: () => vi.fn(),
-}))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    useExerciseContext: vi.fn(),
+    useExerciseScopeRefresh: () => vi.fn(),
+  })
+})
 vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => {
   const actual =
     await importOriginal<typeof import('@/features/staff/services/staffAssignmentsService')>()

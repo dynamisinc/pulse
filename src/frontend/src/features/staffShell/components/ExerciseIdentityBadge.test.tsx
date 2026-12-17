@@ -35,10 +35,13 @@ import { resetSetActiveExerciseForTests } from '@/features/staff/hooks/useSetAct
 
 const mockRefreshExerciseScope = vi.fn()
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: vi.fn(),
-  useExerciseScopeRefresh: () => mockRefreshExerciseScope,
-}))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    useExerciseContext: vi.fn(),
+    useExerciseScopeRefresh: () => mockRefreshExerciseScope,
+  })
+})
 
 vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => {
   const actual =

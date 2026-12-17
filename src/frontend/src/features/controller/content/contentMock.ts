@@ -328,7 +328,7 @@ export const contentMock: ContentService = {
     find(id)
     items = items.filter(item => item.id !== id)
     return undefined
-  }).then(() => undefined),
+  }).then((): readonly string[] => []),
   publish: (id, options: PublishOptions | null) => run(() => {
     const item = find(id)
     if (item.status !== 'draft' && item.status !== 'scheduled') throw illegal(item, 'publish')

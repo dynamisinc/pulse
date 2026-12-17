@@ -97,16 +97,23 @@ export function buildFollowUpDraft(
   const expires = !Number.isNaN(originalExpires) && originalExpires > now.getTime()
     ? new Date(originalExpires)
     : new Date(now.getTime() + HOUR_MS)
+  // An update or upgrade of a product not yet in effect keeps its later start (the server rule,
+  // story 05 Gate 1 L-3); a cancel takes effect now.
+  const originalEffective = Date.parse(asString(original.payload.effectiveScenarioTime))
+  const effective = action !== 'cancel' && !Number.isNaN(originalEffective)
+    && originalEffective > now.getTime()
+    ? new Date(originalEffective)
+    : now
   const delivery = defaultDelivery(type, action)
   const next = {
     ...form,
     productType: type,
     action,
     supersedesContentId: original.id,
-    effectiveLocal: instantToZonedLocal(now, 'UTC'),
+    effectiveLocal: instantToZonedLocal(effective, 'UTC'),
     expiresLocal: instantToZonedLocal(expires, 'UTC'),
-    // A cancel drops the IBW, except a warning keeps it: the payload contract requires the block
-    // on every warning (story 01), so clearing it would make the draft invalid.
+    // A cancel drops the IBW, except a warning keeps it: a published warning must carry the block
+    // (story 01, as amended by story 05 Gate 1 M-1), so the cancel keeps what it had.
     ibw: action === 'cancel' && type !== 'warning' ? BLANK_IBW : form.ibw,
     raiseAlert: delivery.raiseAlert,
     postEnabled: delivery.post.enabled,

@@ -15,7 +15,10 @@ import { StaffHeader } from './StaffHeader'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
 
-vi.mock('@/core/exerciseContext', () => ({ useExerciseContext: vi.fn() }))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({ useExerciseContext: vi.fn() })
+})
 vi.mock('@/core/auth', () => ({ endSession: vi.fn() }))
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/auth/session')>()),

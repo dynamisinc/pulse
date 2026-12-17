@@ -222,6 +222,51 @@ public sealed class OrgScopeRouteSweepTests
             + "change the host's exercise. A route that is org-scope BY DESIGN belongs in OrgScopeRoutes, with its reason");
     }
 
+    /// <summary>
+    /// #967 — <c>GET /api/exercise-context</c> is anonymous-allowlisted, so the sweep above never reaches it, yet the org
+    /// console depends on its answer: on the exercise's OWN host an org-scope session gets the bare 404 (its scope is
+    /// unset, identity-auth-roles/16), never the host's exercise. The frontend reads that 404 plus the org-scope
+    /// <c>/api/session</c> as "org scope, no exercise". Controls: the same host serves its exercise to an anonymous
+    /// request and to an exercise-scope session, so the 404 is the org scope and not the host.
+    /// </summary>
+    [RequiresDockerFact]
+    public async Task ExerciseContext_OnTheExercisesOwnHost_IsNotFound_ForAnOrgScopeSession()
+    {
+        var world = await RoleMatrixWorld.SeedAsync(_fixture);
+        var enrolledOrgAdmin = await SeedEnrolledOrgAdminAsync(world);
+        using var host = new RoleMatrixHost(_fixture.ConnectionString!);
+
+        foreach (var (caller, token) in new (string, string?)[]
+        {
+            ("anonymous", null),
+            ("planner", await world.TokenForAsync(MatrixRole.Planner)),
+        })
+        {
+            using var control = world.Client(host, token);
+            using var served = await control.GetAsync("/api/exercise-context");
+            served.StatusCode.Should().Be(HttpStatusCode.OK, $"control ({caller}): the host resolves its exercise");
+        }
+
+        foreach (var (caller, token) in new[]
+        {
+            ("org admin", await world.TokenForAsync(MatrixRole.OrgAdmin)),
+            ("enrolled org admin", (await world.StaffTokenAsync(enrolledOrgAdmin, exerciseId: null, Person.OrgAdminRole)).Token),
+        })
+        {
+            using var client = world.Client(host, token);
+            using var session = await client.GetAsync("/api/session");
+            session.StatusCode.Should().Be(HttpStatusCode.OK, $"the {caller} org-scope session must authenticate");
+
+            using var response = await client.GetAsync("/api/exercise-context");
+            response.StatusCode.Should().Be(
+                HttpStatusCode.NotFound,
+                $"an org-scope session ({caller}) has no exercise: the host's exercise must never be served to it");
+            (await response.Content.ReadAsStringAsync()).Should().NotContain(
+                world.ExerciseId.ToString(),
+                "no part of the host exercise leaks into the 404");
+        }
+    }
+
     /// <summary>Every (METHOD pattern) of the live host, and whether the endpoint is anonymous-allowlisted.</summary>
     private static IEnumerable<(string Key, bool Anonymous)> RouteKeys(RoleMatrixHost host)
     {

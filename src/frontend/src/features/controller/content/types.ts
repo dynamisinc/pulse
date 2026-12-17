@@ -135,7 +135,8 @@ export interface ContentService {
   outlets(): Promise<StaffOutletDto[]>
   create(body: ContentWriteRequest): Promise<ChannelContentStaffDto>
   update(id: string, body: ContentWriteRequest): Promise<ChannelContentStaffDto>
-  remove(id: string): Promise<void>
+  /** Resolves to any side-effect warnings (a 200 body); [] for the usual 204. */
+  remove(id: string): Promise<readonly string[]>
   publish(id: string, options: PublishOptions | null): Promise<ContentPublishResponse>
   schedule(id: string, body: ContentScheduleBody): Promise<ChannelContentStaffDto>
   unschedule(id: string): Promise<ChannelContentStaffDto>

@@ -250,6 +250,11 @@ internal sealed class TestKindDescriptor : IContentKindDescriptor
 
     public Func<ContentItem, PublishOptions?>? Derive { get; set; }
 
+    /// <summary>Whether the kind owns its publish options (weather story 04 CR-1); off, like every shipped non-weather kind.</summary>
+    public bool Owns { get; set; }
+
+    public bool OwnsPublishOptions => Owns;
+
     public PayloadValidationContext? LastContext { get; private set; }
 
     public Task<PayloadValidationResult> ValidatePayloadAsync(
@@ -314,6 +319,24 @@ internal sealed class DefaultOnlyObserver : IContentPublishedObserver
     public Task OnPublishedAsync(ContentItem item, CancellationToken cancellationToken = default)
     {
         Published++;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Records the after-side-effects hook (weather 04 cold-review CR-1) and adds a note through the request's sink.</summary>
+internal sealed class SideEffectsObserver : IContentPublishedObserver
+{
+    public List<PublishSideEffectsOutcome> Outcomes { get; } = [];
+
+    public ContentPublishNotes? Notes { get; set; }
+
+    public Task OnPublishedAsync(ContentItem item, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task OnPublishSideEffectsCompletedAsync(
+        ContentItem item, PublishSideEffectsOutcome outcome, CancellationToken cancellationToken = default)
+    {
+        Outcomes.Add(outcome);
+        Notes?.Add("note from the observer");
         return Task.CompletedTask;
     }
 }

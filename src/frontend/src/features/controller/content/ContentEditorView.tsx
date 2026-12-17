@@ -104,6 +104,7 @@ import { ScheduleDialog } from './ScheduleDialog'
 import { SimpleConfirmDialog } from './SimpleConfirmDialog'
 import { useContentActions } from './useContentData'
 import { useDraftEditor } from './useDraftEditor'
+import { noticeWithWarnings, sideEffectWarningsOf } from './sideEffectWarnings'
 import type { ContentPublishResponse, StaffOutletDto } from './types'
 import { RANK_MESSAGE, isBackgroundOnlyChange, parseRank } from './draftModel'
 
@@ -842,7 +843,10 @@ export function ContentEditorView({
           onDone={scheduled => {
             editor.adopt(scheduled)
             close()
-            onNotice('Scheduled. It publishes at the scenario time you chose.')
+            onNotice(noticeWithWarnings(
+              'Scheduled. It publishes at the scenario time you chose.',
+              sideEffectWarningsOf(scheduled),
+            ))
           }}
         />
       ) : null}
@@ -855,7 +859,7 @@ export function ContentEditorView({
           onDone={revised => {
             editor.adopt(revised)
             close()
-            onNotice('Revision published.')
+            onNotice(noticeWithWarnings('Revision published.', sideEffectWarningsOf(revised)))
           }}
           onConflict={(current, messages) => {
             close()
@@ -872,7 +876,10 @@ export function ContentEditorView({
           onDone={retractedItem => {
             editor.adopt(retractedItem)
             close()
-            onNotice('Retracted. Participants now see a notice that it was retracted.')
+            onNotice(noticeWithWarnings(
+              'Retracted. Participants now see a notice that it was retracted.',
+              sideEffectWarningsOf(retractedItem),
+            ))
           }}
         />
       ) : null}
@@ -886,9 +893,10 @@ export function ContentEditorView({
           confirmLabel="Restore"
           onClose={close}
           onConfirm={async () => {
-            editor.adopt(await actions.restore(dialogItem.id))
+            const restored = await actions.restore(dialogItem.id)
+            editor.adopt(restored)
             close()
-            onNotice('Restored. It is live for participants again.')
+            onNotice(noticeWithWarnings('Restored. It is live for participants again.', sideEffectWarningsOf(restored)))
           }}
         >
           <strong>{dialogItem.headline}</strong> goes back in front of participants as soon as you
@@ -904,9 +912,9 @@ export function ContentEditorView({
           destructive
           onClose={close}
           onConfirm={async () => {
-            await actions.remove(item.id)
+            const warnings = await actions.remove(item.id)
             editor.discardPending() // the item is gone: nothing may be flushed on unmount
-            onNotice(`Deleted "${item.headline}".`)
+            onNotice(noticeWithWarnings(`Deleted "${item.headline}".`, warnings))
             onBack()
           }}
         >
@@ -922,9 +930,10 @@ export function ContentEditorView({
           confirmLabel="Unschedule"
           onClose={close}
           onConfirm={async () => {
-            editor.adopt(await actions.unschedule(item.id))
+            const unscheduled = await actions.unschedule(item.id)
+            editor.adopt(unscheduled)
             close()
-            onNotice('Unscheduled. It is a draft again.')
+            onNotice(noticeWithWarnings('Unscheduled. It is a draft again.', sideEffectWarningsOf(unscheduled)))
           }}
         >
           <strong>{item.headline}</strong> stops being scheduled and goes back to a draft; it will

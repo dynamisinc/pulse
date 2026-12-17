@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Weather;
 
 using Microsoft.AspNetCore.Routing;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
@@ -24,6 +25,7 @@ public static class WeatherEndpointRouteBuilderExtensions
 
         endpoints.MapWeatherZones(); // story 02: /api/weather/zones*
         endpoints.MapWeatherRead(); // story 03: /api/weather/site, /api/weather/summary
+        endpoints.MapWeatherTimeline(); // story 05: /api/weather/timeline, /api/weather/products/{id}/issue-update
 
         return endpoints;
     }

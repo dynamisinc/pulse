@@ -81,6 +81,37 @@ const ACTION_LABELS: Readonly<Record<WeatherProductAction, string>> = {
 
 const FALLBACK_OUTLET = { slug: 'weather-desk', skinKey: WEATHER_DESK_SKIN_KEY, skinOverrides: null } as const
 
+/** Under Action and "replaces" once they are fixed (weather story 04: the server refuses it). */
+const SUPERSESSION_LOCKED_HINT = 'Issue a new product to change this.'
+
+/**
+ * A fixed value shown as a focusable read-only field with the hint linked as its description
+ * (fresh-review L-B): unlike a disabled select it stays in the tab order, so keyboard and
+ * screen-reader users reach it and hear why it cannot change. There is nothing to change it with.
+ */
+interface LockedValueProps {
+  readonly label: string
+  readonly value: string
+  readonly testId: string
+}
+
+function LockedValue(props: LockedValueProps) {
+  return (
+    <CobraTextField
+      id={`${props.testId}-locked`}
+      size="small"
+      fullWidth
+      label={props.label}
+      value={props.value}
+      helperText={SUPERSESSION_LOCKED_HINT}
+      slotProps={{
+        inputLabel: { shrink: true },
+        htmlInput: { readOnly: true, 'data-testid': props.testId },
+      }}
+    />
+  )
+}
+
 function ProductEditorForm(props: ContentKindEditorProps) {
   const { draft, item, outlet, mode, onChange, readOnly, validation } = props
   const { timeZone } = useExerciseContext()
@@ -93,6 +124,13 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   const [storedZones] = useState<readonly string[]>(() => form.zoneSlugs)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [previewOn, setPreviewOn] = useState(true)
+  const isPublished = mode === 'revise' || item?.status === 'published'
+  // Weather story 04: once a product has been published (retracted included), its action and the
+  // product it replaces are fixed; the server refuses a change ("issue a new product"). Drafts and
+  // scheduled items (never published) stay editable.
+  const supersessionLocked = isPublished
+    || item?.status === 'retracted'
+    || (item !== null && item.publishedScenarioTime !== null)
 
   const listedSlugs = zoneSlugsOf(zones)
   const problems = validateProduct(draft, {
@@ -124,6 +162,7 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   }
 
   const setAction = (value: string) => {
+    if (supersessionLocked) return
     const action = (ACTION_OPTIONS as readonly string[]).includes(value) ? value as WeatherProductAction : 'new'
     commit({
       action,
@@ -134,7 +173,6 @@ function ProductEditorForm(props: ContentKindEditorProps) {
   const readOnlyInput = { readOnly }
   const projection = toProjection(form, timeZone)
   const hero = previewHero(draft, item, lookup)
-  const isPublished = mode === 'revise' || item?.status === 'published'
   const superseded = (published.data ?? []).filter(entry => entry.id !== item?.id)
   const supersedeOptions = superseded.map(entry => ({
     value: entry.id,
@@ -217,17 +255,28 @@ function ProductEditorForm(props: ContentKindEditorProps) {
               onBlur={touch('hazard')}
               testId="product-hazard"
             />
-            <NativeSelect
-              label="Action"
-              value={form.action}
-              options={ACTION_OPTIONS.map(value => ({ value, label: ACTION_LABELS[value] }))}
-              disabled={readOnly}
-              onChange={setAction}
-              testId="product-action"
-            />
+            {supersessionLocked ? (
+              <LockedValue label="Action" value={ACTION_LABELS[form.action]} testId="product-action" />
+            ) : (
+              <NativeSelect
+                label="Action"
+                value={form.action}
+                options={ACTION_OPTIONS.map(value => ({ value, label: ACTION_LABELS[value] }))}
+                disabled={readOnly}
+                onChange={setAction}
+                testId="product-action"
+              />
+            )}
           </Box>
 
-          {form.action !== 'new' ? (
+          {form.action !== 'new' && supersessionLocked ? (
+            <LockedValue
+              label={`Product this ${form.action} replaces`}
+              value={supersedeOptions.find(option => option.value === form.supersedesContentId)?.label ?? ''}
+              testId="product-supersedes"
+            />
+          ) : null}
+          {form.action !== 'new' && !supersessionLocked ? (
             <NativeSelect
               label={`Product this ${form.action} replaces`}
               required
@@ -236,7 +285,9 @@ function ProductEditorForm(props: ContentKindEditorProps) {
               options={supersedeOptions}
               disabled={readOnly}
               error={error('supersedes') !== null}
-              helperText={error('supersedes') ? <ProblemText message={error('supersedes') ?? ''} /> : 'Only a published weather product can be replaced.'}
+              helperText={error('supersedes')
+                ? <ProblemText message={error('supersedes') ?? ''} />
+                : 'Only a published weather product can be replaced.'}
               onChange={value => commit({ supersedesContentId: value })}
               onBlur={touch('supersedes')}
               testId="product-supersedes"

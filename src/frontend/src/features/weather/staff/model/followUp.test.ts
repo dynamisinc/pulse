@@ -115,4 +115,16 @@ describe('buildFollowUpDraft (the mock of story 05\'s helper)', () => {
     expect(draft.payload.effectiveScenarioTime).toBe(NOW.toISOString())
     expect(Date.parse(String(draft.payload.expiresScenarioTime))).toBeGreaterThan(NOW.getTime())
   })
+
+  it('an update or upgrade of a pending product keeps its later start; a cancel starts now', () => {
+    const pending = staff(WEATHER_WATCH_FIXTURE, {}, {
+      effectiveScenarioTime: '2026-12-02T16:00:00Z',
+      expiresScenarioTime: '2026-12-02T20:00:00Z',
+    })
+    const start = (action: 'update' | 'upgrade' | 'cancel') =>
+      Date.parse(String(buildFollowUpDraft(pending, action, NOW).payload.effectiveScenarioTime))
+    expect(start('update')).toBe(Date.parse('2026-12-02T16:00:00Z'))
+    expect(start('upgrade')).toBe(Date.parse('2026-12-02T16:00:00Z'))
+    expect(start('cancel')).toBe(NOW.getTime())
+  })
 })

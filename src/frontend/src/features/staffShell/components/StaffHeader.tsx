@@ -97,7 +97,7 @@ import {
   faEyeSlash,
   faRightFromBracket,
 } from '@fortawesome/free-solid-svg-icons'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useResolvedScope } from '@/core/exerciseContext'
 import { staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { useScenarioTime } from '@/core/clock'
 import { endSession } from '@/core/auth'
@@ -236,7 +236,12 @@ export function StaffHeader({
   role: launcherRole,
   currentPath,
 }: StaffHeaderProps) {
-  const { timeZone, status } = useExerciseContext()
+  // #967: at ORG scope there is no exercise, so there is no scenario clock and no exercise state
+  // pill; the header shows the organization (identity badge), the wall clock and the account
+  // controls only. Never a host or placeholder exercise's clock or state.
+  const resolvedScope = useResolvedScope()
+  const exerciseScope = resolvedScope.kind === 'exercise' ? resolvedScope.scope : null
+  const timeZone = exerciseScope?.timeZone
   // After an ambiguous exercise-switch failure + reload (#856): tell the human once.
   useSwitchUnconfirmedNotice()
   // NOTE: this `role`/`cell` pair is the identity-badge's display seam (e.g.
@@ -265,7 +270,9 @@ export function StaffHeader({
 
   // The steering pause tier (when active) overrides the lifecycle status pill
   // (D7-010); otherwise the lifecycle status drives it (LIVE / STAGED / ...).
-  const statePill = stateOverride ?? STATE_PILL_CONFIG[status]
+  const statePill: StatePillConfig | null = exerciseScope === null
+    ? null
+    : stateOverride ?? STATE_PILL_CONFIG[exerciseScope.status]
   const scenarioTimeText = formatClock(scenarioInstant, timeZone, TIME_WITH_SECONDS)
   const wallTimeText = formatClock(wallInstant, undefined, TIME_ONLY)
   const wallDateText = formatClock(wallInstant, undefined, DAY_MONTH).toUpperCase()
@@ -287,7 +294,7 @@ export function StaffHeader({
     [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
   } as const
 
-  const scenarioClock = (
+  const scenarioClock = exerciseScope === null ? null : (
     <Stack
       data-testid="staff-header-scenario-clock"
       sx={{ alignItems: 'flex-start', lineHeight: 1, gap: '3px', flex: 'none' }}
@@ -348,7 +355,7 @@ export function StaffHeader({
   )
 
   // State pill — dot AND text, never color-only (NFR-001). Never collapses at any width.
-  const pill = (
+  const pill = statePill === null ? null : (
     <Box
       role="status"
       data-testid="staff-header-state-pill"
