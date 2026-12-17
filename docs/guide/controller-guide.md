@@ -871,7 +871,9 @@ You can do this if you are a controller or a planner. Evaluators and read-only s
    handle different, so `KestrelWater` and `kestrelwater` count as the same.
 4. Choose the **Persona type**. The **Audience size** fills in from the type (an agency is Large, a citizen is
    Nano); change it only if you want a different size.
-5. Optional: tick **Verified**, and add an avatar (upload a file, or choose one from the media library).
+5. Optional: tick **Verified**, and add an avatar: **Avatar library** (ready-made portraits and organization marks,
+   your persona's type first), **Choose from library** (the exercise's media) or **Upload image**. A library avatar
+   is copied into the exercise's media.
 6. Optional: add a **Bio**, **Voice notes** (how this account sounds, so every controller writes in the same
    voice) and a **Backstory**.
 7. Select **Create persona**, or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
@@ -900,7 +902,7 @@ already used in this exercise.") and puts the cursor back in **Handle** so you c
 1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd> and select the persona.
 2. In the post panel's persona context, select **Edit persona**.
 3. Change **Display name**, **Bio**, **Voice notes**, **Backstory**, **Location**, the avatar or the banner
-   (upload a file, or choose one from the media library). The persona context panel shows the voice notes and
+   (upload a file, choose one from the media library, or for the avatar pick from the **Avatar library**). The persona context panel shows the voice notes and
    backstory beside the post panel, so keep them current. Voice notes are the persona's own copy: changing them
    does not change the library template.
 4. To change the verified seal, switch **Verified** and confirm **Turn verified ON** or **Turn verified OFF**.

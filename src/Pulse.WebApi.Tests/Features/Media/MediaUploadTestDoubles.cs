@@ -130,7 +130,8 @@ internal sealed class UploadHarness : IDisposable
         bool exerciseHasScenarioTime = true,
         IHttpContextAccessor? httpContextAccessor = null,
         ILogger<MediaUploadService>? logger = null,
-        IDocumentUploadAuthorizer? documentAuthorizer = null)
+        IDocumentUploadAuthorizer? documentAuthorizer = null,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? serviceInterceptor = null)
     {
         ExerciseId = Guid.NewGuid();
         ExerciseContext = new ExerciseContext { CurrentExerciseId = scopeResolved ? ExerciseId : null };
@@ -172,7 +173,14 @@ internal sealed class UploadHarness : IDisposable
             seed.SaveChanges();
         }
 
-        Db = CreateContext(ExerciseContext);
+        Db = serviceInterceptor is null
+            ? CreateContext(ExerciseContext)
+            : new PulseDbContext(
+                new DbContextOptionsBuilder<PulseDbContext>()
+                    .UseInMemoryDatabase(_databaseName)
+                    .AddInterceptors(serviceInterceptor)
+                    .Options,
+                ExerciseContext);
         var staffAccessor = new FakeStaffSessionAccessor(staffUserId);
         Service = new MediaUploadService(
             Db,

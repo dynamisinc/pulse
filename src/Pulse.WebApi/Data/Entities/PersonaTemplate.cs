@@ -93,6 +93,23 @@ public sealed class PersonaTemplate : IOrganizationScoped
     /// </summary>
     public Guid? CreatedByStaffUserId { get; set; }
 
+    /// <summary>
+    /// The template's avatar from the bundled avatar library (persona-management 05, #57): an item id
+    /// <c>{personaType}/{slug}</c>, or <c>null</c>. At most one of this and <see cref="AvatarOrganizationMediaId"/> is set
+    /// (<c>CK_PersonaTemplates_OneAvatarSource</c>). A logical reference: a drop-in file removed later leaves the id in
+    /// place, and a persona created from the template then simply starts without an avatar.
+    /// </summary>
+    public string? AvatarLibraryId { get; set; }
+
+    /// <summary>
+    /// The template's uploaded avatar: an <see cref="OrganizationMediaAsset"/> of the same organization, or <c>null</c>
+    /// (#57). A real foreign key with Restrict (no delete path, XC-010).
+    /// </summary>
+    public Guid? AvatarOrganizationMediaId { get; set; }
+
+    /// <summary>The longest stored <see cref="AvatarLibraryId"/>.</summary>
+    public const int MaxAvatarLibraryIdLength = 128;
+
     /// <summary>The maximum stored <see cref="VoiceNotes"/> length.</summary>
     public const int MaxVoiceNotesLength = 4000;
 

@@ -286,6 +286,12 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/persona-templates/{templateId:guid}/clone", OrgAdminOrPlanner);
         Probe("POST /api/staff/persona-templates/{templateId:guid}/archive", OrgAdminOrPlanner);
         Probe("POST /api/staff/persona-templates/{templateId:guid}/restore", OrgAdminOrPlanner);
+
+        // persona-management 05 (#57): the template avatar upload is the template write gate ({} is not multipart: a 400,
+        // nothing written). The library copy is the persona gates (planner or controller in the exercise, read-only denied);
+        // the probe names no library item, so an allowed caller gets the bare 404 and nothing is copied.
+        Probe("POST /api/staff/persona-templates/avatar", OrgAdminOrPlanner);
+        Probe("POST /api/staff/avatar-library/{personaType}/{slug}/copy", PlannerOrController);
         Probe("POST /api/injects", PlannerOrController);
         Probe("PUT /api/injects/{id:guid}", PlannerOrController);
         Probe("DELETE /api/injects/{id:guid}", PlannerOrController);

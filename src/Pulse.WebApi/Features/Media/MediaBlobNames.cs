@@ -37,10 +37,58 @@ public static partial class MediaBlobNames
     /// <returns><c>true</c> for a well-formed media blob name.</returns>
     public static bool IsValid(string? blobName) => blobName is not null && BlobNameRegex().IsMatch(blobName);
 
+    /// <summary>
+    /// Builds the blob name for a new ORGANIZATION media asset (persona-management 05, #57):
+    /// <c>org/{organizationId:D}/templates/{assetId:N}.{ext}</c>. Like <see cref="Build"/>, built only from
+    /// server-generated GUIDs and a sniffed extension. The <c>org/</c> prefix can never collide with an exercise blob,
+    /// which always starts with a GUID.
+    /// </summary>
+    /// <param name="organizationId">The owning organization (from the server-resolved caller).</param>
+    /// <param name="assetId">The new asset's id.</param>
+    /// <param name="extension">The sniffed image extension (no dot).</param>
+    /// <returns>The blob name.</returns>
+    public static string BuildOrganization(Guid organizationId, Guid assetId, string extension)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(extension);
+        return $"{OrganizationPrefix(organizationId)}templates/{assetId:N}.{extension}";
+    }
+
+    /// <summary>The prefix every blob of <paramref name="organizationId"/> sits under: <c>org/{organizationId:D}/</c>.</summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <returns>The prefix.</returns>
+    public static string OrganizationPrefix(Guid organizationId) => $"org/{organizationId:D}/";
+
+    /// <summary>Whether <paramref name="blobName"/> lives under <paramref name="organizationId"/>'s own prefix.</summary>
+    /// <param name="organizationId">The organization.</param>
+    /// <param name="blobName">The blob name.</param>
+    /// <returns><c>true</c> when the blob name starts with <c>org/{organizationId:D}/</c>.</returns>
+    public static bool IsUnderOrganizationPrefix(Guid organizationId, string? blobName) =>
+        blobName is not null && blobName.StartsWith(OrganizationPrefix(organizationId), StringComparison.Ordinal);
+
+    /// <summary>Whether <paramref name="blobName"/> has the exact shape <see cref="BuildOrganization"/> produces (images only).</summary>
+    /// <param name="blobName">The candidate blob name.</param>
+    /// <returns><c>true</c> for a well-formed organization media blob name.</returns>
+    public static bool IsValidOrganization(string? blobName) =>
+        blobName is not null && OrganizationBlobNameRegex().IsMatch(blobName);
+
+    /// <summary>
+    /// Whether a STORE may write, read or delete <paramref name="blobName"/>: either shape (<see cref="IsValid"/> or
+    /// <see cref="IsValidOrganization"/>). The stores use this as their path-safety check; the signers keep their own,
+    /// narrower check, so the exercise signer still refuses every organization blob.
+    /// </summary>
+    /// <param name="blobName">The candidate blob name.</param>
+    /// <returns><c>true</c> for either well-formed shape.</returns>
+    public static bool IsStorable(string? blobName) => IsValid(blobName) || IsValidOrganization(blobName);
+
     [GeneratedRegex(
         "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{32}\\.(jpg|png|gif|webp|mp4|webm|pdf)$",
         RegexOptions.CultureInvariant)]
     private static partial Regex BlobNameRegex();
+
+    [GeneratedRegex(
+        "^org/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/templates/[0-9a-f]{32}\\.(jpg|png|gif|webp)$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex OrganizationBlobNameRegex();
 }
 
 /// <summary>

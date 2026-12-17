@@ -40,12 +40,21 @@ public sealed partial class PersonaTemplateService
     private readonly PulseDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PersonaTemplateService> _logger;
+    private readonly PersonaTemplateAvatarService? _avatars;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context (its central organization filter bounds every read).</param>
     /// <param name="timeProvider">The server clock (the <c>CreatedAt</c> / <c>UpdatedAt</c> stamps).</param>
     /// <param name="logger">Operational log. Never telemetry.</param>
-    public PersonaTemplateService(PulseDbContext dbContext, TimeProvider timeProvider, ILogger<PersonaTemplateService> logger)
+    /// <param name="avatars">
+    /// The template avatar rules and projection (persona-management 05, #57). Registered in the host; when absent, every
+    /// template reads without an avatar and a body that names one is refused.
+    /// </param>
+    public PersonaTemplateService(
+        PulseDbContext dbContext,
+        TimeProvider timeProvider,
+        ILogger<PersonaTemplateService> logger,
+        PersonaTemplateAvatarService? avatars = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -54,6 +63,7 @@ public sealed partial class PersonaTemplateService
         _dbContext = dbContext;
         _timeProvider = timeProvider;
         _logger = logger;
+        _avatars = avatars;
     }
 
     /// <summary>Lists the caller's organization's templates, by display name then handle.</summary>
@@ -74,7 +84,8 @@ public sealed partial class PersonaTemplateService
             .ThenBy(template => template.Handle)
             .ToListAsync(cancellationToken);
 
-        return rows.ConvertAll(PersonaTemplateDto.FromTemplate);
+        var avatars = await ProjectAvatarsAsync(caller, rows, cancellationToken);
+        return rows.ConvertAll(template => PersonaTemplateDto.FromTemplate(template, avatars.GetValueOrDefault(template.Id)));
     }
 
     /// <summary>Creates a template in the caller's organization.</summary>
@@ -91,6 +102,13 @@ public sealed partial class PersonaTemplateService
         if (!input.TryNormalize(out var normalized, out var kind, out var error))
         {
             return PersonaTemplateResult.Invalid(error);
+        }
+
+        var avatarError = await ValidateAvatarAsync(
+            caller, normalized.AvatarLibraryId, normalized.AvatarOrganizationMediaId, cancellationToken);
+        if (avatarError is not null)
+        {
+            return PersonaTemplateResult.Invalid(avatarError);
         }
 
         if (await IsHandleTakenAsync(caller.OrganizationId, normalized.Handle, exceptTemplateId: null, cancellationToken))
@@ -116,6 +134,8 @@ public sealed partial class PersonaTemplateService
             CreatedAt = now,
             UpdatedAt = now,
             CreatedByStaffUserId = caller.StaffUserId,
+            AvatarLibraryId = normalized.AvatarLibraryId,
+            AvatarOrganizationMediaId = normalized.AvatarOrganizationMediaId,
         };
 
         var conflict = await SaveNewAsync(template, cancellationToken);
@@ -125,7 +145,7 @@ public sealed partial class PersonaTemplateService
         }
 
         LogTemplateWritten("created", template.Id, caller.OrganizationId, caller.StaffUserId);
-        return PersonaTemplateResult.Created(PersonaTemplateDto.FromTemplate(template));
+        return PersonaTemplateResult.Created(await ToDtoAsync(caller, template, cancellationToken));
     }
 
     /// <summary>Applies a merge-patch to one of the caller's organization's templates (archived ones included).</summary>
@@ -144,6 +164,13 @@ public sealed partial class PersonaTemplateService
         if (template is null)
         {
             return PersonaTemplateResult.NotFound();
+        }
+
+        var avatarError = await ValidateAvatarAsync(
+            caller, patch.AvatarLibraryId.Value, patch.AvatarOrganizationMediaId.Value, cancellationToken);
+        if (avatarError is not null)
+        {
+            return PersonaTemplateResult.Invalid(avatarError);
         }
 
         // Re-sending the template's own handle (any case) is not a conflict: the check excludes this row.
@@ -169,7 +196,7 @@ public sealed partial class PersonaTemplateService
             LogTemplateEdited(template.Id, caller.OrganizationId, caller.StaffUserId, patch.PresentFieldNames);
         }
 
-        return PersonaTemplateResult.Updated(PersonaTemplateDto.FromTemplate(template));
+        return PersonaTemplateResult.Updated(await ToDtoAsync(caller, template, cancellationToken));
     }
 
     /// <summary>
@@ -217,6 +244,11 @@ public sealed partial class PersonaTemplateService
             CreatedAt = now,
             UpdatedAt = now,
             CreatedByStaffUserId = caller.StaffUserId,
+
+            // #57: the copy shares the source's avatar (a library id, or the same organization image; neither is ever
+            // deleted, XC-010).
+            AvatarLibraryId = source.AvatarLibraryId,
+            AvatarOrganizationMediaId = source.AvatarOrganizationMediaId,
         };
 
         var conflict = await SaveNewAsync(copy, cancellationToken);
@@ -226,7 +258,7 @@ public sealed partial class PersonaTemplateService
         }
 
         LogTemplateCloned(copy.Id, source.Id, caller.OrganizationId, caller.StaffUserId);
-        return PersonaTemplateResult.Created(PersonaTemplateDto.FromTemplate(copy));
+        return PersonaTemplateResult.Created(await ToDtoAsync(caller, copy, cancellationToken));
     }
 
     /// <summary>Archives a template (soft, XC-010; idempotent: an archived template keeps its original instant).</summary>
@@ -298,7 +330,67 @@ public sealed partial class PersonaTemplateService
             LogTemplateWritten(archive ? "archived" : "restored", template.Id, caller.OrganizationId, caller.StaffUserId);
         }
 
-        return PersonaTemplateResult.Updated(PersonaTemplateDto.FromTemplate(template));
+        return PersonaTemplateResult.Updated(await ToDtoAsync(caller, template, cancellationToken));
+    }
+
+    /// <summary>
+    /// Runs the create checks that do not depend on the avatar (normalization and the handle-taken check), without writing
+    /// anything. Save-to-library (#57) calls it BEFORE copying the persona's avatar into organization media, so a 400 or a
+    /// double-click 409 leaves no orphan image behind.
+    /// </summary>
+    /// <param name="caller">The server-resolved caller.</param>
+    /// <param name="input">The template that would be created (its avatar members are ignored here).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The Invalid or Conflict result that <see cref="CreateAsync"/> would return, or <c>null</c> when it would pass.</returns>
+    public async Task<PersonaTemplateResult?> PrecheckCreateAsync(
+        PersonaLibraryCaller caller, PersonaTemplateInput input, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(input);
+
+        if (!input.TryNormalize(out var normalized, out _, out var error))
+        {
+            return PersonaTemplateResult.Invalid(error);
+        }
+
+        return await IsHandleTakenAsync(caller.OrganizationId, normalized.Handle, exceptTemplateId: null, cancellationToken)
+            ? PersonaTemplateResult.Conflict(PersonaTemplateMessages.HandleTaken(normalized.Handle))
+            : null;
+    }
+
+    /// <summary>
+    /// The avatar rule (#57): a library id must be in the bundled library, a media id an image of the caller's own
+    /// organization. Without the avatar service, any avatar is refused (fail closed).
+    /// </summary>
+    private async Task<string?> ValidateAvatarAsync(
+        PersonaLibraryCaller caller, string? libraryId, Guid? organizationMediaId, CancellationToken cancellationToken)
+    {
+        if (libraryId is null && organizationMediaId is null)
+        {
+            return null;
+        }
+
+        if (_avatars is null)
+        {
+            return libraryId is not null
+                ? PersonaTemplateMessages.UnknownAvatarLibraryItem(libraryId)
+                : PersonaTemplateMessages.AvatarMediaNotInOrganization;
+        }
+
+        return await _avatars.ValidateAsync(caller.OrganizationId, libraryId, organizationMediaId, cancellationToken);
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, PersonaTemplateAvatarDto>> ProjectAvatarsAsync(
+        PersonaLibraryCaller caller, IReadOnlyCollection<PersonaTemplate> templates, CancellationToken cancellationToken) =>
+        _avatars is null
+            ? new Dictionary<Guid, PersonaTemplateAvatarDto>()
+            : await _avatars.ProjectAsync(caller.OrganizationId, templates, cancellationToken);
+
+    private async Task<PersonaTemplateDto> ToDtoAsync(
+        PersonaLibraryCaller caller, PersonaTemplate template, CancellationToken cancellationToken)
+    {
+        var avatars = await ProjectAvatarsAsync(caller, [template], cancellationToken);
+        return PersonaTemplateDto.FromTemplate(template, avatars.GetValueOrDefault(template.Id));
     }
 
     /// <summary>Finds a template of the caller's organization (central filter + restated organization).</summary>

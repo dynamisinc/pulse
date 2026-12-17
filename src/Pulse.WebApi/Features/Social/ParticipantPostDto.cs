@@ -18,7 +18,8 @@ using Pulse.WebApi.Features.Social.Editing;
 /// frozen <c>feedService.ts</c> <c>isPost</c> guard (<c>id</c>, <c>authorPersonaId</c>, <c>text</c>,
 /// <c>scenarioTime</c>, <c>counts.{reply,repost,like}</c>); every property carries an explicit
 /// <see cref="JsonPropertyNameAttribute"/> so the shape is self-evident and independent of host serializer
-/// config. <c>linkPreview</c> is never sent by the server (optional in the frozen contract).
+/// config. <c>linkPreview</c> is sent only for a post that shares a published in-sim content item (channels-foundation
+/// story 18, Gate-1 M-2); every other post omits it.
 /// <para>
 /// <b>demo-polish B1 skeleton (implementation.md §1.4).</b> The class is deliberately UNSEALED with a
 /// protected copy constructor so the thread read can derive its reply shape from it, and it carries the
@@ -63,6 +64,7 @@ public class ParticipantPostDto
         Viewer = source.Viewer;
         PinnedForAll = source.PinnedForAll;
         Edited = source.Edited;
+        LinkPreview = source.LinkPreview;
     }
 
     /// <summary>The post id.</summary>
@@ -125,6 +127,15 @@ public class ParticipantPostDto
     public PostEditedSummaryDto? Edited { get; init; }
 
     /// <summary>
+    /// The in-sim link card (channels-foundation story 18, Gate-1 M-2): set only when the post shares a content item that
+    /// is published in this exercise, on an enabled channel; OMITTED from the wire otherwise. It points only at the item's
+    /// participant permalink.
+    /// </summary>
+    [JsonPropertyName("linkPreview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ParticipantLinkPreviewDto? LinkPreview { get; init; }
+
+    /// <summary>
     /// The single server-side XC-002 narrowing — the server-side mirror of the frontend
     /// <c>toParticipantView</c> (retiring finding S2-2). Maps only participant-safe fields; it MUST NOT read
     /// or include <see cref="Post.Origin"/>, <see cref="Post.ActingHumanId"/>,
@@ -165,6 +176,14 @@ public class ParticipantPostDto
         ArgumentNullException.ThrowIfNull(viewer);
         return new ParticipantPostDto(this) { Viewer = viewer };
     }
+
+    /// <summary>
+    /// A copy of this post carrying <paramref name="linkPreview"/> (story 18, Gate-1 M-2). The source is left untouched.
+    /// </summary>
+    /// <param name="linkPreview">The link card, or <c>null</c> for none.</param>
+    /// <returns>A new instance carrying <paramref name="linkPreview"/>.</returns>
+    public ParticipantPostDto WithLinkPreview(ParticipantLinkPreviewDto? linkPreview) =>
+        new ParticipantPostDto(this) { LinkPreview = linkPreview };
 
     /// <summary>
     /// The wire value of <see cref="PinnedForAll"/> for <paramref name="post"/>: <c>true</c> while it is pinned for

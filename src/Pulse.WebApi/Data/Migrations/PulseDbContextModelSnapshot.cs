@@ -1299,6 +1299,54 @@ namespace Pulse.WebApi.Data.Migrations
                     b.ToTable("Organizations");
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.OrganizationMediaAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BlobName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<Guid>("UploadedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BlobName")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("OrganizationMediaAssets");
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Outlet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1609,6 +1657,13 @@ namespace Pulse.WebApi.Data.Migrations
                         .HasColumnType("nvarchar(16)")
                         .HasDefaultValue("nano");
 
+                    b.Property<string>("AvatarLibraryId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid?>("AvatarOrganizationMediaId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Backstory")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -1668,12 +1723,17 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AvatarOrganizationMediaId");
+
                     b.HasIndex("OrganizationId");
 
                     b.HasIndex("OrganizationId", "Handle")
                         .IsUnique();
 
-                    b.ToTable("PersonaTemplates");
+                    b.ToTable("PersonaTemplates", t =>
+                        {
+                            t.HasCheckConstraint("CK_PersonaTemplates_OneAvatarSource", "[AvatarLibraryId] IS NULL OR [AvatarOrganizationMediaId] IS NULL");
+                        });
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.PortalConfig", b =>
@@ -2487,6 +2547,14 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasOne("Pulse.WebApi.Data.Entities.MediaAsset", null)
                         .WithMany()
                         .HasForeignKey("BannerMediaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaTemplate", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.OrganizationMediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AvatarOrganizationMediaId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

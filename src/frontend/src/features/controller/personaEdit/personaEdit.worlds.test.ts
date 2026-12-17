@@ -63,6 +63,11 @@ const libraryFiles = import.meta.glob('../../personaLibrary/**/*.{ts,tsx}', {
   eager: true, query: '?raw', import: 'default',
 })
 
+// Avatar library (#57): the picker, hook and service the persona dialogs and template editor use.
+const avatarLibraryFiles = import.meta.glob('../avatarLibrary/**/*.{ts,tsx}', {
+  eager: true, query: '?raw', import: 'default',
+})
+
 const isTestFile = (path: string) => /\.test\.|\.testUtils\./.test(path)
 
 /** This folder's production sources (no tests, no test harness). */
@@ -73,6 +78,12 @@ const FEATURE_SOURCES: Record<string, string> = Object.fromEntries(
 /** The persona library's production sources (no tests). */
 const LIBRARY_SOURCES: Record<string, string> = Object.fromEntries(
   Object.entries(libraryFiles as Record<string, string>).filter(([path]) => !isTestFile(path)),
+)
+
+/** The avatar library's production sources (no tests). */
+const AVATAR_LIBRARY_SOURCES: Record<string, string> = Object.fromEntries(
+  Object.entries(avatarLibraryFiles as Record<string, string>)
+    .filter(([path]) => !isTestFile(path)),
 )
 
 const PARTICIPANT_SOURCES: Record<string, string> = {
@@ -309,6 +320,29 @@ describe('persona create + the Settings Personas panel stay STAFF (#55)', () => 
   })
 })
 
+describe('the avatar library stays STAFF (#57)', () => {
+  it('scans real files (cannot pass vacuously)', () => {
+    const paths = Object.keys(AVATAR_LIBRARY_SOURCES)
+    expect(paths.length).toBeGreaterThanOrEqual(5)
+    expect(paths.some(path => path.endsWith('AvatarLibraryPicker.tsx'))).toBe(true)
+    expect(paths.some(path => path.endsWith('useAuthedImageUrl.ts'))).toBe(true)
+  })
+
+  // ONE exemption: the picker's own staff-owned CSS module (like the media-library picker's).
+  const PICKER_CSS = 'features/controller/avatarLibrary/AvatarLibraryPicker.module.css'
+
+  it('imports no participant styling or surface, no icons-material, no bare MUI inputs', () => {
+    const exempt = (violation: string) => violation.includes(`(${PICKER_CSS})`)
+    expect(staffViolations(AVATAR_LIBRARY_SOURCES).filter(violation => !exempt(violation)))
+      .toEqual([])
+    for (const [file, source] of Object.entries(AVATAR_LIBRARY_SOURCES)) {
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton', 'Fab', 'ToggleButton'].includes(name))
+      expect({ file, bare }).toEqual({ file, bare: [] })
+    }
+  })
+})
+
 describe('the persona library + archive flow stay STAFF (#53)', () => {
   it('scans real files (cannot pass vacuously)', () => {
     const paths = Object.keys(LIBRARY_SOURCES)
@@ -317,8 +351,25 @@ describe('the persona library + archive flow stay STAFF (#53)', () => {
     expect(paths.some(path => path.endsWith('TemplateEditorDialog.tsx'))).toBe(true)
   })
 
+  // ONE deliberate exemption (#57): the template editor's avatar preview renders the participant
+  // `Avatar` unchanged, so staff see exactly what a persona gets (photo, else the org monogram /
+  // human silhouette). `Avatar` is pure (inline styles, no theme, no CSS module). Only that file.
+  const PREVIEW_AVATAR = 'features/social/components/Avatar'
+  const PREVIEW_AVATAR_FILE = 'TemplateAvatarField.tsx'
+
   it('imports no participant styling, no icons-material, no participant social module', () => {
-    expect(staffViolations(LIBRARY_SOURCES)).toEqual([])
+    const exempt = (violation: string) =>
+      violation.startsWith(`../../personaLibrary/components/${PREVIEW_AVATAR_FILE} imports`)
+      && violation.includes(`(${PREVIEW_AVATAR})`)
+    expect(staffViolations(LIBRARY_SOURCES).filter(violation => !exempt(violation))).toEqual([])
+  })
+
+  it('lets only the template avatar preview import the participant Avatar', () => {
+    const importers = Object.entries(LIBRARY_SOURCES).filter(([file, source]) =>
+      specifiersOf(source).some(
+        specifier => resolveSpecifier(dirOfGlobKey(file), specifier) === PREVIEW_AVATAR,
+      ))
+    expect(importers.map(([file]) => file.split('/').pop())).toEqual([PREVIEW_AVATAR_FILE])
   })
 
   it('every library component is COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {

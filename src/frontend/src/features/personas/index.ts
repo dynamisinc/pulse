@@ -23,6 +23,7 @@ export type {
   AudienceBand,
   PersonaTemplate,
   PersonaLibraryTemplate,
+  TemplateAvatar,
   Persona,
   StaffPersona,
 } from './types'

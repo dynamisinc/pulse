@@ -122,6 +122,7 @@ import { toParticipantView } from '@/features/social'
 import type { ParticipantPostView, Post, PostInReplyTo, PostMedia } from '@/features/social'
 import { resolveFeed } from './feedService'
 import { removedPosts } from './removedPosts'
+import { narrowLinkPreview } from './narrowLinkPreview'
 import { editedPostsStore, type PostEditedEvent } from '../edit/editedPostsStore'
 import { postCountsStore } from './postCountsStore'
 import { mockEngagementChanges } from './mockEngagementChanges'
@@ -318,8 +319,9 @@ function toInReplyTo(value: unknown): PostInReplyTo | undefined {
  */
 function toParticipantPostView(payload: unknown): ParticipantPostView | null {
   if (typeof payload !== 'object' || payload === null) return null
-  const { id, authorPersonaId, text, scenarioTime, counts, media, inReplyTo, pinnedForAll } =
-    payload as Record<string, unknown>
+  const {
+    id, authorPersonaId, text, scenarioTime, counts, media, inReplyTo, pinnedForAll, linkPreview,
+  } = payload as Record<string, unknown>
   if (
     typeof id !== 'string' || id.length === 0 ||
     typeof authorPersonaId !== 'string' || authorPersonaId.length === 0 ||
@@ -336,6 +338,8 @@ function toParticipantPostView(payload: unknown): ParticipantPostView | null {
 
   const mediaList = toPostMediaList(media)
   const replyTo = toInReplyTo(inReplyTo)
+  // Story 18 (Gate-1 M-2): a paired post keeps its link card live (a malformed one is dropped).
+  const card = narrowLinkPreview(linkPreview)
   return {
     id,
     authorPersonaId,
@@ -344,6 +348,7 @@ function toParticipantPostView(payload: unknown): ParticipantPostView | null {
     counts: { reply, repost, like },
     ...(mediaList !== undefined ? { media: mediaList } : {}),
     ...(replyTo !== undefined ? { inReplyTo: replyTo } : {}),
+    ...(card !== undefined ? { linkPreview: card } : {}),
     // DF-7: `true` or absent - a `false` / malformed flag is simply not pinned.
     ...(pinnedForAll === true ? { pinnedForAll: true as const } : {}),
   }

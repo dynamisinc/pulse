@@ -71,7 +71,7 @@ describe('persona templates story (#53): the contract\'s EXACT 409 texts', () =>
       .toBe('voiceNotes is required and must not be blank.')
     expect(TEMPLATE_MESSAGES.unknownField('x')).toBe(
       "Unknown field 'x'. Allowed fields: displayName, handle, personaType, audienceBand, "
-      + 'verified, bio, voiceNotes, backstory.',
+      + 'verified, bio, voiceNotes, backstory, avatarLibraryId, avatarOrganizationMediaId.',
     )
     expect(TEMPLATE_MESSAGES.saveNeedsVoiceNotes).toBe(
       'This persona has no voice notes yet. Add voice notes before saving it to the library.',

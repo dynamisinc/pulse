@@ -1,0 +1,162 @@
+/*
+ * features/controller/avatarLibrary/AvatarLibraryPicker.module.css
+ * ---------------------------------------------------------------------------
+ * Layout + state styling for the staff avatar-library picker (persona-management story 05, #57).
+ * STAFF world (COBRA): dense, neutral greys, COBRA cobalt (#0020c2) as the one accent; the same
+ * look as the media-library picker it sits beside. STATE IS NEVER COLOR-ONLY (NFR-001): the
+ * selected tile has a check + the word "Selected" + a thick border; the active tab is underlined
+ * and bold; focus is a 2px outline with an offset.
+ */
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid #8a94a6;
+}
+
+.tab {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  color: #1f2933;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  background: #f1f3f8;
+}
+
+.tab:focus-visible {
+  outline: 2px solid #0020c2;
+  outline-offset: -2px;
+}
+
+.tabActive {
+  border-color: #8a94a6;
+  background: #ffffff;
+  color: #0020c2;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  margin: 0;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid #8a94a6;
+  border-radius: 2px;
+  background: #ffffff;
+  color: #1f2933;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tile:hover {
+  background: #f1f3f8;
+}
+
+.tile:focus-visible {
+  outline: 2px solid #0020c2;
+  outline-offset: 2px;
+}
+
+.tileSelected {
+  border: 3px solid #0020c2;
+  padding: 2px;
+  background: #eef1ff;
+}
+
+.tileBusy {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.thumb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: #dde1e8;
+  color: #4a5360;
+  font-size: 20px;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.chosen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #0020c2;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: #1f2933;
+}
+
+.messageError {
+  border: 1px solid #a3202a;
+  border-radius: 2px;
+  color: #7a1219;
+}
+
+.status {
+  margin: 0;
+  font-size: 12px;
+  color: #4a5360;
+}

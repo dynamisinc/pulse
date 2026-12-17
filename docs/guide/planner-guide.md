@@ -396,7 +396,9 @@ Create the agencies, outlets and people that your MSEL names, so that its handle
    numbers or underscores, with no spaces, and must be unique in the exercise. Capital letters do not make it
    different: `KestrelWater` and `kestrelwater` are the same handle.
 3. Choose the **Persona type**. **Audience size** fills in from the type; change it only if you need to.
-4. Optional: tick **Verified** and add an avatar (upload, or choose from the media library).
+4. Optional: tick **Verified** and add an avatar: **Avatar library** (ready-made portraits and organization marks,
+   with your persona's type shown first), **Choose from library** (the exercise's media) or **Upload image**. A
+   library avatar is copied into the exercise's media, so it behaves like any uploaded image.
 5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**.
 6. Select **Create persona**.
 
@@ -458,7 +460,12 @@ its voice notes. Use **Filter templates** to search, and **Show archived** to in
 - **New template**: give it a display name, a handle (unique in your organization's library, not just one
   exercise), a type, an audience size and a **Bio**. **Voice notes are required**: describe how the account
   sounds (tone, vocabulary, habits, what it would never say). Controllers and the AI write in this voice.
-  A **Backstory** is optional. Templates show initials until the avatar library arrives.
+  A **Backstory** is optional. An **Avatar** is optional too: **Choose from avatar library** (portraits for people,
+  emblem-style marks for organizations, your template's type first) or **Upload image** (the image belongs to your
+  organization and can be used by any template); **Remove avatar** clears it. Without an avatar, organizations
+  show their monogram and people a silhouette. When you create a persona from a template, its avatar comes
+  with it. Your organization's own licensed photo set can be added to the library without a code change; see
+  [OPERATE.md](../OPERATE.md).
 - **Edit**: change any field.
 - **Clone**: makes a copy with `_copy` added to the handle (then `_copy2`, and so on). Use it as a starting point.
 - **Archive** hides a template from **Start from a template**; personas already made from it are not affected.

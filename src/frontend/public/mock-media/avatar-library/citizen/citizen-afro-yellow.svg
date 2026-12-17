@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Afro, yellow top">
+<defs><linearGradient id="bg-citizenafroyellow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c7d1e6"/><stop offset="1" stop-color="#909aaf"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-citizenafroyellow)"/>
+<circle cx="256" cy="250" r="190" fill="#cfd8ea" opacity="0.35"/>
+<circle cx="256" cy="206" r="112" fill="#1e1a1a"/>
+<path d="M30 512 C30 418 130 372 256 372 C382 372 482 418 482 512 Z" fill="#d9a82a"/>
+<path d="M150 512 C158 462 190 430 214 408 M362 512 C354 462 322 430 298 408" fill="none" stroke="#bb9024" stroke-width="6" stroke-linecap="round"/>
+<rect x="224" y="296" width="64" height="86" rx="22" fill="#40261a"/>
+<path d="M216 372 Q256 424 296 372 Z" fill="#41271a"/>
+<ellipse cx="177" cy="240" rx="14" ry="23" fill="#40261a"/><ellipse cx="335" cy="240" rx="14" ry="23" fill="#40261a"/>
+<ellipse cx="256" cy="228" rx="78" ry="94" fill="#4a2c1e"/>
+<path d="M178 206 Q198 142 256 140 Q314 142 334 206 Q300 160 256 160 Q212 160 178 206 Z" fill="#1e1a1a"/>
+
+<circle cx="204" cy="262" r="18" fill="#e0707a" opacity="0.14"/><circle cx="308" cy="262" r="18" fill="#e0707a" opacity="0.14"/>
+<path d="M196 206 Q222 192 246 204 M266 204 Q290 192 316 206" fill="none" stroke="#1e1a1a" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="222" cy="228" rx="8" ry="10" fill="#2a1d17"/><ellipse cx="290" cy="228" rx="8" ry="10" fill="#2a1d17"/>
+<circle cx="225" cy="225" r="2.6" fill="#fff"/><circle cx="293" cy="225" r="2.6" fill="#fff"/>
+<path d="M256 238 Q248 266 262 268" fill="none" stroke="#341f15" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+<path d="M228 272 Q256 302 284 272 Q256 282 228 272 Z" fill="#fff" stroke="#8c3f3a" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="176" cy="266" r="6" fill="#e6c25a"/><circle cx="336" cy="266" r="6" fill="#e6c25a"/>
+</svg>

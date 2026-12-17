@@ -7,9 +7,8 @@
  * the in-fiction domain (`data-testid="post-link-preview"`). `domain` is an in-sim
  * domain only, never a real external URL. Renders nothing without a preview.
  *
- * THE IMAGE (F2): `linkPreview.imageUrl` is a CLIENT-TYPED member this push — the
- * server sends no link previews yet (feature.md "cut") — so this path is
- * MOCK-VERIFIED ONLY. When present it passes the same allow-list as every other
+ * THE IMAGE (F2): `linkPreview.imageUrl` (on a server card, the shared item's hero image;
+ * channels-foundation story 18). When present it passes the same allow-list as every other
  * media `src` (`media/safeMediaUrl.ts`, NFR-004) and renders `loading="lazy"` in a
  * frame whose aspect ratio is reserved up front (no layout shift). A missing,
  * unsafe or failed image falls back to the label. The image is DECORATIVE
@@ -20,14 +19,24 @@
  * the preview photo carries the shared `ExerciseBands` overlay under the same rule as
  * every other participant image; the text-label fallback shows no media and has none.
  *
- * Not interactive on purpose (no real link to follow): a tap anywhere on the card
- * opens the thread through the card's open-region overlay, so it needs no z-index
- * lift and no click handler.
+ * THE LINK (channels-foundation story 18, Gate-1 M-2). A server card carries the shared
+ * item's participant `permalink`. When it is an in-sim route and the card is mounted in the
+ * participant channel's BROWSER host, the whole card is ONE link to it: a real anchor with
+ * that `href` (its accessible name is the title and the source line; the image is
+ * decorative), lifted above the card's open-region overlay (`z-index: 2`, the hashtag tier)
+ * so it stays a sibling of the overlay, never a descendant. A plain click navigates through
+ * the channel's adapter (a client-side move, so the session and caches survive); a modified
+ * or non-primary click falls through to the browser. Anywhere else the card stays inert, as
+ * a mock card (no permalink) always is: the staff "preview as participant" host (memory
+ * kind) must never move the staff app's address bar, and a mount outside the channel has
+ * no adapter at all. Inert, a tap on the card opens the thread through the overlay.
  *
  * Participant world — plain elements + `PostLinkCard.module.css`.
  */
 
-import { useState } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useOptionalSocialNavigate } from '../../layout/socialNavigation'
+import { inSimPermalink } from '../../services/narrowLinkPreview'
 import type { PostLinkPreview } from '../../types/post'
 import { ExerciseBands } from '../media/ExerciseBands'
 import { resolveSafeMediaUrl } from '../media/safeMediaUrl'
@@ -40,13 +49,16 @@ export interface PostLinkCardProps {
 export function PostLinkCard({ linkPreview }: PostLinkCardProps) {
   // The URL that errored (not a boolean): a different `imageUrl` retries.
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const navigation = useOptionalSocialNavigate()
 
   if (linkPreview === undefined) return null
 
   const imageSrc = resolveSafeMediaUrl(linkPreview.imageUrl)
+  const permalink = inSimPermalink(linkPreview.permalink)
+  const linkTo = permalink !== undefined && navigation?.kind === 'browser' ? permalink : undefined
 
-  return (
-    <div className={styles.linkCard} data-testid="post-link-preview">
+  const content = (
+    <>
       {imageSrc !== undefined && failedSrc !== imageSrc ? (
         <div className={styles.linkCardPhotoFrame}>
           <img
@@ -70,6 +82,37 @@ export function PostLinkCard({ linkPreview }: PostLinkCardProps) {
         <p className={styles.linkTitle}>{linkPreview.title}</p>
         <p className={styles.linkDomain}>{linkPreview.domain}</p>
       </div>
+    </>
+  )
+
+  if (linkTo === undefined || navigation === undefined) {
+    return <CardFrame>{content}</CardFrame>
+  }
+
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+    if (modified || event.button !== 0) return
+    event.preventDefault()
+    navigation.navigate(linkTo)
+  }
+
+  return (
+    <a
+      className={`${styles.linkCard} ${styles.linkCardLink}`}
+      href={linkTo}
+      onClick={handleClick}
+      data-testid="post-link-preview"
+    >
+      {content}
+    </a>
+  )
+}
+
+/** The inert card frame (no link). */
+function CardFrame({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className={styles.linkCard} data-testid="post-link-preview">
+      {children}
     </div>
   )
 }

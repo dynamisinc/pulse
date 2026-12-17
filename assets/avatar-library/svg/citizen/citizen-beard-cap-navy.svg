@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Beard, navy cap, grey hoodie">
+<defs><linearGradient id="bg-citizenbeardcapnavy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e0d5c3"/><stop offset="1" stop-color="#a89e8c"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-citizenbeardcapnavy)"/>
+<circle cx="256" cy="250" r="190" fill="#e4dccc" opacity="0.35"/>
+<ellipse cx="256" cy="205" rx="86" ry="80" fill="#3a261b"/>
+<path d="M30 512 C30 418 130 372 256 372 C382 372 482 418 482 512 Z" fill="#7a828c"/>
+<path d="M150 512 C158 462 190 430 214 408 M362 512 C354 462 322 430 298 408" fill="none" stroke="#697078" stroke-width="6" stroke-linecap="round"/>
+<rect x="224" y="296" width="64" height="86" rx="22" fill="#bb8a64"/>
+<path d="M196 372 Q256 450 316 372 L338 392 Q256 476 174 392 Z" fill="#646b73"/><path d="M222 372 Q256 420 290 372 Z" fill="#bf8d66"/>
+<ellipse cx="177" cy="240" rx="14" ry="23" fill="#bb8a64"/><ellipse cx="335" cy="240" rx="14" ry="23" fill="#bb8a64"/>
+<ellipse cx="256" cy="228" rx="78" ry="94" fill="#d9a074"/>
+<path d="M180 214 Q196 148 256 146 Q316 148 332 214 Q304 176 256 178 Q208 176 180 214 Z" fill="#3a261b"/>
+<path d="M178 238 C174 336 338 336 334 238 C322 276 302 290 256 290 C210 290 190 276 178 238 Z" fill="#3a261b"/>
+<circle cx="204" cy="262" r="18" fill="#e0707a" opacity="0.14"/><circle cx="308" cy="262" r="18" fill="#e0707a" opacity="0.14"/>
+<path d="M196 206 Q222 192 246 204 M266 204 Q290 192 316 206" fill="none" stroke="#3a261b" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="222" cy="228" rx="8" ry="10" fill="#2a1d17"/><ellipse cx="290" cy="228" rx="8" ry="10" fill="#2a1d17"/>
+<circle cx="225" cy="225" r="2.6" fill="#fff"/><circle cx="293" cy="225" r="2.6" fill="#fff"/>
+<path d="M256 238 Q248 266 262 268" fill="none" stroke="#987051" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+<path d="M232 274 Q256 296 280 274" fill="none" stroke="#e9a79c" stroke-width="5" stroke-linecap="round"/>
+<path d="M174 196 C174 118 338 118 338 196 Z" fill="#2f4a6e"/><path d="M170 192 L352 192 Q376 194 374 208 L172 206 Z" fill="#253a56"/><circle cx="256" cy="136" r="7" fill="#253a56"/>
+</svg>
