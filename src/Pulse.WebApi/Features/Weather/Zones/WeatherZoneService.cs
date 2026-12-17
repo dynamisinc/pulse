@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Weather.Zones;
 
+using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -43,11 +44,13 @@ using Pulse.WebApi.Features.Weather.Read;
 /// <c>SaveChanges</c> as the change (<see cref="WeatherZoneTelemetry"/>).
 /// </para>
 /// <para>
-/// <b>No delete under a product in force.</b> A zone that a published product still in force names (the site's current
-/// group: not superseded, not a cancel notice, not retracted, <c>active</c> or <c>pending</c>) cannot be deleted: a <c>409</c>
-/// carrying the count. The alert bar does not read zones, so deleting the zone would leave the bar announcing a warning the
-/// site no longer shows. The rule is the site's own (<see cref="WeatherCandidateLoader.CurrentProductsForZoneAsync"/>), not a
-/// copy. A current forecast does not block: it simply drops off the site with the zone.
+/// <b>No delete while a product uses the zone.</b> A zone that any unexpired draft, scheduled or published
+/// <c>weather_product</c> names cannot be deleted (<see cref="WeatherZoneUsage"/>, a conservative rule, not the site's
+/// "current" one): a <c>409</c> carrying the count. The alert bar does not read zones, so deleting the zone under such a
+/// product would leave the bar announcing a warning the site no longer shows, now or later (a backward time jump, a draft
+/// published later, a superseder retracted). A forecast does not block: it simply drops off the site with the zone. The
+/// publish path is closed separately (<c>WeatherZonePublishGate</c>); a publish committing between this check and the delete's
+/// save is the one accepted window (story 02 doc).
 /// </para>
 /// </remarks>
 public sealed partial class WeatherZoneService
@@ -75,7 +78,6 @@ public sealed partial class WeatherZoneService
     private readonly ICurrentStaffSessionAccessor _staffSession;
     private readonly IExerciseClock _exerciseClock;
     private readonly ExerciseFactsReader _exerciseFacts;
-    private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WeatherZoneService> _logger;
 
@@ -85,9 +87,6 @@ public sealed partial class WeatherZoneService
     /// <param name="staffSession">The server-side staff session: the only source of the acting human (COR-018).</param>
     /// <param name="exerciseClock">The native per-exercise scenario clock (COR-053).</param>
     /// <param name="exerciseFacts">The one exercise-row read (time zone, stored scenario instant).</param>
-    /// <param name="descriptors">
-    /// The registered content kinds: the delete guard reads products through their participant projection, exactly as the site.
-    /// </param>
     /// <param name="timeProvider">The server wall clock.</param>
     /// <param name="logger">Diagnostics logger.</param>
     public WeatherZoneService(
@@ -96,7 +95,6 @@ public sealed partial class WeatherZoneService
         ICurrentStaffSessionAccessor staffSession,
         IExerciseClock exerciseClock,
         ExerciseFactsReader exerciseFacts,
-        IEnumerable<IContentKindDescriptor> descriptors,
         TimeProvider timeProvider,
         ILogger<WeatherZoneService> logger)
     {
@@ -105,7 +103,6 @@ public sealed partial class WeatherZoneService
         ArgumentNullException.ThrowIfNull(staffSession);
         ArgumentNullException.ThrowIfNull(exerciseClock);
         ArgumentNullException.ThrowIfNull(exerciseFacts);
-        ArgumentNullException.ThrowIfNull(descriptors);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -114,7 +111,6 @@ public sealed partial class WeatherZoneService
         _staffSession = staffSession;
         _exerciseClock = exerciseClock;
         _exerciseFacts = exerciseFacts;
-        _descriptors = descriptors.ToList();
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -331,7 +327,8 @@ public sealed partial class WeatherZoneService
     /// plumbing). Its slug stays reserved and still resolves for historic products
     /// (<see cref="WeatherZoneCatalog.ResolveAsync"/> with <c>includeDeleted</c>). Deleting the default promotes the first
     /// remaining zone. Refused with a <c>409</c> (<see cref="WeatherZoneResult{TValue}.InForceCount"/> set) while any
-    /// published product in force names the zone's slug, by the site's own rule; forecasts do not block.
+    /// unexpired draft, scheduled or published product names the zone's slug (<see cref="WeatherZoneUsage"/>); forecasts do
+    /// not block.
     /// </summary>
     /// <param name="zoneId">The zone id.</param>
     /// <param name="version">The version the caller last read (required).</param>
@@ -368,16 +365,14 @@ public sealed partial class WeatherZoneService
             return WeatherZoneResult.Conflict<WeatherZoneStaffDto>(StaleVersionMessage, ToStaffDto(zone, wasDefault));
         }
 
-        // The site's current group for this zone, over the same load and rule (scoped by the central filter). Any product in
-        // force naming the slug blocks, even when it also names other live zones.
-        var inForce = await new WeatherCandidateLoader(_dbContext, _descriptors, _exerciseClock, _exerciseFacts, _logger)
-            .CurrentProductsForZoneAsync(caller.ExerciseId, zone.Slug, cancellationToken);
-        if (inForce.Count > 0)
+        // Every unexpired draft, scheduled or published product naming the slug blocks (one query, scoped by the central
+        // filter), even when it also names other live zones. Not the site's "current" rule: see WeatherZoneUsage.
+        var now = await WeatherCandidateLoader.ScenarioNowAsync(_exerciseClock, _exerciseFacts, caller.ExerciseId, cancellationToken);
+        var users = await WeatherZoneUsage.ProductsUsingAsync(_dbContext, zone.Slug, now, cancellationToken);
+        if (users.Count > 0)
         {
             return WeatherZoneResult.InForce<WeatherZoneStaffDto>(
-                InForceMessage(inForce.Select(product => product.Candidate.Source.Item.Headline).ToList()),
-                ToStaffDto(zone, wasDefault),
-                inForce.Count);
+                InUseMessage(users), ToStaffDto(zone, wasDefault), users.Count);
         }
 
         var remaining = live.Where(row => row != zone).ToList();
@@ -420,19 +415,29 @@ public sealed partial class WeatherZoneService
     // ---- plumbing ------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The readable delete refusal: how many products are in force in the zone, the first
-    /// <see cref="InForceHeadlinesNamed"/> headlines (site order: most severe first), and what to do about it.
+    /// The readable delete refusal: how many products still use the zone, the first <see cref="InForceHeadlinesNamed"/>
+    /// headlines (published first, drafts and scheduled ones marked), and what to do about it. Cancelling is not offered: a
+    /// cancelled product still uses the zone until it expires (its cancel could be retracted).
     /// </summary>
-    /// <param name="headlines">The in-force products' headlines, in site order (at least one).</param>
+    /// <param name="users">The products using the zone, in <see cref="WeatherZoneUsage"/> order (at least one).</param>
     /// <returns>The message.</returns>
-    internal static string InForceMessage(IReadOnlyList<string> headlines)
+    internal static string InUseMessage(IReadOnlyList<WeatherZoneUser> users)
     {
-        var count = headlines.Count;
-        var named = string.Join("; ", headlines.Take(InForceHeadlinesNamed));
-        var more = count > InForceHeadlinesNamed ? $"; and {count - InForceHeadlinesNamed} more" : string.Empty;
-        var subject = count == 1 ? "1 product is" : $"{count} products are";
+        ArgumentNullException.ThrowIfNull(users);
+        var count = users.Count;
+        var named = string.Join("; ", users.Take(InForceHeadlinesNamed).Select(user => user.Status switch
+        {
+            ChannelVocabulary.StatusDraft => $"{user.Headline} (draft)",
+            ChannelVocabulary.StatusScheduled => $"{user.Headline} (scheduled)",
+            _ => user.Headline,
+        }));
+        var more = count > InForceHeadlinesNamed
+            ? string.Create(CultureInfo.InvariantCulture, $"; and {count - InForceHeadlinesNamed} more")
+            : string.Empty;
+        var subject = count == 1 ? "1 product still uses" : string.Create(CultureInfo.InvariantCulture, $"{count} products still use");
         var pronoun = count == 1 ? "it" : "them";
-        return $"{subject} still in force in this zone ({named}{more}). Cancel {pronoun} or let {pronoun} expire before deleting the zone.";
+        return $"{subject} this zone ({named}{more}). Retract or delete {pronoun}, move {pronoun} to another zone, "
+            + $"or let {pronoun} expire before deleting the zone.";
     }
 
     /// <summary>

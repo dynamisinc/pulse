@@ -80,7 +80,9 @@ public sealed class WeatherCompositionRootWiringTests
         services.Count(d => d.ServiceType == typeof(WeatherTimelineService)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherIssueUpdateService)).Should().Be(1);
         services.Where(d => d.ServiceType == typeof(IContentPublishGate)).Select(d => d.ImplementationType)
-            .Should().Equal([typeof(WeatherWarningIbwPublishGate)], "story 05 Gate 1 M-1's gate, registered once");
+            .Should().Equal(
+                [typeof(WeatherWarningIbwPublishGate), typeof(WeatherZonePublishGate)],
+                "story 05 Gate 1 M-1's IBW gate, then story 13's live-zone gate, each registered once, in that order");
         services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate) && d.ServiceType != typeof(IHostedService))
             .Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
@@ -235,13 +237,15 @@ public sealed class WeatherCompositionRootWiringTests
     }
 
     [Fact]
-    public void ProgramCs_HandsTheFunnelTheWarningIbwGate_Once()
+    public void ProgramCs_HandsTheFunnelTheIbwAndLiveZoneGates_Once()
     {
         using var factory = new WiringProbeFactory();
         using var scope = factory.Services.CreateScope();
 
         scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherWarningIbwPublishGate>()
             .Should().ContainSingle("a warning's publish / schedule is held until its IBW is filled in (Gate 1 M-1)");
+        scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherZonePublishGate>()
+            .Should().ContainSingle("a weather item is published or scheduled only while its zones are live (story 13 H-2)");
     }
 
     /// <summary>Story 05: the staff timeline and issue-update routes, mapped by <c>MapWeather()</c>.</summary>

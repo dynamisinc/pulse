@@ -17,10 +17,10 @@ using Pulse.WebApi.Tests.Features.Weather.Read;
 using Xunit;
 
 /// <summary>
-/// Weather story 13 review (Critical): a zone cannot be deleted while a published product in force names it, because the
-/// alert bar ignores zones and would keep announcing a warning the site no longer shows. In-memory store with the REAL
-/// central filter (no Docker); the rule is the site's own (<c>WeatherCandidateLoader.CurrentProductsForZoneAsync</c>), so
-/// these cases double as "the site still shows it" cases. The HTTP 409 on real SQL is in <c>WeatherZoneEndpointsTests</c>.
+/// Weather story 13 review (Critical) and cold review H-1/H-2: a zone cannot be deleted while any unexpired draft, scheduled
+/// or published weather product names it (<c>WeatherZoneUsage</c>), because the alert bar ignores zones and would keep, or
+/// later raise, a warning the site does not show. In-memory store with the REAL central filter (no Docker). The HTTP 409 on
+/// real SQL is in <c>WeatherZoneEndpointsTests</c>; the publish side is <c>WeatherZonePublishGateTests</c>.
 /// </summary>
 public sealed class WeatherZoneDeleteGuardTests : IDisposable
 {
@@ -44,8 +44,8 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
         result.Outcome.Should().Be(WeatherZoneOutcome.Conflict);
         result.InForceCount.Should().Be(1);
         result.Message.Should().Be(
-            "1 product is still in force in this zone (Tornado Warning for Northern Kestrel County). "
-            + "Cancel it or let it expire before deleting the zone.");
+            "1 product still uses this zone (Tornado Warning for Northern Kestrel County). "
+            + "Retract or delete it, move it to another zone, or let it expire before deleting the zone.");
         result.CurrentItem.Should().NotBeNull();
         result.CurrentItem!.Slug.Should().Be("north");
         result.CurrentItem.IsDefault.Should().BeTrue("nothing moved: the default was not promoted away");
@@ -58,21 +58,56 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePending_WarningAndASecondProduct_BothCount_MostSevereNamedFirst()
+    public async Task AProductPublishedAfterNow_ByABackwardJump_StillBlocks()
     {
+        // H-1: published at T0+1h, then the clock was jumped back to T0. The site hides it until 15:00 again, but the
+        // converger keeps its alert (D-03-4), so the zone must stay.
         var (exercise, staff) = _harness.NewExercise();
         var north = _harness.AddZone(exercise, "north", isDefault: true);
-        var outlet = AddOutlet(exercise);
-        AddProduct(exercise, outlet, "adv-1", ["north"], productType: "advisory", headline: "Wind Advisory");
         AddProduct(
-            exercise, outlet, "tor-pending", ["north"], headline: "Tornado Warning",
-            effective: Now.AddMinutes(30), expires: Now.AddHours(2));
+            exercise, AddOutlet(exercise), "tor-later", ["north"],
+            published: Now.AddHours(1), effective: Now.AddHours(1), expires: Now.AddHours(2));
 
         var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
 
         result.Outcome.Should().Be(WeatherZoneOutcome.Conflict);
-        result.InForceCount.Should().Be(2, "a pending product is in the site's current group too");
-        result.Message.Should().StartWith("2 products are still in force in this zone (Tornado Warning; Wind Advisory). Cancel them");
+        result.InForceCount.Should().Be(1, "publish time is not compared");
+    }
+
+    [Theory]
+    [InlineData(ChannelVocabulary.StatusDraft, "Tornado Warning (draft)")]
+    [InlineData(ChannelVocabulary.StatusScheduled, "Tornado Warning (scheduled)")]
+    public async Task ADraftOrScheduledProduct_Blocks_AndIsMarkedInTheMessage(string status, string named)
+    {
+        // H-2: a draft or scheduled product would otherwise outlive the zone into force.
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        AddProduct(exercise, AddOutlet(exercise), "tor-1", ["north"], status: status, headline: "Tornado Warning");
+
+        var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
+
+        result.Outcome.Should().Be(WeatherZoneOutcome.Conflict);
+        result.InForceCount.Should().Be(1);
+        result.Message.Should().Contain($"({named})");
+    }
+
+    [Fact]
+    public async Task TheMessage_ListsPublishedFirst_ThenScheduled_ThenDrafts_MostSevereFirst()
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        var outlet = AddOutlet(exercise);
+        AddProduct(exercise, outlet, "d-1", ["north"], status: ChannelVocabulary.StatusDraft, headline: "Flood Watch");
+        AddProduct(exercise, outlet, "a-1", ["north"], productType: "advisory", headline: "Wind Advisory");
+        AddProduct(exercise, outlet, "s-1", ["north"], status: ChannelVocabulary.StatusScheduled, headline: "Winter Storm Watch");
+        AddProduct(exercise, outlet, "w-1", ["north"], headline: "Tornado Warning");
+
+        var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
+
+        result.InForceCount.Should().Be(4);
+        result.Message.Should().Be(
+            "4 products still use this zone (Tornado Warning; Wind Advisory; Winter Storm Watch (scheduled); and 1 more). "
+            + "Retract or delete them, move them to another zone, or let them expire before deleting the zone.");
     }
 
     [Fact]
@@ -86,65 +121,61 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
 
         var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
 
-        result.Outcome.Should().Be(WeatherZoneOutcome.Conflict, "any product in force naming the slug blocks");
+        result.Outcome.Should().Be(WeatherZoneOutcome.Conflict, "any product using the slug blocks");
         result.InForceCount.Should().Be(1);
         (await _harness.AllZonesAsync(exercise)).Should().OnlyContain(z => z.DeletedAt == null);
     }
 
-    [Theory]
-    [InlineData("cancelled")]
-    [InlineData("superseded")]
-    [InlineData("expired")]
-    [InlineData("retracted")]
-    [InlineData("draft")]
-    public async Task TheDelete_IsAllowed_OnceTheWarningIsNoLongerInForce(string how)
-    {
-        var (exercise, staff) = _harness.NewExercise();
-        var north = _harness.AddZone(exercise, "north", isDefault: true);
-        _harness.AddZone(exercise, "harbor", sortOrder: 2);
-        var outlet = AddOutlet(exercise);
-        var permalink = ContentPermalinks.Build(ChannelVocabulary.Weather, outlet.Slug, "tor-1");
-        switch (how)
-        {
-            case "cancelled":
-                AddProduct(exercise, outlet, "tor-1", ["north"]);
-                AddProduct(exercise, outlet, "tor-1-can", ["north"], action: "cancel", supersedes: permalink, published: Now.AddMinutes(-2));
-                break;
-            case "superseded":
-                // The update moves the warning to harbor only: north is no longer named by anything in force.
-                AddProduct(exercise, outlet, "tor-1", ["north"]);
-                AddProduct(exercise, outlet, "tor-1-upd", ["harbor"], action: "update", supersedes: permalink, published: Now.AddMinutes(-2));
-                break;
-            case "expired":
-                AddProduct(exercise, outlet, "tor-1", ["north"], effective: Now.AddHours(-2), expires: Now.AddMinutes(-1));
-                break;
-            case "retracted":
-                AddProduct(exercise, outlet, "tor-1", ["north"], status: ChannelVocabulary.StatusRetracted);
-                break;
-            case "draft":
-                AddProduct(exercise, outlet, "tor-1", ["north"], status: ChannelVocabulary.StatusDraft);
-                break;
-        }
-
-        var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
-
-        result.Outcome.Should().Be(WeatherZoneOutcome.Deleted, $"a {how} warning is not in force");
-        (await _harness.AllZonesAsync(exercise)).Single(z => z.Id == north.Id).DeletedAt.Should().NotBeNull();
-    }
-
     [Fact]
-    public async Task AnUpdate_ThatSupersedesTheWarning_ButStillNamesTheZone_StillBlocks()
+    public async Task ACancelledWarning_AndItsCancelNotice_StillBlock_UntilTheyExpireOrAreRetracted()
     {
+        // Conservative on purpose: retracting the cancel would put the warning back in force.
         var (exercise, staff) = _harness.NewExercise();
         var north = _harness.AddZone(exercise, "north", isDefault: true);
         var outlet = AddOutlet(exercise);
         var permalink = ContentPermalinks.Build(ChannelVocabulary.Weather, outlet.Slug, "tor-1");
         AddProduct(exercise, outlet, "tor-1", ["north"]);
-        AddProduct(exercise, outlet, "tor-1-upd", ["north"], action: "update", supersedes: permalink, published: Now.AddMinutes(-2));
+        AddProduct(exercise, outlet, "tor-1-can", ["north"], action: "cancel", supersedes: permalink, published: Now.AddMinutes(-2));
 
         var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
 
-        result.InForceCount.Should().Be(1, "the superseded original no longer counts; its update does");
+        result.InForceCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("expired")]
+    [InlineData("retracted")]
+    [InlineData("deleted")]
+    [InlineData("moved")]
+    public async Task TheDelete_IsAllowed_WhenNoProductUsesTheZoneAnyMore(string how)
+    {
+        var (exercise, staff) = _harness.NewExercise();
+        var north = _harness.AddZone(exercise, "north", isDefault: true);
+        _harness.AddZone(exercise, "harbor", sortOrder: 2);
+        var outlet = AddOutlet(exercise);
+        switch (how)
+        {
+            case "expired":
+                AddProduct(exercise, outlet, "tor-1", ["north"], effective: Now.AddHours(-2), expires: Now.AddMinutes(-1));
+                AddProduct(
+                    exercise, outlet, "tor-d", ["north"], status: ChannelVocabulary.StatusDraft,
+                    effective: Now.AddHours(-2), expires: Now);
+                break;
+            case "retracted":
+                AddProduct(exercise, outlet, "tor-1", ["north"], status: ChannelVocabulary.StatusRetracted);
+                break;
+            case "deleted":
+                AddProduct(exercise, outlet, "tor-1", ["north"], status: ChannelVocabulary.StatusDraft, deleted: true);
+                break;
+            case "moved":
+                AddProduct(exercise, outlet, "tor-1", ["harbor"]);
+                break;
+        }
+
+        var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
+
+        result.Outcome.Should().Be(WeatherZoneOutcome.Deleted, $"a {how} product does not use the zone");
+        (await _harness.AllZonesAsync(exercise)).Single(z => z.Id == north.Id).DeletedAt.Should().NotBeNull();
     }
 
     [Fact]
@@ -154,6 +185,9 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
         var north = _harness.AddZone(exercise, "north", isDefault: true);
         var outlet = AddOutlet(exercise);
         AddItem(exercise, outlet, ChannelVocabulary.KindForecast, WeatherReadRows.Forecast("north", 61), "fc-1", Now.AddMinutes(-5));
+        AddItem(
+            exercise, outlet, ChannelVocabulary.KindForecast, WeatherReadRows.Forecast("north", 62), "fc-2", Now.AddMinutes(-5),
+            ChannelVocabulary.StatusDraft);
 
         var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
 
@@ -161,24 +195,26 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task AnotherExercisesWarning_WithTheSameSlug_DoesNotBlock()
+    public async Task AnotherExercisesProducts_WithTheSameSlug_DoNotBlock()
     {
         var (exerciseA, staffA) = _harness.NewExercise();
         var (exerciseB, staffB) = _harness.NewExercise();
         var northA = _harness.AddZone(exerciseA, "north", isDefault: true);
         var northB = _harness.AddZone(exerciseB, "north", isDefault: true);
-        AddProduct(exerciseB, AddOutlet(exerciseB), "tor-b", ["north"]);
+        var outletB = AddOutlet(exerciseB);
+        AddProduct(exerciseB, outletB, "tor-b", ["north"]);
+        AddProduct(exerciseB, outletB, "tor-b-draft", ["north"], status: ChannelVocabulary.StatusDraft);
 
         var resultA = await _harness.Service(exerciseA, staffA).DeleteAsync(northA.Id, northA.Version);
         var resultB = await _harness.Service(exerciseB, staffB).DeleteAsync(northB.Id, northB.Version);
 
-        resultA.Outcome.Should().Be(WeatherZoneOutcome.Deleted, "B's warning is invisible from A (XC-001)");
-        resultB.Outcome.Should().Be(WeatherZoneOutcome.Conflict, "the same warning does block in its own exercise");
-        resultB.InForceCount.Should().Be(1, "only B's own product is counted");
+        resultA.Outcome.Should().Be(WeatherZoneOutcome.Deleted, "B's products are invisible from A (XC-001)");
+        resultB.Outcome.Should().Be(WeatherZoneOutcome.Conflict, "the same products do block in their own exercise");
+        resultB.InForceCount.Should().Be(2, "only B's own products are counted");
     }
 
     [Fact]
-    public async Task AStaleVersion_IsStillTheStale409_NotTheInForceOne()
+    public async Task AStaleVersion_IsStillTheStale409_NotTheInUseOne()
     {
         var (exercise, staff) = _harness.NewExercise();
         var north = _harness.AddZone(exercise, "north", isDefault: true);
@@ -191,27 +227,22 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
     }
 
     [Fact]
-    public void TheMessage_NamesThreeHeadlines_AndCountsTheRest()
-    {
-        WeatherZoneService.InForceMessage(["A", "B", "C", "D", "E"]).Should().Be(
-            "5 products are still in force in this zone (A; B; C; and 2 more). Cancel them or let them expire before deleting the zone.");
-    }
-
-    [Fact]
     public async Task TheRefusal_OnTheWire_IsAProblemDetails409_WithDetailItemAndInForceCount()
     {
         var (exercise, staff) = _harness.NewExercise();
         var north = _harness.AddZone(exercise, "north", isDefault: true);
         var outlet = AddOutlet(exercise);
         AddProduct(exercise, outlet, "tor-1", ["north"], headline: "Tornado Warning");
-        AddProduct(exercise, outlet, "svr-1", ["north"], productType: "watch", headline: "Severe Thunderstorm Watch");
+        AddProduct(exercise, outlet, "svr-1", ["north"], productType: "watch", headline: "Severe Thunderstorm Watch",
+            status: ChannelVocabulary.StatusDraft);
         var result = await _harness.Service(exercise, staff).DeleteAsync(north.Id, north.Version);
 
         var (status, root) = await ExecuteAsync(WeatherZoneEndpoints.ToResult(result));
 
         status.Should().Be(StatusCodes.Status409Conflict);
         root.GetProperty("status").GetInt32().Should().Be(409);
-        root.GetProperty("detail").GetString().Should().StartWith("2 products are still in force in this zone (Tornado Warning; Severe");
+        root.GetProperty("detail").GetString().Should().StartWith(
+            "2 products still use this zone (Tornado Warning; Severe Thunderstorm Watch (draft)).");
         root.GetProperty(WeatherZoneEndpoints.InForceCountExtension).GetInt32().Should().Be(2);
         root.GetProperty(WeatherZoneEndpoints.ConflictItemExtension).GetProperty("slug").GetString().Should().Be("north");
         root.GetProperty(WeatherZoneEndpoints.ConflictItemExtension).GetProperty("version").GetInt32().Should().Be(1);
@@ -264,7 +295,8 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
         DateTimeOffset? effective = null,
         DateTimeOffset? expires = null,
         DateTimeOffset? published = null,
-        string status = ChannelVocabulary.StatusPublished) =>
+        string status = ChannelVocabulary.StatusPublished,
+        bool deleted = false) =>
         AddItem(
             exerciseId,
             outlet,
@@ -273,7 +305,8 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
             slug,
             published ?? Now.AddMinutes(-10),
             status,
-            headline);
+            headline,
+            deleted);
 
     private void AddItem(
         Guid exerciseId,
@@ -283,10 +316,11 @@ public sealed class WeatherZoneDeleteGuardTests : IDisposable
         string slug,
         DateTimeOffset published,
         string status = ChannelVocabulary.StatusPublished,
-        string? headline = null)
+        string? headline = null,
+        bool deleted = false)
     {
         using var db = _harness.Db(exerciseId);
-        db.ContentItems.Add(WeatherReadRows.Item(exerciseId, outlet.Id, kind, payload, slug, published, status, headline: headline));
+        db.ContentItems.Add(WeatherReadRows.Item(exerciseId, outlet.Id, kind, payload, slug, published, status, deleted, headline));
         db.SaveChanges();
     }
 }

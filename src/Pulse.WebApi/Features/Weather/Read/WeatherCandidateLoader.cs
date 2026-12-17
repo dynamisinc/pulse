@@ -12,8 +12,10 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// <summary>
 /// The ONE candidate load of the Weather Desk (weather-source story 03, reviews H-2 / M-3): the scenario now, the published
 /// product and forecast rows as the site reads them, and their participant projections. Shared by the site read
-/// (<see cref="WeatherReadService"/>) and the zone delete guard (story 02 / 13: a zone cannot be deleted while a product in
-/// force names it), so "what the site shows as current" and "what blocks a delete" are the same rule and cannot drift.
+/// (<see cref="WeatherReadService"/>); the zone delete guard shares only its scenario-now rule
+/// (<see cref="ScenarioNowAsync(IExerciseClock, ExerciseFactsReader, Guid, CancellationToken)"/>) and the product expiry
+/// source (<see cref="WeatherCandidateQueries.ProductSource"/>), not the site's "current" rule, because it must be more
+/// conservative than the site (it also counts drafts, scheduled products and products published after a backward jump).
 /// </summary>
 /// <remarks>
 /// Not a DI service: each consumer builds one over its own request-scoped <see cref="PulseDbContext"/>. Every query runs
@@ -65,33 +67,25 @@ internal sealed class WeatherCandidateLoader
     /// <param name="exerciseId">The resolved exercise.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The scenario now, or null.</returns>
-    public async Task<DateTimeOffset?> ScenarioNowAsync(Guid exerciseId, CancellationToken cancellationToken) =>
-        _clock.CurrentScenarioTime(exerciseId)
-        ?? (await _exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
+    public Task<DateTimeOffset?> ScenarioNowAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+        ScenarioNowAsync(_clock, _exerciseFacts, exerciseId, cancellationToken);
 
     /// <summary>
-    /// The products the Weather Desk site lists as CURRENT for <paramref name="zoneSlug"/> right now, in site order: exactly
-    /// the site's current group (<see cref="WeatherSiteResolver.SiteOrder"/> with no historic tail, i.e.
-    /// <see cref="WeatherSiteResolver.IsCurrent"/>: not superseded, not a cancel notice, <c>active</c> or <c>pending</c>), over
-    /// the same load as the widget summary (steps 1 and 3) and the same <see cref="WeatherSiteResolver.ResolveStates"/> +
-    /// <see cref="WeatherSiteResolver.ForZone"/>. A retracted product is never a candidate. The zone delete guard uses it, so
-    /// a zone the site still shows a warning in cannot be deleted. Queries: the products in force, then their superseders
-    /// (skipped when none is in force), plus the exercise-row read when the clock has not started.
+    /// The site's scenario now rule, for a caller without a loader (the zone delete guard): the native clock, falling back to
+    /// the exercise's stored scenario instant; never the wall clock. Null when neither is known.
     /// </summary>
-    /// <param name="exerciseId">The resolved exercise (the scope the context already filters on).</param>
-    /// <param name="zoneSlug">The zone slug (ordinal).</param>
+    /// <param name="clock">The native per-exercise scenario clock.</param>
+    /// <param name="exerciseFacts">The exercise-row read.</param>
+    /// <param name="exerciseId">The resolved exercise.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The current products naming the zone, most severe first.</returns>
-    public async Task<IReadOnlyList<WeatherResolvedProduct>> CurrentProductsForZoneAsync(
-        Guid exerciseId, string zoneSlug, CancellationToken cancellationToken)
+    /// <returns>The scenario now, or null.</returns>
+    public static async Task<DateTimeOffset?> ScenarioNowAsync(
+        IExerciseClock clock, ExerciseFactsReader exerciseFacts, Guid exerciseId, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(zoneSlug);
-        var now = await ScenarioNowAsync(exerciseId, cancellationToken);
-        var loaded = new HashSet<Guid>();
-        var listed = await InForceProductsAsync(now, loaded, cancellationToken);
-        var supersedersOnly = await SupersedersOfAsync(now, listed, loaded, cancellationToken);
-        var zoneProducts = WeatherSiteResolver.ForZone(WeatherSiteResolver.ResolveStates(listed, supersedersOnly, now), zoneSlug);
-        return WeatherSiteResolver.SiteOrder(zoneProducts, maxHistoric: 0);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
+        return clock.CurrentScenarioTime(exerciseId)
+            ?? (await exerciseFacts.GetAsync(exerciseId, cancellationToken))?.StoredScenarioTime;
     }
 
     /// <summary>

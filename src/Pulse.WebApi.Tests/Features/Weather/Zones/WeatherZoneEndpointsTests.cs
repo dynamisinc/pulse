@@ -12,7 +12,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
-using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Zones;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Weather.Read;
@@ -242,7 +241,7 @@ public sealed class WeatherZoneEndpointsTests
     }
 
     [RequiresDockerFact]
-    public async Task ADelete_WhileAWarningInForceNamesTheZone_Is409WithInForceCount_UntilItIsCancelled()
+    public async Task ADelete_WhileAProductUsesTheZone_Is409WithInForceCount_UntilItIsRetracted()
     {
         await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
         var seeded = await host.SeedExerciseAsync();
@@ -288,7 +287,7 @@ public sealed class WeatherZoneEndpointsTests
 
         problem.Status.Should().Be(409);
         problem.Detail.Should().Be(
-            "1 product is still in force in this zone (Tornado Warning). Cancel it or let it expire before deleting the zone.");
+            "1 product still uses this zone (Tornado Warning). Retract or delete it, move it to another zone, or let it expire before deleting the zone.");
         problem.Keys.Split(',').Should().Contain(["detail", "inForceCount", "item", "status"]);
         JsonDocument.Parse(json).RootElement.GetProperty("inForceCount").GetInt32().Should().Be(1);
         problem.Item!.Version.Should().Be(1);
@@ -298,19 +297,14 @@ public sealed class WeatherZoneEndpointsTests
         await using (var db = host.Db(seeded.ExerciseId))
         {
             (await db.WeatherZones.SingleAsync(z => z.Id == north.Guid)).DeletedAt.Should().BeNull("the refused delete changed nothing");
-            db.ContentItems.Add(WeatherReadRows.Item(
-                seeded.ExerciseId, outlet.Id, "weather_product",
-                WeatherReadRows.Product(
-                    "warning", ["kestrel-county-north"], t0.AddMinutes(-10), t0.AddHours(1), action: "cancel",
-                    supersedesPermalink: ContentPermalinks.Build("weather", WeatherReadHarness.OutletSlug, "tor-1")),
-                "tor-1-can", t0.AddMinutes(-2)));
+            (await db.ContentItems.SingleAsync(c => c.Slug == "tor-1")).Status = "retracted";
             await db.SaveChangesAsync();
         }
 
         var current = (await (await host.GetAsync("/api/weather/zones/staff")).Content.ReadFromJsonAsync<WireZoneStaffList>())!
             .Zones.Single(z => z.Guid == north.Guid);
         (await host.DeleteAsync(north.Guid, current.Version)).StatusCode.Should().Be(
-            HttpStatusCode.NoContent, "the cancelled warning is no longer in force");
+            HttpStatusCode.NoContent, "the retracted warning no longer uses the zone");
     }
 
     [RequiresDockerFact]
