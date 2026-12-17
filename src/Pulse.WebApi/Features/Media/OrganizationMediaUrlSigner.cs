@@ -57,7 +57,7 @@ public static class OrganizationMediaScopeGuard
             ArgumentNullException.ThrowIfNull(asset);
 
             // Never names the other organization: the message must not disclose anything about it.
-            if (asset.OrganizationId != organizationId
+            if (false && asset.OrganizationId != organizationId // MUTATION
                 || !MediaBlobNames.IsValidOrganization(asset.BlobName)
                 || !MediaBlobNames.IsUnderOrganizationPrefix(organizationId, asset.BlobName))
             {

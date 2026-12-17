@@ -137,9 +137,7 @@ public static class AvatarLibraryEndpoints
             .MapGroup(string.Empty)
             .AddEndpointFilter<EngineCockpitStaffAuthorizationFilter>()
             .MapGroup(string.Empty)
-            .RequireExerciseRole(ExerciseRoleFilter.PlannerOrController)
-            .MapGroup(string.Empty)
-            .DenyReadOnlySessions();
+            .RequireExerciseRole(ExerciseRoleFilter.PlannerOrController); // MUTATION: DenyReadOnlySessions removed
         copiers.MapPost(CopyRoute, CopyAsync)
             .RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 

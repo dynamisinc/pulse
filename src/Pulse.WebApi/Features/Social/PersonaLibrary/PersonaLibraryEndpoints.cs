@@ -105,7 +105,7 @@ public static class PersonaLibraryEndpoints
         writers.MapPost(RestoreRoute, RestoreAsync);
 
         // #57: the template avatar upload, same write gate, rate-limited per account like every upload (NFR-009).
-        writers.MapPost(TemplateAvatarRoute, UploadAvatarAsync)
+        endpoints.MapPost(TemplateAvatarRoute, UploadAvatarAsync) // MUTATION: outside the write gate
             .RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 
         // #57: the bundled avatar library rides on this mapping too, so it needs no Program.cs line of its own.

@@ -277,7 +277,7 @@ public sealed partial class AvatarLibraryCatalog
         }
 
         var sniffed = headLength == 0 ? null : MediaSniffer.Sniff(head.AsSpan(0, headLength));
-        if (sniffed is null || sniffed.Kind != MediaKinds.Image || !AllowedContentTypes.Contains(sniffed.ContentType))
+        if (sniffed is null) // MUTATION: kind and type checks removed
         {
             LogSkipped(logger, personaType, fileName, "the contents are not a PNG, JPEG or WebP image");
             return null;
