@@ -244,7 +244,7 @@ describe('CR-001: delete is refused while a product still uses the zone', () => 
     renderRunSheet(<ZoneAdminPanel />)
     await openDelete(HARBOR)
     expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent(
-      '2 products still use this zone. Cancel, retract or delete them, or move them to another zone, first.',
+      '2 products still use this zone. Retract or delete them, move them to another zone, or let them expire, first.',
     )
     expect(screen.getByTestId('zone-delete-blockers')).toHaveTextContent('Tornado Warning for the harbor')
     expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled()
@@ -324,7 +324,8 @@ describe('CR-001: delete is refused while a product still uses the zone', () => 
     setMockZoneTimeline(HARBOR, timelineOf([item()]))
     fireEvent.click(screen.getByTestId('zone-delete-confirm'))
     expect(await screen.findByTestId('zone-delete-errors')).toHaveTextContent(
-      '1 product(s) still use this zone. Cancel, retract or delete them, or move them to another zone, first.',
+      '1 product still uses this zone (Tornado Warning for the harbor). Retract or delete it, move it to '
+        + 'another zone, or let it expire before deleting the zone.',
     )
     expect(screen.queryByTestId('zone-reload')).toBeNull()
     expect(screen.getByTestId(`zone-row-${HARBOR}`)).toBeInTheDocument()

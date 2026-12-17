@@ -145,6 +145,22 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }
 
+const STATUS_RANK: Record<string, number> = { published: 0, scheduled: 1, draft: 2 }
+
+/** The server's refusal text: published, then scheduled, then drafts; three headlines at most. */
+function refusalDetail(users: readonly WeatherTimelineItemDto[]): string {
+  const rank = (item: WeatherTimelineItemDto) => STATUS_RANK[item.status] ?? 3
+  const sorted = [...users].sort((a, b) => rank(a) - rank(b))
+  const names = sorted.slice(0, 3).map(item =>
+    item.status === 'published' ? item.headline : `${item.headline} (${item.status})`)
+  const more = sorted.length > 3 ? ` and ${sorted.length - 3} more` : ''
+  const one = users.length === 1
+  return `${users.length} ${one ? 'product still uses' : 'products still use'} this zone `
+    + `(${names.join(', ')}${more}). Retract or delete ${one ? 'it' : 'them'}, move `
+    + `${one ? 'it' : 'them'} to another zone, or let ${one ? 'it' : 'them'} expire before `
+    + 'deleting the zone.'
+}
+
 const NOT_FOUND = 'This weather zone does not exist.'
 const STALE = 'This weather zone changed since you loaded it.'
 
@@ -175,11 +191,11 @@ export function writeZone(
     if (version === null) return problem(400, 'version is required.')
     if (Number(version) !== row.version) return problem(409, STALE, { ...row })
     const [, found] = zoneTimeline(row.slug, scope)
-    const inForce = inForceIn(found as WeatherTimelineDto).length
+    const users = inForceIn(found as WeatherTimelineDto)
+    const inForce = users.length
     if (inForce > 0) {
       return [409, {
-        detail: `${inForce} product(s) still use this zone. Cancel, retract or delete them, or `
-          + 'move them to another zone, first.',
+        detail: refusalDetail(users),
         item: { ...row },
         inForceCount: inForce,
       }]

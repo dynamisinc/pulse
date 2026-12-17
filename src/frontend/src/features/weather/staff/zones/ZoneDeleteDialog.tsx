@@ -75,8 +75,9 @@ export function ZoneDeleteDialog(props: ZoneDeleteDialogProps) {
               <strong>
                 {users.length} {users.length === 1 ? 'product still uses' : 'products still use'} this zone.
               </strong>{' '}
-              Cancel, retract or delete {users.length === 1 ? 'it' : 'them'}, or move{' '}
-              {users.length === 1 ? 'it' : 'them'} to another zone, first.
+              Retract or delete {users.length === 1 ? 'it' : 'them'}, move{' '}
+              {users.length === 1 ? 'it' : 'them'} to another zone, or let{' '}
+              {users.length === 1 ? 'it' : 'them'} expire, first.
               <Box component="ul" data-testid="zone-delete-blockers" sx={{ my: 0.5 }}>
                 {users.slice(0, SHOWN_HEADLINES).map((user, index) => (
                   // A headline can repeat, so the index is part of the key.
