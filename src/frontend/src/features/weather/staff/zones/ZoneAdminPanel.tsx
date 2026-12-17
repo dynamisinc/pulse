@@ -22,7 +22,8 @@
  * the last row's "Move down" are disabled, and a move sends focus to the same zone's button, or
  * the opposite direction when the zone is now at an end. After a delete, focus goes to the next
  * row's Edit button (the previous row's if it was last), or to the heading when none is left.
- * A pending target is dropped once the action settles, so it can never fire on a later refetch.
+ * The first refetch after an action consumes the target (even when the list came back identical),
+ * so it can never fire on a later one.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -76,7 +77,9 @@ export function ZoneAdminPanel() {
 
   const zones = list.data?.zones ?? []
 
-  // Move focus after the new list (and any closing dialog) has rendered.
+  // Move focus after the new list (and any closing dialog) has rendered. `dataUpdatedAt` is a
+  // dependency so a refetch that returns an IDENTICAL list (same data reference) still runs this
+  // and consumes the armed target: it can never stay armed for a later, unrelated refetch.
   useEffect(() => {
     const target = focusAfter.current
     if (!target || dialog !== null || !root.current) return
@@ -91,7 +94,7 @@ export function ZoneAdminPanel() {
     const opposite = target.action === 'up' ? find('down') : target.action === 'down' ? find('up') : null
     const button = wanted && !wanted.disabled ? wanted : opposite && !opposite.disabled ? opposite : find('edit')
     button?.focus()
-  }, [list.data, dialog])
+  }, [list.data, list.dataUpdatedAt, dialog])
 
   const fail = (error: unknown, suffix = ''): void => {
     const failure = error instanceof ZoneAdminError ? error : null
@@ -111,13 +114,6 @@ export function ZoneAdminPanel() {
     } catch (error) {
       focusAfter.current = null
       fail(error, suffix)
-    } finally {
-      // The effect consumes the target when the list re-renders. If the list did not change (an
-      // identical refetch), drop it, or a later, unrelated refetch would steal focus.
-      const armed = focusAfter.current
-      setTimeout(() => {
-        if (focusAfter.current === armed) focusAfter.current = null
-      }, 0)
     }
   }
 

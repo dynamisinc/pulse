@@ -26,6 +26,8 @@ export interface MockZoneRow {
 
 type Outcome = [number, unknown]
 
+const STATUS_RANK: Record<string, number> = { published: 0, scheduled: 1, draft: 2 }
+
 const idFor = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 /** The one fixed exercise the mock session resolves to (`MOCK_EXERCISE_CONTEXT`). */
@@ -80,6 +82,24 @@ export function setMockZoneTimeline(
 
 function emptyTimeline(): WeatherTimelineDto {
   return { nowScenarioTime: null, nowWallClock: '2026-12-02T14:40:00Z', items: [], truncated: false }
+}
+
+/**
+ * `GET /weather/zones/{id}/usage`: the products that still use a zone, by the same rule as the
+ * delete guard (`inForceIn`): `{ count, items: [{ id, headline, status }], truncated }`. 404 for an
+ * unknown id.
+ */
+export function zoneUsage(zoneId: string, scope: string): Outcome {
+  const row = state(scope).rows.find(entry => entry.id === zoneId)
+  if (!row) return problem(404, 'This weather zone does not exist.')
+  const [status, timeline] = zoneTimeline(row.slug, scope)
+  if (status !== 200) return [status, null]
+  const users = inForceIn(timeline as WeatherTimelineDto)
+  const items = [...users]
+    .sort((a, b) => (STATUS_RANK[a.status] ?? 3) - (STATUS_RANK[b.status] ?? 3))
+    .map(item => ({ id: item.id, headline: item.headline, status: item.status }))
+  const { truncated } = timeline as WeatherTimelineDto
+  return [200, { count: items.length, items, truncated }]
 }
 
 export function zoneTimeline(zoneSlug: string, scope: string): Outcome {
@@ -145,18 +165,16 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }
 
-const STATUS_RANK: Record<string, number> = { published: 0, scheduled: 1, draft: 2 }
-
 /** The server's refusal text: published, then scheduled, then drafts; three headlines at most. */
 function refusalDetail(users: readonly WeatherTimelineItemDto[]): string {
   const rank = (item: WeatherTimelineItemDto) => STATUS_RANK[item.status] ?? 3
   const sorted = [...users].sort((a, b) => rank(a) - rank(b))
   const names = sorted.slice(0, 3).map(item =>
     item.status === 'published' ? item.headline : `${item.headline} (${item.status})`)
-  const more = sorted.length > 3 ? ` and ${sorted.length - 3} more` : ''
+  const more = sorted.length > 3 ? `; and ${sorted.length - 3} more` : ''
   const one = users.length === 1
   return `${users.length} ${one ? 'product still uses' : 'products still use'} this zone `
-    + `(${names.join(', ')}${more}). Retract or delete ${one ? 'it' : 'them'}, move `
+    + `(${names.join('; ')}${more}). Retract or delete ${one ? 'it' : 'them'}, move `
     + `${one ? 'it' : 'them'} to another zone, or let ${one ? 'it' : 'them'} expire before `
     + 'deleting the zone.'
 }

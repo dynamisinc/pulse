@@ -8,10 +8,10 @@
  * and the permalink pages, but the alert bar keeps showing a warning that is still in force. So a
  * zone that a product still uses must not be deleted. The SERVER refuses it too (a 409 whose
  * `detail`
- * is shown here as it is, in the alert region); this dialog reads the zone's timeline FIRST
- * (`useZoneInForce`), so the controller sees which products block the delete before pressing
- * anything. It fails CLOSED: while the read is loading, and when it fails or is cut off, "Delete
- * zone" stays disabled and the dialog says why.
+ * is shown here as it is, in the alert region); this dialog reads the server's usage route for the
+ * zone FIRST (`useZoneInForce`, the same rule as the 409), so the controller sees which products
+ * block the delete before pressing anything. It fails CLOSED: while the read is loading, and when
+ * it fails or is cut off, "Delete zone" stays disabled and the dialog says why.
  *
  * WHAT DELETING DOES (said in words, not promised more than is true): participants and the editors
  * can no longer choose the zone; a current forecast for it drops off the site; products already
@@ -41,10 +41,11 @@ export interface ZoneDeleteDialogProps {
 
 export function ZoneDeleteDialog(props: ZoneDeleteDialogProps) {
   const { zone, zoneCount, busy, errors, onConfirm, onCancel } = props
-  const guard = useZoneInForce(zone.slug)
+  const guard = useZoneInForce(zone.id)
   const users = guard.status === 'ready' ? guard.users : []
-  const blocked = users.length > 0
-  const allowed = guard.status === 'ready' && users.length === 0
+  const count = guard.status === 'ready' ? guard.count : 0
+  const blocked = count > 0
+  const allowed = guard.status === 'ready' && count === 0
 
   return (
     <ContentDialog
@@ -73,11 +74,11 @@ export function ZoneDeleteDialog(props: ZoneDeleteDialogProps) {
           ? (
             <>
               <strong>
-                {users.length} {users.length === 1 ? 'product still uses' : 'products still use'} this zone.
+                {count} {count === 1 ? 'product still uses' : 'products still use'} this zone.
               </strong>{' '}
-              Retract or delete {users.length === 1 ? 'it' : 'them'}, move{' '}
-              {users.length === 1 ? 'it' : 'them'} to another zone, or let{' '}
-              {users.length === 1 ? 'it' : 'them'} expire, first.
+              Retract or delete {count === 1 ? 'it' : 'them'}, move{' '}
+              {count === 1 ? 'it' : 'them'} to another zone, or let{' '}
+              {count === 1 ? 'it' : 'them'} expire, first.
               <Box component="ul" data-testid="zone-delete-blockers" sx={{ my: 0.5 }}>
                 {users.slice(0, SHOWN_HEADLINES).map((user, index) => (
                   // A headline can repeat, so the index is part of the key.
@@ -86,8 +87,8 @@ export function ZoneDeleteDialog(props: ZoneDeleteDialogProps) {
                     {user.status === 'published' ? '' : ` (${user.status})`}
                   </li>
                 ))}
-                {users.length > SHOWN_HEADLINES
-                  ? <li>and {users.length - SHOWN_HEADLINES} more</li>
+                {count > Math.min(users.length, SHOWN_HEADLINES)
+                  ? <li>and {count - Math.min(users.length, SHOWN_HEADLINES)} more</li>
                   : null}
               </Box>
             </>

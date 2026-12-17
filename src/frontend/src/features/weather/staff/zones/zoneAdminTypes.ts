@@ -12,7 +12,6 @@
 
 import { isSlug } from '@/features/channels/contract'
 import { WEATHER_ZONE_KINDS, type WeatherZoneKind } from '../../contract'
-import type { WeatherTimelineItemDto } from '../../contract/timeline'
 
 /** Server limits (`WeatherZone.MaxNameLength` etc.). */
 export const ZONE_LIMITS = { slugMax: 80, nameMax: 120, descriptionMax: 500 } as const
@@ -121,25 +120,4 @@ export function moved<T>(list: readonly T[], index: number, delta: -1 | 1): read
 export interface ZoneUser {
   readonly headline: string
   readonly status: 'draft' | 'scheduled' | 'published'
-}
-
-/**
- * The products that still USE a zone, from its timeline: any `weather_product` that is a draft,
- * scheduled or published (not retracted) and not known to be expired, whatever its publish time or
- * supersession. The server's delete guard applies the same rule (it also counts a product whose
- * expiry is unreadable) and stays the source of truth.
- *
- * The timeline carries no expiry. `state` is only set on published rows, so a draft or scheduled
- * item has none and always counts (its expiry is unknown); a published row counts unless its
- * `state` is `expired`. A published row with no `state` is unknown, so it counts (fail closed).
- */
-export function productsUsingZone(items: readonly WeatherTimelineItemDto[]): readonly ZoneUser[] {
-  const users: ZoneUser[] = []
-  for (const item of items) {
-    if (item.kind !== 'weather_product') continue
-    if (item.status !== 'draft' && item.status !== 'scheduled' && item.status !== 'published') continue
-    if (item.status === 'published' && item.state === 'expired') continue
-    users.push({ headline: item.headline, status: item.status })
-  }
-  return users
 }

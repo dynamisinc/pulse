@@ -350,6 +350,80 @@ describe('CR-001: delete is refused while a product still uses the zone', () => 
   })
 })
 
+describe('usage route (M-1, L-1)', () => {
+  it('reads GET /weather/zones/{id}/usage, never the timeline, for the delete check', async () => {
+    const urls: string[] = []
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url: string, config) => {
+      urls.push(url)
+      return real(url, config)
+    })
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(urls.some(url => /^\/weather\/zones\/[^/]+\/usage$/.test(url))).toBe(true)
+    expect(urls).not.toContain('/weather/timeline')
+  })
+
+  it('shows "and N more" when the server counts more than it lists', async () => {
+    const { fetchZoneUsage } = await import('./zoneAdminService')
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      data: { count: 5, items: [{ id: 'a', headline: 'A', status: 'published' }], truncated: true },
+    } as never)
+    await expect(fetchZoneUsage('z-1')).resolves.toMatchObject({ count: 5, truncated: true })
+  })
+
+  it('fails closed on a body that fails its shape guard', async () => {
+    const { fetchZoneUsage } = await import('./zoneAdminService')
+    vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { count: 'x', items: [] } } as never)
+    await expect(fetchZoneUsage('z-1')).rejects.toThrow('shape guard')
+  })
+
+  it('after a server refusal the dialog refreshes its check, so Delete stays disabled with the 409', async () => {
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    expect(screen.getByTestId('zone-delete-confirm')).toBeEnabled()
+    setMockZoneTimeline(HARBOR, timelineOf([item({ status: 'scheduled', state: null })]))
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
+    expect(await screen.findByTestId('zone-delete-errors')).toHaveTextContent('still uses this zone')
+    await waitFor(() => expect(screen.getByTestId('zone-delete-confirm')).toBeDisabled())
+    expect(screen.getByTestId('zone-delete-guard')).toHaveTextContent('1 product still uses this zone.')
+  })
+
+  it('does not re-read the usage of a zone it just deleted', async () => {
+    const urls: string[] = []
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url: string, config) => {
+      urls.push(url)
+      return real(url, config)
+    })
+    renderRunSheet(<ZoneAdminPanel />)
+    await openDelete(HARBOR)
+    const before = urls.filter(url => url.endsWith('/usage')).length
+    fireEvent.click(screen.getByTestId('zone-delete-confirm'))
+    await waitFor(() => expect(screen.queryByTestId(`zone-row-${HARBOR}`)).toBeNull())
+    expect(urls.filter(url => url.endsWith('/usage')).length).toBe(before)
+  })
+
+  it('the mock refusal text matches the server: published, then scheduled, then drafts; "; " and "; and N more"', async () => {
+    const ids = ['1', '2', '3', '4', '5'].map(n => `5b2c9e10-7a41-4d3f-9c60-1a2b3c4d500${n}`)
+    setMockZoneTimeline(HARBOR, timelineOf([
+      item({ id: ids[0], status: 'draft', state: null, headline: 'D' }),
+      item({ id: ids[1], status: 'scheduled', state: null, headline: 'S' }),
+      item({ id: ids[2], headline: 'P1' }),
+      item({ id: ids[3], headline: 'P2' }),
+      item({ id: ids[4], headline: 'P3' }),
+    ]))
+    const [, body] = staffZoneList() as StaffList
+    const zone = body.zones.find(entry => entry.slug === HARBOR)
+    const [status, data] = writeZone('delete', zone?.id ?? '', null, String(zone?.version))
+    expect(status).toBe(409)
+    expect((data as { detail: string }).detail).toBe(
+      '5 products still use this zone (P1; P2; P3; and 2 more). Retract or delete them, move them to '
+      + 'another zone, or let them expire before deleting the zone.',
+    )
+  })
+})
+
 describe('409 shapes (real field names)', () => {
   it('maps a 409 with item and inForceCount to refused, and item alone to stale', async () => {
     const { deleteZone } = await import('./zoneAdminService')

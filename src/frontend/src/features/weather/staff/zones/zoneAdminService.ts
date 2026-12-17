@@ -17,12 +17,12 @@
 
 import { isAxiosError } from 'axios'
 import { api } from '@/core/services/api'
-import { isWeatherTimelineDto, type WeatherTimelineItemDto } from '../../contract/timeline'
 import { withWeatherMock } from '../../mocks'
 import {
   isWeatherZoneStaff,
   type WeatherZoneStaff,
   type WeatherZoneStaffList,
+  type ZoneUser,
   type WeatherZoneWrite,
 } from './zoneAdminTypes'
 
@@ -131,27 +131,44 @@ export async function deleteZone(
   await guarded(() => api.delete<unknown>(url, config))
 }
 
-/** The items of a zone's timeline; the delete guard fails CLOSED on anything else. */
-export interface ZoneTimelineRead {
-  readonly items: readonly WeatherTimelineItemDto[]
+/** What still uses a zone (`GET /weather/zones/{id}/usage`, the delete guard's own rule). */
+export interface ZoneUsageRead {
+  readonly count: number
+  readonly items: readonly ZoneUser[]
   readonly truncated: boolean
 }
 
+const USAGE_STATUSES = ['draft', 'scheduled', 'published']
+
 /**
- * `GET /weather/timeline?zone=` (story 05; any assigned staff role). Throws when the read fails or
- * its body fails the guard.
+ * The products that still use a zone, by EXACTLY the rule the server's delete guard applies, so the
+ * dialog and the 409 cannot disagree. Throws when the read fails or its body fails the guard: the
+ * delete dialog fails CLOSED on anything but a clean answer.
  */
-export async function fetchZoneTimeline(
-  zoneSlug: string,
+export async function fetchZoneUsage(
+  zoneId: string,
   signal?: AbortSignal,
   mockExerciseId?: string,
-): Promise<ZoneTimelineRead> {
+): Promise<ZoneUsageRead> {
   const response = await api.get<unknown>(
-    '/weather/timeline',
-    withWeatherMock({ params: { zone: zoneSlug }, signal }, mockExerciseId),
+    `/weather/zones/${encodeURIComponent(zoneId)}/usage`,
+    withWeatherMock({ signal }, mockExerciseId),
   )
-  if (!isWeatherTimelineDto(response.data)) {
-    throw new Error('weather timeline: response failed its shape guard')
+  const body = response.data
+  const c = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null
+  const list = c?.items
+  const valid = c !== null && typeof c.count === 'number' && Array.isArray(list) &&
+    list.every(entry => {
+      const e = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : null
+      return e !== null && typeof e.headline === 'string' &&
+        typeof e.status === 'string' && USAGE_STATUSES.includes(e.status)
+    }) &&
+    (c.truncated === undefined || typeof c.truncated === 'boolean')
+  if (!valid) throw new Error('weather zone usage: response failed its shape guard')
+  return {
+    count: c.count as number,
+    items: (list as { headline: string; status: ZoneUser['status'] }[])
+      .map(entry => ({ headline: entry.headline, status: entry.status })),
+    truncated: c.truncated === true,
   }
-  return { items: response.data.items, truncated: response.data.truncated }
 }

@@ -33,7 +33,14 @@ import {
   WEATHER_SUMMARY_FIXTURES_BY_ZONE,
   WEATHER_ZONE_FIXTURES,
 } from '../contract/site.fixtures'
-import { MOCK_SCOPE, participantZones, staffZoneList, writeZone, zoneTimeline } from './weatherZoneStore'
+import {
+  MOCK_SCOPE,
+  participantZones,
+  staffZoneList,
+  writeZone,
+  zoneTimeline,
+  zoneUsage,
+} from './weatherZoneStore'
 
 /** The single mock/live flip point for the weather reads. */
 export const USE_MOCK_WEATHER = USE_MOCK_DATA
@@ -76,6 +83,8 @@ function route(config: InternalAxiosRequestConfig): [number, unknown] {
 
   if (path === '/weather/zones') return [200, participantZones(scope)]
   if (path === '/weather/zones/staff') return staffZoneList(scope)
+  const usage = /^\/weather\/zones\/([^/]+)\/usage$/.exec(path)
+  if (usage?.[1]) return zoneUsage(decodeURIComponent(usage[1]), scope)
   if (path === '/weather/timeline') return zoneTimeline(zoneParam(config, url) ?? '', scope)
 
   if (path === '/weather/site' || path === '/weather/summary') {

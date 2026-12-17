@@ -183,14 +183,14 @@ refuses a change). Delete is refused while a product is in force in the zone (se
   in the console. `WeatherZoneAdminRoute` is the standalone page, registered as `weather-zones` at
   `/staff/weather-zones`.
 - **Delete guard (CR-001).** A zone that a product still uses must not be deleted (it would vanish from the
-  site, widget and permalinks while the alert bar still shows the warning). The delete dialog first reads
-  `GET /weather/timeline?zone=` (fresh each open) and counts `weather_product`s that are draft, scheduled or
-  published (not retracted) and not known to be expired (`state` is only set on published rows, so a draft or
-  scheduled one always counts), whatever their publish time or supersession (`productsUsingZone`). Any: "Delete
-  zone" is disabled and the headlines are listed, marked "(draft)" or "(scheduled)". A failed or truncated read
-  refuses too (fail closed). The server applies the same rule and stays the source of truth: its 409 carries
-  `detail`, `item` and `inForceCount`, and the dialog shows the `detail`; a stale-version 409 (`item` but no
-  `inForceCount`) is the reload prompt. The dialog's own timeline query is not refetched after a delete.
+  site, widget and permalinks while the alert bar still shows the warning). The delete dialog first reads the
+  server's own usage route, `GET /weather/zones/{id}/usage` (`{ count, items: [{ id, headline, status }],
+  truncated }`, the exact rule of the delete guard, so the dialog and the 409 cannot disagree), fresh each
+  open. Any use: "Delete zone" is disabled and the headlines are listed, marked "(draft)" or "(scheduled)". A
+  failed read, or a truncated one that found nothing, refuses too (fail closed). The server's 409 carries
+  `detail`, `item` and `inForceCount`; the dialog shows the `detail`, and a stale-version 409 (`item` but no
+  `inForceCount`) is the reload prompt. After a refusal the dialog's check is refreshed; after a successful
+  delete it is not re-read.
 - **Focus.** Buttons are not disabled while a save runs (handlers ignore the press), so focus survives;
   after a move focus returns to that zone's button (or the opposite direction at an end); after a delete
   it goes to the next row's Edit button, or the heading.
