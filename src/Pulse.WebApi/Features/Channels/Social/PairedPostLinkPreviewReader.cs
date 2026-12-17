@@ -29,7 +29,8 @@ using Pulse.WebApi.Features.Social;
 /// <para>
 /// <b>Batched for bursts (Gate-1 M-1, NFR-002).</b> A feed page with many paired posts costs one item-and-outlet query, one
 /// enablement check per distinct channel, and one media load, never a resolver round trip per post. The batch applies the
-/// resolver's own rules: a content channel that is enabled, an enabled outlet, a published item with a publish instant.
+/// resolver's own rules: a content channel that is enabled, an enabled outlet on the item's channel, a published item with
+/// a publish instant. (They are restated, not shared: the resolver's lookup also admits retracted items for tombstones.)
 /// </para>
 /// </remarks>
 public sealed class PairedPostLinkPreviewReader : IPostLinkPreviewReader
@@ -84,6 +85,7 @@ public sealed class PairedPostLinkPreviewReader : IPostLinkPreviewReader
                 where item.ExerciseId == exerciseId
                     && outlet.ExerciseId == exerciseId
                     && outlet.Enabled
+                    && outlet.ChannelId == item.ChannelId
                     && item.PairedPostId != null
                     && ids.Contains(item.PairedPostId)
                     && item.Status == ChannelVocabulary.StatusPublished

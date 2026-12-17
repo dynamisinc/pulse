@@ -137,6 +137,33 @@ public sealed class PairedPostLinkCardTests
     }
 
     [Fact]
+    public async Task ADisabledOutlet_GivesNoCard_OnThePageOrTheShare()
+    {
+        // Re-review M-1: the batch's copy of the resolver's "enabled outlet" rule.
+        using var harness = Create();
+        var (itemId, postId) = await PublishAsync(harness);
+        await UpdateOutletAsync(harness, itemId, outlet => outlet.Enabled = false);
+
+        await AssertNoCardAsync(harness, itemId, postId);
+    }
+
+    [Fact]
+    public async Task ADisabledChannel_GivesNoCard_OnThePageOrTheShare()
+    {
+        // Re-review M-1: the batch's copy of the resolver's "enabled channel" rule, through the real enablement.
+        using var harness = Create();
+        var (itemId, postId) = await PublishAsync(harness);
+        using (var scope = harness.InA())
+        {
+            var exercise = await scope.Db.Exercises.SingleAsync(candidate => candidate.Id == harness.ExerciseId);
+            exercise.EnabledChannels = "social,press,weather"; // news switched off
+            await scope.Db.SaveChangesAsync();
+        }
+
+        await AssertNoCardAsync(harness, itemId, postId);
+    }
+
+    [Fact]
     public async Task APostThatSharesNothing_HasNoCard_AndTheWireOmitsIt()
     {
         using var harness = Create();
@@ -222,6 +249,23 @@ public sealed class PairedPostLinkCardTests
         var post = await scope.Db.Posts.IgnoreQueryFilters().AsNoTracking().SingleAsync(candidate => candidate.Id == postId);
         return (await scope.Services.GetRequiredService<IParticipantPostProjector>()
             .ProjectAsync([post], new PostProjectionOptions(), CancellationToken.None)).Single();
+    }
+
+    private static async Task UpdateOutletAsync(FunnelHarness harness, Guid itemId, Action<Outlet> change)
+    {
+        using var scope = harness.InA();
+        var outletId = (await scope.Db.ContentItems.AsNoTracking().SingleAsync(candidate => candidate.Id == itemId)).OutletId;
+        var outlet = await scope.Db.Outlets.SingleAsync(candidate => candidate.Id == outletId);
+        change(outlet);
+        await scope.Db.SaveChangesAsync();
+    }
+
+    private static async Task AssertNoCardAsync(FunnelHarness harness, Guid itemId, Guid postId)
+    {
+        using var scope = harness.InA();
+        var reader = scope.Services.GetRequiredService<IPostLinkPreviewReader>();
+        (await reader.GetForPostsAsync([postId])).Should().BeEmpty("the page path applies the resolver's rules");
+        (await reader.GetForContentAsync(itemId)).Should().BeNull("the share path goes through the resolver");
     }
 
     private static async Task<Guid> AddPostAsync(FunnelHarness harness)
