@@ -286,7 +286,8 @@ public sealed partial class PersonaCastSeedService
                 // A concurrent create took the handle after the read above: the same skip, never a failed seed.
                 skipped.Add(Skip(template, PersonaCastMessages.SkipAlreadyInExercise));
             }
-            else if (write.Refusal?.Outcome == PersonaCreateOutcome.Invalid)
+            else if (write.Refusal?.Outcome == PersonaCreateOutcome.Invalid
+                && !string.Equals(write.Refusal.Error, PersonaAdminMessages.TemplateNotFound, StringComparison.Ordinal))
             {
                 // The create rules refuse this template's values (e.g. authored before a rule tightened). Nothing was
                 // written for it (every 400 is decided before the avatar copy and the insert); the rest still seed.
@@ -295,7 +296,8 @@ public sealed partial class PersonaCastSeedService
             }
             else
             {
-                // Any other refusal (an unresolved scope mid-seed) is unexpected: the exception rolls the transaction
+                // Any other refusal (an unresolved scope mid-seed, or the create service's org-isolation refusal of
+                // the template: a scoping bug, never a skip) is unexpected: the exception rolls the transaction
                 // back, and nothing is created.
                 throw new InvalidOperationException(string.Create(
                     CultureInfo.InvariantCulture,

@@ -27,7 +27,8 @@ using Pulse.WebApi.Features.Social.PersonaLibrary;
 /// <para>
 /// <b>Concurrent edits.</b> Two edits of one cast racing on its membership (both adding a template: the
 /// <see cref="MemberKeyName"/> primary key; one removing a member row the other already removed: a concurrency failure),
-/// or an archive / restore whose row changed under the save, answer 409
+/// or an archive / restore whose row vanished under the save (casts carry no row version, so this is near-unreachable),
+/// answer 409
 /// <see cref="PersonaCastMessages.CastChangedConcurrently"/>, never a 500. Nothing of the losing edit is written.
 /// </para>
 /// <para>
