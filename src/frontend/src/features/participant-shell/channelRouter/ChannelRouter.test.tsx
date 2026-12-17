@@ -265,12 +265,13 @@ describe('participant not-found (AC6, WR-002)', () => {
     renderRouter('/some/deep/unknown/path')
 
     await screen.findByTestId('channel-not-found')
-    expect(document.title).toBe('Page not found')
+    // The title is set in a passive effect, which can land after the element appears.
+    await waitFor(() => expect(document.title).toBe('Page not found'))
 
     await user.click(screen.getByRole('link', { name: 'Go to the home page' }))
 
     expect(await screen.findByTestId('channel-social')).toBeInTheDocument()
-    expect(document.title).toBe('Riverbend Daily')
+    await waitFor(() => expect(document.title).toBe('Riverbend Daily'))
   })
 })
 
