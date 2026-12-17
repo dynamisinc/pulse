@@ -176,6 +176,7 @@ export function writeZone(
     if (inForce > 0) {
       return [409, {
         detail: `${inForce} product(s) are in force in this zone. Cancel them or let them expire first.`,
+        item: { ...row },
         inForceCount: inForce,
       }]
     }

@@ -316,6 +316,22 @@ describe('CR-001: delete is refused while a product is in force', () => {
   })
 })
 
+describe('409 shapes (real field names)', () => {
+  it('maps a 409 with item and inForceCount to refused, and item alone to stale', async () => {
+    const { deleteZone } = await import('./zoneAdminService')
+    const zone = { id: 'z-1', slug: 'a', name: 'A', kind: 'city', description: null, sortOrder: 1, isDefault: true, version: 3 }
+    const reject = (data: unknown) => vi.spyOn(api, 'delete').mockRejectedValueOnce(
+      Object.assign(new Error('409'), { isAxiosError: true, response: { status: 409, data } }),
+    )
+    reject({ status: 409, detail: '2 products are in force.', item: zone, inForceCount: 2 })
+    await expect(deleteZone('z-1', 3)).rejects.toMatchObject({ kind: 'refused', message: '2 products are in force.' })
+    reject({ status: 409, detail: 'changed', item: zone })
+    await expect(deleteZone('z-1', 3)).rejects.toMatchObject({ kind: 'conflict', current: { id: 'z-1' } })
+    reject({ status: 409, detail: 'slug taken' })
+    await expect(deleteZone('z-1', 3)).rejects.toMatchObject({ kind: 'refused' })
+  })
+})
+
 describe('keyboard focus (W-3)', () => {
   it('keeps focus on the moved zone\'s button, then on the opposite one at an end', async () => {
     renderRunSheet(<ZoneAdminPanel />)

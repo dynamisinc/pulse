@@ -62,6 +62,11 @@ function toError(error: unknown): ZoneAdminError {
   const body = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {}
   const detail = typeof body.detail === 'string' && body.detail !== '' ? body.detail : null
   if (status === 409) {
+    // The delete guard's refusal carries the zone as `item` TOO, so `inForceCount` (only ever on
+    // that refusal, `WeatherZoneEndpoints.InForceCountExtension`) is what tells the two apart.
+    if (typeof body.inForceCount === 'number') {
+      return new ZoneAdminError('refused', detail ?? FALLBACK.refused)
+    }
     if (isWeatherZoneStaff(body.item)) {
       return new ZoneAdminError('conflict', detail ?? FALLBACK.conflict, body.item)
     }

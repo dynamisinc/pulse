@@ -187,7 +187,7 @@ refuses a change). Delete is refused while a product is in force in the zone (se
   (fresh each open) and counts published `weather_product`s that are `active` or `pending`, not
   superseded and not a `cancel`. Any in force: "Delete zone" is disabled and the headlines are listed.
   A failed or truncated read refuses too (fail closed). The server refuses the same case with a 409
-  whose `detail` the dialog shows; a stale-version 409 (it carries `item`) is the reload prompt instead.
+  whose `detail` the dialog shows; a stale-version 409 (`item` but no `inForceCount`) is the reload prompt instead.
 - **Focus.** Buttons are not disabled while a save runs (handlers ignore the press), so focus survives;
   after a move focus returns to that zone's button (or the opposite direction at an end); after a delete
   it goes to the next row's Edit button, or the heading.
