@@ -67,7 +67,7 @@ describe('the contract texts', () => {
       .toBe('Template t-1 is not in this organization\'s library.')
     expect(CAST_MESSAGES.seedLifecycle).toBe(
       'Casts can be seeded while the exercise is in build or staged. Once it is live, add '
-      + 'personas one at a time with Create persona.',
+      + 'personas one at a time with New persona.',
     )
     expect(CAST_MESSAGES.seedArchivedCast).toBe('This cast is archived. Restore it before seeding.')
     expect(CAST_MESSAGES.unknownField('x'))

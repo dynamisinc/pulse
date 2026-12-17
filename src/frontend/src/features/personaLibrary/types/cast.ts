@@ -45,6 +45,7 @@ export interface CastBody {
 /** Why a member was not created. The words the server sends and the preview shows. */
 export const SKIP_ALREADY_IN_EXERCISE = 'already in this exercise'
 export const SKIP_TEMPLATE_ARCHIVED = 'template archived'
+export const SKIP_TEMPLATE_NOT_CREATED = 'template could not be created'
 
 export interface SeedCreated {
   readonly personaId: string

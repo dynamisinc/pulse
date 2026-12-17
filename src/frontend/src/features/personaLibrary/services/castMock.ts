@@ -77,7 +77,7 @@ export const CAST_MESSAGES = {
   /** 409 on seed, verbatim from the contract. */
   seedLifecycle:
     'Casts can be seeded while the exercise is in build or staged. Once it is live, add personas '
-    + 'one at a time with Create persona.',
+    + 'one at a time with New persona.',
   /** 409 on seed, verbatim from the contract. */
   seedArchivedCast: 'This cast is archived. Restore it before seeding.',
   seedBody: 'The request body must be a JSON object with castId and includeInAiCast.',

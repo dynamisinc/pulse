@@ -123,7 +123,9 @@ describe('the dialog', () => {
     const user = userEvent.setup()
     const dialog = await openDialog(user)
     const select = await within(dialog).findByTestId('seed-cast-select')
-    await waitFor(() => expect(within(select).queryByText(/Fairhaven baseline/)).toBeInTheDocument())
+    await waitFor(() => {
+      expect(within(select).queryByText(/Fairhaven baseline/)).toBeInTheDocument()
+    })
     expect(within(select).queryByText(/Mixed/)).not.toBeInTheDocument()
   })
 
@@ -141,6 +143,7 @@ describe('the dialog', () => {
     expect(screen.getByTestId('seed-result-created')).toHaveTextContent(`Seed ${'seedfresh'} (@seedfresh)`)
     expect(screen.getByTestId('seed-result-skipped')).toHaveTextContent('@seedgone: template archived')
     expect(screen.getByTestId('seed-result-skipped')).toHaveTextContent('already in this exercise')
+    expect(screen.getByTestId('seed-result-summary')).toHaveFocus()
 
     const seedCalls = post.mock.calls.filter(([config]) => config.url === '/staff/personas/seed-cast')
     expect(seedCalls).toHaveLength(1)
@@ -184,6 +187,7 @@ describe('the dialog', () => {
     expect(await within(dialog).findByText(CAST_MESSAGES.seedLifecycle)).toBeInTheDocument()
     expect(within(dialog).queryByTestId('seed-result')).not.toBeInTheDocument()
     expect(steering()).toHaveLength(0)
+    expect(within(dialog).getByTestId('seed-error')).toHaveFocus()
     expect(within(dialog).getByTestId('seed-submit')).toBeEnabled()
   })
 

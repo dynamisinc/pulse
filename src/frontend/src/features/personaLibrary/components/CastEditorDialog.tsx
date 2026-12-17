@@ -71,7 +71,7 @@ function Problem({ message }: { message: string }) {
   )
 }
 
-/** The member a template becomes in the editor (name / handle / archived are what the row needs). */
+/** The member a template becomes in the editor (name, handle, archived: what the row needs). */
 interface DraftMember {
   readonly id: string
   readonly displayName: string
@@ -84,6 +84,12 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
   const editing = cast !== undefined
   const titleId = useId()
   const nameRef = useRef<HTMLInputElement>(null)
+  // The cast as first opened: the member load runs once per open (a parent refetch hands us a new
+  // object of the same id and must not overwrite unsaved edits).
+  const castRef = useRef(cast)
+  const castId = cast?.id
+  // Set by `move` when the moved row's own button gets disabled; consumed after the re-render.
+  const pendingFocus = useRef<string | null>(null)
   const { templates } = usePersonaLibrary({ includeArchived: true })
   const [name, setName] = useState(cast?.name ?? '')
   const [description, setDescription] = useState(cast?.description ?? '')
@@ -102,9 +108,10 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
   useEffect(() => {
-    if (cast === undefined) return undefined
+    const opened = castRef.current
+    if (castId === undefined || opened === undefined) return undefined
     let cancelled = false
-    getCast(cast.id)
+    getCast(castId)
       .then(detail => {
         if (cancelled) return
         const loaded: DraftMember[] = detail.members.map((member: CastMember) => ({
@@ -115,7 +122,7 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
           archived: member.archived,
         }))
         setMembers(loaded)
-        setInitialKey(JSON.stringify([cast.name, cast.description, loaded.map(m => m.id)]))
+        setInitialKey(JSON.stringify([opened.name, opened.description, loaded.map(m => m.id)]))
         setLoadingMembers(false)
       })
       .catch((failure: unknown) => {
@@ -126,7 +133,14 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
     return () => {
       cancelled = true
     }
-  }, [cast])
+  }, [castId])
+
+  useEffect(() => {
+    const testId = pendingFocus.current
+    if (testId === null) return
+    pendingFocus.current = null
+    document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus()
+  }, [members])
 
   const dirty = JSON.stringify([name, description, members.map(m => m.id)]) !== initialKey
   const nameProblem = name.trim() === ''
@@ -152,6 +166,13 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
 
   const move = (index: number, by: -1 | 1) => {
     if (error !== null) setError(null)
+    // Reaching either end disables the button that was just pressed: hand focus to its sibling.
+    const landed = index + by
+    const moved = members[index]
+    if (moved !== undefined && landed >= 0 && landed < members.length) {
+      if (by === -1 && landed === 0) pendingFocus.current = `cast-down-${moved.id}`
+      if (by === 1 && landed === members.length - 1) pendingFocus.current = `cast-up-${moved.id}`
+    }
     setMembers(previous => {
       const target = index + by
       if (target < 0 || target >= previous.length) return previous
@@ -332,6 +353,7 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
                         size="small"
                         disabled={saving || index === 0}
                         aria-label={`Move ${member.displayName} up`}
+                        data-testid={`cast-up-${member.id}`}
                         onClick={() => move(index, -1)}
                         startIcon={<FontAwesomeIcon icon={faArrowUp} />}
                         sx={{ fontSize: 12 }}
@@ -342,6 +364,7 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
                         size="small"
                         disabled={saving || index === members.length - 1}
                         aria-label={`Move ${member.displayName} down`}
+                        data-testid={`cast-down-${member.id}`}
                         onClick={() => move(index, 1)}
                         startIcon={<FontAwesomeIcon icon={faArrowDown} />}
                         sx={{ fontSize: 12 }}
@@ -353,7 +376,9 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
                         disabled={saving}
                         aria-label={`Remove ${member.displayName} from the cast`}
                         data-testid={`cast-remove-${member.id}`}
-                        onClick={() => setMembers(previous => previous.filter(m => m.id !== member.id))}
+                        onClick={() => {
+                          setMembers(previous => previous.filter(m => m.id !== member.id))
+                        }}
                         startIcon={<FontAwesomeIcon icon={faTrashCan} />}
                         sx={{ fontSize: 12 }}
                       >
@@ -451,7 +476,9 @@ function CastEditorForm({ cast, onClose, onSaved }: CastEditorDialogProps) {
             type="submit"
             disabled={saving || loadingMembers}
             data-testid="cast-save"
-            startIcon={<FontAwesomeIcon icon={saving ? faCircleNotch : faFloppyDisk} spin={saving} />}
+            startIcon={
+              <FontAwesomeIcon icon={saving ? faCircleNotch : faFloppyDisk} spin={saving} />
+            }
           >
             {saving ? 'Saving…' : 'Save cast'}
           </CobraPrimaryButton>

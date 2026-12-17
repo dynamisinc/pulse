@@ -20,7 +20,7 @@
  * Seeding never edits an existing persona (add-missing-only; staff edits win).
  */
 
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Checkbox,
@@ -68,6 +68,17 @@ export function SeedFromCastDialog({ onClose, onSeeded }: SeedFromCastDialogProp
   const [detailError, setDetailError] = useState<string | undefined>(undefined)
   const [includeInAiCast, setIncludeInAiCast] = useState(false)
   const [result, setResult] = useState<SeedResult | null>(null)
+
+  // After Seed the control that had focus is gone (form unmounted / button disabled): focus moves
+  // to the result summary on success, to the error message on failure.
+  const resultRef = useRef<HTMLElement>(null)
+  const errorRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (result !== null) resultRef.current?.focus()
+  }, [result])
+  useEffect(() => {
+    if (error !== undefined) errorRef.current?.focus()
+  }, [error])
 
   const available = casts.filter(cast => !cast.archived)
 
@@ -199,7 +210,10 @@ export function SeedFromCastDialog({ onClose, onSeeded }: SeedFromCastDialogProp
                         data-testid={`seed-preview-${row.member.id}`}
                         sx={{ gap: 0.75, alignItems: 'center', fontSize: 13 }}
                       >
-                        <FontAwesomeIcon icon={row.skipReason === undefined ? faPlus : faBan} aria-hidden />
+                        <FontAwesomeIcon
+                          icon={row.skipReason === undefined ? faPlus : faBan}
+                          aria-hidden
+                        />
                         <span>{row.member.displayName} (@{row.member.handle})</span>
                         <span>
                           {row.skipReason === undefined ? 'will create' : `will skip: ${row.skipReason}`}
@@ -229,7 +243,12 @@ export function SeedFromCastDialog({ onClose, onSeeded }: SeedFromCastDialogProp
             <Box role="status" aria-live="polite" data-testid="seed-result">
               <Stack direction="row" sx={{ gap: 0.75, alignItems: 'center' }}>
                 <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
-                <Typography sx={{ fontWeight: 700 }} data-testid="seed-result-summary">
+                <Typography
+                  ref={resultRef}
+                  tabIndex={-1}
+                  sx={{ fontWeight: 700, outline: 'none' }}
+                  data-testid="seed-result-summary"
+                >
                   Created {result.created.length}, skipped {result.skipped.length}.
                 </Typography>
               </Stack>
@@ -256,7 +275,13 @@ export function SeedFromCastDialog({ onClose, onSeeded }: SeedFromCastDialogProp
             </Box>
           )}
 
-          <Box role="alert" data-testid="seed-error">
+          <Box
+            ref={errorRef}
+            tabIndex={-1}
+            role="alert"
+            sx={{ outline: 'none' }}
+            data-testid="seed-error"
+          >
             {error !== undefined ? (
               <Stack
                 direction="row"
@@ -278,7 +303,9 @@ export function SeedFromCastDialog({ onClose, onSeeded }: SeedFromCastDialogProp
             disabled={busy || shown === null}
             data-testid="seed-submit"
             onClick={() => void submit()}
-            startIcon={<FontAwesomeIcon icon={busy ? faCircleNotch : faUsersRectangle} spin={busy} />}
+            startIcon={
+              <FontAwesomeIcon icon={busy ? faCircleNotch : faUsersRectangle} spin={busy} />
+            }
           >
             {busy ? 'Seeding…' : 'Seed personas'}
           </CobraPrimaryButton>

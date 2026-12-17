@@ -484,7 +484,7 @@ never overwritten, and seeding the same cast again is safe: everything that is a
 Seeding is available while the exercise is in **build** or **staged**. In any other state the button is disabled
 and Pulse says so; once the exercise is live, add personas one at a time with **New persona**. If the exercise
 changes state while the dialog is open, Pulse refuses with "Casts can be seeded while the exercise is in build
-or staged. Once it is live, add personas one at a time with Create persona." and creates nothing. An archived cast
+or staged. Once it is live, add personas one at a time with New persona." and creates nothing. An archived cast
 is refused too: "This cast is archived. Restore it before seeding."
 
 ### To save a persona to the library

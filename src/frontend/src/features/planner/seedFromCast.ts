@@ -38,8 +38,9 @@ export function previewSeed(
   }))
 }
 
-/** Lifecycle states in which a cast may be seeded (story 02, Tom's decision 3). */
-const SEEDABLE_STATES: readonly string[] = ['build', 'staged']
+/** Lifecycle states in which a cast may be seeded (story 02, Tom's decision 3;
+ * legacy `scheduled` is build to the server). */
+const SEEDABLE_STATES: readonly string[] = ['build', 'scheduled', 'staged']
 
 /**
  * Why "Seed from cast" is unavailable, in words, or `undefined` when it is available. An unknown
