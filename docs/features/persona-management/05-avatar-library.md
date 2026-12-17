@@ -1,6 +1,6 @@
 # Story: Bundled avatar library + upload
 
-**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** In Progress
+**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Complete (PR #973)
 **Requirements:** COR-024  ·  **Design decisions:** R-004 (interim treatment)  ·  **Issue:** #57
 
 ## Context

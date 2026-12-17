@@ -15,6 +15,10 @@ using Pulse.WebApi.Features.Identity.Roster;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
+using Pulse.Core.Features.Generation.Models;
+using Pulse.Core.Features.ReactionLoop.Models;
+using Pulse.WebApi.Features.EngineRuntime;
 using Xunit;
 
 /// <summary>
@@ -98,6 +102,49 @@ public sealed class RosterServiceTests
 
         var humans = accounts.Select(a => ParticipantSessionRequests.For(a, world.ExerciseId).ActingHumanId).ToList();
         humans.Should().OnlyHaveUniqueItems("COR-018: two people on one org persona are two acting humans");
+    }
+
+    [RequiresDockerFact]
+    public async Task Import_AndAdd_BindingACastableOrgPersona_TakeItOutOfTheAiCast_WarnOnce_AndAudit()
+    {
+        // #971: a participant now posts as the persona, so the AI must stop. Seeded personas are castable (default).
+        var world = await RosterSeed.ExerciseAsync(_fixture);
+        var importedId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoEM", "org");
+        var addedId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoPIO", "org");
+        var loops = new ReactionLoopRegistry();
+        var registration = PersonaCastTestLoops.Registration(
+            world.ExerciseId,
+            new EnginePersona(importedId, new PersonaDossier { Handle = "FulcoEM", DisplayName = "FulcoEM", Type = PersonaType.Agency }),
+            new EnginePersona(addedId, new PersonaDossier { Handle = "FulcoPIO", DisplayName = "FulcoPIO", Type = PersonaType.Agency }));
+        loops.Register(registration);
+
+        await using (var harness = RosterHarness.Create(_fixture, world.ExerciseId, world.StaffSession, loops: loops))
+        {
+            var report = (await harness.Service.ImportAsync(
+                Header + "Ana Lima,Fulco EM,,,@fulcoem,\nBo Diaz,Fulco EM,,,@fulcoem,", dryRun: false)).Report!;
+
+            report.Rows.Should().HaveCount(2).And.OnlyContain(r => r.Status == RosterRowStatuses.Created);
+            var warning = PersonaAdminMessages.CastRemovedByBinding("FulcoEM");
+            report.Rows.Count(r => r.Message != null && r.Message.Contains(warning, StringComparison.Ordinal))
+                .Should().Be(1, "the first row that binds the persona says so; the second finds it already out");
+
+            var added = await harness.Service.AddAsync(new RosterRowWrite { Name = "Cy Park", PersonaHandle = "@FulcoPIO" });
+            added.Outcome.Should().Be(RosterOutcome.Ok);
+            added.Entry!.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding("FulcoPIO"));
+        }
+
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == importedId || p.InstanceId == addedId,
+            "the running loop stops voicing both bound personas at once");
+
+        await using var db = _fixture.CreateContext();
+        foreach (var personaId in new[] { importedId, addedId })
+        {
+            (await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == personaId)).Castable.Should().BeFalse();
+            var audits = await PersonaCastTestLoops.ReadCastAuditsAsync(db, personaId);
+            audits.Should().ContainSingle();
+            PersonaCastTestLoops.ReasonOf(audits[0]).Should().Be(PersonaCastSwitch.ReasonBinding);
+            audits[0].ActorPersonId.Should().Be(world.StaffUserId, "the staff user who ran the roster write");
+        }
     }
 
     [RequiresDockerFact]
@@ -227,7 +274,9 @@ public sealed class RosterServiceTests
                 Header + "Riley Chen-Ng,Fulco Fire Dept,,,FulcoPIO,rchen", dryRun: false)).Report!.Rows.Single();
 
             row.Status.Should().Be(RosterRowStatuses.Updated);
-            row.Message.Should().Be("agency, name changed; persona bound to @FulcoPIO.");
+            // #971: FulcoPIO is castable (the default), so binding it takes it out of the AI cast and the row says so.
+            row.Message.Should().Be(
+                "agency, name changed; persona bound to @FulcoPIO. " + PersonaAdminMessages.CastRemovedByBinding("FulcoPIO"));
         }
 
         await using var read = Read(world.ExerciseId);

@@ -395,9 +395,11 @@ function RosterPageBody({
     setFilter('')
     rowFocusCounter.current += 1
     setRowFocus({ participantId: entry.id, token: rowFocusCounter.current })
+    // #971: the add can also take an org persona out of the AI cast; say so after the success line.
+    const warnings = entry.warnings?.length ? ` ${entry.warnings.join(' ')}` : ''
     announce({
       tone: 'success',
-      message: `Added ${entry.name}. Their sign-in name is ${entry.signInName}.`,
+      message: `Added ${entry.name}. Their sign-in name is ${entry.signInName}.${warnings}`,
     })
   }
 

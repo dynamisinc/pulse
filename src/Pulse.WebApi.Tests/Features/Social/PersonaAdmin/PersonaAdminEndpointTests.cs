@@ -72,7 +72,8 @@ public sealed class PersonaAdminEndpointTests
         body.GetProperty("kind").GetString().Should().Be("org");
         body.GetProperty("personaType").GetString().Should().Be("agency", "the staff shape keeps the archetype");
         body.GetProperty("exerciseId").GetString().Should().Be(exercise.Id.ToString());
-        PropertyNames(body).Should().NotContain("castable").And.NotContain("avatarMediaId").And.NotContain("bannerMediaId");
+        body.GetProperty("castable").GetBoolean().Should().Be(before.Castable, "the staff shape carries the switch's state (#971)");
+        PropertyNames(body).Should().NotContain("avatarMediaId").And.NotContain("bannerMediaId");
 
         var after = await _seed.ReadPersonaAsync(personaId);
         after.DisplayName.Should().Be("Kestrel County EM");
@@ -379,7 +380,7 @@ public sealed class PersonaAdminEndpointTests
         seenByStaff.GetProperty("displayName").GetString().Should().Be("Kestrel County EM");
         seenByStaff.GetProperty("avatarUrl").GetString().Should().Be(FakeMediaUrlSigner.UrlFor(avatar));
         seenByStaff.GetProperty("personaType").GetString().Should().Be("agency");
-        PropertyNames(seenByStaff).Should().NotContain("castable");
+        PropertyNames(seenByStaff).Should().Contain("castable", "the staff shape carries the switch's state (#971)");
     }
 
     [RequiresDockerFact]

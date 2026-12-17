@@ -302,6 +302,17 @@ address the org admin types. **An org admin can set a legacy person's email to a
 the link, even with a mailer configured. Org admins already control everyone in their organization (Tom's principle on
 #849), so this is accepted. The planner guide tells admins to check the address.
 
+## Demo reset and the AI cast (#971)
+
+Binding a persona to a participant or PIO now takes it out of the AI cast (`Castable = false`, audited as
+`org.persona.castable-changed` with reason `binding`), so the AI never posts as someone a person is posting as. The
+roster, `POST /api/ops/bind-participant-persona` and `POST /api/ops/bootstrap-exercise` all do this and return a
+warning: "@{handle} was taken out of the AI cast because a participant now posts as it."
+
+`scripts/uat/Reset-DemoState.ps1` re-binds the PIO to `@KestrelCoEM`, so after a reset `@KestrelCoEM` is **out of
+the AI cast**. That is intended: the PIO posts as it, and the starter storyline's silence test still waits for its
+official statement. The reset output's `personasCastableClosed` is always 0 now; the seed no longer closes anything.
+
 ## Timeout auto-send (swamped mode): single instance only
 
 `uat` authorizes timeout auto-send (`generationTimeoutAutoSendAuthorized = true` in

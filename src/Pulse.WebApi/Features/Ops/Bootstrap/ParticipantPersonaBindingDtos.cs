@@ -96,6 +96,13 @@ public sealed class BindParticipantPersonaResponseDto
     [JsonPropertyName("changed")]
     public required bool Changed { get; init; }
 
+    /// <summary>
+    /// Plain-words warnings about what the bind also did, e.g. that the persona was taken out of the AI cast because a
+    /// participant now posts as it (persona-management 07, #971). Always present; empty when there is nothing to say.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    public required IReadOnlyList<string> Warnings { get; init; }
+
     /// <summary>Builds the response from a bound service result.</summary>
     /// <param name="result">The binding result (must be a bound outcome).</param>
     /// <returns>The response DTO.</returns>
@@ -119,6 +126,7 @@ public sealed class BindParticipantPersonaResponseDto
                 "A bound persona-binding result must carry a persona handle."),
             PreviousPersonaId = result.PreviousPersonaId?.ToString(),
             Changed = result.Changed,
+            Warnings = result.Warnings,
         };
     }
 }

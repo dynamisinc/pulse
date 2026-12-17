@@ -289,6 +289,13 @@ export interface StaffPersona extends Persona {
    * render). Absent reads as false.
    */
   readonly archived?: boolean
+  /**
+   * Engine cast toggle (#971): true when the AI engine may post as this persona (ambient chatter
+   * and storyline bursts). OPTIONAL: an older backend omits it, and the console then hides the
+   * "Include in AI cast" switch. STAFF-ONLY (XC-002): never on a participant DTO, so
+   * `toParticipantPersona` drops it.
+   */
+  readonly castable?: boolean
 }
 
 /**

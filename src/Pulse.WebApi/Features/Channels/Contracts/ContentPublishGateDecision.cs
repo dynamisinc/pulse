@@ -6,7 +6,10 @@ namespace Pulse.WebApi.Features.Channels.Contracts;
 /// <summary>The action a gate is asked about.</summary>
 public sealed record PublishContext
 {
-    /// <summary>The publish action: <see cref="Publish"/> or <see cref="Schedule"/>.</summary>
+    /// <summary>
+    /// The action: <see cref="Publish"/> or <see cref="Schedule"/> for an <see cref="IContentPublishGate"/>,
+    /// <see cref="Restore"/> for an <see cref="IContentRestoreGate"/>.
+    /// </summary>
     public required string Action { get; init; }
 
     /// <summary>The caller's origin (<see cref="ChannelVocabulary.ContentOrigins"/>).</summary>
@@ -20,6 +23,9 @@ public sealed record PublishContext
 
     /// <summary>The <c>schedule</c> action literal.</summary>
     public const string Schedule = "schedule";
+
+    /// <summary>The <c>restore</c> action literal (an <see cref="IContentRestoreGate"/> only).</summary>
+    public const string Restore = "restore";
 }
 
 /// <summary>A gate's decision.</summary>

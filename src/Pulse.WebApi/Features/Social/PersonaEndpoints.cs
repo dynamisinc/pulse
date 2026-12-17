@@ -329,11 +329,11 @@ public sealed class PersonaResponseDto
 /// same staff-reads-its-own-world justification <c>StaffPostDto</c> uses for retaining post provenance.
 /// </summary>
 /// <remarks>
-/// Carries no operator/session/attribution field either (XC-002) and never
-/// <see cref="Persona.Castable"/> — this type widens the participant shape by exactly SIX authoring fields,
-/// deliberately, and nothing else: <c>personaType</c>, <c>imitatesPersonaId</c> (DF-49, story 33), the
-/// <c>createdByStaff</c> boolean (persona-management 03), and <c>voiceNotes</c>, <c>backstory</c> and the
-/// <c>archived</c> boolean (persona-management 01, #53).
+/// Carries no operator/session/attribution field either (XC-002) — this type widens the participant shape by exactly
+/// SEVEN authoring fields, deliberately, and nothing else: <c>personaType</c>, <c>imitatesPersonaId</c> (DF-49, story
+/// 33), the <c>createdByStaff</c> boolean (persona-management 03), <c>voiceNotes</c>, <c>backstory</c> and the
+/// <c>archived</c> boolean (persona-management 01, #53), and the <c>castable</c> boolean (persona-management 07, #971:
+/// the "Include in AI cast" switch). The participant shape never carries <see cref="Persona.Castable"/>.
 /// </remarks>
 public sealed class StaffPersonaResponseDto
 {
@@ -459,8 +459,15 @@ public sealed class StaffPersonaResponseDto
     public required bool Archived { get; init; }
 
     /// <summary>
+    /// <c>true</c> when the AI engine may voice this persona (#971; <see cref="Data.Entities.Persona.Castable"/>), the
+    /// state of the "Include in AI cast" switch. Staff world only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("castable")]
+    public required bool Castable { get; init; }
+
+    /// <summary>
     /// Projects a persisted <see cref="Data.Entities.Persona"/> to the staff shape — the participant fields
-    /// plus the authoring archetype and the imitated persona. Never projects <see cref="Data.Entities.Persona.Castable"/>.
+    /// plus the authoring fields, including <see cref="Data.Entities.Persona.Castable"/> (#971).
     /// </summary>
     /// <param name="persona">The full persona entity to project.</param>
     /// <param name="inboundFollowEdges">The persona's REAL inbound follow-edge count in the caller's exercise scope.</param>
@@ -503,6 +510,7 @@ public sealed class StaffPersonaResponseDto
             VoiceNotes = persona.VoiceNotes,
             Backstory = persona.Backstory,
             Archived = persona.ArchivedAt is not null,
+            Castable = persona.Castable,
         };
     }
 }

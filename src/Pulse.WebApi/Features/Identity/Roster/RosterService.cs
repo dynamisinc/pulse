@@ -7,6 +7,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Staff;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The staff-only roster writes (story 02, COR-011, COR-018): <c>POST /api/staff/roster/import</c> (a CSV, per row,
@@ -62,6 +63,7 @@ public sealed class RosterService
     private readonly RosterLinkDtoFactory _linkDtoFactory;
     private readonly TimeProvider _timeProvider;
     private readonly IExerciseClock? _exerciseClock;
+    private readonly PersonaCastSwitch _castSwitch;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The request's persistence context (central exercise filter and write guard).</param>
@@ -71,6 +73,7 @@ public sealed class RosterService
     /// <param name="linkIssuer">Gives each new participant a link (story 03's issuer; story 01's null default issues none).</param>
     /// <param name="linkDtoFactory">Projects a new participant's link state.</param>
     /// <param name="timeProvider">The server clock, read once per operation.</param>
+    /// <param name="castSwitch">Takes a newly bound org persona out of the AI cast (persona-management 07, #971).</param>
     /// <param name="exerciseClock">The native exercise clock for scenario time, when the host has one.</param>
     public RosterService(
         PulseDbContext dbContext,
@@ -80,6 +83,7 @@ public sealed class RosterService
         IParticipantLinkIssuer linkIssuer,
         RosterLinkDtoFactory linkDtoFactory,
         TimeProvider timeProvider,
+        PersonaCastSwitch castSwitch,
         IExerciseClock? exerciseClock = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -89,6 +93,7 @@ public sealed class RosterService
         ArgumentNullException.ThrowIfNull(linkIssuer);
         ArgumentNullException.ThrowIfNull(linkDtoFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(castSwitch);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
@@ -98,6 +103,7 @@ public sealed class RosterService
         _linkDtoFactory = linkDtoFactory;
         _timeProvider = timeProvider;
         _exerciseClock = exerciseClock;
+        _castSwitch = castSwitch;
     }
 
     /// <summary>
@@ -133,6 +139,7 @@ public sealed class RosterService
             var rows = inputs.Select((input, i) => ToReportRow(input.RowNumber, input.Row, outcomes[i])).ToList();
 
             var report = BuildReport(dryRun, rows);
+            // A row that only binds a persona already bound is Unchanged, so nothing to write means no cast change either.
             if (dryRun || (workspace.Created.Count == 0 && workspace.Updated.Count == 0))
             {
                 return RosterImportResult.Ok(report);
@@ -154,6 +161,7 @@ public sealed class RosterService
             try
             {
                 await _dbContext.SaveChangesAsync(cancellationToken);
+                ExcludeLeavingCast(caller, workspace);
                 return RosterImportResult.Ok(report);
             }
             catch (DbUpdateException exception) when (IsUniqueViolation(exception))
@@ -222,8 +230,19 @@ public sealed class RosterService
                 continue;
             }
 
+            ExcludeLeavingCast(caller, workspace);
+
             var (account, persona, link) = created[0];
-            return RosterAddResult.Created(RosterEntryProjection.Create(account, account.Enrollment.Role, persona, _linkDtoFactory.Create(link), liveSessions: 0));
+
+            // #971: the single add has no per-row message, so a cast change (the only message a created row carries) is
+            // reported in the entry's warnings.
+            return RosterAddResult.Created(RosterEntryProjection.Create(
+                account,
+                account.Enrollment.Role,
+                persona,
+                _linkDtoFactory.Create(link),
+                liveSessions: 0,
+                warnings: outcome.Message is { } warning ? [warning] : null));
         }
     }
 
@@ -284,7 +303,7 @@ public sealed class RosterService
 
         var personas = await _dbContext.Personas
             .AsNoTracking()
-            .Select(p => new RosterPersonaRef(p.Id, p.Handle, p.DisplayName, p.Kind, p.ArchivedAt != null))
+            .Select(p => new RosterPersonaRef(p.Id, p.Handle, p.DisplayName, p.Kind, p.ArchivedAt != null, p.Castable))
             .ToListAsync(cancellationToken);
 
         var personasById = personas.ToDictionary(p => p.Id);
@@ -398,7 +417,24 @@ public sealed class RosterService
             }
         }
 
+        // #971: each castable org persona a row bound leaves the AI cast, with its audit record, in this unit of work.
+        var castExercise = new PersonaCastExercise(caller.Facts.OrganizationId, caller.Facts.StoredScenarioTime);
+        foreach (var personaId in workspace.PersonasLeavingCast.Keys)
+        {
+            await _castSwitch.SwitchOffForBindingAsync(
+                caller.ExerciseId, personaId, castExercise, caller.Staff.StaffUserId, cancellationToken);
+        }
+
         return created;
+    }
+
+    /// <summary>After the commit: a running loop stops voicing each persona a row bound (#971).</summary>
+    private void ExcludeLeavingCast(RosterCaller caller, RosterWorkspace workspace)
+    {
+        foreach (var personaId in workspace.PersonasLeavingCast.Keys)
+        {
+            _castSwitch.ExcludeLive(caller.ExerciseId, personaId);
+        }
     }
 
     /// <summary>Inserts the auto citizen persona this request created for <paramref name="participant"/>, if it created one.</summary>

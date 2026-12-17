@@ -79,6 +79,17 @@ public sealed class WeatherZoneCatalog : IWeatherZoneCatalog
         return resolved;
     }
 
+    /// <summary>
+    /// Every LIVE zone slug of the resolved exercise, in ONE query (the central exercise + soft-delete filter), for a caller
+    /// that checks many products at once (the alert converger, story 13 fresh review C-1). Compared ordinally, like
+    /// <see cref="ExistAsync"/>. An unset scope sees none (fail closed).
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The live slugs.</returns>
+    public async Task<IReadOnlySet<string>> LiveSlugsAsync(CancellationToken cancellationToken = default) =>
+        (await _dbContext.WeatherZones.AsNoTracking().Select(zone => zone.Slug).ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
     private static async Task<List<(string Slug, string Name)>> LookupAsync(
         IQueryable<WeatherZone> source,
         HashSet<string> slugs,

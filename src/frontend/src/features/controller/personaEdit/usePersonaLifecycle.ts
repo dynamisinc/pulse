@@ -18,7 +18,8 @@
  *      as active. Only when an `<ActivePersonaProvider>` exists (Settings has none);
  *   3. SAVE TO LIBRARY only: `invalidateTemplates()` so an open library / create dialog lists it;
  *   4. emits exactly ONE `steering_action` `{ action: 'persona_archive' | 'persona_restore' |
- *      'persona_save_template' }`, target `{ persona, id }`: never a name or handle.
+ *      'persona_save_template' | 'persona_cast_toggle' }` (the last also carries `castable`),
+ *      target `{ persona, id }`: never a name or handle.
  *
  * The exercise scope is read OPTIONALLY (the Settings page mounts this hook with the page, and the
  * page's own tests have no scope): with no scope nothing can be attributed to an exercise, so the
@@ -49,9 +50,14 @@ import {
   archivePersona,
   restorePersona,
   savePersonaToLibrary,
+  setPersonaCastable,
 } from './personaLifecycleService'
 
-export type PersonaLifecycleAction = 'persona_archive' | 'persona_restore' | 'persona_save_template'
+export type PersonaLifecycleAction =
+  | 'persona_archive'
+  | 'persona_restore'
+  | 'persona_save_template'
+  | 'persona_cast_toggle'
 
 export interface UsePersonaLifecycleResult {
   /** Archives `persona`; `true` when the server accepted it. */
@@ -59,6 +65,12 @@ export interface UsePersonaLifecycleResult {
   restore(persona: Pick<StaffPersona, 'id'>): Promise<boolean>
   /** Saves `persona` to the library; resolves with the new template, `undefined` on failure. */
   saveToLibrary(persona: Pick<StaffPersona, 'id'>): Promise<PersonaLibraryTemplate | undefined>
+  /**
+   * Engine cast toggle (#971): sets whether the AI may post as `persona`; `true` when the server
+   * accepted it. Emits one `steering_action` `persona_cast_toggle` `{ action, castable }` on
+   * success only, and refreshes the staff persona reads.
+   */
+  setCastable(persona: Pick<StaffPersona, 'id'>, castable: boolean): Promise<boolean>
   readonly busy: boolean
   /** The last failure's sentence, verbatim for a 400 / 409; `undefined` for none. */
   readonly error: string | undefined
@@ -87,7 +99,11 @@ export function usePersonaLifecycle(): UsePersonaLifecycleResult {
   const inFlightRef = useRef(false)
 
   const emit = useCallback(
-    (action: PersonaLifecycleAction, personaId: string) => {
+    (
+      action: PersonaLifecycleAction,
+      personaId: string,
+      extra?: Readonly<Record<string, boolean>>,
+    ) => {
       if (exerciseId === undefined || timeZone === undefined || identity === null) {
         console.warn(`usePersonaLifecycle: no exercise scope, so ${action} telemetry was skipped`)
         return
@@ -102,7 +118,7 @@ export function usePersonaLifecycle(): UsePersonaLifecycleResult {
           scenarioTime: scenarioNow().toISOString(),
           timeZone,
           target: { entityType: 'persona', entityId: personaId },
-          payload: { action },
+          payload: { action, ...extra },
         })
       } catch (failure) {
         console.error('usePersonaLifecycle: telemetry failed', failure)
@@ -118,6 +134,7 @@ export function usePersonaLifecycle(): UsePersonaLifecycleResult {
       action: PersonaLifecycleAction,
       call: () => Promise<T>,
       after: () => void,
+      extra?: Readonly<Record<string, boolean>>,
     ): Promise<{ readonly ok: true; readonly value: T } | { readonly ok: false }> => {
       if (inFlightRef.current) return { ok: false }
       inFlightRef.current = true
@@ -132,7 +149,7 @@ export function usePersonaLifecycle(): UsePersonaLifecycleResult {
             console.error('usePersonaLifecycle: a post-success step failed', failure)
           }
         }
-        emit(action, personaId)
+        emit(action, personaId, extra)
         return { ok: true, value }
       } catch (failure) {
         const problem = toPersonaEditError(failure)
@@ -173,7 +190,18 @@ export function usePersonaLifecycle(): UsePersonaLifecycleResult {
     },
     [run],
   )
+  const setCastable = useCallback(
+    async (persona: Pick<StaffPersona, 'id'>, castable: boolean) =>
+      (await run(
+        persona.id,
+        'persona_cast_toggle',
+        () => setPersonaCastable(persona.id, castable),
+        () => undefined,
+        { castable },
+      )).ok,
+    [run],
+  )
   const clearError = useCallback(() => setError(undefined), [])
 
-  return { archive, restore, saveToLibrary, busy, error, clearError }
+  return { archive, restore, saveToLibrary, setCastable, busy, error, clearError }
 }

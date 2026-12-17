@@ -18,6 +18,7 @@ using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Story login/05 (Tier-2) integration tests for <see cref="BootstrapService"/> against REAL SQL Server
@@ -52,7 +53,8 @@ public sealed class BootstrapServiceTests
             Options.Create(new DynamisIdentityProviderOptions { Accounts = new List<DynamisStaffAccount>(allowlist) }),
             _sharedHasher,
             _participantHasher,
-            new OpsPersonaResolver(context));
+            new OpsPersonaResolver(context),
+            new PersonaCastSwitch(context, TimeProvider.System));
 
     [RequiresDockerFact]
     public async Task Bootstrap_EmptyDatabase_CreatesHostBoundLiveExercise()

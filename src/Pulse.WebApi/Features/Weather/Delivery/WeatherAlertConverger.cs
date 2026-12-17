@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Zones;
 
 /// <summary>
 /// Brings the alert bar in line with the Weather Desk site, one product at a time (weather story 04; fresh-review design aim:
@@ -22,6 +23,12 @@ using Pulse.WebApi.Features.Weather.Read;
 /// headline verbatim, its mapped severity and its expiry. A missing or wrong one is RAISED FIRST; the old ones are cleared
 /// only once the raise worked (fresh-review CR-A), so a failed raise never leaves the product with none.</description></item>
 /// <item><description>A product that is gone (retracted, deleted) carries none.</description></item>
+/// <item><description>A product that names NO live zone carries none, in force or not (story 13 fresh review C-1): the site
+/// lists products only under live zones, so it cannot show it, and the bar follows the site. This covers a product whose
+/// zones were deleted while it was expired and that a backward time jump put back in force, and a publish that committed
+/// around a zone delete. A product naming at least one live zone is unaffected (the site shows it under that zone). The live
+/// slugs are read ONCE per converger (<see cref="WeatherZoneCatalog.LiveSlugsAsync"/>), only when a product would otherwise
+/// carry an alert.</description></item>
 /// <item><description>A product the site shows but not in force (superseded, cancelled, expired) carries none, except that a
 /// superseded product keeps its alert while any product on its supersession path to the in-force head still lacks the one it
 /// should carry (CR-1, along the whole chain: <see cref="HoldForAsync"/>; a stale watch is better than an empty bar).</description></item>
@@ -49,6 +56,10 @@ internal sealed partial class WeatherAlertConverger
     // The exercise's active weather alerts by source product, when preloaded for a sweep (one read per exercise per sweep);
     // null: each product reads its own.
     private Dictionary<Guid, List<ActiveAlert>>? _active;
+
+    // The exercise's live zone slugs, read once per converger (one per sweep per exercise, one per lifecycle change) on
+    // first need; null until then.
+    private IReadOnlySet<string>? _liveZones;
 
     /// <summary>Creates a converger for one unit of work.</summary>
     /// <param name="db">The scope's context (its exercise already set).</param>
@@ -278,7 +289,7 @@ internal sealed partial class WeatherAlertConverger
         if (!WeatherSiteResolver.IsInForce(link)
             || snapshot.Rows.FirstOrDefault(candidate => candidate.Id == id) is not { } row
             || Read(row.PayloadJson) is not { } product
-            || WeatherDeliveryRules.DesiredAlert(product, now) is not { } desired)
+            || await DesiredAlertAsync(product, now) is not { } desired)
         {
             return false;
         }
@@ -314,7 +325,7 @@ internal sealed partial class WeatherAlertConverger
         if (!gone && resolved is not null && row is not null
             && WeatherSiteResolver.IsInForce(resolved) && Read(row.PayloadJson) is { } product)
         {
-            desired = WeatherDeliveryRules.DesiredAlert(product, now);
+            desired = await DesiredAlertAsync(product, now);
         }
 
         var active = _active is null
@@ -362,6 +373,21 @@ internal sealed partial class WeatherAlertConverger
         }
 
         return outcome == Outcome.Settled && clearedAny ? Outcome.Cleared : outcome;
+    }
+
+    /// <summary>
+    /// The alert an in-force product should carry: story 04's <see cref="WeatherDeliveryRules.DesiredAlert"/>, and none when
+    /// the product names no live zone (C-1: the site cannot show it). The live slugs are read on first need, then reused.
+    /// </summary>
+    private async Task<WeatherDesiredAlert?> DesiredAlertAsync(WeatherProductPayload product, DateTimeOffset? now)
+    {
+        if (WeatherDeliveryRules.DesiredAlert(product, now) is not { } desired)
+        {
+            return null;
+        }
+
+        _liveZones ??= await new WeatherZoneCatalog(_db).LiveSlugsAsync(CancellationToken.None);
+        return product.ZoneSlugs.Any(_liveZones.Contains) ? desired : null;
     }
 
     /// <summary>The active alert that already is exactly the desired one, or null.</summary>

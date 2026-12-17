@@ -82,7 +82,9 @@ public interface IContentPublishService
     /// <param name="id">The content item id.</param>
     /// <param name="caller">The authenticated caller.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The outcome and the item.</returns>
+    /// <returns>
+    /// The outcome (including <see cref="ContentPublishOutcome.Held"/> from an <see cref="IContentRestoreGate"/>) and the item.
+    /// </returns>
     Task<ContentPublishResult> RestoreAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -123,7 +125,10 @@ public enum ContentPublishOutcome
     /// <summary>Field or payload validation failed (400); see <see cref="ContentPublishResult.Errors"/>.</summary>
     Invalid,
 
-    /// <summary>An <see cref="IContentPublishGate"/> held the publish (409 <c>held</c>); state unchanged.</summary>
+    /// <summary>
+    /// An <see cref="IContentPublishGate"/> held the publish or schedule, or an <see cref="IContentRestoreGate"/> held the
+    /// restore (409 <c>held</c>); state unchanged.
+    /// </summary>
     Held,
 }
 

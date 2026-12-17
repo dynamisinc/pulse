@@ -169,3 +169,37 @@ kind, a response for another permalink or a payload that fails its guard is neve
 - **Mock mode.** `mocks/weatherContentMock.ts` registers the permalinks the site fixtures link to with
   the channels mock's permalink-only registry (`registerMockPermalinkContent`, additive).
 - Known limit: a soft-deleted zone's name cannot be recovered client-side (slug-derived fallback).
+
+## Staff zone admin (story 13, WX-004)
+`staff/zones/`: the controller's panel over story 02's zone API (`GET /weather/zones/staff`, `POST`,
+`PUT /{id}`, `DELETE /{id}?version=`). `ZoneAdminPanel` lists zones in order (name, slug, kind, default
+as icon + text) and, for a controller (`useCanControl`), adds, edits, moves up/down (buttons, never
+drag), makes default and deletes behind one confirmation; other roles see the list only. There is no
+reorder or default route: both are a PUT carrying `sortOrder` / `isDefault`, and a move rewrites only
+the zones whose order changes. The slug is set when adding and is read-only afterwards (the server
+refuses a change). Delete is refused while a product is in force in the zone (see below).
+
+- **Reach.** The editors' "add a zone first" prompt has "Manage zones", which opens `ZoneAdminDialog`
+  in the console. `WeatherZoneAdminRoute` is the standalone page, registered as `weather-zones` at
+  `/staff/weather-zones`.
+- **Delete guard (CR-001).** A zone that a product still uses must not be deleted (it would vanish from the
+  site, widget and permalinks while the alert bar still shows the warning). The delete dialog first reads the
+  server's own usage route, `GET /weather/zones/{id}/usage` (`{ count, items: [{ id, headline, status }],
+  truncated }`, the exact rule of the delete guard, so the dialog and the 409 cannot disagree), fresh each
+  open. Any use: "Delete zone" is disabled and the headlines are listed, marked "(draft)" or "(scheduled)". A
+  failed read, or a truncated one that found nothing, refuses too (fail closed). The server's 409 carries
+  `detail`, `item` and `inForceCount`; the dialog shows the `detail`, and a stale-version 409 (`item` but no
+  `inForceCount`) is the reload prompt. After a refusal the dialog's check is refreshed; after a successful
+  delete it is not re-read.
+- **Focus.** Buttons are not disabled while a save runs (handlers ignore the press), so focus survives;
+  after a move focus returns to that zone's button (or the opposite direction at an end); after a delete
+  it goes to the next row's Edit button, or the heading.
+- **Cache.** Every write (and every failed write) invalidates `weatherReadKey(exerciseId)`, the root of
+  the editors' `useStaffZones`, the participant `useZones` and the site reads, so they refresh with no
+  reload. Nothing sends an exercise id (XC-001).
+- **Mock mode.** `mocks/weatherZoneStore.ts` is a stateful zone store behind the mock adapter, keyed by
+  exercise id (`X-Mock-Exercise` header from `withWeatherMock(config, exerciseId)`, default
+  `ex-mock-0001`) and cleared by the session reset. Slug unique, immutable and reserved after delete;
+  version 409 carrying the current zone; one default (the zone losing the flag gets a version bump);
+  delete promotes the next and is refused while the mock timeline (`setMockZoneTimeline`) has a product
+  still using the zone. The site and summary mocks stay fixture-driven and do not read the store.

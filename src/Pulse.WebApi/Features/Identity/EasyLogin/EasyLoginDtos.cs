@@ -213,6 +213,15 @@ public sealed class RosterEntryDto
     /// <summary><c>Account.CreatedAt</c> (ISO-8601).</summary>
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
+
+    /// <summary>
+    /// Plain-words warnings about what adding the participant also did, e.g. that their org persona was taken out of the
+    /// AI cast (persona-management 07, #971). Only on the <c>POST /api/staff/roster</c> response, and omitted when there
+    /// is nothing to say; the roster list never carries it.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Warnings { get; init; }
 }
 
 /// <summary>The roster's feature switches (<c>RosterListDto.capabilities</c>).</summary>

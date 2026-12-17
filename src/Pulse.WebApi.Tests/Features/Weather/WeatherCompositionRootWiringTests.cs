@@ -80,7 +80,11 @@ public sealed class WeatherCompositionRootWiringTests
         services.Count(d => d.ServiceType == typeof(WeatherTimelineService)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherIssueUpdateService)).Should().Be(1);
         services.Where(d => d.ServiceType == typeof(IContentPublishGate)).Select(d => d.ImplementationType)
-            .Should().Equal([typeof(WeatherWarningIbwPublishGate)], "story 05 Gate 1 M-1's gate, registered once");
+            .Should().Equal(
+                [typeof(WeatherWarningIbwPublishGate), typeof(WeatherZonePublishGate)],
+                "story 05 Gate 1 M-1's IBW gate, then story 13's live-zone gate, each registered once, in that order");
+        services.Where(d => d.ServiceType == typeof(IContentRestoreGate)).Select(d => d.ImplementationType)
+            .Should().Equal([typeof(WeatherZonePublishGate)], "story 13's live-zone check on restore, registered once");
         services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate) && d.ServiceType != typeof(IHostedService))
             .Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
     }
@@ -235,13 +239,17 @@ public sealed class WeatherCompositionRootWiringTests
     }
 
     [Fact]
-    public void ProgramCs_HandsTheFunnelTheWarningIbwGate_Once()
+    public void ProgramCs_HandsTheFunnelTheIbwAndLiveZoneGates_Once()
     {
         using var factory = new WiringProbeFactory();
         using var scope = factory.Services.CreateScope();
 
         scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherWarningIbwPublishGate>()
             .Should().ContainSingle("a warning's publish / schedule is held until its IBW is filled in (Gate 1 M-1)");
+        scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherZonePublishGate>()
+            .Should().ContainSingle("a weather item is published or scheduled only while its zones are live (story 13 H-2)");
+        scope.ServiceProvider.GetServices<IContentRestoreGate>().OfType<WeatherZonePublishGate>()
+            .Should().ContainSingle("a weather item is restored only while its zones are live (story 13 cold review)");
     }
 
     /// <summary>Story 05: the staff timeline and issue-update routes, mapped by <c>MapWeather()</c>.</summary>
@@ -288,6 +296,31 @@ public sealed class WeatherCompositionRootWiringTests
         using var response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "{0} {1}: a participant or anonymous caller is refused by the staff filter (an unwired route would 404)", method, path);
+    }
+
+    [Fact]
+    public void ProgramCs_MapsTheZoneUsageRoute_ExactlyOnce_AsAGet()
+    {
+        using var factory = new WiringProbeFactory();
+        var dataSource = factory.Services.GetRequiredService<EndpointDataSource>();
+
+        dataSource.Endpoints
+            .OfType<RouteEndpoint>()
+            .Count(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText, WeatherZoneEndpoints.UsageRoute, StringComparison.OrdinalIgnoreCase)
+                && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") ?? false))
+            .Should().Be(1, "GET {0} must be wired exactly once (MapWeather -> MapWeatherZones)", WeatherZoneEndpoints.UsageRoute);
+    }
+
+    [Fact]
+    public async Task AnAnonymousCallToTheZoneUsageRoute_IsRefused_NeverA404()
+    {
+        using var factory = new WiringProbeFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(new Uri("/api/weather/zones/00000000-0000-0000-0000-000000000001/usage", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the staff filter refuses an anonymous caller (an unwired route would 404)");
     }
 
     /// <summary>Boots the real <c>Program</c> host with a dummy, never-connecting connection string. Overrides nothing else.</summary>

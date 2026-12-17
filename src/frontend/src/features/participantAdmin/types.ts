@@ -85,6 +85,11 @@ export interface RosterEntryDto {
   /** `Account.LastLoginAt`. */
   lastSignInAt?: string
   createdAt: string
+  /**
+   * Only on the `POST /api/staff/roster` (add) answer, when the add changed something else: for
+   * example "@{handle} was taken out of the AI cast because a participant now posts as it." (#971).
+   */
+  warnings?: string[]
 }
 
 /** `GET /api/staff/roster` body. */
