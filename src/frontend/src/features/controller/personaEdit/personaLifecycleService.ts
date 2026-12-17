@@ -8,6 +8,7 @@
  *   POST /api/staff/personas/{id}/archive          200  soft archive (idempotent, XC-010)
  *   POST /api/staff/personas/{id}/restore          200  restore (idempotent)
  *   POST /api/staff/personas/{id}/save-to-library  201  a new library template built from it
+ *   PUT  /api/staff/personas/{id}/castable         200  `{ castable }` -> the staff persona (#971)
  *
  * Gates (server-enforced; the console hides controls it knows will be refused): archive and
  * restore are planner or controller of THIS exercise, read-only denied. Save to library also
@@ -36,6 +37,9 @@ import {
 } from './personaEditService'
 
 export const PERSONA_LIFECYCLE_ERROR_TEXT = {
+  castForbidden:
+    'You are not allowed to change the AI cast in this exercise. Only a planner or controller '
+    + 'assigned to it can, and a read-only session cannot.',
   forbidden:
     'You are not allowed to archive or restore personas in this exercise. Only a planner or '
     + 'controller assigned to it can, and a read-only session cannot.',
@@ -101,4 +105,28 @@ export async function savePersonaToLibrary(id: string): Promise<PersonaLibraryTe
     })
   }
   return template
+}
+
+/**
+ * Engine cast toggle (#971): sets whether the AI may post as the persona. Idempotent. Resolves
+ * with the updated persona when the server sent a readable one. The server's 409 sentences
+ * (bound to a participant / archived) are shown verbatim through `PersonaEditError.message`.
+ */
+export async function setPersonaCastable(
+  id: string,
+  castable: boolean,
+): Promise<StaffPersona | undefined> {
+  try {
+    const response = await api.put<unknown>(
+      `/staff/personas/${encodeURIComponent(id)}/castable`,
+      { castable },
+      {
+        timeout: PERSONA_EDIT_TIMEOUT_MS,
+        ...(USE_MOCK_DATA ? { adapter: personaLifecycleMockAdapter } : {}),
+      },
+    )
+    return parseStaffPersonaResponse(response.data, id)
+  } catch (failure) {
+    throw toLifecycleError(failure, PERSONA_LIFECYCLE_ERROR_TEXT.castForbidden)
+  }
 }

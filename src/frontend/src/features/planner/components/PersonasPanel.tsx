@@ -30,6 +30,13 @@
  * clears the persona from the console's active/recent/pinned state. A link opens the org-level
  * Persona library page.
  *
+ * ## Engine cast toggle (persona-management story 07, #971)
+ * Each row also carries an "Include in AI cast" switch (`PersonaCastToggle`): whether the AI
+ * engine posts as the persona. It states "In AI cast" / "Not in AI cast" in words, is disabled
+ * with a reason for an archived persona, shows the server's refusal beside itself, and hides when
+ * the backend does not send `castable`. The hook emits one
+ * `steering_action` `persona_cast_toggle` per flip.
+ *
  * Successes are announced in a polite `role="status"` region; the dialogs own their own errors.
  */
 
@@ -53,6 +60,7 @@ import CobraStyles from '@/theme/CobraStyles'
 import { useStaffPersonas, type StaffPersona } from '@/features/personas'
 import { useCanEditContent } from '@/features/controller/access/useCanControl'
 import { PersonaCreateButton, PersonaEditDialog } from '@/features/controller/personaEdit'
+import { PersonaCastToggle } from '@/features/controller/personaEdit/PersonaCastToggle'
 import { ArchiveConfirmDialog } from '@/features/controller/personaEdit/ArchiveConfirmDialog'
 import { usePersonaLifecycle } from '@/features/controller/personaEdit/usePersonaLifecycle'
 import { PersonaLibraryLink } from '@/features/personaLibrary/components/PersonaLibraryLink'
@@ -384,6 +392,7 @@ export function PersonasPanel() {
                             Save to library
                           </CobraSecondaryButton>
                         ) : null}
+                        <PersonaCastToggle persona={persona} />
                       </Stack>
                     </td>
                   ) : null}
