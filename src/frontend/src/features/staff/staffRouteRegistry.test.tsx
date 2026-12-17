@@ -157,13 +157,15 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
 
   it('gives the controller more than one surface, so the launcher shows', () => {
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
-    // printable report; 'channel-content' (channels-foundation 17) is content authoring.
+    // printable report; 'channel-content' (channels-foundation 17) is content authoring;
+    // 'weather-zones' (weather 13) is the weather zone admin.
     expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)).toEqual([
       'controller-console',
       'exercise-management',
       'participant-admin',
       'exercise-report',
       'channel-content',
+      'weather-zones',
     ])
   })
 })
@@ -232,9 +234,15 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
   it('offers the mock dashboard in a mock build only', () => {
     const ids = (useMock: boolean) =>
       staffRoutesForRole(buildStaffRouteRegistry(useMock), 'evaluator').map(e => e.id)
-    expect(ids(true))
-      .toEqual(['controller-console', 'evaluator-dashboard', 'exercise-report', 'channel-content'])
-    expect(ids(false)).toEqual(['controller-console', 'exercise-report', 'channel-content'])
+    expect(ids(true)).toEqual([
+      'controller-console',
+      'evaluator-dashboard',
+      'exercise-report',
+      'channel-content',
+      'weather-zones',
+    ])
+    expect(ids(false))
+      .toEqual(['controller-console', 'exercise-report', 'channel-content', 'weather-zones'])
     expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
   })
 })

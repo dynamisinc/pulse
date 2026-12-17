@@ -55,6 +55,7 @@ import {
   faFilePdf,
   faFolderOpen,
   faGear,
+  faMapLocationDot, // weather 13
   faNewspaper,
   faSliders,
   faUsers,
@@ -68,6 +69,7 @@ import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
 import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
 import { ParticipantAdminSurface } from '@/features/participantAdmin'
 import { PlannerWorkspaceRoute } from '@/features/planner'
+import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 
 /**
@@ -207,6 +209,23 @@ const REGISTRY_TABLE = [
     ...CONTENT_AUTHORING_ROUTE,
     icon: faNewspaper,
     element: <ContentAuthoringRoute />,
+  },
+  {
+    // SURFACE #8 (weather 13, #764): the exercise's weather zones (named counties and cities a
+    // product or forecast is issued for). An exercise starts with none, and the product and
+    // forecast editors cannot author without one; their "Add a zone first" prompt opens the same
+    // panel in a dialog. `allowedRoles` mirrors the server's READ gate for `GET /api/weather/zones/staff`
+    // (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the exercise). Every write is
+    // controller-only on the server (`EngineCockpitControllerRoleFilter`) and the panel shows no
+    // mutating control without `useCanControl()`. Nobody's home page.
+    id: 'weather-zones',
+    path: '/staff/weather-zones',
+    label: 'Weather Zones',
+    icon: faMapLocationDot,
+    element: <WeatherZoneAdminRoute />,
+    allowedRoles: ['controller', 'evaluator', 'planner'],
+    group: 'conduct',
+    description: 'Add, rename, reorder and remove the zones weather products are issued for.',
   },
   { // #574 org people directory (org admin only)
     id: 'org-people-directory',
