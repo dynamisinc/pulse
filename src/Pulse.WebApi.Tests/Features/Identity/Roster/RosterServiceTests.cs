@@ -274,7 +274,9 @@ public sealed class RosterServiceTests
                 Header + "Riley Chen-Ng,Fulco Fire Dept,,,FulcoPIO,rchen", dryRun: false)).Report!.Rows.Single();
 
             row.Status.Should().Be(RosterRowStatuses.Updated);
-            row.Message.Should().Be("agency, name changed; persona bound to @FulcoPIO.");
+            // #971: FulcoPIO is castable (the default), so binding it takes it out of the AI cast and the row says so.
+            row.Message.Should().Be(
+                "agency, name changed; persona bound to @FulcoPIO. " + PersonaAdminMessages.CastRemovedByBinding("FulcoPIO"));
         }
 
         await using var read = Read(world.ExerciseId);
