@@ -188,6 +188,7 @@ public sealed partial class PersonaCreateService
         //     warning (logged by the copier), never a failed create. It runs only AFTER every refusal decided up front
         //     (scope, validation, avatar, template, handle pre-check), so none of those 400/409s leaves a copied image.
         var avatarMediaId = normalized.AvatarMediaId;
+        Guid? copiedAvatarId = null;
         if (avatarMediaId is null
             && normalized.TemplateId is { } sourceTemplateId
             && _avatarCopies is not null
@@ -195,6 +196,7 @@ public sealed partial class PersonaCreateService
             && organizationId != Guid.Empty)
         {
             avatarMediaId = await _avatarCopies.CopyTemplateAvatarToExerciseAsync(organizationId, sourceTemplateId, cancellationToken);
+            copiedAvatarId = avatarMediaId;
         }
 
         // 5. One write. The band is resolved by TryNormalize (the caller's, or the type's default).
@@ -229,9 +231,15 @@ public sealed partial class PersonaCreateService
         }
         catch (DbUpdateException ex) when (PersonaAdminQueries.IsHandleUniqueViolation(ex))
         {
-            // A concurrent create took the handle between the check and the write: the same 409, never a 500.
-            // Known gap: a template avatar copied in 4b stays as an unused media row and blob (no media delete exists yet).
+            // A concurrent create took the handle between the check and the write: the same 409, never a 500. The
+            // persona is detached (never re-inserted by a later save on this context), and a template avatar copied in
+            // 4b for it is deleted again, row and blob, best effort (#54: a seed's race skip leaves no orphan image).
             _dbContext.Entry(persona).State = EntityState.Detached;
+            if (copiedAvatarId is { } orphan)
+            {
+                await _avatarCopies!.DiscardExerciseCopyAsync(orphan, cancellationToken);
+            }
+
             return new PersonaSeedWrite(PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle)), null);
         }
 

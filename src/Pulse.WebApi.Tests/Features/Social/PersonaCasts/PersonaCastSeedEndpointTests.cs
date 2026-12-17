@@ -173,7 +173,7 @@ public sealed class PersonaCastSeedEndpointTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await PersonaAdminHttp.ReadMessageAsync(response)).Should().Be(
-            "Casts can be seeded while the exercise is in build or staged. Once it is live, add personas one at a time with Create persona.");
+            "Casts can be seeded while the exercise is in build or staged. Once it is live, add personas one at a time with New persona.");
         (await world.PersonasAsync(exerciseId)).Should().BeEmpty();
         (await world.AuditsAsync(exerciseId, PersonaCastSeedService.AuditKind)).Should().BeEmpty();
     }

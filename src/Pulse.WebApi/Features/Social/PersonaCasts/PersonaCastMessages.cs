@@ -85,7 +85,7 @@ public static class PersonaCastMessages
 
     /// <summary>The contract's lifecycle refusal (409).</summary>
     public const string SeedLifecycleClosed =
-        "Casts can be seeded while the exercise is in build or staged. Once it is live, add personas one at a time with Create persona.";
+        "Casts can be seeded while the exercise is in build or staged. Once it is live, add personas one at a time with New persona.";
 
     /// <summary>The contract's archived-cast refusal (409).</summary>
     public const string SeedCastArchived = "This cast is archived. Restore it before seeding.";
@@ -102,4 +102,13 @@ public static class PersonaCastMessages
 
     /// <summary>The skip reason for a handle already held by a persona of the exercise, archived included (contract text).</summary>
     public const string SkipAlreadyInExercise = "already in this exercise";
+
+    /// <summary>
+    /// The skip reason for a template the persona create rules refuse (a 400: a template authored before a create rule
+    /// tightened). The other members are still created.
+    /// </summary>
+    public const string SkipTemplateNotCreatable = "template could not be created";
+
+    /// <summary>The 409 when a concurrent edit of the same cast won (a member row race, or the row changed under the save).</summary>
+    public const string CastChangedConcurrently = "This cast was changed by someone else. Reload it and try again.";
 }

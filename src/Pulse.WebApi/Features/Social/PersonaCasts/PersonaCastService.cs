@@ -25,6 +25,12 @@ using Pulse.WebApi.Features.Social.PersonaLibrary;
 /// common 409; a race is settled by <see cref="NameIndexName"/>, whose violation maps to the same 409, never a 500.
 /// </para>
 /// <para>
+/// <b>Concurrent edits.</b> Two edits of one cast racing on its membership (both adding a template: the
+/// <see cref="MemberKeyName"/> primary key; one removing a member row the other already removed: a concurrency failure),
+/// or an archive / restore whose row changed under the save, answer 409
+/// <see cref="PersonaCastMessages.CastChangedConcurrently"/>, never a 500. Nothing of the losing edit is written.
+/// </para>
+/// <para>
 /// <b>No XC-004 event.</b> A cast lives outside every exercise (like a template); each write leaves an operational log
 /// line with ids only.
 /// </para>
@@ -33,6 +39,9 @@ public sealed partial class PersonaCastService
 {
     /// <summary>The per-organization unique name index (migration <c>PersonaCasts</c>).</summary>
     public const string NameIndexName = "IX_PersonaCasts_OrganizationId_Name";
+
+    /// <summary>The member table's primary key, <c>(CastId, PersonaTemplateId)</c> (migration <c>PersonaCasts</c>).</summary>
+    public const string MemberKeyName = "PK_PersonaCastMembers";
 
     private readonly PulseDbContext _dbContext;
     private readonly TimeProvider _timeProvider;
@@ -143,14 +152,9 @@ public sealed partial class PersonaCastService
             new PersonaCastMember { CastId = cast.Id, PersonaTemplateId = templateId, Order = order }));
 
         _dbContext.PersonaCasts.Add(cast);
-        if (!await TrySaveAsync(cancellationToken))
+        if (await TrySaveAsync(cancellationToken) is not SaveFailure.None)
         {
-            _dbContext.Entry(cast).State = EntityState.Detached;
-            foreach (var member in cast.Members)
-            {
-                _dbContext.Entry(member).State = EntityState.Detached;
-            }
-
+            // A new cast's members cannot collide with another edit, so the only conflict here is the name race.
             return PersonaCastResult.Conflict(PersonaCastMessages.NameTaken(input.Name));
         }
 
@@ -216,9 +220,14 @@ public sealed partial class PersonaCastService
         if (changed)
         {
             cast.UpdatedAt = _timeProvider.GetUtcNow();
-            if (!await TrySaveAsync(cancellationToken))
+            switch (await TrySaveAsync(cancellationToken))
             {
-                return PersonaCastResult.Conflict(PersonaCastMessages.NameTaken(cast.Name));
+                case SaveFailure.NameTaken:
+                    return PersonaCastResult.Conflict(PersonaCastMessages.NameTaken(cast.Name));
+                case SaveFailure.ChangedConcurrently:
+                    return PersonaCastResult.Conflict(PersonaCastMessages.CastChangedConcurrently);
+                default:
+                    break;
             }
 
             LogCastWritten("edited", cast.Id, caller.OrganizationId, caller.StaffUserId);
@@ -284,7 +293,12 @@ public sealed partial class PersonaCastService
             var now = _timeProvider.GetUtcNow();
             cast.ArchivedAt = archive ? now : null;
             cast.UpdatedAt = now;
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            if (await TrySaveAsync(cancellationToken) is not SaveFailure.None)
+            {
+                // Only the row's two stamps change, so the only failure mapped here is a concurrent change of the row.
+                return PersonaCastResult.Conflict(PersonaCastMessages.CastChangedConcurrently);
+            }
+
             LogCastWritten(archive ? "archived" : "restored", cast.Id, caller.OrganizationId, caller.StaffUserId);
         }
 
@@ -394,18 +408,65 @@ public sealed partial class PersonaCastService
                     && (exceptCastId == null || cast.Id != exceptCastId),
                 cancellationToken);
 
-    /// <summary>Saves; a lost name race is <c>false</c> (the caller answers the 409), never a 500.</summary>
-    private async Task<bool> TrySaveAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether a failed cast save is one of the races a 409 answers (<see cref="SaveFailure.NameTaken"/>: the name index;
+    /// <see cref="SaveFailure.ChangedConcurrently"/>: the member primary key or a concurrency failure), or
+    /// <see cref="SaveFailure.None"/> for any other failure, which the caller lets propagate.
+    /// </summary>
+    /// <param name="exception">The save failure.</param>
+    /// <returns>The race, or <see cref="SaveFailure.None"/>.</returns>
+    internal static SaveFailure ClassifySaveFailure(DbUpdateException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        if (exception is DbUpdateConcurrencyException)
+        {
+            return SaveFailure.ChangedConcurrently;
+        }
+
+        if (PersonaAdminQueries.IsUniqueViolation(exception, NameIndexName))
+        {
+            return SaveFailure.NameTaken;
+        }
+
+        return PersonaAdminQueries.IsUniqueViolation(exception, MemberKeyName) ? SaveFailure.ChangedConcurrently : SaveFailure.None;
+    }
+
+    /// <summary>
+    /// Saves; a lost race is its <see cref="SaveFailure"/> (the caller answers the 409), never a 500. The losing edit's
+    /// cast and member entries are detached so nothing later on this context re-sends them. Any other failure propagates.
+    /// </summary>
+    private async Task<SaveFailure> TrySaveAsync(CancellationToken cancellationToken)
     {
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
-            return true;
+            return SaveFailure.None;
         }
-        catch (DbUpdateException ex) when (PersonaAdminQueries.IsUniqueViolation(ex, NameIndexName))
+        catch (DbUpdateException ex) when (ClassifySaveFailure(ex) is not SaveFailure.None and var failure)
         {
-            return false;
+            foreach (var entry in _dbContext.ChangeTracker.Entries()
+                         .Where(entry => entry.Entity is PersonaCast or PersonaCastMember)
+                         .ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            return failure;
         }
+    }
+
+    /// <summary>A cast save race a 409 answers (see <see cref="ClassifySaveFailure"/>).</summary>
+    internal enum SaveFailure
+    {
+        /// <summary>Saved, or a failure that is not a mapped race.</summary>
+        None,
+
+        /// <summary>The per-organization name index.</summary>
+        NameTaken,
+
+        /// <summary>The member primary key, or a concurrency failure: another edit of the cast won.</summary>
+        ChangedConcurrently,
     }
 
     [LoggerMessage(

@@ -8,6 +8,7 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
+using Pulse.WebApi.Features.Social.PersonaLibrary;
 
 /// <summary>What a cast seed did (#54). <see cref="PersonaCastEndpoints"/> maps each value to a status.</summary>
 public enum PersonaCastSeedOutcome
@@ -67,7 +68,15 @@ public sealed record PersonaCastSeedResult(
 /// they run inside one explicit database transaction with the cast switches and the audit record; an unexpected failure
 /// rolls every create back. Pulse configures no retrying execution strategy, so a plain
 /// <c>BeginTransactionAsync</c> is the repo's pattern. A lost handle race inside the transaction is a skip (EF rolls the
-/// failed insert back to its savepoint). An avatar copy failure is "no avatar", never a failed seed.
+/// failed insert back to its savepoint; the avatar copied for it is deleted again). A template the create rules refuse
+/// (400) is a skip too ("template could not be created"), so one bad template never blocks the cast. An avatar copy
+/// failure is "no avatar", never a failed seed. When the transaction rolls back, the blobs of the avatars copied during
+/// this seed are deleted best effort (their rows rolled back with it); the original failure is what surfaces.
+/// </para>
+/// <para>
+/// <b>After the commit.</b> Putting the switched-on personas into a running loop is best effort: a failure there is
+/// logged and the seed still answers 200, because the personas and their castable values are committed (the next loop
+/// start, or a re-seed, admits them).
 /// </para>
 /// <para>
 /// <b>Audit, no telemetry.</b> One <see cref="OrgAuditEvent"/> <see cref="AuditKind"/> per seed,
@@ -88,6 +97,7 @@ public sealed partial class PersonaCastSeedService
     private readonly PersonaCastSwitch _castSwitch;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PersonaCastSeedService> _logger;
+    private readonly PersonaAvatarCopyService? _avatarCopies;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context (the request's unit of work).</param>
@@ -97,6 +107,10 @@ public sealed partial class PersonaCastSeedService
     /// <param name="castSwitch">The AI-cast switch (#971) and its audit.</param>
     /// <param name="timeProvider">The server clock (the audit instant).</param>
     /// <param name="logger">Operational log. Never telemetry.</param>
+    /// <param name="avatarCopies">
+    /// The request's template-avatar copier (the same scoped instance the create service uses), whose copies a rolled-back
+    /// seed deletes. When absent, no avatar is copied, so there is nothing to clean up.
+    /// </param>
     public PersonaCastSeedService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
@@ -104,7 +118,8 @@ public sealed partial class PersonaCastSeedService
         PersonaCreateService createService,
         PersonaCastSwitch castSwitch,
         TimeProvider timeProvider,
-        ILogger<PersonaCastSeedService> logger)
+        ILogger<PersonaCastSeedService> logger,
+        PersonaAvatarCopyService? avatarCopies = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -121,6 +136,7 @@ public sealed partial class PersonaCastSeedService
         _castSwitch = castSwitch;
         _timeProvider = timeProvider;
         _logger = logger;
+        _avatarCopies = avatarCopies;
     }
 
     /// <summary>Whether a cast may be seeded in an exercise in <paramref name="status"/> (build or staged).</summary>
@@ -185,9 +201,61 @@ public sealed partial class PersonaCastSeedService
 
         var created = new List<Persona>();
         var skipped = new List<PersonaCastSeedSkippedDto>();
+        var copiesBefore = _avatarCopies?.ExerciseCopyBlobNames.Count ?? 0;
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await WriteSeedAsync(
+                request, staffUserId, exerciseId, organizationId, facts.StoredScenarioTime, cast.Id, templates, taken, created, skipped, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            // Roll back first, then delete the blobs of the avatars copied during this seed (their rows are gone with the
+            // transaction). Best effort; the original exception is what the caller sees.
+            await transaction.DisposeAsync();
+            await DeleteCopiedBlobsAsync(copiesBefore);
+            throw;
+        }
 
+        // After the commit only: a running loop (rare before live) admits the switched-on personas. Best effort: the
+        // seed is committed, so a loop fault is logged and the answer is still 200.
+        if (request.IncludeInAiCast)
+        {
+            ApplyLive(created, exerciseId);
+        }
+
+        LogCastSeeded(cast.Id, exerciseId, staffUserId, created.Count, skipped.Count);
+
+        return new PersonaCastSeedResult(
+            PersonaCastSeedOutcome.Seeded,
+            new PersonaCastSeedResponseDto
+            {
+                Created = created.ConvertAll(persona => new PersonaCastSeedCreatedDto
+                {
+                    PersonaId = persona.Id.ToString(),
+                    Handle = persona.Handle,
+                    DisplayName = persona.DisplayName,
+                }),
+                Skipped = skipped,
+            });
+    }
+
+    /// <summary>The seed's writes, inside the caller's open transaction (which commits or rolls them back).</summary>
+    private async Task WriteSeedAsync(
+        PersonaCastSeedRequest request,
+        Guid staffUserId,
+        Guid exerciseId,
+        Guid organizationId,
+        DateTimeOffset? storedScenarioTime,
+        Guid castId,
+        List<PersonaTemplate> templates,
+        HashSet<string> taken,
+        List<Persona> created,
+        List<PersonaCastSeedSkippedDto> skipped,
+        CancellationToken cancellationToken)
+    {
         foreach (var template in templates)
         {
             if (template.ArchivedAt is not null)
@@ -218,10 +286,17 @@ public sealed partial class PersonaCastSeedService
                 // A concurrent create took the handle after the read above: the same skip, never a failed seed.
                 skipped.Add(Skip(template, PersonaCastMessages.SkipAlreadyInExercise));
             }
+            else if (write.Refusal?.Outcome == PersonaCreateOutcome.Invalid)
+            {
+                // The create rules refuse this template's values (e.g. authored before a rule tightened). Nothing was
+                // written for it (every 400 is decided before the avatar copy and the insert); the rest still seed.
+                LogTemplateNotCreatable(template.Id, exerciseId, write.Refusal.Error);
+                skipped.Add(Skip(template, PersonaCastMessages.SkipTemplateNotCreatable));
+            }
             else
             {
-                // A template is authored under the same rules as a persona, so any other refusal is unexpected: the
-                // exception disposes the transaction uncommitted, and nothing is created.
+                // Any other refusal (an unresolved scope mid-seed) is unexpected: the exception rolls the transaction
+                // back, and nothing is created.
                 throw new InvalidOperationException(string.Create(
                     CultureInfo.InvariantCulture,
                     $"Template {template.Id} could not be seeded into exercise {exerciseId}: {write.Refusal?.Outcome}."));
@@ -230,7 +305,7 @@ public sealed partial class PersonaCastSeedService
 
         if (request.IncludeInAiCast)
         {
-            var castExercise = new PersonaCastExercise(organizationId, facts.StoredScenarioTime);
+            var castExercise = new PersonaCastExercise(organizationId, storedScenarioTime);
             foreach (var persona in created.Where(persona => persona.ArchivedAt is null))
             {
                 _castSwitch.Stage(persona, castable: true, PersonaCastSwitch.ReasonSeed, castExercise, staffUserId);
@@ -248,36 +323,41 @@ public sealed partial class PersonaCastSeedService
             ExerciseId = exerciseId,
             Payload = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{{\"castId\":\"{cast.Id}\",\"created\":{created.Count},\"skipped\":{skipped.Count}}}"),
+                $"{{\"castId\":\"{castId}\",\"created\":{created.Count},\"skipped\":{skipped.Count}}}"),
             OccurredAt = _timeProvider.GetUtcNow(),
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+    }
 
-        // After the commit only: a running loop (rare before live) admits the switched-on personas.
-        if (request.IncludeInAiCast)
+    /// <summary>Puts each committed persona into the exercise's running loop; a fault is logged, never thrown.</summary>
+    private void ApplyLive(List<Persona> created, Guid exerciseId)
+    {
+        try
         {
             foreach (var persona in created)
             {
                 _castSwitch.ApplyLive(persona);
             }
         }
+#pragma warning disable CA1031 // The seed is committed: a loop fault must not turn its 200 into a 500 (the next loop start heals).
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogLiveApplyFailed(ex, exerciseId, created.Count);
+        }
+#pragma warning restore CA1031
+    }
 
-        LogCastSeeded(cast.Id, exerciseId, staffUserId, created.Count, skipped.Count);
+    /// <summary>Deletes the blobs of the avatars copied since <paramref name="copiesBefore"/> (best effort).</summary>
+    private async Task DeleteCopiedBlobsAsync(int copiesBefore)
+    {
+        if (_avatarCopies is null || _avatarCopies.ExerciseCopyBlobNames.Count <= copiesBefore)
+        {
+            return;
+        }
 
-        return new PersonaCastSeedResult(
-            PersonaCastSeedOutcome.Seeded,
-            new PersonaCastSeedResponseDto
-            {
-                Created = created.ConvertAll(persona => new PersonaCastSeedCreatedDto
-                {
-                    PersonaId = persona.Id.ToString(),
-                    Handle = persona.Handle,
-                    DisplayName = persona.DisplayName,
-                }),
-                Skipped = skipped,
-            });
+        var orphans = _avatarCopies.ExerciseCopyBlobNames.Skip(copiesBefore).ToList();
+        await _avatarCopies.DeleteExerciseCopyBlobsAsync(orphans);
     }
 
     /// <summary>The create request a template seeds: its fields, a snapshot (never live-linked), and its id.</summary>
@@ -306,4 +386,16 @@ public sealed partial class PersonaCastSeedService
         Level = LogLevel.Information,
         Message = "Persona cast {CastId} seeded into exercise {ExerciseId} by staff user {StaffUserId}: {Created} created, {Skipped} skipped.")]
     private partial void LogCastSeeded(Guid castId, Guid exerciseId, Guid staffUserId, int created, int skipped);
+
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Warning,
+        Message = "Template {TemplateId} was skipped by a cast seed into exercise {ExerciseId}: the persona rules refused it ({Reason}).")]
+    private partial void LogTemplateNotCreatable(Guid templateId, Guid exerciseId, string? reason);
+
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Warning,
+        Message = "A cast seed into exercise {ExerciseId} committed {Created} personas, but they could not be put into the running loop; the next loop start admits them.")]
+    private partial void LogLiveApplyFailed(Exception exception, Guid exerciseId, int created);
 }

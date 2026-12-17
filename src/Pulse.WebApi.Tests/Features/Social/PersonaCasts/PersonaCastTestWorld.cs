@@ -56,9 +56,15 @@ public sealed class PersonaCastTestWorld
     /// <param name="personaType">The type.</param>
     /// <param name="audienceBand">The band.</param>
     /// <param name="archived">Whether it is archived.</param>
+    /// <param name="avatarLibraryId">A bundled-library avatar, or <c>null</c> for none.</param>
     /// <returns>The template id.</returns>
     public async Task<Guid> SeedTemplateAsync(
-        Guid organizationId, string handle, string personaType = "agency", string audienceBand = "large", bool archived = false)
+        Guid organizationId,
+        string handle,
+        string personaType = "agency",
+        string audienceBand = "large",
+        bool archived = false,
+        string? avatarLibraryId = null)
     {
         var id = Guid.NewGuid();
         await using var seed = _fixture.CreateContext();
@@ -75,6 +81,7 @@ public sealed class PersonaCastTestWorld
             Bio = $"Bio of {handle}.",
             VoiceNotes = $"Voice of {handle}.",
             Backstory = $"Backstory of {handle}.",
+            AvatarLibraryId = avatarLibraryId,
             ArchivedAt = archived ? DateTimeOffset.UtcNow : null,
             CreatedAt = DateTimeOffset.UtcNow,
             UpdatedAt = DateTimeOffset.UtcNow,
