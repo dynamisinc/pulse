@@ -86,7 +86,8 @@ function emptyTimeline(): WeatherTimelineDto {
 
 /**
  * `GET /weather/zones/{id}/usage`: the products that still use a zone, by the same rule as the
- * delete guard (`inForceIn`): `{ count, items: [{ id, headline, status }], truncated }`. 404 for an
+ * delete guard (`inForceIn`):
+ * `{ count, items: [{ id, headline, status, expiresScenarioTime }], truncated }`. 404 for an
  * unknown id.
  */
 export function zoneUsage(zoneId: string, scope: string): Outcome {
@@ -97,7 +98,10 @@ export function zoneUsage(zoneId: string, scope: string): Outcome {
   const users = inForceIn(timeline as WeatherTimelineDto)
   const items = [...users]
     .sort((a, b) => (STATUS_RANK[a.status] ?? 3) - (STATUS_RANK[b.status] ?? 3))
-    .map(item => ({ id: item.id, headline: item.headline, status: item.status }))
+    // The timeline carries no expiry, so the mock's is unknown (null), as the server's can be.
+    .map(item => ({
+      id: item.id, headline: item.headline, status: item.status, expiresScenarioTime: null,
+    }))
   const { truncated } = timeline as WeatherTimelineDto
   return [200, { count: items.length, items, truncated }]
 }

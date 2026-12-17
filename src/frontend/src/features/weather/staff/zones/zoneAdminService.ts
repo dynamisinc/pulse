@@ -157,11 +157,17 @@ export async function fetchZoneUsage(
   const body = response.data
   const c = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null
   const list = c?.items
-  const valid = c !== null && typeof c.count === 'number' && Array.isArray(list) &&
+  // `count` is the server's total, so it can exceed the listed items but never be fewer.
+  const valid = c !== null && Array.isArray(list) &&
+    Number.isInteger(c.count) && (c.count as number) >= 0 && (c.count as number) >= list.length &&
     list.every(entry => {
-      const e = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : null
+      const e = typeof entry === 'object' && entry !== null
+        ? (entry as Record<string, unknown>)
+        : null
       return e !== null && typeof e.headline === 'string' &&
-        typeof e.status === 'string' && USAGE_STATUSES.includes(e.status)
+        typeof e.status === 'string' && USAGE_STATUSES.includes(e.status) &&
+        (e.expiresScenarioTime === undefined || e.expiresScenarioTime === null ||
+          typeof e.expiresScenarioTime === 'string')
     }) &&
     (c.truncated === undefined || typeof c.truncated === 'boolean')
   if (!valid) throw new Error('weather zone usage: response failed its shape guard')

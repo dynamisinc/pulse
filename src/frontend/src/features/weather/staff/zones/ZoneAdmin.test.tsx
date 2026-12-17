@@ -12,7 +12,7 @@ import { resetContentMock } from '@/features/controller/content/contentMock'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { resetWeatherZoneMock, setMockZoneTimeline } from '../../mocks'
 import type { WeatherTimelineItemDto } from '../../contract/timeline'
-import { staffZoneList, writeZone } from '../../mocks/weatherZoneStore'
+import { staffZoneList, writeZone, zoneUsage } from '../../mocks/weatherZoneStore'
 import { ForecastEditor } from '../ForecastEditor'
 import { EditorHost, blank, weatherOutlet } from '../staffTestKit'
 import { ZoneAdminPanel } from './ZoneAdminPanel'
@@ -372,6 +372,48 @@ describe('usage route (M-1, L-1)', () => {
     await expect(fetchZoneUsage('z-1')).resolves.toMatchObject({ count: 5, truncated: true })
   })
 
+  it('fails closed on an item with a status the guard does not know', async () => {
+    const { fetchZoneUsage } = await import('./zoneAdminService')
+    vi.spyOn(api, 'get').mockResolvedValueOnce({
+      data: { count: 1, items: [{ id: 'a', headline: 'A', status: 'retracted' }], truncated: false },
+    } as never)
+    await expect(fetchZoneUsage('z-1')).rejects.toThrow('shape guard')
+  })
+
+  it('fails closed when count is below the number of items, or not a non-negative integer', async () => {
+    const { fetchZoneUsage } = await import('./zoneAdminService')
+    const items = [
+      { id: 'a', headline: 'A', status: 'published' },
+      { id: 'b', headline: 'B', status: 'draft' },
+    ]
+    for (const count of [1, -1, 2.5, '2']) {
+      vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { count, items, truncated: false } } as never)
+      await expect(fetchZoneUsage('z-1')).rejects.toThrow('shape guard')
+    }
+    vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { count: 2, items, truncated: false } } as never)
+    await expect(fetchZoneUsage('z-1')).resolves.toMatchObject({ count: 2 })
+  })
+
+  it('fails closed on a non-string expiresScenarioTime and accepts null', async () => {
+    const { fetchZoneUsage } = await import('./zoneAdminService')
+    const entry = (expiresScenarioTime: unknown) => ({
+      data: { count: 1, items: [{ id: 'a', headline: 'A', status: 'draft', expiresScenarioTime }], truncated: false },
+    })
+    vi.spyOn(api, 'get').mockResolvedValueOnce(entry(5) as never)
+    await expect(fetchZoneUsage('z-1')).rejects.toThrow('shape guard')
+    vi.spyOn(api, 'get').mockResolvedValueOnce(entry(null) as never)
+    await expect(fetchZoneUsage('z-1')).resolves.toMatchObject({ count: 1 })
+  })
+
+  it('the mock usage answer carries expiresScenarioTime (null: the timeline has no expiry)', () => {
+    setMockZoneTimeline(HARBOR, timelineOf([item()]))
+    const [, body] = staffZoneList() as StaffList
+    const zone = body.zones.find(entry => entry.slug === HARBOR)
+    const [status, data] = zoneUsage(zone?.id ?? '', 'ex-mock-0001')
+    expect(status).toBe(200)
+    expect((data as { items: unknown[] }).items[0]).toMatchObject({ expiresScenarioTime: null })
+  })
+
   it('fails closed on a body that fails its shape guard', async () => {
     const { fetchZoneUsage } = await import('./zoneAdminService')
     vi.spyOn(api, 'get').mockResolvedValueOnce({ data: { count: 'x', items: [] } } as never)
@@ -441,6 +483,27 @@ describe('409 shapes (real field names)', () => {
 })
 
 describe('keyboard focus (W-3)', () => {
+  it('L-4: a focus target armed before a FAILED refetch never fires on a later one', async () => {
+    const { queryClient } = renderRunSheet(<ZoneAdminPanel />)
+    const down = await screen.findByTestId(`zone-down-${NORTH}`)
+    const [, body] = staffZoneList() as StaffList
+    const row = body.zones.find(zone => zone.slug === NORTH)
+    vi.spyOn(api, 'put').mockResolvedValue({ data: { ...row } } as never)
+    const real = api.get.bind(api)
+    let failing = true
+    vi.spyOn(api, 'get').mockImplementation((url: string, config) =>
+      failing && url === '/weather/zones/staff' ? Promise.reject(new Error('offline')) : real(url, config))
+    fireEvent.click(down)
+    await waitFor(() => expect(screen.getByTestId('zone-admin-status')).toHaveTextContent('Moved'))
+    failing = false
+    const add = screen.getByTestId('zone-add')
+    add.focus()
+    writeZone('post', null, JSON.stringify({ slug: 'late-zone', name: 'Late zone', kind: 'city' }), null)
+    await queryClient.invalidateQueries()
+    await screen.findByTestId('zone-row-late-zone')
+    expect(document.activeElement).toBe(add)
+  })
+
   it('M-3: a focus target left armed by an unchanged list never fires on a later refetch', async () => {
     const { queryClient } = renderRunSheet(<ZoneAdminPanel />)
     const down = await screen.findByTestId(`zone-down-${NORTH}`)

@@ -77,11 +77,17 @@ export function ZoneAdminPanel() {
 
   const zones = list.data?.zones ?? []
 
-  // Move focus after the new list (and any closing dialog) has rendered. `dataUpdatedAt` is a
-  // dependency so a refetch that returns an IDENTICAL list (same data reference) still runs this
+  // Move focus after the new list (and any closing dialog) has rendered. `dataUpdatedAt` and
+  // `errorUpdatedAt` are dependencies so a refetch that returns an IDENTICAL list (same data
+  // reference) still runs this
   // and consumes the armed target: it can never stay armed for a later, unrelated refetch.
   useEffect(() => {
     const target = focusAfter.current
+    // A failed refetch leaves no new list to focus into: drop the target so it cannot fire later.
+    if (target && list.isError) {
+      focusAfter.current = null
+      return
+    }
     if (!target || dialog !== null || !root.current) return
     focusAfter.current = null
     if ('heading' in target) {
@@ -94,7 +100,7 @@ export function ZoneAdminPanel() {
     const opposite = target.action === 'up' ? find('down') : target.action === 'down' ? find('up') : null
     const button = wanted && !wanted.disabled ? wanted : opposite && !opposite.disabled ? opposite : find('edit')
     button?.focus()
-  }, [list.data, list.dataUpdatedAt, dialog])
+  }, [list.data, list.dataUpdatedAt, list.errorUpdatedAt, list.isError, dialog])
 
   const fail = (error: unknown, suffix = ''): void => {
     const failure = error instanceof ZoneAdminError ? error : null
