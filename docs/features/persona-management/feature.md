@@ -26,6 +26,7 @@ believable as these notes (COR-020).
 | 04 | Pre-exercise backdated post history | COR-023 | Not Started | #56 |
 | 05 | Bundled avatar library + upload | COR-024 | Not Started | #57 |
 | 06 | Content pack upload and apply (pulse.demopack.v1) (A4, Tier-2) | COR-020, COR-021, COR-023, COR-024 | Not Started | #582 |
+| 07 | Engine cast toggle ("Include in AI cast"; bound personas leave the cast) | COR-021, XC-002, XC-004 | In Progress | #971 |
 
 ## Dependencies
 Exercise-isolation (Persona/PersonaTemplate multi-instance, COR-003); org-library ownership

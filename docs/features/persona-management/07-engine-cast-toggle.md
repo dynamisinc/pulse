@@ -1,6 +1,6 @@
 # Story: Engine cast toggle ("include in AI cast")
 
-**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
+**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** In Progress
 **Requirements:** COR-021 (cast control), XC-002, XC-004  ·  **Issue:** #971
 
 ## Context

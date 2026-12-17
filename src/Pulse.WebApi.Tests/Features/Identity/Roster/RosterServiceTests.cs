@@ -15,6 +15,7 @@ using Pulse.WebApi.Features.Identity.Roster;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
 using Xunit;
 
 /// <summary>
@@ -98,6 +99,40 @@ public sealed class RosterServiceTests
 
         var humans = accounts.Select(a => ParticipantSessionRequests.For(a, world.ExerciseId).ActingHumanId).ToList();
         humans.Should().OnlyHaveUniqueItems("COR-018: two people on one org persona are two acting humans");
+    }
+
+    [RequiresDockerFact]
+    public async Task Import_AndAdd_BindingACastableOrgPersona_TakeItOutOfTheAiCast_WarnOnce_AndAudit()
+    {
+        // #971: a participant now posts as the persona, so the AI must stop. Seeded personas are castable (default).
+        var world = await RosterSeed.ExerciseAsync(_fixture);
+        var importedId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoEM", "org");
+        var addedId = await RosterSeed.PersonaAsync(_fixture, world.ExerciseId, "FulcoPIO", "org");
+
+        await using (var harness = RosterHarness.For(_fixture, world))
+        {
+            var report = (await harness.Service.ImportAsync(
+                Header + "Ana Lima,Fulco EM,,,@fulcoem,\nBo Diaz,Fulco EM,,,@fulcoem,", dryRun: false)).Report!;
+
+            report.Rows.Should().HaveCount(2).And.OnlyContain(r => r.Status == RosterRowStatuses.Created);
+            var warning = PersonaAdminMessages.CastRemovedByBinding("FulcoEM");
+            report.Rows.Count(r => r.Message != null && r.Message.Contains(warning, StringComparison.Ordinal))
+                .Should().Be(1, "the first row that binds the persona says so; the second finds it already out");
+
+            var added = await harness.Service.AddAsync(new RosterRowWrite { Name = "Cy Park", PersonaHandle = "@FulcoPIO" });
+            added.Outcome.Should().Be(RosterOutcome.Ok);
+            added.Entry!.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding("FulcoPIO"));
+        }
+
+        await using var db = _fixture.CreateContext();
+        foreach (var personaId in new[] { importedId, addedId })
+        {
+            (await db.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == personaId)).Castable.Should().BeFalse();
+            var audits = await PersonaCastTestLoops.ReadCastAuditsAsync(db, personaId);
+            audits.Should().ContainSingle();
+            PersonaCastTestLoops.ReasonOf(audits[0]).Should().Be(PersonaCastSwitch.ReasonBinding);
+            audits[0].ActorPersonId.Should().Be(world.StaffUserId, "the staff user who ran the roster write");
+        }
     }
 
     [RequiresDockerFact]

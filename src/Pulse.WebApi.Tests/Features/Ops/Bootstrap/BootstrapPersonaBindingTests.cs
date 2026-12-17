@@ -16,6 +16,7 @@ using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Pulse.WebApi.Features.Social.PersonaAdmin;
+using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Story identity-auth-roles/10 (Tier-2) integration tests for the <see cref="BootstrapService"/> PERSONA-BINDING extension
@@ -134,6 +135,49 @@ public sealed class BootstrapPersonaBindingTests
         await using var read = _fixture.CreateContext(ScopeFor(exerciseId));
         var account = await read.Accounts.Include(account => account.Enrollment).AsNoTracking().SingleAsync(a => a.Username == username);
         account.Enrollment.PersonaId.Should().Be(personaId, "the binding is persisted onto Account.PersonaId (AC1)");
+    }
+
+    [RequiresDockerFact]
+    public async Task Bootstrap_WithACastablePersona_TakesItOutOfTheAiCast_WithTheWarning_AndAnAudit()
+    {
+        // #971: the seeded persona is castable (the default); binding it to a participant switches it off.
+        var host = NewHostname();
+        var (exerciseId, personaId, handle) = await SeedExerciseWithPersonaAsync(host);
+
+        for (var run = 0; run < 2; run++)
+        {
+            await using var context = _fixture.CreateContext();
+            var result = await NewService(context).BootstrapAsync(
+                new BootstrapExerciseRequest
+                {
+                    Hostname = host,
+                    ParticipantAccount = new BootstrapParticipantAccountRequest
+                    {
+                        Username = $"participant-{exerciseId:N}",
+                        DisplayName = "Participant One",
+                        Role = "participant",
+                        Password = Password,
+                        PersonaHandle = handle,
+                    },
+                },
+                Secret);
+
+            result.Outcome.Should().Be(BootstrapOutcome.Provisioned);
+            if (run == 0)
+            {
+                result.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding(handle));
+            }
+            else
+            {
+                result.Warnings.Should().BeEmpty("a re-run finds the persona already out of the cast");
+            }
+        }
+
+        await using var read = _fixture.CreateContext();
+        (await read.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == personaId)).Castable.Should().BeFalse();
+        var audits = await PersonaCastTestLoops.ReadCastAuditsAsync(read, personaId);
+        audits.Should().ContainSingle("only the actual change is audited");
+        PersonaCastTestLoops.ReasonOf(audits[0]).Should().Be(PersonaCastSwitch.ReasonBinding);
     }
 
     [RequiresDockerFact]

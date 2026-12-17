@@ -103,6 +103,8 @@ public static class BootstrapEndpoints
         services.AddScoped<ParticipantPersonaBindingService>();
 
         // persona-management 07 (#971): the binding paths take a bound persona out of the AI cast.
+        // Its audit stamp needs a clock; TryAdd so the host's own registration wins (this slice works standalone).
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<Pulse.WebApi.Features.Social.PersonaAdmin.PersonaCastSwitch>();
 
         // Per-IP fixed-window limiters (NFR-009). Both are rare ops actions, so a modest window is ample; this
