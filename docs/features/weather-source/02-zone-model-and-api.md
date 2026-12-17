@@ -23,6 +23,10 @@ Zone geometry/maps, lat/long, county lists from real geography, per-zone alertin
 ## Technical Notes
 Backend only: `Features/Weather/Zones/**`. The entity file, DbSet line and migration are **F01's** (M1; FU-1 resolved by folding it in; there is no outlet-categories fallback). This story consumes `WeatherZone` and must not edit `Data/**` or `Migrations/**`. Mirror `OutletService` for shape. Fictional zone names only in seeds/fixtures.
 
+## Deviations
+- **Delete is refused while a product in force names the zone (story 13 review, Critical).** `DELETE /api/weather/zones/{id}` answers `409` while any published product in this exercise that names the zone's slug is in force by the site's own rule (the site's current group: not superseded, not a `cancel` notice, not retracted, state `active` or `pending`; `WeatherCandidateLoader.CurrentProductsForZoneAsync`, shared with the site read). A product that also names other live zones still blocks. The ProblemDetails body has a readable `detail`, the zone as `item`, and `inForceCount` (integer, at least 1). Reason: the alert bar ignores zones, so deleting the zone would leave the bar announcing a warning the site, the widget and the permalink no longer show. Cancel the products or let them expire, then delete. The XC-010 soft-delete AC above still holds for zones whose products are all historic.
+- **Forecasts do not block a delete.** A forecast is not a warning: when its zone is deleted, the zone's current forecast simply drops off the site (and the widget's conditions) with the zone.
+
 ## Dependencies
 01 (interface), **F01 (M1 creates `WeatherZone`)**, F08 (gate). Can run with F05, F06, F07, 07.
 

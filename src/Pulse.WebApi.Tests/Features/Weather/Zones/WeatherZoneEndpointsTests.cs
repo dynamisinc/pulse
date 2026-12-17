@@ -12,8 +12,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Zones;
 using Pulse.WebApi.Tests.Data;
+using Pulse.WebApi.Tests.Features.Weather.Read;
 using Xunit;
 
 /// <summary>
@@ -237,6 +239,78 @@ public sealed class WeatherZoneEndpointsTests
         await using var db = host.Db(seeded.ExerciseId);
         (await db.IncludingSoftDeleted<WeatherZone>().CountAsync()).Should().Be(1, "the losing create rolled back");
         (await host.ZoneEventsAsync(seeded.ExerciseId)).Should().ContainSingle();
+    }
+
+    [RequiresDockerFact]
+    public async Task ADelete_WhileAWarningInForceNamesTheZone_Is409WithInForceCount_UntilItIsCancelled()
+    {
+        await using var host = await WeatherZoneTestHost.StartAsync(_fixture.ConnectionString!);
+        var seeded = await host.SeedExerciseAsync();
+        var other = await host.SeedExerciseAsync();
+        var t0 = WeatherReadRows.T0;
+        foreach (var exerciseId in new[] { seeded.ExerciseId, other.ExerciseId })
+        {
+            // A stored scenario instant, so the guard runs the SQL Server JSON_VALUE sources (products, then superseders).
+            await using var db = host.Db(exerciseId);
+            (await db.Exercises.SingleAsync(e => e.Id == exerciseId)).CurrentScenarioTime = t0;
+            await db.SaveChangesAsync();
+        }
+
+        var outlet = WeatherReadRows.Outlet(seeded.ExerciseId, WeatherReadHarness.OutletSlug);
+        var otherOutlet = WeatherReadRows.Outlet(other.ExerciseId, WeatherReadHarness.OutletSlug);
+        await using (var db = host.Db(seeded.ExerciseId))
+        {
+            db.Outlets.Add(outlet);
+            db.ContentItems.Add(WeatherReadRows.Item(
+                seeded.ExerciseId, outlet.Id, "weather_product",
+                WeatherReadRows.Product("warning", ["kestrel-county-north"], t0.AddMinutes(-10), t0.AddHours(1)),
+                "tor-1", t0.AddMinutes(-10), headline: "Tornado Warning"));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = host.Db(other.ExerciseId))
+        {
+            db.Outlets.Add(otherOutlet);
+            db.ContentItems.Add(WeatherReadRows.Item(
+                other.ExerciseId, otherOutlet.Id, "weather_product",
+                WeatherReadRows.Product("warning", ["harbor-point"], t0.AddMinutes(-10), t0.AddHours(1)),
+                "tor-other", t0.AddMinutes(-10)));
+            await db.SaveChangesAsync();
+        }
+
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        var north = await host.CreateOkAsync(WeatherZoneTestHost.Body());
+        var harbor = await host.CreateOkAsync(WeatherZoneTestHost.Body(slug: "harbor-point", name: "Harbor Point"));
+
+        var response = await host.DeleteAsync(north.Guid, version: 1);
+        var json = await response.Content.ReadAsStringAsync();
+        var problem = await WeatherZoneTestHost.ProblemAsync(response);
+
+        problem.Status.Should().Be(409);
+        problem.Detail.Should().Be(
+            "1 product is still in force in this zone (Tornado Warning). Cancel it or let it expire before deleting the zone.");
+        problem.Keys.Split(',').Should().Contain(["detail", "inForceCount", "item", "status"]);
+        JsonDocument.Parse(json).RootElement.GetProperty("inForceCount").GetInt32().Should().Be(1);
+        problem.Item!.Version.Should().Be(1);
+        (await host.DeleteAsync(harbor.Guid, version: 1)).StatusCode.Should().Be(
+            HttpStatusCode.NoContent, "the other exercise's warning naming harbor-point is invisible here (XC-001)");
+
+        await using (var db = host.Db(seeded.ExerciseId))
+        {
+            (await db.WeatherZones.SingleAsync(z => z.Id == north.Guid)).DeletedAt.Should().BeNull("the refused delete changed nothing");
+            db.ContentItems.Add(WeatherReadRows.Item(
+                seeded.ExerciseId, outlet.Id, "weather_product",
+                WeatherReadRows.Product(
+                    "warning", ["kestrel-county-north"], t0.AddMinutes(-10), t0.AddHours(1), action: "cancel",
+                    supersedesPermalink: ContentPermalinks.Build("weather", WeatherReadHarness.OutletSlug, "tor-1")),
+                "tor-1-can", t0.AddMinutes(-2)));
+            await db.SaveChangesAsync();
+        }
+
+        var current = (await (await host.GetAsync("/api/weather/zones/staff")).Content.ReadFromJsonAsync<WireZoneStaffList>())!
+            .Zones.Single(z => z.Guid == north.Guid);
+        (await host.DeleteAsync(north.Guid, current.Version)).StatusCode.Should().Be(
+            HttpStatusCode.NoContent, "the cancelled warning is no longer in force");
     }
 
     [RequiresDockerFact]

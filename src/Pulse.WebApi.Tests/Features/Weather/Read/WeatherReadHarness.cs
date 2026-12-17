@@ -148,6 +148,7 @@ internal static class WeatherReadRows
             new StubCurrentStaffSessionAccessor(null),
             clock,
             new ExerciseFactsReader(db),
+            descriptors,
             new ManualTimeProvider(PlantedWallClock),
             NullLogger<WeatherZoneService>.Instance);
         return new WeatherReadService(

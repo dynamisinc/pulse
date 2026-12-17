@@ -11,6 +11,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Staff;
+using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Zones;
 using Pulse.WebApi.Tests.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Tests.Features.Identity.DayWord;
@@ -63,6 +64,7 @@ internal sealed class WeatherZoneHarness : IDisposable
                 : null),
             new StubExerciseClock(ScenarioNow),
             new ExerciseFactsReader(db),
+            [new WeatherProductDescriptor(), new ForecastDescriptor()],
             Time,
             NullLogger<WeatherZoneService>.Instance);
     }
