@@ -154,8 +154,15 @@ internal static class RosterEntryProjection
     /// <param name="persona">Its persona, or <c>null</c>.</param>
     /// <param name="link">Its link state (<see cref="RosterLinkDtoFactory"/>).</param>
     /// <param name="liveSessions">Its live-session count.</param>
+    /// <param name="warnings">What adding the participant also did, in words (#971: the single add only), or <c>null</c>.</param>
     /// <returns>The entry.</returns>
-    public static RosterEntryDto Create(Account account, string exerciseRole, RosterPersonaRef? persona, RosterLinkDto link, int liveSessions) => new()
+    public static RosterEntryDto Create(
+        Account account,
+        string exerciseRole,
+        RosterPersonaRef? persona,
+        RosterLinkDto link,
+        int liveSessions,
+        IReadOnlyList<string>? warnings = null) => new()
     {
         Id = account.Id.ToString(),
         Name = account.DisplayName,
@@ -181,6 +188,7 @@ internal static class RosterEntryProjection
         LiveSessions = liveSessions,
         LastSignInAt = account.LastLoginAt is { } lastLogin ? EasyLoginWire.Instant(lastLogin) : null,
         CreatedAt = EasyLoginWire.Instant(account.CreatedAt),
+        Warnings = warnings,
     };
 
     private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

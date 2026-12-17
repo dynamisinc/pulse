@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Ops.EngineContentSeed;
 using Pulse.WebApi.Features.Social.PersonaLibrary;
 
@@ -22,7 +23,10 @@ public enum PersonaLifecycleOutcome
     /// <summary>No such persona in the caller's exercise (unknown and cross-exercise read the same). 404.</summary>
     NotFound,
 
-    /// <summary>A participant's account cannot be archived, or the handle is taken in the library. 409.</summary>
+    /// <summary>
+    /// A participant's account cannot be archived or cast, an archived persona cannot be cast, or the handle is taken in
+    /// the library. 409.
+    /// </summary>
     Conflict,
 
     /// <summary>The exercise scope is unresolved. 401.</summary>
@@ -41,8 +45,8 @@ public sealed record PersonaLifecycleResult(
     string? Error = null);
 
 /// <summary>
-/// Persona archive, restore and save-to-library (persona-management 01, #53). Scoped, matching the
-/// <see cref="PulseDbContext"/> unit of work.
+/// Persona archive, restore and save-to-library (persona-management 01, #53), and the "Include in AI cast" switch
+/// (persona-management 07, #971). Scoped, matching the <see cref="PulseDbContext"/> unit of work.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -54,7 +58,14 @@ public sealed record PersonaLifecycleResult(
 /// participant enrollment names the persona. Nothing else changes: the persona keeps its handle and every reference,
 /// stays in the participant projection, and leaves the staff list's default view. If the exercise's reaction loop is
 /// running, the persona is also withdrawn from its live cast (<see cref="ReactionLoopRegistration.ExcludePersona"/>),
-/// so the engine never voices an archived persona; restore re-admits it. Both are idempotent.
+/// so the engine never voices an archived persona; restore puts it back only when it is castable (#971). Both are
+/// idempotent.
+/// </para>
+/// <para>
+/// <b>Include in AI cast (#971).</b> <see cref="SetCastableAsync"/> flips <see cref="Persona.Castable"/>: switching on is
+/// refused (409) for an archived persona and while an active participant or PIO enrollment names it; the change and
+/// one <c>org.persona.castable-changed</c> audit record commit together (<see cref="PersonaCastSwitch"/>), and after the
+/// commit the running loop admits or excludes the persona. Switching off keeps engine posts already drafted or queued.
 /// </para>
 /// <para>
 /// <b>Save to library.</b> Builds a <see cref="PersonaTemplateInput"/> from the persona's own fields and hands it to
@@ -63,7 +74,7 @@ public sealed record PersonaLifecycleResult(
 /// </para>
 /// <para>
 /// <b>No telemetry.</b> The console emits one <c>steering_action</c> per action (<c>persona_archive</c>,
-/// <c>persona_restore</c>, <c>persona_save_template</c>); a server event would double-count. Log lines carry ids only.
+/// <c>persona_restore</c>, <c>persona_save_template</c>, <c>persona_cast_toggle</c>); a server event would double-count. Log lines carry ids only.
 /// </para>
 /// </remarks>
 public sealed partial class PersonaLifecycleService
@@ -75,6 +86,8 @@ public sealed partial class PersonaLifecycleService
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PersonaLifecycleService> _logger;
     private readonly IReactionLoopRegistry? _loops;
+    private readonly PersonaCastSwitch _castSwitch;
+    private readonly ExerciseFactsReader _exerciseFacts;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context.</param>
@@ -83,6 +96,8 @@ public sealed partial class PersonaLifecycleService
     /// <param name="templateService">The library (save-to-library).</param>
     /// <param name="timeProvider">The server clock (the archive instant).</param>
     /// <param name="logger">Operational log.</param>
+    /// <param name="castSwitch">The castable change, its audit record and the live cast (#971).</param>
+    /// <param name="exerciseFacts">The exercise's organization and stored scenario instant (the audit record).</param>
     /// <param name="loops">The running reaction loops, when the engine runtime is registered (optional).</param>
     public PersonaLifecycleService(
         PulseDbContext dbContext,
@@ -91,6 +106,8 @@ public sealed partial class PersonaLifecycleService
         PersonaTemplateService templateService,
         TimeProvider timeProvider,
         ILogger<PersonaLifecycleService> logger,
+        PersonaCastSwitch castSwitch,
+        ExerciseFactsReader exerciseFacts,
         IReactionLoopRegistry? loops = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -99,6 +116,8 @@ public sealed partial class PersonaLifecycleService
         ArgumentNullException.ThrowIfNull(templateService);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(castSwitch);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
@@ -107,6 +126,8 @@ public sealed partial class PersonaLifecycleService
         _timeProvider = timeProvider;
         _logger = logger;
         _loops = loops;
+        _castSwitch = castSwitch;
+        _exerciseFacts = exerciseFacts;
     }
 
     /// <summary>Archives a persona in the caller's exercise.</summary>
@@ -180,8 +201,71 @@ public sealed partial class PersonaLifecycleService
             LogPersonaLifecycle("restored", personaId, exerciseId, staffUserId);
         }
 
-        // Re-admits it to a running loop's cast only if it was part of that cast (a persona the seed never cast stays out).
-        LiveLoop(exerciseId)?.IncludePersona(personaId);
+        // #971: back into a running loop's cast only when it is castable (admitted from its row if the seed never cast
+        // it); a non-castable persona stays out.
+        _castSwitch.ApplyLive(persona);
+        return await ReadBackAsync(personaId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Switches a persona in the caller's exercise into or out of the AI cast (persona-management 07, #971). The same
+    /// value again is a 200 that writes nothing. Switching on is refused for an archived persona and for one a
+    /// participant is bound to (409).
+    /// </summary>
+    /// <param name="personaId">The persona.</param>
+    /// <param name="castable">The new value.</param>
+    /// <param name="staffUserId">The acting staff user (the audit actor).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Updated, NotFound, Conflict or ScopeUnresolved.</returns>
+    public async Task<PersonaLifecycleResult> SetCastableAsync(
+        Guid personaId, bool castable, Guid? staffUserId, CancellationToken cancellationToken = default)
+    {
+        if (ResolveScope() is not { } exerciseId)
+        {
+            return new PersonaLifecycleResult(PersonaLifecycleOutcome.ScopeUnresolved);
+        }
+
+        var persona = await FindAsync(exerciseId, personaId, cancellationToken);
+        if (persona is null)
+        {
+            return new PersonaLifecycleResult(PersonaLifecycleOutcome.NotFound);
+        }
+
+        if (persona.Castable == castable)
+        {
+            return await ReadBackAsync(personaId, cancellationToken);
+        }
+
+        if (castable)
+        {
+            if (persona.ArchivedAt is not null)
+            {
+                return new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: PersonaAdminMessages.CastArchived);
+            }
+
+            if (await PersonaAdminQueries.IsParticipantBoundAsync(_dbContext, exerciseId, personaId, cancellationToken))
+            {
+                return new PersonaLifecycleResult(PersonaLifecycleOutcome.Conflict, Error: PersonaAdminMessages.CastParticipantBound);
+            }
+        }
+
+        // The scope is server-resolved, so its facts row exists; fail closed if it somehow does not.
+        if (await _exerciseFacts.GetAsync(exerciseId, cancellationToken) is not { } facts)
+        {
+            return new PersonaLifecycleResult(PersonaLifecycleOutcome.ScopeUnresolved);
+        }
+
+        _castSwitch.Stage(
+            persona,
+            castable,
+            PersonaCastSwitch.ReasonToggle,
+            new PersonaCastExercise(facts.OrganizationId, facts.StoredScenarioTime),
+            staffUserId);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        LogPersonaLifecycle(castable ? "added to the AI cast" : "taken out of the AI cast", personaId, exerciseId, staffUserId);
+
+        // After the commit: the running loop admits or excludes it on its next tick.
+        _castSwitch.ApplyLive(persona);
         return await ReadBackAsync(personaId, cancellationToken);
     }
 

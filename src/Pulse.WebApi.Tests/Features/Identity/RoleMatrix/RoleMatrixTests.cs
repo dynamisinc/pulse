@@ -277,6 +277,7 @@ public sealed class RoleMatrixTests
         // exercise).
         Probe("POST /api/staff/personas/{personaId:guid}/archive", PlannerOrController);
         Probe("POST /api/staff/personas/{personaId:guid}/restore", PlannerOrController);
+        Probe("PUT /api/staff/personas/{personaId:guid}/castable", PlannerOrController);
         Probe("POST /api/staff/personas/{personaId:guid}/save-to-library", PlannerOnly);
 
         // ---- Org persona library (persona-management 01, #53): org admin, or a planner of any exercise of the org. The

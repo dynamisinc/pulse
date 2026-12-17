@@ -67,7 +67,8 @@ public sealed class PersonaAdminCreateEndpointTests
         body.GetProperty("verified").GetBoolean().Should().BeTrue();
         body.GetProperty("createdByStaff").GetBoolean().Should().BeTrue();
         body.GetProperty("avatarUrl").GetString().Should().Be(FakeMediaUrlSigner.UrlFor(avatar), "the read-back is signed");
-        PropertyNames(body).Should().NotContain(["castable", "createdByStaffUserId", "bio", "location", "bannerUrl"]);
+        body.GetProperty("castable").GetBoolean().Should().BeFalse("a staff-created persona starts out of the AI cast (#971)");
+        PropertyNames(body).Should().NotContain(["createdByStaffUserId", "bio", "location", "bannerUrl"]);
 
         var row = await _seed.ReadPersonaAsync(id);
         row.ExerciseId.Should().Be(exercise.Id, "scope comes from the session, never the body");

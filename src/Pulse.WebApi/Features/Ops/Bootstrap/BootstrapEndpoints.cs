@@ -102,6 +102,9 @@ public static class BootstrapEndpoints
         services.AddScoped<OpsPersonaResolver>();
         services.AddScoped<ParticipantPersonaBindingService>();
 
+        // persona-management 07 (#971): the binding paths take a bound persona out of the AI cast.
+        services.TryAddScoped<Pulse.WebApi.Features.Social.PersonaAdmin.PersonaCastSwitch>();
+
         // Per-IP fixed-window limiters (NFR-009). Both are rare ops actions, so a modest window is ample; this
         // only ADDS named policies to the shared limiter (AddRateLimiter is additive across features).
         services.AddRateLimiter(options =>

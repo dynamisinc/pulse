@@ -336,12 +336,11 @@ public sealed class PersonaCastSeederTests
     }
 
     [RequiresDockerFact]
-    public async Task SeedAsync_ReusedRow_ReportsAndPersistsCastability_ClosingAWronglyOpenGate()
+    public async Task SeedAsync_ReusedRow_KeepsAStaffOnForTheLookalike_TheCatalogValueOnlyAppliesOnCreate()
     {
-        // WR-B. A database seeded by the intermediate build (bad-actor handles present, Castable column not
-        // yet) holds a lookalike row carrying the column DEFAULT true. It is NOT a sentinel row (its
-        // magnitude is a real derived value), so the presentation backfill cannot see it — reuse alone would
-        // preserve the wrongly-open gate forever and let the engine voice the impersonator.
+        // persona-management 07 (#971, Tom 2026-12-17): the staff "Include in AI cast" choice wins over the catalog. A
+        // staff user switched the SOC-052 lookalike ON; a re-seed keeps it on (the retired one-way reconciliation used
+        // to force it back off) and casts it. A rebuilt exercise (a CREATED row) still starts from the catalog's off.
         var exerciseId = Guid.NewGuid();
 
         await using (var seed = _fixture.CreateContext())
@@ -359,28 +358,113 @@ public sealed class PersonaCastSeederTests
                 AudienceBand = "nano",
                 AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude("nano", "FairhavenWaterUpd"),
                 JoinedAt = PersonaCastSeeder.DeriveJoinedAt("bad-actor", "FairhavenWaterUpd"),
-                Castable = true, // the intermediate build's column default — the wrongly-open gate
+                Castable = true, // switched on by a staff user
             });
             await seed.SaveChangesAsync();
         }
 
         var seeded = await SeedAndSaveAsync(exerciseId);
 
-        var reused = seeded.Single(p => !p.Created);
-        reused.Castable.Should().BeFalse(
-            "the REPORTED castability of a reused row must reflect the reconciled value — the composing "
-            + "caller filters the engine's eligible cast on exactly this (WR-B)");
+        seeded.Single(p => !p.Created).Castable.Should().BeTrue("the staff choice wins over the catalog's off (#971)");
+        (await ReadPersonasAsync(exerciseId)).Single(r => r.Handle == "FairhavenWaterUpd").Castable.Should().BeTrue(
+            "the seeder never writes an existing row's castable column");
 
-        var row = (await ReadPersonasAsync(exerciseId)).Single(r => r.Handle == "FairhavenWaterUpd");
-        row.Castable.Should().BeFalse(
-            "the seeder closes a gate the catalog says must be closed, so the fix survives the next re-seed too");
+        var fresh = await SeedAndSaveAsync(Guid.NewGuid());
+        fresh.Single(p => p.Dossier.Handle == "FairhavenWaterUpd").Castable.Should().BeFalse(
+            "a created row takes the catalog value");
     }
+
+    [RequiresDockerFact]
+    public async Task SeedAsync_LeavesABoundPersonaOutOfTheCast_WithoutWritingItsColumn()
+    {
+        // #971: a persona a participant posts as (an active participant or PIO enrollment) is never also voiced by the
+        // engine — the demo PIO on @KestrelCoEM.
+        var exerciseId = Guid.NewGuid();
+        await SeedAndSaveAsync(exerciseId);
+        var rows = await ReadPersonasAsync(exerciseId);
+        var kestrel = rows.Single(r => r.Handle == "KestrelCoEM");
+        var metro = rows.Single(r => r.Handle == "MetroDesk9");
+
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.Accounts.Add(NewAccount(exerciseId, "pio", kestrel.Id));
+            await seed.SaveChangesAsync();
+        }
+
+        var result = await SeedResultAndSaveAsync(exerciseId);
+
+        result.Personas.Single(p => p.InstanceId == kestrel.Id).Castable.Should().BeFalse("a bound persona is never cast");
+        result.Personas.Single(p => p.InstanceId == metro.Id).Castable.Should().BeTrue("an unbound persona stays in the cast");
+        (await ReadPersonasAsync(exerciseId)).Single(r => r.Id == kestrel.Id).Castable.Should().BeTrue(
+            "the seed only leaves it out; unbinding brings it back at the next seed");
+    }
+
+    [RequiresDockerFact]
+    public async Task SeedAsync_CastsAStaffPersonaSwitchedOn_InTheAdditionalCast_AndLeavesTheRestOut()
+    {
+        // #971: a castable, unarchived, unbound persona outside the catalog (a staff-created agency switched on) joins
+        // the cast with a dossier built from its row. Off, archived, bound and unknown-type personas stay out. The
+        // catalog's created/reused counts do not move.
+        var exerciseId = Guid.NewGuid();
+        var on = StaffPersona(exerciseId, "KestrelWater", "agency", castable: true);
+        on.VoiceNotes = "Plain, procedural utility updates.";
+        var off = StaffPersona(exerciseId, "KestrelParks", "agency", castable: false);
+        var archived = StaffPersona(exerciseId, "KestrelLibrary", "agency", castable: true);
+        archived.ArchivedAt = DateTimeOffset.UtcNow;
+        var bound = StaffPersona(exerciseId, "KestrelFire", "agency", castable: true);
+        var unknownType = StaffPersona(exerciseId, "KestrelMystery", "cryptid", castable: true);
+
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.Personas.AddRange(on, off, archived, bound, unknownType);
+            seed.Accounts.Add(NewAccount(exerciseId, "pio", bound.Id));
+            await seed.SaveChangesAsync();
+        }
+
+        var result = await SeedResultAndSaveAsync(exerciseId);
+
+        result.Personas.Should().HaveCount(9, "the catalog pass is unchanged");
+        result.Personas.Should().OnlyContain(p => p.Created);
+        result.AdditionalCast.Select(p => p.InstanceId).Should().Equal([on.Id], "only the switched-on, unbound, live persona");
+
+        var dossier = result.AdditionalCast.Single().Dossier;
+        dossier.Handle.Should().Be("KestrelWater");
+        dossier.DisplayName.Should().Be(on.DisplayName);
+        dossier.Type.Should().Be(PersonaType.Agency, "agency maps to the engine's Agency type");
+        dossier.VoiceNotes.Should().Be("Plain, procedural utility updates.");
+        dossier.AudienceBand.Should().Be(on.AudienceMagnitude);
+    }
+
+    private static Persona StaffPersona(Guid exerciseId, string handle, string personaType, bool castable) => new()
+    {
+        Id = Guid.NewGuid(),
+        ExerciseId = exerciseId,
+        DisplayName = handle + " (staff)",
+        Handle = handle,
+        Kind = "org",
+        Verified = false,
+        PersonaType = personaType,
+        AudienceBand = "mid",
+        AudienceMagnitude = 46123,
+        JoinedAt = PersonaCastSeeder.SeedEpoch,
+        Castable = castable,
+    };
+
+    private static Account NewAccount(Guid exerciseId, string role, Guid personaId) => new()
+    {
+        Id = Guid.NewGuid(),
+        ExerciseId = exerciseId,
+        Username = $"p-{Guid.NewGuid():N}",
+        DisplayName = "Participant",
+        CreatedAt = DateTimeOffset.UtcNow,
+        Enrollment = new Enrollment { Id = Guid.NewGuid(), ExerciseId = exerciseId, Role = role, PersonaId = personaId },
+    };
 
     [RequiresDockerFact]
     public async Task SeedAsync_ReusedRow_NeverReOpensAGateAHumanClosed()
     {
-        // The reconciliation is ONE-WAY: it may only tighten. An ordinarily-castable persona that someone
-        // deliberately opted OUT stays out — the seeder never hands the engine a voice a human withheld.
+        // An ordinarily-castable persona that a staff user switched OUT of the AI cast stays out (#971: the staff
+        // choice wins both ways) — the seeder never hands the engine a voice a human withheld.
         var exerciseId = Guid.NewGuid();
 
         await using (var seed = _fixture.CreateContext())
@@ -406,7 +490,7 @@ public sealed class PersonaCastSeederTests
         var seeded = await SeedAndSaveAsync(exerciseId);
 
         seeded.Single(p => string.Equals(p.Dossier.Handle, "mvega_fh", StringComparison.OrdinalIgnoreCase))
-            .Castable.Should().BeFalse("a deliberate opt-out is preserved and reported (WR-B, one-way only)");
+            .Castable.Should().BeFalse("a deliberate opt-out is preserved and reported");
 
         (await ReadPersonasAsync(exerciseId)).Single(r => r.Handle == "mvega_fh")
             .Castable.Should().BeFalse("the seeder never sets Castable = true on an existing row");

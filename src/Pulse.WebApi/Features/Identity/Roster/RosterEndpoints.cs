@@ -77,6 +77,9 @@ public static class RosterEndpoints
         services.TryAddScoped<RosterService>();
         services.TryAddScoped<RosterQueryService>();
 
+        // persona-management 07 (#971): a row that binds a castable org persona takes it out of the AI cast.
+        services.TryAddScoped<Pulse.WebApi.Features.Social.PersonaAdmin.PersonaCastSwitch>();
+
         // Also registered (TryAdd) by AddEasyLoginFoundation(); repeated so the slice never lacks its clock.
         services.TryAddSingleton(TimeProvider.System);
 

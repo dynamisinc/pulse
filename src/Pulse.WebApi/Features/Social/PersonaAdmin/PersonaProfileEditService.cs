@@ -54,27 +54,32 @@ public sealed partial class PersonaProfileEditService
     private readonly IExerciseContext _exerciseContext;
     private readonly PersonaReadService _personaReadService;
     private readonly ILogger<PersonaProfileEditService> _logger;
+    private readonly PersonaCastSwitch _castSwitch;
 
     /// <summary>Creates the service over its persistence, scope, read-back and logging collaborators.</summary>
     /// <param name="dbContext">The persistence context. Its central exercise filter scopes every read.</param>
     /// <param name="exerciseContext">The server-resolved exercise scope (COR-001), the only scope source.</param>
     /// <param name="personaReadService">BP's persona read, used for the signed staff read-back.</param>
     /// <param name="logger">Operational log (the edit record). Never telemetry.</param>
+    /// <param name="castSwitch">Re-admits a castable persona to the live cast under its new handle (#971).</param>
     public PersonaProfileEditService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         PersonaReadService personaReadService,
-        ILogger<PersonaProfileEditService> logger)
+        ILogger<PersonaProfileEditService> logger,
+        PersonaCastSwitch castSwitch)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(personaReadService);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(castSwitch);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _personaReadService = personaReadService;
         _logger = logger;
+        _castSwitch = castSwitch;
     }
 
     /// <summary>
@@ -136,6 +141,7 @@ public sealed partial class PersonaProfileEditService
         }
 
         // 6. Apply the present fields and persist them in one unit of work. An empty patch writes nothing.
+        var previousHandle = persona.Handle;
         patch.ApplyTo(persona);
         try
         {
@@ -151,6 +157,14 @@ public sealed partial class PersonaProfileEditService
         if (fields.Count > 0)
         {
             LogPersonaEdited(exerciseId, personaId, staffUserId, fields);
+        }
+
+        // persona-management 07 (#971): the live cast is keyed by handle, so a castable persona whose handle changed is
+        // re-admitted under the new one (after the commit). Only an unused persona can change its handle, so it is
+        // never participant-bound here.
+        if (persona.Castable && !string.Equals(previousHandle, persona.Handle, StringComparison.Ordinal))
+        {
+            _castSwitch.ApplyLive(persona);
         }
 
         // 7. The signed staff read-back (BP). It cannot miss — nothing deletes a persona — but never answer 200
