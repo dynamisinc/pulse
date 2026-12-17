@@ -178,6 +178,35 @@ public sealed class ParticipantContentProjector
         };
     }
 
+    /// <summary>
+    /// The in-sim link cards of several PUBLISHED items, in one media load (channels-foundation story 18, Gate-1 M-1: a
+    /// feed page with many paired posts). Each card is exactly <see cref="ToLinkPreviewAsync"/>'s.
+    /// </summary>
+    /// <param name="items">The published items with their (enabled, in-scope) outlets.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The cards, keyed by item id.</returns>
+    public async Task<IReadOnlyDictionary<Guid, LinkPreviewDto>> ToLinkPreviewsAsync(
+        IReadOnlyList<(ContentItem Item, Outlet Outlet)> items, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+        {
+            return new Dictionary<Guid, LinkPreviewDto>();
+        }
+
+        var media = await LoadMediaAsync(items.Select(pair => pair.Item).ToList(), cancellationToken);
+        return items.ToDictionary(
+            pair => pair.Item.Id,
+            pair => new LinkPreviewDto
+            {
+                Title = pair.Item.Headline,
+                Description = pair.Item.Dek,
+                Image = media.Hero(pair.Item),
+                SourceName = pair.Outlet.Name,
+                Permalink = ContentPermalinks.Build(pair.Item.ChannelId, pair.Outlet.Slug, pair.Item.Slug),
+            });
+    }
+
     private ChannelContentSummaryDto Summary(ContentItem item, Outlet outlet, ContentMediaDto? hero) => new()
     {
         Id = item.Id.ToString(),

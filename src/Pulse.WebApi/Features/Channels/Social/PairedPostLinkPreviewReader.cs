@@ -2,14 +2,18 @@ namespace Pulse.WebApi.Features.Channels.Social;
 
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Social;
 
 /// <summary>
 /// The Channels side of Social's <see cref="IPostLinkPreviewReader"/> (channels-foundation story 18, Gate-1 M-2): the link
 /// card of a post that shares an in-sim content item. A paired post is found through the item's
-/// <c>ContentItem.PairedPostId</c>; a share being made right now is named by its content id. Either way the card comes from
-/// story 06's <see cref="IInSimLinkResolver"/>, so it carries exactly what the participant link preview does.
+/// <c>ContentItem.PairedPostId</c>; a share being made right now is named by its content id. Either way the card is story
+/// 06's: the single share goes through <see cref="IInSimLinkResolver"/>, and a page of posts applies the resolver's rules in
+/// one batch (below), so both carry exactly what the participant link preview does.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,25 +26,43 @@ using Pulse.WebApi.Features.Social;
 /// scheduled or deleted item gives no card. The card's one link is the item's participant permalink (XC-002: nothing
 /// staff-only, no provenance).
 /// </para>
+/// <para>
+/// <b>Batched for bursts (Gate-1 M-1, NFR-002).</b> A feed page with many paired posts costs one item-and-outlet query, one
+/// enablement check per distinct channel, and one media load, never a resolver round trip per post. The batch applies the
+/// resolver's own rules: a content channel that is enabled, an enabled outlet, a published item with a publish instant.
+/// </para>
 /// </remarks>
 public sealed class PairedPostLinkPreviewReader : IPostLinkPreviewReader
 {
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly IInSimLinkResolver _resolver;
+    private readonly ParticipantContentProjector _projector;
+    private readonly IChannelEnablement _enablement;
 
-    /// <summary>Creates the reader over the scoped context and story 06's resolver.</summary>
+    /// <summary>Creates the reader over the scoped context and story 06's resolver, projector and channel enablement.</summary>
     /// <param name="dbContext">The request-scoped context (central exercise filter).</param>
     /// <param name="exerciseContext">The server-resolved exercise scope, the only scope source.</param>
-    /// <param name="resolver">Story 06's in-sim link resolver (published, enabled channel, scoped).</param>
-    public PairedPostLinkPreviewReader(PulseDbContext dbContext, IExerciseContext exerciseContext, IInSimLinkResolver resolver)
+    /// <param name="resolver">Story 06's in-sim link resolver (published, enabled channel, scoped), for one share.</param>
+    /// <param name="projector">Story 06's participant projector (the card's shape), for a page in one batch.</param>
+    /// <param name="enablement">The exercise's channel enablement (story 08).</param>
+    public PairedPostLinkPreviewReader(
+        PulseDbContext dbContext,
+        IExerciseContext exerciseContext,
+        IInSimLinkResolver resolver,
+        ParticipantContentProjector projector,
+        IChannelEnablement enablement)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentNullException.ThrowIfNull(projector);
+        ArgumentNullException.ThrowIfNull(enablement);
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _resolver = resolver;
+        _projector = projector;
+        _enablement = enablement;
     }
 
     /// <inheritdoc />
@@ -61,17 +83,46 @@ public sealed class PairedPostLinkPreviewReader : IPostLinkPreviewReader
                 join outlet in _dbContext.Outlets.AsNoTracking() on item.OutletId equals outlet.Id
                 where item.ExerciseId == exerciseId
                     && outlet.ExerciseId == exerciseId
+                    && outlet.Enabled
                     && item.PairedPostId != null
                     && ids.Contains(item.PairedPostId)
                     && item.Status == ChannelVocabulary.StatusPublished
-                select new { PostId = item.PairedPostId!.Value, item.ChannelId, OutletSlug = outlet.Slug, item.Slug })
+                    && item.PublishedScenarioTime != null
+                select new { Item = item, Outlet = outlet })
             .ToListAsync(cancellationToken);
+        if (shared.Count == 0)
+        {
+            return cards;
+        }
 
+        // One enablement check per distinct channel, not per post (M-1).
+        var enabled = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var live = new List<(ContentItem Item, Outlet Outlet)>();
         foreach (var row in shared)
         {
-            if (await ResolveAsync(row.ChannelId, row.OutletSlug, row.Slug, cancellationToken) is { } card)
+            if (!ChannelVocabulary.ContentChannelIds.Contains(row.Item.ChannelId, StringComparer.Ordinal))
             {
-                cards[row.PostId] = card;
+                continue;
+            }
+
+            if (!enabled.TryGetValue(row.Item.ChannelId, out var isEnabled))
+            {
+                isEnabled = await _enablement.IsEnabledAsync(row.Item.ChannelId, cancellationToken);
+                enabled[row.Item.ChannelId] = isEnabled;
+            }
+
+            if (isEnabled)
+            {
+                live.Add((row.Item, row.Outlet));
+            }
+        }
+
+        var previews = await _projector.ToLinkPreviewsAsync(live, cancellationToken);
+        foreach (var (item, _) in live)
+        {
+            if (previews.TryGetValue(item.Id, out var preview))
+            {
+                cards[item.PairedPostId!.Value] = ToCard(preview);
             }
         }
 
@@ -104,12 +155,12 @@ public sealed class PairedPostLinkPreviewReader : IPostLinkPreviewReader
         string channelId, string outletSlug, string contentSlug, CancellationToken cancellationToken)
     {
         var preview = await _resolver.ResolveAsync(ContentPermalinks.Build(channelId, outletSlug, contentSlug), cancellationToken);
-        if (preview is null)
-        {
-            return null;
-        }
+        return preview is null ? null : ToCard(preview);
+    }
 
-        return new ParticipantLinkPreviewDto
+    /// <summary>Story 06's card mapped to the participant post's card shape.</summary>
+    private static ParticipantLinkPreviewDto ToCard(LinkPreviewDto preview) =>
+        new ParticipantLinkPreviewDto
         {
             Title = preview.Title,
             Domain = preview.SourceName,
@@ -118,7 +169,6 @@ public sealed class PairedPostLinkPreviewReader : IPostLinkPreviewReader
                 : preview.Image.Kind == ChannelVocabulary.MediaKindImage ? preview.Image.Url : preview.Image.PosterUrl,
             Permalink = preview.Permalink,
         };
-    }
 
     /// <summary>The resolved exercise, or <c>null</c> when it is unresolved (fail closed).</summary>
     private Guid? Scope() =>

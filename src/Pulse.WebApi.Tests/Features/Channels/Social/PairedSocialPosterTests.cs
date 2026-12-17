@@ -358,8 +358,8 @@ public sealed class PairedSocialPosterTests
             (await scope.Funnel.RestoreAsync(itemId, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
         }
 
-        // Gate-1 decision 1: the retract hid the post (PairedPostLifecycleObserverTests). Bringing it back on restore is
-        // pending (Social's takedown has no reverse path), so the post's visibility after the restore is not pinned here.
+        // Gate-1 decision 1: the retract hid the post (PairedPostLifecycleObserverTests). A restore leaves it hidden for
+        // now (Tom, 2026-12-17; re-showing is story 18's follow-up), so its visibility after the restore is not pinned here.
         var after = (await PairedPostWorld.AllPostsAsync(harness)).Should().ContainSingle("a restore never posts again").Which;
         after.Id.Should().Be(postId);
         after.Body.Should().Be(before.Body, "the post's text is never rewritten");

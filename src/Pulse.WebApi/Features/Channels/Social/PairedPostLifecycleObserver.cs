@@ -92,8 +92,8 @@ public sealed partial class PairedPostLifecycleObserver : IContentPublishedObser
 
     /// <inheritdoc />
     /// <remarks>
-    /// A first publish has no paired post yet (the poster runs after it). Bringing the post back on a restore is not built
-    /// here: Social's takedown has no reverse path (see story 18, Gate-1 decision 1).
+    /// A first publish has no paired post yet (the poster runs after it). A restore leaves the paired post hidden, by
+    /// decision (Tom, 2026-12-17); re-showing it is story 18's follow-up (Social's takedown has no reverse path).
     /// </remarks>
     public Task OnPublishedAsync(ContentItem item, CancellationToken cancellationToken = default)
     {

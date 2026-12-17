@@ -140,7 +140,7 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
     /// registered or it fails. A failure is logged and swallowed: a card never fails a read.
     /// </summary>
     private async Task<IReadOnlyDictionary<Guid, ParticipantLinkPreviewDto>> LoadLinkPreviewsAsync(
-        IReadOnlyCollection<Guid> postIds, CancellationToken cancellationToken)
+        Guid[] postIds, CancellationToken cancellationToken)
     {
         if (_linkPreviews is null)
         {
@@ -158,7 +158,7 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
 #pragma warning disable CA1031 // A link card must never fail a participant read.
         catch (Exception ex)
         {
-            LogLinkPreviewsFailed(ex, postIds.Count);
+            LogLinkPreviewsFailed(ex, postIds.Length);
             return new Dictionary<Guid, ParticipantLinkPreviewDto>();
         }
 #pragma warning restore CA1031

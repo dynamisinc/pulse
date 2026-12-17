@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Channels.Social;
 using Pulse.WebApi.Features.Social;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -80,6 +81,59 @@ public sealed class PairedPostLinkCardTests
         }
 
         (await ProjectAsync(harness, postId)).LinkPreview.Should().BeNull("a card exists only while the item is published");
+    }
+
+    [Fact]
+    public async Task ASoftDeletedSharedItem_GivesNoCard()
+    {
+        // Gate-1 L-2: deleted while published (not retracted first): the central soft-delete filter hides the item.
+        using var harness = Create();
+        var (itemId, postId) = await PublishAsync(harness);
+        using (var scope = harness.InA())
+        {
+            (await scope.Funnel.SoftDeleteAsync(itemId, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        (await harness.ItemAsync(itemId.ToString())).Status.Should().Be(ChannelVocabulary.StatusPublished, "deleted, not retracted");
+        (await ProjectAsync(harness, postId)).LinkPreview.Should().BeNull("a deleted item gives no card");
+        using var inA = harness.InA();
+        var reader = inA.Services.GetRequiredService<IPostLinkPreviewReader>();
+        (await reader.GetForPostsAsync([postId])).Should().BeEmpty();
+        (await reader.GetForContentAsync(itemId)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task APageOfSeveralPairedPosts_IsOneBatch_NotAResolverCallPerPost()
+    {
+        // Gate-1 M-1 (NFR-002 burst cost): one enablement check per distinct channel and no per-post resolver round trip.
+        var counts = new CallCounts();
+        using var harness = Create(services =>
+        {
+            services.AddSingleton(counts);
+            services.RemoveAll<IChannelEnablement>();
+            services.AddScoped<IChannelEnablement, CountingEnablement>();
+            services.RemoveAll<IInSimLinkResolver>();
+            services.AddScoped<IInSimLinkResolver, CountingResolver>();
+        });
+        await PairedPostWorld.PairAsync(harness, harness.OutletId);
+        var postIds = new List<Guid>();
+        foreach (var headline in new[] { "Bridge closed after overnight flooding", "Shelter opens at the high school", "Boil water notice for Zone 2" })
+        {
+            var draft = await harness.CreateAsync(request: harness.Request(headline));
+            (await PairedPostWorld.PublishPairedAsync(harness, draft.Id)).SideEffectWarnings.Should().BeNull();
+            postIds.Add((await harness.ItemAsync(draft.Id)).PairedPostId!.Value);
+        }
+
+        counts.Reset();
+        IReadOnlyDictionary<Guid, ParticipantLinkPreviewDto> cards;
+        using (var scope = harness.InA())
+        {
+            cards = await scope.Services.GetRequiredService<IPostLinkPreviewReader>().GetForPostsAsync(postIds);
+        }
+
+        cards.Keys.Should().BeEquivalentTo(postIds, "every paired post on the page gets its card");
+        counts.Resolver.Should().Be(0, "the page path never round-trips through the resolver per post");
+        counts.Enablement.Should().Be(1, "one check for the one channel, however many posts share it");
     }
 
     [Fact]
@@ -187,6 +241,33 @@ public sealed class PairedPostLinkCardTests
         scope.Db.Posts.Add(post);
         await scope.Db.SaveChangesAsync();
         return post.Id;
+    }
+
+    private sealed class CallCounts
+    {
+        public int Enablement { get; set; }
+
+        public int Resolver { get; set; }
+
+        public void Reset() => (Enablement, Resolver) = (0, 0);
+    }
+
+    private sealed class CountingEnablement(CallCounts counts) : IChannelEnablement
+    {
+        public Task<bool> IsEnabledAsync(string channelId, CancellationToken cancellationToken = default)
+        {
+            counts.Enablement++;
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class CountingResolver(CallCounts counts) : IInSimLinkResolver
+    {
+        public Task<LinkPreviewDto?> ResolveAsync(string path, CancellationToken cancellationToken = default)
+        {
+            counts.Resolver++;
+            return Task.FromResult<LinkPreviewDto?>(null);
+        }
     }
 
     private sealed class ThrowingReader : IPostLinkPreviewReader
