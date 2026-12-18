@@ -37,6 +37,10 @@
  * the backend does not send `castable`. The hook emits one
  * `steering_action` `persona_cast_toggle` per flip.
  *
+ * ## Backdated history (persona-management story 04, #56)
+ * Each row also has a **History** button (`PersonaHistoryButton`) opening the dialog that lists the
+ * persona's backdated posts, adds one, or generates reviewed AI drafts. Available in build or staged.
+ *
  * Successes are announced in a polite `role="status"` region; the dialogs own their own errors.
  */
 
@@ -60,6 +64,7 @@ import CobraStyles from '@/theme/CobraStyles'
 import { useStaffPersonas, type StaffPersona } from '@/features/personas'
 import { useCanEditContent } from '@/features/controller/access/useCanControl'
 import { PersonaCreateButton, PersonaEditDialog } from '@/features/controller/personaEdit'
+import { PersonaHistoryButton } from '@/features/controller/personaEdit/PersonaHistoryButton'
 import { PersonaCastToggle } from '@/features/controller/personaEdit/PersonaCastToggle'
 import { ArchiveConfirmDialog } from '@/features/controller/personaEdit/ArchiveConfirmDialog'
 import { usePersonaLifecycle } from '@/features/controller/personaEdit/usePersonaLifecycle'
@@ -392,6 +397,7 @@ export function PersonasPanel() {
                             Save to library
                           </CobraSecondaryButton>
                         ) : null}
+                        <PersonaHistoryButton persona={persona} />
                         <PersonaCastToggle persona={persona} />
                       </Stack>
                     </td>

@@ -17,7 +17,7 @@
  *    counts.
  *  - Renders four REAL tabs (demo-polish F5), each over the exercise-scoped
  *    post set, cards through the keystone `<PostCard>`:
- *      Posts            authored, top-level            (`useFeedWithCast()`)
+ *      Posts            authored, top-level            (`usePersonaTimeline()`, paged)
  *      Posts & replies  authored, replies included     (`resolveFeed('all',
  *                       { includeReplies: true })` via `useFeedWithReplies`, DP-5)
  *      Media            authored posts that carry media, as a thumbnail grid
@@ -27,6 +27,11 @@
  *                       else's profile says "Likes are private." — never fake
  *                       entries (D1-012).
  *    Replies/Likes are fetched lazily, the first time one of those tabs opens.
+ *  - BACKDATED HISTORY (persona-management story 04, #56). Posts and Media read the persona's own
+ *    timeline from `GET /api/personas/{id}/posts` (keyset paged, newest scenario time first) rather
+ *    than filtering the newest feed posts, so history older than the feed window is not lost. The
+ *    first page loads with the profile; "Load older posts" (Posts and Media tabs) fetches the next.
+ *    Cards show a post older than ~7 days as an absolute scenario date (`formatScenarioTime`).
  *  - Forwards `onOpenThread` / `onHashtagOpen` (and, optionally, `onOpenProfile`)
  *    to every card, and wires Reply to open the thread (see REPLY below).
  *
@@ -38,7 +43,7 @@
  * and accepted for the demo (the live path is correct).
  *
  * PURE CONSUMER: this page composes `<PostCard>`/`<VerifiedMark>`/`<Avatar>`/
- * `<MediaTabGrid>` and reuses the shipped read seams (`useFeedWithCast`, the channel's
+ * `<MediaTabGrid>` and reuses the shipped read seams (`usePersonaTimeline`, the channel's
  * `useSocialDirectory()`) — it defines no new data model. It is rendered with a
  * `personaId`; reaching a profile from a post tap is the host's wiring (`onOpenProfile`
  * upstream).
@@ -51,7 +56,7 @@
  * page used to) meant a duplicate `GET /personas` on every profile visit AND a second
  * skeleton painted right after the route's own, because the page's private copy of the
  * cast starts out empty and "loading". Two consequences worth knowing:
- *  - the post set is converged through `useFeedWithCast()` with the DIRECTORY's cast, not
+ *  - the post set is converged through `usePersonaTimeline()` with the DIRECTORY's cast, not
  *    `useFeed()` (which would call `usePersonas()` again, moving the duplicate one hook
  *    down);
  *  - `useSocialDirectory()` fails closed outside a Social channel, so `<Profile>` must
@@ -67,7 +72,7 @@
  * relative post timestamp in scenario time.
  *
  * EXERCISE SCOPE (COR-001): the persona cast and the post set come from the
- * directory (`usePersonas()` underneath) / `useFeedWithCast()`, whose reads take NO
+ * directory (`usePersonas()` underneath) / `usePersonaTimeline()`, whose reads take NO
  * client `exerciseId` — the session binds the exercise and query isolation is enforced
  * server-side. Every tab filters that already-scoped set; nothing here can reach another
  * exercise's content.
@@ -140,7 +145,7 @@ import {
   useShellContext,
   affordancesAvailable,
 } from '@/features/participant-shell/mountContract'
-import { useFeedWithCast } from '../hooks/useFeed'
+import { usePersonaTimeline } from '../hooks/usePersonaTimeline'
 import { useFeedWithReplies } from '../hooks/useFeedWithReplies'
 import { useSocialDirectory } from '../layout/socialDirectory'
 import { safeImageUrl } from '../utils/safeImageUrl'
@@ -253,11 +258,20 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
   const { exerciseId, timeZone } = useExerciseContext()
   const session = useSession()
   // The channel's shared cast (already resolved by `ProfileRoute`'s wait on it): no read
-  // of its own, so no duplicate request and no second skeleton. `useFeedWithCast` converges
+  // of its own, so no duplicate request and no second skeleton. `usePersonaTimeline` converges
   // the posts against THIS cast rather than starting another read through `useFeed()`.
   const directory = useSocialDirectory()
   const { personas, loading: personasLoading, error: personasError } = directory
-  const { posts, loading: postsLoading } = useFeedWithCast('all', directory)
+  // The persona's OWN timeline, a page at a time from `GET /api/personas/{id}/posts` (story 04, #56),
+  // so backdated history older than the feed window is reachable through "Load older posts".
+  const {
+    posts,
+    loading: postsLoading,
+    error: postsError,
+    hasMore: hasOlderPosts,
+    loadingMore: loadingOlderPosts,
+    loadMore: loadOlderPosts,
+  } = usePersonaTimeline(personaId, personas)
   const { format } = useScenarioTime(timeZone)
 
   // WR-003 (COR-015/D1-011): mirrors `<Feed>` exactly — the shell variant
@@ -511,7 +525,11 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
     readonly loading: boolean
     readonly emptyLabel: string
   }> = {
-    posts: { posts: authoredPosts, loading: postsLoading, emptyLabel: 'No posts yet.' },
+    posts: {
+      posts: authoredPosts,
+      loading: postsLoading,
+      emptyLabel: postsError !== undefined ? 'Posts aren’t available right now.' : 'No posts yet.',
+    },
     replies: {
       posts: authoredWithReplies,
       loading: repliesLoading,
@@ -716,6 +734,17 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
             onOpenProfile={onOpenProfile}
           />
         )}
+        {(activeTab === 'posts' || activeTab === 'media') && hasOlderPosts ? (
+          <button
+            type="button"
+            className={styles.loadMore}
+            disabled={loadingOlderPosts}
+            onClick={loadOlderPosts}
+            data-testid="profile-load-older"
+          >
+            {loadingOlderPosts ? 'Loading older posts…' : 'Load older posts'}
+          </button>
+        ) : null}
       </div>
     </section>
   )

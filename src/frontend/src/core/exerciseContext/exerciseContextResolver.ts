@@ -174,6 +174,15 @@ export function setMockExerciseStatus(status: ExerciseStatus): void {
   mockStatus = status
 }
 
+/**
+ * Mock-only: the status the mock scope currently reports. The mock backends that model a
+ * lifecycle rule (backdated persona history: build / staged only) read it so they refuse exactly
+ * as the server would. Not in the barrel, like {@link setMockExerciseStatus}.
+ */
+export function getMockExerciseStatus(): ExerciseStatus {
+  return mockStatus
+}
+
 /** Restores the canned mock status (`live`). For test isolation between cases. */
 export function resetMockExerciseStatus(): void {
   mockStatus = MOCK_EXERCISE_CONTEXT.status

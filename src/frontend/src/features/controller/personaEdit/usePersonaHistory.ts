@@ -1,0 +1,194 @@
+/**
+ * features/controller/personaEdit/usePersonaHistory.ts
+ * ---------------------------------------------------------------------------
+ * The state behind the persona "History" dialog (persona-management story 04, #56). STAFF world:
+ * a hook with no UI. Wraps `personaHistoryService` (list / add / generate) and owns:
+ *
+ *  - the LIFECYCLE GATE. Backdated history can be added only while the exercise is in build or
+ *    staged. The status is read OPTIONALLY off the exercise scope (`useOptionalExerciseContext`);
+ *    an unknown status FAILS CLOSED (unavailable). `available` / `unavailableReason` drive the
+ *    dialog; the server enforces the same rule (409) and the dialog shows its sentence verbatim.
+ *    (Story 02's shared lifecycle helper is not on this branch, so the same build/staged check is
+ *    applied here directly.)
+ *  - the existing history list (`posts`, newest first) and a refresh after every change.
+ *  - TELEMETRY (XC-004): ONE `steering_action` `persona_history_add` `{ count, generated }` per
+ *    SUCCESSFUL add (never for a refused one, never for drafts), like `persona_cast_toggle`. The
+ *    server emits its own `post` event per created post, with the backdated scenario time.
+ *    `generated` is true when every added item came from an AI draft the staff reviewed.
+ *
+ * Failures never throw: `error` carries the ready-to-show sentence (the server's 400 / 409 / 503
+ * texts verbatim). Single-flight per kind: a second add/generate while one runs is ignored.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { scenarioNow } from '@/core/clock'
+import { useOptionalSession } from '@/core/auth/session'
+import { useOptionalExerciseContext } from '@/core/exerciseContext/exerciseContext'
+import { buildAndEmit } from '@/core/telemetry'
+import { wallClockNowIso } from '@/core/time/wallClock'
+import { useStaffDisplayName } from '@/features/staffAccount/hooks/useStaffProfile'
+import {
+  resolveMockControllerIdentity,
+  resolveSessionControllerIdentity,
+} from '../identity/controllerIdentity'
+import {
+  addPersonaHistory,
+  generatePersonaHistory,
+  listPersonaHistory,
+  PERSONA_HISTORY_TEXT,
+  type GenerateHistoryRequest,
+  type GenerateHistoryResult,
+  type HistoryContext,
+  type HistoryItemInput,
+  type HistoryPost,
+} from '../services/personaHistoryService'
+import { toPersonaEditError } from './personaEditService'
+
+export interface UsePersonaHistoryResult {
+  /** True while the exercise is in build or staged (the only time history can be added). */
+  readonly available: boolean
+  /** The reason to show when not `available`, in words; `undefined` when available. */
+  readonly unavailableReason: string | undefined
+  /** The persona's existing history posts, newest first. */
+  readonly posts: readonly HistoryPost[]
+  readonly loading: boolean
+  /** The last failure's sentence (verbatim for a 400 / 409 / 503), or `undefined`. */
+  readonly error: string | undefined
+  readonly clearError: () => void
+  /** Adds the items; `true` when the server accepted them all. `generated`: from reviewed AI drafts. */
+  readonly add: (items: readonly HistoryItemInput[], generated: boolean) => Promise<boolean>
+  /** Asks for drafts; `undefined` on failure (see `error`). Nothing is saved. */
+  readonly generate: (request: GenerateHistoryRequest) => Promise<GenerateHistoryResult | undefined>
+  /** Re-reads the list (after a delete). */
+  readonly refresh: () => void
+  readonly busy: boolean
+  readonly generating: boolean
+}
+
+export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
+  const scope = useOptionalExerciseContext()
+  const session = useOptionalSession()
+  const displayName = useStaffDisplayName()
+  const exerciseId = scope?.exerciseId
+  const timeZone = scope?.timeZone
+  const status = scope?.status
+  const identity = useMemo(
+    () =>
+      resolveSessionControllerIdentity(session, displayName)
+      ?? (exerciseId !== undefined ? resolveMockControllerIdentity(exerciseId) : null),
+    [session, displayName, exerciseId],
+  )
+
+  const available = status === 'build' || status === 'staged'
+  const [posts, setPosts] = useState<readonly HistoryPost[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [version, setVersion] = useState(0)
+  const addingRef = useRef(false)
+  const generatingRef = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    listPersonaHistory(personaId).then(
+      list => {
+        if (cancelled) return
+        setPosts(list)
+        setLoading(false)
+      },
+      (failure: unknown) => {
+        if (cancelled) return
+        setError(toPersonaEditError(failure).message)
+        setLoading(false)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [personaId, version])
+
+  const context = useMemo<HistoryContext | undefined>(
+    () =>
+      exerciseId !== undefined && timeZone !== undefined && identity !== null
+        ? { exerciseId, timeZone, actingHumanId: identity.actingHumanId }
+        : undefined,
+    [exerciseId, timeZone, identity],
+  )
+
+  const refresh = useCallback(() => setVersion(current => current + 1), [])
+  const clearError = useCallback(() => setError(undefined), [])
+
+  const add = useCallback(
+    async (items: readonly HistoryItemInput[], generated: boolean): Promise<boolean> => {
+      if (addingRef.current || context === undefined) return false
+      addingRef.current = true
+      setBusy(true)
+      setError(undefined)
+      try {
+        const created = await addPersonaHistory(personaId, items, context)
+        try {
+          buildAndEmit({
+            exerciseId: context.exerciseId,
+            eventType: 'steering_action',
+            channel: 'system',
+            actor: {
+              kind: 'system',
+              actingHumanId: context.actingHumanId,
+              role: identity?.role ?? 'controller',
+            },
+            wallClockTime: wallClockNowIso(),
+            scenarioTime: scenarioNow().toISOString(),
+            timeZone: context.timeZone,
+            target: { entityType: 'persona', entityId: personaId },
+            payload: { action: 'persona_history_add', count: created.length, generated },
+          })
+        } catch (failure) {
+          console.error('usePersonaHistory: telemetry failed', failure)
+        }
+        refresh()
+        return true
+      } catch (failure) {
+        setError(toPersonaEditError(failure).message)
+        return false
+      } finally {
+        addingRef.current = false
+        setBusy(false)
+      }
+    },
+    [personaId, context, identity, refresh],
+  )
+
+  const generate = useCallback(
+    async (request: GenerateHistoryRequest): Promise<GenerateHistoryResult | undefined> => {
+      if (generatingRef.current || context === undefined) return undefined
+      generatingRef.current = true
+      setGenerating(true)
+      setError(undefined)
+      try {
+        return await generatePersonaHistory(personaId, request, context)
+      } catch (failure) {
+        setError(toPersonaEditError(failure).message)
+        return undefined
+      } finally {
+        generatingRef.current = false
+        setGenerating(false)
+      }
+    },
+    [personaId, context],
+  )
+
+  return {
+    available,
+    unavailableReason: available ? undefined : PERSONA_HISTORY_TEXT.lifecycle,
+    posts,
+    loading,
+    error,
+    clearError,
+    add,
+    generate,
+    refresh,
+    busy,
+    generating,
+  }
+}
