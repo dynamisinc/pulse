@@ -511,6 +511,35 @@ public sealed class ReleasePublishServiceTests
     }
 
     [Fact]
+    public async Task Unschedule_AScheduledRowWithoutItsTime_RecordsTheScenarioClock_NotTheCreationTime()
+    {
+        // Cold review S-2: never misdate the cancelled embargo with the draft's creation time.
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.CreateAsync();
+        var scheduled = (await ScheduleAsync(world, Author, draft.Id, Scheduled(draft.Version, FunnelHarness.ScenarioStart.AddHours(2))))
+            .Value!.Release;
+        using (var scope = world.Press.InA())
+        {
+            var row = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            row.ScheduledScenarioTime = null;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        world.Press.Funnel.Time.Advance(TimeSpan.FromMinutes(40));
+        var cancelled = await UnscheduleAsync(
+            world, Author, draft.Id, new ReleaseUnscheduleRequest { Confirmed = true, Version = scheduled.Version });
+
+        cancelled.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", cancelled.Errors));
+        var created = (await world.Press.Funnel.ItemAsync(draft.Id)).CreatedScenarioTime;
+        var cancel = (await EventsForAsync(world, draft.Id)).Single(e => e.EventType == ChannelTelemetryEventTypes.PressEmbargoCancelled);
+        var recorded = DateTimeOffset.Parse(
+            JsonNode.Parse(cancel.Payload!)!["scheduledScenarioTime"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+        recorded.Should().Be(FunnelHarness.ScenarioStart.AddMinutes(40), "the scenario clock at the cancel");
+        recorded.Should().NotBe(created);
+    }
+
+    [Fact]
     public async Task Unschedule_WhenApprovalIsOnForTheOrg_NotifiesTheApprovers_AndReportsHowMany()
     {
         using var world = await ReleaseAuthorWorld.CreateAsync();

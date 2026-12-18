@@ -367,7 +367,9 @@ public sealed partial class ReleasePublishService
         }
 
         var exerciseId = release.Item.ExerciseId;
-        var embargo = check.Item!.ScheduledScenarioTime ?? check.Item.CreatedScenarioTime;
+
+        // Read before the funnel clears it on this same tracked instance.
+        var scheduledAt = check.Item!.ScheduledScenarioTime;
         var caller = Caller(humanId);
 
         await using var transaction = _dbContext.Database.IsRelational()
@@ -381,6 +383,15 @@ public sealed partial class ReleasePublishService
         }
 
         var time = await TimeAsync(exerciseId, cancellationToken);
+
+        // A scheduled row always carries its time; if one does not, say so and record the scenario clock, never the
+        // creation time, which would misdate the embargo (cold review S-2).
+        if (scheduledAt is null)
+        {
+            LogScheduledWithoutTime(release.Item.Id);
+        }
+
+        var embargo = scheduledAt ?? time.ScenarioTime;
         var cancelled = new EmbargoCancelled(
             exerciseId, release.Item.Id, release.OrgPersonaId, humanId, embargo, time.ScenarioTime, time.WallClock);
         await _audit.RecordEmbargoCancelledAsync(cancelled, cancellationToken);
@@ -711,6 +722,8 @@ public sealed partial class ReleasePublishService
     {
         switch (result.Outcome)
         {
+            // TODO(story 06): a funnel-level Held (an IContentPublishGate) is a 409 today. Once story 06 unifies the funnel
+            // gates with IReleaseApprovalGate it should probably be the 202 hold, with its approval id.
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
                 var current = result.Item is { } item ? await _authors.ToAuthorAsync(item, cancellationToken) : null;
@@ -782,6 +795,12 @@ public sealed partial class ReleasePublishService
         Level = LogLevel.Error,
         Message = "Preparing the revise of release {ReleaseId} ended {Outcome}; nothing was changed, answered 500.")]
     private partial void LogPrepareFault(Guid releaseId, ReleaseAuthorOutcome outcome);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Warning,
+        Message = "Scheduled release {ReleaseId} had no scheduled scenario time; the embargo cancel records the scenario clock.")]
+    private partial void LogScheduledWithoutTime(Guid releaseId);
 
     [LoggerMessage(
         EventId = 2,
