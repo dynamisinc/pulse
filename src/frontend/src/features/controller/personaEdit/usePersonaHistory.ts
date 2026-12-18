@@ -160,6 +160,7 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
   const add = useCallback(
     async (items: readonly HistoryItemInput[], generated: boolean): Promise<boolean> => {
       if (addingRef.current) return false
+      setNotice(undefined)
       if (context === undefined) {
         setError(PERSONA_HISTORY_TEXT.noContext)
         return false

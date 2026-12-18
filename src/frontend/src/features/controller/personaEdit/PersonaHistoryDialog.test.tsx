@@ -329,7 +329,9 @@ describe('Delete', () => {
     expect(screen.getByTestId('history-status')).toHaveTextContent(
       PERSONA_HISTORY_TEXT.postGone,
     )
-    expect(screen.getByRole('heading', { name: 'Existing history' })).toHaveFocus()
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Existing history' })).toHaveFocus(),
+    )
     expect(steering().filter(e => e.payload?.action === 'persona_history_delete')).toHaveLength(0)
   })
 })

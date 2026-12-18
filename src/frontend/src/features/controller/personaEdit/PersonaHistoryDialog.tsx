@@ -10,7 +10,9 @@
  *  1. EXISTING HISTORY. The persona's backdated "setup" posts, newest first, each with its
  *     scenario date and time (in the exercise zone, scenario time only) and a Delete that uses the
  *     history delete (`DELETE .../history/{postId}`; planner or controller, build/staged only;
- *     a 404 / 409 sentence appears in words under the row).
+ *     a 409 sentence appears in words under the row; a 404 (already removed, or not this
+ *     persona's) drops the row and is reported in the polite status region, and focus moves to the
+ *     list heading).
  *  2. ADD A POST. Text, a scenario date and time (a `datetime-local` read in the EXERCISE zone,
  *     converted with the shared `zonedLocalToInstant`) and an optional engagement baseline (the
  *     composer's own collapsed "Starting engagement" section). One post per press.
@@ -21,7 +23,7 @@
  * archived persona. Otherwise the add and generate sections are not offered and the reason is shown
  * in words with an icon (never colour alone); the list stays readable. The server's 409 / 400 / 503
  * sentences appear verbatim in an always-mounted `role="alert"` region. Successes are announced in
- * a polite `role="status"` region.
+ * a polite `role="status"` region, as is the delete's "already removed" notice.
  *
  * The date must be BEFORE the limit (the clock start once it has started, otherwise now); the
  * server owns that rule and its sentence ("Item n: the time must be before ... (scenario time).")
