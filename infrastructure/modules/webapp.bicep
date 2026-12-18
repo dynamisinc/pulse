@@ -9,6 +9,9 @@ param signalRConnectionString string = ''
 param frontendUrl string = ''
 param aspnetcoreEnvironment string = 'Production'
 
+@description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
+param endLockedExerciseIds string = ''
+
 // Post media (demo-polish/01, story I1). KEYLESS: the API reaches the private container with its
 // system-assigned identity (below) through DefaultAzureCredential, which holds Storage Blob Data
 // Contributor on the account (modules/storage.bicep). No connection string or account key exists.
@@ -345,6 +348,12 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Authentication__FrontendBaseUrl'
           value: frontendUrl
+        }
+        // Exercise lifecycle (#941): exercises whose End is turned off. Kept here, not set by hand only, because a
+        // deployment replaces the whole app-settings list. Changing it restarts the app.
+        {
+          name: 'Lifecycle__EndLockedExerciseIds'
+          value: endLockedExerciseIds
         }
         {
           name: 'Authentication__Jwt__AccessTokenMinutes'

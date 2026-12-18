@@ -9,6 +9,11 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Tests.Data;
 using Xunit;
 
@@ -201,6 +206,44 @@ public sealed class ExerciseLifecycleEndpointsTests
             "staged", "a client-supplied id is the exact cross-exercise vector COR-001 forbids");
     }
 
+    /// <summary>#941: the read says End is locked and does not offer it; an unlisted exercise reads unlocked.</summary>
+    [RequiresDockerFact]
+    public async Task GetLifecycle_ForAnEndLockedExercise_ReportsEndLocked_AndOffersNoEnd()
+    {
+        var locked = await SeedAsync("live");
+        var unlocked = await SeedAsync("live");
+
+        await using (var host = await StartAsync(locked, endLocked: [locked]))
+        {
+            var root = await ReadJsonAsync(await host.Client.GetAsync(new Uri(LifecycleRoute, UriKind.Relative)));
+            root.GetProperty("endLocked").GetBoolean().Should().BeTrue();
+            root.GetProperty("allowedTransitions").EnumerateArray().Select(e => e.GetString()).Should().Equal(["paused"]);
+        }
+
+        await using (var host = await StartAsync(unlocked, endLocked: [locked]))
+        {
+            var root = await ReadJsonAsync(await host.Client.GetAsync(new Uri(LifecycleRoute, UriKind.Relative)));
+            root.GetProperty("endLocked").GetBoolean().Should().BeFalse();
+            root.GetProperty("allowedTransitions").EnumerateArray().Select(e => e.GetString())
+                .Should().Equal(["paused", "completed"]);
+        }
+    }
+
+    /// <summary>#941 AC 1: a direct End request for a locked exercise is a 409 with the sentence, and nothing changes.</summary>
+    [RequiresDockerFact]
+    public async Task Transition_End_ForAnEndLockedExercise_Returns409WithTheReason_AndChangesNothing()
+    {
+        var exerciseId = await SeedAsync("live");
+        await using var host = await StartAsync(exerciseId, endLocked: [exerciseId]);
+
+        var response = await host.Client.PostAsJsonAsync(
+            new Uri(TransitionRoute, UriKind.Relative), new { to = "completed" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("End is turned off for this exercise.");
+        (await ReadStatusAsync(exerciseId)).Should().Be("live");
+    }
+
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
     {
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -228,7 +271,8 @@ public sealed class ExerciseLifecycleEndpointsTests
     private Task<ExerciseLifecycleTestHost> StartAsync(
         Guid? currentExerciseId,
         bool authenticatedStaff = true,
-        Guid? assignedExerciseId = null)
+        Guid? assignedExerciseId = null,
+        Guid[]? endLocked = null)
     {
         _fixture.ConnectionString.Should().NotBeNull(
             "the Docker-gated MsSql fixture must have started and captured its connection string before these tests run");
@@ -237,6 +281,11 @@ public sealed class ExerciseLifecycleEndpointsTests
             _fixture.ConnectionString!,
             currentExerciseId,
             authenticatedStaff,
-            assignedExerciseId);
+            assignedExerciseId,
+            configureServices: endLocked is null
+                ? null
+                : services => services.Replace(ServiceDescriptor.Singleton(new ExerciseEndLock(
+                    Options.Create(new ExerciseEndLockOptions { EndLockedExerciseIds = string.Join(',', endLocked) }),
+                    NullLogger<ExerciseEndLock>.Instance))));
     }
 }
