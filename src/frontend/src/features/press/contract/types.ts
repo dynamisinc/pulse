@@ -151,6 +151,16 @@ export const RELEASE_AUTHOR_KEYS = wireKeys<ReleaseAuthorDto>()([
 ])
 
 /**
+ * One image on a write (story 04, additive): an uploaded image's media id and
+ * its alt text (NFR-001). A NEW image must carry non-empty alt text.
+ */
+export interface ReleaseImageWriteDto {
+  readonly mediaId: string | null
+  readonly alt: string | null
+}
+export const RELEASE_IMAGE_WRITE_KEYS = wireKeys<ReleaseImageWriteDto>()(['mediaId', 'alt'])
+
+/**
  * `POST` / `PUT /api/press/releases[/{id}]` body. Never an exercise id, origin
  * or acting human: the server takes those from the session (COR-001, COR-018).
  */
@@ -162,12 +172,16 @@ export interface ReleaseWriteRequest {
   readonly contact: ReleaseContactDto | null
   readonly dateline: string | null
   readonly documentMediaId: string | null
+  /** Image ids ALREADY on the release (they keep their stored alt); a new id here is a 400. */
   readonly imageMediaIds: readonly string[]
+  /** The images with their alt text, in order: how the composer attaches a NEW image (story 04). */
+  readonly images: readonly ReleaseImageWriteDto[]
   /** The version a PUT edits (0 on create). */
   readonly version: number
 }
 export const RELEASE_WRITE_KEYS = wireKeys<ReleaseWriteRequest>()([
-  'orgPersonaId', 'headline', 'bodyHtml', 'contact', 'dateline', 'documentMediaId', 'imageMediaIds', 'version',
+  'orgPersonaId', 'headline', 'bodyHtml', 'contact', 'dateline', 'documentMediaId', 'imageMediaIds', 'images',
+  'version',
 ])
 
 /** Every pinned shape's key list, by its golden-file name. */
@@ -184,4 +198,5 @@ export const PRESS_WIRE_SHAPE_KEYS = {
   ReleaseReturnNoteDto: RELEASE_RETURN_NOTE_KEYS,
   ReleaseAuthorDto: RELEASE_AUTHOR_KEYS,
   ReleaseWriteRequest: RELEASE_WRITE_KEYS,
+  ReleaseImageWriteDto: RELEASE_IMAGE_WRITE_KEYS,
 } as const

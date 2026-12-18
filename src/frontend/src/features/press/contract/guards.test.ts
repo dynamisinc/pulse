@@ -16,6 +16,7 @@ import {
   isReleaseContactDto,
   isReleaseContentDto,
   isReleaseDocumentDto,
+  isReleaseImageWriteDto,
   isReleaseLetterheadDto,
   isReleaseOrgDto,
   isReleaseOrgList,
@@ -141,5 +142,20 @@ describe('press guards: fail closed on missing or wrong-typed fields', () => {
   it('rejects a version that is not a count', () => {
     const fractional = { ...clone(MOCK_PUBLISHED_RELEASE_AUTHOR), version: 1.5 }
     expect(isReleaseAuthorDto(fractional)).toBe(false)
+  })
+})
+
+describe('press guards: the write-request image (story 04)', () => {
+  it('accepts a media id with alt text', () => {
+    expect(isReleaseImageWriteDto({ mediaId: 'm-1', alt: 'Shelter entrance at Fulton High' })).toBe(true)
+  })
+
+  it.each([
+    ['blank alt', { mediaId: 'm-1', alt: '   ' }],
+    ['null alt', { mediaId: 'm-1', alt: null }],
+    ['missing media id', { mediaId: '', alt: 'A photo' }],
+    ['not an object', 'm-1'],
+  ])('rejects %s', (_, value) => {
+    expect(isReleaseImageWriteDto(value)).toBe(false)
   })
 })
