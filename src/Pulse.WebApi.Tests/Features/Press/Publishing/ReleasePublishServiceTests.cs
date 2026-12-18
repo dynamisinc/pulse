@@ -18,6 +18,7 @@ using Pulse.WebApi.Features.Press;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Publishing;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
+using Pulse.WebApi.Tests.Features.Press;
 using Pulse.WebApi.Tests.Features.Press.Authoring;
 using Xunit;
 using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
@@ -666,6 +667,63 @@ public sealed class ReleasePublishServiceTests
         var item = await world.Press.Funnel.ItemAsync(draft.Id);
         item.Status.Should().Be(ChannelVocabulary.StatusDraft, "the zero is the door closing: the release exists, untouched");
         item.Version.Should().Be(draft.Version);
+    }
+
+    [Theory]
+    [InlineData(ChannelVocabulary.OriginController, false)]
+    [InlineData(ChannelVocabulary.OriginController, true)]
+    [InlineData(ChannelVocabulary.OriginInject, false)]
+    [InlineData(ChannelVocabulary.OriginInject, true)]
+    public async Task EveryVerb_IsTheOne404_ForAStaffOrInjectRelease_FiledAsTheOrg(string origin, bool published)
+    {
+        // Story 04's AuthorVisible rule (participant origin only), inherited through ResolveReleaseAsync: a staff or inject
+        // release filed under the org's newsroom is not the org's to publish, embargo, cancel, revise or preview.
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        await world.CreateAsync(); // the org's own draft provisions its newsroom
+        var newsroom = await world.NewsroomAsync();
+        var caller = origin == ChannelVocabulary.OriginInject
+            ? new ContentCaller { Origin = origin, ActingHumanId = "cadence", InjectId = Guid.NewGuid() }
+            : FunnelHarness.Controller;
+        Guid id;
+        using (var scope = world.Press.InA())
+        {
+            var created = await scope.Funnel.CreateDraftAsync(
+                new ContentWriteRequest
+                {
+                    Kind = ChannelVocabulary.KindRelease,
+                    OutletId = newsroom.Id.ToString(),
+                    Headline = "Queued: county declares a local emergency",
+                    BodyHtml = "<p>Scripted for 14:30.</p>",
+                    Payload = PressHarness.Payload(world.Org),
+                },
+                caller);
+            created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+            id = Guid.Parse(created.Item!.Id);
+            if (published)
+            {
+                (await scope.Funnel.PublishAsync(id, null, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+            }
+        }
+
+        var before = await world.Press.Funnel.ItemAsync(id.ToString());
+        foreach (var human in new[] { Author, OrgMate })
+        {
+            using var scope = world.Press.InA();
+            var service = Publisher(scope);
+            (await service.PublishAsync(human, id, Confirmed(before.Version))).Outcome.Should().Be(ReleasePublishOutcome.NotFound);
+            (await service.ScheduleAsync(human, id, Scheduled(before.Version, FunnelHarness.ScenarioStart.AddHours(1)))).Outcome
+                .Should().Be(ReleasePublishOutcome.NotFound);
+            (await service.UnscheduleAsync(human, id, new ReleaseUnscheduleRequest { Confirmed = true, Version = before.Version })).Outcome
+                .Should().Be(ReleasePublishOutcome.NotFound);
+            (await service.ReviseAsync(human, id, new ReleaseReviseRequest { Fields = Write(world.Org, version: before.Version) })).Outcome
+                .Should().Be(ReleasePublishOutcome.NotFound);
+            (await service.PreviewCrossPostAsync(human, id)).Outcome.Should().Be(ReleasePublishOutcome.NotFound);
+        }
+
+        var after = await world.Press.Funnel.ItemAsync(id.ToString());
+        after.Status.Should().Be(before.Status, "the release exists and is untouched");
+        after.Version.Should().Be(before.Version);
     }
 
     [Fact]
