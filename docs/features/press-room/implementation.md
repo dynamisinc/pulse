@@ -92,6 +92,18 @@ All nine were folded into the foundation (or the platform) in the December conso
 | 14 | Approval toggle, routing (approver role/persona), per-org defaults, default off. | `features/controller/pressSettings/**` | `PressSettingsPanel` |
 | 15 | Press additions to the F20 kit + e2e + the compose→publish bench. | `Pulse.WebApi.Tests/Press/**`, `features/press/testing/**`, `e2e/press/**` | — |
 
+### Story 06 open items (from story 05's reviews)
+- **`gateNote` is not carried on `press_release`** (story 05 cold review W-2). The funnel's generic publish payload carries
+  `gateNote` (the joined `IContentPublishGate` `Allow(auditNote)` notes). For a **participant** release publish the kind's
+  `PublishTelemetryPayload` replaces that payload with the PC-5 keys, so a note from 06's publish gate is dropped there. A
+  controller publish is unaffected: it keeps the generic `content_published` payload, `gateNote` included (Q-E5-6's bypass
+  audit). Story 06 either adds a PC-5 key for it (the funnel would also have to pass the note in `PublishTelemetryFacts`,
+  an additive change to the signed-off seam) or confirms it is not needed.
+- **A funnel-level `Held` is a 409 today** (story 05 cold review S-1). `ReleasePublishService` consults
+  `IReleaseApprovalGate` itself (a hold there is the 202 with `approvalId`), but if an `IContentPublishGate` holds inside the
+  funnel, the service maps the funnel's `Held` to a 409 (TODO in `ReleasePublishService.FailedAsync`). When story 06 unifies
+  the two gates it should probably become the 202 hold, with its approval id.
+
 ## Reuse map
 - **Foundation, by name:** FC-1 vocabulary, FC-2 entities (read via F04 only; E5 never writes `ContentItem` rows), FC-3 shapes (E5's author DTOs *extend* them), FC-5 events (`ContentPublished/Revised/Retracted` drive wire updates through `useChannelStream`, F09/F15), FC-6, FC-7 (`IContentPublishService`, `IContentKindDescriptor`, `IContentPublishedObserver`, `IPairedSocialPoster`, `IContentPermalinks`), FC-8 (`registerChannel`, `OutletSkinScope`/`useOutletSkin`, primitives `ScenarioDateline`, `WatermarkSlot`, `SanitizedBody`, `ContentMedia`, `LiveRegionAnnouncer`, hooks `useContentList/useContentItem/useChannelStream`, `registerContentKindEditor`).
 - **Scheduler:** F05 `ContentScheduleRunner` (embargo release at scenario time, time-jump rule, freeze tier; replays the persisted `PublishOptions`) — E5 adds nothing to it.

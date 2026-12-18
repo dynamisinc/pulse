@@ -63,6 +63,13 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `CrossPostPreview_IsF06sLinkCard_PlusTheHandle_EvenForADraft_AndOnlyForOrgMembers` (AC-7)
 - `EveryVerb_IsTheOne404_ForAnUnknownOtherOrgOrOtherExerciseRelease_And401WithoutScope` (AC-10, fails closed)
 - `EveryVerb_IsTheOne404_ForAStaffOrInjectRelease_FiledAsTheOrg` (AC-10; story 04's participant-origin-only rule, draft and published)
+- `CrossPostPreview_NamesThePersonaTheRealPosterPostsAs_AndNoHandleMeansTheCrossPostIsSkipped` (AC-6, AC-7; cold review S-4, real F18 poster)
+- `Unschedule_AScheduledRowWithoutItsTime_RecordsTheScenarioClock_NotTheCreationTime` (AC-4; cold review S-2)
+
+Carried-forward fields (cold review W-1), `ReleaseEditCarryForwardTests` (AC-5, AC-8):
+
+- `Autosave_AnOrgMateCommitDuringPreparation_Is409_AndKeepsTheirCarriedFields`
+- `Revise_AnOrgMateCommitDuringPreparation_Is409_AndKeepsTheirCarriedFields`
 - `Responses_NeverCarryStaffFields` (AC-9, serialized-JSON leak test)
 
 The R-P1 list test (`Schedule_IsScheduledViaTheFunnel_…`) checks the channel-wide list, the org's newsroom
@@ -98,6 +105,8 @@ Wiring and sweeps:
 - `PressCompositionRootWiringTests.ProgramCs_MapsThePressRoutes_Once` (the five new routes; still no retract route, AC-9)
 - `PressCompositionRootWiringTests.AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate`
 - `PressCompositionRootWiringTests.ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit` (create, autosave and revise; Gate-1 W-3)
+- `PressCompositionRootWiringTests.ProgramCs_TheConfirmVerbs_HaveTheirOwnRateLimit_SeparateFromTheAutosave` (cold review S-3)
+- `PressCompositionRootWiringTests.PressConfirmRateLimiterPolicy_AdmitsASmallBurstPerAccount_ThenRefuses` (cold review S-3)
 - `RoleMatrixTests` rows for the five new `POST /api/press/releases/{id:guid}/…` routes (`ParticipantSim`)
 - `ParticipantWriteRouteCoverageTests` (every new route carries `RefuseWhenWritesPaused`)
 
@@ -111,7 +120,7 @@ Docker only (`[RequiresDockerFact]`, real `Program` + SQL), `ReleasePublishEndpo
 ## Implementation notes (build, 12/18)
 
 **Routes** (`PressEndpoints.MapPress()`, all on the write group: press session filter → `RequireChannelEnabled("press")` →
-`DenyReadOnlySessions()` → `RefuseWhenWritesPaused()` → the shared `press-write` token bucket, 30 burst / 1 per second):
+`DenyReadOnlySessions()` → `RefuseWhenWritesPaused()` → the `press-confirm` token bucket, 10 burst / 1 per 2 seconds):
 `POST /api/press/releases/{id:guid}/publish | schedule | unschedule | revise | crosspost-preview`. 404 is bare. 400 and 409
 are ProblemDetails with `errors`; a 409 also carries `item` (the current `ReleaseAuthorDto`), built by the same helper as
 story 04's author routes. 202 means the approval gate held the release (story 06). A 500 is detail-free: a gate fault
@@ -174,6 +183,24 @@ merging.** `TheRunnerContract_…` pins the press half by making the runner's ex
 runner-tick test (schedule through this service, then tick `ContentScheduleRunner`) to `ReleasePublishServiceTests`. The
 embargo must be at or after the current scenario time (400 otherwise). Participant reads never include a scheduled item
 (F06 publishes only `published`).
+
+**Publish-now of a scheduled release leaves its schedule fields (cold review W-3).** The funnel's publish does not
+clear `ScheduledScenarioTime` or `PublishOptionsJson`, so a release published early keeps both on its (now `published`)
+row. That is harmless for the runner: F05 only picks up `scheduled` rows, and this service always passes explicit options,
+so the stored decision is never replayed. Clearing `ScheduledScenarioTime` on publish is not available through the
+existing funnel (it would be a funnel change, or a second write and version bump after the publish), so it is noted, not
+done. Once #817 lands, add a runner-tick test that a release published early is never published again.
+
+**Unschedule records the scheduled time it cancels (cold review S-2).** If a `scheduled` row has no
+`ScheduledScenarioTime`, the service logs a warning and records the scenario clock, never the creation time.
+
+**Rate limits (cold review S-3).** The five confirm verbs use their own `press-confirm` bucket
+(`PressConfirmRateLimiterPolicy`: 10 burst, then one every 2 seconds, per account), separate from story 04's
+`press-write`, so autosave traffic can never 429 a publish.
+
+**Carried-forward fields (cold review W-1).** `PrepareEditAsync` (shared by autosave and revise) reads the carried fields
+(`boilerplate`, `crossPost`, the document, the dek) from the row loaded tracked on the funnel's scoped context, so the
+funnel writes the same instance: an org-mate commit after that read is a 409, never an overwrite with older values.
 
 **Seams for story 06** (`Features/Press/Contracts/PressPublishingSeams.cs`, defaults in `PressPublishingSeamDefaults.cs`,
 TryAdd in `AddPress()`):
