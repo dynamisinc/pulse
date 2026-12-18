@@ -261,9 +261,14 @@ public sealed class WeatherSampleSeedServiceTests
         var first = (await SeedAsync(harness, StartText)).Value!;
 
         var second = await SeedAsync(harness, "2027-02-01T09:00:00Z");
+        var third = (await SeedAsync(harness, startScenarioTime: null)).Value!;
 
         second.Outcome.Should().Be(WeatherTimelineOutcome.Ok);
         second.Value!.CreatedCount.Should().Be(0);
+        second.Value.StartScenarioTime.Should().Be(first.StartScenarioTime, "a rerun keeps the start the script was laid out from (W-3)");
+        second.Value.Notes.Should().Equal(WeatherSampleSeedService.StartKeptNote(first.StartScenarioTime));
+        third.StartScenarioTime.Should().Be(first.StartScenarioTime, "no start on a rerun is the existing script's start, never scenario now");
+        third.Notes.Should().BeEmpty();
         second.Value.Items.Select(item => item.Id).Should().Equal(first.Items.Select(item => item.Id));
         second.Value.Items.Should().OnlyContain(item => !item.Created);
         second.Value.Items.Select(item => item.ScheduledScenarioTime).Should().Equal(
@@ -323,6 +328,115 @@ public sealed class WeatherSampleSeedServiceTests
     }
 
     [Fact]
+    public async Task AC2_ADraftAHalfFinishedRunLeftUnscheduled_IsScheduledOnTheRerun_AndTheWarningIsLinkedToIt()
+    {
+        using var harness = Create();
+        Guid watchId;
+        using (var scope = harness.InA())
+        {
+            // An earlier run that stopped between creating the watch and scheduling it.
+            var caller = WeatherDeliveryHarness.Controller;
+            var forecast = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Forecast(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            await scope.Funnel.ScheduleAsync(Guid.Parse(forecast.Item!.Id), StartText, null, caller);
+            var watch = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Watch(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            watchId = Guid.Parse(watch.Item!.Id);
+        }
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        second.StartScenarioTime.Should().Be(Iso(Start), "the start comes from the existing forecast");
+        second.Items.Select(item => item.Created).Should().Equal(false, false, true);
+        second.Items[1].Status.Should().Be(ChannelVocabulary.StatusScheduled);
+        second.Notes.Should().Contain(WeatherSampleSeedService.StrandedNote("watch"));
+        var (_, storedWatch, warning) = await ItemsAsync(harness);
+        storedWatch.Id.Should().Be(watchId, "the stranded draft is finished, never duplicated");
+        storedWatch.Status.Should().Be(ChannelVocabulary.StatusScheduled);
+        storedWatch.ScheduledScenarioTime.Should().Be(Start.AddHours(2));
+        Payload(warning)["supersedesContentId"]!.GetValue<string>().Should().Be(watchId.ToString());
+        warning.ScheduledScenarioTime.Should().Be(Start.AddHours(3));
+    }
+
+    [Fact]
+    public async Task AC2_ADraftAPlannerEdited_IsLeftAlone_AndTheWarningIsSkippedWithANote_NotA409()
+    {
+        using var harness = Create();
+        using (var scope = harness.InA())
+        {
+            var caller = WeatherDeliveryHarness.Controller;
+            var forecast = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Forecast(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            await scope.Funnel.ScheduleAsync(Guid.Parse(forecast.Item!.Id), StartText, null, caller);
+            var watch = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Watch(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            var watchId = Guid.Parse(watch.Item!.Id);
+
+            // The planner scheduled and then unscheduled it: a draft again, but no longer at its creation version.
+            await scope.Funnel.ScheduleAsync(watchId, Iso(Start.AddHours(2)), null, caller);
+            (await scope.Funnel.UnscheduleAsync(watchId, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var second = await SeedAsync(harness, startScenarioTime: null);
+
+        second.Outcome.Should().Be(WeatherTimelineOutcome.Ok, string.Join("; ", second.Errors));
+        second.Value!.Items.Select(item => item.Step).Should().Equal("forecast", "watch");
+        second.Value.Items[1].Status.Should().Be(ChannelVocabulary.StatusDraft, "the planner's unschedule stands");
+        second.Value.Notes.Should().Contain(WeatherSampleSeedService.WarningSkippedNote);
+        (await AllItemsAsync(harness)).Should().NotContain(item => item.ExternalRef == WeatherSampleScript.WarningRef);
+    }
+
+    [Fact]
+    public async Task AC2_ADeletedWatch_SkipsTheWarningWithANote_NotA409()
+    {
+        using var harness = Create();
+        using (var scope = harness.InA())
+        {
+            var caller = WeatherDeliveryHarness.Controller;
+            var forecast = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Forecast(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            await scope.Funnel.ScheduleAsync(Guid.Parse(forecast.Item!.Id), StartText, null, caller);
+            var watch = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Watch(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            var watchId = Guid.Parse(watch.Item!.Id);
+            await scope.Funnel.ScheduleAsync(watchId, Iso(Start.AddHours(2)), null, caller);
+            (await scope.Funnel.SoftDeleteAsync(watchId, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var second = await SeedAsync(harness, StartText);
+
+        second.Outcome.Should().Be(WeatherTimelineOutcome.Ok, string.Join("; ", second.Errors));
+        second.Value!.CreatedCount.Should().Be(0);
+        second.Value.Items[1].Deleted.Should().BeTrue("the planner's delete stands");
+        second.Value.Notes.Should().Equal(WeatherSampleSeedService.WarningSkippedNote);
+        (await AllItemsAsync(harness)).Should().NotContain(item => item.ExternalRef == WeatherSampleScript.WarningRef);
+    }
+
+    [Fact]
+    public async Task AC2_AWatchMovedToHour3_GetsTheWarningAnHourAfterIt_NeverATie()
+    {
+        using var harness = Create();
+        using (var scope = harness.InA())
+        {
+            var caller = WeatherDeliveryHarness.Controller;
+            var forecast = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Forecast(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            await scope.Funnel.ScheduleAsync(Guid.Parse(forecast.Item!.Id), StartText, null, caller);
+            var watch = await scope.Funnel.CreateDraftAsync(
+                WeatherSampleScript.Watch(harness.OutletId, "kestrel-county-north", "Kestrel County (North)", Start), caller);
+            await scope.Funnel.ScheduleAsync(Guid.Parse(watch.Item!.Id), Iso(Start.AddHours(3)), null, caller);
+        }
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        var (_, storedWatch, warning) = await ItemsAsync(harness);
+        storedWatch.ScheduledScenarioTime.Should().Be(Start.AddHours(3), "the planner's time stands");
+        warning.ScheduledScenarioTime.Should().Be(
+            Start.AddHours(4), "the runner goes in scheduled order with ties in id order, so a tie could fire the warning first");
+        second.Notes.Should().Contain(WeatherSampleSeedService.WarningNudgedNote(Iso(Start.AddHours(4))));
+    }
+
+    [Fact]
     public async Task AC2_EverySeededName_ZoneAndString_IsFictional_AndPassesTheNwsScan()
     {
         using var harness = Create();
@@ -360,6 +474,14 @@ public sealed class WeatherSampleSeedServiceTests
         }
 
         text.Should().Contain("Kestrel County", "the fixtures' fictional county");
+
+        // H-1: a body is the narrative only, as in the contract fixtures; story 07's ProductText builds the "...headline..."
+        // line, the PRECAUTIONARY/PREPAREDNESS section and the && / $$ terminators from the stored fields.
+        foreach (var body in (await AllItemsAsync(harness)).Select(item => item.BodyHtml))
+        {
+            body.Should().NotContain("&&").And.NotContain("$$").And.NotContain("PRECAUTIONARY");
+            body.Should().NotStartWith("...", "the page adds the headline line");
+        }
     }
 
     // ---- AC-3 Delivery defaults --------------------------------------------------------------------------
@@ -449,9 +571,12 @@ public sealed class WeatherSampleSeedServiceTests
     public async Task AC3_ARenamedWatch_HoldsTheWarning_UntilItIsSavedAgain_WhichReLinksIt()
     {
         using var harness = Create();
-        await SeedAsync(harness, startScenarioTime: null);
+        var seeded = (await SeedAsync(harness, startScenarioTime: null)).Value!;
         var (_, watch, warning) = await ItemsAsync(harness);
         var staffWatch = await StaffViewAsync(harness, watch.Id);
+
+        // W-1: the planner is told up front (the relink at publish is a logged follow-up).
+        seeded.Notes.Should().Contain(WeatherSampleSeedService.RetitleNote);
 
         // A planner retitles the scheduled watch: its slug (and so its permalink) moves until it is first published.
         using (var scope = harness.InA())

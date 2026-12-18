@@ -161,6 +161,32 @@ internal static class WeatherKindSupport
         PayloadValidationContext context, Guid id, CancellationToken cancellationToken) =>
         ProductPermalinkAsync(context, id, ChannelVocabulary.StatusScheduled, cancellationToken);
 
+    /// <summary>
+    /// True when the <c>weather_product</c> <paramref name="id"/> in the resolved exercise names <paramref name="other"/> as the
+    /// product it supersedes (story 15 Gate 1, S-2: the descriptor refuses a two-product supersession loop).
+    /// </summary>
+    /// <param name="context">The validation context.</param>
+    /// <param name="id">The candidate target.</param>
+    /// <param name="other">The item being validated.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when <paramref name="id"/> supersedes <paramref name="other"/>.</returns>
+    public static async Task<bool> ProductSupersedesAsync(
+        PayloadValidationContext context, Guid id, Guid other, CancellationToken cancellationToken)
+    {
+        var json = await context.Db.ContentItems
+            .Where(c => c.Id == id && c.ExerciseId == context.ExerciseId
+                        && c.ChannelId == ChannelVocabulary.Weather && c.Kind == ChannelVocabulary.KindWeatherProduct)
+            .Select(c => c.PayloadJson)
+            .FirstOrDefaultAsync(cancellationToken);
+        return json is not null
+            && TryParseObject(json) is { } payload
+            && payload.TryGetPropertyValue("supersedesContentId", out var node)
+            && node is JsonValue value
+            && value.GetValueKind() == JsonValueKind.String
+            && Guid.TryParse(value.GetValue<string>(), out var named)
+            && named == other;
+    }
+
     private static async Task<string?> ProductPermalinkAsync(
         PayloadValidationContext context, Guid id, string status, CancellationToken cancellationToken)
     {

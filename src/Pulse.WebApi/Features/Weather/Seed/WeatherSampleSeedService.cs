@@ -33,7 +33,11 @@ using Pulse.WebApi.Features.Weather.Zones;
 /// <b>Idempotent.</b> Each item carries <c>ExternalSource: pulse-sample</c> and a fixed <c>ExternalRef</c>
 /// (<see cref="WeatherSampleScript"/>). An item whose key already exists in the exercise (deleted ones included, as the
 /// funnel's unique key counts them) is reported and left exactly as it is, so a second run creates nothing and a planner's
-/// edits, unschedules and deletes stand. A run that stopped part way is completed by running it again.
+/// edits, unschedules and deletes stand. A run that stopped part way is completed by running it again: a missing item is
+/// created, and a draft the earlier run created but never scheduled (still at its creation version) is scheduled. Once any
+/// item exists, the start is the one the script was laid out from (the forecast's scheduled instant, else the watch's or the
+/// warning's less its offset), whatever the request says. A warning is never written against a deleted, unscheduled or
+/// retracted watch (it is left out with a note), and is always scheduled strictly after a still-scheduled watch.
 /// </para>
 /// <para>
 /// <b>Isolation and identity (XC-001, COR-018).</b> The exercise comes only from <see cref="IExerciseContext"/>, the acting human
@@ -70,12 +74,46 @@ public sealed partial class WeatherSampleSeedService
     public const string UnpairedNote =
         "The weather outlet has no paired @WeatherDesk persona, so the watch and warning will raise their alerts but make no post.";
 
+    /// <summary>The note when an earlier run left the item as an unscheduled draft and this run scheduled it.</summary>
+    /// <param name="step">The step.</param>
+    /// <returns>The note.</returns>
+    public static string StrandedNote(string step) => $"The sample {step} was left as a draft by an earlier run and is now scheduled.";
+
+    /// <summary>The note when the script already exists and a different start was asked for.</summary>
+    /// <param name="kept">The kept start (round-trip ISO).</param>
+    /// <returns>The note.</returns>
+    public static string StartKeptNote(string kept) =>
+        $"The sample is already in this exercise, so it keeps the start it was laid out from ({kept}). The requested start was not used.";
+
+    /// <summary>The note when the warning is left out because the watch it upgrades cannot be linked.</summary>
+    public const string WarningSkippedNote =
+        "The sample warning was not created because the watch it upgrades is deleted, unscheduled or retracted. Schedule the watch "
+        + "and run the sample again, or write the warning in the product editor.";
+
+    /// <summary>The note when the watch was moved to or past hour 3, so the warning follows it.</summary>
+    /// <param name="warningAt">The warning's instant (round-trip ISO).</param>
+    /// <returns>The note.</returns>
+    public static string WarningNudgedNote(string warningAt) =>
+        $"The watch is scheduled at or after the script's hour 3, so the warning is scheduled an hour after it, at {warningAt}. "
+        + "A warning must go out after the watch it upgrades.";
+
+    /// <summary>
+    /// The note (W-1) while both the watch and the warning are scheduled: renaming the watch moves its link, and the warning is
+    /// then held at publish until it is saved again.
+    /// </summary>
+    public const string RetitleNote =
+        "Keep the watch's headline while both are scheduled. Renaming the watch changes its link, and the warning is then held when "
+        + "it is due until you open it and save it again. Keep the warning scheduled after the watch.";
+
     /// <summary>The step names, in script order.</summary>
     public static readonly IReadOnlyList<string> Steps = ["forecast", "watch", "warning"];
 
     private const string WeatherDeskSlug = "weather-desk";
 
     private const int ZoneSlugAttempts = 5;
+
+    /// <summary>The version the funnel gives a new draft (<c>CreateDraftAsync</c>); any later write increments it.</summary>
+    private const int CreationVersion = 1;
 
     private readonly PulseDbContext _db;
     private readonly IExerciseContext _exerciseContext;
@@ -118,7 +156,7 @@ public sealed partial class WeatherSampleSeedService
         _exerciseFacts = exerciseFacts;
     }
 
-    /// <summary>Seeds the scripted storm into the session's exercise (or reports what an earlier run seeded).</summary>
+    /// <summary>Seeds the scripted storm into the session's exercise (or reports, and completes, what an earlier run seeded).</summary>
     /// <param name="request">The optional body.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The seed result (200), a 400, a 409, or the fail-closed 401.</returns>
@@ -136,13 +174,34 @@ public sealed partial class WeatherSampleSeedService
             return WeatherTimelineResult.Unauthorized<WeatherSampleSeedDto>();
         }
 
-        DateTimeOffset start;
+        DateTimeOffset? requestedStart = null;
         if (request?.StartScenarioTime is { } requested)
         {
-            if (!TryParseIsoInstant(requested, out start))
+            if (!TryParseIsoInstant(requested, out var parsed))
             {
                 return WeatherTimelineResult.Invalid<WeatherSampleSeedDto>(StartFormatMessage);
             }
+
+            requestedStart = parsed;
+        }
+
+        var existing = await ExistingAsync(exerciseId, cancellationToken);
+        var notes = new List<string>();
+
+        // W-3: once any script item exists, the script keeps the start it was laid out from, so a rerun (with or without a
+        // start) never rebuilds the times from a different instant.
+        DateTimeOffset start;
+        if (Anchor(existing) is { } anchor)
+        {
+            start = anchor;
+            if (requestedStart is { } asked && asked != anchor)
+            {
+                notes.Add(StartKeptNote(ContentProjector.Iso(anchor)));
+            }
+        }
+        else if (requestedStart is { } asked)
+        {
+            start = asked;
         }
         else if (await WeatherCandidateLoader.ScenarioNowAsync(_clock, _exerciseFacts, exerciseId, cancellationToken) is { } now)
         {
@@ -153,31 +212,37 @@ public sealed partial class WeatherSampleSeedService
             return WeatherTimelineResult.Invalid<WeatherSampleSeedDto>(NoStartMessage);
         }
 
-        var existing = await ExistingAsync(exerciseId, cancellationToken);
         var refs = new[] { WeatherSampleScript.ForecastRef, WeatherSampleScript.WatchRef, WeatherSampleScript.WarningRef };
-        if (refs.All(existing.ContainsKey))
+        if (refs.All(existing.ContainsKey) && !existing.Values.Any(IsStranded))
         {
-            return WeatherTimelineResult.Ok(Result(start, zone: null, [.. refs.Select((key, i) => Found(Steps[i], existing[key]))], []));
+            return WeatherTimelineResult.Ok(Result(start, zone: null, [.. refs.Select((key, i) => Found(Steps[i], existing[key]))], notes));
         }
 
-        var outlet = await OutletAsync(exerciseId, cancellationToken);
-        if (outlet is null)
+        // The outlet and zone are needed only to create a missing item; finishing a stranded draft needs neither.
+        OutletRow? outlet = null;
+        ZoneStep? zone = null;
+        if (!refs.All(existing.ContainsKey))
         {
-            return WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(NoOutletMessage);
+            outlet = await OutletAsync(exerciseId, cancellationToken);
+            if (outlet is null)
+            {
+                return WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(NoOutletMessage);
+            }
+
+            zone = await DefaultZoneAsync(cancellationToken);
+            if (zone.Failure is { } zoneFailure)
+            {
+                return zoneFailure;
+            }
         }
 
-        var zone = await DefaultZoneAsync(cancellationToken);
-        if (zone.Failure is { } zoneFailure)
-        {
-            return zoneFailure;
-        }
-
-        var (slug, name) = (zone.Zone!.Slug, zone.Zone.Name);
+        var (outletId, slug, name) = (outlet?.Id ?? Guid.Empty, zone?.Zone?.Slug ?? string.Empty, zone?.Zone?.Name ?? string.Empty);
         var caller = new ContentCaller { Origin = ChannelVocabulary.OriginController, ActingHumanId = staff.StaffUserId.ToString() };
         var items = new List<WeatherSampleSeedItemDto>(refs.Length);
 
         var forecast = await EnsureAsync(
-            Steps[0], existing, WeatherSampleScript.Forecast(outlet.Id, slug, name, start), start, caller, cancellationToken);
+            Steps[0], existing, WeatherSampleScript.ForecastRef, () => WeatherSampleScript.Forecast(outletId, slug, name, start), start,
+            caller, notes, cancellationToken);
         if (forecast.Failure is { } forecastFailure)
         {
             return forecastFailure;
@@ -185,70 +250,125 @@ public sealed partial class WeatherSampleSeedService
 
         items.Add(forecast.Item!);
         var watch = await EnsureAsync(
-            Steps[1], existing, WeatherSampleScript.Watch(outlet.Id, slug, name, start), start + WeatherSampleScript.WatchAt, caller,
-            cancellationToken);
+            Steps[1], existing, WeatherSampleScript.WatchRef, () => WeatherSampleScript.Watch(outletId, slug, name, start),
+            start + WeatherSampleScript.WatchAt, caller, notes, cancellationToken);
         if (watch.Failure is { } watchFailure)
         {
             return watchFailure;
         }
 
         items.Add(watch.Item!);
-        var warning = await EnsureAsync(
-            Steps[2],
-            existing,
-            WeatherSampleScript.Warning(outlet.Id, slug, name, start, Guid.Parse(watch.Item!.Id)),
-            start + WeatherSampleScript.WarningAt,
-            caller,
-            cancellationToken);
-        if (warning.Failure is { } warningFailure)
+
+        // S-3: a warning can only be written against a watch that is scheduled or published (story 01, amended by story 15).
+        // When the planner deleted, unscheduled or retracted the watch, the warning is left out with a note, never a raw 409.
+        var watchItem = watch.Item!;
+        var watchLinkable = !watchItem.Deleted
+            && (watchItem.Status == ChannelVocabulary.StatusScheduled || watchItem.Status == ChannelVocabulary.StatusPublished);
+        if (!existing.ContainsKey(WeatherSampleScript.WarningRef) && !watchLinkable)
         {
-            return warningFailure;
+            notes.Add(WarningSkippedNote);
+        }
+        else
+        {
+            // W-1 tie rule: the scheduled-publish runner goes in ScheduledScenarioTime order (ties in id order), so the warning
+            // must be strictly later than a still-scheduled watch or the runner may try it first and its publish is held. A
+            // watch the planner moved to hour 3 or later gets the warning one hour after it instead of at the script's hour 3.
+            var warningAt = start + WeatherSampleScript.WarningAt;
+            if (watchItem.Status == ChannelVocabulary.StatusScheduled
+                && watch.ScheduledAt is { } watchAt
+                && watchAt >= warningAt)
+            {
+                warningAt = watchAt + (WeatherSampleScript.WarningAt - WeatherSampleScript.WatchAt);
+                notes.Add(WarningNudgedNote(ContentProjector.Iso(warningAt)));
+            }
+
+            var warning = await EnsureAsync(
+                Steps[2],
+                existing,
+                WeatherSampleScript.WarningRef,
+                () => WeatherSampleScript.Warning(outletId, slug, name, start, Guid.Parse(watchItem.Id)),
+                warningAt,
+                caller,
+                notes,
+                cancellationToken);
+            if (warning.Failure is { } warningFailure)
+            {
+                return warningFailure;
+            }
+
+            items.Add(warning.Item!);
+            if (warning.Item!.Created)
+            {
+                notes.Add(ImageryNote);
+            }
+
+            if (warning.Touched && watchItem.Status == ChannelVocabulary.StatusScheduled)
+            {
+                notes.Add(RetitleNote);
+            }
         }
 
-        items.Add(warning.Item!);
-
-        var notes = new List<string>();
-        if (warning.Item!.Created)
-        {
-            notes.Add(ImageryNote);
-        }
-
-        if (outlet.PairedPersonaId is null && items.Any(item => item.Created))
+        if (outlet is { PairedPersonaId: null } && items.Any(item => item.Created))
         {
             notes.Add(UnpairedNote);
         }
 
         return WeatherTimelineResult.Ok(Result(
             start,
-            new WeatherSampleSeedZoneDto { Slug = slug, Name = name, Created = zone.Created },
+            zone?.Zone is { } used ? new WeatherSampleSeedZoneDto { Slug = used.Slug, Name = used.Name, Created = zone.Created } : null,
             items,
             notes));
     }
 
     /// <summary>
     /// Creates one script item as a draft and schedules it at <paramref name="at"/>, through the funnel; or reports the item an
-    /// earlier run made, untouched. A concurrent run that took the key first is read back as existing.
+    /// earlier run made, untouched, except a draft that run left behind before it could schedule it (W-2: never scheduled and
+    /// never edited, still at its creation version), which is scheduled now. A concurrent run that took the key first is read
+    /// back as existing. <paramref name="build"/> is called only when the item has to be created.
     /// </summary>
     private async Task<Step> EnsureAsync(
         string step,
         Dictionary<string, Existing> existing,
-        ContentWriteRequest request,
+        string key,
+        Func<ContentWriteRequest> build,
         DateTimeOffset at,
         ContentCaller caller,
+        List<string> notes,
         CancellationToken cancellationToken)
     {
-        var key = request.ExternalRef!;
         if (existing.TryGetValue(key, out var found))
         {
-            return new Step(Found(step, found), null);
+            if (!IsStranded(found))
+            {
+                return new Step(Found(step, found), null, found.ScheduledScenarioTime, Touched: false);
+            }
+
+            var finished = await _funnel.ScheduleAsync(found.Id, ContentProjector.Iso(at), options: null, caller, cancellationToken);
+            if (finished.Outcome != ContentPublishOutcome.Ok)
+            {
+                return Failed(
+                    $"The sample {step} was left as a draft by an earlier run and could not be scheduled: {string.Join(" ", finished.Errors)}");
+            }
+
+            notes.Add(StrandedNote(step));
+            return new Step(
+                Found(step, found) with
+                {
+                    Status = finished.Item?.Status ?? ChannelVocabulary.StatusScheduled,
+                    ScheduledScenarioTime = ContentProjector.Iso(at),
+                },
+                null,
+                at,
+                Touched: true);
         }
 
+        var request = build();
         var draft = await _funnel.CreateDraftAsync(request, caller, cancellationToken);
         if (draft.Outcome != ContentPublishOutcome.Ok || draft.Item is null)
         {
             if ((await ExistingAsync(_exerciseContext.CurrentExerciseId!.Value, cancellationToken)).TryGetValue(key, out var raced))
             {
-                return new Step(Found(step, raced), null);
+                return new Step(Found(step, raced), null, raced.ScheduledScenarioTime, Touched: false);
             }
 
             return Failed($"The sample {step} could not be created: {string.Join(" ", draft.Errors)}");
@@ -273,10 +393,43 @@ public sealed partial class WeatherSampleSeedService
                 Created = true,
                 Deleted = false,
             },
-            null);
+            null,
+            at,
+            Touched: true);
 
-        static Step Failed(string message) => new(null, WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(message));
+        static Step Failed(string message) => new(null, WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(message), null, false);
     }
+
+    /// <summary>
+    /// The start an earlier run laid the script out from (W-3): the forecast's scheduled instant, else the watch's less two
+    /// hours, else the warning's less three; null when no script item carries a scheduled instant.
+    /// </summary>
+    private static DateTimeOffset? Anchor(Dictionary<string, Existing> existing)
+    {
+        if (existing.TryGetValue(WeatherSampleScript.ForecastRef, out var forecast) && forecast.ScheduledScenarioTime is { } forecastAt)
+        {
+            return forecastAt;
+        }
+
+        if (existing.TryGetValue(WeatherSampleScript.WatchRef, out var watch) && watch.ScheduledScenarioTime is { } watchAt)
+        {
+            return watchAt - WeatherSampleScript.WatchAt;
+        }
+
+        return existing.TryGetValue(WeatherSampleScript.WarningRef, out var warning) && warning.ScheduledScenarioTime is { } warningAt
+            ? warningAt - WeatherSampleScript.WarningAt
+            : null;
+    }
+
+    /// <summary>
+    /// A draft an earlier run created but never got to schedule (W-2): live, a draft, no scheduled instant, and still at the
+    /// funnel's creation version, so no one has edited, scheduled or unscheduled it since.
+    /// </summary>
+    private static bool IsStranded(Existing row) =>
+        !row.Deleted
+        && row.Status == ChannelVocabulary.StatusDraft
+        && row.ScheduledScenarioTime is null
+        && row.Version == CreationVersion;
 
     /// <summary>The script items already in the exercise, by <c>ExternalRef</c>, deleted ones included.</summary>
     private async Task<Dictionary<string, Existing>> ExistingAsync(Guid exerciseId, CancellationToken cancellationToken)
@@ -289,7 +442,7 @@ public sealed partial class WeatherSampleSeedService
                 && item.ExternalRef != null
                 && refs.Contains(item.ExternalRef))
             .Select(item => new Existing(
-                item.Id, item.ExternalRef!, item.Kind, item.Status, item.ScheduledScenarioTime, item.DeletedAt != null))
+                item.Id, item.ExternalRef!, item.Kind, item.Status, item.ScheduledScenarioTime, item.DeletedAt != null, item.Version))
             .ToListAsync(cancellationToken);
         return rows.ToDictionary(row => row.ExternalRef, StringComparer.Ordinal);
     }
@@ -402,11 +555,13 @@ public sealed partial class WeatherSampleSeedService
     private static partial Regex IsoInstant();
 
     private sealed record Existing(
-        Guid Id, string ExternalRef, string Kind, string Status, DateTimeOffset? ScheduledScenarioTime, bool Deleted);
+        Guid Id, string ExternalRef, string Kind, string Status, DateTimeOffset? ScheduledScenarioTime, bool Deleted, int Version);
 
     private sealed record OutletRow(Guid Id, string Slug, int SortOrder, Guid? PairedPersonaId);
 
-    private sealed record Step(WeatherSampleSeedItemDto? Item, WeatherTimelineResult<WeatherSampleSeedDto>? Failure);
+    /// <summary>One step's outcome: the reported item, or the failure; its scheduled instant; whether this run wrote it.</summary>
+    private sealed record Step(
+        WeatherSampleSeedItemDto? Item, WeatherTimelineResult<WeatherSampleSeedDto>? Failure, DateTimeOffset? ScheduledAt, bool Touched);
 
     private sealed record ZoneStep(WeatherZoneStaffDto? Zone, bool Created, WeatherTimelineResult<WeatherSampleSeedDto>? Failure);
 }

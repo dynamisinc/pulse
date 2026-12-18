@@ -20,7 +20,9 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// not exist (<see cref="NotPublishedMessage"/>);</item>
 /// <item>the named product went out under another permalink than the one stamped when the link was written (its headline was
 /// edited while it was still scheduled, which moves its slug): the site and the alert lifecycle match by permalink, so the link
-/// would retire nothing. Saving the superseder again re-stamps it (<see cref="RelinkMessage"/>).</item>
+/// would retire nothing. Saving the superseder again re-stamps it (<see cref="RelinkMessage"/>);</item>
+/// <item>the named product cannot be found in this exercise at all, deleted rows included, so the link cannot be checked
+/// (<see cref="UnknownTargetMessage"/>; fail closed).</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -45,6 +47,11 @@ public sealed class WeatherSupersessionPublishGate : IContentPublishGate
     /// <summary>The hold reason when the named product went out under another permalink.</summary>
     public const string RelinkMessage =
         "The product this one replaces was renamed after this was written. Open this product and save it again to re-link it.";
+
+    /// <summary>The hold reason when the named product cannot be found in this exercise at all (deleted ones included).</summary>
+    public const string UnknownTargetMessage =
+        "The product this one replaces cannot be found in this exercise. Open this product and choose what it replaces again, or "
+        + "make it a new product.";
 
     private readonly PulseDbContext _db;
 
@@ -82,8 +89,9 @@ public sealed class WeatherSupersessionPublishGate : IContentPublishGate
             .FirstOrDefaultAsync(cancellationToken);
         if (target is null)
         {
-            // Not this gate's call: validation already required the target to exist when the link was written.
-            return ContentPublishGateDecision.Allow();
+            // Validation required the target to exist when the link was written, so this is a link that cannot be checked (a
+            // row gone for good, or an id from somewhere else): hold rather than let it go out unverified (Gate 1, S-1).
+            return ContentPublishGateDecision.Hold(UnknownTargetMessage);
         }
 
         if (target.PublishedScenarioTime is null)

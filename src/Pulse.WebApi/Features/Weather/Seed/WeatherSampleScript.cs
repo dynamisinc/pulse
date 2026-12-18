@@ -11,7 +11,9 @@ using Pulse.WebApi.Features.Weather.Kinds;
 /// Watch at scenario hour 2, upgraded to a Warning at hour 3. Pure: builds the three funnel write requests; the
 /// <see cref="WeatherSampleSeedService"/> creates and schedules them. Every name and string is fictional (WX-001): the zone is
 /// the exercise's own, the default zone is the fixtures' "Kestrel County", and there is no agency name, office code, county
-/// code or absolute URL anywhere.
+/// code or absolute URL anywhere. A watch or warning body is the narrative only (plus the warning's HAZARD and IMPACT lines),
+/// as in the contract fixtures: the product page (story 07's <c>ProductText</c>) builds the <c>...headline...</c> line, the
+/// PRECAUTIONARY/PREPAREDNESS section from the stored actions, and the <c>&amp;&amp;</c> and <c>$$</c> terminators itself.
 /// </summary>
 internal static class WeatherSampleScript
 {
@@ -149,12 +151,8 @@ internal static class WeatherSampleScript
             ChannelVocabulary.KindWeatherProduct,
             outletId,
             $"Severe Thunderstorm Watch for {zoneName}",
-            "...SEVERE THUNDERSTORM WATCH IN EFFECT...\n\n"
-                + $"Conditions are favorable for severe thunderstorms in and close to {zoneName}. Storms may produce damaging "
-                + "wind gusts and large hail.\n\n"
-                + "PRECAUTIONARY/PREPAREDNESS ACTIONS...\n\n"
-                + "A watch means conditions are favorable for severe storms. Review your plans and be ready to act quickly if a "
-                + "warning is issued.\n\n&&\n\n$$",
+            $"Conditions are favorable for severe thunderstorms in and close to {zoneName}. Storms may produce damaging "
+                + "wind gusts and large hail.",
             payload,
             WatchRef);
     }
@@ -203,12 +201,9 @@ internal static class WeatherSampleScript
             ChannelVocabulary.KindWeatherProduct,
             outletId,
             $"Severe Thunderstorm Warning for {zoneName}",
-            "...SEVERE THUNDERSTORM WARNING...\n\n"
-                + $"A severe thunderstorm was located near the western edge of {zoneName}, moving east at 35 mph.\n\n"
+            $"A severe thunderstorm was located near the western edge of {zoneName}, moving east at 35 mph.\n\n"
                 + "HAZARD...60 mph wind gusts and quarter size hail.\n\n"
-                + "IMPACT...Hail damage to vehicles is expected. Expect wind damage to roofs, siding and trees.\n\n"
-                + "PRECAUTIONARY/PREPAREDNESS ACTIONS...\n\n"
-                + "For your protection, move to an interior room on the lowest floor of a building.\n\n&&\n\n$$",
+                + "IMPACT...Hail damage to vehicles is expected. Expect wind damage to roofs, siding and trees.",
             json,
             WarningRef);
     }
