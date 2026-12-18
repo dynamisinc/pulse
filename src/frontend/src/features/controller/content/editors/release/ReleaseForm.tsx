@@ -72,6 +72,7 @@ import {
   newsroomFit,
   newsroomFor,
   setKnownOutlets,
+  setReleaseBusy,
 } from './releaseOutlets'
 import { createNewsroom } from './releaseNewsroom'
 import { DocumentUploadError, fetchReleaseDocument, uploadReleaseDocument } from './releaseDocument'
@@ -188,6 +189,8 @@ function ReleaseForm(props: ContentKindEditorProps) {
       chooseOrg(org.id, room.id)
     } catch (error) {
       if (!mountedRef.current) return
+      // The outlet list may be stale (a 409 found a newsroom it did not know): refresh it.
+      void queryClient.invalidateQueries({ queryKey: contentKeys.outlets(exerciseId) })
       setCreateError(error instanceof Error ? error.message : 'The newsroom could not be created.')
     } finally {
       if (mountedRef.current) setCreating(false)
@@ -243,6 +246,11 @@ function ReleaseForm(props: ContentKindEditorProps) {
     && (item === null || item.status === 'draft' || item.status === 'scheduled')
 
   useEffect(() => { editableRef.current = editable }, [editable])
+
+  useEffect(() => {
+    setReleaseBusy(uploading || creating)
+    return () => setReleaseBusy(false)
+  }, [uploading, creating])
 
   // Readiness (`isReadyToPublish`) only gets the draft, so it reads the outlets from here.
   useEffect(() => {

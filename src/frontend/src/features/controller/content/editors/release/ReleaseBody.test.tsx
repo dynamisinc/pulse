@@ -74,6 +74,7 @@ describe('toolbar tab stop', () => {
     act(() => { del.focus() })
     fireEvent.click(del)
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete table' })).toBeNull())
+    await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('textbox'))
     const stops = screen.getByRole('toolbar').querySelectorAll('button[tabindex="0"]')
     expect(stops).toHaveLength(1)
   })

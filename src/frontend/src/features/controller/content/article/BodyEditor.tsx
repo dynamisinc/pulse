@@ -146,7 +146,9 @@ export function BodyEditor(
   const hintId = useId()
   const changeRef = useRef(onHtmlChange)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
-  const [activeIndex, setActiveIndex] = useState(0)
+  // The roving tab stop is the tool's id, not its position: the shown tools change (table tools
+  // come and go), and an id that is no longer shown falls back to the first one.
+  const [activeTool, setActiveTool] = useState('')
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkValue, setLinkValue] = useState('')
   const [linkError, setLinkError] = useState(false)
@@ -269,9 +271,9 @@ export function BodyEditor(
     item => toolIds.includes(item.id) && (item.inTable !== true || active.table),
   )
 
-  // The toolbar's one tab stop. `shown` shrinks when the cursor leaves a table, so the stored index
-  // is clamped: it must always name a button that exists.
-  const stopIndex = Math.min(activeIndex, Math.max(shown.length - 1, 0))
+  // The toolbar's one tab stop. `shown` shrinks when the cursor leaves a table, so a stored tool
+  // that is gone falls back to the first: some button always has the tab stop.
+  const stopId = shown.some(item => item.id === activeTool) ? activeTool : shown[0]?.id
 
   const run = (id: string) => {
     // No `.focus()`: the selection survives in the editor, and focus stays on the toolbar so a
@@ -287,10 +289,10 @@ export function BodyEditor(
       case 'table': chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break
       case 'addRow': chain.addRowAfter().run(); break
       case 'addColumn': chain.addColumnAfter().run(); break
-      // A delete can remove the button just pressed (the table tools only show inside a table), so
-      // focus goes back to the editor rather than to a button that has unmounted.
-      case 'deleteRow': chain.deleteRow().focus().run(); break
-      case 'deleteColumn': chain.deleteColumn().focus().run(); break
+      // Deleting the whole table removes the button just pressed (the table tools only show inside
+      // a table), so focus goes back to the editor. A row or column delete keeps its buttons.
+      case 'deleteRow': chain.deleteRow().run(); break
+      case 'deleteColumn': chain.deleteColumn().run(); break
       case 'deleteTable': chain.deleteTable().focus().run(); break
       case 'bulletList': chain.toggleBulletList().run(); break
       case 'orderedList': chain.toggleOrderedList().run(); break
@@ -320,7 +322,7 @@ export function BodyEditor(
     else if (event.key === 'End') next = buttons.length - 1
     if (next < 0) return
     event.preventDefault()
-    setActiveIndex(next)
+    setActiveTool(shown[next]?.id ?? '')
     buttons[next]?.focus()
   }
 
@@ -347,7 +349,7 @@ export function BodyEditor(
           data-testid="article-body-toolbar"
           sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}
         >
-          {shown.map((item, index) => {
+          {shown.map(item => {
             const pressed = item.toggle ? active[item.id as keyof typeof active] : undefined
             return (
               <CobraSecondaryButton
@@ -358,9 +360,9 @@ export function BodyEditor(
                 aria-pressed={pressed}
                 aria-keyshortcuts={item.shortcut}
                 title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
-                tabIndex={index === stopIndex ? 0 : -1}
+                tabIndex={item.id === stopId ? 0 : -1}
                 data-testid={`body-tool-${item.id}`}
-                onFocus={() => setActiveIndex(index)}
+                onFocus={() => setActiveTool(item.id)}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => run(item.id)}
                 sx={{

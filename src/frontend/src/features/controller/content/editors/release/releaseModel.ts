@@ -25,7 +25,7 @@
 import type { ContentWriteRequest, JsonObject } from '@/features/channels/contract'
 import { PRESS_LIMITS } from '@/features/press/contract'
 import { bodyHasContent, plainText } from '../../article/articleModel'
-import { getKnownOutlets, newsroomFit } from './releaseOutlets'
+import { getKnownOutlets, isReleaseBusy, newsroomFit } from './releaseOutlets'
 
 export { plainText }
 
@@ -145,6 +145,7 @@ export const MESSAGES = {
   org: 'Choose the organization this release is issued as.',
   newsroom: 'That organization has no newsroom outlet. Use "Create a newsroom" under Issued as, '
     + 'or ask an administrator to give it one.',
+  busy: 'A PDF upload or newsroom creation is still running. Wait for it to finish.',
   loading: 'Loading outlets. Try again in a moment.',
   wrongOutlet: 'This release is filed under a different organization\'s newsroom.',
 } as const
@@ -156,6 +157,7 @@ export const MESSAGES = {
  */
 export function releaseProblems(draft: ContentWriteRequest): string[] {
   const problems: string[] = []
+  if (isReleaseBusy()) problems.push(MESSAGES.busy)
   if (draft.headline.trim() === '') problems.push(MESSAGES.headline)
   const org = readPayload(draft.payload).orgPersonaId
   if (org === '') problems.push(MESSAGES.org)

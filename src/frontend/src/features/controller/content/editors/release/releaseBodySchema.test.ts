@@ -27,8 +27,8 @@ describe('releaseBodySchema', () => {
   it('emits only rich-tables markup for a Word-style paste', () => {
     const word = '<table style="width:300pt;border-collapse:collapse" class="MsoTableGrid" border="1">'
       + '<caption>Outages</caption><colgroup><col width="120" style="width:90pt"><col width="80"></colgroup>'
-      + '<thead><tr><th scope="col" style="color:red" colspan="2">Area</th></tr></thead>'
-      + '<tbody><tr class="x"><td width="120" colspan="1" rowspan="1" style="padding:0">'
+      + '<thead><tr><th scope="col" align="right" style="color:red" colspan="2">Area</th></tr></thead>'
+      + '<tbody><tr class="x"><td width="120" colspan="1" rowspan="1" style="padding:0;text-align:center">'
       + '<p class="MsoNormal"><span style="font-size:11pt"><b>North</b> <i>zone</i></span></p></td>'
       + '<td valign="top"><a href="https://example.com" target="_blank" onclick="x()">Info</a></td></tr></tbody>'
       + '<tfoot><tr><td>Total</td><td>1</td></tr></tfoot></table>'

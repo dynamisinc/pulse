@@ -18,7 +18,7 @@
  * represented; `editor.getHTML()` can emit only what is declared here. The server remains the
  * authority. Tiptap's stock table output carries a `<colgroup>`, a width `style` and a `colwidth`
  * (which a pasted `<col width>` did set); this schema renders a bare `table > tbody` and drops
- * column widths entirely, so nothing outside `rich-tables` is emitted.
+ * column widths and cell alignment entirely, so nothing outside `rich-tables` is emitted.
  */
 
 import StarterKit from '@tiptap/starter-kit'
@@ -33,9 +33,14 @@ const BareTable = Table.extend({
   },
 })
 
-/** Cell attributes: colspan / rowspan only. A column width is neither read nor written. */
+/**
+ * Cell attributes: colspan / rowspan only. Tiptap's cell also reads a column width (`colwidth`) and
+ * an alignment (`align`, from `style.textAlign` or the `align` attribute, written back as a
+ * `style`); the server's `rich-tables` allows neither, so both are neither read nor written.
+ */
 const noColwidth = {
   colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
+  align: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
 }
 const BareHeader = TableHeader.extend({
   addAttributes() {

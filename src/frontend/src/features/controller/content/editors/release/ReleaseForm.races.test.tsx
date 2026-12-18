@@ -14,7 +14,7 @@ import { blankDraft } from '../../draftModel'
 import { installProseMirrorPolyfills } from '../../article/articleTestSetup'
 import { AUTOSAVE_DELAY_MS } from '../../useDraftEditor'
 import { releaseReadiness } from './releaseModel'
-import { newsroomFor, setKnownOutlets } from './releaseOutlets'
+import { newsroomFor, setKnownOutlets, setReleaseBusy } from './releaseOutlets'
 import type { StaffOutletDto } from '../../types'
 
 installProseMirrorPolyfills()
@@ -149,9 +149,34 @@ describe('a form that is gone before the await ends (W-1)', () => {
   }, 10_000)
 })
 
+describe('Publish while something is in flight (S-5)', () => {
+  it('refuses Publish during a PDF upload, then allows it once it ends', async () => {
+    const { outlets, item } = await setup()
+    const upload = deferred<unknown>()
+    gate.upload = () => upload.promise
+    await renderEditorView({ item, outlets })
+    await screen.findByTestId('release-editor')
+    await waitFor(() => expect(orgSelect().disabled).toBe(false))
+    fireEvent.change(screen.getByTestId('release-pdf-input'), {
+      target: { files: [new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })] },
+    })
+    await waitFor(() => expect(screen.getByTestId('release-pdf-status').textContent).toMatch(/Uploading/))
+    fireEvent.click(screen.getByTestId('action-publish'))
+    expect((await screen.findByTestId('action-errors')).textContent).toMatch(/still running/)
+    expect(screen.queryByTestId('publish-dialog')).toBeNull()
+    await act(async () => { upload.resolve({ mediaId: 'm3', fileName: 'p.pdf', sizeBytes: 4, url: '' }) })
+    await waitFor(() => expect(screen.getByTestId('release-pdf-status').textContent).toBe(''))
+    fireEvent.click(screen.getByTestId('action-publish'))
+    expect(await screen.findByTestId('publish-dialog')).toBeTruthy()
+  }, 10_000)
+})
+
 describe('a finished await while the form is locked (W-4)', () => {
   // An open Publish dialog freezes the form (the shell holds the draft).
   async function openPublishDialog() {
+    // Publish is refused while an upload / create runs (S-5), so clear that flag first: this test
+    // is about the form being locked, which the open dialog does.
+    setReleaseBusy(false)
     fireEvent.click(screen.getByTestId('action-publish'))
     await screen.findByTestId('publish-dialog')
   }

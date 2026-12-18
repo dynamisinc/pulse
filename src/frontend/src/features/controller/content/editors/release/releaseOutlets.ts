@@ -128,6 +128,20 @@ export function setKnownOutlets(outlets: readonly StaffOutletDto[] | null): void
   knownOutlets = outlets
 }
 
+/**
+ * Whether the form has a PDF upload or a newsroom create in flight. Readiness (draft only) reads it
+ * here: a Publish while one runs would publish without what is about to land.
+ */
+let busy = false
+
+export function setReleaseBusy(value: boolean): void {
+  busy = value
+}
+
+export function isReleaseBusy(): boolean {
+  return busy
+}
+
 export function getKnownOutlets(): readonly StaffOutletDto[] | null {
   return knownOutlets
 }
