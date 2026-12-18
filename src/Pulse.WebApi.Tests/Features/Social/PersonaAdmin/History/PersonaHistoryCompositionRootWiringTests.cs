@@ -22,6 +22,7 @@ public sealed class PersonaHistoryCompositionRootWiringTests
     [Theory]
     [InlineData("POST", PersonaHistoryEndpoints.HistoryRoute)]
     [InlineData("GET", PersonaHistoryEndpoints.HistoryRoute)]
+    [InlineData("DELETE", PersonaHistoryEndpoints.HistoryPostRoute)]
     [InlineData("POST", PersonaHistoryEndpoints.GenerateRoute)]
     [InlineData("GET", PersonaEndpoints.PersonaPostsRoute)]
     public void ProgramCs_MapsEachRouteExactlyOnce(string method, string pattern)

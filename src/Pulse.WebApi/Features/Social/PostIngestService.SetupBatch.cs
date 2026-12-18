@@ -16,8 +16,15 @@ public sealed partial class PostIngestService
     /// <see cref="Data.Entities.Post.IsSetupContent"/> with its client scenario instant kept verbatim (the caller has
     /// checked it against the history limit; a started exercise clock does NOT override it). Every post and its one
     /// XC-004 <c>post</c> event are saved in ONE <c>SaveChangesAsync</c>: any refused request refuses the whole batch
-    /// with nothing written. After the commit each post is published like any other (observers, broadcast).
+    /// with nothing written.
     /// </summary>
+    /// <remarks>
+    /// <b>Never published live (Tom, review fold 2026-12-18, decision 3).</b> Unlike the single-post paths, a setup post is
+    /// NOT broadcast to connected clients and does NOT notify the in-process <see cref="IPostPublishedObserver"/>s (the
+    /// engine's reaction inbox): backdated history is not a new event in the run, so it must neither pop into a live feed
+    /// as "new" nor give the engine something to react to. It appears on the next feed or profile load, sorted by its
+    /// scenario time. Only the participant projection is built after the commit (the response's counts / media).
+    /// </remarks>
     /// <param name="requests">The posts, in order (at least one).</param>
     /// <param name="attribution">
     /// Who is posting, stated by the trusted in-process caller. Must be <c>controller-as-persona</c> with a non-empty
@@ -68,7 +75,10 @@ public sealed partial class PostIngestService
         var created = new List<PostIngestResult>(prepared.Count);
         foreach (var item in prepared)
         {
-            var view = await PublishCommittedAsync(item);
+            // Projection only: no observers, no broadcast (decision 3). The request's token is not used: the batch has
+            // committed, and a projection fault falls back to the baseline view rather than failing it.
+            var view = await ProjectCommittedPostAsync(
+                item.Post!, item.MediaItems.Count > 0, item.InReplyTo, CancellationToken.None);
             created.Add(PostIngestResult.Created(item.Post!, view));
         }
 

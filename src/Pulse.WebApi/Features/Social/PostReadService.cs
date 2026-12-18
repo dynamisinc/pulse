@@ -156,14 +156,12 @@ public sealed class PostReadService
     /// <summary>The largest page a persona timeline read returns.</summary>
     public const int TimelineMaxTake = 50;
 
-    /// <summary>The most extra posts a timeline page adds to keep posts sharing its last instant together.</summary>
-    public const int TimelineTieCap = 200;
-
     /// <summary>
     /// Reads one persona's timeline (persona-management 04, #56): that persona's top-level, non-deleted posts in the
-    /// caller's exercise, newest scenario time first (Id tie-break, COR-053), keyset-paged by <paramref name="before"/>,
-    /// each projected exactly like a feed row (XC-002, with viewer state for a persona-bound participant session).
-    /// Backdated setup history is included: it is an ordinary post with an earlier scenario time.
+    /// caller's exercise, newest scenario time first (Id tie-break, COR-053), keyset-paged by the
+    /// <c>(<paramref name="before"/>, <paramref name="beforeId"/>)</c> cursor, each projected exactly like a feed row
+    /// (XC-002, with viewer state for a persona-bound participant session). Backdated setup history is included: it is an
+    /// ordinary post with an earlier scenario time.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -172,19 +170,24 @@ public sealed class PostReadService
     /// read through the same filter with the scope restated, so another exercise's posts can never appear.
     /// </para>
     /// <para>
-    /// <b>Paging.</b> A page is the newest <paramref name="take"/> posts strictly before <paramref name="before"/> (all
-    /// posts when it is <c>null</c>). The cursor is an instant only, so a page that ends on an instant shared with older
-    /// posts also carries those posts (up to <see cref="TimelineTieCap"/> more): the next page, read strictly before that
-    /// instant, then skips none of them. A page shorter than <paramref name="take"/> is the last.
+    /// <b>Paging (review fold 2026-12-18).</b> The cursor is the last post's <c>(scenarioTime, id)</c>. A page is the newest
+    /// <paramref name="take"/> posts strictly after the cursor in the page order: an older scenario time, OR the same
+    /// instant with a smaller id. The id comparison runs in the database, the same comparison as the
+    /// <c>ORDER BY … Id DESC</c> tie-break, so posts sharing an instant are neither skipped nor repeated across a page
+    /// boundary, however many share it. With <paramref name="before"/> alone (no id) the page is strictly older than the
+    /// instant. A page shorter than <paramref name="take"/> is the last.
     /// </para>
     /// </remarks>
     /// <param name="personaId">The persona (route).</param>
-    /// <param name="before">The keyset cursor (exclusive), or <c>null</c> for the newest page.</param>
+    /// <param name="before">The cursor's scenario instant (exclusive), or <c>null</c> for the newest page.</param>
+    /// <param name="beforeId">
+    /// The cursor's post id, or <c>null</c>. Only meaningful with <paramref name="before"/> (the endpoint refuses it alone).
+    /// </param>
     /// <param name="take">The page size, 1..<see cref="TimelineMaxTake"/> (validated by the endpoint).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The outcome and, when found, the page.</returns>
     public async Task<PersonaTimelineResult> GetPersonaTimelineAsync(
-        Guid personaId, DateTimeOffset? before, int take, CancellationToken cancellationToken)
+        Guid personaId, DateTimeOffset? before, Guid? beforeId, int take, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(take, 1);
 
@@ -205,7 +208,17 @@ public sealed class PostReadService
             .Where(post => post.ExerciseId == scope && post.AuthorPersonaId == personaId);
         if (before is { } cursor)
         {
-            timeline = timeline.Where(post => post.CreatedScenarioTime < cursor);
+            if (beforeId is { } cursorId)
+            {
+                // Keyset on (CreatedScenarioTime DESC, Id DESC): older, or the same instant with a smaller id. CompareTo
+                // translates to the database's own uniqueidentifier comparison, the one ORDER BY Id uses.
+                timeline = timeline.Where(post => post.CreatedScenarioTime < cursor
+                    || (post.CreatedScenarioTime == cursor && post.Id.CompareTo(cursorId) < 0));
+            }
+            else
+            {
+                timeline = timeline.Where(post => post.CreatedScenarioTime < cursor);
+            }
         }
 
         var page = await timeline
@@ -213,20 +226,6 @@ public sealed class PostReadService
             .ThenByDescending(post => post.Id)
             .Take(take)
             .ToListAsync(cancellationToken);
-
-        if (page.Count == take)
-        {
-            // Keep the posts that share the page's last instant together (the cursor is an instant only).
-            // Same ordering as the page (the database's), so the ties not already on the page follow it in order.
-            var lastInstant = page[^1].CreatedScenarioTime;
-            var onPage = page.Select(post => post.Id).ToHashSet();
-            var ties = await timeline
-                .Where(post => post.CreatedScenarioTime == lastInstant)
-                .OrderByDescending(post => post.Id)
-                .Take(TimelineTieCap + take)
-                .ToListAsync(cancellationToken);
-            page.AddRange(ties.Where(post => !onPage.Contains(post.Id)));
-        }
 
         var sessionPersona = await _sessionPersonaAccessor.GetCurrentSessionPersonaAsync(cancellationToken);
         var projected = await _projector.ProjectAsync(page, ViewerOptionsFor(sessionPersona, scope), cancellationToken);

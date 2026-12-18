@@ -50,18 +50,23 @@ public static class PersonaEndpoints
     /// <summary>The 400 for a <c>before</c> that is not an ISO-8601 instant.</summary>
     public const string TimelineBeforeInvalid = "before must be an ISO-8601 instant.";
 
+    /// <summary>The 400 for a <c>beforeId</c> that is not a GUID, or one sent without <c>before</c>.</summary>
+    public const string TimelineBeforeIdInvalid = "beforeId must be a post id (a GUID) and needs before.";
+
     /// <summary>The 400 for a <c>take</c> outside 1..50.</summary>
     public const string TimelineTakeInvalid = "take must be a whole number from 1 to 50.";
 
     /// <summary>
-    /// <c>GET /api/personas/{personaId}/posts?before={iso}&amp;take={n≤50}</c> (persona-management 04, #56): the persona's
-    /// top-level, non-deleted posts in the caller's exercise, newest scenario time first (Id tie-break), keyset-paged,
-    /// each the same participant post DTO as the feed (XC-002: no staff fields). 401 on an unresolved scope (fail
-    /// closed), 400 for a bad <c>before</c> or <c>take</c> (default 20), bare 404 for an unknown or another exercise's
-    /// persona. See <see cref="PostReadService.GetPersonaTimelineAsync"/>.
+    /// <c>GET /api/personas/{personaId}/posts?before={iso}&amp;beforeId={guid}&amp;take={n≤50}</c> (persona-management 04,
+    /// #56): the persona's top-level, non-deleted posts in the caller's exercise, newest scenario time first (Id
+    /// tie-break), keyset-paged by the last post's <c>(scenarioTime, id)</c>, each the same participant post DTO as the
+    /// feed (XC-002: no staff fields). 401 on an unresolved scope (fail closed), 400 for a bad <c>before</c>,
+    /// <c>beforeId</c> (malformed, or without <c>before</c>) or <c>take</c> (default 20), bare 404 for an unknown or
+    /// another exercise's persona. See <see cref="PostReadService.GetPersonaTimelineAsync"/>.
     /// </summary>
     /// <param name="personaId">The persona (route).</param>
-    /// <param name="before">The exclusive keyset cursor (ISO-8601), or none for the newest page.</param>
+    /// <param name="before">The cursor's scenario instant (ISO-8601, exclusive), or none for the newest page.</param>
+    /// <param name="beforeId">The cursor's post id (optional; only with <paramref name="before"/>).</param>
     /// <param name="take">The page size (1..50), or none for 20.</param>
     /// <param name="exerciseContext">The resolved scope.</param>
     /// <param name="readService">The post read.</param>
@@ -70,6 +75,7 @@ public static class PersonaEndpoints
     internal static async Task<IResult> GetPersonaPostsAsync(
         Guid personaId,
         string? before,
+        string? beforeId,
         string? take,
         IExerciseContext exerciseContext,
         PostReadService readService,
@@ -95,6 +101,17 @@ public static class PersonaEndpoints
             cursor = parsedBefore;
         }
 
+        Guid? cursorId = null;
+        if (beforeId is not null)
+        {
+            if (cursor is null || !Guid.TryParse(beforeId, out var parsedId))
+            {
+                return Results.BadRequest(TimelineBeforeIdInvalid);
+            }
+
+            cursorId = parsedId;
+        }
+
         var pageSize = PostReadService.TimelineDefaultTake;
         if (take is not null)
         {
@@ -105,7 +122,7 @@ public static class PersonaEndpoints
             }
         }
 
-        var result = await readService.GetPersonaTimelineAsync(personaId, cursor, pageSize, cancellationToken);
+        var result = await readService.GetPersonaTimelineAsync(personaId, cursor, cursorId, pageSize, cancellationToken);
         return result.Outcome == PersonaTimelineOutcome.Ok ? Results.Ok(result.Posts) : Results.NotFound();
     }
 

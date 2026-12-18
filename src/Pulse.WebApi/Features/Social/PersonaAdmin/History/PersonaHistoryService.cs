@@ -34,7 +34,7 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// stamped <see cref="Post.IsSetupContent"/>. The acting human is the staff user (COR-018).
 /// </para>
 /// </remarks>
-public sealed class PersonaHistoryService
+public sealed partial class PersonaHistoryService
 {
     /// <summary>The most setup posts the staff list returns (newest first).</summary>
     public const int ListCap = 500;
@@ -46,6 +46,7 @@ public sealed class PersonaHistoryService
     private readonly ExerciseFactsReader _exerciseFacts;
     private readonly PostIngestService _ingest;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger<PersonaHistoryService> _logger;
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context (the request's unit of work).</param>
@@ -53,24 +54,28 @@ public sealed class PersonaHistoryService
     /// <param name="exerciseFacts">The exercise's lifecycle status and time zone.</param>
     /// <param name="ingest">The post ingest funnel.</param>
     /// <param name="timeProvider">The server clock (the limit before the exercise clock starts).</param>
+    /// <param name="logger">Operational log (who removed which history post). Never telemetry.</param>
     public PersonaHistoryService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         ExerciseFactsReader exerciseFacts,
         PostIngestService ingest,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ILogger<PersonaHistoryService> logger)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(exerciseFacts);
         ArgumentNullException.ThrowIfNull(ingest);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _exerciseFacts = exerciseFacts;
         _ingest = ingest;
         _timeProvider = timeProvider;
+        _logger = logger;
     }
 
     /// <summary>Whether history may be added in an exercise in <paramref name="status"/> (build or staged).</summary>
@@ -193,6 +198,80 @@ public sealed class PersonaHistoryService
     }
 
     /// <summary>
+    /// Removes one backdated history post (Tom, review fold 2026-12-18, decision 1): a soft delete of a non-deleted SETUP
+    /// post (<see cref="Post.IsSetupContent"/>) authored by <paramref name="personaId"/> in the resolved exercise. Open in
+    /// build and staged only (the add's 409 text). An archived persona's history MAY be removed (archiving keeps the
+    /// persona's content; tidying it away is still setup work, and nothing new is written).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Only setup history.</b> An unknown post, another persona's post, a live-run (non-setup) post, an already removed
+    /// post and another exercise's post are all the same bare <see cref="PersonaHistoryOutcome.NotFound"/>: removing a
+    /// run post stays the controller-only live take-down (<c>DELETE /api/staff/posts/{postId}</c>).
+    /// </para>
+    /// <para>
+    /// <b>Soft delete, as the take-down does (XC-010).</b> One atomic, conditional <c>UPDATE … SET DeletedAt</c> through the
+    /// scoped post set (central filter plus the restated scope, persona, setup flag and <c>DeletedAt IS NULL</c>), never a
+    /// DELETE; the row, its media and its telemetry stay for the staff record. <c>DeletedAt</c> is stamped with the post's
+    /// own scenario time: a scenario instant (COR-053, never the wall clock), and setup history never existed inside the
+    /// run, so there is no run instant at which it was removed.
+    /// </para>
+    /// <para>
+    /// <b>No live push (decision 3).</b> Unlike the take-down, nothing is broadcast (no <c>PostRemoved</c>): setup posts are
+    /// never pushed live when added, so they are not pushed when removed either; a client drops the post on its next load.
+    /// The take-down service is not reused for this reason (it always broadcasts), and because it would remove any post.
+    /// </para>
+    /// <para>
+    /// <b>No server telemetry</b>, as the take-down: the console emits its one <c>steering_action</c>; the service writes
+    /// an operational log line (not an XC-004 event).
+    /// </para>
+    /// </remarks>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="postId">The history post (route).</param>
+    /// <param name="staffUserId">The acting staff user (server-resolved; the log line only).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><see cref="PersonaHistoryOutcome.Ok"/> (204), NotFound, Conflict or ScopeUnresolved.</returns>
+    public async Task<PersonaHistoryAddResult> DeleteAsync(
+        Guid personaId,
+        Guid postId,
+        Guid staffUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_exerciseContext.CurrentExerciseId is not { } exerciseId || exerciseId == Guid.Empty
+            || await _exerciseFacts.GetAsync(exerciseId, cancellationToken) is not { } facts)
+        {
+            return new PersonaHistoryAddResult(PersonaHistoryOutcome.ScopeUnresolved);
+        }
+
+        if (await FindPersonaAsync(exerciseId, personaId, cancellationToken) is null)
+        {
+            return new PersonaHistoryAddResult(PersonaHistoryOutcome.NotFound);
+        }
+
+        if (!IsHistoryOpen(facts.Status))
+        {
+            return new PersonaHistoryAddResult(PersonaHistoryOutcome.Conflict, Error: PersonaHistoryMessages.LifecycleClosed);
+        }
+
+        var removed = await _dbContext.Posts
+            .Where(post => post.Id == postId
+                && post.ExerciseId == exerciseId
+                && post.AuthorPersonaId == personaId
+                && post.IsSetupContent
+                && post.DeletedAt == null)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(post => post.DeletedAt, post => (DateTimeOffset?)post.CreatedScenarioTime),
+                cancellationToken);
+        if (removed == 0)
+        {
+            return new PersonaHistoryAddResult(PersonaHistoryOutcome.NotFound);
+        }
+
+        LogHistoryPostRemoved(exerciseId, personaId, postId, staffUserId);
+        return new PersonaHistoryAddResult(PersonaHistoryOutcome.Ok);
+    }
+
+    /// <summary>
     /// The persona's setup posts (not deleted), newest scenario time first (Id tie-break), at most <see cref="ListCap"/>.
     /// Open in every lifecycle state.
     /// </summary>
@@ -247,18 +326,24 @@ public sealed class PersonaHistoryService
         _dbContext.Personas
             .AsNoTracking()
             .FirstOrDefaultAsync(persona => persona.Id == personaId && persona.ExerciseId == exerciseId, cancellationToken);
+
+    [LoggerMessage(
+        EventId = 1,
+        Level = LogLevel.Information,
+        Message = "History post {PostId} of persona {PersonaId} removed in exercise {ExerciseId} by staff user {StaffUserId}.")]
+    private partial void LogHistoryPostRemoved(Guid exerciseId, Guid personaId, Guid postId, Guid staffUserId);
 }
 
 /// <summary>The outcome kind of a persona history call.</summary>
 public enum PersonaHistoryOutcome
 {
-    /// <summary>Done (201 for add, 200 for list and drafts).</summary>
+    /// <summary>Done (201 for add, 200 for list and drafts, 204 for delete).</summary>
     Ok,
 
     /// <summary>A body or item rule refused the request (400).</summary>
     Invalid,
 
-    /// <summary>The persona is unknown or in another exercise (bare 404).</summary>
+    /// <summary>The persona (or, for delete, the setup post) is unknown or in another exercise (bare 404).</summary>
     NotFound,
 
     /// <summary>The lifecycle is closed or the persona is archived (409).</summary>
@@ -267,7 +352,7 @@ public enum PersonaHistoryOutcome
     /// <summary>No exercise scope (401, fail closed).</summary>
     ScopeUnresolved,
 
-    /// <summary>No generation provider is configured (503).</summary>
+    /// <summary>No generation provider is configured, or the provider failed (503).</summary>
     Unavailable,
 }
 

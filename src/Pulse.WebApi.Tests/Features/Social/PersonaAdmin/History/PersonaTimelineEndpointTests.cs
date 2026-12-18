@@ -16,7 +16,7 @@ using Xunit;
 /// <summary>
 /// Persona-management 04 (#56) over the REAL host and database: the participant persona timeline,
 /// <c>GET /api/personas/{personaId}/posts</c>. Newest scenario time first with backdated history in order, keyset paging
-/// (ties kept together), deleted posts and replies left out, the participant post DTO only (XC-002), and isolation: another
+/// by the <c>(before, beforeId)</c> cursor (ties across a page boundary and more than a page at one instant), deleted posts and replies left out, the participant post DTO only (XC-002), and isolation: another
 /// exercise's persona is the bare 404, and another exercise's posts never appear, even ones naming this persona.
 /// </summary>
 [Collection(MsSqlCollection.Name)]
@@ -76,37 +76,72 @@ public sealed class PersonaTimelineEndpointTests
     }
 
     [RequiresDockerFact]
-    public async Task TheTimeline_PagesByBefore_KeepingPostsThatShareAnInstantTogether()
+    public async Task TheTimeline_PagesByTheTimeAndIdCursor_AcrossTiesAtAPageBoundary_WithNoSkipOrRepeat()
     {
         var exercise = await _seeder.SeedExerciseAsync("live");
         var persona = await _seeder.SeedPersonaAsync(exercise.Id);
-        var ids = new List<Guid>();
         for (var i = 0; i < 5; i++)
         {
-            ids.Add(await SeedPostAsync(exercise.Id, persona, Base.AddMinutes(-i * 10), setup: true));
+            await SeedPostAsync(exercise.Id, persona, Base.AddMinutes(-i * 10), setup: true);
         }
 
-        // Two more at the instant of the second post: a page that ends on it must carry them too.
-        var tieA = await SeedPostAsync(exercise.Id, persona, Base.AddMinutes(-10), setup: true);
-        var tieB = await SeedPostAsync(exercise.Id, persona, Base.AddMinutes(-10), setup: true);
+        // Two more at the instant of the second post, so a page of two ends INSIDE a run of three tied posts.
+        await SeedPostAsync(exercise.Id, persona, Base.AddMinutes(-10), setup: true);
+        await SeedPostAsync(exercise.Id, persona, Base.AddMinutes(-10), setup: true);
         using var factory = _seeder.CreateFactory();
         using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedParticipantSessionAsync(exercise.Id));
 
-        var first = await ReadArrayAsync(await client.GetAsync(TimelineUri(persona, take: 2)));
-        first.Select(Id).Should().HaveCount(4, "the page ends on a shared instant, so all three posts at it come along");
-        first.Select(Id).First().Should().Be(ids[0]);
-        first.Select(Id).Skip(1).Should().BeEquivalentTo([ids[1], tieA, tieB]);
+        var unpaged = (await ReadArrayAsync(await client.GetAsync(TimelineUri(persona, take: 50)))).Select(Id).ToList();
+        unpaged.Should().HaveCount(7, "precondition: one page holds them all, in the server's order");
 
-        var cursor = first[^1].GetProperty("scenarioTime").GetString()!;
-        var second = await ReadArrayAsync(await client.GetAsync(TimelineUri(persona, take: 2, before: cursor)));
-        second.Select(Id).Should().Equal([ids[2], ids[3]]);
+        var paged = await ReadAllPagesAsync(client, persona, take: 2);
 
-        var third = await ReadArrayAsync(await client.GetAsync(
-            TimelineUri(persona, take: 2, before: second[^1].GetProperty("scenarioTime").GetString())));
-        third.Select(Id).Should().Equal([ids[4]], "a short page is the last");
+        paged.Select(page => page.Count).Should().Equal([2, 2, 2, 1], "every page is exactly take long (no tie extension) until the last");
+        paged.SelectMany(page => page).Should().Equal(unpaged, "paging by (scenarioTime, id) neither skips nor repeats a post");
+    }
 
-        var all = first.Concat(second).Concat(third).Select(Id).ToList();
-        all.Should().OnlyHaveUniqueItems().And.HaveCount(7, "paging neither skips nor repeats a post");
+    [RequiresDockerFact]
+    public async Task TheTimeline_PagesThroughMoreThanAPageOfPostsAtOneInstant()
+    {
+        var exercise = await _seeder.SeedExerciseAsync("live");
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        var seeded = new List<Guid>();
+        for (var i = 0; i < 7; i++)
+        {
+            seeded.Add(await SeedPostAsync(exercise.Id, persona, Base, setup: true));
+        }
+
+        var older = await SeedPostAsync(exercise.Id, persona, Base.AddDays(-1), setup: true);
+        using var factory = _seeder.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedParticipantSessionAsync(exercise.Id));
+
+        var paged = await ReadAllPagesAsync(client, persona, take: 3);
+        var all = paged.SelectMany(page => page).ToList();
+
+        paged.Select(page => page.Count).Should().Equal([3, 3, 2], "seven posts at one instant page in threes, then the older one");
+        all.Should().OnlyHaveUniqueItems().And.HaveCount(8, "no post at the shared instant is skipped or repeated");
+        all.Take(7).Should().BeEquivalentTo(seeded, "the tied posts come first, all of them");
+        all[^1].Should().Be(older);
+    }
+
+    [RequiresDockerFact]
+    public async Task TheTimeline_RefusesAMalformedBeforeId_OrOneWithoutBefore()
+    {
+        var exercise = await _seeder.SeedExerciseAsync("live");
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        using var factory = _seeder.CreateFactory();
+        using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedParticipantSessionAsync(exercise.Id));
+        var before = Uri.EscapeDataString(Base.ToString("O"));
+
+        foreach (var query in new[] { $"?before={before}&beforeId=not-a-guid", $"?beforeId={Guid.NewGuid()}" })
+        {
+            var response = await client.GetAsync(new Uri($"/api/personas/{persona}/posts{query}", UriKind.Relative));
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, query);
+            (await PersonaAdminHttp.ReadMessageAsync(response)).Should().Be("beforeId must be a post id (a GUID) and needs before.");
+        }
+
+        (await client.GetAsync(new Uri($"/api/personas/{persona}/posts?before={before}&beforeId={Guid.NewGuid()}", UriKind.Relative)))
+            .StatusCode.Should().Be(HttpStatusCode.OK, "a well-formed cursor is accepted");
     }
 
     [RequiresDockerFact]
@@ -180,7 +215,7 @@ public sealed class PersonaTimelineEndpointTests
         response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
 
-    private static Uri TimelineUri(Guid personaId, int? take = null, string? before = null)
+    private static Uri TimelineUri(Guid personaId, int? take = null, string? before = null, Guid? beforeId = null)
     {
         var query = new List<string>();
         if (take is { } n)
@@ -193,8 +228,40 @@ public sealed class PersonaTimelineEndpointTests
             query.Add($"before={Uri.EscapeDataString(before)}");
         }
 
+        if (beforeId is { } id)
+        {
+            query.Add($"beforeId={id}");
+        }
+
         var suffix = query.Count == 0 ? string.Empty : "?" + string.Join("&", query);
         return new Uri($"/api/personas/{personaId}/posts{suffix}", UriKind.Relative);
+    }
+
+    /// <summary>Reads every page, each cursor being the previous page's last <c>(scenarioTime, id)</c>.</summary>
+    private static async Task<List<List<Guid>>> ReadAllPagesAsync(HttpClient client, Guid personaId, int take)
+    {
+        var pages = new List<List<Guid>>();
+        string? before = null;
+        Guid? beforeId = null;
+        for (var guard = 0; guard < 50; guard++)
+        {
+            var page = await ReadArrayAsync(await client.GetAsync(TimelineUri(personaId, take, before, beforeId)));
+            if (page.Count == 0)
+            {
+                break;
+            }
+
+            pages.Add(page.Select(Id).ToList());
+            if (page.Count < take)
+            {
+                break;
+            }
+
+            before = page[^1].GetProperty("scenarioTime").GetString();
+            beforeId = Id(page[^1]);
+        }
+
+        return pages;
     }
 
     private static Guid Id(JsonElement post) => Guid.Parse(post.GetProperty("id").GetString()!);

@@ -17,6 +17,9 @@ public static class PersonaHistoryMessages
     /// <summary>503: no generation provider is configured.</summary>
     public const string GenerationUnavailable = "AI generation isn't set up for this environment.";
 
+    /// <summary>503: the generation provider failed (an outage, timeout or refusal); the fault itself is never echoed.</summary>
+    public const string GenerationFailed = "AI generation failed. Try again in a minute.";
+
     /// <summary>400: the add body is not a JSON object with an items array.</summary>
     public const string AddBodyInvalid = "The body must be a JSON object with an items array.";
 

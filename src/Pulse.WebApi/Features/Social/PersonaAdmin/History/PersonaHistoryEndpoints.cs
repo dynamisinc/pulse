@@ -14,6 +14,9 @@ using Pulse.WebApi.Features.Identity.Sessions;
 ///   the staff post DTOs). Writable group: an assigned, non-read-only planner or controller.</item>
 ///   <item><c>GET /api/staff/personas/{personaId:guid}/history</c> — the persona's setup posts, newest first (200). Planner
 ///   or controller.</item>
+///   <item><c>DELETE /api/staff/personas/{personaId:guid}/history/{postId:guid}</c> — remove one of the persona's setup
+///   posts (soft delete, no live push; 204). Writable group: planners may remove history (the live take-down stays
+///   controller-only).</item>
 ///   <item><c>POST /api/staff/personas/{personaId:guid}/history/generate</c> — AI drafts, nothing saved (200). Writable
 ///   group, plus the per-staff-user <see cref="PersonaHistoryGenerateRateLimiterPolicy"/>.</item>
 /// </list>
@@ -21,10 +24,11 @@ using Pulse.WebApi.Features.Identity.Sessions;
 /// <remarks>
 /// <para>
 /// <b>Statuses.</b> 400 (plain JSON string) for an invalid body or item (an item refusal names the item, 1-based);
-/// 404 (bare) for an unknown or another exercise's persona; 409 (plain JSON string) outside build/staged or for an
-/// archived persona; 415 unless the body is JSON; 401 when the session carries no staff user id (fail closed: the
-/// acting human is always recorded); 503 (plain JSON string) when AI generation is not set up; 429 when generating too
-/// fast. Removing a history post uses the existing staff post delete (<c>DELETE /api/staff/posts/{postId}</c>).
+/// 404 (bare) for an unknown or another exercise's persona, and on delete for any post that is not a live setup post of
+/// that persona in this exercise; 409 (plain JSON string) outside build/staged or for an archived persona (add and
+/// generate only: an archived persona's history may be removed); 415 unless the body is JSON; 401 when the session
+/// carries no staff user id (fail closed: the acting human is always recorded); 503 (plain JSON string) when AI
+/// generation is not set up or the provider failed; 429 when generating too fast.
 /// </para>
 /// <para>
 /// <b>Telemetry.</b> Each added post writes its one XC-004 <c>post</c> event server-side (scenario time = the backdated
@@ -35,6 +39,9 @@ public static class PersonaHistoryEndpoints
 {
     /// <summary>The add / list route.</summary>
     public const string HistoryRoute = "/api/staff/personas/{personaId:guid}/history";
+
+    /// <summary>The remove-one-history-post route.</summary>
+    public const string HistoryPostRoute = "/api/staff/personas/{personaId:guid}/history/{postId:guid}";
 
     /// <summary>The draft generation route.</summary>
     public const string GenerateRoute = "/api/staff/personas/{personaId:guid}/history/generate";
@@ -69,7 +76,7 @@ public static class PersonaHistoryEndpoints
         return services;
     }
 
-    /// <summary>Maps the three history routes onto the persona admin groups.</summary>
+    /// <summary>Maps the four history routes onto the persona admin groups.</summary>
     /// <param name="personaEditors">The staff + planner-or-controller group (reads).</param>
     /// <param name="writable">The same group with read-only sessions denied (writes).</param>
     public static void MapPersonaHistoryEndpoints(RouteGroupBuilder personaEditors, RouteGroupBuilder writable)
@@ -79,6 +86,7 @@ public static class PersonaHistoryEndpoints
 
         personaEditors.MapGet(HistoryRoute, ListHistoryAsync);
         writable.MapPost(HistoryRoute, AddHistoryAsync);
+        writable.MapDelete(HistoryPostRoute, DeleteHistoryPostAsync);
         writable.MapPost(GenerateRoute, GenerateDraftsAsync)
             .RequireRateLimiting(PersonaHistoryGenerateRateLimiterPolicy.PolicyName);
     }
@@ -135,6 +143,31 @@ public static class PersonaHistoryEndpoints
             PersonaHistoryOutcome.Ok => Results.Json(result.Posts, statusCode: StatusCodes.Status201Created),
             _ => Refusal(result.Outcome, result.Error),
         };
+    }
+
+    /// <summary>Removes one of the persona's setup posts (soft delete, no live push).</summary>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="postId">The history post (route).</param>
+    /// <param name="user">The server-resolved session principal (the acting staff user).</param>
+    /// <param name="service">The history service.</param>
+    /// <param name="cancellationToken">The request-aborted token.</param>
+    /// <returns>204, 401, 404 or 409.</returns>
+    internal static async Task<IResult> DeleteHistoryPostAsync(
+        Guid personaId,
+        Guid postId,
+        ClaimsPrincipal user,
+        [FromServices] PersonaHistoryService service,
+        CancellationToken cancellationToken)
+    {
+        if (SessionPrincipal.Read(user)?.StaffUserId is not { } staffUserId || staffUserId == Guid.Empty)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await service.DeleteAsync(personaId, postId, staffUserId, cancellationToken);
+        return result.Outcome == PersonaHistoryOutcome.Ok
+            ? Results.NoContent()
+            : Refusal(result.Outcome, result.Error);
     }
 
     /// <summary>Lists the persona's setup posts, newest first.</summary>

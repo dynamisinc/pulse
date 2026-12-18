@@ -134,9 +134,16 @@ public sealed class GenerateStage
     /// Ambient-style, so the ambient output filter (no incident vocabulary) runs as well as the content guard and the
     /// diversity gate. The drafts are generated in chunks of at most <see cref="SetupHistoryChunkSize"/> posts; each chunk
     /// is one <see cref="GenerateAsync"/> call with its own everyday topic (the ambient vocabulary, rotated from
-    /// <see cref="SetupHistoryRequest.TopicOffset"/>) and the full guard / diversity / re-roll rules. A dropped chunk
-    /// contributes nothing. Nothing is saved or published; a human reviews every draft.
+    /// <see cref="SetupHistoryRequest.TopicOffset"/>) and the full guard / diversity rules, with at most
+    /// <see cref="SetupHistoryMaxAttempts"/> provider calls (one re-roll). A dropped chunk contributes nothing. Nothing is
+    /// saved or published; a human reviews every draft.
     /// </summary>
+    /// <remarks>
+    /// <b>No generation-window accounting (deliberate).</b> No <see cref="GenerateStageRequest.BeforeAttempt"/> hook is set,
+    /// so setup drafts are not charged to the engine's per-exercise generation window: they are made in build / staged only
+    /// (the engine is not running), and are bounded by the caller's per-staff-user rate limit and the per-chunk attempt cap.
+    /// A provider fault propagates (the caller maps it to a readable 503).
+    /// </remarks>
     /// <param name="request">The persona, setting, direction and count.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The accepted draft texts (raw provider text, in generation order) and how many chunks were dropped.</returns>
@@ -174,6 +181,7 @@ public sealed class GenerateStage
                     },
                     Personas = personas,
                     Tier = GenerationTier.Ambient,
+                    MaxAttempts = SetupHistoryMaxAttempts,
                 },
                 cancellationToken).ConfigureAwait(false);
 
@@ -194,6 +202,9 @@ public sealed class GenerateStage
 
     /// <summary>The most posts one setup-history provider call asks for.</summary>
     public const int SetupHistoryChunkSize = 5;
+
+    /// <summary>The most provider calls one setup-history chunk makes (the first attempt and one re-roll).</summary>
+    public const int SetupHistoryMaxAttempts = 2;
 
     /// <summary>Builds the persona-handle → established-style map the conformance check reads.</summary>
     private static Dictionary<string, PersonaStyle> BuildStyleMap(IReadOnlyList<PersonaDossier> personas)

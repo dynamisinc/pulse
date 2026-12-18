@@ -9,11 +9,17 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.Core.Features.Generation.Models;
+using Pulse.Core.Features.Generation.Services;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Realtime;
+using Pulse.WebApi.Features.Social;
+using Pulse.WebApi.Features.Social.Engagement;
 using Pulse.WebApi.Features.Social.PersonaAdmin.History;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
@@ -23,8 +29,9 @@ using Xunit;
 /// Persona-management 04 (#56) over the REAL host and database: the staff history routes. Add is all or nothing through
 /// the post ingest funnel (setup content, the given time, one telemetry event each); every refusal text; the time limit
 /// with the clock started and not; the lifecycle rule; the gates; isolation (another exercise's persona is the bare 404
-/// on every route, and nothing is written there); the staff list; AI drafts over the Fake provider, the 503 without a
-/// provider, and the per-staff-user rate limit.
+/// on every route, and nothing is written there); the staff list; removing a history post (planners too; setup posts of
+/// that persona only; soft, with no live push); no live push or engine observer call for added history; AI drafts over
+/// the Fake provider, the 503 without a provider or when it fails, and the per-staff-user rate limit.
 /// </summary>
 [Collection(MsSqlCollection.Name)]
 public sealed class PersonaHistoryEndpointTests
@@ -269,7 +276,7 @@ public sealed class PersonaHistoryEndpointTests
         var exercise = await _seeder.SeedExerciseAsync("staged");
         var other = await _seeder.SeedExerciseAsync("staged");
         var persona = await _seeder.SeedPersonaAsync(exercise.Id);
-        await SeedPostAsync(exercise.Id, persona, DateTimeOffset.UtcNow.AddDays(-9), setup: true);
+        var history = await SeedPostAsync(exercise.Id, persona, DateTimeOffset.UtcNow.AddDays(-9), setup: true);
         using var factory = _seeder.CreateFactory();
 
         var tokens = new Dictionary<string, string>
@@ -290,6 +297,7 @@ public sealed class PersonaHistoryEndpointTests
                 await AddAsync(client, persona, Item(ProbeText, DateTimeOffset.UtcNow.AddDays(-2))),
                 await ListAsync(client, persona),
                 await GenerateAsync(client, persona, new { count = 1, fromDaysAgo = 10, toDaysAgo = 1 }),
+                await DeleteAsync(client, persona, history),
             })
             {
                 response.StatusCode.Should().BeOneOf([HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden], $"a {who} is refused");
@@ -302,9 +310,181 @@ public sealed class PersonaHistoryEndpointTests
                 .Should().Be(HttpStatusCode.Forbidden, "a read-only session never writes (COR-015)");
             (await GenerateAsync(client, persona, new { count = 1, fromDaysAgo = 10, toDaysAgo = 1 })).StatusCode
                 .Should().Be(HttpStatusCode.Forbidden);
+            (await DeleteAsync(client, persona, history)).StatusCode
+                .Should().Be(HttpStatusCode.Forbidden, "a read-only session never removes history");
+            (await ListAsync(client, persona)).StatusCode.Should().Be(HttpStatusCode.OK, "a read-only staff session still reads");
         }
 
-        (await ReadPostsAsync(exercise.Id)).Should().ContainSingle("no refused caller wrote");
+        var posts = await ReadPostsAsync(exercise.Id);
+        posts.Should().ContainSingle("no refused caller wrote");
+        posts[0].DeletedAt.Should().BeNull("no refused caller removed the history post");
+    }
+
+    // ---- Delete ----------------------------------------------------------------------------------------------------
+
+    [RequiresDockerFact]
+    public async Task Delete_ByAPlanner_SoftDeletesTheSetupPost_AtItsOwnScenarioTime_204_WithNoPushAndNoEvent()
+    {
+        var exercise = await _seeder.SeedExerciseAsync("build");
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        var at = new DateTimeOffset(2025, 9, 3, 7, 30, 0, TimeSpan.Zero);
+        var history = await SeedPostAsync(exercise.Id, persona, at, setup: true);
+        var kept = await SeedPostAsync(exercise.Id, persona, at.AddDays(1), setup: true);
+        var broadcaster = new RecordingBroadcaster();
+        using var baseFactory = _seeder.CreateFactory();
+        using var factory = WithDoubles(baseFactory, broadcaster);
+        using var client = ClientFor(
+            factory, exercise.Host, await _seeder.SeedStaffSessionAsync(exercise.Id, [(exercise.Id, "planner")]));
+
+        var response = await DeleteAsync(client, persona, history);
+        var again = await DeleteAsync(client, persona, history);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, "a planner may remove history (decision 1)");
+        (await response.Content.ReadAsStringAsync()).Should().BeEmpty();
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound, "an already removed post is no longer live setup history");
+
+        var posts = await ReadPostsAsync(exercise.Id);
+        posts.Should().HaveCount(2, "a soft delete keeps the row (XC-010)");
+        posts.Single(post => post.Id == history).DeletedAt.Should().Be(at, "stamped with the post's own scenario time, never the wall clock");
+        posts.Single(post => post.Id == kept).DeletedAt.Should().BeNull("only the named post is removed");
+        broadcaster.Calls.Should().BeEmpty("removing history pushes nothing live (decision 3)");
+        (await ReadTelemetryAsync(exercise.Id)).Should().BeEmpty("the console emits the steering action; the server writes none");
+
+        (await ReadArrayAsync(await ListAsync(client, persona))).Select(post => Guid.Parse(post.GetProperty("id").GetString()!))
+            .Should().Equal([kept], "the removed post leaves the staff list");
+    }
+
+    [RequiresDockerFact]
+    public async Task Delete_IsOnlyForALiveSetupPostOfThatPersonaInThisExercise_ElseTheBare404_AndNothingChanges()
+    {
+        var mine = await _seeder.SeedExerciseAsync("staged");
+        var theirs = await _seeder.SeedExerciseAsync("staged");
+        var persona = await _seeder.SeedPersonaAsync(mine.Id);
+        var otherPersona = await _seeder.SeedPersonaAsync(mine.Id);
+        var theirPersona = await _seeder.SeedPersonaAsync(theirs.Id);
+        var at = DateTimeOffset.UtcNow.AddDays(-9);
+        var runPost = await SeedPostAsync(mine.Id, persona, at, setup: false);
+        var otherPersonasHistory = await SeedPostAsync(mine.Id, otherPersona, at, setup: true);
+        var removedHistory = await SeedPostAsync(mine.Id, persona, at, setup: true, deleted: true);
+        var theirHistory = await SeedPostAsync(theirs.Id, theirPersona, at, setup: true);
+
+        // A row in the other exercise that NAMES this exercise's persona: the scope, not the persona id, must refuse it.
+        var theirHistoryNamingMyPersona = await SeedPostAsync(theirs.Id, persona, at, setup: true);
+        using var factory = _seeder.CreateFactory();
+        using var client = factory.CreateClientFor(mine.Host, await _seeder.SeedControllerSessionAsync(mine.Id));
+
+        var responses = new Dictionary<string, HttpResponseMessage>
+        {
+            ["a live-run post"] = await DeleteAsync(client, persona, runPost),
+            ["another persona's history"] = await DeleteAsync(client, persona, otherPersonasHistory),
+            ["an already removed post"] = await DeleteAsync(client, persona, removedHistory),
+            ["an unknown post"] = await DeleteAsync(client, persona, Guid.NewGuid()),
+            ["another exercise's post under my persona"] = await DeleteAsync(client, persona, theirHistoryNamingMyPersona),
+            ["another exercise's persona and post"] = await DeleteAsync(client, theirPersona, theirHistory),
+            ["an unknown persona"] = await DeleteAsync(client, Guid.NewGuid(), runPost),
+        };
+
+        foreach (var (what, response) in responses)
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound, $"{what} is not this persona's live setup history");
+            (await response.Content.ReadAsStringAsync()).Should().BeEmpty($"the 404 for {what} is bare");
+        }
+
+        (await ReadPostsAsync(mine.Id)).Where(post => post.Id != removedHistory)
+            .Should().OnlyContain(post => post.DeletedAt == null, "nothing in this exercise was removed");
+        (await ReadPostsAsync(theirs.Id)).Should().HaveCount(2)
+            .And.OnlyContain(post => post.DeletedAt == null, "nothing in the other exercise was touched (COR-001)");
+    }
+
+    [RequiresDockerFact]
+    public async Task Delete_IsOpenInBuildStagedAndLegacyScheduled_And409Otherwise_AndAllowedForAnArchivedPersona()
+    {
+        foreach (var status in new[] { "build", "staged", "scheduled", "live", "paused", "completed" })
+        {
+            var exercise = await _seeder.SeedExerciseAsync(status);
+            var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+            var history = await SeedPostAsync(exercise.Id, persona, DateTimeOffset.UtcNow.AddDays(-3), setup: true);
+            using var factory = _seeder.CreateFactory();
+            using var client = factory.CreateClientFor(exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+
+            var response = await DeleteAsync(client, persona, history);
+
+            if (status is "build" or "staged" or "scheduled")
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.NoContent, $"history may be removed in {status}");
+            }
+            else
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.Conflict, $"history is closed in {status}");
+                (await PersonaAdminHttp.ReadMessageAsync(response)).Should().Be(PersonaHistoryMessages.LifecycleClosed);
+                (await ReadPostsAsync(exercise.Id)).Single().DeletedAt.Should().BeNull();
+            }
+        }
+
+        var archivedExercise = await _seeder.SeedExerciseAsync("build");
+        var archived = await _seeder.SeedPersonaAsync(archivedExercise.Id);
+        var archivedHistory = await SeedPostAsync(archivedExercise.Id, archived, DateTimeOffset.UtcNow.AddDays(-3), setup: true);
+        await using (var write = _fixture.CreateContext())
+        {
+            var row = await write.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == archived);
+            row.ArchivedAt = DateTimeOffset.UtcNow;
+            await write.SaveChangesAsync();
+        }
+
+        using (var factory = _seeder.CreateFactory())
+        using (var client = factory.CreateClientFor(archivedExercise.Host, await _seeder.SeedControllerSessionAsync(archivedExercise.Id)))
+        {
+            (await DeleteAsync(client, archived, archivedHistory)).StatusCode
+                .Should().Be(HttpStatusCode.NoContent, "an archived persona's history may still be tidied away");
+        }
+    }
+
+    // ---- No live push for history (decision 3) ---------------------------------------------------------------------
+
+    [RequiresDockerFact]
+    public async Task Add_NeverBroadcastsTheHistory_AndNeverNotifiesEngineObservers()
+    {
+        var exercise = await _seeder.SeedExerciseAsync("staged");
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        var broadcaster = new RecordingBroadcaster();
+        var observer = new RecordingObserver();
+        using var baseFactory = _seeder.CreateFactory();
+        using var factory = WithDoubles(baseFactory, broadcaster, observer);
+        using var client = ClientFor(factory, exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+
+        var response = await AddAsync(client, persona,
+            Item("Morning run done.", DateTimeOffset.UtcNow.AddDays(-20)), Item(ProbeText, DateTimeOffset.UtcNow.AddDays(-10)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await ReadPostsAsync(exercise.Id)).Should().HaveCount(2, "precondition: the history committed");
+        broadcaster.Calls.Should().BeEmpty("setup posts are never pushed to connected clients; they appear on the next load");
+        observer.Calls.Should().BeEmpty("setup posts never reach the engine's observers: nothing reacts to history");
+    }
+
+    // ---- Generate faults --------------------------------------------------------------------------------------------
+
+    [RequiresDockerFact]
+    public async Task Generate_WhenTheProviderFails_Is503_WithTheReadableText_AndCapsAttemptsPerChunk()
+    {
+        var exercise = await _seeder.SeedExerciseAsync("build");
+        var persona = await _seeder.SeedPersonaAsync(exercise.Id);
+        var throwing = new ThrowingProvider();
+        using var baseFactory = _seeder.CreateFactory();
+        using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IGenerationProvider>();
+            services.AddSingleton<IGenerationProvider>(throwing);
+        }));
+        using var client = ClientFor(factory, exercise.Host, await _seeder.SeedControllerSessionAsync(exercise.Id));
+
+        var response = await GenerateAsync(client, persona, new { count = 3, fromDaysAgo = 10, toDaysAgo = 1 });
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        var message = await PersonaAdminHttp.ReadMessageAsync(response);
+        message.Should().Be("AI generation failed. Try again in a minute.");
+        message.Should().NotContain("provider exploded", "the fault itself is never echoed");
+        throwing.Calls.Should().Be(1, "a throwing provider ends the request; no re-roll follows an exception");
+        (await ReadPostsAsync(exercise.Id)).Should().BeEmpty();
     }
 
     // ---- List ------------------------------------------------------------------------------------------------------
@@ -441,6 +621,28 @@ public sealed class PersonaHistoryEndpointTests
 
     private static Task<HttpResponseMessage> ListAsync(HttpClient client, Guid personaId) => client.GetAsync(HistoryUri(personaId));
 
+    private static Task<HttpResponseMessage> DeleteAsync(HttpClient client, Guid personaId, Guid postId) =>
+        client.DeleteAsync(new Uri($"/api/staff/personas/{personaId}/history/{postId}", UriKind.Relative));
+
+    private static WebApplicationFactory<Program> WithDoubles(
+        WebApplicationFactory<Program> factory, RecordingBroadcaster broadcaster, RecordingObserver? observer = null) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IFeedBroadcaster>();
+            services.AddSingleton<IFeedBroadcaster>(broadcaster);
+            if (observer is not null)
+            {
+                services.AddSingleton<IPostPublishedObserver>(observer);
+            }
+        }));
+
+    private static HttpClient ClientFor(WebApplicationFactory<Program> factory, string host, string token)
+    {
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"http://{host}") });
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
     private static Task<HttpResponseMessage> GenerateAsync(HttpClient client, Guid personaId, object body) =>
         PostRawAsync(client, new Uri($"/api/staff/personas/{personaId}/history/generate", UriKind.Relative), JsonSerializer.Serialize(body));
 
@@ -509,5 +711,74 @@ public sealed class PersonaHistoryEndpointTests
             UpdatedAt = DateTimeOffset.UtcNow,
         });
         await seed.SaveChangesAsync();
+    }
+
+    /// <summary>Records every post-related push (new post, removal, engagement change).</summary>
+    private sealed class RecordingBroadcaster : IFeedBroadcaster
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task BroadcastPostAsync(Guid exerciseId, ParticipantPostDto post, System.Threading.CancellationToken cancellationToken = default)
+        {
+            lock (Calls)
+            {
+                Calls.Add($"PostReceived {post.Id}");
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task BroadcastPostRemovedAsync(Guid exerciseId, Guid postId, System.Threading.CancellationToken cancellationToken = default)
+        {
+            lock (Calls)
+            {
+                Calls.Add($"PostRemoved {postId}");
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task BroadcastPostEngagementChangedAsync(
+            Guid exerciseId, PostEngagementChangedDto change, System.Threading.CancellationToken cancellationToken = default)
+        {
+            lock (Calls)
+            {
+                Calls.Add("PostEngagementChanged");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Records every engine observer notification.</summary>
+    private sealed class RecordingObserver : IPostPublishedObserver
+    {
+        public List<Guid> Calls { get; } = [];
+
+        public void OnPostPublished(Guid exerciseId, Post post)
+        {
+            lock (Calls)
+            {
+                Calls.Add(post.Id);
+            }
+        }
+    }
+
+    /// <summary>A provider whose every call throws (an outage).</summary>
+    private sealed class ThrowingProvider : IGenerationProvider
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public string Name => "Throwing";
+
+        public GenerationGovernance Governance => GenerationGovernance.InProcess;
+
+        public Task<GenerationResult> GenerateAsync(GenerationRequest request, System.Threading.CancellationToken cancellationToken = default)
+        {
+            System.Threading.Interlocked.Increment(ref _calls);
+            throw new InvalidOperationException("provider exploded");
+        }
     }
 }

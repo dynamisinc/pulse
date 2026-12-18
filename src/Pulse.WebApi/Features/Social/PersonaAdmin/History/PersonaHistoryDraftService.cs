@@ -31,10 +31,23 @@ using Pulse.WebApi.Features.Ops.EngineContentSeed;
 /// <para>
 /// <b>Not set up.</b> When <c>Generation:Provider</c> is blank, or no <see cref="IGenerationProvider"/> is registered,
 /// the answer is <see cref="PersonaHistoryOutcome.Unavailable"/> (503). The committed default (<c>Fake</c>) counts as set
-/// up: it is the configured provider of every non-live environment.
+/// up: it is the configured provider of every non-live environment (Tom, review fold 2026-12-18, decision 2).
+/// </para>
+/// <para>
+/// <b>Provider faults.</b> A provider that throws (an outage, a timeout, a quota refusal) is
+/// <see cref="PersonaHistoryOutcome.Unavailable"/> (503) with <see cref="PersonaHistoryMessages.GenerationFailed"/>; the
+/// exception is logged, never echoed. Cancellation of the request itself still cancels (it is rethrown).
+/// </para>
+/// <para>
+/// <b>Not charged to the engine's generation window (a deliberate exemption).</b> The engine's per-exercise generation
+/// spend window (the ambient path's <see cref="GenerateStageRequest.BeforeAttempt"/> accounting) is NOT charged for setup
+/// drafts. Setup generation is open only in build and staged, when the engine is not running, and it is bounded instead by
+/// the per-staff-user <see cref="PersonaHistoryGenerateRateLimiterPolicy"/> and by at most
+/// <see cref="GenerateStage.SetupHistoryMaxAttempts"/> provider calls per chunk of
+/// <see cref="GenerateStage.SetupHistoryChunkSize"/> drafts.
 /// </para>
 /// </remarks>
-public sealed class PersonaHistoryDraftService
+public sealed partial class PersonaHistoryDraftService
 {
     /// <summary>Gap the time spread keeps free at the end of each slot, in minutes (so neighbours are ≥ 2 minutes apart).</summary>
     private const int SlotTailMinutes = 2;
@@ -45,23 +58,28 @@ public sealed class PersonaHistoryDraftService
     private readonly PersonaHistoryService _history;
     private readonly IServiceProvider _services;
     private readonly IOptions<GenerationOptions> _generationOptions;
+    private readonly ILogger<PersonaHistoryDraftService> _logger;
 
     /// <summary>Creates the service.</summary>
     /// <param name="history">The shared history gate.</param>
     /// <param name="services">The request services (the generate stage is resolved only when generation is set up).</param>
     /// <param name="generationOptions">The generation configuration (<c>Generation:Provider</c>).</param>
+    /// <param name="logger">Operational log (provider faults). Never telemetry; never carries draft text.</param>
     public PersonaHistoryDraftService(
         PersonaHistoryService history,
         IServiceProvider services,
-        IOptions<GenerationOptions> generationOptions)
+        IOptions<GenerationOptions> generationOptions,
+        ILogger<PersonaHistoryDraftService> logger)
     {
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(generationOptions);
+        ArgumentNullException.ThrowIfNull(logger);
 
         _history = history;
         _services = services;
         _generationOptions = generationOptions;
+        _logger = logger;
     }
 
     /// <summary>Generates drafts for <paramref name="personaId"/>.</summary>
@@ -90,16 +108,27 @@ public sealed class PersonaHistoryDraftService
         }
 
         var persona = gate.Persona!;
-        var generated = await stage.GenerateSetupHistoryAsync(
-            new SetupHistoryRequest
-            {
-                ExerciseId = gate.ExerciseId,
-                Persona = BuildDossier(persona),
-                SettingBrief = BuildSetting(persona, request.Brief),
-                Count = request.Count,
-                TopicOffset = RandomNumberGenerator.GetInt32(0, 1024),
-            },
-            cancellationToken);
+        SetupHistoryResult generated;
+        try
+        {
+            generated = await stage.GenerateSetupHistoryAsync(
+                new SetupHistoryRequest
+                {
+                    ExerciseId = gate.ExerciseId,
+                    Persona = BuildDossier(persona),
+                    SettingBrief = BuildSetting(persona, request.Brief),
+                    Count = request.Count,
+                    TopicOffset = RandomNumberGenerator.GetInt32(0, 1024),
+                },
+                cancellationToken);
+        }
+#pragma warning disable CA1031 // Any provider fault is the readable 503; only the request's own cancellation propagates.
+        catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            LogGenerationFailed(ex, gate.ExerciseId, personaId);
+            return new PersonaHistoryDraftResult(PersonaHistoryOutcome.Unavailable, Error: PersonaHistoryMessages.GenerationFailed);
+        }
+#pragma warning restore CA1031
 
         // Sanitize (NFR-004: strip, never encode) and bound every draft exactly like a post; drop blanks and repeats.
         var texts = generated.Texts
@@ -254,6 +283,12 @@ public sealed class PersonaHistoryDraftService
         var flat = builder.ToString().Trim();
         return flat.Length > maxLength ? flat[..maxLength].TrimEnd() : flat;
     }
+
+    [LoggerMessage(
+        EventId = 1,
+        Level = LogLevel.Warning,
+        Message = "Backdated history generation failed for persona {PersonaId} in exercise {ExerciseId}; answered 503.")]
+    private partial void LogGenerationFailed(Exception exception, Guid exerciseId, Guid personaId);
 }
 
 /// <summary>The result of a draft generation.</summary>

@@ -282,6 +282,7 @@ public sealed class RoleMatrixTests
         // live): nothing is written and no draft is generated.
         Probe("POST /api/staff/personas/{personaId:guid}/history", PlannerOrController);
         Probe("POST /api/staff/personas/{personaId:guid}/history/generate", PlannerOrController);
+        Probe("DELETE /api/staff/personas/{personaId:guid}/history/{postId:guid}", PlannerOrController); // review fold 2026-12-18: planners remove history
         Probe("POST /api/staff/personas/{personaId:guid}/save-to-library", PlannerOnly);
 
         // ---- Org persona library (persona-management 01, #53): org admin, or a planner of any exercise of the org. The
