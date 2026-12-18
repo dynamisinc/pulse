@@ -203,10 +203,10 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
             return null;
         }
 
-        // Story 15 Gate 1 (S-2): a draft or scheduled target may itself be a superseder, so refuse a two-product loop (each
-        // naming the other), which the publish gate would otherwise hold forever.
+        // Story 15 Gate 1 (S-2): a draft or scheduled target may itself be a superseder, so refuse a link whose chain leads back
+        // to this product (a loop of any length), which the publish gate would otherwise hold forever.
         if (context.ContentItemId is { } self
-            && await WeatherKindSupport.ProductSupersedesAsync(context, supersedes, self, cancellationToken))
+            && await WeatherKindSupport.ChainReachesAsync(context, supersedes, self, cancellationToken))
         {
             errors.Add($"{Path}: cannot name a product that replaces this one");
             return null;

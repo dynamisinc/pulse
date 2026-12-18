@@ -421,6 +421,30 @@ public sealed class WeatherProductDescriptorTests : IDisposable
     }
 
     [Fact]
+    public async Task Supersedes_AChainThatLeadsBackToThisOne_Fails_AtAnyLength()
+    {
+        // Cold review of Gate 1: A <- B <- C, then A is edited to name C (A -> B -> C -> A).
+        var exercise = _harness.NewExercise();
+        var a = await _harness.SeedAsync(exercise, "weather_product", "scheduled", WeatherPayloads.Watch());
+        var b = await _harness.SeedAsync(
+            exercise, "weather_product", "scheduled", WeatherPayloads.Warning("upgrade", a.Id), slug: "tornado-warning-1");
+        var c = await _harness.SeedAsync(
+            exercise, "weather_product", "scheduled", WeatherPayloads.Warning("update", b.Id), slug: "tornado-warning-2");
+
+        var result = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("upgrade", c.Id),
+            _harness.ValidationContext(exercise, contentItemId: a.Id, targetStatus: ChannelVocabulary.StatusScheduled));
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain("payload.supersedesContentId: cannot name a product that replaces this one");
+
+        var unrelated = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("update", c.Id),
+            _harness.ValidationContext(exercise, targetStatus: ChannelVocabulary.StatusScheduled));
+        unrelated.IsValid.Should().BeTrue("a new product extending the chain closes no loop: " + string.Join("; ", unrelated.Errors));
+    }
+
+    [Fact]
     public async Task Supersedes_AScheduledProduct_Fails_ForAPublishedWrite()
     {
         var exercise = _harness.NewExercise();

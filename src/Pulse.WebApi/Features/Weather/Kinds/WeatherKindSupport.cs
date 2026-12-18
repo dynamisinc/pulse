@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
+using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Read;
 
 /// <summary>What the two weather descriptors share: the zone check, the stored-item lookup and the normalized write-back.</summary>
@@ -162,29 +163,45 @@ internal static class WeatherKindSupport
         ProductPermalinkAsync(context, id, ChannelVocabulary.StatusScheduled, cancellationToken);
 
     /// <summary>
-    /// True when the <c>weather_product</c> <paramref name="id"/> in the resolved exercise names <paramref name="other"/> as the
-    /// product it supersedes (story 15 Gate 1, S-2: the descriptor refuses a two-product supersession loop).
+    /// True when following the supersession chain from the <c>weather_product</c> <paramref name="id"/> in the resolved exercise
+    /// (each product's <c>supersedesContentId</c>, live rows only) reaches <paramref name="other"/>: naming <paramref name="id"/>
+    /// from <paramref name="other"/> would close a loop (story 15 Gate 1, S-2 and its cold review: a loop of any length, not
+    /// only A and B naming each other). The walk is bounded at <see cref="WeatherAlertConverger.MaxChainRounds"/> hops (the
+    /// alert lifecycle's own chain cap) and stops at a product already visited, so a loop elsewhere never spins it; a chain
+    /// longer than the cap is not refused.
     /// </summary>
     /// <param name="context">The validation context.</param>
     /// <param name="id">The candidate target.</param>
     /// <param name="other">The item being validated.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>True when <paramref name="id"/> supersedes <paramref name="other"/>.</returns>
-    public static async Task<bool> ProductSupersedesAsync(
+    /// <returns>True when the chain from <paramref name="id"/> leads back to <paramref name="other"/>.</returns>
+    public static async Task<bool> ChainReachesAsync(
         PayloadValidationContext context, Guid id, Guid other, CancellationToken cancellationToken)
     {
-        var json = await context.Db.ContentItems
-            .Where(c => c.Id == id && c.ExerciseId == context.ExerciseId
-                        && c.ChannelId == ChannelVocabulary.Weather && c.Kind == ChannelVocabulary.KindWeatherProduct)
-            .Select(c => c.PayloadJson)
-            .FirstOrDefaultAsync(cancellationToken);
-        return json is not null
-            && TryParseObject(json) is { } payload
-            && payload.TryGetPropertyValue("supersedesContentId", out var node)
-            && node is JsonValue value
-            && value.GetValueKind() == JsonValueKind.String
-            && Guid.TryParse(value.GetValue<string>(), out var named)
-            && named == other;
+        var visited = new HashSet<Guid>();
+        Guid? current = id;
+        for (var hop = 0; current is { } at && hop < WeatherAlertConverger.MaxChainRounds && visited.Add(at); hop++)
+        {
+            var json = await context.Db.ContentItems
+                .Where(c => c.Id == at && c.ExerciseId == context.ExerciseId
+                            && c.ChannelId == ChannelVocabulary.Weather && c.Kind == ChannelVocabulary.KindWeatherProduct)
+                .Select(c => c.PayloadJson)
+                .FirstOrDefaultAsync(cancellationToken);
+            current = json is not null
+                && TryParseObject(json) is { } payload
+                && payload.TryGetPropertyValue("supersedesContentId", out var node)
+                && node is JsonValue value
+                && value.GetValueKind() == JsonValueKind.String
+                && Guid.TryParse(value.GetValue<string>(), out var named)
+                    ? named
+                    : null;
+            if (current == other)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static async Task<string?> ProductPermalinkAsync(

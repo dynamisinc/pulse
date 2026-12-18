@@ -6,12 +6,15 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Weather.Kinds;
@@ -437,6 +440,77 @@ public sealed class WeatherSampleSeedServiceTests
     }
 
     [Fact]
+    public async Task AC2_AWatchMovedAfterTheWarningExists_LeavesTheWarningAlone_AndClaimsNothingAboutIt()
+    {
+        using var harness = Create();
+        await SeedAsync(harness, StartText);
+        var (_, watch, warning) = await ItemsAsync(harness);
+        using (var scope = harness.InA())
+        {
+            // A planner moves the scheduled watch to hour 3 (unschedule, then schedule again).
+            (await scope.Funnel.UnscheduleAsync(watch.Id, WeatherDeliveryHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+            (await scope.Funnel.ScheduleAsync(watch.Id, Iso(Start.AddHours(3)), null, WeatherDeliveryHarness.Controller))
+                .Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        (await harness.ItemAsync(warning.Id)).ScheduledScenarioTime.Should().Be(Start.AddHours(3), "an existing warning is left alone");
+        second.Items[2].ScheduledScenarioTime.Should().Be(Iso(Start.AddHours(3)));
+        second.Notes.Should().BeEmpty("the nudge and retitle notes describe a warning this run wrote; this run wrote none");
+    }
+
+    [Fact]
+    public async Task AC2_ALostRace_WhoseWatchTheWinnerHasNotScheduledYet_SaysAnotherRunIsInProgress()
+    {
+        using var harness = Create(extra: services => services.Replace(ServiceDescriptor.Scoped<IContentPublishService>(provider =>
+            new WinnerCreatesTheWatchFirstFunnel(ActivatorUtilities.CreateInstance<ContentPublishService>(provider)))));
+
+        var result = await SeedAsync(harness, StartText);
+
+        result.Outcome.Should().Be(WeatherTimelineOutcome.Ok, string.Join("; ", result.Errors));
+        result.Value!.Items.Select(item => item.Step).Should().Equal("forecast", "watch");
+        result.Value.Items[1].Created.Should().BeFalse("the other run created it");
+        result.Value.Notes.Should().Contain(WeatherSampleSeedService.InProgressNote)
+            .And.NotContain(WeatherSampleSeedService.WarningSkippedNote, "the watch was not deleted, unscheduled or retracted");
+
+        var rerun = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+        rerun.Items.Select(item => item.Step).Should().Equal(["forecast", "watch", "warning"], "running again finishes it");
+        rerun.StartScenarioTime.Should().Be(Iso(Start));
+    }
+
+    [Fact]
+    public async Task AC2_TheRerunStart_SurvivesTheForecastPublishing_WhichKeepsItsScheduledTime()
+    {
+        using var harness = Create();
+        var first = (await SeedAsync(harness, StartText)).Value!;
+        var (forecast, _, _) = await ItemsAsync(harness);
+
+        (await harness.PublishAsync(forecast.Id)).Outcome.Should().Be(ContentPublishOutcome.Ok, "what the runner does at StartEx");
+        (await harness.ItemAsync(forecast.Id)).ScheduledScenarioTime.Should().Be(
+            Start, "publish keeps ScheduledScenarioTime (main and F05; only an unschedule or a failed run clears it)");
+
+        (await SeedAsync(harness, startScenarioTime: null)).Value!.StartScenarioTime.Should().Be(first.StartScenarioTime);
+    }
+
+    [Fact]
+    public async Task AC2_TheRerunStart_FallsBackToTheWatch_WhenTheForecastLostItsScheduledTime()
+    {
+        using var harness = Create();
+        var first = (await SeedAsync(harness, StartText)).Value!;
+        var (forecast, _, _) = await ItemsAsync(harness);
+        using (var scope = harness.InA())
+        {
+            // An unschedule clears the time, as F05 does when a scheduled publish is refused.
+            (await scope.Funnel.UnscheduleAsync(forecast.Id, WeatherDeliveryHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        second.StartScenarioTime.Should().Be(first.StartScenarioTime, "the watch's time less two hours");
+    }
+
+    [Fact]
     public async Task AC2_EverySeededName_ZoneAndString_IsFictional_AndPassesTheNwsScan()
     {
         using var harness = Create();
@@ -670,13 +744,17 @@ public sealed class WeatherSampleSeedServiceTests
 
     // ---- helpers --------------------------------------------------------------------------------------------
 
-    private WeatherDeliveryHarness Create(bool realPoster = false) => WeatherDeliveryHarness.Create(
+    private WeatherDeliveryHarness Create(bool realPoster = false, Action<IServiceCollection>? extra = null) => WeatherDeliveryHarness.Create(
         realPoster: realPoster,
-        configure: services => services.AddScoped<ICurrentStaffSessionAccessor>(provider => new StubCurrentStaffSessionAccessor(
-            provider.GetRequiredService<StaffPresence>().Present
-                ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = _staffUserId }
-                : null))
-            .AddScoped<StaffPresence>());
+        configure: services =>
+        {
+            services.AddScoped<ICurrentStaffSessionAccessor>(provider => new StubCurrentStaffSessionAccessor(
+                    provider.GetRequiredService<StaffPresence>().Present
+                        ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = _staffUserId }
+                        : null))
+                .AddScoped<StaffPresence>();
+            extra?.Invoke(services);
+        });
 
     private static async Task<WeatherTimelineResult<WeatherSampleSeedDto>> SeedAsync(
         WeatherDeliveryHarness harness, string? startScenarioTime, Guid? exerciseId = null, bool staffPresent = true)
@@ -732,6 +810,55 @@ public sealed class WeatherSampleSeedServiceTests
         DateTimeOffset.Parse(node!.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
     private static string Iso(DateTimeOffset value) => value.ToString("O", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The lost race: when this run creates the watch, another run has just created it (and not scheduled it yet), so this
+    /// run's create is refused on the key and the seed reads the winner's watch back.
+    /// </summary>
+    private sealed class WinnerCreatesTheWatchFirstFunnel(IContentPublishService inner) : IContentPublishService
+    {
+        private bool _raced;
+
+        public async Task<ContentPublishResult> CreateDraftAsync(
+            ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
+        {
+            if (!_raced && request.ExternalRef == WeatherSampleScript.WatchRef)
+            {
+                _raced = true;
+                (await inner.CreateDraftAsync(request, caller, cancellationToken)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+            }
+
+            return await inner.CreateDraftAsync(request, caller, cancellationToken);
+        }
+
+        public Task<ContentPublishResult> UpdateDraftAsync(
+            Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.UpdateDraftAsync(id, request, caller, cancellationToken);
+
+        public Task<ContentPublishResult> PublishAsync(
+            Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.PublishAsync(id, options, caller, cancellationToken);
+
+        public Task<ContentPublishResult> ScheduleAsync(
+            Guid id, string scenarioTime, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.ScheduleAsync(id, scenarioTime, options, caller, cancellationToken);
+
+        public Task<ContentPublishResult> UnscheduleAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.UnscheduleAsync(id, caller, cancellationToken);
+
+        public Task<ContentPublishResult> RetractAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.RetractAsync(id, caller, cancellationToken);
+
+        public Task<ContentPublishResult> RestoreAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.RestoreAsync(id, caller, cancellationToken);
+
+        public Task<ContentPublishResult> ReviseAsync(
+            Guid id, ReviseOptions options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.ReviseAsync(id, options, caller, cancellationToken);
+
+        public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+            inner.SoftDeleteAsync(id, caller, cancellationToken);
+    }
 
     /// <summary>Whether the scope's caller has a staff session (a participant or anonymous caller has none).</summary>
     private sealed class StaffPresence

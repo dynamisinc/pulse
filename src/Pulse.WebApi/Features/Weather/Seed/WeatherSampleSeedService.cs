@@ -90,6 +90,12 @@ public sealed partial class WeatherSampleSeedService
         "The sample warning was not created because the watch it upgrades is deleted, unscheduled or retracted. Schedule the watch "
         + "and run the sample again, or write the warning in the product editor.";
 
+    /// <summary>
+    /// The note when the warning is left out because another run created the watch a moment ago and has not scheduled it yet.
+    /// </summary>
+    public const string InProgressNote =
+        "Another run of the sample is in progress, so the warning was not created yet. Run the sample again in a moment to finish it.";
+
     /// <summary>The note when the watch was moved to or past hour 3, so the warning follows it.</summary>
     /// <param name="warningAt">The warning's instant (round-trip ISO).</param>
     /// <returns>The note.</returns>
@@ -266,20 +272,24 @@ public sealed partial class WeatherSampleSeedService
             && (watchItem.Status == ChannelVocabulary.StatusScheduled || watchItem.Status == ChannelVocabulary.StatusPublished);
         if (!existing.ContainsKey(WeatherSampleScript.WarningRef) && !watchLinkable)
         {
-            notes.Add(WarningSkippedNote);
+            // A watch another run created a moment ago and has not scheduled yet is not the planner's doing: say so.
+            notes.Add(watch.InProgress ? InProgressNote : WarningSkippedNote);
         }
         else
         {
             // W-1 tie rule: the scheduled-publish runner goes in ScheduledScenarioTime order (ties in id order), so the warning
             // must be strictly later than a still-scheduled watch or the runner may try it first and its publish is held. A
             // watch the planner moved to hour 3 or later gets the warning one hour after it instead of at the script's hour 3.
+            // The time (and its note) only matters when this run writes the warning's schedule: an existing warning is left
+            // exactly as it is.
             var warningAt = start + WeatherSampleScript.WarningAt;
+            var nudged = false;
             if (watchItem.Status == ChannelVocabulary.StatusScheduled
                 && watch.ScheduledAt is { } watchAt
                 && watchAt >= warningAt)
             {
                 warningAt = watchAt + (WeatherSampleScript.WarningAt - WeatherSampleScript.WatchAt);
-                notes.Add(WarningNudgedNote(ContentProjector.Iso(warningAt)));
+                nudged = true;
             }
 
             var warning = await EnsureAsync(
@@ -300,6 +310,12 @@ public sealed partial class WeatherSampleSeedService
             if (warning.Item!.Created)
             {
                 notes.Add(ImageryNote);
+            }
+
+            // Both notes describe what this run did to the warning's schedule, so neither is added for a warning left alone.
+            if (warning.Touched && nudged)
+            {
+                notes.Add(WarningNudgedNote(ContentProjector.Iso(warningAt)));
             }
 
             if (warning.Touched && watchItem.Status == ChannelVocabulary.StatusScheduled)
@@ -340,7 +356,7 @@ public sealed partial class WeatherSampleSeedService
         {
             if (!IsStranded(found))
             {
-                return new Step(Found(step, found), null, found.ScheduledScenarioTime, Touched: false);
+                return new Step(Found(step, found), null, found.ScheduledScenarioTime, Touched: false, InProgress: false);
             }
 
             var finished = await _funnel.ScheduleAsync(found.Id, ContentProjector.Iso(at), options: null, caller, cancellationToken);
@@ -359,7 +375,8 @@ public sealed partial class WeatherSampleSeedService
                 },
                 null,
                 at,
-                Touched: true);
+                Touched: true,
+                InProgress: false);
         }
 
         var request = build();
@@ -368,7 +385,7 @@ public sealed partial class WeatherSampleSeedService
         {
             if ((await ExistingAsync(_exerciseContext.CurrentExerciseId!.Value, cancellationToken)).TryGetValue(key, out var raced))
             {
-                return new Step(Found(step, raced), null, raced.ScheduledScenarioTime, Touched: false);
+                return new Step(Found(step, raced), null, raced.ScheduledScenarioTime, Touched: false, InProgress: IsStranded(raced));
             }
 
             return Failed($"The sample {step} could not be created: {string.Join(" ", draft.Errors)}");
@@ -395,9 +412,11 @@ public sealed partial class WeatherSampleSeedService
             },
             null,
             at,
-            Touched: true);
+            Touched: true,
+            InProgress: false);
 
-        static Step Failed(string message) => new(null, WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(message), null, false);
+        static Step Failed(string message) =>
+            new(null, WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(message), null, Touched: false, InProgress: false);
     }
 
     /// <summary>
@@ -559,9 +578,16 @@ public sealed partial class WeatherSampleSeedService
 
     private sealed record OutletRow(Guid Id, string Slug, int SortOrder, Guid? PairedPersonaId);
 
-    /// <summary>One step's outcome: the reported item, or the failure; its scheduled instant; whether this run wrote it.</summary>
+    /// <summary>
+    /// One step's outcome: the reported item, or the failure; its scheduled instant; whether this run wrote it; and whether a
+    /// concurrent run created it a moment ago and has not scheduled it yet (the lost race).
+    /// </summary>
     private sealed record Step(
-        WeatherSampleSeedItemDto? Item, WeatherTimelineResult<WeatherSampleSeedDto>? Failure, DateTimeOffset? ScheduledAt, bool Touched);
+        WeatherSampleSeedItemDto? Item,
+        WeatherTimelineResult<WeatherSampleSeedDto>? Failure,
+        DateTimeOffset? ScheduledAt,
+        bool Touched,
+        bool InProgress);
 
     private sealed record ZoneStep(WeatherZoneStaffDto? Zone, bool Created, WeatherTimelineResult<WeatherSampleSeedDto>? Failure);
 }
