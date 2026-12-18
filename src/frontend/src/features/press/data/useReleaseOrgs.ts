@@ -31,20 +31,24 @@ export interface UseReleaseOrgsResult {
 
 const NOT_ALLOWED = new Set([401, 403, 404])
 
+function isNotAllowed(error: unknown): boolean {
+  return error instanceof PressApiError && error.status !== null && NOT_ALLOWED.has(error.status)
+}
+
 export function useReleaseOrgs(): UseReleaseOrgsResult {
   const { exerciseId } = useExerciseContext()
   const query = useQuery({
     queryKey: pressOrgsKey(exerciseId),
     queryFn: ({ signal }) => fetchReleaseOrgs(signal),
     retry: (count, error) =>
-      count < 2 && !(error instanceof PressApiError && error.status !== null && NOT_ALLOWED.has(error.status)),
+      count < 2 && !isNotAllowed(error),
   })
   const { data, error, isError, refetch } = query
   return useMemo(() => {
     let status: ReleaseOrgsStatus = 'loading'
     if (data !== undefined) status = data.length > 0 ? 'ready' : 'none'
     else if (isError) {
-      status = error instanceof PressApiError && error.status !== null && NOT_ALLOWED.has(error.status)
+      status = isNotAllowed(error)
         ? 'none'
         : 'error'
     }

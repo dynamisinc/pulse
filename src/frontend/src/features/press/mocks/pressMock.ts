@@ -133,7 +133,12 @@ function stringOrNull(value: unknown): string | null {
 function contactOrNull(value: unknown): ReleaseContactDto | null {
   const c = asRecord(value)
   if (c === null || typeof c.name !== 'string' || c.name === '') return null
-  return { name: c.name, title: stringOrNull(c.title), phone: stringOrNull(c.phone), email: stringOrNull(c.email) }
+  return {
+    name: c.name,
+    title: stringOrNull(c.title),
+    phone: stringOrNull(c.phone),
+    email: stringOrNull(c.email),
+  }
 }
 
 function documentMedia(document: ReleaseDocumentDto): ContentMediaDto {
@@ -173,7 +178,11 @@ function imageMedia(id: string, previous: readonly ContentMediaDto[]): ContentMe
 }
 
 /** Applies a write body onto `base` (a fresh draft or the current copy): the server's PUT. */
-function applyWrite(base: ReleaseAuthorDto, body: Candidate, org: ReleaseOrgDto | undefined): ReleaseAuthorDto {
+function applyWrite(
+  base: ReleaseAuthorDto,
+  body: Candidate,
+  org: ReleaseOrgDto | undefined,
+): ReleaseAuthorDto {
   const headline = typeof body.headline === 'string' ? body.headline : base.headline
   const bodyHtml = typeof body.bodyHtml === 'string' ? sanitizeBodyHtml(body.bodyHtml) : base.bodyHtml
   const contact = 'contact' in body ? contactOrNull(body.contact) : base.payload.contact
@@ -263,7 +272,9 @@ function updateDraft(id: string, body: Candidate): [number, unknown] {
   const sent = body.version
   if (current.state !== 'draft' && current.state !== 'returned') return [409, current]
   if (typeof sent !== 'number' || sent !== current.version) return [409, current]
-  const org = PRESS_SCENARIOS[activeScenario].orgs.find(o => o.personaId === body.orgPersonaId)
+  // Like the server (story 04, OrgFixedMessage): a release's organization is fixed at creation.
+  if (typeof body.orgPersonaId === 'string' && body.orgPersonaId !== current.orgPersonaId) return [400, null]
+  const org = PRESS_SCENARIOS[activeScenario].orgs.find(o => o.personaId === current.orgPersonaId)
   const updated = applyWrite(current, body, org)
   overlay.releases.set(id, updated)
   return [200, updated]
@@ -282,7 +293,9 @@ function uploadDocument(config: InternalAxiosRequestConfig): [number, unknown] {
     sizeBytes: file.size,
   }
   overlay.documents.set(document.mediaId, document)
-  config.onUploadProgress?.({ loaded: file.size, total: file.size, progress: 1, bytes: file.size, lengthComputable: true })
+  config.onUploadProgress?.({
+    loaded: file.size, total: file.size, progress: 1, bytes: file.size, lengthComputable: true,
+  })
   return [201, document]
 }
 

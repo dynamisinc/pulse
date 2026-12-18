@@ -19,6 +19,8 @@ export {
   PressApiError,
   PressContractError,
   PressDocumentError,
+  isSaveRejection,
+  saveRejectionText,
   ReleaseConflictError,
   statusOf,
 } from './pressErrors'

@@ -19,7 +19,7 @@ import type {
   ReleaseDocumentDto,
   ReleaseOrgDto,
 } from '../../contract'
-import type { ReleaseWriteBody } from '../../data/pressWriteBody'
+import type { PressImageInput, ReleaseWriteBody } from '../../data/pressWriteBody'
 
 /** One image on the sheet. `alt` is prompted for, never required (D4-001). */
 export interface SheetImage {
@@ -49,7 +49,13 @@ export function isEditableState(state: ReleaseAuthorDto['state']): boolean {
 }
 
 function imageOf(media: ContentMediaDto): SheetImage {
-  return { mediaId: media.id, url: media.url, width: media.width, height: media.height, alt: media.alt }
+  return {
+    mediaId: media.id,
+    url: media.url,
+    width: media.width,
+    height: media.height,
+    alt: media.alt,
+  }
 }
 
 function sameContact(a: ReleaseContactDto | null, b: ReleaseContactDto | null): boolean {
@@ -58,7 +64,10 @@ function sameContact(a: ReleaseContactDto | null, b: ReleaseContactDto | null): 
 }
 
 /** The sheet's fields for a release read from the server. */
-export function fieldsFromRelease(release: ReleaseAuthorDto, org: ReleaseOrgDto | undefined): DraftFields {
+export function fieldsFromRelease(
+  release: ReleaseAuthorDto,
+  org: ReleaseOrgDto | undefined,
+): DraftFields {
   const contact = release.payload.contact
   return {
     orgPersonaId: release.orgPersonaId,
@@ -92,7 +101,10 @@ export function monogramOf(name: string): string {
 }
 
 /** The contact block as it is shown and sent: the override, else the org's default. */
-export function effectiveContact(fields: DraftFields, org: ReleaseOrgDto): ReleaseContactDto | null {
+export function effectiveContact(
+  fields: DraftFields,
+  org: ReleaseOrgDto,
+): ReleaseContactDto | null {
   return fields.contactOverride ?? org.letterhead.defaultContact
 }
 
@@ -126,12 +138,20 @@ export function toWriteRequest(
   fields: DraftFields,
   org: ReleaseOrgDto,
   version: number,
-  attachedMediaIds: ReadonlySet<string> = new Set<string>(),
+  attachedAlt: ReadonlyMap<string, string> = new Map<string, string>(),
 ): ReleaseWriteBody {
   const dateline = fields.dateline.trim()
   const described = fields.images.filter(image => image.alt.trim() !== '')
+  // An image the server holds whose alt was CLEARED keeps its last saved alt (held, not erased).
+  const heldAlt = fields.images.flatMap((image): PressImageInput[] => {
+    const saved = attachedAlt.get(image.mediaId)
+    return image.alt.trim() === '' && saved !== undefined && saved.trim() !== ''
+      ? [{ mediaId: image.mediaId, alt: saved.trim() }]
+      : []
+  })
   const kept = fields.images.filter(
-    image => image.alt.trim() === '' && attachedMediaIds.has(image.mediaId),
+    image => image.alt.trim() === '' && attachedAlt.has(image.mediaId)
+      && (attachedAlt.get(image.mediaId) ?? '').trim() === '',
   )
   return {
     orgPersonaId: org.personaId,
@@ -141,9 +161,23 @@ export function toWriteRequest(
     dateline: dateline === '' ? null : dateline,
     documentMediaId: fields.document?.mediaId ?? null,
     imageMediaIds: kept.map(image => image.mediaId),
-    images: described.map(image => ({ mediaId: image.mediaId, alt: image.alt.trim() })),
+    images: [
+      ...described.map(image => ({ mediaId: image.mediaId, alt: image.alt.trim() })),
+      ...heldAlt,
+    ],
     version,
   }
+}
+
+/** The media id -> saved alt of the images the server holds on `release` (for `toWriteRequest`). */
+export function attachedAltOf(release: ReleaseAuthorDto | null): Map<string, string> {
+  return new Map((release?.media ?? []).filter(m => m.kind === 'image').map(m => [m.id, m.alt]))
+}
+
+/** New images still without alt text: held on the sheet, not yet saved (story 08 should warn). */
+export function heldImageCount(fields: DraftFields, release: ReleaseAuthorDto | null): number {
+  const attached = attachedAltOf(release)
+  return fields.images.filter(image => image.alt.trim() === '' && !attached.has(image.mediaId)).length
 }
 
 // --- the publishable rule (D4-001) ----------------------------------------------
@@ -206,7 +240,10 @@ export function bodyPreview(html: string, max = 240): string {
   return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text
 }
 
-/** "1.2 MB", "340 KB": file sizes on the attachment chip (decimal units, like the OS file dialog). */
+/**
+ * "1.2 MB", "340 KB": file sizes on the attachment chip (decimal units, like the OS file
+ * dialog).
+ */
 export function formatBytes(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`
   if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`

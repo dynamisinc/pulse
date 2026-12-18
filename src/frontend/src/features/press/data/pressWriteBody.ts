@@ -15,7 +15,9 @@
 
 import type { ReleaseWriteRequest } from '../contract'
 
-/** One image on a release: the media id plus the alt text the PIO wrote ('' = not yet described). */
+/**
+ * One image on a release: the media id plus the alt text the PIO wrote ('' = not yet described).
+ */
 export interface PressImageInput {
   readonly mediaId: string
   readonly alt: string

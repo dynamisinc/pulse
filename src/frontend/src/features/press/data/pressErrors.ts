@@ -12,7 +12,9 @@
 import { isAxiosError } from 'axios'
 import type { ReleaseAuthorDto } from '../contract'
 
-/** A press route answered something other than success (status kept for the callers that branch). */
+/**
+ * A press route answered something other than success (status kept for the callers that branch).
+ */
 export class PressApiError extends Error {
   readonly status: number | null
 
@@ -31,7 +33,10 @@ export class PressContractError extends PressApiError {
   }
 }
 
-/** `PUT /api/press/releases/{id}` with a stale `version` (409). `current` is the server's copy, if sent. */
+/**
+ * `PUT /api/press/releases/{id}` with a stale `version` (409). `current` is the server's copy,
+ * if sent.
+ */
 export class ReleaseConflictError extends PressApiError {
   readonly current: ReleaseAuthorDto | null
 
@@ -84,4 +89,26 @@ export function toDocumentError(error: unknown): PressDocumentError {
     case 403: return new PressDocumentError('not-allowed', status)
     default: return new PressDocumentError('failed', status)
   }
+}
+
+/**
+ * Why a draft save was REFUSED (a 4xx other than 409), in the wire's voice. These do not heal by
+ * retrying on every keystroke, so the composer shows the reason and waits for an explicit Retry.
+ */
+export function saveRejectionText(status: number | null): string {
+  switch (status) {
+    case 400: return 'The wire could not accept this draft. Check the headline, contact and attachments, then retry.'
+    case 401:
+    case 403: return 'Your account cannot save releases for this organization.'
+    case 404: return 'This release is no longer available to save.'
+    case 413: return 'Something on the sheet is too large to save. Remove the last attachment or image and retry.'
+    case 422: return 'Something on the sheet was not accepted. Remove the last attachment or image and retry.'
+    default: return 'This draft was not accepted. Check the sheet, then retry.'
+  }
+}
+
+/** A refusal that retrying the same body will not cure (4xx, but not a version conflict). */
+export function isSaveRejection(error: unknown): error is PressApiError {
+  return error instanceof PressApiError
+    && error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 409
 }

@@ -16,6 +16,7 @@ export function autosaveText(state: AutosaveState, savedTime: string): string {
     case 'saving': return 'Saving\u2026'
     case 'saved': return savedTime === '' ? 'Saved' : `Saved at ${savedTime}`
     case 'error': return 'Not saved \u2014 retry'
+    case 'rejected': return 'Not saved'
     case 'conflict': return 'Changed elsewhere'
     case 'idle': return 'Saves automatically'
   }

@@ -52,6 +52,8 @@ function asRecord(value: unknown): Candidate | null {
  * one, so the guard sees a stand-in for a blank headline; the DTO that is
  * returned keeps the blank. (Open item for the orchestrator: align the guard.)
  */
+// TODO(press story 04 contract merge, gate-1 S-001): relax `isReleaseAuthorDto` to allow a blank
+// headline for `draft` / `returned`, then delete the stand-in below.
 export function readReleaseAuthorDto(body: unknown): ReleaseAuthorDto {
   const record = asRecord(body)
   const blankHeadline = record !== null && record.headline === ''
@@ -65,7 +67,10 @@ function fail(error: unknown, fallback: string): never {
   throw new PressApiError(fallback, statusOf(error))
 }
 
-/** `GET /press/orgs`. A 403 / 404 means "this human cannot release as any org" (the read-only state). */
+/**
+ * `GET /press/orgs`. A 403 / 404 means "this human cannot release as any org" (the read-only
+ * state).
+ */
 export async function fetchReleaseOrgs(signal?: AbortSignal): Promise<readonly ReleaseOrgDto[]> {
   try {
     const { data } = await api.get<unknown>('/press/orgs', withPressMock(signal ? { signal } : undefined))
@@ -99,7 +104,9 @@ export async function createRelease(body: ReleaseWriteBody): Promise<ReleaseAuth
   }
 }
 
-/** `PUT /press/releases/{id}`: autosave. 409 → `ReleaseConflictError` carrying the server's copy. */
+/**
+ * `PUT /press/releases/{id}`: autosave. 409 → `ReleaseConflictError` carrying the server's copy.
+ */
 export async function updateRelease(id: string, body: ReleaseWriteBody): Promise<ReleaseAuthorDto> {
   try {
     const { data } = await api.put<unknown>(
