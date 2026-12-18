@@ -16,8 +16,7 @@ function code(source: string): string {
 }
 
 // `@mui/material/styles` (ThemeProvider / createTheme) is allowed: it is how `OuterThemeRoot`
-// gives the
-// skin scope an outer theme, and it renders no component.
+// gives the skin scope an outer theme, and it renders no component.
 const BANNED_IMPORT =
   /(?:from\s+|import\s*\(\s*)['"](?:@\/theme(?:\/[^'"]*)?|@mui\/(?!material\/styles['"])[^'"]*)['"]/
 const WALL_CLOCK = /\bDate\.now\s*\(|\bnew Date\s*\(|\.toLocale\w*\s*\(/

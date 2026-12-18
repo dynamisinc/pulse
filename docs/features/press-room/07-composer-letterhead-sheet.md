@@ -72,7 +72,7 @@ Folded from the cold Sonnet review at `32fc4522`.
 - **W-1** A 409 is read as story 04 sends it: ProblemDetails with the release under `item` (a bare DTO is still read). The mock answers in the same shape. A 409 with no readable copy still pauses in `conflict` (never an endless retry); the prompt offers "Try loading their version again".
 - **W-2** 408 / 423 / 429 / 503 are transient: state `error` with accurate copy (not "refused"), retried on the next edit, plus one timed retry when the server sent `Retry-After` (capped at 30 s).
 - **W-3 / W-7** In-app navigation away from a sheet whose text is not on the server (failed, refused or conflicting save, or an image held for want of alt text) asks first (Stay / Leave anyway). Data router only; the draft's own first-save address change is never blocked.
-- **W-4** The `pagehide` save is a `fetch` with `keepalive` and the shared client's base URL and bearer token. Best effort: no response is read, no 401 refresh, and browsers cap a keepalive body (about 64 KB). The `beforeunload` warning remains the net.
+- **W-4** (superseded by the re-review fold below: the keepalive `pagehide` save was REMOVED).
 - **W-5** `flush()` loops until no save is in flight, so overlapping flushes return the latest release.
 - **W-6** Inputs are 16px or more on touch screens; placeholders raised to meet 4.5:1 (headline is large text, 3:1).
 - **W-7** The alt input is described by its prompt until it has text.
@@ -80,3 +80,18 @@ Folded from the cold Sonnet review at `32fc4522`.
 - **S-3** Drop is ignored while an upload is in progress. Image order across `images` / `imageMediaIds` is the server's; not fixed here.
 - **S-4** Autosave callbacks and the hook result are memoized; the outer theme is a module constant.
 - **S-2 (known gap)** There is no idempotency key: a create retried after a lost response can duplicate the draft. Needs a story 04 contract change.
+
+## Re-review fold (12/18)
+
+Folded from the fresh review of `462eaec4..7b86b76c`.
+
+- **Deliberate scope cut: no `pagehide` keepalive save.** `saveOnPageHide`, its `fetch` and its tests are gone (orchestrator decision). The nets are the debounced autosave, the unmount flush, the `beforeunload` warning and `UnsavedGuard`. Accepted risk: a hard close after the PIO ignores the warning can lose up to one debounce window (1.2 s) of typing. This also removes the CORS-preflight concern.
+- **CR-001 identity.** Autosave is bound to the page identity: `getSessionMarker() !== getPageSessionMarker()` (`core/auth/tokenStore`) refuses every POST/PUT, goes to `error` with "you signed in as someone else in another tab, reload", and sends nothing. `beforeunload` does not prompt when the identity changed, so the identity reload proceeds.
+- **W-1** The leave guard exempts only a `REPLACE` from `/press/compose` to `/press/compose/{id}` carrying the adoption state (`isAdoptionOfOwnDraft`). `PressChannel` applies the same rule (`useNavigationType`, previous path), so Back onto that entry is a real arrival: it is guarded and moves focus (WCAG 2.4.3).
+- **W-2** The Retry-After timer is armed only while mounted; an unmount flush answered 429 arms nothing.
+- **W-3** The org chip is disabled while the create is in flight (`creating`), and once a draft exists (or a create committed) every write carries the server's org and the sheet snaps back to it (`lockedOrgPersonaId`).
+- **W-5** "Trying again shortly" is shown only when a timed retry is armed; otherwise "Your text is kept. Choose Retry." The conflict announcement has three cases (copy not loaded / locked / normal) and never names a hidden button.
+- **W-6** Stay returns focus to the element that had it (else the headline).
+- **W-7** Tests: first save with a held image reaches `/press/compose/{id}` unguarded; a real upload makes the held-image count real; the mock's org-change 400 is checked on the wire; Retry-After is capped at 30 s; unmount timer cleanup; the two identity tests.
+- **S-1** A blur or unmount no longer re-sends a refused body; only an explicit Retry does. **S-2** Clearing a failed first save to blank returns to `idle`, not unsaved. **S-3** `reloadConflict` announces success and failure. **S-5** The cut comment in `press.static.test.ts` is whole.
+- **Story 04 contract: a committed-but-unreadable create.** A 500 on POST with an `id` extension (or a `Location` header) means the draft EXISTS: the composer adopts the id (`ReleaseCommittedError`), navigates as a first save does, and continues with PUT; it never POSTs again. It reads the copy if it can, else carries on at version 1 (a 409 then brings the copy through the conflict prompt). A 500 with no id may be retried as before. The documented contract text on `ReleaseWriteRequest` is copied from `fcc8c149` (comment only; no other 04 file touched).

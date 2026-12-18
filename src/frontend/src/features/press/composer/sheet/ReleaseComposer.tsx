@@ -111,6 +111,7 @@ export interface ReleaseComposerProps {
 
 /** Why the org chip is read-only once a draft exists (the server fixes the org at creation). */
 const FIXED_ORG_REASON = 'The organization is fixed once a draft is saved.'
+const CREATING_ORG_REASON = 'The organization is fixed while the first save is in progress.'
 
 const LOCKED_TEXT: Readonly<Record<string, string>> = {
   scheduled: 'This release is scheduled. It cannot be edited here.',
@@ -161,6 +162,20 @@ export function ReleaseComposer({
   const release = autosave.release
   const locked = release !== null && !isEditableState(release.state)
   const savedTime = useSavedTime(autosave.savedAt)
+  const conflictRef = useRef(autosave.conflict)
+  useEffect(() => {
+    conflictRef.current = autosave.conflict
+  })
+
+  // The org is the server's once a create has been started or has landed: snap the sheet to it
+  // (a swap during the first save would otherwise PUT a different org, a 400 that cannot heal).
+  const lockedOrgId = autosave.lockedOrgPersonaId
+  useEffect(() => {
+    if (lockedOrgId === null || fieldsRef.current.orgPersonaId === lockedOrgId) return
+    const next = { ...fieldsRef.current, orgPersonaId: lockedOrgId }
+    fieldsRef.current = next
+    setFields(next)
+  }, [lockedOrgId, fields.orgPersonaId])
 
   const announce = useCallback((text: string) => {
     // Screen readers skip a repeat of identical text: alternate a trailing no-break space.
@@ -184,11 +199,21 @@ export function ReleaseComposer({
       announcedFirstSave.current = true
       announceSave(autosaveText('saved', savedTime))
     } else if (autosave.state === 'error') {
-      announceSave(`Not saved. ${autosave.note ?? 'Your text is still on the sheet.'} Choose Retry.`)
+      announceSave(`Not saved. ${autosave.note ?? 'Your text is kept. Choose Retry.'}`)
     } else if (autosave.state === 'rejected') {
       announceSave(`Not saved. ${autosave.note ?? ''}`.trim())
     } else if (autosave.state === 'conflict') {
-      announceSave('This release was changed elsewhere. Choose to load their version or keep yours.')
+      // Name only the buttons the prompt actually shows.
+      const theirs = conflictRef.current
+      announceSave(
+        theirs === null
+          ? 'This release was changed elsewhere and the latest copy could not be loaded. '
+            + 'Choose Try loading their version again.'
+          : !isEditableState(theirs.state)
+            ? 'This release was changed elsewhere and can no longer be edited here. '
+                + 'Choose Load their version.'
+            : 'This release was changed elsewhere. Choose to load their version or keep yours.',
+      )
     }
   }, [autosave.state, autosave.note, savedTime, announceSave])
 
@@ -198,6 +223,15 @@ export function ReleaseComposer({
     setFields(next)
     markDirty(next)
   }, [markDirty])
+
+  const reloadTheirs = async () => {
+    const ok = await autosave.reloadConflict()
+    announceSave(
+      ok
+        ? 'Their version loaded. Choose Load their version or Keep mine.'
+        : 'Their version still could not be loaded. Try again in a moment.',
+    )
+  }
 
   const blur = useCallback(() => {
     void flush()
@@ -257,8 +291,14 @@ export function ReleaseComposer({
               <ReleasingAsChip
                 orgs={orgs}
                 current={org}
-                disabled={locked || release !== null}
-                fixedReason={release !== null && !locked ? FIXED_ORG_REASON : undefined}
+                disabled={locked || release !== null || lockedOrgId !== null || autosave.creating}
+                fixedReason={
+                  locked
+                    ? undefined
+                    : autosave.creating && release === null
+                      ? CREATING_ORG_REASON
+                      : release !== null || lockedOrgId !== null ? FIXED_ORG_REASON : undefined
+                }
                 onSelect={next => update({ orgPersonaId: next.personaId, contactOverride: null })}
               />
               {locked ? null : <AutosaveStatus
@@ -322,7 +362,7 @@ export function ReleaseComposer({
                   <div className={styles.conflictActions}>
                     {theirs === null
                       ? (
-                        <button type="button" className={styles.pill} onClick={() => void autosave.reloadConflict()}>
+                        <button type="button" className={styles.pill} onClick={() => void reloadTheirs()}>
                           Try loading their version again
                         </button>
                       )

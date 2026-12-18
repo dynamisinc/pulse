@@ -30,13 +30,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { scenarioNow } from '@/core/clock'
+import { getPageSessionMarker, getSessionMarker } from '@/core/auth/tokenStore'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import {
   fetchRelease,
   isSaveRejection,
   ReleaseConflictError,
   PressApiError,
-  saveOnPageHide,
+  ReleaseCommittedError,
   saveRejectionText,
   transientSaveText,
   useSaveRelease,
@@ -53,6 +54,16 @@ import {
 export type AutosaveState = 'idle' | 'saving' | 'saved' | 'error' | 'rejected' | 'conflict'
 
 export const AUTOSAVE_DEBOUNCE_MS = 1200
+
+/** Shown when another tab signed in as someone else: nothing is sent under the other identity. */
+export const IDENTITY_CHANGED_NOTE
+  = 'You signed in as someone else in another tab, so nothing more is saved from this page. '
+  + 'Reload to continue.'
+
+/** The sign-in this page started under is no longer the stored one (see crossTabSessionSync). */
+function identityChanged(): boolean {
+  return getSessionMarker() !== getPageSessionMarker()
+}
 
 export interface FlushResult {
   /** `false` when a failure or a conflict stopped the save. */
@@ -80,6 +91,10 @@ export interface UseReleaseAutosaveResult {
    * save.
    */
   readonly release: ReleaseAuthorDto | null
+  /** True while the FIRST save (the create) is in flight: the organization cannot change. */
+  readonly creating: boolean
+  /** The organization the draft was created under, once a draft exists (it never changes). */
+  readonly lockedOrgPersonaId: string | null
   /** True while the sheet holds text the server does not (a failed save, even mid-retry). */
   readonly unsaved: boolean
   /** Why a save was refused (`rejected`) or is being retried (`error`), in readable words. */
@@ -88,10 +103,11 @@ export interface UseReleaseAutosaveResult {
   readonly conflict: ReleaseAuthorDto | null
   markDirty(fields: DraftFields): void
   flush(): Promise<FlushResult>
+  /** An explicit Retry: the only thing that re-sends a body the server refused. */
   retry(): Promise<FlushResult>
   keepMine(): Promise<FlushResult>
   /** After a 409 whose copy could not be read: fetches the server's copy again. */
-  reloadConflict(): Promise<void>
+  reloadConflict(): Promise<boolean>
   /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
   takeTheirs(): ReleaseAuthorDto | null
   adoptRelease(release: ReleaseAuthorDto): void
@@ -111,6 +127,9 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   // True from a failed / refused / conflicting save until a save lands: the text on the sheet is
   // NOT on the server, even while a retry is in flight (state `saving`). Drives the leave guard.
   const [unsaved, setUnsaved] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [lockedOrg, setLockedOrg] = useState<string | null>(initialRelease?.orgPersonaId ?? null)
+  const orgLockRef = useRef<string | null>(initialRelease?.orgPersonaId ?? null)
   const mountedRef = useRef(true)
   const retriedAfterRef = useRef(false)
 
@@ -165,8 +184,12 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   const run = useCallback(async (): Promise<FlushResult> => {
     while (dirtyRef.current && stateRef.current !== 'conflict' && isOpenForEdit()) {
       const snapshot = fieldsRef.current
+      // Once the draft exists the server's org is the only one that can be sent (a PUT that
+      // changes it is a 400); the sheet snaps its chip back to it.
       const org = snapshot
-        ? optionsRef.current.orgs.find(o => o.personaId === snapshot.orgPersonaId)
+        ? optionsRef.current.orgs.find(
+          o => o.personaId === (orgLockRef.current ?? snapshot.orgPersonaId),
+        )
         : undefined
       // A blank sheet is never CREATED; once the draft exists every edit saves, clearing included.
       const blankNew = idRef.current === null && snapshot !== null && !isMeaningful(snapshot)
@@ -174,10 +197,18 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         dirtyRef.current = false
         break
       }
+      // Another tab signed in as someone else: this page must not write under that token.
+      if (identityChanged()) {
+        setNote(IDENTITY_CHANGED_NOTE)
+        setUnsaved(true)
+        setState('error')
+        return result(false)
+      }
       dirtyRef.current = false
       setNote(null)
       setState('saving')
       const creating = idRef.current === null
+      if (creating) setCreating(true)
       try {
         const saved = await mutateAsync({
           id: idRef.current,
@@ -190,6 +221,9 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         })
         retriedAfterRef.current = false
         setUnsaved(false)
+        setCreating(false)
+        orgLockRef.current = saved.orgPersonaId
+        setLockedOrg(saved.orgPersonaId)
         idRef.current = saved.id
         versionRef.current = saved.version
         releaseRef.current = saved
@@ -205,6 +239,23 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         // The text stays on the sheet and stays dirty: retry (or the next edit) saves it again.
         dirtyRef.current = true
         setUnsaved(true)
+        setCreating(false)
+        if (failure instanceof ReleaseCommittedError) {
+          // The create COMMITTED (story 04): the draft exists, so never POST again. Adopt its id,
+          // take its copy if it can be read now, else carry on with PUT at version 1 (a 409 then
+          // brings the copy through the usual conflict prompt).
+          idRef.current = failure.id
+          orgLockRef.current = snapshot.orgPersonaId
+          setLockedOrg(snapshot.orgPersonaId)
+          const copy = await fetchRelease(failure.id).catch(() => null)
+          versionRef.current = copy?.version ?? 1
+          if (copy !== null) {
+            releaseRef.current = copy
+            setRelease(copy)
+          }
+          if (mountedRef.current) optionsRef.current.onCreated?.(failure.id)
+          continue
+        }
         if (failure instanceof ReleaseConflictError) {
           let current = failure.current
           if (current === null && idRef.current !== null) {
@@ -222,18 +273,19 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
           return result(false)
         }
         const status = failure instanceof PressApiError ? failure.status : null
-        setNote(transientSaveText(status))
-        setState('error')
         // One timed retry when the server said when (Retry-After); after that, the next edit or
-        // an explicit Retry sends again.
+        // an explicit Retry sends again. Never armed on a hook that has unmounted.
         const wait = failure instanceof PressApiError ? failure.retryAfterMs : null
-        if (wait !== null && !retriedAfterRef.current) {
+        const armed = wait !== null && !retriedAfterRef.current && mountedRef.current
+        setNote(transientSaveText(status, armed))
+        setState('error')
+        if (armed) {
           retriedAfterRef.current = true
           clearTimer()
           timerRef.current = setTimeout(() => {
             timerRef.current = null
             void flushRef.current()
-          }, wait)
+          }, wait ?? 0)
         }
         return result(false)
       }
@@ -241,7 +293,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     return result(isClean())
   }, [clearTimer, isClean, isOpenForEdit, mutateAsync, result, setState])
 
-  const flush = useCallback(async (): Promise<FlushResult> => {
+  const flushWith = useCallback(async (explicit: boolean): Promise<FlushResult> => {
     clearTimer()
     // Re-check after every await: another caller may have started the next save meanwhile, and
     // returning before it lands would hand story 08 a release with a stale version.
@@ -249,6 +301,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     if (!dirtyRef.current || stateRef.current === 'conflict') {
       return result(isClean())
     }
+    // A refused body is not re-sent by a blur or an unmount: only an explicit Retry sends it.
+    if (stateRef.current === 'rejected' && !explicit) return result(false)
     const chain = run().finally(() => {
       if (chainRef.current === chain) chainRef.current = null
     })
@@ -256,10 +310,25 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     return chain
   }, [clearTimer, isClean, result, run])
 
+  const flush = useCallback(() => flushWith(false), [flushWith])
+  const retry = useCallback(() => flushWith(true), [flushWith])
+
   const markDirty = useCallback((fields: DraftFields) => {
     fieldsRef.current = fields
     dirtyRef.current = true
     if (!isOpenForEdit() || stateRef.current === 'conflict') return
+    // A failed FIRST save followed by clearing the sheet to blank: nothing is left to save.
+    if (
+      idRef.current === null && !isMeaningful(fields) && chainRef.current === null
+      && ['error', 'rejected', 'saving'].includes(stateRef.current)
+    ) {
+      clearTimer()
+      dirtyRef.current = false
+      setUnsaved(false)
+      setNote(null)
+      setState('idle')
+      return
+    }
     // A refusal does not heal by retrying on every keystroke: only an explicit Retry sends again.
     if (stateRef.current === 'rejected') return
     const savable = releaseRef.current !== null || isMeaningful(fields)
@@ -286,10 +355,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     return flush()
   }, [conflict, flush, result, setState])
 
-  const reloadConflict = useCallback(async (): Promise<void> => {
-    if (idRef.current === null) return
+  const reloadConflict = useCallback(async (): Promise<boolean> => {
+    if (idRef.current === null) return false
     const current = await fetchRelease(idRef.current).catch(() => null)
     if (current !== null) setConflict(current)
+    return current !== null
   }, [])
 
   const takeTheirs = useCallback((): ReleaseAuthorDto | null => {
@@ -302,6 +372,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     versionRef.current = current.version
     releaseRef.current = current
     idRef.current = current.id
+    orgLockRef.current = current.orgPersonaId
+    setLockedOrg(current.orgPersonaId)
     setRelease(current)
     setSavedAt(current.updatedScenarioTime ?? scenarioNow().toISOString())
     setState('saved')
@@ -312,6 +384,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     idRef.current = next.id
     versionRef.current = next.version
     releaseRef.current = next
+    orgLockRef.current = next.orgPersonaId
+    setLockedOrg(next.orgPersonaId)
     setRelease(next)
   }, [])
 
@@ -328,34 +402,22 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     }
   }, [])
 
-  // Leaving the page with text that is not saved: warn (beforeunload) and try to save (pagehide).
+  // Leaving the page with text that is not saved: warn (beforeunload). There is deliberately no
+  // pagehide save (a keepalive fetch was cut as a scope decision): the debounce, the unmount flush
+  // and this warning are the nets; a hard close past the warning can lose one debounce window.
   useEffect(() => {
     const unsaved = () => dirtyRef.current || !isClean()
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!unsaved()) return
+      // A changed identity reloads this tab on purpose (crossTabSessionSync): never hold it up.
+      if (identityChanged() || !unsaved()) return
       event.preventDefault()
       event.returnValue = ''
     }
-    // An XHR is cancelled by an unload, so the last save goes out as a keepalive fetch (best
-    // effort; the unload warning above is the net). Not while a save is already in flight.
-    const onPageHide = () => {
-      const snapshot = fieldsRef.current
-      if (!dirtyRef.current || snapshot === null || chainRef.current !== null) return
-      if (!isOpenForEdit() || stateRef.current === 'conflict') return
-      const org = optionsRef.current.orgs.find(o => o.personaId === snapshot.orgPersonaId)
-      if (org === undefined || (idRef.current === null && !isMeaningful(snapshot))) return
-      saveOnPageHide(
-        idRef.current,
-        toWriteRequest(snapshot, org, versionRef.current, attachedAltOf(releaseRef.current)),
-      )
-    }
     window.addEventListener('beforeunload', onBeforeUnload)
-    window.addEventListener('pagehide', onPageHide)
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload)
-      window.removeEventListener('pagehide', onPageHide)
     }
-  }, [isClean, isOpenForEdit])
+  }, [isClean])
 
   return useMemo(() => ({
     state,
@@ -366,13 +428,16 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     conflict,
     markDirty,
     flush,
-    retry: flush,
+    retry,
+    creating,
+    lockedOrgPersonaId: lockedOrg,
     keepMine,
     reloadConflict,
     takeTheirs,
     adoptRelease,
   }), [
-    state, savedAt, release, unsaved, note, conflict, markDirty, flush, keepMine, reloadConflict,
+    state, savedAt, release, unsaved, note, conflict, markDirty, flush, retry, creating, lockedOrg,
+    keepMine, reloadConflict,
     takeTheirs, adoptRelease,
   ])
 }

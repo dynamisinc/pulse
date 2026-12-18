@@ -8,7 +8,9 @@
  * text) a navigation to ANOTHER path is held and this prompt asks: Stay, or Leave anyway.
  * (`beforeunload` covers closing the tab; this covers links and Back inside the app.)
  *
- * The draft's own address change on its first save (`adoptedDraft` state) is never blocked.
+ * The draft's own address change on its first save is never blocked: only a REPLACE from
+ * `/press/compose` to `/press/compose/{id}` carrying the `adoptedDraft` state. (Browser Back to
+ * that history entry later is a POP and IS guarded.)
  * `useBlocker` needs a DATA router (the app has one; a plain `<MemoryRouter>` does not), so the
  * composer mounts this only when `UNSAFE_DataRouterContext` is present.
  *
@@ -19,7 +21,7 @@ import { useEffect, useRef } from 'react'
 import { useBlocker } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
-import { isAdoptedDraft } from '../../pages/composePath'
+import { isAdoptionOfOwnDraft } from '../../pages/composePath'
 import styles from './sheet.module.css'
 
 export interface UnsavedGuardProps {
@@ -29,16 +31,32 @@ export interface UnsavedGuardProps {
 }
 
 export function UnsavedGuard({ active, message }: UnsavedGuardProps) {
-  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) =>
     active
     && currentLocation.pathname !== nextLocation.pathname
-    && !isAdoptedDraft(nextLocation.state))
+    && !isAdoptionOfOwnDraft(historyAction, currentLocation.pathname, nextLocation))
   const stayRef = useRef<HTMLButtonElement>(null)
+  const returnFocusTo = useRef<HTMLElement | null>(null)
   const blocked = blocker.state === 'blocked'
 
   useEffect(() => {
-    if (blocked) stayRef.current?.focus()
+    if (!blocked) return
+    // Remember where focus was so Stay can put it back (an unmounting button drops it to body).
+    const was = document.activeElement
+    returnFocusTo.current = was instanceof HTMLElement && was !== document.body ? was : null
+    stayRef.current?.focus()
   }, [blocked])
+
+  const stay = () => {
+    const target = returnFocusTo.current
+    returnFocusTo.current = null
+    if (blocker.state === 'blocked') blocker.reset()
+    // After the prompt has unmounted: the element that had focus, else the headline.
+    window.requestAnimationFrame(() => {
+      if (target !== null && target.isConnected) target.focus()
+      else document.querySelector<HTMLElement>('[aria-label="Headline"]')?.focus()
+    })
+  }
 
   if (!blocked) return null
   return (
@@ -55,7 +73,7 @@ export function UnsavedGuard({ active, message }: UnsavedGuardProps) {
       </h2>
       <p id="unsaved-text" className={styles.conflictLead}>{message}</p>
       <div className={styles.conflictActions}>
-        <button ref={stayRef} type="button" className={styles.pill} onClick={() => blocker.reset()}>
+        <button ref={stayRef} type="button" className={styles.pill} onClick={stay}>
           Stay on the sheet
         </button>
         <button type="button" className={styles.pill} onClick={() => blocker.proceed()}>

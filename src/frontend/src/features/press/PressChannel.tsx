@@ -17,11 +17,11 @@
  */
 
 import { useRef, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigationType } from 'react-router-dom'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { PressRouteView, type PressRouteViewProps } from './routes'
 import { OuterThemeRoot } from './skin/OuterThemeRoot'
-import { isAdoptedDraft } from './pages/composePath'
+import { composePath, isAdoptedDraft } from './pages/composePath'
 import styles from './PressChannel.module.css'
 
 export interface PressChannelProps {
@@ -39,9 +39,18 @@ export function PressChannel({ options }: PressChannelProps) {
   // The channel moves focus to the page heading when the PATH changes. The first save of a new
   // release swaps /press/compose for /press/compose/{id}; that is the same sheet, so the key
   // holds (an "adopted draft" navigation) and focus stays where the PIO is typing.
-  const adopted = isAdoptedDraft(state)
+  // Only the first save's own REPLACE counts (never a later Back / forward onto that entry, which
+  // is a real arrival and moves focus): track the previous path to tell.
+  const navigationType = useNavigationType()
+  const [track, setTrack] = useState({ path: pathname, prev: pathname })
+  if (track.path !== pathname) setTrack({ path: pathname, prev: track.path })
+  const settled = track.path === pathname
+  const adopted = navigationType === 'REPLACE'
+    && track.prev === composePath(null)
+    && pathname.startsWith(`${composePath(null)}/`)
+    && isAdoptedDraft(state)
   const [focusKey, setFocusKey] = useState(pathname)
-  if (!adopted && focusKey !== pathname) setFocusKey(pathname)
+  if (settled && !adopted && focusKey !== pathname) setFocusKey(pathname)
   useChannelSwitchFocus(scopeRef, focusKey)
   return (
     <OuterThemeRoot>

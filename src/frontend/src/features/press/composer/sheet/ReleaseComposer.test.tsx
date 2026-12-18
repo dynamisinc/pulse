@@ -248,10 +248,9 @@ describe('gate-1 folds', () => {
     expect(screen.getByTestId('releasing-as-reason').textContent).toMatch(/fixed once a draft is saved/)
   })
 
-  it('W-002: a server that refuses an org change is a rejection, not an endless retry', async () => {
+  it('W-002: a refused save (400) is a rejection, not an endless retry', async () => {
     const put = vi.spyOn(api, 'put')
     mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: BOTH })
-    // Force a different org on the wire, as an old build would.
     put.mockRejectedValueOnce(axiosError(400))
     await userEvent.type(headline(), 'a')
     await waitFor(() => expect(status().textContent).toMatch(/^Not saved/))
@@ -263,12 +262,6 @@ describe('gate-1 folds', () => {
     expect(put.mock.calls.length).toBe(calls)
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
-  })
-
-  it('W-004: a new image without alt is counted for the publish slot', async () => {
-    let context: ComposerSlotContext | null = null
-    mount({ publishPanel: c => { context = c; return <p>panel</p> } })
-    expect((context as unknown as ComposerSlotContext).heldImageCount).toBe(0)
   })
 
   it('W-005: when the server copy is locked, only "Load their version" is offered, with the reason', async () => {

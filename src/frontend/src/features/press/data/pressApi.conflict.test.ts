@@ -1,7 +1,7 @@
 /**
  * Cold-review W-1 / W-4: the client reads story 04's real 409 (ProblemDetails with the release
- * under `item`) and a bare DTO; the mock answers in the real shape; the pagehide save is a
- * keepalive fetch (live mode only).
+ * under `item`) and a bare DTO; the mock answers in the real shape. (The keepalive pagehide save
+ * was cut in the re-review fold.)
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError } from 'axios'

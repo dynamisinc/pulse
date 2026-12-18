@@ -30,13 +30,14 @@ import {
   type ReleaseDocumentDto,
   type ReleaseOrgDto,
 } from '../contract'
-import { getAccessToken } from '@/core/auth/tokenStore'
-import { USE_MOCK_PRESS, withPressMock } from '../mocks'
+import { withPressMock } from '../mocks'
 import type { ReleaseWriteBody } from './pressWriteBody'
 import {
   PressApiError,
   PressContractError,
+  ReleaseCommittedError,
   ReleaseConflictError,
+  committedIdOf,
   retryAfterMsOf,
   statusOf,
   toDocumentError,
@@ -102,6 +103,8 @@ export async function createRelease(body: ReleaseWriteBody): Promise<ReleaseAuth
     const { data } = await api.post<unknown>('/press/releases', body, withPressMock())
     return readReleaseAuthorDto(data)
   } catch (error) {
+    const id = committedIdOf(error)
+    if (id !== null) throw new ReleaseCommittedError(id)
     return fail(error, 'The draft could not be saved.')
   }
 }
@@ -196,32 +199,5 @@ export async function uploadPressDocument(
     if (error instanceof PressApiError) throw error
     if ((error as { code?: unknown } | null)?.code === 'ERR_CANCELED') throw error
     throw toDocumentError(error)
-  }
-}
-
-/**
- * The FINAL save as the page is going away (`pagehide`). An axios XHR is cancelled by an unload,
- * so this uses `fetch` with `keepalive`, with the same base URL and bearer token as the shared
- * client. Best effort by nature: no response is read, no refresh-on-401, and browsers cap a
- * keepalive body (about 64 KB); a failure here is swallowed and the unload warning is the net.
- * Never used in mock mode.
- */
-export function saveOnPageHide(id: string | null, body: ReleaseWriteBody): void {
-  if (USE_MOCK_PRESS || typeof fetch !== 'function') return
-  const base = String(api.defaults.baseURL ?? '/api').replace(/\/$/, '')
-  const path = id === null ? '/press/releases' : `/press/releases/${encodeURIComponent(id)}`
-  const token = getAccessToken()
-  try {
-    void fetch(`${base}${path}`, {
-      method: id === null ? 'POST' : 'PUT',
-      keepalive: true,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify(body),
-    }).catch(() => undefined)
-  } catch {
-    // a body over the keepalive cap throws synchronously in some browsers
   }
 }

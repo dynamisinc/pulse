@@ -50,6 +50,41 @@ export class ReleaseConflictError extends PressApiError {
   }
 }
 
+/**
+ * `POST /api/press/releases` that COMMITTED but whose release could not be read back: story 04
+ * answers 500 (ProblemDetails, no `detail`) with an `id` extension and a `Location` header. The
+ * draft EXISTS. Never POST again (that files a second draft): adopt `id` and continue with PUT.
+ * A 500 without an id wrote nothing, so that one may be retried as any server error.
+ */
+export class ReleaseCommittedError extends PressApiError {
+  readonly id: string
+
+  constructor(id: string) {
+    super('The draft was created but could not be read back.', 500)
+    this.name = 'ReleaseCommittedError'
+    this.id = id
+  }
+}
+
+/** The new release's id from a 500 on create (`id` extension, else the `Location` header). */
+export function committedIdOf(error: unknown): string | null {
+  const response = (error as {
+    response?: { status?: unknown, data?: unknown, headers?: Record<string, unknown> }
+  } | null)?.response
+  if (response?.status !== 500) return null
+  const data = response.data
+  const fromBody = typeof data === 'object' && data !== null
+    ? (data as { id?: unknown }).id
+    : undefined
+  if (typeof fromBody === 'string' && fromBody !== '') return fromBody
+  const location = response.headers?.location
+  if (typeof location === 'string') {
+    const last = location.split('?')[0]?.replace(/\/+$/, '').split('/').pop()
+    if (last !== undefined && last !== '') return decodeURIComponent(last)
+  }
+  return null
+}
+
 /** Why a PDF was refused (story 02): the composer shows `message`, never the raw error. */
 export type DocumentRejection = 'too-large' | 'not-pdf' | 'unsafe' | 'not-allowed' | 'failed'
 
@@ -121,12 +156,14 @@ export function isSaveRejection(error: unknown): error is PressApiError {
 const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([408, 423, 429, 503])
 
 /** Readable copy for a transient refusal (the text stays on the sheet and is retried), or null. */
-export function transientSaveText(status: number | null): string | null {
+export function transientSaveText(status: number | null, retryArmed: boolean): string | null {
+  // Promise a retry only when one is actually scheduled; otherwise point at Retry.
+  const tail = retryArmed ? 'Trying again shortly.' : 'Your text is kept. Choose Retry.'
   switch (status) {
-    case 429: return 'The wire is busy. Saving again shortly.'
+    case 429: return `The wire is busy. ${tail}`
     case 423:
-    case 503: return 'Saving is paused right now. Your text is kept and will save when it resumes.'
-    case 408: return 'The connection timed out. Saving again shortly.'
+    case 503: return `Saving is paused right now. ${tail}`
+    case 408: return `The connection timed out. ${tail}`
     default: return null
   }
 }

@@ -10,7 +10,6 @@ export {
   fetchRelease,
   fetchReleaseOrgs,
   readReleaseAuthorDto,
-  saveOnPageHide,
   updateRelease,
   uploadPressDocument,
 } from './pressApi'
@@ -24,6 +23,7 @@ export {
   retryAfterMsOf,
   saveRejectionText,
   transientSaveText,
+  ReleaseCommittedError,
   ReleaseConflictError,
   statusOf,
 } from './pressErrors'

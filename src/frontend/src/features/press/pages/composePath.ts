@@ -17,3 +17,15 @@ export const ADOPTED_DRAFT_STATE = { adoptedDraft: true } as const
 export function isAdoptedDraft(state: unknown): boolean {
   return typeof state === 'object' && state !== null && (state as { adoptedDraft?: unknown }).adoptedDraft === true
 }
+
+/** The first save's own address change: REPLACE, `/press/compose` to `/press/compose/{id}`. */
+export function isAdoptionOfOwnDraft(
+  historyAction: string,
+  currentPath: string,
+  next: { pathname: string, state: unknown },
+): boolean {
+  return historyAction === 'REPLACE'
+    && currentPath === composePath(null)
+    && next.pathname.startsWith(`${composePath(null)}/`)
+    && isAdoptedDraft(next.state)
+}
