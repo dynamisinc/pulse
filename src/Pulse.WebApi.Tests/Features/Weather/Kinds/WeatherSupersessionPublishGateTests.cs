@@ -118,15 +118,17 @@ public sealed class WeatherSupersessionPublishGateTests
         after.Version.Should().Be(before.Version);
     }
 
-    [Fact]
-    public async Task ASuperseder_ThatHasAlreadyExpired_MayBeScheduled_ButItsPublishIsHeld_AndTheWatchKeepsItsAlert()
+    [Theory]
+    [InlineData("update")]
+    [InlineData("upgrade")]
+    public async Task ASuperseder_ThatHasAlreadyExpired_MayBeScheduled_ButItsPublishIsHeld_AndTheWatchKeepsItsAlert(string action)
     {
         // Story 15 Gate 2 (CR-1), for every chain: going out expired it would raise nothing (story 04's stale guard) yet still
         // retire the in-force watch on the site and the bar.
         using var harness = WeatherDeliveryHarness.Create();
         var watch = await harness.IssueAsync(WeatherPayloads.Watch(), WatchHeadline);
-        var upgrade = await harness.DraftAsync(WeatherPayloads.Warning("upgrade", watch), WarningHeadline);
-        harness.Jump(TimeSpan.FromMinutes(90)); // past the upgrade's expiry, inside the watch's
+        var upgrade = await harness.DraftAsync(WeatherPayloads.Warning(action, watch), WarningHeadline);
+        harness.Jump(TimeSpan.FromMinutes(90)); // past the superseder's expiry, inside the watch's
         using (var scope = harness.InA())
         {
             (await scope.Funnel.ScheduleAsync(upgrade, "2026-12-02T16:00:00Z", null, WeatherDeliveryHarness.Controller))

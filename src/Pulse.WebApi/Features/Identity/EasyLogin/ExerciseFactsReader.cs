@@ -14,7 +14,8 @@ using Pulse.WebApi.Data;
 /// <para>
 /// <b>Callers pass a SERVER-RESOLVED exercise id only</b>: <see cref="IExerciseContext.CurrentExerciseId"/> (the
 /// host-resolved scope for a pre-auth sign-in, the active exercise for a staff request) or a server-issued
-/// <c>Session</c>'s bound <c>ExerciseId</c> (a refresh). Never an id from a body, route or query. <c>Exercise</c> is
+/// <c>Session</c>'s bound <c>ExerciseId</c> (a refresh), or the ExerciseId of a row loaded under the central exercise filter.
+/// Never an id from a body, route or query. <c>Exercise</c> is
 /// the scope root and carries no global query filter, so this read is only as safe as the provenance of its id; that
 /// provenance is the claim the exemption marker below makes.
 /// </para>
