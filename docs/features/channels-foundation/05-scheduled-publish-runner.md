@@ -104,7 +104,7 @@ below add no exemption: the due check reuses the funnel's one clock read, and th
 - **L-2** a schedule event (or, in the fallback, a creation stamp) whose scenario time equals its wall-clock time was
   stamped while scenario time was unknown, so it gives no floor:
   `ScheduledByReader_GivesNoFloor_WhenTheScheduleWasStampedWithTheWallClock`.
-- **L-3** an item that faults `MaxConsecutiveItemFaults` times in a row (default 5, same version) is returned to draft with a
+- **L-3** an item that faults `MaxConsecutiveItemFaults` times in a row (same version; tightened by H-2 below) is returned to draft with a
   generic `lastError` and one `content_schedule_failed`; a transient fault is retried until then.
   `AnItemThatFaultsEveryTime_IsReturnedToDraft_AfterTheConfiguredRun_OfFaults`,
   `ATransientFault_IsRetried_AndPublishes_BeforeTheRunOfFaultsIsReached`.
@@ -112,6 +112,27 @@ below add no exemption: the due check reuses the funnel's one clock read, and th
   the wall clock. `PublishDue_IsRefused_WhenTheExercisesScenarioTimeIsUnknown_TheWallClockNeverDecides`.
 - `IContentPublishGate` now states that a gate must have no side effects (the payload re-check can still refuse after
   every gate allowed).
+
+### Second fresh review folds (2026-12-18)
+- **H-1 one exercise's failed "who scheduled it" read.** The read is caught per exercise: logged once per exercise and
+  failure, its due items counted as waiting, and the sweep moves on to the next exercise. Only when EVERY exercise with
+  due items failed its read does the sweep fail (so the loop still backs off on a database outage). The reader names at
+  most 500 ids per `IN` list. `OneExercisesFailedSchedulerRead_NeverBlocksAnother_InTheSameSweep`,
+  `WhenEveryExercisesSchedulerReadFails_TheSweepFails_SoTheLoopBacksOff`.
+- **H-2 the fault cap never drops a due item for a transient blip.** A fault that
+  `EngineRuntime/Persistence/TransientSqlErrors.IsTransient` classifies as transient (the serverless-resume, failover,
+  throttling and connection-drop SQL numbers and `-2`, anywhere in the inner-exception chain, plus `TimeoutException`) is
+  logged and retried but never counted. The runner gives up only when a run of non-transient faults on one version has
+  at least `MaxConsecutiveItemFaults` (now 10) faults AND its first fault is at least `MinItemFaultRun` (5 minutes, server
+  clock) old. `ATransientFaultOnEverySweep_IsNeverCounted_SoTheDueItemIsNeverDropped` (timeout, SQL 40613, SQL 10054
+  wrapped in a `DbUpdateException`), `AnItemThatFaultsEveryTime_IsReturnedToDraft_OnlyAfterEnoughFaults_OverALongEnoughRun`.
+- **M-1** the `(itemId, Version)` cache key: `TheCachedScheduler_IsKeyedByVersion_SoARescheduleActsAsTheNewScheduler`.
+- **L-a** Freeze is re-checked once more inside the item's publish, just before the claim.
+- **L-b** `TheFaultRun_StartsAgain_WhenTheItemMovesToANewVersion`, `TheFaultRun_StartsAgain_AfterAnAttemptThatDidNotFault`.
+- **L-c** the wall-clock-equality floor rule is kept; its doc says what an accidental tie costs (no floor, never a future
+  stamp). "Latest schedule" is ordered by the event's emission instant; two schedule calls on one item in one clock
+  tick have no defined order (documented on the reader).
+- **L-d** `ExerciseFactsReader`'s doc now names its callers beyond easy login (Channels, WhiteNoise); it stays where it is.
 
 ### Follow-ups (logged, not built)
 - **Index for "who scheduled it".** `TelemetryEvents` is indexed on `ExerciseId` only, so the batch read scans the

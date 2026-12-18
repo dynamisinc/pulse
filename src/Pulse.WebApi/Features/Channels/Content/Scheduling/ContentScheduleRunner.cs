@@ -7,6 +7,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.EngineRuntime.Persistence;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
@@ -91,8 +92,12 @@ public sealed partial class ContentScheduleRunner : BackgroundService
     // The failure last logged for each item that is failing, so a poisoned item is logged once, not every sweep.
     private readonly ConcurrentDictionary<Guid, string> _itemFailures = new();
 
-    // Consecutive faults per item at the version they happened on (L-3): enough of them return the item to draft.
-    private readonly ConcurrentDictionary<Guid, (int Version, int Count)> _itemFaults = new();
+    // Consecutive NON-transient faults per item at the version they happened on, and when the run began (L-3, H-2): enough
+    // of them over a long enough run return the item to draft.
+    private readonly ConcurrentDictionary<Guid, (int Version, int Count, DateTimeOffset FirstFault)> _itemFaults = new();
+
+    // The "who scheduled it" read failure last logged per exercise (H-1), so a failing exercise is logged once.
+    private readonly ConcurrentDictionary<Guid, string> _exerciseReadFailures = new();
 
     // Who scheduled each item, by (item, version) (M-2): read once per exercise per sweep for the items not cached yet.
     private readonly ConcurrentDictionary<(Guid ItemId, int Version), ScheduledBy> _scheduledBy = new();
@@ -205,6 +210,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 _itemFailures.Clear();
                 _itemFaults.Clear();
                 _scheduledBy.Clear();
+                _exerciseReadFailures.Clear();
                 return (0, 0);
             }
 
@@ -251,6 +257,9 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
         var published = 0;
         var waiting = 0;
+        var exercisesWithDueItems = 0;
+        Exception? lastReadFailure = null;
+        var readFailures = 0;
         foreach (var group in scheduled.GroupBy(item => item.ExerciseId))
         {
             if (!exercises.TryGetValue(group.Key, out var exercise))
@@ -286,8 +295,36 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 continue;
             }
 
-            // M-2: who scheduled the due items, ONE telemetry read per exercise for those not already known.
-            var scheduledBy = await ScheduledByAsync(exercise, due, cancellationToken).ConfigureAwait(false);
+            // M-2: who scheduled the due items, ONE telemetry read per exercise for those not already known. H-1: a failed
+            // read stops THIS exercise only (its due items wait for the next sweep); every other exercise still publishes.
+            exercisesWithDueItems++;
+            Dictionary<Guid, ScheduledBy> scheduledBy;
+            try
+            {
+                scheduledBy = await ScheduledByAsync(exercise, due, cancellationToken).ConfigureAwait(false);
+                _exerciseReadFailures.TryRemove(group.Key, out _);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+#pragma warning disable CA1031 // One exercise's failed read must not stop scheduled publishing in any other exercise.
+            catch (Exception ex)
+            {
+                var signature = FailureSignature(ex);
+                if (!_exerciseReadFailures.TryGetValue(group.Key, out var logged)
+                    || !string.Equals(logged, signature, StringComparison.Ordinal))
+                {
+                    LogScheduledByReadFailed(ex, group.Key);
+                    _exerciseReadFailures[group.Key] = signature;
+                }
+
+                waiting += due.Count;
+                readFailures++;
+                lastReadFailure = ex;
+                continue;
+            }
+#pragma warning restore CA1031
 
             for (var index = 0; index < due.Count; index++)
             {
@@ -309,6 +346,11 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                     var outcome = await PublishItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false);
                     _itemFailures.TryRemove(item.ItemId, out _);
                     _itemFaults.TryRemove(item.ItemId, out _);
+                    if (outcome == ItemOutcome.Frozen)
+                    {
+                        break; // Freeze landed just before this publish: the rest wait for it to lift (a clock change wakes us)
+                    }
+
                     if (outcome == ItemOutcome.NotLive)
                     {
                         // The exercise left live (EndEx, a pause) mid-sweep: nothing more publishes in it this sweep.
@@ -341,8 +383,10 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                         _itemFailures[item.ItemId] = signature;
                     }
 
-                    // A fault is retried (it may be transient), but not forever (L-3).
-                    if (await GiveUpOnFaultingItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false))
+                    // A fault is retried, but not forever (L-3). A TRANSIENT one (a failover, a serverless resume, a timeout)
+                    // is never counted (H-2): a due warning must not be dropped because the database blinked.
+                    if (!TransientSqlErrors.IsTransient(ex)
+                        && await GiveUpOnFaultingItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false))
                     {
                         continue;
                     }
@@ -351,6 +395,14 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 }
 #pragma warning restore CA1031
             }
+        }
+
+        // H-1: when EVERY exercise with due items failed its read, the database is likely the problem: fail the sweep so the
+        // loop backs off (and logs once) instead of retrying at full cadence.
+        if (readFailures > 0 && readFailures == exercisesWithDueItems)
+        {
+            throw new InvalidOperationException(
+                "Every exercise with due scheduled content failed to read who scheduled it.", lastReadFailure);
         }
 
         return (published, waiting);
@@ -522,6 +574,12 @@ public sealed partial class ContentScheduleRunner : BackgroundService
             return ItemOutcome.NotLive;
         }
 
+        // L-a: Freeze re-checked as late as possible, just before the claim (the window is the publish itself).
+        if (_pauseTiers?.GetTier(item.ExerciseId) == PauseTier.Freeze || _clock?.IsFrozen(item.ExerciseId) == true)
+        {
+            return ItemOutcome.Frozen;
+        }
+
         var caller = scheduledBy.Caller;
         var publisher = services.GetRequiredService<IScheduledContentPublisher>();
 
@@ -569,19 +627,25 @@ public sealed partial class ContentScheduleRunner : BackgroundService
     }
 
     /// <summary>
-    /// L-3: counts a fault against the item at its discovered version and, once
-    /// <see cref="ContentScheduleRunnerOptions.MaxConsecutiveItemFaults"/> are reached in a row, returns it to draft with a
-    /// generic <c>lastError</c> (one <c>content_schedule_failed</c>) so it stops retrying every interval. True when the item
-    /// was returned to draft.
+    /// L-3 / H-2: counts a NON-transient fault against the item at its discovered version (a new version starts a new run)
+    /// and, once at least <see cref="ContentScheduleRunnerOptions.MaxConsecutiveItemFaults"/> are in the run AND the run's
+    /// first fault is at least <see cref="ContentScheduleRunnerOptions.MinItemFaultRun"/> old (server clock), returns it to
+    /// draft with a generic <c>lastError</c> (one <c>content_schedule_failed</c>) so it stops retrying every interval. True
+    /// when the item was returned to draft.
     /// </summary>
     private async Task<bool> GiveUpOnFaultingItemAsync(
         ScheduledItem item, ExerciseFacts exercise, ScheduledBy scheduledBy, CancellationToken cancellationToken)
     {
+        var now = _timeProvider.GetUtcNow();
         var faults = _itemFaults.AddOrUpdate(
             item.ItemId,
-            (item.Version, 1),
-            (_, previous) => previous.Version == item.Version ? (item.Version, previous.Count + 1) : (item.Version, 1));
-        if (_options.MaxConsecutiveItemFaults <= 0 || faults.Count < _options.MaxConsecutiveItemFaults)
+            (item.Version, 1, now),
+            (_, previous) => previous.Version == item.Version
+                ? (item.Version, previous.Count + 1, previous.FirstFault)
+                : (item.Version, 1, now));
+        if (_options.MaxConsecutiveItemFaults <= 0
+            || faults.Count < _options.MaxConsecutiveItemFaults
+            || now - faults.FirstFault < _options.MinItemFaultRun)
         {
             return false;
         }
@@ -635,6 +699,9 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
         /// <summary>The exercise is no longer live (EndEx or a pause landed mid-sweep); nothing was attempted.</summary>
         NotLive,
+
+        /// <summary>Freeze landed just before the publish; nothing was attempted.</summary>
+        Frozen,
     }
 
     /// <summary>The <c>lastError</c> reason when an item faulted <paramref name="faults"/> times in a row (L-3).</summary>
@@ -672,6 +739,12 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         Level = LogLevel.Warning,
         Message = "Scheduled publish of item {ItemId} in exercise {ExerciseId} went out, with side-effect warnings: {Warnings}")]
     private partial void LogPublishedWithWarnings(Guid exerciseId, Guid itemId, string warnings);
+
+    [LoggerMessage(
+        EventId = 8,
+        Level = LogLevel.Warning,
+        Message = "Content schedule runner could not read who scheduled the due items of exercise {ExerciseId}; they wait for the next sweep and every other exercise is unaffected. The same failure is not logged again for this exercise.")]
+    private partial void LogScheduledByReadFailed(Exception exception, Guid exerciseId);
 
     [LoggerMessage(
         EventId = 7,
@@ -715,9 +788,16 @@ public sealed class ContentScheduleRunnerOptions
     public TimeSpan MaxFailureBackoff { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// How many faults IN A ROW (on the same item version) the runner retries before it returns the item to draft with a
-    /// generic <c>lastError</c> (L-3), so a row that always throws stops retrying every interval. A transient fault is
-    /// retried until then. Default 5; zero or less never gives up.
+    /// How many NON-transient faults in a row (on the same item version) the runner retries before it may return the item
+    /// to draft with a generic <c>lastError</c> (L-3), so a row that always throws stops retrying every interval. A transient
+    /// SQL failure or timeout (<c>TransientSqlErrors.IsTransient</c>) is never counted. Default 10; zero or less never gives
+    /// up. The run must also be at least <see cref="MinItemFaultRun"/> old.
     /// </summary>
-    public int MaxConsecutiveItemFaults { get; init; } = 5;
+    public int MaxConsecutiveItemFaults { get; init; } = 10;
+
+    /// <summary>
+    /// How long a run of faults must have lasted (server clock, from its first fault) before the runner gives up on the item
+    /// (H-2), so a burst of faults inside a short outage never drafts a due warning. Default 5 minutes.
+    /// </summary>
+    public TimeSpan MinItemFaultRun { get; init; } = TimeSpan.FromMinutes(5);
 }

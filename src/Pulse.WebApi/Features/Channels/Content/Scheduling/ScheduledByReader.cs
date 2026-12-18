@@ -44,6 +44,9 @@ public interface IScheduledByReader
 /// </remarks>
 public sealed class ScheduledByReader : IScheduledByReader
 {
+    /// <summary>The most ids one query names in its <c>IN</c> list (H-1): a larger batch is read in chunks.</summary>
+    internal const int ChunkSize = 500;
+
     private readonly PulseDbContext _db;
 
     /// <summary>Creates the reader.</summary>
@@ -73,27 +76,32 @@ public sealed class ScheduledByReader : IScheduledByReader
         }
 
         var entityIds = itemIds.Select(id => id.ToString()).Distinct().ToList();
-        var events = await _db.TelemetryEvents
-            .AsNoTracking()
-            .Where(e => e.EventType == ContentTelemetry.ContentScheduled
-                && e.Target != null
-                && e.Target.EntityType == ContentTelemetry.EntityType
-                && entityIds.Contains(e.Target.EntityId!))
-            .Select(e => new
-            {
-                e.Target!.EntityId,
-                e.Origin,
-                e.InjectId,
-                e.Actor.ActingHumanId,
-                e.Payload,
-                e.ScenarioTime,
-                e.WallClockTime,
-                e.EmittedAt,
-            })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var events = new List<ScheduleEventRow>();
+        foreach (var chunk in entityIds.Chunk(ChunkSize))
+        {
+            var ids = chunk.ToList();
+            events.AddRange(await _db.TelemetryEvents
+                .AsNoTracking()
+                .Where(e => e.EventType == ContentTelemetry.ContentScheduled
+                    && e.Target != null
+                    && e.Target.EntityType == ContentTelemetry.EntityType
+                    && ids.Contains(e.Target.EntityId!))
+                .Select(e => new ScheduleEventRow(
+                    e.Target!.EntityId!,
+                    e.Origin,
+                    e.InjectId,
+                    e.Actor.ActingHumanId,
+                    e.Payload,
+                    e.ScenarioTime,
+                    e.WallClockTime,
+                    e.EmittedAt))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false));
+        }
 
         // The latest schedule is the current one (an unschedule or a refusal ends it, and the next schedule writes anew).
+        // "Latest" is the server's emission instant; two schedule calls on one item within one clock tick have no defined
+        // order (the event carries no sequence), which a reschedule (unschedule, then schedule) never produces in practice.
         foreach (var group in events.GroupBy(e => e.EntityId, StringComparer.Ordinal))
         {
             var scheduledBy = group.OrderByDescending(e => e.EmittedAt).FirstOrDefault(e => IsScheduleAction(e.Payload));
@@ -123,19 +131,23 @@ public sealed class ScheduledByReader : IScheduledByReader
             return result;
         }
 
-        var items = await _db.ContentItems
-            .AsNoTracking()
-            .Where(candidate => missing.Contains(candidate.Id))
-            .Select(candidate => new
-            {
-                candidate.Id,
-                candidate.Origin,
-                candidate.ActingHumanId,
-                candidate.CreatedScenarioTime,
-                candidate.CreatedWallClock,
-            })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var items = new List<ItemAttributionRow>();
+        foreach (var chunk in missing.Chunk(ChunkSize))
+        {
+            var ids = chunk.ToList();
+            items.AddRange(await _db.ContentItems
+                .AsNoTracking()
+                .Where(candidate => ids.Contains(candidate.Id))
+                .Select(candidate => new ItemAttributionRow(
+                    candidate.Id,
+                    candidate.Origin,
+                    candidate.ActingHumanId,
+                    candidate.CreatedScenarioTime,
+                    candidate.CreatedWallClock))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false));
+        }
+
         foreach (var item in items)
         {
             var fallbackOrigin = item.Origin is ChannelVocabulary.OriginEngine or ChannelVocabulary.OriginInject
@@ -149,9 +161,26 @@ public sealed class ScheduledByReader : IScheduledByReader
         return result;
     }
 
-    /// <summary>A scenario stamp equal to its wall-clock stamp is the funnel's wall-clock fallback: no known floor.</summary>
+    /// <summary>
+    /// A scenario stamp equal to its wall-clock stamp is the funnel's wall-clock fallback: no known floor. (A genuine
+    /// scenario instant that happens to equal the wall clock to the tick also loses its floor; that only means a past
+    /// schedule may be stamped at its due time, never a future one, so the rule is kept deliberately simple.)
+    /// </summary>
     private static DateTimeOffset? Floor(DateTimeOffset scenarioTime, DateTimeOffset wallClock) =>
         scenarioTime == wallClock ? null : scenarioTime;
+
+    private sealed record ScheduleEventRow(
+        string EntityId,
+        string? Origin,
+        string? InjectId,
+        string? ActingHumanId,
+        string? Payload,
+        DateTimeOffset ScenarioTime,
+        DateTimeOffset WallClockTime,
+        DateTimeOffset EmittedAt);
+
+    private sealed record ItemAttributionRow(
+        Guid Id, string Origin, string ActingHumanId, DateTimeOffset CreatedScenarioTime, DateTimeOffset CreatedWallClock);
 
     private static bool IsScheduleAction(string? payload)
     {

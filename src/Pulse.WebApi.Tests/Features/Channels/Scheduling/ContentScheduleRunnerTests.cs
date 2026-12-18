@@ -642,25 +642,166 @@ public sealed class ContentScheduleRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task AnItemThatFaultsEveryTime_IsReturnedToDraft_AfterTheConfiguredRun_OfFaults()
+    public async Task AnItemThatFaultsEveryTime_IsReturnedToDraft_OnlyAfterEnoughFaults_OverALongEnoughRun()
     {
         var id = await ScheduleAsync("2033-09-04T08:10:00Z");
         _harness.Gates.Add(new ThrowingGate(Guid.Parse(id)));
         _harness.Clock.Jump(_harness.ExerciseId, 30);
-        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 3 });
+        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 3, MinItemFaultRun = TimeSpan.FromMinutes(5) });
 
         await runner.RunTickAsync();
         await runner.RunTickAsync();
-        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "a fault is retried, it may be transient");
+        await runner.RunTickAsync();
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "three faults inside a few seconds may be one outage");
 
+        _harness.Time.Advance(TimeSpan.FromMinutes(5));
         await runner.RunTickAsync();
 
         var item = await _harness.ItemAsync(id);
-        item.Status.Should().Be("draft", "the third fault in a row ends the retry loop");
+        item.Status.Should().Be("draft", "enough faults over at least five minutes end the retry loop");
         item.LastError.Should().Be(
-            "Scheduled publish for 2033-09-04T08:10:00Z was refused: " + ContentScheduleRunner.RepeatedFaultMessage(3));
+            "Scheduled publish for 2033-09-04T08:10:00Z was refused: " + ContentScheduleRunner.RepeatedFaultMessage(4));
         (await _harness.EventsAsync()).Should().ContainSingle(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed);
         (await runner.RunTickAsync()).Should().Be(0);
+    }
+
+    public static TheoryData<string> TransientFaults => ["timeout", "sql-40613", "sql-wrapped-10054"];
+
+    [Theory]
+    [MemberData(nameof(TransientFaults))]
+    public async Task ATransientFaultOnEverySweep_IsNeverCounted_SoTheDueItemIsNeverDropped(string fault)
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _harness.Gates.Add(new ExceptionGate(Guid.Parse(id), () => fault switch
+        {
+            "timeout" => new TimeoutException("The operation has timed out."),
+            "sql-40613" => Pulse.WebApi.Tests.Features.EngineRuntime.Persistence.SqlExceptionFactory.Create(40613),
+            _ => new DbUpdateException(
+                "save failed", Pulse.WebApi.Tests.Features.EngineRuntime.Persistence.SqlExceptionFactory.Create(10054)),
+        }));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 2, MinItemFaultRun = TimeSpan.FromMinutes(1) });
+
+        for (var sweep = 0; sweep < 6; sweep++)
+        {
+            await runner.RunTickAsync();
+            _harness.Time.Advance(TimeSpan.FromMinutes(5));
+        }
+
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "a failover or a serverless resume never drops a due item");
+        (await _harness.EventsAsync()).Should().NotContain(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed);
+    }
+
+    [Fact]
+    public async Task TheFaultRun_StartsAgain_WhenTheItemMovesToANewVersion()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _harness.Gates.Add(new ExceptionGate(Guid.Parse(id), () => new InvalidOperationException("poisoned row")));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 2, MinItemFaultRun = TimeSpan.Zero });
+
+        await runner.RunTickAsync(); // fault 1 at the first version
+        await RescheduleAsync(id, "2033-09-04T08:20:00Z", Scheduler);
+
+        await runner.RunTickAsync(); // fault 1 again: a rescheduled item is a new run
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled");
+
+        await runner.RunTickAsync(); // fault 2 at this version
+        (await _harness.ItemAsync(id)).Status.Should().Be("draft");
+    }
+
+    [Fact]
+    public async Task TheFaultRun_StartsAgain_AfterAnAttemptThatDidNotFault()
+    {
+        var target = await ScheduleAsync("2033-09-04T08:10:00Z", headline: "Target");
+        var throwTarget = true;
+        Guid? pauser = null;
+        _harness.Gates.Add(new ScriptedGate((item, context) =>
+        {
+            if (context.Action != PublishContext.Publish)
+            {
+                return ContentPublishGateDecision.Allow();
+            }
+
+            if (item.Id == Guid.Parse(target) && throwTarget)
+            {
+                throw new InvalidOperationException("poisoned row");
+            }
+
+            if (item.Id == pauser)
+            {
+                SetStatus(_harness.ExerciseId, "paused"); // lands mid-sweep, after this item passed its lifecycle check
+            }
+
+            return ContentPublishGateDecision.Allow();
+        }));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 2, MinItemFaultRun = TimeSpan.Zero });
+
+        await runner.RunTickAsync(); // the target faults (1)
+
+        pauser = Guid.Parse(await ScheduleAsync("2033-09-04T08:05:00Z", headline: "Pauser"));
+        await runner.RunTickAsync(); // the pauser publishes and pauses the exercise: the target is NOT attempted (not live)
+
+        SetStatus(_harness.ExerciseId, "live");
+        await runner.RunTickAsync(); // the target faults again: a new run (1), not the second fault of the old one
+
+        (await _harness.ItemAsync(target)).Status.Should().Be("scheduled", "a non-fault outcome in between ends the run");
+    }
+
+    [Fact]
+    public async Task OneExercisesFailedSchedulerRead_NeverBlocksAnother_InTheSameSweep()
+    {
+        _harness.Clock.Start(_harness.OtherExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var inA = await ScheduleAsync("2033-09-04T08:10:00Z");
+        string inB;
+        using (var b = _harness.In(_harness.OtherExerciseId))
+        {
+            var created = await b.Funnel.CreateDraftAsync(OtherRequest(), Author);
+            inB = created.Item!.Id;
+            await b.Funnel.ScheduleAsync(Guid.Parse(inB), "2033-09-04T08:20:00Z", null, Scheduler);
+        }
+
+        _readerCalls.ThrowFor.Add(Guid.Parse(inA));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        _harness.Clock.Jump(_harness.OtherExerciseId, 30);
+
+        (await Runner().SweepAsync()).Should().Be((1, 1), "B publishes; A's due item waits for the next sweep");
+        _harness.Broadcaster.Published.Select(content => content.Id).Should().Equal([inB]);
+        (await _harness.ItemAsync(inA)).Status.Should().Be("scheduled");
+    }
+
+    [Fact]
+    public async Task WhenEveryExercisesSchedulerReadFails_TheSweepFails_SoTheLoopBacksOff()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _readerCalls.ThrowFor.Add(Guid.Parse(id));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+
+        var sweep = () => Runner().SweepAsync();
+
+        await sweep.Should().ThrowAsync<InvalidOperationException>();
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled");
+    }
+
+    [Fact]
+    public async Task TheCachedScheduler_IsKeyedByVersion_SoARescheduleActsAsTheNewScheduler()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        var gate = new ThrowingGate(Guid.Parse(id));
+        _harness.Gates.Add(gate);
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner();
+
+        await runner.RunTickAsync(); // faults: "human-scheduler" is cached for this version
+        _harness.Gates.Remove(gate);
+        _harness.Time.Advance(TimeSpan.FromSeconds(1)); // a later action: "latest schedule" is ordered by emission time
+        await RescheduleAsync(id, "2033-09-04T08:20:00Z", new ContentCaller { Origin = "controller", ActingHumanId = "human-b" });
+
+        (await runner.RunTickAsync()).Should().Be(1);
+
+        (await _harness.EventsAsync()).Single(e => e.EventType == ChannelTelemetryEventTypes.ContentPublished)
+            .Actor.ActingHumanId.Should().Be("human-b", "the reschedule is a new version, so who scheduled it is read again");
     }
 
     [Fact]
@@ -726,6 +867,15 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         return draft.Id;
     }
 
+    /// <summary>A staff reschedule: unschedule, then schedule again (each a new version).</summary>
+    private async Task RescheduleAsync(string id, string at, ContentCaller caller)
+    {
+        using var scope = _harness.InA();
+        (await scope.Funnel.UnscheduleAsync(Guid.Parse(id), caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        var result = await scope.Funnel.ScheduleAsync(Guid.Parse(id), at, null, caller);
+        result.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", result.Errors));
+    }
+
     private ContentWriteRequest OtherRequest() => _harness.Request("Other exercise item") with
     {
         OutletId = _harness.OtherOutletId.ToString(),
@@ -787,14 +937,37 @@ public sealed class ContentScheduleRunnerTests : IDisposable
             IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default)
         {
             calls.Batches.Add([.. itemIds]);
-            return inner.ReadManyAsync(itemIds, cancellationToken);
+            return itemIds.Any(calls.ThrowFor.Contains)
+                ? throw new InvalidOperationException("telemetry read failed")
+                : inner.ReadManyAsync(itemIds, cancellationToken);
         }
 
         /// <summary>The batches read, in order.</summary>
         public sealed class Calls
         {
             public List<List<Guid>> Batches { get; } = [];
+
+            /// <summary>A batch naming any of these items throws (one exercise's failed read).</summary>
+            public HashSet<Guid> ThrowFor { get; } = [];
         }
+    }
+
+    /// <summary>Throws the given exception for one item's publish (schedules pass), allows every other.</summary>
+    private sealed class ExceptionGate(Guid itemId, Func<Exception> fault) : IContentPublishGate
+    {
+        public Task<ContentPublishGateDecision> EvaluateAsync(
+            ContentItem item, PublishContext context, CancellationToken cancellationToken = default) =>
+            item.Id == itemId && context.Action == PublishContext.Publish
+                ? throw fault()
+                : Task.FromResult(ContentPublishGateDecision.Allow());
+    }
+
+    /// <summary>Decides through a test script.</summary>
+    private sealed class ScriptedGate(Func<ContentItem, PublishContext, ContentPublishGateDecision> decide) : IContentPublishGate
+    {
+        public Task<ContentPublishGateDecision> EvaluateAsync(
+            ContentItem item, PublishContext context, CancellationToken cancellationToken = default) =>
+            Task.FromResult(decide(item, context));
     }
 
     /// <summary>Throws for one item (a poisoned row), allows every other.</summary>
