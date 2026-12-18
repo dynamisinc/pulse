@@ -145,6 +145,7 @@ export const MESSAGES = {
   org: 'Choose the organization this release is issued as.',
   newsroom: 'That organization has no newsroom outlet yet. Create one in the Issued as box, '
     + 'or ask an administrator to give it one.',
+  loading: 'Loading outlets. Try again in a moment.',
   wrongOutlet: 'This release is filed under a different organization\'s newsroom.',
 } as const
 
@@ -162,8 +163,10 @@ export function releaseProblems(draft: ContentWriteRequest): string[] {
   else {
     // The server never checks that the outlet is the org's newsroom (CR-001), so this does.
     const known = getKnownOutlets()
-    const fit = known === null ? 'ok' : newsroomFit(known, org, draft.outletId)
-    if (fit === 'no-newsroom') problems.push(MESSAGES.newsroom)
+    // Not loaded (or the form is not mounted): the fit cannot be judged, so it is not ready.
+    const fit = known === null ? 'unknown' : newsroomFit(known, org, draft.outletId)
+    if (fit === 'unknown') problems.push(MESSAGES.loading)
+    else if (fit === 'no-newsroom') problems.push(MESSAGES.newsroom)
     else if (fit === 'wrong-outlet') problems.push(MESSAGES.wrongOutlet)
   }
   return problems

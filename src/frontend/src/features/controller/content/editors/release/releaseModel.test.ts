@@ -13,9 +13,16 @@ import {
   releaseReadiness,
   writePayload,
 } from './releaseModel'
-import { newsroomFor } from './releaseOutlets'
+import { newsroomFor, setKnownOutlets } from './releaseOutlets'
 
 const empty = readPayload({})
+const WIRE = {
+  id: 'w1', channelId: 'press', slug: 'wire-room', parentOutletId: null, pairedPersonaId: null,
+  enabled: true, sortOrder: 0,
+} as unknown as StaffOutletDto
+const NEWSROOM = {
+  ...WIRE, id: 'o1', slug: 'p1-room', parentOutletId: 'w1', pairedPersonaId: 'p1',
+} as unknown as StaffOutletDto
 
 describe('releaseModel', () => {
   it('reads an unreadable payload as empty', () => {
@@ -51,10 +58,13 @@ describe('releaseModel', () => {
 
   it('is ready with a headline and an org filed under an outlet (headline only is allowed)', () => {
     const draft = { ...blankDraft('release', 'o1'), headline: 'Boil water notice', payload: { orgPersonaId: 'p1' } }
+    setKnownOutlets([WIRE, NEWSROOM])
     expect(releaseReadiness(draft)).toEqual({ ready: true })
     expect(releaseReadiness({ ...draft, headline: ' ' }).message).toContain(MESSAGES.headline)
     expect(releaseReadiness({ ...draft, payload: {} }).message).toContain(MESSAGES.org)
     expect(releaseReadiness({ ...draft, outletId: '' }).message).toContain(MESSAGES.newsroom)
+    setKnownOutlets(null)
+    expect(releaseReadiness(draft).message).toContain(MESSAGES.loading)
   })
 
   it('formats sizes', () => {

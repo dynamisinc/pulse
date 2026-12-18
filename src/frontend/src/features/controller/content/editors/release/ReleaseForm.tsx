@@ -89,6 +89,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
   // The contact boxes are local: a phone typed before the name must not be lost, although the
   // payload only carries a contact once it has a name.
   const [contact, setContact] = useState<ReleaseContactParts>(parts.contact)
+  // The latest contact, for callbacks that outlive a render (an upload, a newsroom create): an
+  // edit made while they run must not be overwritten by the value they closed over.
+  const contactRef = useRef(contact)
   const [initialBody] = useState(draft.bodyHtml)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -98,9 +101,17 @@ function ReleaseForm(props: ContentKindEditorProps) {
   const latest = useRef(draft)
   useEffect(() => { latest.current = draft }, [draft])
 
+  // Always built from the LATEST draft and contact (refs), never a render's closure: it is also
+  // called after awaits (upload, newsroom create), when the closure would be stale.
   const commit = (change: Partial<ReleasePayloadParts>) => {
-    const current = readPayload(draft.payload)
-    onPayloadChange(writePayload(draft.payload, { ...current, contact, ...change }, draft.bodyHtml))
+    const base = latest.current
+    const next = writePayload(
+      base.payload,
+      { ...readPayload(base.payload), contact: contactRef.current, ...change },
+      base.bodyHtml,
+    )
+    latest.current = { ...base, payload: next }
+    onPayloadChange(next)
   }
 
   const onBodyChange = useCallback((html: string) => {
@@ -145,7 +156,8 @@ function ReleaseForm(props: ContentKindEditorProps) {
   }
 
   const editContact = (change: Partial<ReleaseContactParts>) => {
-    const next = { ...contact, ...change }
+    const next = { ...contactRef.current, ...change }
+    contactRef.current = next
     setContact(next)
     commit({ contact: next })
   }
@@ -158,20 +170,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
     setUploading(true)
     try {
       const asset = await uploadReleaseDocument(file)
-      const current = readPayload(latest.current.payload)
-      onPayloadChange(writePayload(
-        latest.current.payload,
-        {
-          ...current,
-          contact,
-          document: {
-            mediaId: asset.mediaId,
-            fileName: asset.fileName,
-            sizeBytes: asset.sizeBytes,
-          },
-        },
-        latest.current.bodyHtml,
-      ))
+      commit({
+        document: { mediaId: asset.mediaId, fileName: asset.fileName, sizeBytes: asset.sizeBytes },
+      })
     } catch (error) {
       setUploadError(error instanceof DocumentUploadError ? error.message : 'The PDF could not be uploaded. Try again.')
     } finally {
@@ -249,7 +250,7 @@ function ReleaseForm(props: ContentKindEditorProps) {
           required
           label="Issued as (organization)"
           value={parts.orgPersonaId}
-          disabled={readOnly || mode === 'revise'}
+          disabled={readOnly || mode === 'revise' || !outletsLoaded}
           onChange={event => chooseOrg(event.target.value)}
           slotProps={{
             select: { native: true },
@@ -269,7 +270,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
           })}
         </CobraTextField>
         <Box id={ORG_NOTE_ID} data-testid="release-org-note" sx={{ fontSize: 13, color: 'text.secondary' }}>
-          {parts.orgPersonaId === '' ? (
+          {!outletsLoaded ? (
+            'Loading organizations…'
+          ) : parts.orgPersonaId === '' ? (
             'Every organization in this exercise is listed. The release is filed under its newsroom.'
           ) : fit === 'no-newsroom' ? (
             <Box
@@ -470,7 +473,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
             />
           </Box>
         ) : null}
-        {uploading ? <Box role="status" sx={{ fontSize: 13 }}>Uploading the PDF…</Box> : null}
+        <Box role="status" data-testid="release-pdf-status" sx={{ fontSize: 13 }}>
+          {uploading ? 'Uploading the PDF…' : ''}
+        </Box>
         {uploadError !== null ? (
           <Box
             role="alert"
