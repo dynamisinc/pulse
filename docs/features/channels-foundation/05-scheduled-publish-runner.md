@@ -154,6 +154,23 @@ below add no exemption: the due check reuses the funnel's one clock read, and th
 - **L-4** `ScheduledByReader_ResolvesARealItem_InABatchLargerThanOneChunk` (`ChunkSize + 1` ids, the real one last).
 - **L-5** The reader's doc now describes chunked reads (one query per 500 ids).
 
+### Final quick review folds (2026-12-18)
+- **M-1 only connection-level faults stop an exercise.**
+  - `IsConnectionFault` covers `TransientSqlErrors.IsTransient` (timeouts included), socket or Win32 errors, and SQL 233,
+    64, 121, 20, 40143 and 40540. A connection-level fault stops the rest of its exercise for the sweep, and these are the
+    only faults that count toward the "every exercise that attempted a publish ended on one, so back off" rule.
+  - Item-level retryable faults (a lock conflict, a concurrency conflict, a cancellation that isn't the runner's own) are
+    still never counted toward giving up on the item. The runner moves on to the next item, so a deterministic fault can't
+    starve the items due after it, weather warnings included.
+  - The per-item log line and the class doc no longer claim that every other item was unaffected.
+  - New test: `AnItemLevelRetryableFault_StillLetsTheExercisesNextItemPublish_InTheSameSweep`. The transient theory now
+    marks each case as connection-level or not and adds a `concurrency` case.
+- **L-1** The fault-run gap limit is 2 x the same backoff cap `NextDelay` uses, `max(MaxFailureBackoff, Interval)`.
+  New test: `FaultsBetweenOneAndTwoBackoffCapsApart_StayOneRun_AndTheCapIsNeverLessThanTheInterval`, which pins both the
+  `* 2` and the cap.
+- **L-2** An exercise that publishes some items and then hits a connection-level fault still counts as ending on that
+  fault. This is accepted: its published items are already committed. A code comment documents it.
+
 ### Follow-ups (logged, not built)
 - **Index for "who scheduled it".** `TelemetryEvents` is indexed on `ExerciseId` only, so the batch read scans the
   exercise's events. The real fix is an index on the target (`Target.EntityType`, `Target.EntityId`) or a

@@ -673,11 +673,19 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         (await runner.RunTickAsync()).Should().Be(0);
     }
 
-    public static TheoryData<string> TransientFaults => ["timeout", "sql-40613", "sql-wrapped-10054", "sql-1205-read", "socket"];
+    public static TheoryData<string, bool> TransientFaults => new()
+    {
+        { "timeout", true },
+        { "sql-40613", true },
+        { "sql-wrapped-10054", true },
+        { "socket", true },
+        { "sql-1205-read", false },
+        { "concurrency", false },
+    };
 
     [Theory]
     [MemberData(nameof(TransientFaults))]
-    public async Task ATransientFaultOnEverySweep_IsNeverCounted_SoTheDueItemIsNeverDropped(string fault)
+    public async Task ATransientFaultOnEverySweep_IsNeverCounted_SoTheDueItemIsNeverDropped(string fault, bool connectionLevel)
     {
         var id = await ScheduleAsync("2033-09-04T08:10:00Z");
         _harness.Gates.Add(new ExceptionGate(Guid.Parse(id), () => fault switch
@@ -688,6 +696,7 @@ public sealed class ContentScheduleRunnerTests : IDisposable
                 1205, "Transaction (Process ID 52) was deadlocked on lock resources and has been chosen as the deadlock victim."),
             "socket" => new InvalidOperationException(
                 "A transport-level error has occurred.", new System.Net.Sockets.SocketException(10054)),
+            "concurrency" => new DbUpdateConcurrencyException("The row was changed by another writer."),
             _ => new DbUpdateException(
                 "save failed", Pulse.WebApi.Tests.Features.EngineRuntime.Persistence.SqlExceptionFactory.Create(10054)),
         }));
@@ -697,7 +706,15 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         for (var sweep = 0; sweep < 6; sweep++)
         {
             var tick = () => runner.RunTickAsync();
-            await tick.Should().ThrowAsync<InvalidOperationException>("every attempted exercise hit a retryable fault: back off (M-2)");
+            if (connectionLevel)
+            {
+                await tick.Should().ThrowAsync<InvalidOperationException>("every attempted exercise hit a connection fault: back off (M-2)");
+            }
+            else
+            {
+                (await tick()).Should().Be(0, "an item-level conflict is the item's own: the sweep does not fail");
+            }
+
             _harness.Time.Advance(TimeSpan.FromMinutes(1));
         }
 
@@ -724,6 +741,21 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         await sweep.Should().ThrowAsync<InvalidOperationException>("the loop backs off instead of hammering a struggling database");
         publishes.Should().Be(0, "the second item would hit the same database: it was not attempted after the timeout");
         _harness.Broadcaster.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnItemLevelRetryableFault_StillLetsTheExercisesNextItemPublish_InTheSameSweep()
+    {
+        var first = await ScheduleAsync("2033-09-04T08:05:00Z", headline: "First");
+        var second = await ScheduleAsync("2033-09-04T08:10:00Z", headline: "Second");
+        _harness.Gates.Add(new ExceptionGate(
+            Guid.Parse(first), () => new DbUpdateConcurrencyException("The row was changed by another writer.")));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+
+        (await Runner().SweepAsync()).Should().Be((1, 1), "a conflict on one item must not starve the items due after it");
+
+        _harness.Broadcaster.Published.Select(content => content.Id).Should().Equal([second]);
+        (await _harness.ItemAsync(first)).Status.Should().Be("scheduled", "the conflicted item is retried, never counted");
     }
 
     [Fact]
@@ -765,6 +797,32 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         await runner.RunTickAsync(); // after a gap > 2 x the longest backoff: fault 1 of a NEW run, not fault 2 of a 10-minute run
 
         (await _harness.ItemAsync(id)).Status.Should().Be("scheduled");
+    }
+
+    [Fact]
+    public async Task FaultsBetweenOneAndTwoBackoffCapsApart_StayOneRun_AndTheCapIsNeverLessThanTheInterval()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _harness.Gates.Add(new ThrowingGate(Guid.Parse(id)));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+
+        // The backoff cap is max(MaxFailureBackoff, Interval) = 60 s, so the run's gap limit is 120 s; faults 90 s apart are
+        // one run (neither the raw 30 s MaxFailureBackoff nor a single cap would keep them together).
+        var runner = Runner(new ContentScheduleRunnerOptions
+        {
+            Interval = TimeSpan.FromSeconds(60),
+            MaxFailureBackoff = TimeSpan.FromSeconds(30),
+            MaxConsecutiveItemFaults = 3,
+            MinItemFaultRun = TimeSpan.FromMinutes(2),
+        });
+
+        await runner.RunTickAsync();
+        _harness.Time.Advance(TimeSpan.FromSeconds(90));
+        await runner.RunTickAsync();
+        _harness.Time.Advance(TimeSpan.FromSeconds(90));
+        await runner.RunTickAsync();
+
+        (await _harness.ItemAsync(id)).Status.Should().Be("draft", "three faults over three minutes, 90 s apart, are one run");
     }
 
     [Fact]

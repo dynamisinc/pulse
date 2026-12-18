@@ -71,7 +71,8 @@ using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 /// database work while the host starts (the first sweep waits one interval or a wake-up, and is what picks up items left
 /// due by a restart); a failing sweep backs off, doubling up to
 /// <see cref="ContentScheduleRunnerOptions.MaxFailureBackoff"/>, and a repeated failure is logged once. One poisoned item
-/// is logged once and never stops the rest.
+/// is logged once and never stops the rest. A connection-level fault (the database itself failing) stops its exercise for
+/// that sweep: the exercise's remaining due items wait for the next one.
 /// </para>
 /// <para>
 /// <b>Inert in a host that does not compose the world.</b> The pause tiers and the exercise clock are what make a publish
@@ -155,9 +156,17 @@ public sealed partial class ContentScheduleRunner : BackgroundService
             return waiting > 0 ? interval : options.IdleSleep;
         }
 
-        var cap = options.MaxFailureBackoff > interval ? options.MaxFailureBackoff : interval;
+        var cap = BackoffCap(options);
         var backoffTicks = interval.Ticks * Math.Pow(2, Math.Min(consecutiveFailures - 1, 30));
         return backoffTicks >= cap.Ticks ? cap : TimeSpan.FromTicks((long)backoffTicks);
+    }
+
+    /// <summary>The longest a failing sweep backs off: <see cref="ContentScheduleRunnerOptions.MaxFailureBackoff"/>, but never
+    /// less than the sweep interval.</summary>
+    private static TimeSpan BackoffCap(ContentScheduleRunnerOptions options)
+    {
+        var interval = options.Interval > TimeSpan.Zero ? options.Interval : TimeSpan.FromSeconds(5);
+        return options.MaxFailureBackoff > interval ? options.MaxFailureBackoff : interval;
     }
 
     /// <summary>Whether the host composed what a safe publish needs (the pause tiers and the exercise clock).</summary>
@@ -165,7 +174,8 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
     /// <summary>
     /// One sweep: discovers the scheduled items, then publishes each due one, in scheduled order, inside its exercise's
-    /// own scope. A failure on one item never stops the sweep for the rest.
+    /// own scope. A failure on one item never stops the sweep for the rest, except a connection-level fault, after which the
+    /// rest of that exercise's due items wait for the next sweep.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>How many items this sweep published.</returns>
@@ -270,8 +280,8 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         Exception? lastReadFailure = null;
         var readFailures = 0;
         var exercisesAttempted = 0;
-        var exercisesEndedRetryable = 0;
-        Exception? lastRetryableFault = null;
+        var exercisesEndedOnConnectionFault = 0;
+        Exception? lastConnectionFault = null;
         foreach (var group in scheduled.GroupBy(item => item.ExerciseId))
         {
             if (!exercises.TryGetValue(group.Key, out var exercise))
@@ -397,15 +407,24 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                         _itemFailures[item.ItemId] = signature;
                     }
 
-                    // A RETRYABLE fault (a failover, a serverless resume, a timeout, a lock or concurrency conflict, a dropped
-                    // connection) is never counted (H-2): a due warning must not be dropped because the database blinked.
-                    // The rest of this exercise waits too, since its items would hit the same database (M-2).
-                    if (IsRetryable(ex, cancellationToken))
+                    // A CONNECTION-level fault (a failover, a serverless resume, a timeout, a dropped connection) is never
+                    // counted (H-2): a due warning must not be dropped because the database blinked. The rest of this exercise
+                    // waits too, since its items would hit the same failing database (M-2).
+                    if (IsConnectionFault(ex))
                     {
                         waiting += due.Count - index;
-                        exercisesEndedRetryable++;
-                        lastRetryableFault = ex;
+                        exercisesEndedOnConnectionFault++;
+                        lastConnectionFault = ex;
                         break;
+                    }
+
+                    // An ITEM-level retryable fault (a lock or concurrency conflict, a cancellation that is not ours) is not
+                    // counted either, but it is this item's: the exercise's next items still go (a fault that repeats
+                    // deterministically must not starve the items due after it).
+                    if (IsRetryable(ex, cancellationToken))
+                    {
+                        waiting += running ? 1 : 0;
+                        continue;
                     }
 
                     // Any other fault is retried, but not forever (L-3).
@@ -430,21 +449,23 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 "Every exercise with due scheduled content failed to read who scheduled it.", lastReadFailure);
         }
 
-        // M-2: likewise when every exercise that attempted a publish ended on a retryable fault: back off, don't hammer.
-        if (exercisesAttempted > 0 && exercisesEndedRetryable == exercisesAttempted)
+        // M-2: likewise when every exercise that attempted a publish ended on a connection-level fault: back off, don't
+        // hammer. An exercise that published some items before the fault still counts as ending on it (accepted: the
+        // database failed under it, and its published items are committed).
+        if (exercisesAttempted > 0 && exercisesEndedOnConnectionFault == exercisesAttempted)
         {
             throw new InvalidOperationException(
-                "Every exercise that attempted a scheduled publish ended on a retryable fault.", lastRetryableFault);
+                "Every exercise that attempted a scheduled publish ended on a connection-level fault.", lastConnectionFault);
         }
 
         return (published, waiting);
     }
 
     /// <summary>
-    /// Whether a publish fault is worth retrying and must never count toward giving up on the item (H-2, M-1): a transient
-    /// SQL failure or timeout (<see cref="TransientSqlErrors.IsTransient"/>), a lock conflict (1205 / 1222, incl. on reads,
-    /// <see cref="InjectLockConflicts.IsLockConflict"/>), a concurrency conflict, a cancellation that is not ours (a client
-    /// timeout), a socket or Win32 network error, or one of the connection-level SQL errors below, anywhere in the inner chain.
+    /// Whether a publish fault is worth retrying and must never count toward giving up on the item (H-2, M-1): any
+    /// <see cref="IsConnectionFault">connection-level fault</see>, plus the item-level ones (a lock conflict, 1205 / 1222
+    /// incl. on reads, <see cref="InjectLockConflicts.IsLockConflict"/>; a concurrency conflict; a cancellation that is not
+    /// ours, such as a client timeout), anywhere in the inner chain.
     /// </summary>
     /// <remarks>
     /// Known gap: connection-pool exhaustion surfaces as a plain <see cref="InvalidOperationException"/> ("Timeout expired
@@ -453,7 +474,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
     /// </remarks>
     internal static bool IsRetryable(Exception exception, CancellationToken cancellationToken)
     {
-        if (TransientSqlErrors.IsTransient(exception) || InjectLockConflicts.IsLockConflict(exception))
+        if (IsConnectionFault(exception) || InjectLockConflicts.IsLockConflict(exception))
         {
             return true;
         }
@@ -464,6 +485,29 @@ public sealed partial class ContentScheduleRunner : BackgroundService
             {
                 case DbUpdateConcurrencyException:
                 case OperationCanceledException when !cancellationToken.IsCancellationRequested:
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a fault is the database connection itself failing (M-2), so the exercise's other items would fail the same
+    /// way: <see cref="TransientSqlErrors.IsTransient"/> (incl. timeouts), a socket or Win32 network error, or one of the
+    /// connection-level SQL errors below, anywhere in the inner chain. A subset of <see cref="IsRetryable"/>.
+    /// </summary>
+    internal static bool IsConnectionFault(Exception exception)
+    {
+        if (TransientSqlErrors.IsTransient(exception))
+        {
+            return true;
+        }
+
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            switch (current)
+            {
                 case System.Net.Sockets.SocketException:
                 case System.ComponentModel.Win32Exception:
                     return true;
@@ -706,9 +750,10 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         ScheduledItem item, ExerciseFacts exercise, ScheduledBy scheduledBy, CancellationToken cancellationToken)
     {
         // A run is faults on one version with no long gap between them: an idle stretch (Freeze, a non-live exercise, a long
-        // backoff) longer than twice the longest backoff starts a new run, so it cannot satisfy the time floor on its own (L-1).
+        // backoff) longer than twice the longest backoff (the same cap NextDelay uses) starts a new run, so it cannot satisfy
+        // the time floor on its own (L-1).
         var now = _timeProvider.GetUtcNow();
-        var gap = _options.MaxFailureBackoff * 2;
+        var gap = BackoffCap(_options) * 2;
         var faults = _itemFaults.AddOrUpdate(
             item.ItemId,
             (item.Version, 1, now, now),
@@ -798,7 +843,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
     [LoggerMessage(
         EventId = 2,
         Level = LogLevel.Error,
-        Message = "Content schedule runner failed to publish item {ItemId} of exercise {ExerciseId}; every other item was unaffected. The same failure on this item is not logged again.")]
+        Message = "Content schedule runner failed to publish item {ItemId} of exercise {ExerciseId}. After a connection-level fault the exercise's remaining due items wait for the next sweep; otherwise they carry on. The same failure on this item is not logged again.")]
     private partial void LogItemFailed(Exception exception, Guid exerciseId, Guid itemId);
 
     [LoggerMessage(
