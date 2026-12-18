@@ -1,0 +1,241 @@
+/**
+ * features/press/composer/sheet/useReleaseAutosave.ts
+ * ---------------------------------------------------------------------------
+ * The AMBIENT AUTOSAVE engine of the letterhead sheet (press-room story 07, #743;
+ * D4-006, PRS-004). There is no Save button: every edit calls `markDirty(fields)`,
+ * the engine debounces (default 1.2 s) and also saves on `flush()` (the sheet calls
+ * it on blur). It owns the draft's identity and version:
+ *
+ *   - the FIRST meaningful edit creates the draft (`POST`, version 0); later saves
+ *     `PUT` the version the server last answered with. A blank sheet is never saved.
+ *   - saves are SERIALIZED: one request in flight; edits made meanwhile are picked
+ *     up by the same loop, so the version chain never forks.
+ *   - FAILURE keeps the local text: the state is `error` ("Not saved — retry") and the
+ *     fields stay dirty, so `retry()` / the next edit saves them again.
+ *   - 409 (a stale version) moves to `conflict` and PAUSES saving. Nothing local is
+ *     discarded: `keepMine()` re-saves over the server's copy, `takeTheirs()` hands the
+ *     server's copy back for the sheet to adopt. Both are the PIO's explicit choice.
+ *
+ * `flush()` resolves once every pending edit is saved: `{ ok, release }` (`ok: false`
+ * means a failure or a conflict stopped it, `release` is the last server copy or null
+ * if nothing was ever saved). Story 08's publish uses it before it publishes, and
+ * `adoptRelease` to hand back the DTO a schedule / publish call answered (the version
+ * moved), so the next autosave PUTs the right one.
+ *
+ * Scenario time only: "saved at" is the server's `updatedScenarioTime`, else the
+ * exercise clock (`scenarioNow`), never the wall clock (COR-053).
+ *
+ * World: participant. No UI.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { scenarioNow } from '@/core/clock'
+import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
+import { fetchRelease, ReleaseConflictError, useSaveRelease } from '../../data'
+import { isEditableState, isMeaningful, toWriteRequest, type DraftFields } from './draftModel'
+
+export type AutosaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
+
+export const AUTOSAVE_DEBOUNCE_MS = 1200
+
+export interface FlushResult {
+  /** `false` when a failure or a conflict stopped the save. */
+  readonly ok: boolean
+  /** The latest server copy, or null when nothing was ever saved. */
+  readonly release: ReleaseAuthorDto | null
+}
+
+export interface UseReleaseAutosaveOptions {
+  readonly initialRelease: ReleaseAuthorDto | null
+  readonly orgs: readonly ReleaseOrgDto[]
+  readonly debounceMs?: number
+  /** Called once, with the new id, when the first save creates the draft. */
+  readonly onCreated?: (id: string) => void
+}
+
+export interface UseReleaseAutosaveResult {
+  readonly state: AutosaveState
+  /** Scenario-time ISO of the last successful save, else null. */
+  readonly savedAt: string | null
+  /** The latest server copy (state, version, schedule, return note), or null before the first save. */
+  readonly release: ReleaseAuthorDto | null
+  /** Set while `state` is `conflict`: the server's current copy. */
+  readonly conflict: ReleaseAuthorDto | null
+  markDirty(fields: DraftFields): void
+  flush(): Promise<FlushResult>
+  retry(): Promise<FlushResult>
+  keepMine(): Promise<FlushResult>
+  /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
+  takeTheirs(): ReleaseAuthorDto | null
+  adoptRelease(release: ReleaseAuthorDto): void
+}
+
+export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseReleaseAutosaveResult {
+  const { initialRelease, orgs, debounceMs = AUTOSAVE_DEBOUNCE_MS, onCreated } = options
+  const { mutateAsync } = useSaveRelease()
+
+  const [state, setStateValue] = useState<AutosaveState>('idle')
+  const [savedAt, setSavedAt] = useState<string | null>(
+    initialRelease?.updatedScenarioTime ?? null,
+  )
+  const [release, setRelease] = useState<ReleaseAuthorDto | null>(initialRelease)
+  const [conflict, setConflict] = useState<ReleaseAuthorDto | null>(null)
+
+  const stateRef = useRef<AutosaveState>('idle')
+  const idRef = useRef<string | null>(initialRelease?.id ?? null)
+  const versionRef = useRef(initialRelease?.version ?? 0)
+  const releaseRef = useRef<ReleaseAuthorDto | null>(initialRelease)
+  const fieldsRef = useRef<DraftFields | null>(null)
+  const dirtyRef = useRef(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const chainRef = useRef<Promise<FlushResult> | null>(null)
+  const optionsRef = useRef({ orgs, onCreated })
+
+  useEffect(() => {
+    optionsRef.current = { orgs, onCreated }
+  })
+
+  // Locked (scheduled, pending, published, retracted): nothing is saved.
+  const isOpenForEdit = useCallback(
+    () => releaseRef.current === null || isEditableState(releaseRef.current.state),
+    [],
+  )
+
+  const setState = useCallback((next: AutosaveState) => {
+    stateRef.current = next
+    setStateValue(next)
+  }, [])
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  const run = useCallback(async (): Promise<FlushResult> => {
+    while (dirtyRef.current && stateRef.current !== 'conflict' && isOpenForEdit()) {
+      const snapshot = fieldsRef.current
+      const org = snapshot
+        ? optionsRef.current.orgs.find(o => o.personaId === snapshot.orgPersonaId)
+        : undefined
+      if (snapshot === null || org === undefined || !isMeaningful(snapshot)) {
+        dirtyRef.current = false
+        break
+      }
+      dirtyRef.current = false
+      setState('saving')
+      const creating = idRef.current === null
+      try {
+        const saved = await mutateAsync({
+          id: idRef.current,
+          body: toWriteRequest(
+            snapshot,
+            org,
+            versionRef.current,
+            new Set((releaseRef.current?.media ?? []).map(media => media.id)),
+          ),
+        })
+        idRef.current = saved.id
+        versionRef.current = saved.version
+        releaseRef.current = saved
+        setRelease(saved)
+        if (creating) optionsRef.current.onCreated?.(saved.id)
+        if (!dirtyRef.current) {
+          setSavedAt(saved.updatedScenarioTime ?? scenarioNow().toISOString())
+          setState('saved')
+        }
+      } catch (failure) {
+        // The text stays on the sheet and stays dirty: retry (or the next edit) saves it again.
+        dirtyRef.current = true
+        if (failure instanceof ReleaseConflictError) {
+          let current = failure.current
+          if (current === null && idRef.current !== null) {
+            current = await fetchRelease(idRef.current).catch(() => null)
+          }
+          if (current !== null) {
+            setConflict(current)
+            setState('conflict')
+            return { ok: false, release: releaseRef.current }
+          }
+        }
+        setState('error')
+        return { ok: false, release: releaseRef.current }
+      }
+    }
+    return { ok: stateRef.current !== 'conflict' && stateRef.current !== 'error', release: releaseRef.current }
+  }, [isOpenForEdit, mutateAsync, setState])
+
+  const flush = useCallback(async (): Promise<FlushResult> => {
+    clearTimer()
+    if (chainRef.current !== null) await chainRef.current
+    if (!dirtyRef.current || stateRef.current === 'conflict') {
+      return { ok: stateRef.current !== 'conflict' && stateRef.current !== 'error', release: releaseRef.current }
+    }
+    const chain = run().finally(() => {
+      if (chainRef.current === chain) chainRef.current = null
+    })
+    chainRef.current = chain
+    return chain
+  }, [clearTimer, run])
+
+  const markDirty = useCallback((fields: DraftFields) => {
+    fieldsRef.current = fields
+    dirtyRef.current = true
+    if (!isOpenForEdit() || stateRef.current === 'conflict') return
+    if (isMeaningful(fields) && stateRef.current !== 'error') setState('saving')
+    clearTimer()
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      void flush()
+    }, debounceMs)
+  }, [clearTimer, debounceMs, flush, isOpenForEdit, setState])
+
+  const keepMine = useCallback(async (): Promise<FlushResult> => {
+    const current = conflict
+    if (current !== null) {
+      versionRef.current = current.version
+      releaseRef.current = current
+      setRelease(current)
+    }
+    setConflict(null)
+    dirtyRef.current = true
+    setState('saving')
+    return flush()
+  }, [conflict, flush, setState])
+
+  const takeTheirs = useCallback((): ReleaseAuthorDto | null => {
+    const current = conflict
+    clearTimer()
+    dirtyRef.current = false
+    setConflict(null)
+    if (current === null) return null
+    versionRef.current = current.version
+    releaseRef.current = current
+    idRef.current = current.id
+    setRelease(current)
+    setSavedAt(current.updatedScenarioTime ?? scenarioNow().toISOString())
+    setState('saved')
+    return current
+  }, [clearTimer, conflict, setState])
+
+  const adoptRelease = useCallback((next: ReleaseAuthorDto) => {
+    idRef.current = next.id
+    versionRef.current = next.version
+    releaseRef.current = next
+    setRelease(next)
+  }, [])
+
+  // Best effort on the way out (a route change, a swap of draft): save what is pending.
+  const flushRef = useRef(flush)
+  useEffect(() => {
+    flushRef.current = flush
+  })
+  useEffect(() => () => {
+    void flushRef.current()
+  }, [])
+
+  return {
+    state, savedAt, release, conflict, markDirty, flush, retry: flush, keepMine, takeTheirs, adoptRelease,
+  }
+}

@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { MOCK_HARBOR_ORG, MOCK_KESTREL_ORG, MOCK_RETURNED_RELEASE_AUTHOR } from '../../mocks'
+import {
+  blankFields,
+  blockedReason,
+  bodyPreview,
+  describeChanges,
+  fieldsFromRelease,
+  formatBytes,
+  headlineOnlyNote,
+  isMeaningful,
+  monogramOf,
+  toWriteRequest,
+} from './draftModel'
+
+describe('draftModel', () => {
+  it('a blank sheet is not meaningful; any single input makes it so', () => {
+    const blank = blankFields(MOCK_KESTREL_ORG)
+    expect(isMeaningful(blank)).toBe(false)
+    expect(isMeaningful({ ...blank, headline: '  ' })).toBe(false)
+    expect(isMeaningful({ ...blank, headline: 'x' })).toBe(true)
+    expect(isMeaningful({ ...blank, bodyHtml: '<p>x</p>' })).toBe(true)
+  })
+
+  it('the headline is the only required input', () => {
+    const blank = blankFields(MOCK_KESTREL_ORG)
+    expect(blockedReason(blank)).toBe('Add a headline to release this.')
+    const titled = { ...blank, headline: 'Shelters open' }
+    expect(blockedReason(titled)).toBeNull()
+    expect(headlineOnlyNote(titled)).toMatch(/no body or attachment/)
+    expect(headlineOnlyNote({ ...titled, bodyHtml: '<p>b</p>' })).toBeNull()
+    expect(headlineOnlyNote({ ...titled, document: { mediaId: 'd', fileName: 'a.pdf', sizeBytes: 1 } })).toBeNull()
+    expect(headlineOnlyNote(blank)).toBeNull()
+  })
+
+  it('the write body carries no exercise id, origin or human, and follows the org default contact', () => {
+    const body = toWriteRequest({ ...blankFields(MOCK_KESTREL_ORG), headline: 'H', dateline: ' FAIRHAVEN \u2014 ' }, MOCK_KESTREL_ORG, 2)
+    expect(Object.keys(body).sort()).toEqual([
+      'bodyHtml', 'contact', 'dateline', 'documentMediaId', 'headline', 'imageMediaIds', 'images',
+      'orgPersonaId', 'version',
+    ])
+    expect(body.contact?.name).toBe('Dana Whitfield')
+    expect(body.dateline).toBe('FAIRHAVEN \u2014')
+    expect(body.version).toBe(2)
+  })
+
+  it('a nameless contact is not sent', () => {
+    const fields = {
+      ...blankFields(MOCK_HARBOR_ORG),
+      headline: 'H',
+      contactOverride: { name: '', title: null, phone: '555', email: null },
+    }
+    expect(toWriteRequest(fields, MOCK_HARBOR_ORG, 0).contact).toBeNull()
+  })
+
+  it('round-trips a release into fields; a contact equal to the org default follows the org', () => {
+    const release = {
+      ...MOCK_RETURNED_RELEASE_AUTHOR,
+      orgPersonaId: MOCK_KESTREL_ORG.personaId,
+      payload: { ...MOCK_RETURNED_RELEASE_AUTHOR.payload, contact: MOCK_KESTREL_ORG.letterhead.defaultContact },
+    }
+    const fields = fieldsFromRelease(release, MOCK_KESTREL_ORG)
+    expect(fields.contactOverride).toBeNull()
+    expect(fields.headline).toBe(release.headline)
+  })
+
+  it('describes what differs from the server copy (the 409 prompt)', () => {
+    const mine = fieldsFromRelease(MOCK_RETURNED_RELEASE_AUTHOR, MOCK_HARBOR_ORG)
+    expect(describeChanges(mine, MOCK_RETURNED_RELEASE_AUTHOR, MOCK_HARBOR_ORG)).toEqual([])
+    const changed = describeChanges(
+      { ...mine, headline: 'Mine', bodyHtml: '<p>x</p>' },
+      MOCK_RETURNED_RELEASE_AUTHOR,
+      MOCK_HARBOR_ORG,
+    )
+    expect(changed).toEqual(['headline', 'body'])
+  })
+
+  it('small formatters', () => {
+    expect(formatBytes(500)).toBe('500 B')
+    expect(formatBytes(184320)).toBe('184 KB')
+    expect(formatBytes(2_500_000)).toBe('2.5 MB')
+    expect(monogramOf('Kestrel County EM')).toBe('KC')
+    expect(monogramOf('')).toBe('?')
+    expect(bodyPreview('<p>Hello <strong>there</strong></p>')).toBe('Hello there')
+    expect(bodyPreview('<p>' + 'x'.repeat(300) + '</p>', 20)).toHaveLength(20)
+  })
+})
