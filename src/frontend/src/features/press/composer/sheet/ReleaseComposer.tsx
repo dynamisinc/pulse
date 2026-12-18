@@ -80,6 +80,11 @@ export interface ComposerSlotContext {
   readonly blockedReason: string | null
   /** The non-blocking headline-only note, or null. */
   readonly headlineOnlyNote: string | null
+  /**
+   * True when the sheet is read-only: a scheduled / pending / published release, OR a `reload`
+   * state (nothing more can be saved here). Story 08's panel must not publish while it is set,
+   * since the server may not hold the content on the sheet.
+   */
   readonly locked: boolean
   /** New images held on the sheet for want of alt text (not saved). Story 08 should warn. */
   readonly heldImageCount: number
@@ -259,7 +264,7 @@ export function ReleaseComposer({
     org,
     blockedReason: reason,
     headlineOnlyNote: note,
-    locked,
+    locked: locked || autosave.state === 'reload',
     heldImageCount: held,
     autosaveState: autosave.state,
     flush: autosave.flush,
@@ -296,7 +301,10 @@ export function ReleaseComposer({
               <ReleasingAsChip
                 orgs={orgs}
                 current={org}
-                disabled={locked || release !== null || lockedOrgId !== null || autosave.creating}
+                disabled={
+                  locked || release !== null || lockedOrgId !== null || autosave.creating
+                  || autosave.state === 'reload'
+                }
                 fixedReason={
                   locked
                     ? undefined

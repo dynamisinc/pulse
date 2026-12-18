@@ -355,10 +355,14 @@ describe('re-review 3: reload states keep what they must and lock what they must
 
   it('W-2: in a reload state the sheet is read-only and attaches are gone or disabled', async () => {
     vi.spyOn(api, 'post').mockRejectedValue(unknown500())
-    mount()
+    let context: ComposerSlotContext | null = null
+    mount({ publishPanel: c => { context = c; return <p>panel</p> } })
     await userEvent.type(headline(), 'x')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy())
     expect(headline().readOnly).toBe(true)
+    expect(screen.queryByRole('button', { name: /Releasing as/ })).toBeNull()
+    expect(screen.getByTestId('release-body-editable').getAttribute('contenteditable')).toBe('false')
+    expect((context as unknown as ComposerSlotContext).locked).toBe(true)
     expect(screen.queryByTestId('image-input')).toBeNull()
     const pdf = screen.queryByTestId('pdf-input') as HTMLInputElement | null
     expect(pdf === null || pdf.disabled).toBe(true)
