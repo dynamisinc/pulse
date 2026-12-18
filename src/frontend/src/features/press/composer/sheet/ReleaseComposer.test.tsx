@@ -1,0 +1,299 @@
+/**
+ * Story 07 ACs on the composer as a whole: the sheet (not a form), headline-only publishable
+ * rule, ambient autosave (saving / saved at scenario time / failure keeps text / 409 prompt),
+ * releasing-as, the attachment area, slots, capture disclosure and axe. The real composer,
+ * hooks and press mock adapter run; only the transport failures are injected on the axios client.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '@/core/services/api'
+import { axiosError } from '@/features/channels/data/dataTestUtils'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import {
+  MOCK_HARBOR_ORG,
+  MOCK_KESTREL_ORG,
+  MOCK_PUBLISHED_RELEASE_AUTHOR,
+  MOCK_RETURNED_RELEASE_AUTHOR,
+} from '../../mocks'
+import { ReleaseComposer, CAPTURE_DISCLOSURE_DEFAULT, type ComposerSlotContext } from './ReleaseComposer'
+import { installComposerHarness, renderWithProviders } from './testing/composerTestUtils'
+
+vi.mock('@/core/exerciseContext', () => ({
+  useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
+}))
+
+installComposerHarness()
+
+const BOTH = [MOCK_KESTREL_ORG, MOCK_HARBOR_ORG]
+
+function mount(props: Partial<Parameters<typeof ReleaseComposer>[0]> = {}) {
+  return renderWithProviders(
+    <ReleaseComposer orgs={BOTH} initialRelease={null} debounceMs={15} {...props} />,
+  )
+}
+
+describe('the sheet, not a form (D4-001)', () => {
+  it('renders the letterhead, release line, dateline, headline and body, prefilled from the org', () => {
+    const { container } = mount()
+    expect(screen.getByRole('heading', { name: 'Kestrel County EM' })).toBeTruthy()
+    expect(screen.getByText('2200 Harbor Road, Fairhaven')).toBeTruthy()
+    expect(screen.getByText('For immediate release')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Dateline' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Headline' })).toBeTruthy()
+    expect(screen.getByTestId('release-body-editable')).toBeTruthy()
+    expect(screen.getByText(/Dana Whitfield/)).toBeTruthy()
+    expect(screen.getByText(/404-555-0142/)).toBeTruthy()
+    expect(container.querySelector('form')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^save/i })).toBeNull()
+  })
+
+  it('shows the date in scenario time, in the exercise zone', () => {
+    mount()
+    // 16:05Z on 2026-12-02 is the same calendar day in New York.
+    expect(screen.getByText('DEC 2, 2026')).toBeTruthy()
+  })
+
+  it('shows the NFR-007 disclosure in the header help text, not a dialog', () => {
+    mount()
+    expect(screen.getByTestId('capture-disclosure').textContent).toBe(`${CAPTURE_DISCLOSURE_DEFAULT}.`)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('renders nothing in the two slots by default', () => {
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    expect(screen.queryByTestId('publish-panel-slot')).toBeNull()
+    expect(screen.queryByTestId('returned-banner-slot')).toBeNull()
+  })
+})
+
+describe('headline is the only required input', () => {
+  it('a headline alone is publishable, with a non-blocking note', async () => {
+    let context: ComposerSlotContext | null = null
+    mount({ publishPanel: c => { context = c; return <p>panel</p> } })
+    expect(screen.queryByTestId('headline-only-note')).toBeNull()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), 'Shelters open')
+    expect(screen.getByTestId('headline-only-note').textContent).toMatch(/no body or attachment/)
+    expect(context).not.toBeNull()
+    expect((context as unknown as ComposerSlotContext).blockedReason).toBeNull()
+  })
+
+  it('with no headline the slot is told why, and the sheet says so once the headline is left', async () => {
+    let context: ComposerSlotContext | null = null
+    mount({ publishPanel: c => { context = c; return <p>panel</p> } })
+    expect((context as unknown as ComposerSlotContext).blockedReason).toBe('Add a headline to release this.')
+    expect(screen.queryByTestId('headline-reason')).toBeNull()
+    await userEvent.click(screen.getByRole('textbox', { name: 'Headline' }))
+    await userEvent.tab()
+    expect(screen.getByTestId('headline-reason').textContent).toBe('Add a headline to release this.')
+    expect(screen.getByRole('textbox', { name: 'Headline' }).getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('fills the publishPanel slot in the sticky panel when one is given', () => {
+    mount({ publishPanel: <button type="button">Release</button> })
+    expect(within(screen.getByTestId('publish-panel-slot')).getByRole('button', { name: 'Release' })).toBeTruthy()
+  })
+})
+
+describe('ambient autosave (D4-006)', () => {
+  it('a blank sheet is never saved', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(post).not.toHaveBeenCalled()
+    expect(screen.getByTestId('autosave-status').textContent).toBe('Saves automatically')
+  })
+
+  it('shows Saving, then "Saved at {scenario time}", and creates the draft once', async () => {
+    const created = vi.fn()
+    const post = vi.spyOn(api, 'post')
+    mount({ onCreated: created, debounceMs: 300 })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), 'Shelters open')
+    expect(screen.getByTestId('autosave-status').textContent).toMatch(/Saving/)
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 11:05 AM'))
+    expect(created).toHaveBeenCalledTimes(1)
+    await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), ' tonight')
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 11:05 AM'))
+    // The second edit was a PUT of the first draft, not a second create.
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(created).toHaveBeenCalledTimes(1)
+  })
+
+  it('announces the first save once in the live region (not on every save)', async () => {
+    mount()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), 'A')
+    await waitFor(() => expect(screen.getByTestId('autosave-live').textContent).toMatch(/Saved at 11:05 AM/))
+  })
+
+  it('a failed save is persistent, keeps the text, and Retry saves it', async () => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(axiosError(500))
+    mount()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), 'S')
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/Not saved \u2014 retry/))
+    expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).value).toBe('S')
+    expect(screen.getByTestId('autosave-live').textContent).toMatch(/Not saved/)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 11:05 AM'))
+  })
+
+  it('a 409 prompts a non-destructive reload that says what changed', async () => {
+    const theirs = { ...MOCK_RETURNED_RELEASE_AUTHOR, headline: 'Their headline', version: 9 }
+    vi.spyOn(api, 'put').mockRejectedValueOnce(axiosError(409, theirs))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: BOTH })
+    const headline = screen.getByRole('textbox', { name: 'Headline' })
+    await userEvent.type(headline, ' (mine)')
+    const prompt = await screen.findByTestId('conflict-prompt')
+    expect(prompt.textContent).toMatch(/changed elsewhere/)
+    expect(within(prompt).getByText('the headline')).toBeTruthy()
+    // Nothing is discarded until the author chooses.
+    expect((headline as HTMLTextAreaElement).value).toBe('Fire crews respond to warehouse blaze on Dock Road (mine)')
+    expect(screen.getByTestId('autosave-status').textContent).toBe('Changed elsewhere')
+
+    await userEvent.click(within(prompt).getByRole('button', { name: 'Load their version' }))
+    expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).value).toBe('Their headline')
+    expect(screen.queryByTestId('conflict-prompt')).toBeNull()
+  })
+
+  it('"Keep mine" saves the author\'s text over the server copy', async () => {
+    const theirs = { ...MOCK_RETURNED_RELEASE_AUTHOR, headline: 'Their headline', version: 9 }
+    vi.spyOn(api, 'put')
+      .mockRejectedValueOnce(axiosError(409, theirs))
+      .mockImplementationOnce((_url, body) => {
+        const sent = body as { headline: string, version: number }
+        return Promise.resolve({
+          data: { ...theirs, headline: sent.headline, version: sent.version + 1 },
+          status: 200, statusText: 'OK', headers: {}, config: {} as never,
+        })
+      })
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), '!')
+    const prompt = await screen.findByTestId('conflict-prompt')
+    await userEvent.click(within(prompt).getByRole('button', { name: 'Keep mine' }))
+    // The server's own stamp (15:05 -06:00) is what the status shows, in the exercise zone.
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 4:05 PM'))
+    expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).value)
+      .toBe('Fire crews respond to warehouse blaze on Dock Road!')
+    expect(api.put).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ version: 9 }),
+      expect.anything(),
+    )
+  })
+
+  it('a published release is read-only and saves nothing', async () => {
+    const put = vi.spyOn(api, 'put')
+    mount({ initialRelease: MOCK_PUBLISHED_RELEASE_AUTHOR, orgs: BOTH })
+    expect(screen.getByTestId('locked-note').textContent).toMatch(/published/)
+    expect(screen.queryByRole('toolbar')).toBeNull()
+    expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).readOnly).toBe(true)
+    expect(put).not.toHaveBeenCalled()
+  })
+})
+
+describe('Releasing as (D4-005)', () => {
+  it('with one org it is read-only text, no menu', () => {
+    mount({ orgs: [MOCK_KESTREL_ORG] })
+    const chip = screen.getByTestId('releasing-as')
+    expect(chip.tagName).toBe('P')
+    expect(chip.textContent).toMatch(/Releasing as\s*Kestrel County EM/)
+    expect(screen.queryByRole('button', { name: /Releasing as/ })).toBeNull()
+  })
+
+  it('with several it is a keyboard-reachable menu that swaps letterhead and contact live', async () => {
+    mount()
+    const chip = screen.getByRole('button', { name: /Releasing as\s*Kestrel County EM/ })
+    chip.focus()
+    await userEvent.keyboard('{Enter}')
+    const menu = screen.getByRole('menu', { name: 'Release as' })
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(2)
+    expect(within(menu).getByRole('menuitemradio', { name: /Kestrel/ }).getAttribute('aria-checked')).toBe('true')
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(screen.getByRole('heading', { name: 'Harbor Point Fire Rescue' })).toBeTruthy()
+    expect(screen.queryByText(/Dana Whitfield/)).toBeNull()
+    expect(screen.getByText('No media contact on this release.')).toBeTruthy()
+    // Back on the chip, one identity at a time.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Releasing as\s*Harbor Point/ }))
+  })
+
+  it('Escape closes the menu and returns focus to the chip', async () => {
+    mount()
+    await userEvent.click(screen.getByRole('button', { name: /Releasing as/ }))
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Releasing as/ }))
+  })
+})
+
+describe('PDF is an optional download-only attachment (PRS-002)', () => {
+  const pdf = (name = 'advisory.pdf', size = 184320) =>
+    new File([new Uint8Array(size)], name, { type: 'application/pdf' })
+
+  it('attaching shows the chip with name and size, and releases nothing', async () => {
+    const panel = vi.fn(() => <p>panel</p>)
+    mount({ publishPanel: panel })
+    const button = screen.getByRole('button', { name: 'Choose a PDF' })
+    expect(button.getAttribute('disabled')).toBeNull()
+    await userEvent.upload(screen.getByTestId('pdf-input'), pdf())
+    const chip = await screen.findByTestId('attachment-chip')
+    expect(chip.textContent).toMatch(/advisory\.pdf/)
+    expect(chip.textContent).toMatch(/184 KB/)
+    expect(within(chip).getByRole('button', { name: /Replace/ })).toBeTruthy()
+    expect(within(chip).getByRole('button', { name: /Remove/ })).toBeTruthy()
+    // No page rendering, no headline suggestion.
+    expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).value).toBe('')
+    expect(screen.getByTestId('composer-live').textContent).toMatch(/Attached advisory\.pdf/)
+    // The attach itself is a draft change (autosaved), never a publish: no route but the draft's.
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 11:05 AM'))
+  })
+
+  it('Remove returns the attach button and focus to it', async () => {
+    mount()
+    await userEvent.upload(screen.getByTestId('pdf-input'), pdf())
+    await userEvent.click(await screen.findByRole('button', { name: /Remove/ }))
+    const button = await screen.findByRole('button', { name: 'Choose a PDF' })
+    await waitFor(() => expect(document.activeElement).toBe(button))
+  })
+
+  it('shows a readable reason for a rejected PDF, never a raw error', async () => {
+    mount()
+    await userEvent.upload(screen.getByTestId('pdf-input'), pdf('unsafe-form.pdf'))
+    const refusal = await screen.findByTestId('pdf-refusal')
+    expect(refusal.textContent).toMatch(/active content/)
+    expect(refusal.textContent).not.toMatch(/422|Request failed|axios/i)
+    expect(screen.queryByTestId('attachment-chip')).toBeNull()
+    expect(screen.getByTestId('composer-live').textContent).toMatch(/active content/)
+  })
+
+  it('a too-large PDF names the cap', async () => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(axiosError(413))
+    mount()
+    await userEvent.upload(screen.getByTestId('pdf-input'), pdf('big.pdf', 10))
+    expect((await screen.findByTestId('pdf-refusal')).textContent).toMatch(/too large.*20 MB/)
+  })
+
+  it('is not rendered when the document kind is unavailable', () => {
+    mount({ documentsAvailable: false })
+    expect(screen.queryByRole('button', { name: /PDF/ })).toBeNull()
+    expect(screen.queryByTestId('pdf-attachment')).toBeNull()
+  })
+})
+
+describe('accessibility', () => {
+  it('has no serious or critical axe findings (new, returned and locked sheets)', async () => {
+    const fresh = mount()
+    expect(await seriousAxeViolations(fresh.container)).toEqual([])
+    fresh.unmount()
+    const returned = mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, publishPanel: <button type="button">Release</button> })
+    expect(await seriousAxeViolations(returned.container)).toEqual([])
+    returned.unmount()
+    const locked = mount({ initialRelease: MOCK_PUBLISHED_RELEASE_AUTHOR })
+    expect(await seriousAxeViolations(locked.container)).toEqual([])
+  })
+
+  it('the status line is text, not colour only, and is not itself a live region', () => {
+    mount()
+    const status = screen.getByTestId('autosave-status')
+    expect(status.textContent?.length).toBeGreaterThan(0)
+    expect(status.closest('[aria-live]')).toBeNull()
+  })
+})
