@@ -465,7 +465,7 @@ public sealed partial class ReleaseAuthorService
         var created = await _funnel.CreateDraftAsync(Write(withoutDocument, org.OutletId.ToString(), version: 0), caller, cancellationToken);
         if (created.Outcome != ContentPublishOutcome.Ok || created.Item is not { } item)
         {
-            return await FailedAsync(created, WriteDisposition.RolledBack, cancellationToken);
+            return await FailedAsync(releaseId: null, created, WriteDisposition.RolledBack, cancellationToken);
         }
 
         if (document.MediaId is not null)
@@ -474,7 +474,7 @@ public sealed partial class ReleaseAuthorService
                 Guid.Parse(item.Id), Write(fields, outletId: string.Empty, item.Version), caller, options: null, cancellationToken);
             if (attached.Outcome != ContentPublishOutcome.Ok || attached.Item is not { } withDocument)
             {
-                return await FailedAsync(attached, WriteDisposition.RolledBack, cancellationToken);
+                return await FailedAsync(releaseId: null, attached, WriteDisposition.RolledBack, cancellationToken);
             }
 
             item = withDocument;
@@ -563,7 +563,7 @@ public sealed partial class ReleaseAuthorService
         var result = await _funnel.UpdateDraftAsync(release.Item.Id, prepared.Write!, Caller(humanId), options, cancellationToken);
         if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } updated)
         {
-            return await FailedAsync(result, cancellationToken);
+            return await FailedAsync(release.Item.Id, result, cancellationToken);
         }
 
         return await ToAuthorAsync(updated, cancellationToken) is { } dto
@@ -707,7 +707,7 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(await ToAuthorAsync(now, cancellationToken), [DeleteDraftOnlyMessage]);
         }
 
-        return await FailedAsync(result, cancellationToken);
+        return await FailedAsync(release.Item.Id, result, cancellationToken);
     }
 
     /// <summary>
@@ -719,7 +719,11 @@ public sealed partial class ReleaseAuthorService
     /// <param name="id">The release id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The current author view, or null.</returns>
-    public async Task<ReleaseAuthorDto?> CurrentAuthorViewAsync(Guid id, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// This does NOT check org membership: the caller must already have resolved the release for this human through
+    /// <see cref="ResolveReleaseAsync"/> (the org check). It only narrows by exercise scope and participant origin.
+    /// </remarks>
+    internal async Task<ReleaseAuthorDto?> CurrentAuthorViewAsync(Guid id, CancellationToken cancellationToken = default)
     {
         if (Scope() is not { } exerciseId)
         {
@@ -959,12 +963,17 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>A funnel refusal as the author result (a 409 carries the release as it is now, as the author sees it).</summary>
-    private Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(ContentPublishResult result, CancellationToken cancellationToken) =>
-        FailedAsync(result, WriteDisposition.SavedByTheFunnel, cancellationToken);
+    private Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(
+        Guid releaseId, ContentPublishResult result, CancellationToken cancellationToken) =>
+        FailedAsync(releaseId, result, WriteDisposition.SavedByTheFunnel, cancellationToken);
 
-    /// <summary>A funnel refusal as the author result; <paramref name="disposition"/> says what became of the write.</summary>
+    /// <summary>
+    /// A funnel refusal as the author result; <paramref name="disposition"/> says what became of the write. A 409 re-reads
+    /// the known <paramref name="releaseId"/> (null only for a create, whose conflict is rolled back and never shown), so a
+    /// conflict the funnel answered without an item still carries the release as it is now.
+    /// </summary>
     private async Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(
-        ContentPublishResult result, WriteDisposition disposition, CancellationToken cancellationToken)
+        Guid? releaseId, ContentPublishResult result, WriteDisposition disposition, CancellationToken cancellationToken)
     {
         switch (result.Outcome)
         {
@@ -975,9 +984,7 @@ public sealed partial class ReleaseAuthorService
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
-                var current = result.Item is { } item && Guid.TryParse(item.Id, out var itemId)
-                    ? await CurrentAuthorViewAsync(itemId, cancellationToken)
-                    : null;
+                var current = releaseId is { } known ? await CurrentAuthorViewAsync(known, cancellationToken) : null;
                 return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, result.Errors);
             case ContentPublishOutcome.Invalid:
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, [.. result.Errors]);
