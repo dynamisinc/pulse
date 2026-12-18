@@ -62,6 +62,7 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `Revise_CorrectionAndSilentRewriteAreStaffLevers_400_AndADraftIs409` (AC-5, AC-8)
 - `CrossPostPreview_IsF06sLinkCard_PlusTheHandle_EvenForADraft_AndOnlyForOrgMembers` (AC-7)
 - `EveryVerb_IsTheOne404_ForAnUnknownOtherOrgOrOtherExerciseRelease_And401WithoutScope` (AC-10, fails closed)
+- `EveryVerb_IsTheOne404_ForAStaffOrInjectRelease_FiledAsTheOrg` (AC-10; story 04's participant-origin-only rule, draft and published)
 - `Responses_NeverCarryStaffFields` (AC-9, serialized-JSON leak test)
 
 The R-P1 list test (`Schedule_IsScheduledViaTheFunnel_…`) checks the channel-wide list, the org's newsroom
@@ -73,6 +74,13 @@ Concurrency (Gate-1 W-1), `ReleasePublishConcurrencyTests` (AC-8):
 - `Publish_AGateThatClearsTheTracker_StillCannotLetAnInterleavedSaveThrough`
 - `Schedule_AnOrgMateSaveDuringTheGate_Is409_AndNothingIsScheduled`
 - `Unschedule_AnOrgMateSaveJustBeforeTheFunnelCall_Is409_AndTheEmbargoStands`
+
+Committed but unshown (Gate-1 W-2), `ReleasePublishUnprojectedTests` (AC-1, AC-3, AC-4, AC-5):
+
+- `ACommittedVerb_ThatNoLongerProjects_Is500_NotA404_AndTheChangeStands` (publish, schedule, unschedule, revise)
+- `AFunnelOkWithoutAnItem_Is500_NotA404`
+- `ARevisePreparationRefusal_MapsOutcomeByOutcome`
+- `ARevisePreparationRefusal_ReachesTheCaller_AsItsOwnStatus`
 
 Funnel seams (Gate-1 W-4, the sign-off condition), `src/Pulse.WebApi.Tests/Features/Channels/Publish/FunnelReleaseSeamTests.cs`:
 
@@ -89,6 +97,7 @@ Wiring and sweeps:
 - `PressCompositionRootWiringTests.ProgramCs_RegistersTheReleaseKind_AndResolvesTheSeamDefaults` (publish service, the three story 06 seam defaults)
 - `PressCompositionRootWiringTests.ProgramCs_MapsThePressRoutes_Once` (the five new routes; still no retract route, AC-9)
 - `PressCompositionRootWiringTests.AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate`
+- `PressCompositionRootWiringTests.ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit` (create, autosave and revise; Gate-1 W-3)
 - `RoleMatrixTests` rows for the five new `POST /api/press/releases/{id:guid}/…` routes (`ParticipantSim`)
 - `ParticipantWriteRouteCoverageTests` (every new route carries `RefuseWhenWritesPaused`)
 
@@ -104,8 +113,11 @@ Docker only (`[RequiresDockerFact]`, real `Program` + SQL), `ReleasePublishEndpo
 **Routes** (`PressEndpoints.MapPress()`, all on the write group: press session filter → `RequireChannelEnabled("press")` →
 `DenyReadOnlySessions()` → `RefuseWhenWritesPaused()` → the shared `press-write` token bucket, 30 burst / 1 per second):
 `POST /api/press/releases/{id:guid}/publish | schedule | unschedule | revise | crosspost-preview`. 404 is bare. 400 and 409
-are ProblemDetails with `errors`; a 409 also carries `item` (the current `ReleaseAuthorDto`). 202 means the approval gate
-held the release (story 06). Requests and the response (`ReleaseActionResultDto { release, pairedPost, approvalId,
+are ProblemDetails with `errors`; a 409 also carries `item` (the current `ReleaseAuthorDto`), built by the same helper as
+story 04's author routes. 202 means the approval gate held the release (story 06). A 500 is detail-free: a gate fault
+(nothing changed) or a change that committed but cannot be projected (Gate-1 W-2; never a 404, which would say the release
+is gone). Revise carries the composer's full fields, so it has story 04's 2 MiB `MaxReleaseRequestBodyBytes` limit
+(Gate-1 W-3). Requests and the response (`ReleaseActionResultDto { release, pairedPost, approvalId,
 approversNotified }`) are in `Features/Press/Publishing/ReleasePublishDtos.cs`.
 
 **Confirmation and version.** `confirmed: true` is required on publish, schedule and unschedule (400 otherwise).
@@ -179,7 +191,8 @@ TryAdd in `AddPress()`):
 `ParticipantContentProjector.ToLinkPreviewAsync` plus `handle` (the newsroom's paired persona, `@`-prefixed). It works for a
 draft and is a 404 for anyone outside the org.
 
-**Merge note (story 04 folds).** Every verb inherits `ResolveReleaseAsync`, so the coming participant-origin-only rule
-applies here automatically. `UpdateAsync`'s body moved into `PrepareEditAsync`, so the story 04 fold that refuses PUT on a
-scheduled release will need a small manual merge in `UpdateAsync`. That check belongs in `UpdateAsync`, not in
-`PrepareEditAsync`, because revise only ever runs on a published release.
+**Merge of story 04's final head (91afafe6, PR #984).** Every verb inherits `ResolveReleaseAsync`, so story 04's
+participant-origin-only rule applies here (pinned by `EveryVerb_IsTheOne404_ForAStaffOrInjectRelease_FiledAsTheOrg`). Story
+04's draft-only check sits in `UpdateAsync`, before `PrepareEditAsync`, which stays state-agnostic because revise runs on
+published releases. `UpdateAsync` keeps story 04's `Unprojected(updated.Id, committedCreate: false)` tail. Revise maps a
+`PrepareEditAsync` refusal outcome by outcome (400, 409 with `item`, 404, 401, else 500).
