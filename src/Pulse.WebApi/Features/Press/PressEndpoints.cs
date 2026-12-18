@@ -197,19 +197,20 @@ public static class PressEndpoints
 
     /// <summary>
     /// Story 05 (#741): the publish verbs and the cross-post preview, all on the write group (read-only sessions refused,
-    /// paused world refused, the press write rate limit). The preview writes nothing, but it is a POST from the composer and
-    /// a paused world cannot publish either, so it follows the write rules (#661 coverage). Every verb answers
+    /// paused world refused) under their own <c>press-confirm</c> rate limit, so autosave traffic on <c>press-write</c> can
+    /// never 429 a publish (cold review S-3). The preview writes nothing, but it is a POST from the composer and a paused
+    /// world cannot publish either, so it follows the write rules (#661 coverage). Every verb answers
     /// <see cref="ReleaseActionResultDto"/>; 202 is a hold by the approval gate (story 06).
     /// </summary>
     private static void MapPublishing(RouteGroupBuilder writes)
     {
-        writes.MapPost(PublishRoute, PublishAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
-        writes.MapPost(ScheduleRoute, ScheduleAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
-        writes.MapPost(UnscheduleRoute, UnscheduleAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(PublishRoute, PublishAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
+        writes.MapPost(ScheduleRoute, ScheduleAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
+        writes.MapPost(UnscheduleRoute, UnscheduleAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
         writes.MapPost(ReviseRoute, ReviseAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
-            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
-        writes.MapPost(CrossPostPreviewRoute, PreviewCrossPostAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+            .RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
+        writes.MapPost(CrossPostPreviewRoute, PreviewCrossPostAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
     }
 
     private static async Task<IResult> PublishAsync(

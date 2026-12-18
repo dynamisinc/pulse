@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Press;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -81,6 +82,61 @@ public sealed class PressCompositionRootWiringTests
                 "POST /api/press/releases/{id:guid}/crosspost-preview",
             ],
             "stories 04 and 05's routes are mapped exactly once, and there is no participant retract route (Q6)");
+    }
+
+    [Fact]
+    public void ProgramCs_TheConfirmVerbs_HaveTheirOwnRateLimit_SeparateFromTheAutosave()
+    {
+        // Story 05 cold review S-3: autosave traffic on press-write can never 429 a publish.
+        using var factory = new WiringProbeFactory();
+
+        var policies = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith(PressEndpoints.ReleasesRoute, StringComparison.Ordinal) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(m => (
+                Route: $"{m} {e.RoutePattern.RawText}",
+                Policy: e.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName)))
+            .Where(r => !r.Route.StartsWith("GET ", StringComparison.Ordinal))
+            .ToDictionary(r => r.Route, r => r.Policy);
+
+        policies.Should().BeEquivalentTo(new Dictionary<string, string?>
+        {
+            ["POST /api/press/releases"] = PressWriteRateLimiterPolicy.PolicyName,
+            ["PUT /api/press/releases/{id:guid}"] = PressWriteRateLimiterPolicy.PolicyName,
+            ["DELETE /api/press/releases/{id:guid}"] = PressWriteRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/publish"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/schedule"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/unschedule"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/revise"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/crosspost-preview"] = PressConfirmRateLimiterPolicy.PolicyName,
+        });
+        PressConfirmRateLimiterPolicy.PolicyName.Should().NotBe(PressWriteRateLimiterPolicy.PolicyName);
+
+        // Both policies are registered by name (AddPolicy<TKey, TPolicy> keeps them in the options' unactivated map until
+        // the middleware activates them); a missing one would throw on the first request instead.
+        var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>>().Value;
+        var registered = new[] { "PolicyMap", "UnactivatedPolicyMap" }
+            .Select(name => typeof(Microsoft.AspNetCore.RateLimiting.RateLimiterOptions)
+                .GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(options))
+            .OfType<System.Collections.IDictionary>()
+            .SelectMany(map => map.Keys.Cast<string>())
+            .ToList();
+        registered.Should().Contain([PressWriteRateLimiterPolicy.PolicyName, PressConfirmRateLimiterPolicy.PolicyName]);
+    }
+
+    [Fact]
+    public void PressConfirmRateLimiterPolicy_AdmitsASmallBurstPerAccount_ThenRefuses()
+    {
+        var policy = new PressConfirmRateLimiterPolicy();
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+
+        using var limiter = policy.GetPartition(context).Factory(policy.GetPartition(context).PartitionKey);
+        var leases = Enumerable.Range(0, PressConfirmRateLimiterPolicy.TokenLimit).Select(_ => limiter.AttemptAcquire()).ToList();
+
+        leases.Should().OnlyContain(lease => lease.IsAcquired, "a human confirming a few releases back to back is admitted");
+        limiter.AttemptAcquire().IsAcquired.Should().BeFalse("then the bucket is empty");
+        policy.OnRejected.Should().NotBeNull("a rejection is the press 429 with Retry-After");
+        leases.ForEach(lease => lease.Dispose());
     }
 
     [Fact]

@@ -53,7 +53,12 @@ public static class PressServiceCollectionExtensions
         {
             services.AddScoped<ReleaseAuthorService>();
             services.AddRateLimiter(options =>
-                options.AddPolicy<string, PressWriteRateLimiterPolicy>(PressWriteRateLimiterPolicy.PolicyName));
+            {
+                options.AddPolicy<string, PressWriteRateLimiterPolicy>(PressWriteRateLimiterPolicy.PolicyName);
+
+                // Story 05: the confirm verbs have their own bucket, so autosave traffic can never 429 a publish.
+                options.AddPolicy<string, PressConfirmRateLimiterPolicy>(PressConfirmRateLimiterPolicy.PolicyName);
+            });
         }
 
         // Story 05: the publish verbs, and the story 06 seams they call (approval settings, approver notices, the audit
