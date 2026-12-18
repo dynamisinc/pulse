@@ -64,3 +64,19 @@ Fixed on the same branch, in new commits:
 - **S-002** a cleared alt on a saved image re-sends its saved alt in `images` (held, not erased). **S-003** headline and dateline in the 44px coarse block. **S-004** alt prompt linked by `aria-describedby`. **S-005** inline styles moved to CSS modules. **S-006** not applied: the shared `LiveRegionAnnouncer` announces "N new stories" arrival counts and cannot carry free text, so the composer keeps its two small polite regions. **S-001** waits for story 04's contract merge; a TODO marks the stand-in in `data/pressApi.ts`.
 - **B-1** a logo that fails to load falls back to the monogram. **B-2** root cause is foundation: `SkinScope` mounts a FUNCTION theme and the participant shell has no outer MUI `ThemeProvider` (`BrandThemeProvider` is a CSS-variable scope), so MUI warns; Social never does because it mounts its own provider first, and any outlet skin directly under the shell (news too) would. Press-side fix: `skin/OuterThemeRoot.tsx` mounts a bare `createTheme()` above the press subtree. Foundation files untouched; a proper fix belongs in `SkinScope` (use an object theme when `parent?.outerTheme` is absent). **B-3** the toolbar is one scrollable row on a phone and wraps from 640px.
 
+
+## Cold review fold (12/18)
+
+Folded from the cold Sonnet review at `32fc4522`.
+
+- **W-1** A 409 is read as story 04 sends it: ProblemDetails with the release under `item` (a bare DTO is still read). The mock answers in the same shape. A 409 with no readable copy still pauses in `conflict` (never an endless retry); the prompt offers "Try loading their version again".
+- **W-2** 408 / 423 / 429 / 503 are transient: state `error` with accurate copy (not "refused"), retried on the next edit, plus one timed retry when the server sent `Retry-After` (capped at 30 s).
+- **W-3 / W-7** In-app navigation away from a sheet whose text is not on the server (failed, refused or conflicting save, or an image held for want of alt text) asks first (Stay / Leave anyway). Data router only; the draft's own first-save address change is never blocked.
+- **W-4** The `pagehide` save is a `fetch` with `keepalive` and the shared client's base URL and bearer token. Best effort: no response is read, no 401 refresh, and browsers cap a keepalive body (about 64 KB). The `beforeunload` warning remains the net.
+- **W-5** `flush()` loops until no save is in flight, so overlapping flushes return the latest release.
+- **W-6** Inputs are 16px or more on touch screens; placeholders raised to meet 4.5:1 (headline is large text, 3:1).
+- **W-7** The alt input is described by its prompt until it has text.
+- **S-1** An explicit "no contact" survives a reload (`NO_CONTACT`).
+- **S-3** Drop is ignored while an upload is in progress. Image order across `images` / `imageMediaIds` is the server's; not fixed here.
+- **S-4** Autosave callbacks and the hook result are memoized; the outer theme is a module constant.
+- **S-2 (known gap)** There is no idempotency key: a create retried after a lost response can duplicate the draft. Needs a story 04 contract change.
