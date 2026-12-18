@@ -145,8 +145,24 @@ internal static class WeatherKindSupport
     /// <param name="id">The candidate content id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The host-relative permalink, or null.</returns>
-    public static async Task<string?> PublishedProductPermalinkAsync(
-        PayloadValidationContext context, Guid id, CancellationToken cancellationToken)
+    public static Task<string?> PublishedProductPermalinkAsync(
+        PayloadValidationContext context, Guid id, CancellationToken cancellationToken) =>
+        ProductPermalinkAsync(context, id, ChannelVocabulary.StatusPublished, cancellationToken);
+
+    /// <summary>
+    /// The permalink a SCHEDULED <c>weather_product</c> in the resolved exercise will publish under (its current slug), or null
+    /// when there is none with that id (story 15: a draft or scheduled superseder may name a scheduled product).
+    /// </summary>
+    /// <param name="context">The validation context.</param>
+    /// <param name="id">The candidate content id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The host-relative permalink, or null.</returns>
+    public static Task<string?> ScheduledProductPermalinkAsync(
+        PayloadValidationContext context, Guid id, CancellationToken cancellationToken) =>
+        ProductPermalinkAsync(context, id, ChannelVocabulary.StatusScheduled, cancellationToken);
+
+    private static async Task<string?> ProductPermalinkAsync(
+        PayloadValidationContext context, Guid id, string status, CancellationToken cancellationToken)
     {
         var db = context.Db;
         var row = await (
@@ -154,7 +170,7 @@ internal static class WeatherKindSupport
                 where c.Id == id && c.ExerciseId == context.ExerciseId
                       && c.ChannelId == ChannelVocabulary.Weather
                       && c.Kind == ChannelVocabulary.KindWeatherProduct
-                      && c.Status == ChannelVocabulary.StatusPublished
+                      && c.Status == status
                 join o in db.Outlets on new { Id = c.OutletId, c.ExerciseId } equals new { o.Id, o.ExerciseId }
                 select new { OutletSlug = o.Slug, c.Slug })
             .FirstOrDefaultAsync(cancellationToken);
