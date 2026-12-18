@@ -66,7 +66,12 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), under
 - `ReleaseAuthorServiceTests.TheAuthorDto_OnTheWire_CarriesNoStaffField_InAnyState` (AC-5, the serialized-JSON leak test over
   draft, scheduled, published and retracted, checking keys at every depth; Gate 1 W-5)
 - `ReleaseAuthorServiceTests.Create_AWordPaste_IsRenamedThenSanitized` (AC-6, the sanitizer corpus)
-- `ReleaseAuthorUnprojectedTests.*` (a committed write that no longer projects is a 500, not a 404; cold review S-3)
+- `ReleaseAuthorUnprojectedTests.*` (a committed write that no longer projects is a 500, not a 404; a committed create names its
+  id, a rolled-back one does not; cold review S-3, re-review W-1)
+- `PressEndpointsResultMappingTests.*` (the 500 mapping: no detail, no refusal extensions; the committed create's `id` extension
+  and `Location` header; re-review S-3c)
+- `ReleaseAuthorServiceTests.List_OverTheCandidateCap_ReturnsExactlyTheNewest100_InOrder_AndTheStateFilterApplies` (re-review S-3b)
+- `SoftDeleteOptionsTests.ARealRace_TheItemChangesAfterTheFunnelLoadedIt_IsAConflict_AndNothingIsDeleted` (re-review S-3a)
 - `PressParticipantSessionTests.*` (AC-10: 401/403 gate; AC-6: the Word renamer theory)
 - `DraftUpdateOptionsTests.*` and `SoftDeleteOptionsTests.*` in `Features/Channels/Publish/` (the foundation opt-ins; the
   default path is unchanged)
@@ -205,6 +210,18 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
   (`PressEndpoints.MaxReleaseRequestBodyBytes`; the funnel caps the body at 400,000 characters, so up to 3 UTF-8 bytes per
   character plus JSON overhead fits). Kestrel answers 413 above it. TestServer does not enforce body limits, so the test pins
   the route metadata rather than a live 413.
+
+**Re-review fold (12/18).**
+- W-1, **for story 07:** a create that COMMITTED but whose release cannot be shown answers 500 (ProblemDetails, no `detail`)
+  with an `id` extension naming the new release and a `Location: /api/press/releases/{id}` header. The composer must not
+  retry the POST (each retry would file another draft); it adopts the id and continues with PUT. A 500 without `id` (a
+  create refused before its commit, rolled back on SQL, or a failed update) offers nothing to adopt. Documented on
+  `ReleaseAuthorResult.CommittedId`, `PressEndpoints.CommittedIdExtension` and `ReleaseWriteRequest` in `types.ts`.
+- S-1: the log now says what happened: a create that ends without an item inside its transaction is logged as rolled back;
+  a create that cannot be shown after the commit is logged as committed; an update the funnel saved is logged as saved.
+- S-2: the list breaks scenario-time ties by the server wall clock, then the id (ordering only, never shown; COR-053).
+- S-3: a real delete race on the in-memory provider (the funnel's tracked item goes stale, the save loses on the concurrency
+  token, nothing is deleted), the list over its 200-row candidate cap, and the 500 HTTP mapping.
 
 **Open items.**
 - If staff disable an org's newsroom, the org leaves `GET /api/press/orgs` and the list, but its releases stay reachable by id
