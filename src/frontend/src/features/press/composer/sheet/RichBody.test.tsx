@@ -17,7 +17,9 @@ installProseMirrorPolyfills()
 function mount(initialHtml = '', editable = true) {
   const onChange = vi.fn<(html: string) => void>()
   const onBlur = vi.fn()
-  const view = render(<RichBody initialHtml={initialHtml} editable={editable} onChange={onChange} onBlur={onBlur} />)
+  const view = render(
+    <RichBody initialHtml={initialHtml} editable={editable} onChange={onChange} onBlur={onBlur} />,
+  )
   const dom = screen.getByTestId('release-body-editable') as HTMLElement & { editor: Editor }
   return { ...view, onChange, onBlur, editor: dom.editor, dom }
 }

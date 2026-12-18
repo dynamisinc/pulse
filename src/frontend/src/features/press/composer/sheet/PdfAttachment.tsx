@@ -34,7 +34,9 @@ export interface PdfAttachmentProps {
   readonly disabled?: boolean
 }
 
-export function PdfAttachment({ document, onChange, onAnnounce, disabled = false }: PdfAttachmentProps) {
+export function PdfAttachment(
+  { document, onChange, onAnnounce, disabled = false }: PdfAttachmentProps,
+) {
   const upload = usePressDocumentUpload()
   const inputRef = useRef<HTMLInputElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -99,7 +101,7 @@ export function PdfAttachment({ document, onChange, onAnnounce, disabled = false
                   onAnnounce(`Removed ${document.fileName}.`)
                 }}
               />
-              {/* Replace reuses one hidden input; the button is not shown while a file is attached. */}
+              {/* Replace reuses one hidden input; no button is shown while a file is attached. */}
               <input
                 ref={inputRef}
                 type="file"
@@ -116,7 +118,14 @@ export function PdfAttachment({ document, onChange, onAnnounce, disabled = false
               />
             </>
           )
-          : <AttachPdfButton onPick={pick} inputRef={inputRef} buttonRef={buttonRef} disabled={disabled} />}
+          : (
+            <AttachPdfButton
+              onPick={pick}
+              inputRef={inputRef}
+              buttonRef={buttonRef}
+              disabled={disabled}
+            />
+          )}
       {refusal !== null
         ? (
           <p className={styles.uploadError} data-testid="pdf-refusal">

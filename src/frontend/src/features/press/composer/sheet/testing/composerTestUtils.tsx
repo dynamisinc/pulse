@@ -36,7 +36,9 @@ export function installComposerHarness(): void {
 }
 
 export function renderWithProviders(ui: ReactNode, path = '/press/compose') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   const result = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>

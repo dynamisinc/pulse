@@ -57,7 +57,10 @@ describe('draftModel', () => {
     const release = {
       ...MOCK_RETURNED_RELEASE_AUTHOR,
       orgPersonaId: MOCK_KESTREL_ORG.personaId,
-      payload: { ...MOCK_RETURNED_RELEASE_AUTHOR.payload, contact: MOCK_KESTREL_ORG.letterhead.defaultContact },
+      payload: {
+        ...MOCK_RETURNED_RELEASE_AUTHOR.payload,
+        contact: MOCK_KESTREL_ORG.letterhead.defaultContact,
+      },
     }
     const fields = fieldsFromRelease(release, MOCK_KESTREL_ORG)
     expect(fields.contactOverride).toBeNull()

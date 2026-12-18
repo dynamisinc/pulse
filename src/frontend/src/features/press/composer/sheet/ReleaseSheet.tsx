@@ -79,6 +79,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
   const headlineErrorId = useId()
   const [touched, setTouched] = useState(false)
   const [editingContact, setEditingContact] = useState(false)
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null)
 
   // The headline grows with its text (a long headline wraps; it never scrolls sideways).
   useEffect(() => {
@@ -90,7 +91,9 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
 
   const contact = effectiveContact(fields, org)
   const logo = org.letterhead.logo
-  const logoSrc = logo === null ? undefined : resolveSafeMediaUrl(logo.url)
+  const logoSrc = logo === null || logo.url === failedLogoUrl
+    ? undefined
+    : resolveSafeMediaUrl(logo.url)
   const showReason = touched && blockedReason !== null
 
   const setContactField = (key: keyof ReleaseContactDto, value: string) => {
@@ -103,11 +106,22 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
     <article className={styles.paper} data-testid="release-sheet">
       <header className={styles.letterhead}>
         {logoSrc !== undefined
-          ? <img className={styles.logo} src={logoSrc} alt="" />
+          ? (
+            // Decorative: the org name sits beside it as text. A logo that fails to load falls
+            // back to the monogram, never a broken-image box.
+            <img
+              className={styles.logo}
+              src={logoSrc}
+              alt=""
+              onError={() => setFailedLogoUrl(logo?.url ?? null)}
+            />
+          )
           : <span className={styles.monogram} aria-hidden="true">{monogramOf(org.name)}</span>}
-        <div style={{ minWidth: 0 }}>
+        <div className={styles.shrinkable}>
           <h1 className={styles.orgName}>{org.name}</h1>
-          {org.letterhead.address !== null ? <p className={styles.address}>{org.letterhead.address}</p> : null}
+          {org.letterhead.address !== null
+            ? <p className={styles.address}>{org.letterhead.address}</p>
+            : null}
         </div>
       </header>
 
@@ -162,12 +176,30 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         )
         : null}
 
-      <RichBody key={bodyKey} initialHtml={initialBodyHtml} editable={!locked} onChange={onBody} onBlur={onBlurSave} />
+      <RichBody
+        key={bodyKey}
+        initialHtml={initialBodyHtml}
+        editable={!locked}
+        onChange={onBody}
+        onBlur={onBlurSave}
+      />
 
       {documentsAvailable
-        ? <PdfAttachment document={fields.document} onChange={onDocument} onAnnounce={onAnnounce} disabled={locked} />
+        ? (
+          <PdfAttachment
+            document={fields.document}
+            onChange={onDocument}
+            onAnnounce={onAnnounce}
+            disabled={locked}
+          />
+        )
         : null}
-      <ImageAttach images={fields.images} onChange={onImages} onAnnounce={onAnnounce} disabled={locked} />
+      <ImageAttach
+        images={fields.images}
+        onChange={onImages}
+        onAnnounce={onAnnounce}
+        disabled={locked}
+      />
 
       {headlineOnlyNote !== null
         ? (
@@ -187,8 +219,12 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
                 <p className={styles.contactName}>
                   {contact.name}{contact.title !== null ? `, ${contact.title}` : ''}
                 </p>
-                {contact.phone !== null ? <p className={styles.contactLine}>{contact.phone}</p> : null}
-                {contact.email !== null ? <p className={styles.contactLine}>{contact.email}</p> : null}
+                {contact.phone !== null
+                  ? <p className={styles.contactLine}>{contact.phone}</p>
+                  : null}
+                {contact.email !== null
+                  ? <p className={styles.contactLine}>{contact.email}</p>
+                  : null}
               </>
             )
             : <p className={styles.contactLine}>No media contact on this release.</p>}

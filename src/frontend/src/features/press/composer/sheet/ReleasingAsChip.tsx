@@ -31,9 +31,13 @@ export interface ReleasingAsChipProps {
   readonly onSelect: (org: ReleaseOrgDto) => void
   /** Locks the swap (a locked release keeps its org). */
   readonly disabled?: boolean
+  /** A short reason shown beside the read-only text (why the org cannot change). */
+  readonly fixedReason?: string | undefined
 }
 
-export function ReleasingAsChip({ orgs, current, onSelect, disabled = false }: ReleasingAsChipProps) {
+export function ReleasingAsChip(
+  { orgs, current, onSelect, disabled = false, fixedReason }: ReleasingAsChipProps,
+) {
   const [open, setOpen] = useState(false)
   const menuId = useId()
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -46,7 +50,9 @@ export function ReleasingAsChip({ orgs, current, onSelect, disabled = false }: R
     ;(checked ?? items?.[0])?.focus()
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target
-      if (target instanceof Node && !menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) {
+      if (!(target instanceof Node)) return
+      const inside = menuRef.current?.contains(target) || buttonRef.current?.contains(target)
+      if (!inside) {
         setOpen(false)
       }
     }
@@ -56,9 +62,14 @@ export function ReleasingAsChip({ orgs, current, onSelect, disabled = false }: R
 
   if (orgs.length <= 1 || disabled) {
     return (
-      <p className={styles.releasingAs} data-testid="releasing-as">
-        Releasing as&nbsp;<strong>{current.name}</strong>
-      </p>
+      <div>
+        <p className={styles.releasingAs} data-testid="releasing-as">
+          Releasing as&nbsp;<strong>{current.name}</strong>
+        </p>
+        {fixedReason !== undefined && orgs.length > 1
+          ? <p className={styles.fixedReason} data-testid="releasing-as-reason">{fixedReason}</p>
+          : null}
+      </div>
     )
   }
 
@@ -131,7 +142,7 @@ export function ReleasingAsChip({ orgs, current, onSelect, disabled = false }: R
                       close()
                     }}
                   >
-                    <span style={{ flex: 1, minWidth: 0 }}>
+                    <span className={styles.grow}>
                       <strong>{org.name}</strong>
                       <span className={styles.menuMeta}>{org.handle}</span>
                     </span>

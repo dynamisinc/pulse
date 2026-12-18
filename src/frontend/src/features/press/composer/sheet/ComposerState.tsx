@@ -21,7 +21,12 @@ export interface ComposerStateProps {
   readonly onRetry?: () => void
 }
 
-const COPY: Readonly<Record<ComposerStateKind, { readonly title: string, readonly text: string }>> = {
+interface StateCopy {
+  readonly title: string
+  readonly text: string
+}
+
+const COPY: Readonly<Record<ComposerStateKind, StateCopy>> = {
   loading: { title: 'Opening the release sheet', text: 'One moment.' },
   readOnly: {
     title: 'Releases are written by press officers',
@@ -52,7 +57,7 @@ export function ComposerState({ kind, onRetry }: ComposerStateProps) {
           <h1 className={styles.stateTitle}>{copy.title}</h1>
           <p className={styles.stateText}>{copy.text}</p>
           {kind === 'error' && onRetry !== undefined
-            ? <button type="button" className={styles.pill} style={{ marginTop: 12 }} onClick={onRetry}>Try again</button>
+            ? <button type="button" className={`${styles.pill} ${styles.retryRow}`} onClick={onRetry}>Try again</button>
             : null}
         </section>
       </div>

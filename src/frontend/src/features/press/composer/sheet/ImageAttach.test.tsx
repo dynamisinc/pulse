@@ -80,12 +80,23 @@ describe('what the sheet sends for images (story 04 contract: `images` with alt)
     expect(body.imageMediaIds).toEqual([])
   })
 
+  it('S-002: a cleared alt on a saved image keeps its saved alt (held), never erased or dropped', () => {
+    const body = toWriteRequest(
+      fields([image({ mediaId: 'old', alt: '' })]),
+      MOCK_KESTREL_ORG,
+      3,
+      new Map([['old', 'A saved map']]),
+    )
+    expect(body.images).toEqual([{ mediaId: 'old', alt: 'A saved map' }])
+    expect(body.imageMediaIds).toEqual([])
+  })
+
   it('keeps an undescribed image the server already holds in imageMediaIds, and holds back a new one', () => {
     const body = toWriteRequest(
       fields([image({ mediaId: 'old' }), image({ mediaId: 'new' })]),
       MOCK_KESTREL_ORG,
       3,
-      new Set(['old']),
+      new Map([['old', '']]),
     )
     expect(body.imageMediaIds).toEqual(['old'])
     expect(body.images).toEqual([])

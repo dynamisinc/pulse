@@ -224,7 +224,10 @@
 
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
+  /* A phone gets ONE compact, scrollable row (never two); a tablet and up wraps again. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 2px;
   padding: 4px;
   background: var(--pulse-skin-surface, #f5f6f7);
@@ -232,6 +235,7 @@
 }
 
 .tool {
+  flex: none;
   min-width: 36px;
   min-height: 36px;
   padding: 0 8px;
@@ -743,7 +747,9 @@ button.releasingAs {
   .releasingAs,
   .linkInput,
   .altInput,
-  .contactField {
+  .contactField,
+  .plainInput,
+  .headline {
     min-height: 44px;
   }
 
@@ -754,6 +760,11 @@ button.releasingAs {
 
 /* A tablet and up: more air on the sheet. */
 @media (min-width: 640px) {
+  .toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
   .ground {
     padding: 20px 20px 32px;
   }
@@ -802,4 +813,39 @@ button.releasingAs {
     border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
     box-shadow: 0 12px 34px rgba(34, 48, 60, 0.12);
   }
+}
+
+/* ---- small layout helpers (kept out of inline styles) ---- */
+
+.shrinkable {
+  min-width: 0;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.retryRow {
+  margin-top: 12px;
+}
+
+.conflictLead {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+}
+
+.conflictTheirs {
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+}
+
+.fixedReason {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  opacity: 0.8;
 }

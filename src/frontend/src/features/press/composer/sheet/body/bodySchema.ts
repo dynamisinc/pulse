@@ -38,10 +38,15 @@ export function isAllowedHref(value: string): boolean {
   // Whitespace or a control character inside is how a scheme gets smuggled past a prefix test.
   // eslint-disable-next-line no-control-regex
   if (href === '' || /[\u0000-\u0020\u007f-\u009f]/.test(href)) return false
-  return /^https?:\/\/[^/?#]+/i.test(href) || /^mailto:[^\s]+/i.test(href) || isHostRelativePath(href)
+  return /^https?:\/\/[^/?#]+/i.test(href)
+      || /^mailto:[^\s]+/i.test(href)
+      || isHostRelativePath(href)
 }
 
-/** A host-relative path: a single leading `/`, no `//` start, no `://`, no backslash, no control char. */
+/**
+ * A host-relative path: a single leading `/`, no `//` start, no `://`, no backslash, no control
+ * char.
+ */
 export function isHostRelativePath(href: string): boolean {
   if (!href.startsWith('/') || href.startsWith('//') || href.includes('://')) return false
   // eslint-disable-next-line no-control-regex
@@ -149,7 +154,8 @@ export function cleanPastedHtml(html: string): string {
   doc.querySelectorAll('style, script, meta, link, title, xml').forEach(node => node.remove())
   convertWordLists(doc)
   // The server maps Word's `<h1>` to `<h2>` (the profile starts at h2); map it here too so the
-  // sheet shows what will be kept. `<b>` / `<i>` need no help: the schema reads them as bold / italic.
+  // sheet shows what will be kept. `<b>` / `<i>` need no help: the schema reads them as bold /
+  // italic.
   doc.querySelectorAll('h1').forEach(h1 => {
     const h2 = doc.createElement('h2')
     while (h1.firstChild) h2.appendChild(h1.firstChild)
@@ -164,7 +170,10 @@ export function cleanPastedHtml(html: string): string {
 
 // --- emission -------------------------------------------------------------------
 
-/** Removes what Tiptap's table serializer adds beyond the sanitizer profile (colgroup, style, class). */
+/**
+ * Removes what Tiptap's table serializer adds beyond the sanitizer profile (colgroup, style,
+ * class).
+ */
 function trimToProfile(html: string): string {
   if (typeof DOMParser === 'undefined' || !html.includes('<table')) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')

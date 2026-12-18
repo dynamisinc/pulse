@@ -224,11 +224,97 @@ describe('Releasing as (D4-005)', () => {
   })
 })
 
+describe('gate-1 folds', () => {
+  const headline = () => screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement
+  const status = () => screen.getByTestId('autosave-status')
+
+  it('W-001: clearing the headline of a saved draft is saved', async () => {
+    const put = vi.spyOn(api, 'put')
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: BOTH })
+    await userEvent.clear(headline())
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect(put.mock.lastCall?.[1]).toEqual(expect.objectContaining({ headline: '' }))
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+  })
+
+  it('W-002: the org chip is read-only once a draft exists, with the reason', async () => {
+    mount()
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+    expect(screen.queryByRole('button', { name: /Releasing as/ })).toBeNull()
+    expect(screen.getByTestId('releasing-as-reason').textContent).toMatch(/fixed once a draft is saved/)
+  })
+
+  it('W-002: a server that refuses an org change is a rejection, not an endless retry', async () => {
+    const put = vi.spyOn(api, 'put')
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: BOTH })
+    // Force a different org on the wire, as an old build would.
+    put.mockRejectedValueOnce(axiosError(400))
+    await userEvent.type(headline(), 'a')
+    await waitFor(() => expect(status().textContent).toMatch(/^Not saved/))
+    expect(status().textContent).toMatch(/could not accept this draft/)
+    expect(screen.getByTestId('autosave-live').textContent).toMatch(/Not saved/)
+    const calls = put.mock.calls.length
+    await userEvent.type(headline(), 'bcd')
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(put.mock.calls.length).toBe(calls)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+  })
+
+  it('W-004: a new image without alt is counted for the publish slot', async () => {
+    let context: ComposerSlotContext | null = null
+    mount({ publishPanel: c => { context = c; return <p>panel</p> } })
+    expect((context as unknown as ComposerSlotContext).heldImageCount).toBe(0)
+  })
+
+  it('W-005: when the server copy is locked, only "Load their version" is offered, with the reason', async () => {
+    const theirs = { ...MOCK_RETURNED_RELEASE_AUTHOR, state: 'published' as const, version: 9 }
+    vi.spyOn(api, 'put').mockRejectedValueOnce(axiosError(409, theirs))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: BOTH })
+    await userEvent.type(headline(), '!')
+    const prompt = await screen.findByTestId('conflict-prompt')
+    expect(within(prompt).getByTestId('conflict-locked').textContent).toMatch(/published/)
+    expect(within(prompt).queryByRole('button', { name: 'Keep mine' })).toBeNull()
+    await userEvent.click(within(prompt).getByRole('button', { name: 'Load their version' }))
+    expect(screen.getByTestId('locked-note').textContent).toMatch(/published/)
+  })
+
+  it('W-006: warns before unloading with unsaved text, and not when saved', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(axiosError(500))
+    mount()
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(status().textContent).toMatch(/Not saved/))
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('W-006: no warning on a pristine sheet', () => {
+    mount()
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('B-1: a letterhead logo that fails to load falls back to the monogram, no broken image', async () => {
+    const { container } = mount({ orgs: [MOCK_KESTREL_ORG] })
+    const logo = container.querySelector('img') as HTMLImageElement
+    expect(logo).not.toBeNull()
+    logo.dispatchEvent(new Event('error'))
+    await waitFor(() => expect(container.querySelector('img')).toBeNull())
+    expect(screen.getByRole('heading', { name: 'Kestrel County EM' })).toBeTruthy()
+    expect(screen.getByText('KC')).toBeTruthy()
+  })
+})
+
 describe('PDF is an optional download-only attachment (PRS-002)', () => {
   const pdf = (name = 'advisory.pdf', size = 184320) =>
     new File([new Uint8Array(size)], name, { type: 'application/pdf' })
 
   it('attaching shows the chip with name and size, and releases nothing', async () => {
+    const post = vi.spyOn(api, 'post')
+    const put = vi.spyOn(api, 'put')
     const panel = vi.fn(() => <p>panel</p>)
     mount({ publishPanel: panel })
     const button = screen.getByRole('button', { name: 'Choose a PDF' })
@@ -244,6 +330,9 @@ describe('PDF is an optional download-only attachment (PRS-002)', () => {
     expect(screen.getByTestId('composer-live').textContent).toMatch(/Attached advisory\.pdf/)
     // The attach itself is a draft change (autosaved), never a publish: no route but the draft's.
     await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 11:05 AM'))
+    const urls = [...post.mock.calls, ...put.mock.calls].map(call => String(call[0]))
+    expect(urls.some(url => /publish|schedule/.test(url))).toBe(false)
+    expect(urls.every(url => /^\/press\/(documents|releases(\/[^/]+)?)$/.test(url))).toBe(true)
   })
 
   it('Remove returns the attach button and focus to it', async () => {

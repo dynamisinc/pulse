@@ -340,7 +340,7 @@ export function RichBody({ initialHtml, editable, onChange, onBlur }: RichBodyPr
             <button type="button" className={styles.pill} onClick={closeLink}>Cancel</button>
             {linkError
               ? (
-                <p id={`${linkFieldId}-error`} role="alert" className={styles.fieldError} style={{ width: '100%' }}>
+                <p id={`${linkFieldId}-error`} role="alert" className={`${styles.fieldError} ${styles.fullWidth}`}>
                   <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
                   {LINK_ERROR}
                 </p>

@@ -22,7 +22,9 @@ export interface AttachmentChipProps {
   readonly disabled?: boolean
 }
 
-export function AttachmentChip({ fileName, sizeBytes, onReplace, onRemove, disabled = false }: AttachmentChipProps) {
+export function AttachmentChip(
+  { fileName, sizeBytes, onReplace, onRemove, disabled = false }: AttachmentChipProps,
+) {
   return (
     <div className={styles.attachment} role="group" aria-label={`Attached PDF ${fileName}`} data-testid="attachment-chip">
       <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />

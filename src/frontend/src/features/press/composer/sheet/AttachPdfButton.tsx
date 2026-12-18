@@ -23,7 +23,9 @@ export interface AttachPdfButtonProps {
   readonly disabled?: boolean
 }
 
-export function AttachPdfButton({ onPick, inputRef, buttonRef, disabled = false }: AttachPdfButtonProps) {
+export function AttachPdfButton(
+  { onPick, inputRef, buttonRef, disabled = false }: AttachPdfButtonProps,
+) {
   const [dragging, setDragging] = useState(false)
   // A phone says "Attach a PDF"; a wider screen says "Choose a PDF" and offers the drop hint.
   const narrow = useCssMediaQuery('(max-width: 639px)')
@@ -67,7 +69,11 @@ export function AttachPdfButton({ onPick, inputRef, buttonRef, disabled = false 
       </button>
       {narrow
         ? null
-        : <span className={styles.dropHint}>Optional. Attach a PDF to download, or drop one here.</span>}
+        : (
+          <span className={styles.dropHint}>
+            Optional. Attach a PDF to download, or drop one here.
+          </span>
+        )}
       <input
         ref={inputRef}
         type="file"

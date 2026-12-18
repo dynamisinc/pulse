@@ -54,10 +54,11 @@ import {
   describeChanges,
   fieldsFromRelease,
   headlineOnlyNote,
+  heldImageCount,
   isEditableState,
   type DraftFields,
 } from './draftModel'
-import { useReleaseAutosave, type FlushResult } from './useReleaseAutosave'
+import { useReleaseAutosave, type AutosaveState, type FlushResult } from './useReleaseAutosave'
 import styles from './sheet.module.css'
 
 /** The standing NFR-007 capture disclosure (story 12 will serve the live string). */
@@ -78,7 +79,9 @@ export interface ComposerSlotContext {
   /** The non-blocking headline-only note, or null. */
   readonly headlineOnlyNote: string | null
   readonly locked: boolean
-  readonly autosaveState: 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
+  /** New images held on the sheet for want of alt text (not saved). Story 08 should warn. */
+  readonly heldImageCount: number
+  readonly autosaveState: AutosaveState
   /** Saves every pending edit now. Story 08 awaits it before it publishes or schedules. */
   flush(): Promise<FlushResult>
   /** Hands back the DTO a schedule / publish call answered, so the next save has its version. */
@@ -103,6 +106,9 @@ export interface ReleaseComposerProps {
   /** Test seam: the autosave debounce. */
   readonly debounceMs?: number
 }
+
+/** Why the org chip is read-only once a draft exists (the server fixes the org at creation). */
+const FIXED_ORG_REASON = 'The organization is fixed once a draft is saved.'
 
 const LOCKED_TEXT: Readonly<Record<string, string>> = {
   scheduled: 'This release is scheduled. It cannot be edited here.',
@@ -163,7 +169,7 @@ export function ReleaseComposer({
     setSaveAnnouncement(saveAlternate.current ? text : `${text}\u00a0`)
   }, [])
 
-  // Announce save transitions once: the first save, a recovery from a failure, a failure, a conflict.
+  // Announce save transitions once: the first save, a recovery, a failure, a conflict.
   const previousState = useRef(autosave.state)
   const announcedFirstSave = useRef(initialRelease !== null)
   useEffect(() => {
@@ -175,10 +181,12 @@ export function ReleaseComposer({
       announceSave(autosaveText('saved', savedTime))
     } else if (autosave.state === 'error') {
       announceSave('Not saved. Your text is still on the sheet. Choose Retry.')
+    } else if (autosave.state === 'rejected') {
+      announceSave(`Not saved. ${autosave.rejection ?? ''}`.trim())
     } else if (autosave.state === 'conflict') {
       announceSave('This release was changed elsewhere. Choose to load their version or keep yours.')
     }
-  }, [autosave.state, savedTime, announceSave])
+  }, [autosave.state, autosave.rejection, savedTime, announceSave])
 
   const update = useCallback((patch: Partial<DraftFields>) => {
     const next = { ...fieldsRef.current, ...patch }
@@ -208,6 +216,7 @@ export function ReleaseComposer({
     blockedReason: reason,
     headlineOnlyNote: note,
     locked,
+    heldImageCount: heldImageCount(fields, release),
     autosaveState: autosave.state,
     flush: autosave.flush,
     adoptRelease: autosave.adoptRelease,
@@ -216,6 +225,7 @@ export function ReleaseComposer({
   const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
   const theirs = autosave.conflict
   const changed = theirs === null ? [] : describeChanges(fields, theirs, org)
+  const theirsLocked = theirs !== null && !isEditableState(theirs.state)
 
   return (
     <OutletSkinScope outlet={WIRE_ROOM_OUTLET}>
@@ -233,10 +243,16 @@ export function ReleaseComposer({
               <ReleasingAsChip
                 orgs={orgs}
                 current={org}
-                disabled={locked}
+                disabled={locked || release !== null}
+                fixedReason={release !== null && !locked ? FIXED_ORG_REASON : undefined}
                 onSelect={next => update({ orgPersonaId: next.personaId, contactOverride: null })}
               />
-              {locked ? null : <AutosaveStatus state={autosave.state} savedAt={autosave.savedAt} onRetry={() => void autosave.retry()} />}
+              {locked ? null : <AutosaveStatus
+                state={autosave.state}
+                savedAt={autosave.savedAt}
+                rejection={autosave.rejection}
+                onRetry={() => void autosave.retry()}
+              />}
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
 
@@ -259,7 +275,7 @@ export function ReleaseComposer({
                     <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
                     This release was changed elsewhere
                   </h2>
-                  <p style={{ margin: '6px 0 0', fontSize: '0.875rem' }}>
+                  <p className={styles.conflictLead}>
                     Your text is still on the sheet and nothing has been lost.
                     {changed.length > 0 ? ' These differ from the saved copy:' : ' The saved copy has the same content.'}
                   </p>
@@ -270,9 +286,17 @@ export function ReleaseComposer({
                       </ul>
                     )
                     : null}
+                  {theirsLocked
+                    ? (
+                      <p className={styles.conflictTheirs} data-testid="conflict-locked">
+                        {LOCKED_TEXT[theirs.state] ?? 'That copy cannot be edited here.'}
+                        {' '}Your text stays on this sheet until you load it.
+                      </p>
+                    )
+                    : null}
                   {theirs.headline !== '' || theirs.bodyHtml !== ''
                     ? (
-                      <p style={{ margin: '0 0 8px', fontSize: '0.8125rem' }}>
+                      <p className={styles.conflictTheirs}>
                         {`Their version: \u201c${theirs.headline}\u201d ${bodyPreview(theirs.bodyHtml, 140)}`}
                       </p>
                     )
@@ -288,9 +312,13 @@ export function ReleaseComposer({
                     >
                       Load their version
                     </button>
-                    <button type="button" className={styles.pill} onClick={() => void autosave.keepMine()}>
-                      Keep mine
-                    </button>
+                    {theirsLocked
+                      ? null
+                      : (
+                        <button type="button" className={styles.pill} onClick={() => void autosave.keepMine()}>
+                          Keep mine
+                        </button>
+                      )}
                   </div>
                 </section>
               )

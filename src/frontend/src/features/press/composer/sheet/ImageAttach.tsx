@@ -159,9 +159,12 @@ export function ImageAttach({ images, onChange, onAnnounce, disabled = false }: 
                   {described
                     ? null
                     : (
-                      <p className={styles.altPrompt} data-testid="alt-prompt">
+                      <p id={`${fieldId}-prompt`} className={styles.altPrompt} data-testid="alt-prompt">
                         <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />
-                        <span>Add a description. It is saved with the image and read aloud for people who cannot see it.</span>
+                        <span>
+                          Add a description. It is saved with the image and read aloud
+                          for people who cannot see it.
+                        </span>
                       </p>
                     )}
                 </li>
