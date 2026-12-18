@@ -278,6 +278,10 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/personas/{personaId:guid}/archive", PlannerOrController);
         Probe("POST /api/staff/personas/{personaId:guid}/restore", PlannerOrController);
         Probe("PUT /api/staff/personas/{personaId:guid}/castable", PlannerOrController);
+        // persona-management 04 (#56): backdated history. The probes target a fresh persona id (the bare 404, or the 409 in
+        // live): nothing is written and no draft is generated.
+        Probe("POST /api/staff/personas/{personaId:guid}/history", PlannerOrController);
+        Probe("POST /api/staff/personas/{personaId:guid}/history/generate", PlannerOrController);
         Probe("POST /api/staff/personas/{personaId:guid}/save-to-library", PlannerOnly);
 
         // ---- Org persona library (persona-management 01, #53): org admin, or a planner of any exercise of the org. The

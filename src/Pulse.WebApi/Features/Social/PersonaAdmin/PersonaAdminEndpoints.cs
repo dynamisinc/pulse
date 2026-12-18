@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Identity.RoleMatrix;
+using Pulse.WebApi.Features.Social.PersonaAdmin.History;
 using Pulse.WebApi.Features.Social.PersonaLibrary;
 
 /// <summary>
@@ -112,6 +113,9 @@ public static class PersonaAdminEndpoints
         services.TryAddScoped<PersonaCastSwitch>();
         services.TryAddScoped<Pulse.WebApi.Features.Identity.EasyLogin.ExerciseFactsReader>();
 
+        // persona-management 04 (#56): backdated history (add, list, AI drafts) rides on this registration.
+        services.AddPersonaHistory();
+
         // persona-management 01 (#53): the org persona library rides on this registration (save-to-library needs it),
         // so it needs no Program.cs line of its own.
         services.AddPersonaLibrary();
@@ -159,6 +163,10 @@ public static class PersonaAdminEndpoints
 
         // persona-management 07 (#971): the "Include in AI cast" switch (persona gates).
         writable.MapPut(CastableRoute, SetCastableAsync);
+
+        // persona-management 04 (#56): backdated history. Add and generate are writes (persona gates); the list is a read
+        // (planner or controller).
+        PersonaHistoryEndpoints.MapPersonaHistoryEndpoints(personaEditors, writable);
 
         // The org persona library (#53) rides on this mapping, so it needs no Program.cs line of its own.
         endpoints.MapPersonaLibraryEndpoints();
@@ -494,9 +502,20 @@ public static class PersonaAdminEndpoints
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The body bytes, or a too-large marker.</returns>
-    internal static async Task<BodyRead> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken)
+    internal static Task<BodyRead> ReadBodyAsync(HttpRequest request, CancellationToken cancellationToken) =>
+        ReadBodyAsync(request, MaxBodyBytes, cancellationToken);
+
+    /// <summary>
+    /// Reads the request body up to <paramref name="maxBytes"/> (persona-management 04: the history add body is larger).
+    /// Stops reading as soon as the cap is crossed, so an oversized body is never buffered.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="maxBytes">The cap.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The body bytes, or a too-large marker.</returns>
+    internal static async Task<BodyRead> ReadBodyAsync(HttpRequest request, int maxBytes, CancellationToken cancellationToken)
     {
-        if (request.ContentLength > MaxBodyBytes)
+        if (request.ContentLength > maxBytes)
         {
             return BodyRead.Oversized;
         }
@@ -506,7 +525,7 @@ public static class PersonaAdminEndpoints
         int read;
         while ((read = await request.Body.ReadAsync(chunk, cancellationToken)) > 0)
         {
-            if (buffer.Length + read > MaxBodyBytes)
+            if (buffer.Length + read > maxBytes)
             {
                 return BodyRead.Oversized;
             }

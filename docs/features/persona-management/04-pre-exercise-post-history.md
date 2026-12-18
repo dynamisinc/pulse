@@ -31,6 +31,17 @@ Story 01 (personas); E2 post model + scenario-time rendering (COR-053); lifecycl
 
 ## Tests
 - Integration: backdated posts render in scenario time in correct order and appear from platform-open.
+- Backend (`src/Pulse.WebApi.Tests/Features/Social/PersonaAdmin/History/`):
+  - `PersonaHistoryEndpointTests.Add_WritesSetupPosts_AtTheGivenTimes_WithOnePostEventEach_AndAnswersTheStaffShape` (AC-1, AC-3)
+  - `PersonaHistoryEndpointTests.Add_IsAllOrNothing_ABadItemRefusesTheRequest_NamingIt_AndWritesNothing`, `Add_BodyRefusals_Are400_415_WithTheirTexts` (AC-1)
+  - `PersonaHistoryEndpointTests.Add_BeforeTheClockStarts_TheLimitIsNow`, `Add_AfterTheClockStarts_TheLimitIsTheClockStart_NotNow` (AC-1)
+  - `PersonaHistoryEndpointTests.AddAndGenerate_AreOpenInBuildStagedAndLegacyScheduled_And409Otherwise`, `AnArchivedPersona_Is409_OnAddAndGenerate` (AC-3)
+  - `PersonaHistoryEndpointTests.AnotherExercisesPersona_IsTheBare404_OnEveryRoute_AndNothingIsWrittenThere`, `TheGates_RefuseParticipant_SharedReadOnly_ReadOnlyStaff_Evaluator_AndUnassignedStaff` (AC-3, isolation)
+  - `PersonaHistoryEndpointTests.List_IsThePersonasSetupPosts_NewestFirst_WithoutDeletedOrOtherPosts` (AC-1)
+  - `PersonaHistoryEndpointTests.Generate_OverFake_ReturnsDrafts_SpreadInTheWindow_BeforeTheLimit_AndSavesNothing`, `Generate_WithTheClockStarted_DraftsAreBeforeTheClockStart`, `Generate_WithNoProviderConfigured_Is503_WithTheContractText`, `Generate_IsRateLimitedPerStaffUser` (AC-4)
+  - `PersonaTimelineEndpointTests.*` (AC-2: order, paging, deleted/replies excluded, XC-002 shape, cross-exercise 404 and no leak)
+  - `PersonaHistoryUnitTests.*` (parser texts, lifecycle rule, limit message, time spread, setup generation over Fake, guard drop, prompt flattening, rate limit)
+  - `PersonaHistoryCompositionRootWiringTests.*` (routes mapped once, rate-limit policy, services resolve)
 
 ## Build decisions 2026-12-17 (Tom) and contract
 
