@@ -106,6 +106,13 @@ public sealed partial class ContentPublishService : IScheduledContentPublisher
         return stamp > time.ScenarioTime ? time.ScenarioTime : stamp;
     }
 
+    /// <summary>
+    /// The exercise's scenario time from the native clock or the persisted instant, or null when neither is known — never
+    /// the wall clock (<see cref="ClockAsync"/>'s last fallback), so an unknown scenario time makes nothing due.
+    /// </summary>
+    private async Task<DateTimeOffset?> KnownScenarioTimeAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+        (await ClockReadAsync(exerciseId, cancellationToken)).KnownScenarioTime;
+
     /// <summary>The scheduler's claim on a due item: the version it discovered and the back-dating floor.</summary>
     private sealed record ScheduledClaim(int ExpectedVersion, DateTimeOffset? NotBefore);
 }

@@ -30,6 +30,9 @@ public static class ContentSchedulingServiceCollectionExtensions
         // #673: the runner sleeps while idle; a schedule (the funnel), any clock change and the safety sweep wake it.
         services.AddWakeSignal<ContentScheduleSignal>(wakeOnClockChange: true);
         services.TryAddScoped<ScheduledByReader>();
+        services.TryAddScoped<IScheduledByReader>(provider => provider.GetRequiredService<ScheduledByReader>());
+        // The per-item lifecycle re-read (M-1). AddChannels() registers it too (TryAdd: no double).
+        services.TryAddScoped<Identity.EasyLogin.ExerciseFactsReader>();
         services.TryAddScoped<IScheduledContentPublisher, ContentPublishService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ContentScheduleRunner>(provider => new ContentScheduleRunner(
             provider.GetRequiredService<IServiceScopeFactory>(),

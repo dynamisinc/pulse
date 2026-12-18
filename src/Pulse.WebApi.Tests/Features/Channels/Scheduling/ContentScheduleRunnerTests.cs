@@ -30,12 +30,16 @@ public sealed class ContentScheduleRunnerTests : IDisposable
 
     private static readonly ContentCaller Scheduler = new() { Origin = "controller", ActingHumanId = "human-scheduler" };
 
-    private readonly FunnelHarness _harness = FunnelHarness.Create();
+    private readonly FunnelHarness _harness;
 
     private readonly PauseTierRegistry _tiers;
 
+    private readonly CountingScheduledByReader.Calls _readerCalls = new();
+
     public ContentScheduleRunnerTests()
     {
+        _harness = FunnelHarness.Create(services => services.AddScoped<IScheduledByReader>(provider =>
+            new CountingScheduledByReader(provider.GetRequiredService<ScheduledByReader>(), _readerCalls)));
         _harness.Clock.Start(_harness.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
         _tiers = new PauseTierRegistry(_harness.Clock, new NullPauseOverlayPublisher(), NullLogger<PauseTierRegistry>.Instance);
         SetStatus(_harness.ExerciseId, "live");
@@ -548,6 +552,154 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         (await Runner().SweepAsync()).Waiting.Should().Be(0, "B's clock never started: only its start (a clock change) can make it due");
     }
 
+    // ---- Fresh-review folds (M-1..M-3, L-1..L-4) --------------------------------------------------------------------
+
+    [Fact]
+    public async Task FreezeLandingMidSweep_StopsTheRestOfTheExercisesItems_UntilItLifts()
+    {
+        var first = await ScheduleAsync("2033-09-04T08:05:00Z", headline: "First");
+        var second = await ScheduleAsync("2033-09-04T08:10:00Z", headline: "Second");
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        _harness.Gates.Add(new ActionGate(Guid.Parse(first), async () =>
+            await _tiers.SetTierAsync(_harness.ExerciseId, PauseTier.Freeze, "human-ctl")));
+
+        (await Runner().RunTickAsync()).Should().Be(1, "the first was already going out when Freeze landed");
+
+        (await _harness.ItemAsync(second)).Status.Should().Be("scheduled", "Freeze stops the rest of the sweep");
+        _harness.Broadcaster.Published.Select(content => content.Id).Should().Equal([first]);
+
+        await _tiers.SetTierAsync(_harness.ExerciseId, PauseTier.Running, "human-ctl");
+        (await Runner().RunTickAsync()).Should().Be(1);
+        (await _harness.ItemAsync(second)).Status.Should().Be("published");
+    }
+
+    [Fact]
+    public async Task EndExLandingMidSweep_StopsTheRestOfTheExercisesItems()
+    {
+        var first = await ScheduleAsync("2033-09-04T08:05:00Z", headline: "First");
+        var second = await ScheduleAsync("2033-09-04T08:10:00Z", headline: "Second");
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        _harness.Gates.Add(new ActionGate(Guid.Parse(first), () =>
+        {
+            SetStatus(_harness.ExerciseId, "completed");
+            return Task.CompletedTask;
+        }));
+
+        (await Runner().RunTickAsync()).Should().Be(1);
+
+        (await _harness.ItemAsync(second)).Status.Should().Be("scheduled", "the lifecycle is re-read before each item");
+        _harness.Broadcaster.Published.Select(content => content.Id).Should().Equal([first]);
+    }
+
+    [Fact]
+    public async Task WhoScheduledThem_IsReadOncePerExercise_ForAllItsDueItems_AndCachedAcrossSweeps()
+    {
+        var poisoned = await ScheduleAsync("2033-09-04T08:05:00Z", headline: "Poisoned");
+        await ScheduleAsync("2033-09-04T08:10:00Z", headline: "Second");
+        await ScheduleAsync("2033-09-04T08:15:00Z", headline: "Third");
+        await ScheduleAsync("2033-09-04T09:30:00Z", headline: "Not due");
+        _harness.Gates.Add(new ThrowingGate(Guid.Parse(poisoned)));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner();
+
+        (await runner.RunTickAsync()).Should().Be(2);
+        _readerCalls.Batches.Should().ContainSingle("one telemetry read for the exercise's due items")
+            .Which.Should().HaveCount(3, "only the due items are read");
+
+        (await runner.RunTickAsync()).Should().Be(0);
+        _readerCalls.Batches.Should().ContainSingle("the retried item's scheduler is cached at its version");
+    }
+
+    [Fact]
+    public async Task AStampsUpperBound_IsTheCurrentScenarioTime_AfterABackwardJump()
+    {
+        _harness.Clock.Jump(_harness.ExerciseId, 120); // 10:00: the schedule is made here, for 09:00 (already past)
+        var id = await ScheduleAsync("2033-09-04T09:00:00Z");
+        _harness.Clock.Start(_harness.ExerciseId, FunnelHarness.ScenarioStart.AddMinutes(90), TimeZoneInfo.Utc); // back to 09:30
+
+        (await Runner().RunTickAsync()).Should().Be(1);
+
+        (await _harness.ItemAsync(id)).PublishedScenarioTime.Should().Be(
+            FunnelHarness.ScenarioStart.AddMinutes(90), "the 10:00 floor is clamped to now (09:30): never a future stamp");
+    }
+
+    [Fact]
+    public async Task ScheduledByReader_GivesNoFloor_WhenTheScheduleWasStampedWithTheWallClock()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        using (var scope = _harness.InA())
+        {
+            var scheduled = await scope.Db.TelemetryEvents.SingleAsync(e => e.EventType == ContentTelemetry.ContentScheduled);
+            scheduled.ScenarioTime = scheduled.WallClockTime; // the funnel's fallback when scenario time was unknown
+            await scope.Db.SaveChangesAsync();
+        }
+
+        using var read = _harness.InA();
+        var scheduledBy = await read.Services.GetRequiredService<ScheduledByReader>().ReadAsync(Guid.Parse(id));
+
+        scheduledBy!.Caller.ActingHumanId.Should().Be("human-scheduler");
+        scheduledBy.ScheduledAt.Should().BeNull("a wall-clock instant is not a scenario time, so it is no floor");
+    }
+
+    [Fact]
+    public async Task AnItemThatFaultsEveryTime_IsReturnedToDraft_AfterTheConfiguredRun_OfFaults()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _harness.Gates.Add(new ThrowingGate(Guid.Parse(id)));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 3 });
+
+        await runner.RunTickAsync();
+        await runner.RunTickAsync();
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "a fault is retried, it may be transient");
+
+        await runner.RunTickAsync();
+
+        var item = await _harness.ItemAsync(id);
+        item.Status.Should().Be("draft", "the third fault in a row ends the retry loop");
+        item.LastError.Should().Be(
+            "Scheduled publish for 2033-09-04T08:10:00Z was refused: " + ContentScheduleRunner.RepeatedFaultMessage(3));
+        (await _harness.EventsAsync()).Should().ContainSingle(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed);
+        (await runner.RunTickAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ATransientFault_IsRetried_AndPublishes_BeforeTheRunOfFaultsIsReached()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _harness.Gates.Add(new FlakyGate(failures: 2));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner(new ContentScheduleRunnerOptions { MaxConsecutiveItemFaults = 3 });
+
+        (await runner.RunTickAsync()).Should().Be(0);
+        (await runner.RunTickAsync()).Should().Be(0);
+        (await runner.RunTickAsync()).Should().Be(1);
+
+        var item = await _harness.ItemAsync(id);
+        item.Status.Should().Be("published");
+        item.LastError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PublishDue_IsRefused_WhenTheExercisesScenarioTimeIsUnknown_TheWallClockNeverDecides()
+    {
+        Guid id;
+        using (var b = _harness.In(_harness.OtherExerciseId))
+        {
+            var created = await b.Funnel.CreateDraftAsync(OtherRequest(), Author);
+            id = Guid.Parse(created.Item!.Id);
+            await b.Funnel.ScheduleAsync(id, "2000-01-01T00:00:00Z", null, Scheduler);
+        }
+
+        using var scope = _harness.In(_harness.OtherExerciseId);
+        var version = (await scope.Db.ContentItems.AsNoTracking().SingleAsync(item => item.Id == id)).Version;
+        var result = await scope.Services.GetRequiredService<IScheduledContentPublisher>()
+            .PublishDueAsync(id, version, null, Scheduler);
+
+        result.Outcome.Should().Be(ContentPublishOutcome.Conflict, "B's clock never started and it has no persisted scenario time");
+        (await scope.Db.ContentItems.AsNoTracking().SingleAsync(item => item.Id == id)).Status.Should().Be("scheduled");
+    }
+
     private void SetStatus(Guid exerciseId, string status)
     {
         using var scope = _harness.In(exerciseId);
@@ -556,13 +708,13 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         scope.Db.SaveChanges();
     }
 
-    private ContentScheduleRunner Runner() => new(
+    private ContentScheduleRunner Runner(ContentScheduleRunnerOptions? options = null) => new(
         _harness.ScopeFactory,
         _tiers,
         _harness.Clock,
         _harness.Time,
         new ContentScheduleSignal(),
-        new ContentScheduleRunnerOptions(),
+        options ?? new ContentScheduleRunnerOptions(),
         NullLogger<ContentScheduleRunner>.Instance);
 
     private async Task<string> ScheduleAsync(string at, PublishOptions? options = null, string headline = "Bridge closed")
@@ -613,6 +765,35 @@ public sealed class ContentScheduleRunnerTests : IDisposable
             }
 
             return ContentPublishGateDecision.Allow();
+        }
+    }
+
+    /// <summary>Throws for the first <c>failures</c> publish evaluations (a transient fault), then allows.</summary>
+    private sealed class FlakyGate(int failures) : IContentPublishGate
+    {
+        private int _remaining = failures;
+
+        public Task<ContentPublishGateDecision> EvaluateAsync(
+            ContentItem item, PublishContext context, CancellationToken cancellationToken = default) =>
+            context.Action == PublishContext.Publish && Interlocked.Decrement(ref _remaining) >= 0
+                ? throw new InvalidOperationException("database briefly unreachable")
+                : Task.FromResult(ContentPublishGateDecision.Allow());
+    }
+
+    /// <summary>Counts the runner's batch reads of who scheduled what (M-2), delegating to the real reader.</summary>
+    private sealed class CountingScheduledByReader(ScheduledByReader inner, CountingScheduledByReader.Calls calls) : IScheduledByReader
+    {
+        public Task<IReadOnlyDictionary<Guid, ScheduledBy>> ReadManyAsync(
+            IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default)
+        {
+            calls.Batches.Add([.. itemIds]);
+            return inner.ReadManyAsync(itemIds, cancellationToken);
+        }
+
+        /// <summary>The batches read, in order.</summary>
+        public sealed class Calls
+        {
+            public List<List<Guid>> Batches { get; } = [];
         }
     }
 

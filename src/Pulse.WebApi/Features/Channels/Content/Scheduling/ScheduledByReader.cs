@@ -6,6 +6,20 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 
+/// <summary>Who scheduled each of a batch of items (story 05): the seam the runner reads through, once per exercise per sweep.</summary>
+public interface IScheduledByReader
+{
+    /// <summary>
+    /// Who scheduled each of <paramref name="itemIds"/>, and when, in the ambient exercise scope. An item that is not
+    /// visible in this scope (deleted, another exercise) is absent from the result.
+    /// </summary>
+    /// <param name="itemIds">The scheduled items, all of the ambient exercise.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The scheduling human's caller and the scenario time of the schedule, by item id.</returns>
+    Task<IReadOnlyDictionary<Guid, ScheduledBy>> ReadManyAsync(
+        IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Who a scheduled publish acts as (story 05): the human who SCHEDULED the item, with the origin of that schedule call,
 /// read back from the item's latest <c>content_scheduled</c> (<c>action: schedule</c>) event — the funnel's durable record
@@ -13,21 +27,27 @@ using Pulse.WebApi.Features.Channels.Contracts;
 /// <c>ActingHumanId</c> is whoever drafted it.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The same event's scenario time is when the schedule was made: the floor for the publish stamp, so a schedule set for
-/// a time already past never back-dates the item. The read runs in the item's exercise scope (the central filter confines it). When no schedule event can be read
-/// (telemetry pruned, a row written before the funnel), the item's own attribution is used, with a staff
-/// <c>controller</c> origin for an engine draft, since only staff schedule those (NWS-022), and the item's creation
+/// a time already past never back-dates the item. An event whose scenario time equals its wall-clock time was stamped
+/// while the exercise's scenario time was unknown (the funnel's wall-clock fallback), so it gives NO floor; the same rule
+/// applies to the item's creation stamp in the fallback below.
+/// </para>
+/// <para>
+/// The read runs in the items' exercise scope (the central filter confines it) and is ONE telemetry query for a whole
+/// batch (<c>Target.EntityId IN (…)</c>), grouped in memory. <c>TelemetryEvents</c> is indexed on <c>ExerciseId</c> only,
+/// so the query scans that exercise's events; an index on the target (a migration) is a logged follow-up. When no schedule
+/// event can be read (telemetry pruned, a row written before the funnel), the item's own attribution is used, with a
+/// staff <c>controller</c> origin for an engine draft, since only staff schedule those (NWS-022), and the item's creation
 /// time as the floor.
+/// </para>
 /// </remarks>
-public sealed class ScheduledByReader
+public sealed class ScheduledByReader : IScheduledByReader
 {
-    // A handful of recent events is plenty: the latest schedule is the current one (a failure or unschedule ends it).
-    private const int RecentEvents = 10;
-
     private readonly PulseDbContext _db;
 
     /// <summary>Creates the reader.</summary>
-    /// <param name="db">The item's exercise-scoped unit of work.</param>
+    /// <param name="db">The items' exercise-scoped unit of work.</param>
     public ScheduledByReader(PulseDbContext db)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -38,23 +58,52 @@ public sealed class ScheduledByReader
     /// <param name="itemId">The scheduled item.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The scheduling human's caller and the scenario time of the schedule.</returns>
-    public async Task<ScheduledBy?> ReadAsync(Guid itemId, CancellationToken cancellationToken = default)
+    public async Task<ScheduledBy?> ReadAsync(Guid itemId, CancellationToken cancellationToken = default) =>
+        (await ReadManyAsync([itemId], cancellationToken).ConfigureAwait(false)).GetValueOrDefault(itemId);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, ScheduledBy>> ReadManyAsync(
+        IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default)
     {
-        var entityId = itemId.ToString();
+        ArgumentNullException.ThrowIfNull(itemIds);
+        var result = new Dictionary<Guid, ScheduledBy>();
+        if (itemIds.Count == 0)
+        {
+            return result;
+        }
+
+        var entityIds = itemIds.Select(id => id.ToString()).Distinct().ToList();
         var events = await _db.TelemetryEvents
             .AsNoTracking()
             .Where(e => e.EventType == ContentTelemetry.ContentScheduled
                 && e.Target != null
                 && e.Target.EntityType == ContentTelemetry.EntityType
-                && e.Target.EntityId == entityId)
-            .OrderByDescending(e => e.EmittedAt)
-            .Take(RecentEvents)
-            .Select(e => new { e.Origin, e.InjectId, e.Actor.ActingHumanId, e.Payload, e.ScenarioTime })
-            .ToListAsync(cancellationToken);
+                && entityIds.Contains(e.Target.EntityId!))
+            .Select(e => new
+            {
+                e.Target!.EntityId,
+                e.Origin,
+                e.InjectId,
+                e.Actor.ActingHumanId,
+                e.Payload,
+                e.ScenarioTime,
+                e.WallClockTime,
+                e.EmittedAt,
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-        var scheduledBy = events.FirstOrDefault(e => IsScheduleAction(e.Payload));
-        if (scheduledBy is not null && !string.IsNullOrWhiteSpace(scheduledBy.ActingHumanId))
+        // The latest schedule is the current one (an unschedule or a refusal ends it, and the next schedule writes anew).
+        foreach (var group in events.GroupBy(e => e.EntityId, StringComparer.Ordinal))
         {
+            var scheduledBy = group.OrderByDescending(e => e.EmittedAt).FirstOrDefault(e => IsScheduleAction(e.Payload));
+            if (scheduledBy is null
+                || string.IsNullOrWhiteSpace(scheduledBy.ActingHumanId)
+                || !Guid.TryParse(group.Key, out var itemId))
+            {
+                continue;
+            }
+
             // The envelope origin is the v0 union (ContentTelemetry.TelemetryOriginOf): null is a controller action.
             var origin = scheduledBy.Origin ?? ChannelVocabulary.OriginController;
             var caller = new ContentCaller
@@ -65,25 +114,44 @@ public sealed class ScheduledByReader
                     ? injectId
                     : null,
             };
-            return new ScheduledBy(caller, scheduledBy.ScenarioTime);
+            result[itemId] = new ScheduledBy(caller, Floor(scheduledBy.ScenarioTime, scheduledBy.WallClockTime));
         }
 
-        var item = await _db.ContentItems
-            .AsNoTracking()
-            .Where(candidate => candidate.Id == itemId)
-            .Select(candidate => new { candidate.Origin, candidate.ActingHumanId, candidate.CreatedScenarioTime })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (item is null)
+        var missing = itemIds.Where(id => !result.ContainsKey(id)).Distinct().ToList();
+        if (missing.Count == 0)
         {
-            return null;
+            return result;
         }
 
-        var fallbackOrigin = item.Origin is ChannelVocabulary.OriginEngine or ChannelVocabulary.OriginInject
-            ? ChannelVocabulary.OriginController
-            : item.Origin;
-        return new ScheduledBy(
-            new ContentCaller { Origin = fallbackOrigin, ActingHumanId = item.ActingHumanId }, item.CreatedScenarioTime);
+        var items = await _db.ContentItems
+            .AsNoTracking()
+            .Where(candidate => missing.Contains(candidate.Id))
+            .Select(candidate => new
+            {
+                candidate.Id,
+                candidate.Origin,
+                candidate.ActingHumanId,
+                candidate.CreatedScenarioTime,
+                candidate.CreatedWallClock,
+            })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var item in items)
+        {
+            var fallbackOrigin = item.Origin is ChannelVocabulary.OriginEngine or ChannelVocabulary.OriginInject
+                ? ChannelVocabulary.OriginController
+                : item.Origin;
+            result[item.Id] = new ScheduledBy(
+                new ContentCaller { Origin = fallbackOrigin, ActingHumanId = item.ActingHumanId },
+                Floor(item.CreatedScenarioTime, item.CreatedWallClock));
+        }
+
+        return result;
     }
+
+    /// <summary>A scenario stamp equal to its wall-clock stamp is the funnel's wall-clock fallback: no known floor.</summary>
+    private static DateTimeOffset? Floor(DateTimeOffset scenarioTime, DateTimeOffset wallClock) =>
+        scenarioTime == wallClock ? null : scenarioTime;
 
     private static bool IsScheduleAction(string? payload)
     {

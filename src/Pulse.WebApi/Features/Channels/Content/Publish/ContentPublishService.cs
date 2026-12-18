@@ -316,12 +316,14 @@ public sealed partial class ContentPublishService : IContentPublishService
         var (item, descriptor, exerciseId) = (load.Item!, load.Descriptor!, load.ExerciseId);
 
         // Story 05: a staff unschedule, edit or reschedule that landed after the runner found the item wins; the runner
-        // never publishes a draft or an item that is no longer due.
+        // never publishes a draft or an item that is no longer due. Due is SCENARIO time only: when neither the exercise
+        // clock nor the persisted scenario instant is known, nothing is due (the wall clock never decides).
         if (claim is not null
             && (item.Version != claim.ExpectedVersion
                 || item.Status != ChannelVocabulary.StatusScheduled
                 || item.ScheduledScenarioTime is not { } due
-                || due > (await ClockAsync(exerciseId, cancellationToken)).ScenarioTime))
+                || await KnownScenarioTimeAsync(exerciseId, cancellationToken) is not { } scenarioNow
+                || due > scenarioNow))
         {
             return await ConflictAsync(item, ScheduledClaimLostMessage);
         }
@@ -366,7 +368,18 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         item.Version++;
-        _db.TelemetryEvents.Add(ContentTelemetry.Build(ContentTransitions.Publish, item, caller, time, gateNote: gate.Note));
+
+        // The side-effect notes known before commit (a kind's skip, e.g. weather's stale-on-jump guard, and the
+        // owned-options note) travel on the publish event, so a publish nobody watched (the scheduler) leaves them in
+        // staff data; failures found after commit are the result's warnings only.
+        List<string> sideEffectNotes = [.. resolved?.SkippedSideEffects ?? [], .. ignoredOptions ? [OwnedOptionsIgnoredMessage] : Array.Empty<string>()];
+        _db.TelemetryEvents.Add(ContentTelemetry.Build(
+            ContentTransitions.Publish,
+            item,
+            caller,
+            time,
+            gateNote: gate.Note,
+            sideEffectNotes: sideEffectNotes.Count > 0 ? sideEffectNotes : null));
 
         if (await TrySaveAsync(item.Id, cancellationToken) is { } conflict)
         {
@@ -752,7 +765,15 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <summary>The one clock read an action shares: <c>IExerciseClock ?? exercise.CurrentScenarioTime ?? now</c> (COR-053).</summary>
-    private async Task<ContentEventTime> ClockAsync(Guid exerciseId, CancellationToken cancellationToken)
+    private async Task<ContentEventTime> ClockAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+        (await ClockReadAsync(exerciseId, cancellationToken)).Time;
+
+    /// <summary>
+    /// The one clock read behind <see cref="ClockAsync"/>, plus the scenario time when it is actually KNOWN (the native
+    /// clock or the persisted instant), null when <see cref="ContentEventTime.ScenarioTime"/> fell back to the wall clock.
+    /// </summary>
+    private async Task<(ContentEventTime Time, DateTimeOffset? KnownScenarioTime)> ClockReadAsync(
+        Guid exerciseId, CancellationToken cancellationToken)
     {
         var now = _time.GetUtcNow();
 
@@ -764,9 +785,9 @@ public sealed partial class ContentPublishService : IContentPublishService
             .Select(candidate => new { candidate.CurrentScenarioTime, candidate.TimeZone })
             .FirstOrDefaultAsync(cancellationToken);
 
-        var scenarioTime = _clock?.CurrentScenarioTime(exerciseId) ?? exercise?.CurrentScenarioTime ?? now;
+        var known = _clock?.CurrentScenarioTime(exerciseId) ?? exercise?.CurrentScenarioTime;
         var timeZone = string.IsNullOrWhiteSpace(exercise?.TimeZone) ? FallbackTimeZone : exercise.TimeZone;
-        return new ContentEventTime(now, scenarioTime, timeZone);
+        return (new ContentEventTime(now, known ?? now, timeZone), known);
     }
 
     /// <summary>

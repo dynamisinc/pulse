@@ -78,6 +78,10 @@ public static class ContentTelemetry
     /// <param name="revisionKind">The revision kind for a revise, else null.</param>
     /// <param name="gateNote">The gates' audit note for a publish, else null.</param>
     /// <param name="error">Why a scheduled publish was refused (staff-facing), else null.</param>
+    /// <param name="sideEffectNotes">
+    /// For a publish: the side-effect notes known before commit (a kind's skipped alert/post, the owned-options note), else
+    /// null.
+    /// </param>
     /// <returns>The telemetry row to add to the same unit of work.</returns>
     public static TelemetryEvent Build(
         string action,
@@ -86,7 +90,8 @@ public static class ContentTelemetry
         ContentEventTime time,
         string? revisionKind = null,
         string? gateNote = null,
-        string? error = null)
+        string? error = null,
+        IReadOnlyList<string>? sideEffectNotes = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(caller);
@@ -118,7 +123,7 @@ public static class ContentTelemetry
             TimeZone = time.TimeZone,
             Target = new TelemetryTarget { EntityType = EntityType, EntityId = item.Id.ToString() },
             Payload = JsonSerializer.Serialize(
-                new ContentEventPayload(action, item.Kind, item.Status, revisionKind, gateNote, error), PayloadOptions),
+                new ContentEventPayload(action, item.Kind, item.Status, revisionKind, gateNote, error, sideEffectNotes), PayloadOptions),
             EmittedAt = time.WallClock,
         };
     }
@@ -144,7 +149,8 @@ public static class ContentTelemetry
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("revisionKind")] string? RevisionKind,
         [property: JsonPropertyName("gateNote")] string? GateNote,
-        [property: JsonPropertyName("error")] string? Error);
+        [property: JsonPropertyName("error")] string? Error,
+        [property: JsonPropertyName("sideEffectNotes")] IReadOnlyList<string>? SideEffectNotes);
 }
 
 /// <summary>

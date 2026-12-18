@@ -18,6 +18,7 @@ using Pulse.WebApi.Features.Channels.Content.Scheduling;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -235,6 +236,35 @@ public sealed class WeatherScheduledPublishTests
         site.Products.Single(row => row.Summary.Id == warning.ToString()).SupersededBy.Should().BeNull();
         var summary = (await read.GetSummaryAsync("kestrel-county-north")).Value!;
         summary.Top!.ProductType.Should().Be("warning", "the zone's top product is now the warning");
+    }
+
+    // ---- Fresh-review M-3: side-effect warnings of a publish nobody watched reach staff data -----------------------
+
+    [Fact]
+    public async Task AScheduledWarningCarriedPastItsExpiry_SkipsItsAlertAndPost_AndSaysSoInTelemetryAndTheLog()
+    {
+        using var harness = Create(realPoster: true);
+        var id = await harness.DraftAsync(Warning(T0.AddMinutes(30), T0.AddHours(1)), WarningHeadline);
+        await ScheduleAsync(harness, id, T0.AddMinutes(30));
+
+        harness.Jump(TimeSpan.FromHours(2)); // 16:00: past the 15:00 expiry
+        (await Runner(harness).RunTickAsync()).Should().Be(1, "a stale product still publishes to the site and its history");
+
+        (await harness.AlertsAsync()).Should().BeEmpty("weather 04's stale-on-jump guard");
+        (await harness.PostsAsync()).Should().BeEmpty();
+
+        var published = (await harness.EventsAsync()).Should()
+            .ContainSingle(e => e.EventType == ChannelTelemetryEventTypes.ContentPublished).Which;
+        var notes = JsonNode.Parse(published.Payload!)!["sideEffectNotes"]!.AsArray().Select(note => note!.GetValue<string>());
+        notes.Should().Equal(
+            [WeatherDeliveryPlanner.AlertSkippedStaleMessage, WeatherDeliveryPlanner.PostSkippedStaleMessage],
+            "the skips are on the publish event, staff data a person can find after an unwatched publish");
+
+        harness.Logs.Entries.Should().ContainSingle(entry =>
+            entry.Category == typeof(ContentScheduleRunner).FullName
+            && entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning
+            && entry.Message.Contains(id.ToString(), StringComparison.Ordinal)
+            && entry.Message.Contains("skipped_stale", StringComparison.Ordinal));
     }
 
     // ---- "a time jump past several due items publishes them in scheduled order" -----------------------------------

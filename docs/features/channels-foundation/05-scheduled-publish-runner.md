@@ -81,6 +81,47 @@ upgrade) cannot be drafted through the funnel today, and the site's supersession
 validator stamps at write time. The runner fires such items in scheduled order (watch first), but authoring them needs a
 weather-side rule change.
 
+**Org-scope sweep.** The pinned `ResolvedScope` exemption count in `OrganizationScopeSweepTests` is **36** after the merge
+(main's 35 plus the runner's discovery read of the exercises it found), not the 35 the PR body gave. The review folds
+below add no exemption: the due check reuses the funnel's one clock read, and the per-item lifecycle re-read goes through
+`ExerciseFactsReader`, which already carries one.
+
+### Fresh-review folds (2026-12-18)
+- **M-1 Freeze / EndEx mid-sweep.** Before each item the runner re-checks the pause tier and the clock (Freeze → the rest of
+  that exercise's items wait), and the item's own scope re-reads the lifecycle state through `ExerciseFactsReader` (not
+  live → the rest wait). `FreezeLandingMidSweep_StopsTheRestOfTheExercisesItems_UntilItLifts`,
+  `EndExLandingMidSweep_StopsTheRestOfTheExercisesItems`.
+- **M-2 "who scheduled it" is one read per exercise per sweep.** `IScheduledByReader.ReadManyAsync` reads the due items'
+  `content_scheduled` events in one query (`Target.EntityId IN (…)`, grouped in memory, latest `schedule` per item), and the
+  runner caches the answer by `(itemId, Version)`, pruned like its failure map. Only due items are read.
+  `WhoScheduledThem_IsReadOncePerExercise_ForAllItsDueItems_AndCachedAcrossSweeps`.
+- **M-3 side-effect warnings of an unwatched publish.** The runner logs a scheduled publish's `SideEffectWarnings` at
+  Warning with the item and exercise. The notes the funnel knows BEFORE commit — a kind's skipped alert/post (weather's
+  `skipped_stale`) and the owned-options note — are now on every `content_published` event as `payload.sideEffectNotes`
+  (publish-now too, so both paths stay identical; null-omitted, the payload is opaque so no contract change).
+  `AScheduledWarningCarriedPastItsExpiry_SkipsItsAlertAndPost_AndSaysSoInTelemetryAndTheLog`.
+- **L-1** stamp upper bound pinned: `AStampsUpperBound_IsTheCurrentScenarioTime_AfterABackwardJump`.
+- **L-2** a schedule event (or, in the fallback, a creation stamp) whose scenario time equals its wall-clock time was
+  stamped while scenario time was unknown, so it gives no floor:
+  `ScheduledByReader_GivesNoFloor_WhenTheScheduleWasStampedWithTheWallClock`.
+- **L-3** an item that faults `MaxConsecutiveItemFaults` times in a row (default 5, same version) is returned to draft with a
+  generic `lastError` and one `content_schedule_failed`; a transient fault is retried until then.
+  `AnItemThatFaultsEveryTime_IsReturnedToDraft_AfterTheConfiguredRun_OfFaults`,
+  `ATransientFault_IsRetried_AndPublishes_BeforeTheRunOfFaultsIsReached`.
+- **L-4** the claim's due check uses scenario time only (clock, else the persisted instant); unknown → `Conflict`, never
+  the wall clock. `PublishDue_IsRefused_WhenTheExercisesScenarioTimeIsUnknown_TheWallClockNeverDecides`.
+- `IContentPublishGate` now states that a gate must have no side effects (the payload re-check can still refuse after
+  every gate allowed).
+
+### Follow-ups (logged, not built)
+- **Index for "who scheduled it".** `TelemetryEvents` is indexed on `ExerciseId` only, so the batch read scans the
+  exercise's events. The real fix is an index on the target (`Target.EntityType`, `Target.EntityId`) or a
+  `ScheduledByHumanId` / `ScheduledAtScenarioTime` pair on `ContentItem`; either needs a migration.
+- **L-5 (predates this story).** When a publish commit succeeds but the save reports a failure, the funnel answers as if
+  it failed and skips the alert and the paired post.
+- **Post-commit side-effect failures** (alert source failed, paired post failed or unpaired) of a scheduled publish are in
+  the log only; making them staff-visible needs a post-commit write or a new event type.
+
 ## Out of Scope
 Cancelling an embargo's notification fan-out to approvers (PRS-021, E5); the weather timeline engine (WX-002 — E6 builds it on this runner or its own, using the same clock-jump rule); recurring/periodic publishes.
 

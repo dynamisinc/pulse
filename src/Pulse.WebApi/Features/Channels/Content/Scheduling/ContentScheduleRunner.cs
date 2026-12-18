@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Channels.Content.Scheduling;
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Content.Publish;
@@ -89,6 +90,12 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
     // The failure last logged for each item that is failing, so a poisoned item is logged once, not every sweep.
     private readonly ConcurrentDictionary<Guid, string> _itemFailures = new();
+
+    // Consecutive faults per item at the version they happened on (L-3): enough of them return the item to draft.
+    private readonly ConcurrentDictionary<Guid, (int Version, int Count)> _itemFaults = new();
+
+    // Who scheduled each item, by (item, version) (M-2): read once per exercise per sweep for the items not cached yet.
+    private readonly ConcurrentDictionary<(Guid ItemId, int Version), ScheduledBy> _scheduledBy = new();
 
     /// <summary>Creates the runner.</summary>
     /// <param name="scopeFactory">Creates the discovery scope and one scope per item.</param>
@@ -196,6 +203,8 @@ public sealed partial class ContentScheduleRunner : BackgroundService
             if (exerciseIds.Count == 0)
             {
                 _itemFailures.Clear();
+                _itemFaults.Clear();
+                _scheduledBy.Clear();
                 return (0, 0);
             }
 
@@ -212,12 +221,31 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 .ConfigureAwait(false);
         }
 
-        // Forget failures of items that are no longer scheduled (published, back to draft, deleted), so the map cannot grow.
+        // Forget what is known about items that are no longer scheduled (published, back to draft, deleted) or have moved
+        // to another version, so the maps cannot grow.
+        var scheduledIds = scheduled.Select(item => item.ItemId).ToHashSet();
+        var scheduledVersions = scheduled.Select(item => (item.ItemId, item.Version)).ToHashSet();
         foreach (var failedItem in _itemFailures.Keys)
         {
-            if (!scheduled.Any(item => item.ItemId == failedItem))
+            if (!scheduledIds.Contains(failedItem))
             {
                 _itemFailures.TryRemove(failedItem, out _);
+            }
+        }
+
+        foreach (var faultedItem in _itemFaults.Keys)
+        {
+            if (!scheduledIds.Contains(faultedItem))
+            {
+                _itemFaults.TryRemove(faultedItem, out _);
+            }
+        }
+
+        foreach (var key in _scheduledBy.Keys)
+        {
+            if (!scheduledVersions.Contains(key))
+            {
+                _scheduledBy.TryRemove(key, out _);
             }
         }
 
@@ -251,17 +279,44 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 continue;
             }
 
-            foreach (var item in group)
+            var due = group.Where(item => item.ScheduledScenarioTime <= scenarioNow).ToList();
+            waiting += running ? group.Count() - due.Count : 0;
+            if (due.Count == 0)
             {
-                if (item.ScheduledScenarioTime > scenarioNow)
+                continue;
+            }
+
+            // M-2: who scheduled the due items, ONE telemetry read per exercise for those not already known.
+            var scheduledBy = await ScheduledByAsync(exercise, due, cancellationToken).ConfigureAwait(false);
+
+            for (var index = 0; index < due.Count; index++)
+            {
+                var item = due[index];
+
+                // M-1: Freeze can land mid-sweep (a publish takes time); the rest of this exercise's items wait for it to lift.
+                if (pauseTiers.GetTier(group.Key) == PauseTier.Freeze || clock.IsFrozen(group.Key))
                 {
-                    waiting += running ? 1 : 0;
-                    continue;
+                    break;
+                }
+
+                if (!scheduledBy.TryGetValue(item.ItemId, out var by))
+                {
+                    continue; // not visible in its own scope (deleted since discovery): nothing to publish
                 }
 
                 try
                 {
-                    switch (await PublishItemAsync(item, exercise, cancellationToken).ConfigureAwait(false))
+                    var outcome = await PublishItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false);
+                    _itemFailures.TryRemove(item.ItemId, out _);
+                    _itemFaults.TryRemove(item.ItemId, out _);
+                    if (outcome == ItemOutcome.NotLive)
+                    {
+                        // The exercise left live (EndEx, a pause) mid-sweep: nothing more publishes in it this sweep.
+                        waiting += clock.IsRunning(group.Key) ? due.Count - index : 0;
+                        break;
+                    }
+
+                    switch (outcome)
                     {
                         case ItemOutcome.Published:
                             published++;
@@ -270,8 +325,6 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                             waiting += running ? 1 : 0;
                             break;
                     }
-
-                    _itemFailures.TryRemove(item.ItemId, out _);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -280,7 +333,6 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 #pragma warning disable CA1031 // One item's fault must not stop scheduled publishing for any other item.
                 catch (Exception ex)
                 {
-                    waiting += running ? 1 : 0; // a fault is retried, not abandoned
                     var signature = FailureSignature(ex);
                     if (!_itemFailures.TryGetValue(item.ItemId, out var logged)
                         || !string.Equals(logged, signature, StringComparison.Ordinal))
@@ -288,6 +340,14 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                         LogItemFailed(ex, item.ExerciseId, item.ItemId);
                         _itemFailures[item.ItemId] = signature;
                     }
+
+                    // A fault is retried (it may be transient), but not forever (L-3).
+                    if (await GiveUpOnFaultingItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
+                    waiting += running ? 1 : 0;
                 }
 #pragma warning restore CA1031
             }
@@ -363,43 +423,103 @@ public sealed partial class ContentScheduleRunner : BackgroundService
     private static string FailureSignature(Exception exception) =>
         $"{exception.GetType().FullName}: {exception.Message}";
 
+    /// <summary>
+    /// A fresh DI scope for exercise <paramref name="exercise"/>, with the server-authoritative exercise (and its tenant) set
+    /// BEFORE anything that captures it is resolved (<see cref="PulseDbContext"/> reads both in its constructor) — never a
+    /// client value (COR-001). The tenant is the exercise's own, from the discovery read.
+    /// </summary>
+    private AsyncServiceScope CreateExerciseScope(ExerciseFacts exercise)
+    {
+        var scope = _scopeFactory.CreateAsyncScope();
+        try
+        {
+            var services = scope.ServiceProvider;
+            if (services.GetRequiredService<IExerciseContext>() is ExerciseContext exerciseContext)
+            {
+                exerciseContext.CurrentExerciseId = exercise.ExerciseId;
+            }
+            else
+            {
+                throw new InvalidOperationException(
+                    "The registered IExerciseContext is not settable; the content schedule runner cannot establish its scope (COR-001).");
+            }
+
+            switch (services.GetService<IOrganizationContext>())
+            {
+                case OrganizationContext organizationContext:
+                    organizationContext.CurrentOrganizationId = exercise.OrganizationId;
+                    break;
+                case null:
+                    break;
+                default:
+                    throw new InvalidOperationException(
+                        "The registered IOrganizationContext is not settable; the content schedule runner cannot establish its tenant.");
+            }
+        }
+        catch
+        {
+            scope.Dispose();
+            throw;
+        }
+
+        return scope;
+    }
+
+    /// <summary>
+    /// Who scheduled each due item of one exercise: the cached answer for an item at its discovered version, and ONE batch
+    /// read (<see cref="IScheduledByReader.ReadManyAsync"/>) in the exercise's own scope for the rest.
+    /// </summary>
+    private async Task<Dictionary<Guid, ScheduledBy>> ScheduledByAsync(
+        ExerciseFacts exercise, List<ScheduledItem> due, CancellationToken cancellationToken)
+    {
+        var known = new Dictionary<Guid, ScheduledBy>();
+        var unknown = new List<Guid>();
+        foreach (var item in due)
+        {
+            if (_scheduledBy.TryGetValue((item.ItemId, item.Version), out var cached))
+            {
+                known[item.ItemId] = cached;
+            }
+            else
+            {
+                unknown.Add(item.ItemId);
+            }
+        }
+
+        if (unknown.Count == 0)
+        {
+            return known;
+        }
+
+        await using var scope = CreateExerciseScope(exercise);
+        var read = await scope.ServiceProvider.GetRequiredService<IScheduledByReader>()
+            .ReadManyAsync(unknown, cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var item in due.Where(candidate => read.ContainsKey(candidate.ItemId)))
+        {
+            known[item.ItemId] = read[item.ItemId];
+            _scheduledBy[(item.ItemId, item.Version)] = read[item.ItemId];
+        }
+
+        return known;
+    }
+
     /// <summary>Publishes one due item in its own scope, and says what became of it.</summary>
-    private async Task<ItemOutcome> PublishItemAsync(ScheduledItem item, ExerciseFacts exercise, CancellationToken cancellationToken)
+    private async Task<ItemOutcome> PublishItemAsync(
+        ScheduledItem item, ExerciseFacts exercise, ScheduledBy scheduledBy, CancellationToken cancellationToken)
     {
         // A fresh scope per item: each publish owns a clean unit of work, so one item's conflict or fault cannot leave
         // tracked state behind for the next.
-        await using var scope = _scopeFactory.CreateAsyncScope();
+        await using var scope = CreateExerciseScope(exercise);
         var services = scope.ServiceProvider;
 
-        // Set the server-authoritative scope BEFORE resolving anything that captures it (PulseDbContext reads both in its
-        // constructor) — never a client value (COR-001). The tenant is the exercise's own, from the discovery read.
-        if (services.GetRequiredService<IExerciseContext>() is ExerciseContext exerciseContext)
+        // M-1: the lifecycle state is re-read per item (one row), so an EndEx or pause landing mid-sweep stops the rest.
+        var facts = await services.GetRequiredService<Features.Identity.EasyLogin.ExerciseFactsReader>()
+            .GetAsync(item.ExerciseId, cancellationToken)
+            .ConfigureAwait(false);
+        if (facts is null || !ExerciseLifecycleStates.BehaviourOf(facts.Status).ScenarioContentFires)
         {
-            exerciseContext.CurrentExerciseId = item.ExerciseId;
-        }
-        else
-        {
-            throw new InvalidOperationException(
-                "The registered IExerciseContext is not settable; the content schedule runner cannot establish its scope (COR-001).");
-        }
-
-        switch (services.GetService<IOrganizationContext>())
-        {
-            case OrganizationContext organizationContext:
-                organizationContext.CurrentOrganizationId = exercise.OrganizationId;
-                break;
-            case null:
-                break;
-            default:
-                throw new InvalidOperationException(
-                    "The registered IOrganizationContext is not settable; the content schedule runner cannot establish its tenant.");
-        }
-
-        // Null: the item is not visible in its own scope (deleted since discovery), so there is nothing to publish.
-        if (await services.GetRequiredService<ScheduledByReader>().ReadAsync(item.ItemId, cancellationToken).ConfigureAwait(false)
-            is not { } scheduledBy)
-        {
-            return ItemOutcome.Gone;
+            return ItemOutcome.NotLive;
         }
 
         var caller = scheduledBy.Caller;
@@ -414,6 +534,14 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         switch (result.Outcome)
         {
             case ContentPublishOutcome.Ok:
+                // M-3: nobody is watching a scheduled publish, so what a person would have seen in the publish result (a
+                // skipped stale alert, a failed or unpaired post, ignored options) is logged here. The notes known before
+                // commit are also on the content_published event (payload.sideEffectNotes).
+                if (result.SideEffectWarnings is { Count: > 0 } warnings)
+                {
+                    LogPublishedWithWarnings(item.ExerciseId, item.ItemId, string.Join(" | ", warnings));
+                }
+
                 return ItemOutcome.Published;
 
             case ContentPublishOutcome.Invalid or ContentPublishOutcome.Held:
@@ -440,6 +568,56 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         }
     }
 
+    /// <summary>
+    /// L-3: counts a fault against the item at its discovered version and, once
+    /// <see cref="ContentScheduleRunnerOptions.MaxConsecutiveItemFaults"/> are reached in a row, returns it to draft with a
+    /// generic <c>lastError</c> (one <c>content_schedule_failed</c>) so it stops retrying every interval. True when the item
+    /// was returned to draft.
+    /// </summary>
+    private async Task<bool> GiveUpOnFaultingItemAsync(
+        ScheduledItem item, ExerciseFacts exercise, ScheduledBy scheduledBy, CancellationToken cancellationToken)
+    {
+        var faults = _itemFaults.AddOrUpdate(
+            item.ItemId,
+            (item.Version, 1),
+            (_, previous) => previous.Version == item.Version ? (item.Version, previous.Count + 1) : (item.Version, 1));
+        if (_options.MaxConsecutiveItemFaults <= 0 || faults.Count < _options.MaxConsecutiveItemFaults)
+        {
+            return false;
+        }
+
+        try
+        {
+            await using var scope = CreateExerciseScope(exercise);
+            var recorded = await scope.ServiceProvider.GetRequiredService<IScheduledContentPublisher>()
+                .RecordScheduleFailureAsync(
+                    item.ItemId,
+                    item.Version,
+                    RepeatedFaultMessage(faults.Count),
+                    scheduledBy.Caller,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (recorded)
+            {
+                LogGaveUpOnFaultingItem(item.ExerciseId, item.ItemId, faults.Count);
+                _itemFaults.TryRemove(item.ItemId, out _);
+                _itemFailures.TryRemove(item.ItemId, out _);
+            }
+
+            return recorded;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Recording the give-up is best effort; the item is retried and the attempt repeated.
+        catch (Exception)
+        {
+            return false;
+        }
+#pragma warning restore CA1031
+    }
+
     /// <summary>What a sweep's publish attempt left behind.</summary>
     private enum ItemOutcome
     {
@@ -454,7 +632,16 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
         /// <summary>Possibly still scheduled (a lost race or a staff change); the next sweep looks again.</summary>
         StillScheduled,
+
+        /// <summary>The exercise is no longer live (EndEx or a pause landed mid-sweep); nothing was attempted.</summary>
+        NotLive,
     }
+
+    /// <summary>The <c>lastError</c> reason when an item faulted <paramref name="faults"/> times in a row (L-3).</summary>
+    /// <param name="faults">How many faults in a row.</param>
+    /// <returns>The staff-facing reason.</returns>
+    internal static string RepeatedFaultMessage(int faults) =>
+        $"The scheduled publish failed {faults.ToString(CultureInfo.InvariantCulture)} times in a row with an unexpected error. Check the item and schedule it again.";
 
     [LoggerMessage(
         EventId = 1,
@@ -479,6 +666,18 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         Level = LogLevel.Error,
         Message = "Content schedule runner is inactive: this host registers no pause tiers or exercise clock, so scheduled content will not publish.")]
     private partial void LogInert();
+
+    [LoggerMessage(
+        EventId = 6,
+        Level = LogLevel.Warning,
+        Message = "Scheduled publish of item {ItemId} in exercise {ExerciseId} went out, with side-effect warnings: {Warnings}")]
+    private partial void LogPublishedWithWarnings(Guid exerciseId, Guid itemId, string warnings);
+
+    [LoggerMessage(
+        EventId = 7,
+        Level = LogLevel.Error,
+        Message = "Scheduled publish of item {ItemId} in exercise {ExerciseId} faulted {Faults} times in a row; the item is back in draft with a generic error.")]
+    private partial void LogGaveUpOnFaultingItem(Guid exerciseId, Guid itemId, int faults);
 
     [LoggerMessage(
         EventId = 4,
@@ -514,4 +713,11 @@ public sealed class ContentScheduleRunnerOptions
     /// failure up to this). Default 60 s.
     /// </summary>
     public TimeSpan MaxFailureBackoff { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How many faults IN A ROW (on the same item version) the runner retries before it returns the item to draft with a
+    /// generic <c>lastError</c> (L-3), so a row that always throws stops retrying every interval. A transient fault is
+    /// retried until then. Default 5; zero or less never gives up.
+    /// </summary>
+    public int MaxConsecutiveItemFaults { get; init; } = 5;
 }
