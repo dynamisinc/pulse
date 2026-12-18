@@ -584,6 +584,21 @@ public sealed class WeatherSampleSeedServiceTests
     }
 
     [Fact]
+    public async Task AC2_AStrandedWarning_NotAfterAWatchThePlannerMovedLater_IsLeftAsADraft_WithANote()
+    {
+        // Gate 3 L-1: the runner goes in scheduled order, so a warning at or before its still-scheduled watch would be held.
+        using var harness = Create();
+        var (_, warningId) = await EarlierRunAsync(harness, Start, watchAt: Start.AddHours(4), strandedWarningAt: Start.AddHours(3));
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        second.Notes.Should().Contain(WeatherSampleSeedService.StrandedWarningHeldNote);
+        var warning = await harness.ItemAsync(warningId!.Value);
+        warning.Status.Should().Be(ChannelVocabulary.StatusDraft, "left as the draft it is");
+        warning.ScheduledScenarioTime.Should().BeNull();
+    }
+
+    [Fact]
     public async Task AC2_AStrandedWarning_ThatHasAlreadyExpired_IsLeftAsADraft_WithANote()
     {
         using var harness = Create();

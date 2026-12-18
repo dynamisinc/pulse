@@ -3,6 +3,10 @@ namespace Pulse.WebApi.Tests.Features.Weather.Kinds;
 using System;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Tests.Features.Identity.DayWord;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Tests.Data;
@@ -137,11 +141,69 @@ public sealed class WeatherSupersessionPublishGateTests
     }
 
     [Fact]
+    public async Task AnExpiredCancel_IsNotHeld_AndStillClearsTheWatchItCancels()
+    {
+        // Gate 3 H-1: a cancel raises nothing by design (story 04 D-03-1); retiring its target is its whole job.
+        using var harness = WeatherDeliveryHarness.Create();
+        var watch = await harness.IssueAsync(WeatherPayloads.Watch(), WatchHeadline); // in force until 19:00
+        var cancelPayload = WeatherPayloads.Warning("cancel", watch); // expires 15:15
+        cancelPayload["delivery"]!["raiseAlert"] = false;
+        var cancel = await harness.DraftAsync(cancelPayload, "Tornado Watch cancelled");
+        harness.Jump(TimeSpan.FromMinutes(90)); // past the cancel's expiry, inside the watch's
+
+        var result = await harness.PublishAsync(cancel);
+
+        result.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", result.Errors));
+        (await harness.ActiveAlertsForAsync(watch)).Should().BeEmpty("the planner cancelled the watch");
+    }
+
+    [Fact]
+    public async Task WithNoScenarioNow_NothingIsJudgedExpired_SoAnOldUpgradeIsAllowed()
+    {
+        // Gate 3 S-2: no running clock and no stored scenario instant = no "now" (never the wall clock), as on the site.
+        using var harness = WeatherDeliveryHarness.Create();
+        var watch = await harness.IssueAsync(WeatherPayloads.Watch(), WatchHeadline);
+        var upgrade = await harness.DraftAsync(WeatherPayloads.Warning("upgrade", watch), WarningHeadline); // expires 15:15
+        using var scope = harness.InA();
+        var exercise = await scope.Db.Exercises.SingleAsync(row => row.Id == harness.ExerciseId);
+        exercise.CurrentScenarioTime = null;
+        await scope.Db.SaveChangesAsync();
+        var gate = NoClockGate(scope);
+        var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync(row => row.Id == upgrade);
+
+        var decision = await gate.EvaluateAsync(
+            item, new PublishContext { Action = PublishContext.Publish, Origin = "controller", ActingHumanId = "human" });
+
+        decision.Allowed.Should().BeTrue(decision.Reason);
+    }
+
+    [Fact]
+    public async Task WithNoRunningClock_TheStoredScenarioInstantIsNow_AsOnTheSiteAndTheConverger()
+    {
+        // Gate 3 L-2: the site's rule (clock, then the stored instant), so the gate and the site agree on "expired".
+        using var harness = WeatherDeliveryHarness.Create();
+        var watch = await harness.IssueAsync(WeatherPayloads.Watch(), WatchHeadline);
+        var upgrade = await harness.DraftAsync(WeatherPayloads.Warning("upgrade", watch), WarningHeadline); // expires 15:15
+        using var scope = harness.InA();
+        var exercise = await scope.Db.Exercises.SingleAsync(row => row.Id == harness.ExerciseId);
+        exercise.CurrentScenarioTime = WeatherDeliveryHarness.ScenarioStart.AddHours(2); // 16:00, past the upgrade's expiry
+        await scope.Db.SaveChangesAsync();
+        var gate = NoClockGate(scope);
+        var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync(row => row.Id == upgrade);
+
+        var decision = await gate.EvaluateAsync(
+            item, new PublishContext { Action = PublishContext.Publish, Origin = "controller", ActingHumanId = "human" });
+
+        decision.Allowed.Should().BeFalse();
+        decision.Reason.Should().Be(WeatherSupersessionPublishGate.ExpiredMessage);
+    }
+
+    [Fact]
     public async Task ANewProduct_AndOtherKinds_AreNeverAskedAnything()
     {
         using var harness = WeatherDeliveryHarness.Create();
         using var scope = harness.InA();
-        var gate = new WeatherSupersessionPublishGate(scope.Db);
+        var gate = NoClockGate(scope);
         var item = ChannelRows.ContentItem(harness.ExerciseId, harness.OutletId, "tornado-warning-1");
         item.ChannelId = ChannelVocabulary.Weather;
         item.Kind = ChannelVocabulary.KindWeatherProduct;
@@ -180,7 +242,7 @@ public sealed class WeatherSupersessionPublishGateTests
         }
 
         using var scope = harness.InA();
-        var gate = new WeatherSupersessionPublishGate(scope.Db);
+        var gate = NoClockGate(scope);
         var mine = ChannelRows.ContentItem(harness.ExerciseId, harness.OutletId, "tornado-warning-a");
         mine.ChannelId = ChannelVocabulary.Weather;
         mine.Kind = ChannelVocabulary.KindWeatherProduct;
@@ -192,4 +254,8 @@ public sealed class WeatherSupersessionPublishGateTests
         decision.Allowed.Should().BeFalse("B's product is invisible from A's scope (COR-001), so the link cannot be checked and is held");
         decision.Reason.Should().Be(WeatherSupersessionPublishGate.UnknownTargetMessage, "the reason never names or describes B's product");
     }
+
+    /// <summary>The gate over the scope's context with a clock that has no scenario now (not started).</summary>
+    private static WeatherSupersessionPublishGate NoClockGate(WeatherDeliveryHarness.Scope scope) =>
+        new(scope.Db, new StubExerciseClock(null), scope.Services.GetRequiredService<ExerciseFactsReader>());
 }

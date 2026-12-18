@@ -7,8 +7,10 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
+using Pulse.WebApi.Features.Weather.Read;
 
 /// <summary>
 /// A superseding product goes out only after the product it replaces (weather-source story 15, amending story 01). Story 01
@@ -25,11 +27,11 @@ using Pulse.WebApi.Features.Weather.Delivery;
 /// would retire nothing. Saving the superseder again re-stamps it (<see cref="RelinkMessage"/>);</item>
 /// <item>the named product cannot be found in this exercise at all, deleted rows included, so the link cannot be checked
 /// (<see cref="UnknownTargetMessage"/>; fail closed);</item>
-/// <item>the superseder itself has already expired at scenario now (Gate 2 CR-1, any chain, not only the seed's): story 04's
-/// stale guard would raise no alert and make no post for it, yet the site and the alert lifecycle would still count it as
-/// replacing its target, so a watch still in force would lose its alert to nothing (<see cref="ExpiredMessage"/>). "Now" and
-/// "expired" are the stale guard's own (<see cref="WeatherDeliveryRules.IsStale"/> over <see cref="IExerciseClock"/>; an
-/// unknown now judges nothing).</item>
+/// <item>an <c>update</c> or <c>upgrade</c> that has itself already expired at scenario now (Gate 2 CR-1, any chain, not only
+/// the seed's; signed off by Tom, 2026-12-18): story 04's stale guard would raise no alert and make no post for it, yet the
+/// site and the alert lifecycle would still count it as replacing its target, so a product still in force would lose its alert
+/// to nothing (<see cref="ExpiredMessage"/>). A <c>cancel</c> is exempt (Gate 3 H-1): it never raises an alert, and retiring
+/// its target is its whole job (story 04 D-03-1), so an expired cancel still goes out and clears what it cancels.</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -39,6 +41,16 @@ using Pulse.WebApi.Features.Weather.Delivery;
 /// allowed, exactly as before; the one change for such a chain is the expired-superseder hold (Gate 2), which replaces story
 /// 04's "raise nothing and clear the target". A product with no supersession, a non-product kind, a schedule and a restore are
 /// allowed.
+/// </para>
+/// <para>
+/// <b>"Now" for the expired check.</b> "Expired" is story 04's <see cref="WeatherDeliveryRules.IsStale"/>; "now" is the site's
+/// and the converger's rule, <see cref="WeatherCandidateLoader.ScenarioNowAsync(IExerciseClock?, ExerciseFactsReader, Guid, CancellationToken)"/>
+/// (the native clock, then the stored scenario instant; never the wall clock), so the gate judges a product expired exactly when
+/// the site and the alert lifecycle would treat it as expired. With neither known, nothing is judged expired. The delivery
+/// planner's stale guard reads the clock only, so with no running clock but a stored instant past the expiry the gate holds
+/// what the planner would not call stale: stricter, never looser. The gate and the planner read the clock separately, a few
+/// milliseconds apart; a jump landing in that window can let through a publish the gate would have held, and the result is
+/// then story 04's old outcome (the target's alert cleared, none raised), not a leak or a lost write.
 /// </para>
 /// <para>
 /// Scoped (registered by <c>AddWeather()</c> after the IBW and zone gates). Reads through the request's
@@ -68,16 +80,21 @@ public sealed class WeatherSupersessionPublishGate : IContentPublishGate
         + "in its place. Change its effective and expiry times, or make it a new product.";
 
     private readonly PulseDbContext _db;
-    private readonly IExerciseClock? _clock;
+    private readonly IExerciseClock _clock;
+    private readonly ExerciseFactsReader _exerciseFacts;
 
     /// <summary>Creates the gate.</summary>
     /// <param name="db">The request's scoped context (reads only).</param>
-    /// <param name="clock">The native scenario clock (the stale guard's "now"); none = nothing is judged expired.</param>
-    public WeatherSupersessionPublishGate(PulseDbContext db, IExerciseClock? clock = null)
+    /// <param name="clock">The native per-exercise scenario clock (the first source of "now").</param>
+    /// <param name="exerciseFacts">The exercise-row read (the stored scenario instant, "now" when the clock is not running).</param>
+    public WeatherSupersessionPublishGate(PulseDbContext db, IExerciseClock clock, ExerciseFactsReader exerciseFacts)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
         _db = db;
         _clock = clock;
+        _exerciseFacts = exerciseFacts;
     }
 
     /// <inheritdoc />
@@ -97,8 +114,11 @@ public sealed class WeatherSupersessionPublishGate : IContentPublishGate
             return ContentPublishGateDecision.Allow();
         }
 
+        // A cancel is exempt: it raises nothing by design and its job is to retire the target, expired or not (Gate 3 H-1).
         if (WeatherPayloadReader.ReadProduct(stored, fromStore: true, []) is { } product
-            && WeatherDeliveryRules.IsStale(product, _clock?.CurrentScenarioTime(item.ExerciseId)))
+            && product.Action != WeatherVocabulary.ActionCancel
+            && WeatherDeliveryRules.IsStale(
+                product, await WeatherCandidateLoader.ScenarioNowAsync(_clock, _exerciseFacts, item.ExerciseId, cancellationToken)))
         {
             return ContentPublishGateDecision.Hold(ExpiredMessage);
         }

@@ -167,8 +167,8 @@ internal static class WeatherKindSupport
     /// from <paramref name="other"/> would close a loop (story 15 Gate 1, S-2 and its cold review: a loop of any length, not
     /// only A and B naming each other). There is no hop cap (Gate 2 L-3: a cap would let a loop longer than it through): the
     /// walk ends at a product that supersedes nothing, at one not in the exercise, or at one already visited (so a loop that does
-    /// not include <paramref name="other"/> never spins it). It is one read per product in the chain, on a draft or scheduled
-    /// write only.
+    /// not include <paramref name="other"/> never spins it). It is one read per product in the chain, on any write that
+    /// names a target (create, update and revise).
     /// </summary>
     /// <param name="context">The validation context.</param>
     /// <param name="id">The candidate target.</param>
