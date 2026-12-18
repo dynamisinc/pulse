@@ -16,10 +16,13 @@
  * `options` is a test seam only; the registered element passes none.
  */
 
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { PressRouteView, type PressRouteViewProps } from './routes'
+import { OuterThemeRoot } from './skin/OuterThemeRoot'
+import { isAdoptedDraft } from './pages/composePath'
+import styles from './PressChannel.module.css'
 
 export interface PressChannelProps {
   readonly options?: Pick<PressRouteViewProps, 'compose'>
@@ -31,12 +34,20 @@ export function PressThemeScope({ children }: { readonly children: ReactNode }) 
 }
 
 export function PressChannel({ options }: PressChannelProps) {
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   const scopeRef = useRef<HTMLDivElement>(null)
-  useChannelSwitchFocus(scopeRef, pathname)
+  // The channel moves focus to the page heading when the PATH changes. The first save of a new
+  // release swaps /press/compose for /press/compose/{id}; that is the same sheet, so the key
+  // holds (an "adopted draft" navigation) and focus stays where the PIO is typing.
+  const adopted = isAdoptedDraft(state)
+  const [focusKey, setFocusKey] = useState(pathname)
+  if (!adopted && focusKey !== pathname) setFocusKey(pathname)
+  useChannelSwitchFocus(scopeRef, focusKey)
   return (
-    <div ref={scopeRef} tabIndex={-1} data-press-channel style={{ outline: 'none' }}>
-      <PressRouteView pathname={pathname} compose={options?.compose} />
-    </div>
+    <OuterThemeRoot>
+      <div ref={scopeRef} tabIndex={-1} data-press-channel className={styles.channel}>
+        <PressRouteView pathname={pathname} compose={options?.compose} />
+      </div>
+    </OuterThemeRoot>
   )
 }

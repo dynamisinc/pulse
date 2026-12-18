@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '@/core/services/api'
 import { MOCK_RETURNED_RELEASE_AUTHOR, setPressMockScenario } from './mocks'
 import { PressChannel } from './PressChannel'
@@ -16,21 +16,25 @@ import { installComposerHarness, renderWithProviders } from './composer/sheet/te
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
 }))
-vi.mock('@/features/participant-shell/channelRouter/useChannelSwitchFocus', () => ({
-  useChannelSwitchFocus: () => {},
-}))
 
 installComposerHarness()
 
 function Where() {
-  return <p data-testid="where">{useLocation().pathname}</p>
+  const navigate = useNavigate()
+  return (
+    <>
+      <p data-testid="where">{useLocation().pathname}</p>
+      <button type="button" onClick={() => void navigate('/social')}>leave</button>
+    </>
+  )
 }
 
 function mountAt(path: string) {
   return renderWithProviders(
     <>
       <Routes>
-        <Route path="/press/*" element={<PressChannel options={{ compose: { debounceMs: 15 } }} />} />
+        <Route path="/press/*" element={<PressChannel options={{ compose: { debounceMs: 60 } }} />} />
+        <Route path="/social" element={<p>social</p>} />
       </Routes>
       <Where />
     </>,
@@ -95,8 +99,33 @@ describe('PressChannel', () => {
     expect((headline as HTMLTextAreaElement).value).toBe('Shelters open!')
   })
 
+  it('keeps focus in the headline across the first save (the REAL focus hook, gate-1 CR-001)', async () => {
+    mountAt('/press/compose')
+    const headline = await screen.findByRole('textbox', { name: 'Headline' })
+    await userEvent.type(headline, 'S')
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/^\/press\/compose\/.+/))
+    // The address moved; focus did not jump to the letterhead heading.
+    expect(document.activeElement).toBe(headline)
+    await userEvent.keyboard('helters open')
+    expect((headline as HTMLTextAreaElement).value).toBe('Shelters open')
+    expect(document.activeElement).toBe(headline)
+  })
+
+  it('leaving mid-save saves the draft but never pulls the PIO back (gate-1 CR-002)', async () => {
+    const post = vi.spyOn(api, 'post')
+    mountAt('/press/compose')
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'Leaving')
+    await userEvent.click(screen.getByRole('button', { name: 'leave' }))
+    expect(screen.getByTestId('where').textContent).toBe('/social')
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(screen.getByTestId('where').textContent).toBe('/social')
+  })
+
   it('an unknown press path is the participant not-found', async () => {
     mountAt('/press/nowhere')
-    expect(await screen.findByText(/not found|couldn.t find|isn.t here|doesn.t exist/i)).toBeTruthy()
+    expect(
+      await screen.findByText(/not found|couldn.t find|isn.t here|doesn.t exist/i),
+    ).toBeTruthy()
   })
 })

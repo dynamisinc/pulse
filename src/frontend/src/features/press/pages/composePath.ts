@@ -7,3 +7,13 @@
 export function composePath(releaseId: string | null): string {
   return releaseId === null ? '/press/compose' : `/press/compose/${encodeURIComponent(releaseId)}`
 }
+
+/**
+ * The router `state` a draft-adoption navigation carries (the address follows the draft, nothing
+ * moved).
+ */
+export const ADOPTED_DRAFT_STATE = { adoptedDraft: true } as const
+
+export function isAdoptedDraft(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { adoptedDraft?: unknown }).adoptedDraft === true
+}

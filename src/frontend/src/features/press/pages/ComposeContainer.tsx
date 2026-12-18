@@ -23,7 +23,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { PressApiError, useRelease, useReleaseOrgs } from '../data'
-import { composePath } from './composePath'
+import { ADOPTED_DRAFT_STATE, composePath } from './composePath'
 import { ComposerState, ReleaseComposer, type ReleaseComposerProps } from '../composer/sheet'
 
 type Slots = Pick<ReleaseComposerProps, 'publishPanel' | 'returnedBanner'>
@@ -61,7 +61,7 @@ export function ComposeContainer({ releaseId, slots, debounceMs }: ComposeContai
 
   const onCreated = useCallback((id: string) => {
     setIdentity(current => ({ ...current, created: id }))
-    void navigate(composePath(id), { replace: true })
+    void navigate(composePath(id), { replace: true, state: ADOPTED_DRAFT_STATE })
   }, [navigate])
 
   return (

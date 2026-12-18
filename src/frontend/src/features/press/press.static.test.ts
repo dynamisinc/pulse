@@ -15,7 +15,11 @@ function code(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 }
 
-const BANNED_IMPORT = /(?:from\s+|import\s*\(\s*)['"](?:@\/theme(?:\/[^'"]*)?|@mui\/[^'"]*)['"]/
+// `@mui/material/styles` (ThemeProvider / createTheme) is allowed: it is how `OuterThemeRoot`
+// gives the
+// skin scope an outer theme, and it renders no component.
+const BANNED_IMPORT =
+  /(?:from\s+|import\s*\(\s*)['"](?:@\/theme(?:\/[^'"]*)?|@mui\/(?!material\/styles['"])[^'"]*)['"]/
 const WALL_CLOCK = /\bDate\.now\s*\(|\bnew Date\s*\(|\.toLocale\w*\s*\(/
 
 const bannedImport = (source: string): boolean => BANNED_IMPORT.test(code(source))
@@ -27,6 +31,7 @@ describe('rules catch what they claim to (non-vacuity)', () => {
     expect(bannedImport(`import { B } from ${q}@/theme/styledComponents${q}`)).toBe(true)
     expect(bannedImport(`import { Button } from ${q}@mui/material${q}`)).toBe(true)
     expect(bannedImport(`import { x } from ${q}@/core/clock${q}`)).toBe(false)
+    expect(bannedImport(`import { ThemeProvider } from ${q}@mui/material/styles${q}`)).toBe(false)
     expect(wallClock('const t = Date.now()')).toBe(true)
     expect(wallClock('const d = new Date( x )')).toBe(true)
     expect(wallClock('d.toLocaleTimeString()')).toBe(true)
