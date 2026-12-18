@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Press.Authoring;
 
+using System.Linq.Expressions;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -24,9 +25,12 @@ using Pulse.WebApi.Features.Press.Outlets;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Who may do what.</b> "Who may release as which org" is decided ONLY by <see cref="IReleaseOrgResolver"/>. A release is
-/// visible to (listable, readable, editable by) every human who may release as its <c>payload.orgPersonaId</c>, and to no
-/// one else: anything else is the one bare 404, identical for an unknown, cross-exercise, deleted or other-org id (XC-001).
+/// <b>Who may do what.</b> "Who may release as which org" is decided ONLY by <see cref="IReleaseOrgResolver"/>. A
+/// PARTICIPANT-origin release is visible to (listable, readable, editable by) every human who may release as its
+/// <c>payload.orgPersonaId</c>, and to no one else: anything else is the one bare 404, identical for an unknown,
+/// cross-exercise, deleted or other-org id (XC-001). A staff-, engine- or inject-origin release filed as a participant-played
+/// org is NEVER on these routes (orchestrator decision, story 04 Gate 1): a queued inject must not be readable or editable
+/// by the org's PIOs before it fires. Participants see such a release only through the public read paths once published.
 /// A human who may release as no org gets 403 on the orgs, list and create calls.
 /// </para>
 /// <para>
@@ -74,11 +78,21 @@ public sealed partial class ReleaseAuthorService
     /// <summary>The 400 for a malformed <c>org</c> filter.</summary>
     public const string OrgFilterMessage = "org must be an organization persona id.";
 
+    /// <summary>The 409 when a participant edits anything but a draft (story 06 adds <c>returned</c>).</summary>
+    public const string EditDraftOnlyMessage = "Only a draft can be edited. Cancel the embargo to edit.";
+
     /// <summary>The 409 when a participant deletes anything but a draft.</summary>
     public const string DeleteDraftOnlyMessage =
         "Only a draft can be deleted. Cancel the embargo first; a published release cannot be deleted.";
 
     private const string FallbackTimeZone = "UTC";
+
+    /// <summary>
+    /// The ONE author-route visibility predicate on a content row: a release written by a participant. Applied by the list
+    /// and by <see cref="ResolveReleaseAsync"/> (so by every route stories 05 and 06 build on); the org check follows.
+    /// </summary>
+    private static readonly Expression<Func<ContentItem, bool>> AuthorVisible = item =>
+        item.Kind == ChannelVocabulary.KindRelease && item.Origin == ChannelVocabulary.OriginParticipant;
 
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
@@ -257,7 +271,8 @@ public sealed partial class ReleaseAuthorService
             .ToListAsync(cancellationToken);
         var candidates = await _dbContext.ContentItems
             .AsNoTracking()
-            .Where(item => item.Kind == ChannelVocabulary.KindRelease && outletIds.Contains(item.OutletId))
+            .Where(AuthorVisible)
+            .Where(item => outletIds.Contains(item.OutletId))
             .OrderByDescending(item => item.CreatedScenarioTime)
             .ThenByDescending(item => item.Id)
             .Select(item => new { item.Id, item.Status, item.PayloadJson })
@@ -311,8 +326,8 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>
-    /// The release <paramref name="id"/> if <paramref name="humanId"/> may see it (it is a release of an org they may release
-    /// as, in the resolved exercise), else null. The visibility rule stories 05 and 06 build on. Never writes.
+    /// The release <paramref name="id"/> if <paramref name="humanId"/> may see it (a PARTICIPANT-origin release of an org they
+    /// may release as, in the resolved exercise), else null; a staff, engine or inject release is null like an unknown id. The visibility rule stories 05 and 06 build on. Never writes.
     /// </summary>
     /// <param name="humanId">The session's acting human.</param>
     /// <param name="id">The release id.</param>
@@ -327,9 +342,8 @@ public sealed partial class ReleaseAuthorService
 
         var item = await _dbContext.ContentItems
             .AsNoTracking()
-            .FirstOrDefaultAsync(
-                candidate => candidate.Id == id && candidate.ExerciseId == exerciseId && candidate.Kind == ChannelVocabulary.KindRelease,
-                cancellationToken);
+            .Where(AuthorVisible)
+            .FirstOrDefaultAsync(candidate => candidate.Id == id && candidate.ExerciseId == exerciseId, cancellationToken);
         if (item is null || OrgOf(item.PayloadJson) is not { } orgPersonaId
             || !await _orgs.CanReleaseAsync(humanId, orgPersonaId, cancellationToken))
         {
@@ -413,8 +427,10 @@ public sealed partial class ReleaseAuthorService
             Payload(personaId, inputPath, contact, request.Dateline, document.MediaId, boilerplate: null, crossPost: null));
         var caller = Caller(humanId);
 
-        // One transaction around the funnel's writes and the draft event (relational only: the EF in-memory test provider
-        // has none). A refusal returns before the commit, so nothing of the create survives (EnrollmentService precedent).
+        // One transaction around the funnel's writes and the draft event (EnrollmentService precedent). The create is
+        // ATOMIC ONLY ON A RELATIONAL PROVIDER (SQL Server in every deployed host): the EF in-memory test provider has no
+        // transactions, so there a refusal after the funnel create leaves the draft behind. On SQL a refusal returns before
+        // the commit and the disposed transaction rolls everything back.
         await using var transaction = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -487,6 +503,14 @@ public sealed partial class ReleaseAuthorService
         if (request is null)
         {
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, BodyRequiredMessage);
+        }
+
+        // Only a draft is edited here (story 06 adds returned). A scheduled release is unscheduled first (Q-E5-9); a later
+        // schedule between this read and the save bumps the version, so the funnel's version check still refuses it.
+        if (release.State != PressVocabulary.StateDraft)
+        {
+            var current = await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
+            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [EditDraftOnlyMessage]);
         }
 
         if (!string.IsNullOrWhiteSpace(request.OrgPersonaId)
@@ -589,10 +613,24 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [DeleteDraftOnlyMessage]);
         }
 
-        var result = await _funnel.SoftDeleteAsync(release.Item.Id, Caller(humanId), cancellationToken);
-        return result.Outcome == ContentPublishOutcome.Ok
-            ? new ReleaseAuthorResult<ReleaseAuthorDto> { Outcome = ReleaseAuthorOutcome.Deleted }
-            : await FailedAsync(result, cancellationToken);
+        // The funnel re-checks "still a draft, still this version" on the item it loads and saves on the concurrency token,
+        // so a publish or schedule between the read above and this delete is a 409, never a participant retract (Q6).
+        var result = await _funnel.SoftDeleteAsync(
+            release.Item.Id,
+            Caller(humanId),
+            new SoftDeleteOptions { RequireStatus = ChannelVocabulary.StatusDraft, ExpectedVersion = release.Item.Version },
+            cancellationToken);
+        if (result.Outcome == ContentPublishOutcome.Ok)
+        {
+            return new ReleaseAuthorResult<ReleaseAuthorDto> { Outcome = ReleaseAuthorOutcome.Deleted };
+        }
+
+        if (result.Outcome == ContentPublishOutcome.Conflict && result.Item is { } now && StateOf(now.Status) != PressVocabulary.StateDraft)
+        {
+            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(await ToAuthorAsync(now, cancellationToken), [DeleteDraftOnlyMessage]);
+        }
+
+        return await FailedAsync(result, cancellationToken);
     }
 
     /// <summary>
