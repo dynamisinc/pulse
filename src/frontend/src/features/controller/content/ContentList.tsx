@@ -17,6 +17,9 @@
  *    Read-only roles get NO mutating control: absent, not disabled (COR-015 parity).
  *  - TRUNCATION (review M-5): the service asks for `limit` rows; when exactly that many come back a
  *    note says so ("Showing the newest N. Filter to narrow.").
+ *  - SWITCHED-OUT CHANNELS (#936, `core/config/offeredFeatures`): their kinds' rows, their channel
+ *    and kind filter options and their outlets are left out, so nobody lands on a half-built
+ *    channel.
  *  - A polite status line announces the row count when it changes, so the live list is not silent
  *    to a screen reader and does not thrash on every poll.
  */
@@ -29,8 +32,10 @@ import {
   CHANNEL_LABELS,
   KIND_LABELS,
   STATUS_TONES,
+  isContentKindOffered,
   isEngineDraft,
 } from './contentVocabulary'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 import {
   CONTENT_CHANNEL_IDS,
   CONTENT_KINDS,
@@ -90,10 +95,14 @@ export function ContentList({
 }: ContentListProps) {
   const set = (patch: Partial<ContentListFilters>): void =>
     onFiltersChange({ ...filters, ...patch })
+  // A kind whose channel is switched out (#936) has no rows, filter options or outlets here.
+  const offeredItems = items.filter(item => isContentKindOffered(item.kind))
   const visible = filters.mine && me !== undefined
-    ? items.filter(item => item.actingHumanId === me)
-    : items
-  const outletChoices = outlets.filter(outlet => filters.channel === '' || outlet.channelId === filters.channel)
+    ? offeredItems.filter(item => item.actingHumanId === me)
+    : offeredItems
+  const outletChoices = outlets.filter(outlet =>
+    isChannelOffered(outlet.channelId)
+    && (filters.channel === '' || outlet.channelId === filters.channel))
 
   return (
     <Box component="section" aria-label="Channel content" data-testid="content-list" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -118,7 +127,9 @@ export function ContentList({
           }}
         >
           <option value="">All channels</option>
-          {CONTENT_CHANNEL_IDS.map(id => <option key={id} value={id}>{CHANNEL_LABELS[id]}</option>)}
+          {CONTENT_CHANNEL_IDS.filter(isChannelOffered).map(id => (
+            <option key={id} value={id}>{CHANNEL_LABELS[id]}</option>
+          ))}
         </CobraTextField>
         <CobraTextField
           select
@@ -167,7 +178,9 @@ export function ContentList({
           }}
         >
           <option value="">All kinds</option>
-          {CONTENT_KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}
+          {CONTENT_KINDS.filter(isContentKindOffered).map(kind => (
+            <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>
+          ))}
         </CobraTextField>
         <Box component="label" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: 14 }}>
           <input

@@ -16,6 +16,7 @@ import { ReplayStage } from './ReplayStage'
 import { ReplayTrack } from './ReplayTrack'
 import { ReplayTransport } from './ReplayTransport'
 import type { WorldChannel } from '../../types'
+import { isWorldChannelOffered } from '../../offeredWorldChannels'
 
 const CHANNEL_TABS: { value: WorldChannel; label: string }[] = [
   { value: 'portal', label: 'FAIRHAVEN TODAY' },
@@ -25,6 +26,8 @@ const CHANNEL_TABS: { value: WorldChannel; label: string }[] = [
 export function ReplayPlayer() {
   const { replayMode, setReplayMode, replayChannel, setReplayChannel } = useEvaluatorState()
   const isEval = replayMode === 'eval'
+  // With Portal switched out (#936) only Pulse is offered, so there are no tabs.
+  const tabs = CHANNEL_TABS.filter(tab => isWorldChannelOffered(tab.value))
 
   return (
     <Stack sx={{ gap: 1.5, flex: 1, minHeight: 0 }}>
@@ -98,18 +101,20 @@ export function ReplayPlayer() {
         )}
 
         <Box sx={{ flex: 1 }} />
-        <ButtonGroup size="small">
-          {CHANNEL_TABS.map(tab => (
-            <Button
-              key={tab.value}
-              onClick={() => setReplayChannel(tab.value)}
-              variant={replayChannel === tab.value ? 'contained' : 'outlined'}
-              sx={{ font: '700 10.5px ui-monospace,Menlo,monospace', borderRadius: '999px !important', px: 1.5 }}
-            >
-              {tab.label}
-            </Button>
-          ))}
-        </ButtonGroup>
+        {tabs.length > 1 ? (
+          <ButtonGroup size="small">
+            {tabs.map(tab => (
+              <Button
+                key={tab.value}
+                onClick={() => setReplayChannel(tab.value)}
+                variant={replayChannel === tab.value ? 'contained' : 'outlined'}
+                sx={{ font: '700 10.5px ui-monospace,Menlo,monospace', borderRadius: '999px !important', px: 1.5 }}
+              >
+                {tab.label}
+              </Button>
+            ))}
+          </ButtonGroup>
+        ) : null}
       </Stack>
 
       <ReplayStage />

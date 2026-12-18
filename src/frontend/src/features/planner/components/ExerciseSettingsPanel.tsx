@@ -45,6 +45,14 @@
  *    The catalog is CLOSED and server-owned; a client-invented id is a 400. No
  *    channel id is hardcoded in this file.
  *
+ * 4. A CHANNEL SWITCHED OUT OF THE UI (`isChannelOffered`, #936) loses its
+ *    checkbox and its outlet-name field — unless the SAVED settings have it on,
+ *    so a planner can still switch it off (it disappears once that is saved).
+ *    The rule reads the server's `enabled`, not the live form value, so unticking
+ *    does not make the box vanish mid-edit. Hidden channels keep their stored
+ *    enabled state and outlet name: the form values are untouched, so a save
+ *    sends them back exactly as they were.
+ *
  * Saving re-renders from the SERVER'S RESPONSE (the mutation seeds the query
  * cache — see `useExerciseSettings.ts`), never from local form state: the server
  * sanitizes free text (NFR-004), canonicalizes channel ids and round-trip
@@ -153,6 +161,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
 import CobraStyles from '@/theme/CobraStyles'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 import { FieldGrid } from './FieldGrid'
 import { PanelSaveBar } from './PanelSaveBar'
 import {
@@ -614,6 +623,10 @@ function ExerciseSettingsForm({
   const extraOutletKeys = Object.keys(values.outletNames).filter(
     key => !settings.channels.some(channel => channel.id === key),
   )
+  // Rule 4 (#936): an offered channel, or a hidden one the SAVED settings still have on.
+  const shownChannels = settings.channels.filter(
+    channel => isChannelOffered(channel.id) || channel.enabled,
+  )
 
   // ---------------------------------------------------------------------
   // Report upward so the page's nav can mark what only this form knows.
@@ -762,8 +775,9 @@ function ExerciseSettingsForm({
           <FormLabel component="legend">Enabled channels</FormLabel>
           <FormGroup>
             {/* Rendered from the server's CLOSED catalog — no channel id is
-                hardcoded here; an invented id would be a 400. */}
-            {settings.channels.map(channel => (
+                hardcoded here; an invented id would be a 400. Switched-out
+                channels are left out (rule 4). */}
+            {shownChannels.map(channel => (
               <FormControlLabel
                 key={channel.id}
                 control={
@@ -855,7 +869,7 @@ function ExerciseSettingsForm({
           {/* No helper text and short labels, so these tolerate the narrowest
               floor of the three grids — five outlets land in two rows. */}
           <FieldGrid minColumnWidth={220}>
-            {settings.channels.map(channel => (
+            {shownChannels.map(channel => (
               <CobraTextField
                 key={channel.id}
                 id={`exercise-settings-outlet-${channel.id}`}

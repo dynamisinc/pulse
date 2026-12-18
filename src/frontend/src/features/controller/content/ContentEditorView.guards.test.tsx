@@ -33,6 +33,10 @@ import { registerContentKindEditor, resetContentKindEditorsForTests } from './ki
 import { ContentApiError } from './types'
 import { AUTOSAVE_DELAY_MS } from './useDraftEditor'
 
+// Every switch ON (#936): these tests cover the full UI whatever `offeredFeatures.ts` says today.
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
+
 vi.mock('@/features/controller/access/useCanControl', () => ({
   useCanControl: () => true,
   useCanEditContent: () => true,
