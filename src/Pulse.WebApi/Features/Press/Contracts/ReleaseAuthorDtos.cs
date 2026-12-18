@@ -149,6 +149,13 @@ public sealed record ReleaseAuthorDto
 /// <c>POST /api/press/releases</c> and <c>PUT /api/press/releases/{id}</c> (story 04). No exercise id, no origin, no
 /// acting human: the server takes all three from the session (COR-001, COR-018).
 /// </summary>
+/// <remarks>
+/// <b>A PUT is a full replace of the composer's fields.</b> Send every field every time: a null <c>contact</c> clears the
+/// contact block, a missing <c>documentMediaId</c> detaches the document, and an image not listed in <c>images</c> /
+/// <c>imageMediaIds</c> is removed. Fields the composer does not own are carried forward from the stored release and are
+/// not part of this record: <c>boilerplate</c>, <c>crossPost</c>, the org (<c>orgPersonaId</c> may be omitted on a PUT but
+/// never changes) and the outlet. On a create, a null <c>contact</c> is prefilled from the org's letterhead.
+/// </remarks>
 public sealed record ReleaseWriteRequest
 {
     /// <summary>The organization persona to release as (checked by <see cref="IReleaseOrgResolver.CanReleaseAsync"/>).</summary>

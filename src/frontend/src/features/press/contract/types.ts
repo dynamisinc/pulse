@@ -163,6 +163,14 @@ export const RELEASE_IMAGE_WRITE_KEYS = wireKeys<ReleaseImageWriteDto>()(['media
 /**
  * `POST` / `PUT /api/press/releases[/{id}]` body. Never an exercise id, origin
  * or acting human: the server takes those from the session (COR-001, COR-018).
+ *
+ * A PUT is a FULL REPLACE of the composer's fields: send every field every
+ * time. A null `contact` clears the contact block, a missing `documentMediaId`
+ * detaches the document, and an image not listed in `images` / `imageMediaIds`
+ * is removed. The server carries forward what the composer does not own:
+ * `boilerplate`, `crossPost`, the org (`orgPersonaId` never changes on a PUT)
+ * and the outlet. On a create, a null `contact` is prefilled from the
+ * org's letterhead.
  */
 export interface ReleaseWriteRequest {
   readonly orgPersonaId: string | null
