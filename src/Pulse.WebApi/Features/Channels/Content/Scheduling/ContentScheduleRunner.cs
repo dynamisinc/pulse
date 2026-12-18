@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.Injects;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 /// <summary>
@@ -94,7 +95,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
     // Consecutive NON-transient faults per item at the version they happened on, and when the run began (L-3, H-2): enough
     // of them over a long enough run return the item to draft.
-    private readonly ConcurrentDictionary<Guid, (int Version, int Count, DateTimeOffset FirstFault)> _itemFaults = new();
+    private readonly ConcurrentDictionary<Guid, (int Version, int Count, DateTimeOffset FirstFault, DateTimeOffset LastFault)> _itemFaults = new();
 
     // The "who scheduled it" read failure last logged per exercise (H-1), so a failing exercise is logged once.
     private readonly ConcurrentDictionary<Guid, string> _exerciseReadFailures = new();
@@ -255,11 +256,22 @@ public sealed partial class ContentScheduleRunner : BackgroundService
             }
         }
 
+        foreach (var failedExercise in _exerciseReadFailures.Keys)
+        {
+            if (!exercises.ContainsKey(failedExercise))
+            {
+                _exerciseReadFailures.TryRemove(failedExercise, out _);
+            }
+        }
+
         var published = 0;
         var waiting = 0;
         var exercisesWithDueItems = 0;
         Exception? lastReadFailure = null;
         var readFailures = 0;
+        var exercisesAttempted = 0;
+        var exercisesEndedRetryable = 0;
+        Exception? lastRetryableFault = null;
         foreach (var group in scheduled.GroupBy(item => item.ExerciseId))
         {
             if (!exercises.TryGetValue(group.Key, out var exercise))
@@ -304,7 +316,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 scheduledBy = await ScheduledByAsync(exercise, due, cancellationToken).ConfigureAwait(false);
                 _exerciseReadFailures.TryRemove(group.Key, out _);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
@@ -326,6 +338,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
             }
 #pragma warning restore CA1031
 
+            var attempted = false;
             for (var index = 0; index < due.Count; index++)
             {
                 var item = due[index];
@@ -341,6 +354,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                     continue; // not visible in its own scope (deleted since discovery): nothing to publish
                 }
 
+                attempted = true;
                 try
                 {
                     var outcome = await PublishItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false);
@@ -368,7 +382,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                             break;
                     }
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                catch (Exception) when (cancellationToken.IsCancellationRequested)
                 {
                     throw;
                 }
@@ -383,10 +397,19 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                         _itemFailures[item.ItemId] = signature;
                     }
 
-                    // A fault is retried, but not forever (L-3). A TRANSIENT one (a failover, a serverless resume, a timeout)
-                    // is never counted (H-2): a due warning must not be dropped because the database blinked.
-                    if (!TransientSqlErrors.IsTransient(ex)
-                        && await GiveUpOnFaultingItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false))
+                    // A RETRYABLE fault (a failover, a serverless resume, a timeout, a lock or concurrency conflict, a dropped
+                    // connection) is never counted (H-2): a due warning must not be dropped because the database blinked.
+                    // The rest of this exercise waits too, since its items would hit the same database (M-2).
+                    if (IsRetryable(ex, cancellationToken))
+                    {
+                        waiting += due.Count - index;
+                        exercisesEndedRetryable++;
+                        lastRetryableFault = ex;
+                        break;
+                    }
+
+                    // Any other fault is retried, but not forever (L-3).
+                    if (await GiveUpOnFaultingItemAsync(item, exercise, by, cancellationToken).ConfigureAwait(false))
                     {
                         continue;
                     }
@@ -395,6 +418,8 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 }
 #pragma warning restore CA1031
             }
+
+            exercisesAttempted += attempted ? 1 : 0;
         }
 
         // H-1: when EVERY exercise with due items failed its read, the database is likely the problem: fail the sweep so the
@@ -405,7 +430,51 @@ public sealed partial class ContentScheduleRunner : BackgroundService
                 "Every exercise with due scheduled content failed to read who scheduled it.", lastReadFailure);
         }
 
+        // M-2: likewise when every exercise that attempted a publish ended on a retryable fault: back off, don't hammer.
+        if (exercisesAttempted > 0 && exercisesEndedRetryable == exercisesAttempted)
+        {
+            throw new InvalidOperationException(
+                "Every exercise that attempted a scheduled publish ended on a retryable fault.", lastRetryableFault);
+        }
+
         return (published, waiting);
+    }
+
+    /// <summary>
+    /// Whether a publish fault is worth retrying and must never count toward giving up on the item (H-2, M-1): a transient
+    /// SQL failure or timeout (<see cref="TransientSqlErrors.IsTransient"/>), a lock conflict (1205 / 1222, incl. on reads,
+    /// <see cref="InjectLockConflicts.IsLockConflict"/>), a concurrency conflict, a cancellation that is not ours (a client
+    /// timeout), a socket or Win32 network error, or one of the connection-level SQL errors below, anywhere in the inner chain.
+    /// </summary>
+    /// <remarks>
+    /// Known gap: connection-pool exhaustion surfaces as a plain <see cref="InvalidOperationException"/> ("Timeout expired
+    /// … max pool size was reached") that cannot be told apart from a programming error by type, so it is counted; it needs
+    /// ten faults over five minutes to drop an item, by which time the pool has either recovered or the host is unhealthy.
+    /// </remarks>
+    internal static bool IsRetryable(Exception exception, CancellationToken cancellationToken)
+    {
+        if (TransientSqlErrors.IsTransient(exception) || InjectLockConflicts.IsLockConflict(exception))
+        {
+            return true;
+        }
+
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            switch (current)
+            {
+                case DbUpdateConcurrencyException:
+                case OperationCanceledException when !cancellationToken.IsCancellationRequested:
+                case System.Net.Sockets.SocketException:
+                case System.ComponentModel.Win32Exception:
+                    return true;
+                case Microsoft.Data.SqlClient.SqlException sql
+                    when RetryableConnectionErrors.Contains(sql.Number)
+                        || sql.Errors.Cast<Microsoft.Data.SqlClient.SqlError>().Any(error => RetryableConnectionErrors.Contains(error.Number)):
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc />
@@ -636,13 +705,16 @@ public sealed partial class ContentScheduleRunner : BackgroundService
     private async Task<bool> GiveUpOnFaultingItemAsync(
         ScheduledItem item, ExerciseFacts exercise, ScheduledBy scheduledBy, CancellationToken cancellationToken)
     {
+        // A run is faults on one version with no long gap between them: an idle stretch (Freeze, a non-live exercise, a long
+        // backoff) longer than twice the longest backoff starts a new run, so it cannot satisfy the time floor on its own (L-1).
         var now = _timeProvider.GetUtcNow();
+        var gap = _options.MaxFailureBackoff * 2;
         var faults = _itemFaults.AddOrUpdate(
             item.ItemId,
-            (item.Version, 1, now),
-            (_, previous) => previous.Version == item.Version
-                ? (item.Version, previous.Count + 1, previous.FirstFault)
-                : (item.Version, 1, now));
+            (item.Version, 1, now, now),
+            (_, previous) => previous.Version == item.Version && now - previous.LastFault <= gap
+                ? (item.Version, previous.Count + 1, previous.FirstFault, now)
+                : (item.Version, 1, now, now));
         if (_options.MaxConsecutiveItemFaults <= 0
             || faults.Count < _options.MaxConsecutiveItemFaults
             || now - faults.FirstFault < _options.MinItemFaultRun)
@@ -681,6 +753,13 @@ public sealed partial class ContentScheduleRunner : BackgroundService
         }
 #pragma warning restore CA1031
     }
+
+    /// <summary>
+    /// Connection-level SQL errors retried on top of <see cref="TransientSqlErrors"/>: 233 (no process on the other end of
+    /// the pipe), 64 (the specified network name is no longer available), 121 (semaphore timeout), 20 (instance does not
+    /// support encryption, seen mid-failover), 40143 and 40540 (Azure SQL service errors while processing the request).
+    /// </summary>
+    private static readonly HashSet<int> RetryableConnectionErrors = [233, 64, 121, 20, 40143, 40540];
 
     /// <summary>What a sweep's publish attempt left behind.</summary>
     private enum ItemOutcome

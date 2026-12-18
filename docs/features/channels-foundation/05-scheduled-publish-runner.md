@@ -134,6 +134,26 @@ below add no exemption: the due check reuses the funnel's one clock read, and th
   tick have no defined order (documented on the reader).
 - **L-d** `ExerciseFactsReader`'s doc now names its callers beyond easy login (Channels, WhiteNoise); it stays where it is.
 
+### Third fresh review folds (2026-12-18)
+- **M-1 what counts as retryable.** The runner's `IsRetryable` widens H-2. It covers `TransientSqlErrors.IsTransient`,
+  lock conflicts (1205 / 1222, reads included, via `InjectLockConflicts.IsLockConflict`), `DbUpdateConcurrencyException`,
+  an `OperationCanceledException` that isn't the runner's own token, a socket or Win32 network error, and SQL 233, 64,
+  121, 20, 40143 and 40540, anywhere in the inner chain. Known gap, accepted: pool exhaustion surfaces as a plain
+  `InvalidOperationException` and is counted (it still needs 10 faults over 5 minutes). The transient theory gained
+  `sql-1205-read` and `socket`.
+- **M-2 a retryable fault stops its exercise.** After a retryable fault, the rest of that exercise's due items wait,
+  because they would hit the same database. If every exercise that attempted a publish ended on a retryable fault, the
+  sweep fails so the loop backs off, as in H-1.
+  `ARetryableFault_StopsTheRestOfItsExercise_AndFailsTheSweep_WhenNoOtherExerciseGotThrough`,
+  `ARetryableFaultInOneExercise_DoesNotFailTheSweep_WhenAnotherExercisePublished`.
+- **L-1 idle gaps end a fault run.** A run also records its last fault. A gap of more than 2 x `MaxFailureBackoff` (for
+  example, a Freeze) starts a new run, so idle time alone can't satisfy the 5-minute floor.
+  `AnIdleGapBetweenFaults_StartsANewRun_SoItCannotSatisfyTheTimeFloorAlone`. The give-up test now faults a minute apart.
+- **L-2** Any exception thrown while our token is cancelled is rethrown before both general catches.
+- **L-3** `_exerciseReadFailures` is pruned with the other maps.
+- **L-4** `ScheduledByReader_ResolvesARealItem_InABatchLargerThanOneChunk` (`ChunkSize + 1` ids, the real one last).
+- **L-5** The reader's doc now describes chunked reads (one query per 500 ids).
+
 ### Follow-ups (logged, not built)
 - **Index for "who scheduled it".** `TelemetryEvents` is indexed on `ExerciseId` only, so the batch read scans the
   exercise's events. The real fix is an index on the target (`Target.EntityType`, `Target.EntityId`) or a
@@ -142,6 +162,8 @@ below add no exemption: the due check reuses the funnel's one clock read, and th
   it failed and skips the alert and the paired post.
 - **Post-commit side-effect failures** (alert source failed, paired post failed or unpaired) of a scheduled publish are in
   the log only; making them staff-visible needs a post-commit write or a new event type.
+- **L-6 "latest schedule" tie-break.** Two schedule events with the same `EmittedAt` have no defined order. A tie-break
+  (for example, a `Sequence` carrying the item's version on the event) would make "latest" exact; it was not built.
 
 ## Out of Scope
 Cancelling an embargo's notification fan-out to approvers (PRS-021, E5); the weather timeline engine (WX-002 — E6 builds it on this runner or its own, using the same clock-jump rule); recurring/periodic publishes.

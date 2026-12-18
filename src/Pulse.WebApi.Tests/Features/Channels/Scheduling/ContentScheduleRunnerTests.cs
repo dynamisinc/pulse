@@ -654,18 +654,26 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         await runner.RunTickAsync();
         (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "three faults inside a few seconds may be one outage");
 
-        _harness.Time.Advance(TimeSpan.FromMinutes(5));
+        // The faults keep coming, a minute apart (well inside the run's gap limit), until the run is five minutes old.
+        for (var minute = 1; minute <= 4; minute++)
+        {
+            _harness.Time.Advance(TimeSpan.FromMinutes(1));
+            await runner.RunTickAsync();
+        }
+
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "four minutes is not long enough");
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
         await runner.RunTickAsync();
 
         var item = await _harness.ItemAsync(id);
         item.Status.Should().Be("draft", "enough faults over at least five minutes end the retry loop");
         item.LastError.Should().Be(
-            "Scheduled publish for 2033-09-04T08:10:00Z was refused: " + ContentScheduleRunner.RepeatedFaultMessage(4));
+            "Scheduled publish for 2033-09-04T08:10:00Z was refused: " + ContentScheduleRunner.RepeatedFaultMessage(8));
         (await _harness.EventsAsync()).Should().ContainSingle(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed);
         (await runner.RunTickAsync()).Should().Be(0);
     }
 
-    public static TheoryData<string> TransientFaults => ["timeout", "sql-40613", "sql-wrapped-10054"];
+    public static TheoryData<string> TransientFaults => ["timeout", "sql-40613", "sql-wrapped-10054", "sql-1205-read", "socket"];
 
     [Theory]
     [MemberData(nameof(TransientFaults))]
@@ -676,6 +684,10 @@ public sealed class ContentScheduleRunnerTests : IDisposable
         {
             "timeout" => new TimeoutException("The operation has timed out."),
             "sql-40613" => Pulse.WebApi.Tests.Features.EngineRuntime.Persistence.SqlExceptionFactory.Create(40613),
+            "sql-1205-read" => Pulse.WebApi.Tests.Features.EngineRuntime.Persistence.SqlExceptionFactory.Create(
+                1205, "Transaction (Process ID 52) was deadlocked on lock resources and has been chosen as the deadlock victim."),
+            "socket" => new InvalidOperationException(
+                "A transport-level error has occurred.", new System.Net.Sockets.SocketException(10054)),
             _ => new DbUpdateException(
                 "save failed", Pulse.WebApi.Tests.Features.EngineRuntime.Persistence.SqlExceptionFactory.Create(10054)),
         }));
@@ -684,12 +696,89 @@ public sealed class ContentScheduleRunnerTests : IDisposable
 
         for (var sweep = 0; sweep < 6; sweep++)
         {
-            await runner.RunTickAsync();
-            _harness.Time.Advance(TimeSpan.FromMinutes(5));
+            var tick = () => runner.RunTickAsync();
+            await tick.Should().ThrowAsync<InvalidOperationException>("every attempted exercise hit a retryable fault: back off (M-2)");
+            _harness.Time.Advance(TimeSpan.FromMinutes(1));
         }
 
         (await _harness.ItemAsync(id)).Status.Should().Be("scheduled", "a failover or a serverless resume never drops a due item");
         (await _harness.EventsAsync()).Should().NotContain(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed);
+    }
+
+    [Fact]
+    public async Task ARetryableFault_StopsTheRestOfItsExercise_AndFailsTheSweep_WhenNoOtherExerciseGotThrough()
+    {
+        var first = await ScheduleAsync("2033-09-04T08:05:00Z", headline: "First");
+        await ScheduleAsync("2033-09-04T08:10:00Z", headline: "Second");
+        _harness.Gates.Add(new ExceptionGate(Guid.Parse(first), () => new TimeoutException("The operation has timed out.")));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var publishes = 0;
+        _harness.Gates.Add(new ScriptedGate((_, context) =>
+        {
+            publishes += context.Action == PublishContext.Publish ? 1 : 0;
+            return ContentPublishGateDecision.Allow();
+        }));
+
+        var sweep = () => Runner().SweepAsync();
+
+        await sweep.Should().ThrowAsync<InvalidOperationException>("the loop backs off instead of hammering a struggling database");
+        publishes.Should().Be(0, "the second item would hit the same database: it was not attempted after the timeout");
+        _harness.Broadcaster.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ARetryableFaultInOneExercise_DoesNotFailTheSweep_WhenAnotherExercisePublished()
+    {
+        _harness.Clock.Start(_harness.OtherExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var inA = await ScheduleAsync("2033-09-04T08:10:00Z");
+        string inB;
+        using (var b = _harness.In(_harness.OtherExerciseId))
+        {
+            var created = await b.Funnel.CreateDraftAsync(OtherRequest(), Author);
+            inB = created.Item!.Id;
+            await b.Funnel.ScheduleAsync(Guid.Parse(inB), "2033-09-04T08:20:00Z", null, Scheduler);
+        }
+
+        _harness.Gates.Add(new ExceptionGate(Guid.Parse(inA), () => new TimeoutException("The operation has timed out.")));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        _harness.Clock.Jump(_harness.OtherExerciseId, 30);
+
+        (await Runner().SweepAsync()).Should().Be((1, 1), "B publishes; A's item waits");
+        _harness.Broadcaster.Published.Select(content => content.Id).Should().Equal([inB]);
+    }
+
+    [Fact]
+    public async Task AnIdleGapBetweenFaults_StartsANewRun_SoItCannotSatisfyTheTimeFloorAlone()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        _harness.Gates.Add(new ThrowingGate(Guid.Parse(id)));
+        _harness.Clock.Jump(_harness.ExerciseId, 30);
+        var runner = Runner(new ContentScheduleRunnerOptions
+        {
+            MaxConsecutiveItemFaults = 2,
+            MinItemFaultRun = TimeSpan.FromMinutes(5),
+            MaxFailureBackoff = TimeSpan.FromSeconds(60),
+        });
+
+        await runner.RunTickAsync(); // fault 1
+        _harness.Time.Advance(TimeSpan.FromMinutes(10)); // e.g. ten minutes in Freeze: no attempts, no faults
+        await runner.RunTickAsync(); // after a gap > 2 x the longest backoff: fault 1 of a NEW run, not fault 2 of a 10-minute run
+
+        (await _harness.ItemAsync(id)).Status.Should().Be("scheduled");
+    }
+
+    [Fact]
+    public async Task ScheduledByReader_ResolvesARealItem_InABatchLargerThanOneChunk()
+    {
+        var id = await ScheduleAsync("2033-09-04T08:10:00Z");
+        var ids = Enumerable.Range(0, ScheduledByReader.ChunkSize).Select(_ => Guid.NewGuid()).Append(Guid.Parse(id)).ToList();
+
+        using var scope = _harness.InA();
+        var read = await scope.Services.GetRequiredService<ScheduledByReader>().ReadManyAsync(ids);
+
+        read.Should().ContainSingle("only the real item exists; the rest are unknown ids")
+            .Which.Key.Should().Be(Guid.Parse(id), "the real id sits in the second chunk");
+        read[Guid.Parse(id)].Caller.ActingHumanId.Should().Be("human-scheduler");
     }
 
     [Fact]

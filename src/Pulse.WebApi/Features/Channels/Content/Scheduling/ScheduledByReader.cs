@@ -34,12 +34,13 @@ public interface IScheduledByReader
 /// applies to the item's creation stamp in the fallback below.
 /// </para>
 /// <para>
-/// The read runs in the items' exercise scope (the central filter confines it) and is ONE telemetry query for a whole
-/// batch (<c>Target.EntityId IN (…)</c>), grouped in memory. <c>TelemetryEvents</c> is indexed on <c>ExerciseId</c> only,
-/// so the query scans that exercise's events; an index on the target (a migration) is a logged follow-up. When no schedule
-/// event can be read (telemetry pruned, a row written before the funnel), the item's own attribution is used, with a
-/// staff <c>controller</c> origin for an engine draft, since only staff schedule those (NWS-022), and the item's creation
-/// time as the floor.
+/// The read runs in the items' exercise scope (the central filter confines it) and is one telemetry query per chunk of at
+/// most <see cref="ChunkSize"/> ids (<c>Target.EntityId IN (…)</c>; in practice one query per batch), grouped in memory.
+/// <c>TelemetryEvents</c> is indexed on <c>ExerciseId</c> only, so each query scans that exercise's events; an index on
+/// the target (a migration) is a logged follow-up. When no schedule event can be read (telemetry pruned, a row written
+/// before the funnel), the item's own attribution is used, with a staff <c>controller</c> origin for an engine draft,
+/// since only staff schedule those (NWS-022), and the item's creation time as the floor (none when that stamp was the
+/// wall-clock fallback, as above).
 /// </para>
 /// </remarks>
 public sealed class ScheduledByReader : IScheduledByReader
