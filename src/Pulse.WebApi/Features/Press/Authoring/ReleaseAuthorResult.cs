@@ -28,6 +28,12 @@ public enum ReleaseAuthorOutcome
 
     /// <summary>409: a stale version or a state that forbids the action; carries the release as it is now.</summary>
     Conflict,
+
+    /// <summary>
+    /// 500: a write COMMITTED but its result could not be shown (the stored release no longer projects). Logged; the
+    /// response carries no detail. Never a 404, which would hide a draft the caller just created.
+    /// </summary>
+    ServerError,
 }
 
 /// <summary>The result of a <see cref="ReleaseAuthorService"/> call.</summary>

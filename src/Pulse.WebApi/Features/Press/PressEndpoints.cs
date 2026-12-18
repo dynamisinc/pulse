@@ -44,6 +44,15 @@ public static class PressEndpoints
     /// <summary>The release PDF upload route (story 02's pipeline).</summary>
     public const string DocumentsRoute = "/api/press/documents";
 
+    /// <summary>
+    /// The request-body ceiling of the JSON release create / autosave (NFR-009), applied by endpoint routing to the
+    /// server's body-size feature before the JSON is read; Kestrel answers 413 above it. Sized from the funnel's raw body
+    /// cap (<c>ContentPublishService.MaxRawBodyLength</c>, 400,000 characters): up to 3 UTF-8 bytes per character plus JSON
+    /// escaping and the other fields, so a legal body always fits and an absurd one is never buffered. A body over the
+    /// funnel's character cap is still refused by the funnel (400).
+    /// </summary>
+    public const long MaxReleaseRequestBodyBytes = 2 * 1024 * 1024;
+
     /// <summary>The ProblemDetails extension carrying the release's current state on a 409.</summary>
     public const string ConflictItemExtension = "item";
 
@@ -71,8 +80,12 @@ public static class PressEndpoints
             .DenyReadOnlySessions()
             .RefuseWhenWritesPaused();
 
-        writes.MapPost(ReleasesRoute, CreateAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
-        writes.MapPut(ReleaseRoute, UpdateAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(ReleasesRoute, CreateAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
+            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPut(ReleaseRoute, UpdateAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
+            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapDelete(ReleaseRoute, DeleteAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapPost(DocumentsRoute, UploadDocumentAsync).RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 
@@ -172,6 +185,9 @@ public static class PressEndpoints
         ReleaseAuthorOutcome.NotFound => Results.NotFound(),
         ReleaseAuthorOutcome.Invalid => Problem(result, StatusCodes.Status400BadRequest),
         ReleaseAuthorOutcome.Conflict => Problem(result, StatusCodes.Status409Conflict),
+
+        // Logged by the service; nothing about the failure reaches the client.
+        ReleaseAuthorOutcome.ServerError => Results.Problem(statusCode: StatusCodes.Status500InternalServerError),
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 

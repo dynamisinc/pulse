@@ -57,6 +57,13 @@ public sealed partial class ReleaseAuthorService
     /// <summary>The most releases one list call returns (newest first).</summary>
     public const int ListLimit = 100;
 
+    /// <summary>
+    /// The most candidate rows the list reads from the database (newest first) before the in-memory payload org check. The
+    /// SQL prefilter (participant releases filed under the human's org newsrooms, in the requested state) already does
+    /// the narrowing; the in-memory check only confirms <c>payload.orgPersonaId</c>, so the headroom is rarely used.
+    /// </summary>
+    public const int ListCandidateCap = ListLimit * 2;
+
     /// <summary>The 400 when the body is missing.</summary>
     public const string BodyRequiredMessage = "A release body is required.";
 
@@ -269,18 +276,29 @@ public sealed partial class ReleaseAuthorService
             .Where(o => o.ChannelId == ChannelVocabulary.Press && o.PairedPersonaId != null && personaIds.Contains(o.PairedPersonaId.Value))
             .Select(o => o.Id)
             .ToListAsync(cancellationToken);
-        var candidates = await _dbContext.ContentItems
+        var query = _dbContext.ContentItems
             .AsNoTracking()
             .Where(AuthorVisible)
-            .Where(item => outletIds.Contains(item.OutletId))
+            .Where(item => outletIds.Contains(item.OutletId));
+        if (!string.IsNullOrWhiteSpace(state))
+        {
+            // The state filter runs in SQL: the foundation statuses that map to the requested state (none yet for the
+            // approval states, which story 06 derives).
+            var statuses = ChannelVocabulary.ContentStatuses
+                .Where(status => string.Equals(StateOf(status), state, StringComparison.Ordinal))
+                .ToList();
+            query = query.Where(item => statuses.Contains(item.Status));
+        }
+
+        var candidates = await query
             .OrderByDescending(item => item.CreatedScenarioTime)
             .ThenByDescending(item => item.Id)
-            .Select(item => new { item.Id, item.Status, item.PayloadJson })
+            .Take(ListCandidateCap)
+            .Select(item => new { item.Id, item.PayloadJson })
             .ToListAsync(cancellationToken);
 
         var ids = candidates
             .Where(c => OrgOf(c.PayloadJson) is { } orgPersonaId && personaIds.Contains(orgPersonaId))
-            .Where(c => string.IsNullOrWhiteSpace(state) || string.Equals(StateOf(c.Status), state, StringComparison.Ordinal))
             .Take(ListLimit)
             .Select(c => c.Id)
             .ToList();
@@ -470,7 +488,7 @@ public sealed partial class ReleaseAuthorService
 
         return await ToAuthorAsync(item, cancellationToken) is { } dto
             ? ReleaseAuthorResult.Created<ReleaseAuthorDto>(dto)
-            : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            : Unprojected(item.Id);
     }
 
     /// <summary>
@@ -581,7 +599,7 @@ public sealed partial class ReleaseAuthorService
 
         return await ToAuthorAsync(updated, cancellationToken) is { } dto
             ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
-            : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            : Unprojected(updated.Id);
     }
 
     /// <summary>
@@ -872,9 +890,9 @@ public sealed partial class ReleaseAuthorService
             case ContentPublishOutcome.NotFound:
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
             default:
-                // Ok without a projected item: the change committed but could not be shown (logged by the funnel).
+                // Ok without a projected item: the change committed but could not be shown. A 500, never a 404.
                 LogUnprojected(result.Outcome);
-                return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+                return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
         }
     }
 
@@ -977,8 +995,18 @@ public sealed partial class ReleaseAuthorService
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Press letterhead logo signing failed; serving the orgs without logos.")]
     private partial void LogLogoSigningFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "A press release write ended {Outcome} without a projected item.")]
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "A press release write ended {Outcome} without a projected item.")]
     private partial void LogUnprojected(ContentPublishOutcome outcome);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Press release {ContentItemId} was saved but no longer projects as a release.")]
+    private partial void LogCommittedButUnprojected(string contentItemId);
+
+    /// <summary>A committed write whose release cannot be shown: logged, then a detail-free 500 (never a 404).</summary>
+    private ReleaseAuthorResult<ReleaseAuthorDto> Unprojected(string contentItemId)
+    {
+        LogCommittedButUnprojected(contentItemId);
+        return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
+    }
 
     /// <summary>The composer's fields for one funnel write.</summary>
     private sealed record ReleaseFields(
