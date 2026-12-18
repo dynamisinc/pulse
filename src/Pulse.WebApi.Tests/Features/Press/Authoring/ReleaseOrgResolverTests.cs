@@ -131,6 +131,40 @@ public sealed class ReleaseOrgResolverTests
             .Should().BeFalse("a request naming another exercise than the scope fails closed");
     }
 
+    [Fact]
+    public async Task TheDocumentGate_IsClosedWhenPressIsOff_AndProvisionsNothing()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        await world.SetExerciseAsync("live", "social");
+        using var scope = world.Press.InA();
+
+        var allowed = await scope.Services.GetRequiredService<IDocumentUploadAuthorizer>()
+            .CanUploadAsync(new DocumentUploadRequest(world.ExerciseId, Author, world.Org), default);
+
+        allowed.Should().BeFalse("/api/media/documents is not behind the press switch, so the gate checks it");
+        (await scope.Db.Outlets.AnyAsync(o => o.PairedPersonaId == world.Org)).Should().BeFalse(
+            "the channel check runs before the org read, so no newsroom is provisioned in a press-off exercise");
+    }
+
+    [Fact]
+    public async Task APausedWorld_ProvisionsNothing_SoTheOrgIsOfferedOnlyOnceItResumes()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        await world.SetExerciseAsync("paused", "social,press");
+
+        using (var paused = world.Press.InA())
+        {
+            (await Resolver(paused).ListOrgsAsync(Author)).Should().BeEmpty();
+            (await paused.Db.Outlets.AnyAsync(o => o.PairedPersonaId == world.Org)).Should().BeFalse(
+                "a GET never provisions while participant writes are refused");
+            (await Resolver(paused).CanReleaseAsync(Author, world.Org)).Should().BeTrue("the grant itself is unchanged");
+        }
+
+        await world.SetExerciseAsync("live", "social,press");
+        using var live = world.Press.InA();
+        (await Resolver(live).ListOrgsAsync(Author)).Should().ContainSingle();
+    }
+
     private static IReleaseOrgResolver Resolver(Channels.Publish.FunnelHarness.Scope scope) =>
         scope.Services.GetRequiredService<IReleaseOrgResolver>();
 }

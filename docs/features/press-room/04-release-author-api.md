@@ -41,6 +41,8 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), under
 - `ReleaseOrgResolverTests.ADisabledNewsroom_DropsTheOrgFromTheList_ButKeepsTheGrant` (AC-1, AC-5)
 - `ReleaseOrgResolverTests.TheOrgsRoute_ProjectsHandlesAndTheLetterhead_WithApprovalOff` (AC-1)
 - `ReleaseOrgResolverTests.TheDocumentGate_AdmitsOnlyAHumanWhoMayReleaseAsAnOrg_InTheResolvedExercise` (AC-7)
+- `ReleaseOrgResolverTests.TheDocumentGate_IsClosedWhenPressIsOff_AndProvisionsNothing` (AC-7, AC-10; Gate 1 W-4)
+- `ReleaseOrgResolverTests.APausedWorld_ProvisionsNothing_SoTheOrgIsOfferedOnlyOnceItResumes` (Gate 1 S-2)
 - `ReleaseAuthorServiceTests.Create_FilesUnderTheOrgNewsroom_AsTheParticipant_AndEmitsOneDraftEvent` (AC-2)
 - `ReleaseAuthorServiceTests.Create_PrefillsTheContactFromTheLetterhead_OnlyWhenNoneIsSent` (AC-2)
 - `ReleaseAuthorServiceTests.Create_RefusesNoGrant403_UnknownOrOtherOrg404_AndAMissingOrg400` (AC-1, AC-2)
@@ -56,18 +58,30 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), under
 - `ReleaseAuthorServiceTests.Visibility_OrgMatesReadAndEdit_AnyoneElseGetsTheOne404` (AC-5)
 - `ReleaseAuthorServiceTests.Visibility_FromAnotherExercise_TheReleaseDoesNotExist` (AC-10)
 - `ReleaseAuthorServiceTests.Visibility_AnUnresolvedScope_FailsClosed` (AC-10)
+- `ReleaseAuthorServiceTests.AStaffOrInjectRelease_FiledAsTheOrg_IsNeverOnTheAuthorRoutes` (AC-5; Gate 1 W-1, Tom's "keep it hidden")
+- `ReleaseAuthorServiceTests.Update_AScheduledRelease_Is409_CancelTheEmbargoFirst` (AC-3; Gate 1 W-3)
 - `ReleaseAuthorServiceTests.List_ShowsTheHumansOrgReleasesOnly_NewestFirst_WithTheStateAndOrgFilters` (AC-5)
 - `ReleaseAuthorServiceTests.Delete_SoftDeletesADraft_AndRefusesAnythingElse` (AC-8)
 - `ReleaseAuthorServiceTests.StateOf_MapsEveryFoundationStatus` (the one state mapping)
-- `ReleaseAuthorServiceTests.TheAuthorDto_OnTheWire_CarriesNoStaffField` (AC-5, the serialized-JSON leak test)
+- `ReleaseAuthorServiceTests.TheAuthorDto_OnTheWire_CarriesNoStaffField_InAnyState` (AC-5, the serialized-JSON leak test over
+  draft, scheduled, published and retracted, checking keys at every depth; Gate 1 W-5)
 - `ReleaseAuthorServiceTests.Create_AWordPaste_IsRenamedThenSanitized` (AC-6, the sanitizer corpus)
+- `ReleaseAuthorUnprojectedTests.*` (a committed write that no longer projects is a 500, not a 404; a committed create names its
+  id, a rolled-back one does not, an attach conflict inside the create shows no item, and a projection that throws after the
+  commit still names the draft; cold review S-3, re-reviews W-1, S-1, S-2)
+- `PressEndpointsResultMappingTests.*` (the 500 mapping: no detail, no refusal extensions; the committed create's `id` extension
+  and `Location` header; re-review S-3c)
+- `ReleaseAuthorServiceTests.List_OverTheCandidateCap_ReturnsExactlyTheNewest100_InOrder_AndTheStateFilterApplies` (re-review S-3b)
+- `SoftDeleteOptionsTests.ARealRace_TheItemChangesAfterTheFunnelLoadedIt_IsAConflict_AndNothingIsDeleted` (re-review S-3a)
 - `PressParticipantSessionTests.*` (AC-10: 401/403 gate; AC-6: the Word renamer theory)
-- `DraftUpdateOptionsTests.*` in `Features/Channels/Publish/` (the foundation opt-ins; the default path is unchanged)
+- `DraftUpdateOptionsTests.*` and `SoftDeleteOptionsTests.*` in `Features/Channels/Publish/` (the foundation opt-ins; the
+  default path is unchanged)
 
 Wiring and sweeps:
 
 - `PressCompositionRootWiringTests.ProgramCs_RegistersTheReleaseKind_AndResolvesTheSeamDefaults` (resolver, service, press document gate)
 - `PressCompositionRootWiringTests.ProgramCs_MapsThePressRoutes_Once` (the seven routes; no retract route, AC-9)
+- `PressCompositionRootWiringTests.ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit` (cold review S-4)
 - `PressCompositionRootWiringTests.AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate`
 - `ExerciseLifecycleGatedRoutesTests` (`/api/press` is lifecycle-gated)
 - `RoleMatrixTests` rows for `POST /api/press/releases`, `PUT`/`DELETE /api/press/releases/{id:guid}`, `POST /api/press/documents`; the existing `POST /api/content-items/{id:guid}/retract` row (ControllerOnly) pins the staff retract route refusing a participant (AC-9)
@@ -79,6 +93,29 @@ Docker only (`[RequiresDockerFact]`, real `Program` + SQL), `PressEndpointsSqlTe
 - `CreateAutosaveDelete_EndToEnd_WithThe409Shape` (AC-2, AC-3, AC-8)
 - `AnotherExercisesRelease_IsTheSame404_AsAnUnknownId` (AC-10, the cross-exercise test that fails closed)
 - `APressDisabledExercise_IsTheBare404` (AC-10)
+- `ACreateWithAnInvalidOrForeignDocument_LeavesNoReleaseAndNoTelemetry` (AC-2, AC-7; cold review W-2a)
+- `AStaffSession_OnAPressDisabledExercise_Is403_TheSessionFilterRunsFirst` (AC-10; cold review W-2b)
+- `AParticipantSessionOfExerciseA_OnExerciseBsHost_Is403` (AC-10; cold review W-2c)
+
+**Before merge (Gate 1 W-6):** `PressEndpointsSqlTests` and `RoleMatrixTests` (with the four new press rows) are Docker-only.
+They did not run in the build worktree and must pass in CI before this story merges.
+
+## Decisions (Tom, 2026-12-18)
+
+1. **Shared publish funnel: all four opt-ins signed off.** `EditCoalescingWindow`, `SkipUnchanged` and `AcceptAttachedMedia`
+   on `DraftUpdateOptions`, and `SoftDeleteOptions` (`RequireStatus` / `ExpectedVersion`). Condition: each leaves today's
+   behaviour unchanged when unset, pinned by tests:
+   - `DraftUpdateOptionsTests.NoOptions_WritesAnEditRevisionOnEveryUpdate_EvenSecondsApart` and
+     `DraftUpdateOptionsTests.ADefaultOptionsInstance_BehavesLikeNoOptions` (all three draft opt-ins unset);
+   - `DraftUpdateOptionsTests.AcceptAttachedMedia_LetsAnOrgMateKeepAnotherHumansAttachedImage_ButNotAttachANewOne` (its first
+     assertion: without the option an org-mate's re-send is refused, as today);
+   - `SoftDeleteOptionsTests.NoOptions_SoftDeletesAPublishedItem_AsToday` and `SoftDeleteOptionsTests.NullOptions_BehaveLikeNoOptions`;
+   - `ChannelSeamContractTests.PublishService_DeclaresTheFrozenFunnelMembers` (the two added overloads; the originals remain).
+2. **Staff-written releases: "Keep it hidden".** PIOs only ever see releases with `Origin == participant`. A staff-, engine-
+   or inject-authored release filed as their org stays invisible on the author routes (list, get, put, delete, and everything
+   stories 05/06 build on `ResolveReleaseAsync`) until it publishes, when they see it only through the public read paths;
+   they can never edit or delete it. It answers the same bare 404 as an unknown id. Pinned by
+   `ReleaseAuthorServiceTests.AStaffOrInjectRelease_FiledAsTheOrg_IsNeverOnTheAuthorRoutes`.
 
 ## Implementation notes (build, 12/18)
 
@@ -91,18 +128,26 @@ then on writes `DenyReadOnlySessions()`, `RefuseWhenWritesPaused()` and the per-
 404 is bare and identical for unknown, cross-exercise, deleted and other-org ids. A 409 is ProblemDetails with an `errors`
 extension and an `item` extension holding the current `ReleaseAuthorDto`.
 
-**The one foundation edit.** `DraftUpdateOptions` on a new `IContentPublishService.UpdateDraftAsync(..., options, ...)` overload.
-All three properties are opt-in; null (and the old overload) keeps today's behaviour, pinned by `DraftUpdateOptionsTests`.
+**The foundation edits (signed off by Tom, see Decisions).** `DraftUpdateOptions` on a new
+`IContentPublishService.UpdateDraftAsync(..., options, ...)` overload, and `SoftDeleteOptions` on a new
+`SoftDeleteAsync(..., options, ...)` overload. Every property is opt-in; null (and the old overloads) keeps today's
+behaviour, pinned by `DraftUpdateOptionsTests` and `SoftDeleteOptionsTests`.
 - `EditCoalescingWindow`: an `edit` by the same human within the window saves without a new revision. Press passes
   `ReleaseAuthorService.EditCoalescingWindow` (60 s). Another human's save always writes its own revision.
 - `SkipUnchanged`: a save identical to the stored item writes nothing (no version bump, no revision); a stale version is
   still a 409.
 - `AcceptAttachedMedia` (**deviation, added during the build**): without it the funnel's own-uploads rule refuses an
   org-mate's autosave that re-sends an image another human attached, which breaks the org-mates-can-edit AC. With it, an id
-  already on the item may be kept whoever uploaded it; a new id must still be the caller's own upload.
+  already on the item may be kept whoever uploaded it; a new id must still be the caller's own upload. An attachment removed
+  in an earlier save, or another exercise's media, is refused (`DraftUpdateOptionsTests`, Gate 1 S-4). Coalescing never folds
+  into a latest revision that is not an `edit`.
+- `SoftDeleteOptions` (**added in the Gate 1 fold, W-2**): `RequireStatus` and `ExpectedVersion`, re-checked on the tracked
+  item the funnel loads (the save still runs on the concurrency token). A failed check is a Conflict with the item as it is,
+  and nothing is written. Press deletes with `{ RequireStatus = draft, ExpectedVersion = the version it read }`, so a publish
+  between the read and the delete is a 409 and never a participant retract (Q6).
 
 **Draft create** runs the funnel create and the `press_draft_created` save in one explicit transaction when the provider is
-relational. A create with a document writes the draft without it, then one funnel edit adds it, so the first attach is an
+relational. It is atomic only there (SQL Server in every deployed host); the EF in-memory test provider has no transactions. A create with a document writes the draft without it, then one funnel edit adds it, so the first attach is an
 explicit `edit` revision. The same holds for the first attach on a PUT (coalescing is off for that save).
 
 **`images` contract addition** (decision 3). `ReleaseWriteRequest.images: [{ mediaId: string | null, alt: string | null }]`
@@ -111,7 +156,20 @@ arrive in `images` with non-blank alt (else 400) and be the caller's own image u
 only for ids already attached; they keep their stored alt. A blank alt on an attached image in `images` keeps the stored alt.
 
 **Word renamer** (decision 4). `WordHtmlNormalizer` renames `b`→`strong`, `i`→`em`, `h1`→`h2` (text kept) before the funnel's
-`rich-tables` sanitizer, which stays authoritative.
+`rich-tables` sanitizer, which stays authoritative. The tag name must follow `<` or `</` directly, so text such as
+`x < b and y` is left alone (Gate 1 S-1).
+
+**Gate 1 fold (12/18).**
+- W-1: the author routes see participant-origin releases only (Decision 2), through one shared predicate used by the list and
+  `ResolveReleaseAsync`.
+- W-2: DELETE uses `SoftDeleteOptions` (above).
+- W-3: PUT is refused unless the release is a draft (story 06 adds `returned`): 409 with the current release and
+  "Only a draft can be edited. Cancel the embargo to edit."
+- W-4: `PressDocumentUploadAuthorizer` refuses unless the press channel is enabled, checked before any org read, so
+  `/api/media/documents` in a press-off exercise uploads nothing and provisions no newsroom.
+- S-2: `ListOrgsAsync` is a GET that can provision a newsroom (a write). It now skips provisioning while participant writes
+  are refused (a paused or frozen world, or any lifecycle state that refuses writes); the org is offered once the world accepts
+  writes again. Documented in `ReleaseOrgResolver`.
 
 **Other choices.**
 - Grants: Account (`ActingHumanId`, or the account id when blank; not disabled) → active enrollment with role `pio` and a
@@ -126,8 +184,60 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
 - `AddPress()` replaces `IDocumentUploadAuthorizer` with `PressDocumentUploadAuthorizer`, and guards the rate-limit policy
   against a second `AddPress()`.
 
+**Cold review fold (12/18).**
+- W-1, the edit timeline is revisions, not events (orchestrator decision). AC-4 says "each `edit` revision and event records
+  the individual human". Per `implementation.md` PC-5, the PRS-004 edit timeline is NOT an event stream: it is the
+  `ContentItemRevision` rows of kind `edit`, each carrying its acting human, scenario time and wall time. So an autosave
+  emits no telemetry event of its own, and there is no new event. **Story 12 projects the timeline from those revision rows
+  plus `press_draft_created`.** Coalescing folds only the same human's edits within 60 s, so alternating humans still each
+  get a revision, and the first document attach is always its own revision. A `SkipUnchanged` save is by definition a no-op
+  (nothing changed), so writing no revision for it loses nothing.
+- W-2: three Docker endpoint cases (see Tests): a create with an invalid, unknown or other human's `documentMediaId` leaves
+  no release and no telemetry; a staff session on a press-off exercise is 403 (the session filter runs before the channel
+  gate); exercise A's participant session on exercise B's host is 403. A true mid-transaction attach failure is not reachable
+  from the API (the document is validated before any write), so (a) pins the refusal path; rollback itself rests on the
+  relational transaction.
+- W-3: `SoftDeleteOptionsTests` names the stale-precondition case and pins `ContentItem.Version` as a configured concurrency
+  token in the EF model.
+- S-1: the list now filters the state in SQL and reads at most `ListCandidateCap` (200) newest candidate rows before the
+  in-memory payload org check, then returns at most 100.
+- S-2, **for story 07: a PUT is a full replace** of the composer's fields. Send every field every time: a null `contact`
+  clears the contact block, a missing `documentMediaId` detaches the document, and an image not listed is removed. The
+  server carries forward `boilerplate`, `crossPost`, the org and the outlet. Documented on `ReleaseWriteRequest` (C#) and in
+  `types.ts`.
+- S-3: a create or update that committed but whose release no longer projects is logged and answered 500 (ProblemDetails, no
+  detail), never a bare 404 that would hide a draft the caller just created.
+- S-4: `POST /api/press/releases` and `PUT /api/press/releases/{id}` carry a 2 MiB request-body limit
+  (`PressEndpoints.MaxReleaseRequestBodyBytes`; the funnel caps the body at 400,000 characters, so up to 3 UTF-8 bytes per
+  character plus JSON overhead fits). Kestrel answers 413 above it. TestServer does not enforce body limits, so the test pins
+  the route metadata rather than a live 413.
+
+**Re-review fold (12/18).**
+- W-1, **for story 07:** a create that COMMITTED but whose release cannot be shown answers 500 (ProblemDetails, no `detail`)
+  with an `id` extension naming the new release and a `Location: /api/press/releases/{id}` header. The composer must not
+  retry the POST (each retry would file another draft); it adopts the id and continues with PUT. A 500 without `id` (a
+  create refused before its commit, rolled back on SQL, or a failed update) offers nothing to adopt. Documented on
+  `ReleaseAuthorResult.CommittedId`, `PressEndpoints.CommittedIdExtension` and `ReleaseWriteRequest` in `types.ts`.
+- S-1: the log now says what happened: a create that ends without an item inside its transaction is logged as rolled back;
+  a create that cannot be shown after the commit is logged as committed; an update the funnel saved is logged as saved.
+- S-2: the list breaks scenario-time ties by the server wall clock, then the id (ordering only, never shown; COR-053).
+- S-3: a real delete race on the in-memory provider (the funnel's tracked item goes stale, the save loses on the concurrency
+  token, nothing is deleted), the list over its 200-row candidate cap, and the 500 HTTP mapping.
+
+**Second re-review fold (12/18).**
+- W-1: the list-cap test now makes the 120 OLDEST rows drafts, so a state filter applied after the 200-row cap would return 90
+  drafts instead of 100. Checked by temporarily moving the filter after `Take`: the test failed, and the edit was reverted.
+- S-1: a Conflict or Held at the document attach inside the create's transaction no longer returns a 409 carrying the
+  funnel's just-inserted (about to be rolled back) item. It is a 500 with no item and no id: nothing survived, so the create
+  may be retried.
+- S-2: an exception while projecting a COMMITTED create is caught and logged, and the 500 still names the new release (`id`
+  extension and `Location`), so the client never re-posts a duplicate.
+
 **Open items.**
 - If staff disable an org's newsroom, the org leaves `GET /api/press/orgs` and the list, but its releases stay reachable by id
   for granted humans.
 - Org-mates downloading each other's attachments is out of scope here and belongs to story 09.
 - Frontend vitest / type-check for the `images` guard was not run in the build worktree (no `node_modules`).
+- **Story 15:** the list goes through `ListOrgsAsync`, which needs a live newsroom, while get/put/delete go through
+  `CanReleaseAsync`, which checks the grant only. They differ when a newsroom is disabled or not yet provisioned (for example
+  while the world is paused): the release is reachable by id but absent from the list.

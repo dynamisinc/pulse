@@ -62,6 +62,9 @@ public sealed class PressParticipantSessionTests
     [InlineData("<h1 style=\"a\">Title</h1>", "<h2 style=\"a\">Title</h2>")]
     [InlineData("<br><blockquote>q</blockquote><img src=x><hr>", "<br><blockquote>q</blockquote><img src=x><hr>")]
     [InlineData("<h10>x</h10><bdi>y</bdi>", "<h10>x</h10><bdi>y</bdi>")]
+    [InlineData("x < b and y", "x < b and y")]
+    [InlineData("a < i, b </ b> <\th1>", "a < i, b </ b> <\th1>")]
+    [InlineData("<p>x < b and <b>y</b></p>", "<p>x < b and <strong>y</strong></p>")]
     public void TheWordRenamer_RenamesOnlyBIAndH1_KeepingTheText(string input, string expected) =>
         WordHtmlNormalizer.Normalize(input).Should().Be(expected);
 

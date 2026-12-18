@@ -46,9 +46,10 @@ public static partial class WordHtmlNormalizer
         }
     }
 
-    // "<b", "</ b", "<H1" followed by whitespace, "/" or ">" (so <br>, <img>, <iframe>, <h10> never match).
+    // "<b", "</b", "<H1" followed by whitespace, "/" or ">" (so <br>, <img>, <iframe>, <h10> never match). The name must
+    // follow "<" or "</" directly, as in a real tag: text such as "x < b and y" is left alone.
     [GeneratedRegex(
-        @"<(?<close>/?)\s*(?<name>b|i|h1)(?=[\s/>])",
+        @"<(?<close>/?)(?<name>b|i|h1)(?=[\s/>])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         RegexTimeoutMs)]
     private static partial Regex PresentationalTag();

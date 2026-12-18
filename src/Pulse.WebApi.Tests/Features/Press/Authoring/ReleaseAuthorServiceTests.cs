@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Press.Authoring;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -388,6 +389,56 @@ public sealed class ReleaseAuthorServiceTests
         (await service.ListAsync(Outsider, null, null)).Outcome.Should().Be(ReleaseAuthorOutcome.Forbidden);
     }
 
+    [Fact]
+    public async Task List_OverTheCandidateCap_ReturnsExactlyTheNewest100_InOrder_AndTheStateFilterApplies()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var template = await world.CreateAsync(request: Write(world.Org, headline: "Template"));
+        var newsroom = await world.NewsroomAsync();
+        var stored = await world.Press.Funnel.ItemAsync(template.Id);
+        var baseTime = stored.CreatedScenarioTime.AddDays(1);
+
+        var seeded = Enumerable.Range(0, 230).Select(i =>
+        {
+            var row = Pulse.WebApi.Tests.Data.ChannelRows.ContentItem(world.ExerciseId, newsroom.Id, $"r-{i:D3}");
+            row.ChannelId = ChannelVocabulary.Press;
+            row.Kind = ChannelVocabulary.KindRelease;
+            row.Origin = ChannelVocabulary.OriginParticipant;
+            row.ActingHumanId = Author;
+            row.Headline = $"R{i:D3}";
+            row.PayloadJson = stored.PayloadJson;
+            // The 120 OLDEST rows are drafts: the newest 200 candidates hold only 90 of them, so a state filter applied after
+            // the candidate cap would return 90, not 100.
+            row.Status = i < 120 ? ChannelVocabulary.StatusDraft : ChannelVocabulary.StatusPublished;
+
+            // Pairs share a scenario instant (a frozen clock); the later wall clock wins the tie (S-2).
+            row.CreatedScenarioTime = baseTime.AddMinutes(i / 2);
+            row.CreatedWallClock = FunnelHarness.WallStart.AddSeconds(i);
+            return row;
+        }).ToList();
+        using (var scope = world.Press.InA())
+        {
+            scope.Db.ContentItems.AddRange(seeded);
+            await scope.Db.SaveChangesAsync();
+        }
+
+        static string[] Newest(System.Collections.Generic.IEnumerable<ContentItem> rows) => rows
+            .OrderByDescending(r => r.CreatedScenarioTime).ThenByDescending(r => r.CreatedWallClock).ThenByDescending(r => r.Id)
+            .Take(ReleaseAuthorService.ListLimit).Select(r => r.Headline).ToArray();
+
+        using var read = world.Press.InA();
+        var all = (await Service(read).ListAsync(Author, null, null)).Value!;
+        var drafts = (await Service(read).ListAsync(Author, null, PressVocabulary.StateDraft)).Value!;
+
+        all.Select(r => r.Headline).Should().Equal(Newest(seeded), "exactly the newest 100, newest first");
+        all[0].Headline.Should().Be("R229", "R228 and R229 share a scenario instant; R229's later wall clock breaks the tie");
+        drafts.Select(r => r.Headline).Should().Equal(
+            Newest(seeded.Where(r => r.Status == ChannelVocabulary.StatusDraft)), "the state filter runs before the cap");
+        drafts.Should().HaveCount(ReleaseAuthorService.ListLimit, "120 drafts exist; only 90 are among the newest 200 rows");
+        drafts.Should().OnlyContain(r => r.State == PressVocabulary.StateDraft);
+        drafts[0].Headline.Should().Be("R119", "R118 and R119 share a scenario instant; the later wall clock wins the tie");
+    }
+
     // ---- delete (AC: drafts only, soft) ----
 
     [Fact]
@@ -426,29 +477,132 @@ public sealed class ReleaseAuthorServiceTests
     public void StateOf_MapsEveryFoundationStatus(string status, string state) =>
         ReleaseAuthorService.StateOf(status).Should().Be(state);
 
-    [Fact]
-    public async Task TheAuthorDto_OnTheWire_CarriesNoStaffField()
+    /// <summary>Staff-only keys that must appear NOWHERE in the serialized author view (any depth).</summary>
+    private static readonly string[] StaffKeys =
+    [
+        "origin", "injectId", "featuredRank", "background", "createdWallClock", "publishedWallClock", "wallClock",
+        "actingHumanId", "revisionLog", "status", "approval", "externalRef", "externalSource", "lastError",
+        "publishOptions",
+    ];
+
+    [Theory]
+    [InlineData(PressVocabulary.StateDraft)]
+    [InlineData(PressVocabulary.StateScheduled)]
+    [InlineData(PressVocabulary.StatePublished)]
+    [InlineData(PressVocabulary.StateRetracted)]
+    public async Task TheAuthorDto_OnTheWire_CarriesNoStaffField_InAnyState(string state)
     {
         using var world = await ReleaseAuthorWorld.CreateAsync();
         var created = await world.CreateAsync();
-
-        var json = JsonSerializer.Serialize(created);
-
-        foreach (var staffKey in new[]
+        var id = Guid.Parse(created.Id);
+        using (var scope = world.Press.InA())
         {
-            "\"origin\"", "\"injectId\"", "\"featuredRank\"", "\"background\"", "\"createdWallClock\"", "\"wallClock\"",
-            "\"actingHumanId\"", "\"revisionLog\"", "\"status\"", "\"approval\"", Author,
-        })
-        {
-            json.Should().NotContain(staffKey, "the author view is built field by field (XC-002)");
+            var funnel = scope.Funnel;
+            switch (state)
+            {
+                case PressVocabulary.StateScheduled:
+                    (await funnel.ScheduleAsync(id, "2033-09-04T10:00:00Z", null, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+                    break;
+                case PressVocabulary.StatePublished:
+                    (await funnel.PublishAsync(id, null, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+                    break;
+                case PressVocabulary.StateRetracted:
+                    (await funnel.PublishAsync(id, null, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+                    (await funnel.RetractAsync(id, FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+                    break;
+            }
         }
 
-        JsonNode.Parse(json)!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(
+        using var read = world.Press.InA();
+        var release = (await Service(read).GetAsync(Author, id)).Value!;
+        var json = JsonSerializer.Serialize(release);
+
+        release.State.Should().Be(state);
+        var tree = JsonNode.Parse(json)!;
+        KeysOf(tree).Should().NotIntersectWith(StaffKeys, "the author view is built field by field at every depth (XC-002)");
+        json.Should().NotContain(Author, "the acting human id never reaches the author view; lastEditedBy is a display name");
+        tree.AsObject().Select(p => p.Key).Should().BeEquivalentTo(
         [
             "id", "orgPersonaId", "state", "headline", "bodyHtml", "payload", "media", "scheduledScenarioTime",
             "updatedScenarioTime", "lastEditedBy", "returnNote", "permalink", "version", "revisions",
         ]);
     }
+
+    [Theory]
+    [InlineData(ChannelVocabulary.OriginController)]
+    [InlineData(ChannelVocabulary.OriginInject)]
+    public async Task AStaffOrInjectRelease_FiledAsTheOrg_IsNeverOnTheAuthorRoutes(string origin)
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var mine = await world.CreateAsync();
+        Guid staffId;
+        using (var scope = world.Press.InA())
+        {
+            await Service(scope).ListOrgsAsync(Author);
+        }
+
+        var newsroom = await world.NewsroomAsync();
+        using (var scope = world.Press.InA())
+        {
+            var caller = origin == ChannelVocabulary.OriginInject
+                ? new ContentCaller { Origin = origin, ActingHumanId = "cadence", InjectId = Guid.NewGuid() }
+                : FunnelHarness.Controller;
+            var request = new ContentWriteRequest
+            {
+                Kind = ChannelVocabulary.KindRelease,
+                OutletId = newsroom.Id.ToString(),
+                Headline = "Queued: county declares a local emergency",
+                BodyHtml = "<p>Scripted for 14:30.</p>",
+                Payload = PressHarness.Payload(world.Org),
+            };
+            var created = await scope.Funnel.CreateDraftAsync(request, caller);
+            created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+            staffId = Guid.Parse(created.Item!.Id);
+
+            var row = await scope.Db.ContentItems.SingleAsync(i => i.Id == staffId);
+            row.Background = true;
+            row.FeaturedRank = 1;
+            row.InjectId ??= Guid.NewGuid();
+            await scope.Db.SaveChangesAsync();
+        }
+
+        using var read = world.Press.InA();
+        var service = Service(read);
+        (await service.ListAsync(Author, null, null)).Value!.Select(r => r.Id).Should().Equal(
+            [mine.Id], "a staff or inject release is not the org's draft to see before it fires");
+        (await service.GetAsync(Author, staffId)).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound);
+        (await service.ResolveReleaseAsync(Author, staffId)).Should().BeNull();
+        (await service.UpdateAsync(Author, staffId, Write(world.Org, version: 1))).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound);
+        (await service.DeleteAsync(Author, staffId)).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound);
+        (await world.Press.Funnel.ItemAsync(staffId.ToString())).DeletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Update_AScheduledRelease_Is409_CancelTheEmbargoFirst()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var created = await world.CreateAsync();
+        int version;
+        using (var scope = world.Press.InA())
+        {
+            var scheduled = await scope.Funnel.ScheduleAsync(Guid.Parse(created.Id), "2033-09-04T10:00:00Z", null, FunnelHarness.Controller);
+            version = scheduled.Item!.Version;
+        }
+
+        var refused = await world.UpdateAsync(Author, created.Id, Write(world.Org, headline: "Edited", version: version));
+
+        refused.Outcome.Should().Be(ReleaseAuthorOutcome.Conflict);
+        refused.Errors.Should().Equal(ReleaseAuthorService.EditDraftOnlyMessage);
+        refused.Current!.State.Should().Be(PressVocabulary.StateScheduled);
+        (await world.Press.Funnel.ItemAsync(created.Id)).Headline.Should().NotBe("Edited");
+    }
+
+    private static IEnumerable<string> KeysOf(JsonNode? node) => node switch
+    {
+        JsonObject obj => obj.SelectMany(p => KeysOf(p.Value).Prepend(p.Key)),
+        JsonArray array => array.SelectMany(KeysOf),
+        _ => [],
+    };
 
     // ---- NFR-004: Word paste ----
 

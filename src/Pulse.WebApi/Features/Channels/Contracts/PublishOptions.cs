@@ -126,6 +126,21 @@ public sealed record DraftUpdateOptions
 }
 
 /// <summary>
+/// Opt-in preconditions for <see cref="IContentPublishService.SoftDeleteAsync(Guid, ContentCaller, SoftDeleteOptions?, System.Threading.CancellationToken)"/>
+/// (press-room story 04). Re-checked on the TRACKED item the funnel loads, and the save still runs on the concurrency
+/// token, so a status change between a caller's read and the delete is a <see cref="ContentPublishOutcome.Conflict"/> and
+/// nothing is deleted. Null options (and the overload without them) keep today's behaviour.
+/// </summary>
+public sealed record SoftDeleteOptions
+{
+    /// <summary>When set, the item must currently have this status (e.g. <c>draft</c>), else a conflict.</summary>
+    public string? RequireStatus { get; init; }
+
+    /// <summary>When set, the item must currently be at this version, else a conflict.</summary>
+    public int? ExpectedVersion { get; init; }
+}
+
+/// <summary>
 /// Who is calling the funnel, taken from the caller's AUTHENTICATED session (never a request body, FC-7).
 /// Staff and participant callers are both valid; authorization is the calling endpoint's.
 /// </summary>

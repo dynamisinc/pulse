@@ -242,6 +242,10 @@ public sealed class ReleasePublishConcurrencyTests
         public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
             _inner.SoftDeleteAsync(id, caller, cancellationToken);
 
+        public Task<ContentPublishResult> SoftDeleteAsync(
+            Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default) =>
+            _inner.SoftDeleteAsync(id, caller, options, cancellationToken);
+
         private async Task MeanwhileAsync()
         {
             await _meanwhile();

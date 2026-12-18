@@ -645,7 +645,12 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
-    public async Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default)
+    public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        SoftDeleteAsync(id, caller, options: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<ContentPublishResult> SoftDeleteAsync(
+        Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default)
     {
         caller = NormalizeCaller(caller);
 
@@ -656,6 +661,18 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         var item = load.Item!;
+
+        // Press-room story 04 (opt-in): the caller's read may be stale; the precondition is re-checked on the tracked item,
+        // and the save below still fails on the concurrency token if the item changes after this check.
+        if (options?.RequireStatus is { } requiredStatus && !string.Equals(item.Status, requiredStatus, StringComparison.Ordinal))
+        {
+            return await ConflictAsync(item, ContentTransitions.IllegalMessage(DeleteAction, item.Status));
+        }
+
+        if (options?.ExpectedVersion is { } expectedVersion && expectedVersion != item.Version)
+        {
+            return await ConflictAsync(item, StaleVersionMessage);
+        }
         var wasPublished = item.Status == ChannelVocabulary.StatusPublished;
         var time = await ClockAsync(load.ExerciseId, cancellationToken);
 

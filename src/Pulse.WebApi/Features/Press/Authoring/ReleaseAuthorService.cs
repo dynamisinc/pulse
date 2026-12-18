@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Press.Authoring;
 
+using System.Linq.Expressions;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -24,9 +25,12 @@ using Pulse.WebApi.Features.Press.Outlets;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Who may do what.</b> "Who may release as which org" is decided ONLY by <see cref="IReleaseOrgResolver"/>. A release is
-/// visible to (listable, readable, editable by) every human who may release as its <c>payload.orgPersonaId</c>, and to no
-/// one else: anything else is the one bare 404, identical for an unknown, cross-exercise, deleted or other-org id (XC-001).
+/// <b>Who may do what.</b> "Who may release as which org" is decided ONLY by <see cref="IReleaseOrgResolver"/>. A
+/// PARTICIPANT-origin release is visible to (listable, readable, editable by) every human who may release as its
+/// <c>payload.orgPersonaId</c>, and to no one else: anything else is the one bare 404, identical for an unknown,
+/// cross-exercise, deleted or other-org id (XC-001). A staff-, engine- or inject-origin release filed as a participant-played
+/// org is NEVER on these routes (orchestrator decision, story 04 Gate 1): a queued inject must not be readable or editable
+/// by the org's PIOs before it fires. Participants see such a release only through the public read paths once published.
 /// A human who may release as no org gets 403 on the orgs, list and create calls.
 /// </para>
 /// <para>
@@ -53,6 +57,13 @@ public sealed partial class ReleaseAuthorService
     /// <summary>The most releases one list call returns (newest first).</summary>
     public const int ListLimit = 100;
 
+    /// <summary>
+    /// The most candidate rows the list reads from the database (newest first) before the in-memory payload org check. The
+    /// SQL prefilter (participant releases filed under the human's org newsrooms, in the requested state) already does
+    /// the narrowing; the in-memory check only confirms <c>payload.orgPersonaId</c>, so the headroom is rarely used.
+    /// </summary>
+    public const int ListCandidateCap = ListLimit * 2;
+
     /// <summary>The 400 when the body is missing.</summary>
     public const string BodyRequiredMessage = "A release body is required.";
 
@@ -74,11 +85,21 @@ public sealed partial class ReleaseAuthorService
     /// <summary>The 400 for a malformed <c>org</c> filter.</summary>
     public const string OrgFilterMessage = "org must be an organization persona id.";
 
+    /// <summary>The 409 when a participant edits anything but a draft (story 06 adds <c>returned</c>).</summary>
+    public const string EditDraftOnlyMessage = "Only a draft can be edited. Cancel the embargo to edit.";
+
     /// <summary>The 409 when a participant deletes anything but a draft.</summary>
     public const string DeleteDraftOnlyMessage =
         "Only a draft can be deleted. Cancel the embargo first; a published release cannot be deleted.";
 
     private const string FallbackTimeZone = "UTC";
+
+    /// <summary>
+    /// The ONE author-route visibility predicate on a content row: a release written by a participant. Applied by the list
+    /// and by <see cref="ResolveReleaseAsync"/> (so by every route stories 05 and 06 build on); the org check follows.
+    /// </summary>
+    private static readonly Expression<Func<ContentItem, bool>> AuthorVisible = item =>
+        item.Kind == ChannelVocabulary.KindRelease && item.Origin == ChannelVocabulary.OriginParticipant;
 
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
@@ -255,17 +276,32 @@ public sealed partial class ReleaseAuthorService
             .Where(o => o.ChannelId == ChannelVocabulary.Press && o.PairedPersonaId != null && personaIds.Contains(o.PairedPersonaId.Value))
             .Select(o => o.Id)
             .ToListAsync(cancellationToken);
-        var candidates = await _dbContext.ContentItems
+        var query = _dbContext.ContentItems
             .AsNoTracking()
-            .Where(item => item.Kind == ChannelVocabulary.KindRelease && outletIds.Contains(item.OutletId))
+            .Where(AuthorVisible)
+            .Where(item => outletIds.Contains(item.OutletId));
+        if (!string.IsNullOrWhiteSpace(state))
+        {
+            // The state filter runs in SQL: the foundation statuses that map to the requested state (none yet for the
+            // approval states, which story 06 derives).
+            var statuses = ChannelVocabulary.ContentStatuses
+                .Where(status => string.Equals(StateOf(status), state, StringComparison.Ordinal))
+                .ToList();
+            query = query.Where(item => statuses.Contains(item.Status));
+        }
+
+        var candidates = await query
             .OrderByDescending(item => item.CreatedScenarioTime)
+
+            // Ties (a frozen scenario clock) by the server wall clock, then the id: ordering only, never shown (COR-053).
+            .ThenByDescending(item => item.CreatedWallClock)
             .ThenByDescending(item => item.Id)
-            .Select(item => new { item.Id, item.Status, item.PayloadJson })
+            .Take(ListCandidateCap)
+            .Select(item => new { item.Id, item.PayloadJson })
             .ToListAsync(cancellationToken);
 
         var ids = candidates
             .Where(c => OrgOf(c.PayloadJson) is { } orgPersonaId && personaIds.Contains(orgPersonaId))
-            .Where(c => string.IsNullOrWhiteSpace(state) || string.Equals(StateOf(c.Status), state, StringComparison.Ordinal))
             .Take(ListLimit)
             .Select(c => c.Id)
             .ToList();
@@ -311,8 +347,8 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>
-    /// The release <paramref name="id"/> if <paramref name="humanId"/> may see it (it is a release of an org they may release
-    /// as, in the resolved exercise), else null. The visibility rule stories 05 and 06 build on. Never writes.
+    /// The release <paramref name="id"/> if <paramref name="humanId"/> may see it (a PARTICIPANT-origin release of an org they
+    /// may release as, in the resolved exercise), else null; a staff, engine or inject release is null like an unknown id. The visibility rule stories 05 and 06 build on. Never writes.
     /// </summary>
     /// <param name="humanId">The session's acting human.</param>
     /// <param name="id">The release id.</param>
@@ -327,9 +363,8 @@ public sealed partial class ReleaseAuthorService
 
         var item = await _dbContext.ContentItems
             .AsNoTracking()
-            .FirstOrDefaultAsync(
-                candidate => candidate.Id == id && candidate.ExerciseId == exerciseId && candidate.Kind == ChannelVocabulary.KindRelease,
-                cancellationToken);
+            .Where(AuthorVisible)
+            .FirstOrDefaultAsync(candidate => candidate.Id == id && candidate.ExerciseId == exerciseId, cancellationToken);
         if (item is null || OrgOf(item.PayloadJson) is not { } orgPersonaId
             || !await _orgs.CanReleaseAsync(humanId, orgPersonaId, cancellationToken))
         {
@@ -413,8 +448,10 @@ public sealed partial class ReleaseAuthorService
             Payload(personaId, inputPath, contact, request.Dateline, document.MediaId, boilerplate: null, crossPost: null));
         var caller = Caller(humanId);
 
-        // One transaction around the funnel's writes and the draft event (relational only: the EF in-memory test provider
-        // has none). A refusal returns before the commit, so nothing of the create survives (EnrollmentService precedent).
+        // One transaction around the funnel's writes and the draft event (EnrollmentService precedent). The create is
+        // ATOMIC ONLY ON A RELATIONAL PROVIDER (SQL Server in every deployed host): the EF in-memory test provider has no
+        // transactions, so there a refusal after the funnel create leaves the draft behind. On SQL a refusal returns before
+        // the commit and the disposed transaction rolls everything back.
         await using var transaction = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -428,7 +465,7 @@ public sealed partial class ReleaseAuthorService
         var created = await _funnel.CreateDraftAsync(Write(withoutDocument, org.OutletId.ToString(), version: 0), caller, cancellationToken);
         if (created.Outcome != ContentPublishOutcome.Ok || created.Item is not { } item)
         {
-            return await FailedAsync(created, cancellationToken);
+            return await FailedAsync(created, WriteDisposition.RolledBack, cancellationToken);
         }
 
         if (document.MediaId is not null)
@@ -437,7 +474,7 @@ public sealed partial class ReleaseAuthorService
                 Guid.Parse(item.Id), Write(fields, outletId: string.Empty, item.Version), caller, options: null, cancellationToken);
             if (attached.Outcome != ContentPublishOutcome.Ok || attached.Item is not { } withDocument)
             {
-                return await FailedAsync(attached, cancellationToken);
+                return await FailedAsync(attached, WriteDisposition.RolledBack, cancellationToken);
             }
 
             item = withDocument;
@@ -452,9 +489,24 @@ public sealed partial class ReleaseAuthorService
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return await ToAuthorAsync(item, cancellationToken) is { } dto
+        // Committed: if it cannot be shown (no projection, or the projection throws), the 500 names the new release so the
+        // client adopts it instead of re-creating. Nothing after the commit may surface as an id-less 500.
+        ReleaseAuthorDto? dto;
+        try
+        {
+            dto = await ToAuthorAsync(item, cancellationToken);
+        }
+#pragma warning disable CA1031 // After the commit, ANY projection failure must still name the committed draft.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogProjectionThrewAfterCommit(ex, item.Id);
+            dto = null;
+        }
+#pragma warning restore CA1031
+
+        return dto is not null
             ? ReleaseAuthorResult.Created<ReleaseAuthorDto>(dto)
-            : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            : Unprojected(item.Id, committedCreate: true);
     }
 
     /// <summary>
@@ -486,6 +538,14 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, BodyRequiredMessage);
         }
 
+        // Only a draft is edited here (story 06 adds returned). A scheduled release is unscheduled first (Q-E5-9); a later
+        // schedule between this read and the save bumps the version, so the funnel's version check still refuses it.
+        if (release.State != PressVocabulary.StateDraft)
+        {
+            var current = await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
+            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [EditDraftOnlyMessage]);
+        }
+
         var prepared = await PrepareEditAsync(humanId, release, request, cancellationToken);
         if (prepared.Refusal is { } refusal)
         {
@@ -508,7 +568,7 @@ public sealed partial class ReleaseAuthorService
 
         return await ToAuthorAsync(updated, cancellationToken) is { } dto
             ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
-            : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            : Unprojected(updated.Id, committedCreate: false);
     }
 
     /// <summary>
@@ -619,10 +679,24 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [DeleteDraftOnlyMessage]);
         }
 
-        var result = await _funnel.SoftDeleteAsync(release.Item.Id, Caller(humanId), cancellationToken);
-        return result.Outcome == ContentPublishOutcome.Ok
-            ? new ReleaseAuthorResult<ReleaseAuthorDto> { Outcome = ReleaseAuthorOutcome.Deleted }
-            : await FailedAsync(result, cancellationToken);
+        // The funnel re-checks "still a draft, still this version" on the item it loads and saves on the concurrency token,
+        // so a publish or schedule between the read above and this delete is a 409, never a participant retract (Q6).
+        var result = await _funnel.SoftDeleteAsync(
+            release.Item.Id,
+            Caller(humanId),
+            new SoftDeleteOptions { RequireStatus = ChannelVocabulary.StatusDraft, ExpectedVersion = release.Item.Version },
+            cancellationToken);
+        if (result.Outcome == ContentPublishOutcome.Ok)
+        {
+            return new ReleaseAuthorResult<ReleaseAuthorDto> { Outcome = ReleaseAuthorOutcome.Deleted };
+        }
+
+        if (result.Outcome == ContentPublishOutcome.Conflict && result.Item is { } now && StateOf(now.Status) != PressVocabulary.StateDraft)
+        {
+            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(await ToAuthorAsync(now, cancellationToken), [DeleteDraftOnlyMessage]);
+        }
+
+        return await FailedAsync(result, cancellationToken);
     }
 
     /// <summary>
@@ -851,10 +925,20 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>A funnel refusal as the author result (a 409 carries the release as it is now, as the author sees it).</summary>
-    private async Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(ContentPublishResult result, CancellationToken cancellationToken)
+    private Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(ContentPublishResult result, CancellationToken cancellationToken) =>
+        FailedAsync(result, WriteDisposition.SavedByTheFunnel, cancellationToken);
+
+    /// <summary>A funnel refusal as the author result; <paramref name="disposition"/> says what became of the write.</summary>
+    private async Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(
+        ContentPublishResult result, WriteDisposition disposition, CancellationToken cancellationToken)
     {
         switch (result.Outcome)
         {
+            case ContentPublishOutcome.Conflict or ContentPublishOutcome.Held when disposition == WriteDisposition.RolledBack:
+                // Inside the create's transaction: the item the funnel returned is about to be rolled back, so it is never
+                // shown and no id is offered. A 500 without an id: nothing survived, the create may simply be retried.
+                LogCreateConflictRolledBack(result.Outcome);
+                return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
                 var current = result.Item is { } item ? await ToAuthorAsync(item, cancellationToken) : null;
@@ -864,9 +948,19 @@ public sealed partial class ReleaseAuthorService
             case ContentPublishOutcome.NotFound:
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
             default:
-                // Ok without a projected item: the change committed but could not be shown (logged by the funnel).
-                LogUnprojected(result.Outcome);
-                return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+                // Ok without a projected item. Inside the create's transaction (RolledBack) the caller returns before the
+                // commit, so the create is undone on SQL and no id is offered; outside it the funnel saved the change. A
+                // 500 either way, never a 404.
+                if (disposition == WriteDisposition.RolledBack)
+                {
+                    LogUnprojectedRolledBack(result.Outcome);
+                }
+                else
+                {
+                    LogUnprojectedSaved(result.Outcome);
+                }
+
+                return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
         }
     }
 
@@ -969,8 +1063,50 @@ public sealed partial class ReleaseAuthorService
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Press letterhead logo signing failed; serving the orgs without logos.")]
     private partial void LogLogoSigningFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "A press release write ended {Outcome} without a projected item.")]
-    private partial void LogUnprojected(ContentPublishOutcome outcome);
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "A press release write ended {Outcome} without a projected item; the funnel saved it.")]
+    private partial void LogUnprojectedSaved(ContentPublishOutcome outcome);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Press release {ContentItemId} was committed but no longer projects as a release.")]
+    private partial void LogCommittedButUnprojected(string contentItemId);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Error,
+        Message = "A press release create ended {Outcome} without a projected item before its commit; the create was rolled back.")]
+    private partial void LogUnprojectedRolledBack(ContentPublishOutcome outcome);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Error,
+        Message = "A press release create ended {Outcome} inside its transaction; the create was rolled back and its item is not shown.")]
+    private partial void LogCreateConflictRolledBack(ContentPublishOutcome outcome);
+
+    [LoggerMessage(EventId = 6, Level = LogLevel.Error, Message = "Projecting committed press release {ContentItemId} threw.")]
+    private partial void LogProjectionThrewAfterCommit(Exception exception, string contentItemId);
+
+    /// <summary>
+    /// A committed write whose release cannot be shown: logged, then a detail-free 500 (never a 404). A committed CREATE
+    /// carries the new id so the client adopts it rather than filing another draft.
+    /// </summary>
+    private ReleaseAuthorResult<ReleaseAuthorDto> Unprojected(string contentItemId, bool committedCreate)
+    {
+        LogCommittedButUnprojected(contentItemId);
+        return new ReleaseAuthorResult<ReleaseAuthorDto>
+        {
+            Outcome = ReleaseAuthorOutcome.ServerError,
+            CommittedId = committedCreate ? contentItemId : null,
+        };
+    }
+
+    /// <summary>What became of a write that ended without a projected item (for the log only).</summary>
+    private enum WriteDisposition
+    {
+        /// <summary>The funnel saved it (an update or delete outside a service transaction).</summary>
+        SavedByTheFunnel,
+
+        /// <summary>Inside the create's transaction, returned before the commit: rolled back on a relational provider.</summary>
+        RolledBack,
+    }
 
     /// <summary>The composer's fields for one funnel write.</summary>
     private sealed record ReleaseFields(

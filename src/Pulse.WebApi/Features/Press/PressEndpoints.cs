@@ -60,8 +60,23 @@ public static class PressEndpoints
     /// <summary>The cross-post link card preview (story 05).</summary>
     public const string CrossPostPreviewRoute = "/api/press/releases/{id:guid}/crosspost-preview";
 
+    /// <summary>
+    /// The request-body ceiling of the JSON release create / autosave (NFR-009), applied by endpoint routing to the
+    /// server's body-size feature before the JSON is read; Kestrel answers 413 above it. Sized from the funnel's raw body
+    /// cap (<c>ContentPublishService.MaxRawBodyLength</c>, 400,000 characters): up to 3 UTF-8 bytes per character plus JSON
+    /// escaping and the other fields, so a legal body always fits and an absurd one is never buffered. A body over the
+    /// funnel's character cap is still refused by the funnel (400).
+    /// </summary>
+    public const long MaxReleaseRequestBodyBytes = 2 * 1024 * 1024;
+
     /// <summary>The ProblemDetails extension carrying the release's current state on a 409.</summary>
     public const string ConflictItemExtension = "item";
+
+    /// <summary>
+    /// The ProblemDetails extension carrying the new release's id on a 500 from a create that committed (with a
+    /// <c>Location</c> header): the client adopts it and switches to PUT rather than retrying the create.
+    /// </summary>
+    public const string CommittedIdExtension = "id";
 
     /// <summary>The ProblemDetails extension listing every refusal message.</summary>
     public const string ErrorsExtension = "errors";
@@ -87,8 +102,12 @@ public static class PressEndpoints
             .DenyReadOnlySessions()
             .RefuseWhenWritesPaused();
 
-        writes.MapPost(ReleasesRoute, CreateAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
-        writes.MapPut(ReleaseRoute, UpdateAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(ReleasesRoute, CreateAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
+            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPut(ReleaseRoute, UpdateAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
+            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapDelete(ReleaseRoute, DeleteAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapPost(DocumentsRoute, UploadDocumentAsync).RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 
@@ -265,7 +284,10 @@ public static class PressEndpoints
     }
 
     /// <summary>Maps a result onto exactly one status: fail closed, never a default/empty 200.</summary>
-    private static IResult ToResult<T>(ReleaseAuthorResult<T> result) => result.Outcome switch
+    /// <typeparam name="T">The success value.</typeparam>
+    /// <param name="result">The service result.</param>
+    /// <returns>The HTTP result.</returns>
+    internal static IResult ToResult<T>(ReleaseAuthorResult<T> result) => result.Outcome switch
     {
         ReleaseAuthorOutcome.Ok => Results.Json(result.Value),
         ReleaseAuthorOutcome.Created => Results.Json(result.Value, statusCode: StatusCodes.Status201Created),
@@ -277,8 +299,24 @@ public static class PressEndpoints
         ReleaseAuthorOutcome.NotFound => Results.NotFound(),
         ReleaseAuthorOutcome.Invalid => Problem(result, StatusCodes.Status400BadRequest),
         ReleaseAuthorOutcome.Conflict => Problem(result, StatusCodes.Status409Conflict),
+
+        // Logged by the service; nothing about the failure reaches the client, except the id of a create that committed.
+        ReleaseAuthorOutcome.ServerError => ServerError(result.CommittedId),
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
+
+    private static IResult ServerError(string? committedId)
+    {
+        if (committedId is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        var problem = Results.Problem(
+            statusCode: StatusCodes.Status500InternalServerError,
+            extensions: new Dictionary<string, object?> { [CommittedIdExtension] = committedId });
+        return new LocatedResult(problem, $"{ReleasesRoute}/{committedId}");
+    }
 
     private static IResult Problem<T>(ReleaseAuthorResult<T> result, int statusCode)
     {
@@ -289,5 +327,22 @@ public static class PressEndpoints
         }
 
         return Results.Problem(detail: string.Join(" ", result.Errors), statusCode: statusCode, extensions: extensions);
+    }
+}
+
+/// <summary>Executes an inner result after setting the <c>Location</c> header (a 500 that names a committed create).</summary>
+/// <param name="inner">The result to execute.</param>
+/// <param name="location">The <c>Location</c> header value.</param>
+internal sealed class LocatedResult(IResult inner, string location) : IResult
+{
+    /// <summary>The <c>Location</c> header value.</summary>
+    public string Location { get; } = location;
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        httpContext.Response.Headers.Location = Location;
+        return inner.ExecuteAsync(httpContext);
     }
 }

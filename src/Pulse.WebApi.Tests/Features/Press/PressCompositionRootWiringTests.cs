@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Media.Documents;
 using Pulse.WebApi.Features.Press;
@@ -80,6 +81,24 @@ public sealed class PressCompositionRootWiringTests
                 "POST /api/press/releases/{id:guid}/crosspost-preview",
             ],
             "stories 04 and 05's routes are mapped exactly once, and there is no participant retract route (Q6)");
+    }
+
+    [Fact]
+    public void ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit()
+    {
+        using var factory = new WiringProbeFactory();
+
+        var writes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText is PressEndpoints.ReleasesRoute or PressEndpoints.ReleaseRoute)
+            .Where(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Any(m => m is "POST" or "PUT") == true)
+            .ToList();
+
+        writes.Should().HaveCount(2);
+        writes.Should().AllSatisfy(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()!
+            .MaxRequestBodySize.Should().Be(PressEndpoints.MaxReleaseRequestBodyBytes, "Kestrel answers 413 above it (NFR-009)"));
+        PressEndpoints.MaxReleaseRequestBodyBytes.Should().BeGreaterThan(
+            (long)ContentPublishService.MaxRawBodyLength * 3, "a legal body at the funnel's character cap always fits");
     }
 
     [Fact]
