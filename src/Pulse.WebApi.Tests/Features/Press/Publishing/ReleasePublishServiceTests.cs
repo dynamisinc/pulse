@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
@@ -364,10 +365,24 @@ public sealed class ReleasePublishServiceTests
         scheduledBy.Origin.Should().Be(ChannelVocabulary.OriginParticipant);
         scheduledBy.Actor.ActingHumanId.Should().Be(Author, "the scheduling human is what the runner publishes as");
 
+        // Every participant list: the channel-wide one, the org's newsroom (outlet-filtered) and The Wire Room (Gate-1 S-3). A
+        // published release in the same newsroom proves each list reads the rows, so a miss is the embargo, not an empty list.
+        var control = await world.CreateAsync();
+        (await PublishAsync(world, Author, control.Id, Confirmed(control.Version))).Outcome.Should().Be(ReleasePublishOutcome.Ok);
         using var scope = world.Press.InA();
-        var list = await scope.Services.GetRequiredService<ContentReadService>()
-            .ListAsync(ChannelVocabulary.Press, null, null, false, null, null);
-        list.Value!.Items.Should().NotContain(i => i.Id == draft.Id, "no participant list ever lists an embargoed release");
+        var newsroom = await scope.Db.Outlets.AsNoTracking().SingleAsync(outlet => outlet.Id == item.OutletId);
+        var wireRoom = await scope.Db.Outlets.AsNoTracking().SingleAsync(outlet => outlet.Id == world.Press.WireRoomId);
+        newsroom.Id.Should().NotBe(wireRoom.Id, "releases are filed under the org's own newsroom");
+        var reader = scope.Services.GetRequiredService<ContentReadService>();
+        foreach (var slug in new string?[] { null, newsroom.Slug })
+        {
+            var list = await reader.ListAsync(ChannelVocabulary.Press, slug, null, false, null, null);
+            list.Value!.Items.Should().Contain(i => i.Id == control.Id, $"the {slug ?? "channel"} list lists published releases");
+            list.Value.Items.Should().NotContain(i => i.Id == draft.Id, $"the {slug ?? "channel"} list never lists an embargoed release");
+        }
+
+        var wire = await reader.ListAsync(ChannelVocabulary.Press, wireRoom.Slug, null, false, null, null);
+        wire.Value?.Items.Should().NotContain(i => i.Id == draft.Id, "The Wire Room never lists an embargoed release");
     }
 
     [Fact]
