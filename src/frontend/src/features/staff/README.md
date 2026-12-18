@@ -25,8 +25,8 @@ and the COR-004 guarantee that keeps participants off these URLs entirely.
 | `isDefaultFor?` | Roles that land here for a bare `/staff`, an unknown path, or a path they may not open. Must be ⊆ `allowedRoles`; exactly one entry per role. |
 | `description?` | One line of launcher copy. No routing meaning. |
 
-Shipped paths: `/staff/plan` (planner), `/staff/console` (controller), `/staff/evaluate`
-(evaluator). **Adding surface #4** = build its route composition in its own feature,
+Shipped paths: `/staff/plan` (planner), `/staff/console` (controller and evaluator, read-only for the evaluator). `/staff/evaluate`
+(mock Evaluator Dashboard) exists in mock/dev builds only. **Adding surface #4** = build its route composition in its own feature,
 export it, add one entry. No routing-glue edit — `staffRouteRegistry.test.tsx` asserts the
 table's invariants and `features/app-shell/registryIsTheOnlySeam.test.ts` asserts the glue
 never names a surface.
@@ -46,7 +46,7 @@ of their assigned exercises their staff session is scoped to.
 |------|------|
 | `components/ExerciseSwitcher.tsx` | The COBRA switcher: lists assignments, highlights the active one (icon + text + color, never color alone), lets the caller pick a different exercise. |
 | `hooks/useStaffAssignments.ts` | React Query 5 query wrapping the assignment-list read. |
-| `hooks/useSetActiveExercise.ts` | React Query 5 mutation wrapping the switch; invalidates the query cache on success. |
+| `hooks/useSetActiveExercise.ts` | React Query 5 mutation wrapping the switch: stops the hub, POSTs with no client timeout, then reloads the console into `/staff` (a refused switch restarts the hub instead). One switch at a time across hook instances (`scope`). |
 | `services/staffAssignmentsService.ts` | The data seam. Routes through the shared axios client with a mock adapter behind `USE_MOCK_DATA` (one env-guarded flip point); validates response bodies fail-closed; throws a transport-agnostic `StaffAssignmentError`. |
 | `types.ts` | The `Enrollment` client contract (mirrors the backend `StaffAssignmentDto`). |
 

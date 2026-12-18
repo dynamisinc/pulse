@@ -22,6 +22,8 @@ import {
   getRoster,
   importRoster,
   isRosterAccessDenied,
+  issueResetLink,
+  issueTemporaryPassword,
   reissueLink,
   revokeLink,
   runRosterAction,
@@ -505,5 +507,52 @@ describe('the four per-participant actions', () => {
   it('fails closed on a malformed result', async () => {
     mockPost.mockResolvedValue(ok({ participantId: 'acct-1' }))
     await expect(reissueLink('acct-1')).rejects.toBeInstanceOf(RosterError)
+  })
+})
+
+describe('credential actions (#576)', () => {
+  it('issueResetLink posts to password-reset and resolves the URL only', async () => {
+    mockPost.mockResolvedValue(ok({ resetUrl: 'https://pulse.example.test/reset#token=T' }))
+    await expect(issueResetLink('acct-1')).resolves.toBe('https://pulse.example.test/reset#token=T')
+    expect(mockPost.mock.calls[0]?.[0]).toBe('/staff/roster/acct-1/password-reset')
+  })
+
+  it('issueTemporaryPassword posts to temporary-password and resolves the pair', async () => {
+    mockPost.mockResolvedValue(ok({ temporaryPassword: 'tmp-1', expiresAt: '2026-12-16T00:00:00Z' }))
+    await expect(issueTemporaryPassword('acct 1')).resolves.toEqual({
+      temporaryPassword: 'tmp-1',
+      expiresAt: '2026-12-16T00:00:00Z',
+    })
+    expect(mockPost.mock.calls[0]?.[0]).toBe('/staff/roster/acct%201/temporary-password')
+  })
+
+  it.each([{}, { resetUrl: '' }, 'oops'])('a malformed reset body fails closed (%j)', async body => {
+    mockPost.mockResolvedValue(ok(body))
+    await expect(issueResetLink('acct-1')).rejects.toBeInstanceOf(RosterError)
+  })
+
+  it('carries the server error code and status, never the secret', async () => {
+    mockPost.mockRejectedValue(axiosErrorWith(409, { error: 'account-has-email' }))
+    const caught = await issueTemporaryPassword('acct-1').catch((e: unknown) => e)
+    expect(caught).toBeInstanceOf(RosterError)
+    expect((caught as RosterError).status).toBe(409)
+    expect((caught as RosterError).code).toBe('account-has-email')
+    expect((caught as Error).cause).toBeUndefined()
+  })
+
+  it('derives hasEmail from the email the server sends; an explicit hasEmail wins', async () => {
+    const { email: _omit, ...withoutEmail } = ENTRY
+    mockGet.mockResolvedValue(ok({
+      ...LIST,
+      participants: [
+        { ...ENTRY, hasEmail: false },
+        { ...ENTRY, id: 'acct-2' },
+        { ...withoutEmail, id: 'acct-3' },
+      ],
+    }))
+    const list = await getRoster()
+    expect(list.participants[0]?.hasEmail).toBe(false)
+    expect(list.participants[1]?.hasEmail).toBe(true)
+    expect(list.participants[2]?.hasEmail).toBe(false)
   })
 })

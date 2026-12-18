@@ -29,8 +29,8 @@
  *    normally unmounted while this page is open, and a plain invalidate would
  *    leave the old name on screen until a remount's refetch landed). Renaming
  *    any OTHER exercise cannot reach it: the block is always the active
- *    exercise's, and switching exercise resets the whole cache
- *    (`useSetActiveExercise`).
+ *    exercise's, and switching exercise reloads the whole console
+ *    (`useSetActiveExercise`), which starts with an empty cache.
  *
  * ## A 404 or 409 means the list is stale
  * Another tab (or person) renamed, archived or removed the exercise, so the row
@@ -50,7 +50,11 @@ import {
   type QueryClient,
   type UseMutationResult,
 } from '@tanstack/react-query'
-import { useExerciseContext, useExerciseScopeRefresh } from '@/core/exerciseContext'
+import {
+  useOptionalExerciseScopeRefresh,
+  useResolvedScope,
+  type ExerciseScopeRefresh,
+} from '@/core/exerciseContext'
 import { EXERCISE_SETTINGS_QUERY_KEY } from '@/features/planner/hooks/useExerciseSettings'
 import { STAFF_ASSIGNMENTS_QUERY_KEY } from '@/features/staff/hooks/useStaffAssignments'
 import {
@@ -77,6 +81,22 @@ async function invalidateOnStaleRow(queryClient: QueryClient, error: OrgExercise
 }
 
 /**
+ * The active exercise and its refresh, or nulls at ORG scope (#967): Exercise Management is an
+ * org admin's home page, where no exercise is active, so no row can be "the active one" and there
+ * is no scope to refresh. Inside an exercise both are the provider's, exactly as before.
+ */
+function useActiveExerciseScope(): {
+  activeExerciseId: string | null
+  refreshScope: ExerciseScopeRefresh | undefined
+} {
+  const resolvedScope = useResolvedScope()
+  const refreshScope = useOptionalExerciseScopeRefresh()
+  return resolvedScope.kind === 'exercise'
+    ? { activeExerciseId: resolvedScope.scope.exerciseId, refreshScope }
+    : { activeExerciseId: null, refreshScope: undefined }
+}
+
+/**
  * Renames one of the organization's exercises. On success the org list and the
  * switcher's assignments re-read; when the renamed exercise is the active one,
  * its settings block re-reads and the scope re-resolves (the header's name).
@@ -88,8 +108,7 @@ export function useRenameExercise(): UseMutationResult<
   RenameExerciseInput
 > {
   const queryClient = useQueryClient()
-  const { exerciseId: activeExerciseId } = useExerciseContext()
-  const refreshScope = useExerciseScopeRefresh()
+  const { activeExerciseId, refreshScope } = useActiveExerciseScope()
 
   return useMutation<OrgExercise, OrgExerciseError, RenameExerciseInput>({
     mutationFn: ({ exerciseId, name }) => renameOrgExercise(exerciseId, name),
@@ -109,7 +128,7 @@ export function useRenameExercise(): UseMutationResult<
       ])
       if (isActive) {
         // The provider handles (and fails closed on) its own refresh failure.
-        await refreshScope().catch(() => undefined)
+        await refreshScope?.().catch(() => undefined)
       }
     },
     onError: error => invalidateOnStaleRow(queryClient, error),
@@ -124,8 +143,7 @@ export function useRenameExercise(): UseMutationResult<
  */
 export function useArchiveExercise(): UseMutationResult<OrgExercise, OrgExerciseError, string> {
   const queryClient = useQueryClient()
-  const { exerciseId: activeExerciseId } = useExerciseContext()
-  const refreshScope = useExerciseScopeRefresh()
+  const { activeExerciseId, refreshScope } = useActiveExerciseScope()
 
   return useMutation<OrgExercise, OrgExerciseError, string>({
     mutationFn: exerciseId => archiveOrgExercise(exerciseId),
@@ -136,7 +154,7 @@ export function useArchiveExercise(): UseMutationResult<OrgExercise, OrgExercise
       ])
       if (exerciseId === activeExerciseId) {
         // The provider handles (and fails closed on) its own refresh failure.
-        await refreshScope().catch(() => undefined)
+        await refreshScope?.().catch(() => undefined)
       }
     },
     onError: error => invalidateOnStaleRow(queryClient, error),

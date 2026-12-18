@@ -80,6 +80,12 @@ export interface ActivePersonaContextValue {
   pinnedPersonaIds: readonly string[]
   /** Sets `persona` as active and records it as the most recent selection. */
   selectPersona: (persona: StaffPersona) => void
+  /**
+   * Persona-templates story (#53): forgets `personaId` everywhere (the active persona if it is
+   * that one, its recents entry and its pin). Called when a persona is ARCHIVED, so an archived
+   * persona is never kept as the console's active persona. A no-op for an id that is not held.
+   */
+  deselectPersona: (personaId: string) => void
   /** Pins `personaId` if unpinned, unpins it if already pinned. */
   togglePinned: (personaId: string) => void
   /** Whether `personaId` is currently pinned. */
@@ -110,6 +116,12 @@ export function ActivePersonaProvider({ children }: ActivePersonaProviderProps) 
     })
   }, [])
 
+  const deselectPersona = useCallback((personaId: string) => {
+    setActivePersona(previous => (previous?.id === personaId ? null : previous))
+    setRecentPersonaIds(previous => previous.filter(id => id !== personaId))
+    setPinnedPersonaIds(previous => previous.filter(id => id !== personaId))
+  }, [])
+
   const togglePinned = useCallback((personaId: string) => {
     setPinnedPersonaIds(prev => (
       prev.includes(personaId)
@@ -128,9 +140,13 @@ export function ActivePersonaProvider({ children }: ActivePersonaProviderProps) 
     recentPersonaIds,
     pinnedPersonaIds,
     selectPersona,
+    deselectPersona,
     togglePinned,
     isPinned,
-  }), [activePersona, recentPersonaIds, pinnedPersonaIds, selectPersona, togglePinned, isPinned])
+  }), [
+    activePersona, recentPersonaIds, pinnedPersonaIds, selectPersona, deselectPersona, togglePinned,
+    isPinned,
+  ])
 
   // Built with `createElement` (not JSX) so this module can stay a `.ts` file
   // — mirrors `toolRegistry.ts`'s `ToolstripProvider`.
@@ -155,4 +171,14 @@ export function useActivePersona(): ActivePersonaContextValue {
     )
   }
   return ctx
+}
+
+/**
+ * Like {@link useActivePersona} but returns `undefined` outside an `<ActivePersonaProvider>`
+ * instead of throwing. For staff surfaces that also render OUTSIDE the console (the planner's
+ * Exercise Settings -> Personas section mounts the persona edit/create dialogs, which refresh
+ * the console's active persona only when there is one).
+ */
+export function useOptionalActivePersona(): ActivePersonaContextValue | undefined {
+  return useContext(ActivePersonaContext)
 }

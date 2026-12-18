@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.Channels.Content.Publish;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -18,7 +19,9 @@ using Pulse.WebApi.Features.Media;
 /// <para>
 /// <b>Two worlds (XC-002).</b> Only <see cref="ToStaffAsync"/> reads staff-only columns. The participant shapes are built
 /// field by field from participant-safe columns and carry only <c>update</c>/<c>correction</c> revisions; they never see
-/// <c>origin</c>, <c>actingHumanId</c>, a wall clock, <c>version</c> or the staff payload.
+/// <c>origin</c>, <c>actingHumanId</c>, a wall clock, <c>version</c> or the staff payload: their <c>payload</c> is the
+/// kind's participant-safe projection (<see cref="ParticipantPayloadProjection"/>, the same rule the participant read uses),
+/// computed in memory from the item.
 /// </para>
 /// <para>
 /// <b>Scope.</b> Every read goes through the scoped <see cref="PulseDbContext"/> filter. The outlet is read including
@@ -29,16 +32,27 @@ using Pulse.WebApi.Features.Media;
 public sealed class ContentProjector
 {
     private readonly PulseDbContext _db;
+    private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
     private readonly IMediaUrlSigner? _signer;
+    private readonly ILogger? _logger;
 
     /// <summary>Creates the projector.</summary>
     /// <param name="db">The scoped context.</param>
+    /// <param name="descriptors">The registered content kinds (their <c>ProjectPayload</c>, for the frames' payload).</param>
     /// <param name="signer">Mints media read URLs; optional.</param>
-    public ContentProjector(PulseDbContext db, IMediaUrlSigner? signer = null)
+    /// <param name="logger">Reports a payload projection that threw (it fails closed to <c>{}</c>); optional.</param>
+    public ContentProjector(
+        PulseDbContext db,
+        IEnumerable<IContentKindDescriptor> descriptors,
+        IMediaUrlSigner? signer = null,
+        ILogger<ContentProjector>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(descriptors);
         _db = db;
+        _descriptors = descriptors.ToList();
         _signer = signer;
+        _logger = logger;
     }
 
     /// <summary>A scenario/wall instant as the wire's ISO string.</summary>
@@ -127,6 +141,7 @@ public sealed class ContentProjector
                 ?? throw new InvalidOperationException("Only a published item has a ContentPublished summary.")),
             UpdatedScenarioTime = item.UpdatedScenarioTime is { } updated ? Iso(updated) : null,
             Featured = item.FeaturedRank is not null,
+            Payload = ParticipantPayloadProjection.Project(_descriptors, item, _logger),
         };
     }
 
@@ -150,6 +165,7 @@ public sealed class ContentProjector
             Revisions = revisions.Where(r => r.Visible).Select(Revision).ToList(),
             Headline = item.Headline,
             Dek = item.Dek,
+            Payload = ParticipantPayloadProjection.Project(_descriptors, item, _logger),
         };
     }
 

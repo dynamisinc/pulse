@@ -1,0 +1,34 @@
+[
+  {
+    "file": "citizen-curly-teal.svg",
+    "label": "Curly hair, teal top"
+  },
+  {
+    "file": "citizen-short-grey-glasses.svg",
+    "label": "Short grey hair, glasses, green sweater"
+  },
+  {
+    "file": "citizen-long-auburn-denim.svg",
+    "label": "Long auburn hair, denim jacket"
+  },
+  {
+    "file": "citizen-headscarf-plum.svg",
+    "label": "Plum headscarf, cream top"
+  },
+  {
+    "file": "citizen-beard-cap-navy.svg",
+    "label": "Beard, navy cap, grey hoodie"
+  },
+  {
+    "file": "citizen-afro-yellow.svg",
+    "label": "Afro, yellow top"
+  },
+  {
+    "file": "citizen-bun-blonde-red.svg",
+    "label": "Blonde bun, red top"
+  },
+  {
+    "file": "citizen-buzz-stubble-blue.svg",
+    "label": "Buzz cut, stubble, blue shirt"
+  }
+]

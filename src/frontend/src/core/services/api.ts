@@ -134,13 +134,14 @@ import {
 } from '../auth/tokenStore'
 import { installCrossTabSessionSync } from '../auth/crossTabSessionSync'
 import { installWorldSync } from '../auth/worldSync'
+import { reportIfWriteRefused } from './writeRefusal'
 
 /**
  * Internal per-request flags this module attaches to a config object. Not
  * part of the public axios config surface — a documented escape hatch this
  * file alone reads and writes.
  */
-interface PulseRequestFlags {
+export interface PulseRequestFlags {
   /**
    * Tells the REQUEST interceptor to skip attaching the stored access token
    * for this one call, even though the caller didn't supply its own
@@ -215,9 +216,11 @@ const NO_REFRESH_RETRY_PATHS = new Set([
   '/auth/logout',
   '/auth/login',
   '/auth/staff/login',
+  '/auth/staff/login/choose', // #835: an expired choice is a refused sign-in, never an expired session
   '/auth/shared',
   '/auth/join',
   '/auth/word',
+  '/auth/password/reset', // #576: pre-auth; body carries a one-time token + password
 ])
 
 function isExcludedFromRefresh(url: string | undefined): boolean {
@@ -541,6 +544,9 @@ function sentBearerToken(config: InternalAxiosRequestConfig): string | null {
 api.interceptors.response.use(
   response => response,
   (error: unknown) => {
+    // A WRITE refused with 403 (ended read-only review F-4): tell the listeners (the participant
+    // overlay store re-learns `ended`), then fail exactly as before.
+    reportIfWriteRefused(error)
     if (!axios.isAxiosError(error) || error.response?.status !== 401) {
       return Promise.reject(error)
     }

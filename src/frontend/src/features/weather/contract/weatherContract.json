@@ -50,6 +50,23 @@
     "WeatherDelivery": ["raiseAlert", "post"],
     "WeatherDeliveryPost": ["enabled", "text"]
   },
+  "siteShapes": {
+    "$comment": "Story 03 (#754) participant read DTOs of GET /api/weather/site and GET /api/weather/summary. C# side: WeatherSiteContractParityTests (src/Pulse.WebApi.Tests/Features/Weather/Read). Kept out of `shapes` so the story 01 TS shape test is unaffected until the TS mirror (site.ts) adds its own parity check. WeatherSiteDto.zone and zones[] are the story 02 WeatherZoneDto { slug, name, kind, isDefault }; conditions is ForecastCurrent; forecast.periods[] is ForecastPeriod; products[].summary is the foundation ChannelContentSummaryDto whose payload is WeatherProductProjection; products[].supersededBy is WeatherSupersededByDto or null. Nullable keys (always present, null when absent): WeatherSiteDto.nowScenarioTime (null only when the exercise has no known scenario time), conditions, forecast; WeatherSiteForecastDto.discussion, uncertaintyNote; WeatherSiteProductDto.supersededBy; WeatherSummaryDto.conditions, top.",
+    "$nullable": ["WeatherSiteDto.nowScenarioTime", "WeatherSiteDto.conditions", "WeatherSiteDto.forecast", "WeatherSiteForecastDto.discussion", "WeatherSiteForecastDto.uncertaintyNote", "WeatherSiteProductDto.supersededBy", "WeatherSummaryDto.conditions", "WeatherSummaryDto.top"],
+    "WeatherSiteDto": ["zone", "zones", "nowScenarioTime", "conditions", "forecast", "products"],
+    "WeatherSiteForecastDto": ["issuedScenarioTime", "periods", "discussion", "uncertaintyNote", "permalink"],
+    "WeatherSiteProductDto": ["summary", "state", "supersededBy"],
+    "WeatherSupersededByDto": ["permalink", "action"],
+    "WeatherZoneDto": ["slug", "name", "kind", "isDefault"],
+    "WeatherSummaryDto": ["zone", "conditions", "activeWarningCount", "activeAlertCount", "top"],
+    "WeatherSummaryZoneDto": ["slug", "name"],
+    "WeatherSummaryTopDto": ["headline", "permalink", "productType"]
+  },
+  "siteExcludedKeys": [
+    "delivery", "supersedesContentId", "raiseAlert", "post", "note", "planningNote", "origin", "actingHumanId", "createdWallClock", "publishedWallClock",
+    "wallClock", "injectId", "exerciseId", "externalSource", "externalRef", "publishOptionsJson", "lastError", "featuredRank",
+    "version", "status"
+  ],
   "participantShapes": ["WeatherProductProjection", "WeatherIbw", "ForecastPayload", "ForecastCurrent", "ForecastPeriod"],
   "participantExcludedKeys": ["delivery", "supersedesContentId", "raiseAlert", "post", "note", "planningNote"],
   "productStateCases": [

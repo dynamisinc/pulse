@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Cloud, sky blue">
+<defs><linearGradient id="bg-weatherscientificcloudskyblue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5694cc"/><stop offset="1" stop-color="#2f689d"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-weatherscientificcloudskyblue)"/>
+<g fill="#f5faff"><circle cx="183.1" cy="264.1" r="54"/><circle cx="256" cy="231.7" r="78.3"/><circle cx="339.7" cy="266.8" r="59.4"/><rect x="129.1" y="264.1" width="259.2" height="59.4" rx="29.7"/></g>
+</svg>

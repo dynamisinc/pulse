@@ -267,8 +267,35 @@ public sealed class ReactionLoopRegistration
     /// <summary>The storylines the loop advances (mutable domain objects; ticked in place each pass).</summary>
     public required IReadOnlyList<Storyline> Storylines { get; init; }
 
-    /// <summary>The eligible persona cast, keyed by handle — the dossier + instance id for each participant.</summary>
-    public required IReadOnlyDictionary<string, EnginePersona> PersonasByHandle { get; init; }
+    /// <summary>
+    /// The eligible persona cast, keyed by handle — the dossier + instance id for each participant: the SEEDED cast plus
+    /// any persona admitted live by <see cref="AdmitPersona"/> (engine cast toggle, persona-management 07, #971), LESS any
+    /// persona withdrawn by <see cref="ExcludePersona"/> (archived, switched off, or bound to a participant). Every engine
+    /// read (storyline casting, ambient chatter, attribution, the voiceable-id read) goes through this property, so a
+    /// withdrawn persona is never voiced by a running loop. The view keeps the seeded dictionary's key comparer.
+    /// </summary>
+    /// <remarks>
+    /// The read is a field load: the view is an immutable snapshot rebuilt only when <see cref="ExcludePersona"/>,
+    /// <see cref="IncludePersona"/> or <see cref="AdmitPersona"/> changes the cast, so the tick path never allocates. A
+    /// reader holds a consistent snapshot even while a change swaps in the next one.
+    /// </remarks>
+    public required IReadOnlyDictionary<string, EnginePersona> PersonasByHandle
+    {
+        get => Volatile.Read(ref _castView);
+        init
+        {
+            _personasByHandle = value ?? throw new ArgumentNullException(nameof(value));
+            _castView = value;
+        }
+    }
+
+    /// <summary>
+    /// The handles of the personas admitted live by <see cref="AdmitPersona"/> and still in the cast (not withdrawn), in
+    /// admission order. <see cref="StorylineParticipants"/> appends them to every storyline's own participants, so an
+    /// admitted persona voices storyline bursts as well as ambient chatter (#971). A field load, like
+    /// <see cref="PersonasByHandle"/>.
+    /// </summary>
+    public IReadOnlyList<string> AdmittedHandles => Volatile.Read(ref _admittedView);
 
     /// <summary>The per-exercise rate caps / quiet floors (ADP-011).</summary>
     public RateGovernanceConfig RateConfig { get; init; } = RateGovernanceConfig.Default;
@@ -297,6 +324,167 @@ public sealed class ReactionLoopRegistration
     /// Per registration, so a re-seed starts clean.
     /// </summary>
     public PendingResponseSlows PendingSlows { get; } = new();
+
+    private readonly IReadOnlyDictionary<string, EnginePersona> _personasByHandle = new Dictionary<string, EnginePersona>();
+
+    private readonly HashSet<Guid> _excludedPersonaIds = [];
+
+    // Live admissions (#971), keyed by instance id, in admission order. Guarded by _castGate.
+    private readonly List<EnginePersona> _admitted = [];
+
+    private readonly Lock _castGate = new();
+
+    private IReadOnlyDictionary<string, EnginePersona> _castView = new Dictionary<string, EnginePersona>();
+
+    private IReadOnlyList<string> _admittedView = [];
+
+    /// <summary>
+    /// The personas eligible to voice <paramref name="storyline"/> right now: the storyline's own
+    /// <see cref="Storyline.ParticipatingPersonas"/> (in their order) followed by every live-admitted persona
+    /// (<see cref="AdmittedHandles"/>, #971) the storyline does not already name, each resolved through
+    /// <see cref="PersonasByHandle"/> — so a withdrawn persona is never returned (exclusion always wins) and a handle
+    /// appears at most once. The storyline itself stays immutable; the live additions live on the registration.
+    /// </summary>
+    /// <param name="storyline">The storyline being cast.</param>
+    /// <returns>The eligible personas, storyline participants first.</returns>
+    public IReadOnlyList<EnginePersona> StorylineParticipants(Storyline storyline)
+    {
+        ArgumentNullException.ThrowIfNull(storyline);
+
+        var cast = PersonasByHandle;
+        var admitted = AdmittedHandles;
+        var eligible = new List<EnginePersona>(storyline.ParticipatingPersonas.Count + admitted.Count);
+        var seen = new HashSet<Guid>();
+        foreach (var handle in storyline.ParticipatingPersonas.Concat(admitted))
+        {
+            if (cast.TryGetValue(handle, out var persona) && seen.Add(persona.InstanceId))
+            {
+                eligible.Add(persona);
+            }
+        }
+
+        return eligible;
+    }
+
+    /// <summary>
+    /// Withdraws a persona instance from the live cast: archived (#53), switched out of the AI cast, or bound to a
+    /// participant (#971). Withdrawal always wins over a seeded entry and a live admission. Thread-safe; idempotent. A
+    /// re-seed builds a fresh registration from the database, where the row already keeps the persona out.
+    /// </summary>
+    /// <remarks>
+    /// <b>Single-instance assumption.</b> The persona routes call this on the loop registry of the App Service instance
+    /// that served the request. That is correct while one instance hosts the reaction loops (the current deployment).
+    /// With more than one instance, another instance's loop keeps voicing the persona until its next engine seed.
+    /// </remarks>
+    /// <param name="personaInstanceId">The persona instance id.</param>
+    /// <returns><c>true</c> when the persona was newly withdrawn.</returns>
+    public bool ExcludePersona(Guid personaInstanceId)
+    {
+        lock (_castGate)
+        {
+            if (!_excludedPersonaIds.Add(personaInstanceId))
+            {
+                return false;
+            }
+
+            Publish();
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Re-admits a persona withdrawn by <see cref="ExcludePersona"/> (#53: restored). Only a persona that is part of the
+    /// seeded cast or was admitted live comes back; this never adds a persona neither put in. The caller decides whether
+    /// the persona may come back at all (a restore re-includes only a castable persona, #971).
+    /// </summary>
+    /// <remarks>
+    /// Editing a persona's voice notes mid-run waits for the next engine seed (the loop voices the notes its dossier was
+    /// built with). The single-instance assumption of <see cref="ExcludePersona"/> applies here too.
+    /// </remarks>
+    /// <param name="personaInstanceId">The persona instance id.</param>
+    /// <returns><c>true</c> when the persona had been withdrawn.</returns>
+    public bool IncludePersona(Guid personaInstanceId)
+    {
+        lock (_castGate)
+        {
+            if (!_excludedPersonaIds.Remove(personaInstanceId))
+            {
+                return false;
+            }
+
+            Publish();
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Puts a persona into the live cast (engine cast toggle, persona-management 07, #971), so the engine may voice it on
+    /// its next tick: in ambient chatter (when its engine type is ambient-eligible) and in every storyline's bursts
+    /// (<see cref="StorylineParticipants"/>). Clears any withdrawal of the instance. A persona already in the SEEDED cast
+    /// under the same handle is simply re-included (its seeded dossier is kept); any other persona — never seeded, or
+    /// seeded under a handle it no longer has — is admitted with <paramref name="persona"/>'s dossier, replacing an
+    /// earlier admission of the same instance. Thread-safe; idempotent.
+    /// </summary>
+    /// <remarks>
+    /// An admitted handle that collides with a seeded persona of a DIFFERENT instance loses to the seeded one (handles are
+    /// unique per exercise, so this only happens mid-rename). The single-instance assumption of
+    /// <see cref="ExcludePersona"/> applies here too.
+    /// </remarks>
+    /// <param name="persona">The persona (instance id + dossier built from its row).</param>
+    public void AdmitPersona(EnginePersona persona)
+    {
+        ArgumentNullException.ThrowIfNull(persona);
+
+        lock (_castGate)
+        {
+            _excludedPersonaIds.Remove(persona.InstanceId);
+            _admitted.RemoveAll(existing => existing.InstanceId == persona.InstanceId);
+
+            var seededUnderSameHandle = _personasByHandle.TryGetValue(persona.Dossier.Handle, out var seeded)
+                && seeded.InstanceId == persona.InstanceId;
+            if (!seededUnderSameHandle)
+            {
+                _admitted.Add(persona);
+            }
+
+            Publish();
+        }
+    }
+
+    // Called under _castGate only. Rebuilds both views. A seeded entry gives way to an admission of the same instance
+    // (a renamed persona), and every withdrawn instance is left out of both.
+    private void Publish()
+    {
+        if (_excludedPersonaIds.Count == 0 && _admitted.Count == 0)
+        {
+            Volatile.Write(ref _castView, _personasByHandle);
+            Volatile.Write(ref _admittedView, []);
+            return;
+        }
+
+        var comparer = (_personasByHandle as Dictionary<string, EnginePersona>)?.Comparer ?? StringComparer.OrdinalIgnoreCase;
+        var admittedIds = _admitted.Select(persona => persona.InstanceId).ToHashSet();
+        var view = new Dictionary<string, EnginePersona>(comparer);
+        foreach (var (handle, persona) in _personasByHandle)
+        {
+            if (!_excludedPersonaIds.Contains(persona.InstanceId) && !admittedIds.Contains(persona.InstanceId))
+            {
+                view[handle] = persona;
+            }
+        }
+
+        var admittedHandles = new List<string>(_admitted.Count);
+        foreach (var persona in _admitted)
+        {
+            if (!_excludedPersonaIds.Contains(persona.InstanceId) && view.TryAdd(persona.Dossier.Handle, persona))
+            {
+                admittedHandles.Add(persona.Dossier.Handle);
+            }
+        }
+
+        Volatile.Write(ref _castView, view);
+        Volatile.Write(ref _admittedView, admittedHandles);
+    }
 }
 
 /// <summary>
@@ -865,7 +1053,10 @@ public sealed partial class ReactionLoopDriver
         return resolutions;
     }
 
-    /// <summary>Builds the eligible-cast <see cref="ReactionContext"/> for a storyline from the registration.</summary>
+    /// <summary>
+    /// Builds the eligible-cast <see cref="ReactionContext"/> for a storyline from the registration: its participants plus
+    /// the live-admitted personas (<see cref="ReactionLoopRegistration.StorylineParticipants"/>).
+    /// </summary>
     private static ReactionContext BuildReactionContext(
         ReactionLoopRegistration registration,
         Storyline storyline,
@@ -873,14 +1064,9 @@ public sealed partial class ReactionLoopDriver
         ExerciseTickState tickState,
         int scenarioMinute)
     {
-        var eligible = new List<PersonaDossier>();
-        foreach (var handle in storyline.ParticipatingPersonas)
-        {
-            if (registration.PersonasByHandle.TryGetValue(handle, out var persona))
-            {
-                eligible.Add(persona.Dossier);
-            }
-        }
+        // The storyline's own participants, then the personas admitted live by the engine cast toggle (#971); a
+        // withdrawn persona is never in the list (exclusion always wins).
+        var eligible = registration.StorylineParticipants(storyline).Select(persona => persona.Dossier).ToList();
 
         return new ReactionContext
         {

@@ -186,6 +186,7 @@ public sealed partial class ContentPublishService
                 TargetStatus = targetStatus,
                 Media = [.. media.Select(item => new PayloadMediaRef(item.AssetId, item.Role))],
                 HeroMediaId = heroMediaId,
+                Headline = headline,
             },
             cancellationToken);
         errors.AddRange(validation.Errors);

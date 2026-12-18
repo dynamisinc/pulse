@@ -189,10 +189,12 @@ public sealed partial class EngineContentSeedService
 
         // The mutations the seeder is allowed to make to an EXISTING row are reported separately from the
         // reuse count (Gate-1 S-B). "6 reused" hid the fact that six rows had five columns rewritten; a
-        // re-seed now says "6 reused, 6 backfilled", a gate closed on an existing row — which changes what
-        // the ENGINE may do — is never silent, and neither is a retired handle renamed in place.
+        // re-seed now says "6 reused, 6 backfilled", and a retired handle renamed in place is never silent.
         var personasBackfilled = seeded.Count(persona => persona.PresentationBackfilled);
-        var personasCastableClosed = seeded.Count(persona => persona.CastableClosed);
+
+        // #971: the seeder no longer closes an existing row's castable gate (the staff "Include in AI cast" choice
+        // wins), so this count is always 0. It stays on the wire because scripts/uat/Reset-DemoState.ps1 reads it.
+        const int personasCastableClosed = 0;
         var renames = seeded.Select(persona => persona.Rename).OfType<PersonaRename>().ToList();
         var personasRenamed = renames.Count;
         if (personasBackfilled > 0 || personasCastableClosed > 0 || personasRenamed > 0)
@@ -227,10 +229,16 @@ public sealed partial class EngineContentSeedService
         // 4b. Build the canned starter storyline (story 02) from the seeded handles — CASTABLE ones only.
         // profiles-social-graph/06: the SOC-052 lookalike and the low-credibility outlet are seeded as ROWS
         // (so participants can browse the impersonator's profile and learn to spot it) but ship
-        // Castable = false, so the engine can never voice them until a scenario opts in by flipping the
-        // column. This is the real gate behind engine-content-seed's "no way to turn a troll voice off"
-        // concern — the eligible cast is filtered here, not merely ordered.
-        var castable = seeded.Where(persona => persona.Castable).ToList();
+        // Castable = false, so the engine can never voice them until a staff user switches them into the AI
+        // cast (#971). This is the real gate behind engine-content-seed's "no way to turn a troll voice off"
+        // concern — the eligible cast is filtered here, not merely ordered. #971: the staff-created personas
+        // switched on (castable, unarchived, unbound) follow the catalog personas, so they voice the storyline
+        // and ambient chatter too.
+        var castable = seeded
+            .Where(persona => persona.Castable)
+            .Select(persona => new EnginePersona(persona.InstanceId, persona.Dossier))
+            .Concat(seedResult.AdditionalCast)
+            .ToList();
         var handles = castable.Select(persona => persona.Dossier.Handle).ToList();
         var storyline = StarterStorylineFactory.Build(
             exerciseId,
@@ -248,7 +256,7 @@ public sealed partial class EngineContentSeedService
         // can never silently drop a persona from the eligible set on a case mismatch.
         var personasByHandle = castable.ToDictionary(
             persona => persona.Dossier.Handle,
-            persona => new EnginePersona(persona.InstanceId, persona.Dossier),
+            persona => persona,
             StringComparer.OrdinalIgnoreCase);
 
         // 4e. Response matching (engine-runtime/06). Auto-confirm is OFF unless the operator opted in on this
@@ -317,7 +325,7 @@ public sealed partial class EngineContentSeedService
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Information,
-        Message = "Engine content seed mutated EXISTING persona rows for exercise {ExerciseId}: {PersonasBackfilled} presentation-backfilled (rows carrying only the migration defaults), {PersonasCastableClosed} engine-casting gate(s) closed to match the catalog, {PersonasRenamed} renamed in place from a retired handle.")]
+        Message = "Engine content seed mutated EXISTING persona rows for exercise {ExerciseId}: {PersonasBackfilled} presentation-backfilled (rows carrying only the migration defaults), {PersonasCastableClosed} engine-casting gate(s) closed (always 0 since #971), {PersonasRenamed} renamed in place from a retired handle.")]
     private partial void LogExistingRowsMutated(
         int personasBackfilled, int personasCastableClosed, int personasRenamed, Guid exerciseId);
 
@@ -620,9 +628,9 @@ public sealed class EngineContentSeedResult
 /// defaults (the CR-001 sentinel backfill). A subset of <paramref name="Reused"/>, not an addition to it.
 /// </param>
 /// <param name="CastableClosed">
-/// Reused rows whose engine-casting gate was closed to match the catalog. Also a subset of
-/// <paramref name="Reused"/>. This mutation changes what the ENGINE may do with an existing persona, so a
-/// non-zero value here is the one an operator should actually read.
+/// Always 0 since persona-management 07 (#971): the seeder no longer closes an existing row's engine-casting gate (the
+/// staff "Include in AI cast" choice wins over the catalog). Kept so the seed response and audit payload keep their
+/// shape (<c>scripts/uat/Reset-DemoState.ps1</c> reads <c>personasCastableClosed</c>).
 /// </param>
 /// <param name="Renamed">
 /// Reused rows that were renamed in place from a retired starter-cast handle (same id; new handle, and the new

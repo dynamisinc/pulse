@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Realtime;
 
 using System;
+using System.Text.Json.Nodes;
 using Pulse.WebApi.Features.Channels.Contracts;
 
 /// <summary>Minimal, valid FC-5 frame payloads for the channels-foundation 09 broadcaster tests.</summary>
@@ -20,6 +21,7 @@ internal static class ChannelFrames
         Headline = "River expected to crest Thursday",
         Dek = "Officials urge low-lying residents to prepare.",
         PublishedScenarioTime = "2033-09-04T14:05:00.0000000-04:00",
+        Payload = ArticlePayload("River expected to crest Thursday"),
     };
 
     /// <summary>
@@ -37,6 +39,7 @@ internal static class ChannelFrames
         Revisions = [],
         Headline = "River now expected to crest Wednesday night",
         Dek = null,
+        Payload = ArticlePayload("River now expected to crest Wednesday night"),
     };
 
     /// <summary>The <c>ContentRetracted</c> payload.</summary>
@@ -48,6 +51,16 @@ internal static class ChannelFrames
         ChannelId = channelId,
         Permalink = $"/{channelId}/ledger/river-crest",
         RetractedScenarioTime = "2033-09-04T16:00:00.0000000-04:00",
+    };
+
+    /// <summary>A participant-safe article payload projection (a fresh object per call: a node has one parent).</summary>
+    /// <param name="breaking">The breaking banner text.</param>
+    /// <returns>The projection.</returns>
+    public static JsonObject ArticlePayload(string breaking) => new()
+    {
+        ["breaking"] = new JsonObject { ["text"] = breaking },
+        ["dateline"] = null,
+        ["slugCode"] = null,
     };
 
     /// <summary>The <c>AlertsChanged</c> payload: a full active set of one alert.</summary>

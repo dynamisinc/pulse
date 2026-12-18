@@ -19,7 +19,7 @@ using Pulse.WebApi.Data.Entities;
 /// copying (<see cref="MaxLengthReadStream"/>), the file is created exclusively (never overwrites), and any failure
 /// deletes the partial file.
 /// </remarks>
-public sealed partial class LocalFileMediaStore : IMediaStore
+public sealed partial class LocalFileMediaStore : IMediaStore, IMediaBlobReader
 {
     /// <summary>The copy buffer — the most of an upload this store holds in memory at once.</summary>
     public const int CopyBufferBytes = 64 * 1024;
@@ -106,7 +106,7 @@ public sealed partial class LocalFileMediaStore : IMediaStore
     /// <inheritdoc />
     public Task DeleteAsync(string blobName, CancellationToken cancellationToken)
     {
-        if (!MediaBlobNames.IsValid(blobName))
+        if (!MediaBlobNames.IsStorable(blobName))
         {
             return Task.CompletedTask;
         }
@@ -127,10 +127,25 @@ public sealed partial class LocalFileMediaStore : IMediaStore
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public Task<Stream?> OpenReadAsync(string blobName, CancellationToken cancellationToken)
+    {
+        if (!MediaBlobNames.IsStorable(blobName))
+        {
+            return Task.FromResult<Stream?>(null);
+        }
+
+        var path = ResolvePath(blobName);
+        return Task.FromResult<Stream?>(
+            File.Exists(path)
+                ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous)
+                : null);
+    }
+
     /// <summary>Maps a validated blob name to a path that provably stays under the root.</summary>
     private string ResolvePath(string blobName)
     {
-        if (!MediaBlobNames.IsValid(blobName))
+        if (!MediaBlobNames.IsStorable(blobName))
         {
             throw new ArgumentException("Not a media blob name.", nameof(blobName));
         }

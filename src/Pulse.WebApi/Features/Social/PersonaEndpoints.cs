@@ -84,6 +84,7 @@ public static class PersonaEndpoints
             IExerciseContext exerciseContext,
             ICurrentStaffSessionAccessor currentStaffSession,
             PersonaReadService personaReadService,
+            bool? includeArchived,
             CancellationToken cancellationToken) =>
         {
             // Fail-closed scoping (COR-001): an unresolved exercise scope refuses the request outright
@@ -102,7 +103,9 @@ public static class PersonaEndpoints
                 return Results.Ok(await personaReadService.GetParticipantPersonasAsync(cancellationToken));
             }
 
-            return Results.Ok(await personaReadService.GetStaffPersonasAsync(cancellationToken));
+            // persona-management 01 (#53): the STAFF list leaves archived personas out unless asked. The participant
+            // projection above never filters them (an archived persona's posts and profile keep rendering).
+            return Results.Ok(await personaReadService.GetStaffPersonasAsync(includeArchived == true, cancellationToken));
         });
 
         // profiles-social-graph/07: POST/DELETE /api/personas/{id}/follow and the two directed reads. Mapped
@@ -326,9 +329,11 @@ public sealed class PersonaResponseDto
 /// same staff-reads-its-own-world justification <c>StaffPostDto</c> uses for retaining post provenance.
 /// </summary>
 /// <remarks>
-/// Carries no operator/session/attribution field either (XC-002) and never
-/// <see cref="Persona.Castable"/> — this type widens the participant shape by exactly TWO authoring fields,
-/// deliberately, and nothing else: <c>personaType</c>, and <c>imitatesPersonaId</c> (DF-49, story 33).
+/// Carries no operator/session/attribution field either (XC-002) — this type widens the participant shape by exactly
+/// SEVEN authoring fields, deliberately, and nothing else: <c>personaType</c>, <c>imitatesPersonaId</c> (DF-49, story
+/// 33), the <c>createdByStaff</c> boolean (persona-management 03), <c>voiceNotes</c>, <c>backstory</c> and the
+/// <c>archived</c> boolean (persona-management 01, #53), and the <c>castable</c> boolean (persona-management 07, #971:
+/// the "Include in AI cast" switch). The participant shape never carries <see cref="Persona.Castable"/>.
 /// </remarks>
 public sealed class StaffPersonaResponseDto
 {
@@ -425,8 +430,44 @@ public sealed class StaffPersonaResponseDto
     public required string? ImitatesPersonaId { get; init; }
 
     /// <summary>
+    /// <c>true</c> when a staff user created this persona mid-exercise (<see cref="Data.Entities.Persona.CreatedByStaffUserId"/>
+    /// is set; persona-management 03), so the edit dialog knows whether to offer the handle field (the server still
+    /// refuses the change once the persona has been used). Only the boolean, never the staff user's id. Staff world
+    /// only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("createdByStaff")]
+    public required bool CreatedByStaff { get; init; }
+
+    /// <summary>
+    /// The persona's own voice notes (#53; <see cref="Data.Entities.Persona.VoiceNotes"/>); OMITTED when it has none.
+    /// Staff world only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("voiceNotes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VoiceNotes { get; init; }
+
+    /// <summary>The persona's backstory (#53); OMITTED when it has none. Staff world only (XC-002).</summary>
+    [JsonPropertyName("backstory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Backstory { get; init; }
+
+    /// <summary>
+    /// <c>true</c> when the persona is archived (#53; <see cref="Data.Entities.Persona.ArchivedAt"/> set). Only the boolean,
+    /// never the instant. Staff world only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("archived")]
+    public required bool Archived { get; init; }
+
+    /// <summary>
+    /// <c>true</c> when the AI engine may voice this persona (#971; <see cref="Data.Entities.Persona.Castable"/>), the
+    /// state of the "Include in AI cast" switch. Staff world only: the participant shape never carries it (XC-002).
+    /// </summary>
+    [JsonPropertyName("castable")]
+    public required bool Castable { get; init; }
+
+    /// <summary>
     /// Projects a persisted <see cref="Data.Entities.Persona"/> to the staff shape — the participant fields
-    /// plus the authoring archetype and the imitated persona. Never projects <see cref="Data.Entities.Persona.Castable"/>.
+    /// plus the authoring fields, including <see cref="Data.Entities.Persona.Castable"/> (#971).
     /// </summary>
     /// <param name="persona">The full persona entity to project.</param>
     /// <param name="inboundFollowEdges">The persona's REAL inbound follow-edge count in the caller's exercise scope.</param>
@@ -465,6 +506,11 @@ public sealed class StaffPersonaResponseDto
             BannerUrl = bannerUrl,
             Location = persona.Location,
             ImitatesPersonaId = persona.ImitatesPersonaId?.ToString(),
+            CreatedByStaff = persona.CreatedByStaffUserId is not null,
+            VoiceNotes = persona.VoiceNotes,
+            Backstory = persona.Backstory,
+            Archived = persona.ArchivedAt is not null,
+            Castable = persona.Castable,
         };
     }
 }

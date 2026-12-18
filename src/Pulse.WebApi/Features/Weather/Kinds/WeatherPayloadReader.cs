@@ -25,8 +25,15 @@ internal static partial class WeatherPayloadReader
     /// is kept. On a write it is ignored, so a client can never supply it.
     /// </param>
     /// <param name="errors">Receives every problem.</param>
+    /// <param name="warningNeedsIbw">
+    /// Whether a WRITE of a warning must carry its IBW block: true for a write that is (or stays) scheduled or published, false
+    /// for a draft (Tom's decision, story 05 Gate 1 M-1: a warning needs its IBW at schedule/publish, not on a draft; the
+    /// publish/schedule refusal is <see cref="WeatherWarningIbwPublishGate"/>). A PARTIAL IBW is refused either way. Ignored on
+    /// a stored read, which never requires it (a stored draft may lack it).
+    /// </param>
     /// <returns>The normalized payload, or null when any error was found.</returns>
-    public static WeatherProductPayload? ReadProduct(JsonObject payload, bool fromStore, List<string> errors)
+    public static WeatherProductPayload? ReadProduct(
+        JsonObject payload, bool fromStore, List<string> errors, bool warningNeedsIbw = true)
     {
         var start = errors.Count;
         var r = new Fields(errors);
@@ -72,7 +79,8 @@ internal static partial class WeatherPayloadReader
         }
 
         var ibw = ReadIbw(payload, r);
-        if (productType == WeatherVocabulary.ProductWarning && ibw is null && !r.Has(start, "ibw"))
+        if (!fromStore && warningNeedsIbw
+            && productType == WeatherVocabulary.ProductWarning && ibw is null && !r.Has(start, "ibw"))
         {
             r.Fail("ibw", "is required for a warning");
         }

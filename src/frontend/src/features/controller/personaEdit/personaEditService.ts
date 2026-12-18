@@ -70,6 +70,7 @@ export type PersonaEditFailureKind =
   | 'unauthenticated' // 401
   | 'forbidden' // 403
   | 'notFound' // 404
+  | 'conflict' // 409 — handle taken (create) / handle can no longer change (edit)
   | 'server' // other non-2xx
   | 'network' // no response at all
   | 'malformed' // a 2xx whose body is not a persona
@@ -77,6 +78,7 @@ export type PersonaEditFailureKind =
 /** The staff copy for every failure that is not the server's own 400 sentence. */
 export const PERSONA_EDIT_ERROR_TEXT = {
   rejectedFallback: 'The server rejected this edit.',
+  conflictFallback: 'The server refused this change because it conflicts with an existing persona.',
   unauthenticated:
     'Your staff session has ended or could not be verified. Sign in again, then save once '
     + 'more — your edits are still in this dialog.',
@@ -179,6 +181,14 @@ export function toPersonaEditError(failure: unknown): PersonaEditError {
           status,
           cause: failure,
         })
+      case 409:
+        // The handle conflicts (taken in this exercise, or no longer changeable): the server's
+        // own sentence, verbatim, like the 400.
+        return new PersonaEditError(
+          'conflict',
+          serverSentence(failure.response?.data) ?? PERSONA_EDIT_ERROR_TEXT.conflictFallback,
+          { status, cause: failure },
+        )
       case 415:
         return new PersonaEditError('server', PERSONA_EDIT_ERROR_TEXT.unsupportedMediaType, {
           status,
@@ -258,16 +268,18 @@ function optionalNumber(value: unknown): boolean {
  */
 export function parseStaffPersonaResponse(
   data: unknown,
-  expectedId: string,
+  expectedId: string | undefined,
 ): StaffPersona | undefined {
   if (!isRecord(data)) return undefined
   const {
     id, exerciseId, templateId, displayName, handle, kind, personaType, verified,
     avatarColor, initials, bio, audienceBand, followerCount, followingCount,
     audienceMagnitude, joinedAt, avatarUrl, bannerUrl, location, imitatesPersonaId,
+    createdByStaff, voiceNotes, backstory, archived, castable,
   } = data
 
-  if (id !== expectedId) return undefined
+  // An edit names the persona it expects; a create (`expectedId` undefined) accepts the new id.
+  if (!nonEmptyString(id) || (expectedId !== undefined && id !== expectedId)) return undefined
   if (!nonEmptyString(displayName) || !nonEmptyString(handle)) return undefined
   if (kind !== 'human' && kind !== 'org') return undefined
   if (!isPersonaType(personaType)) return undefined
@@ -287,9 +299,11 @@ export function parseStaffPersonaResponse(
   if (!optionalString(bannerUrl) || !optionalString(location)) return undefined
   // Story 33: the named imitation target; absent/null both mean none.
   if (!optionalString(imitatesPersonaId)) return undefined
+  // Persona-templates story (#53): the persona's own voice notes / backstory; null = absent.
+  if (!optionalString(voiceNotes) || !optionalString(backstory)) return undefined
 
   return {
-    id: expectedId,
+    id,
     exerciseId,
     templateId: typeof templateId === 'string' ? templateId : '',
     displayName,
@@ -307,6 +321,15 @@ export function parseStaffPersonaResponse(
     ...(typeof bannerUrl === 'string' ? { bannerUrl } : {}),
     ...(typeof location === 'string' ? { location } : {}),
     ...(typeof imitatesPersonaId === 'string' ? { imitatesPersonaId } : {}),
+    // Tolerant: only a literal `true` counts (absent / null / anything else = seeded persona).
+    ...(createdByStaff === true ? { createdByStaff: true } : {}),
+    ...(typeof voiceNotes === 'string' ? { voiceNotes } : {}),
+    ...(typeof backstory === 'string' ? { backstory } : {}),
+    // Only a literal `true` counts (absent / null = not archived).
+    ...(archived === true ? { archived: true } : {}),
+    // Engine cast toggle (#971): only a literal boolean counts; absent / null / anything else
+    // leaves it undefined, which hides the switch (an older backend).
+    ...(typeof castable === 'boolean' ? { castable } : {}),
     ...(typeof followingCount === 'number' ? { followingCount } : {}),
     ...(typeof audienceMagnitude === 'number' ? { audienceMagnitude } : {}),
   }

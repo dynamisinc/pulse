@@ -156,6 +156,7 @@ const SECTIONS = [
   { id: 'chrome', nav: 'Compliance chrome', heading: 'Compliance chrome' },
   { id: 'practice', nav: 'Practice / sandbox', heading: 'Practice / sandbox' },
   { id: 'accounts', nav: 'Import participant accounts', heading: 'Import participant accounts' },
+  { id: 'personas', nav: 'Personas', heading: 'Personas' },
 ] as const
 
 /** A part-configured exercise, for the page-owned tests that need a loaded form. */

@@ -36,6 +36,7 @@ import {
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { StaffPersona } from '@/features/personas'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetField } from './RunSheetField'
 import { RunSheetIconButton } from './RunSheetButtons'
 import { InjectMediaField } from './media/InjectMediaField'
@@ -151,6 +152,7 @@ function InjectPostEditorImpl({
         border: `1px solid ${chrome.cardBorder}`,
         borderRadius: '8px',
         bgcolor: chrome.card,
+        ...darkChromeFocusScope,
       }}
     >
       {burst ? (
@@ -196,11 +198,15 @@ function InjectPostEditorImpl({
         hint={personasUnavailable ? 'Personas unavailable' : undefined}
       >
         <option value="">Choose a persona…</option>
-        {personas.map(persona => (
-          <option key={persona.id} value={persona.id}>
-            {`${persona.displayName} (@${persona.handle})`}
-          </option>
-        ))}
+        {/* An archived persona is not OFFERED (it cannot be picked), but the post's CURRENT one
+            stays listed, marked in words, so the editor never silently re-saves another. */}
+        {personas
+          .filter(persona => persona.archived !== true || persona.id === post.personaId)
+          .map(persona => (
+            <option key={persona.id} value={persona.id}>
+              {`${persona.displayName} (@${persona.handle})${persona.archived === true ? ' - Archived' : ''}`}
+            </option>
+          ))}
         {post.personaId !== '' && !personaKnown ? (
           <option value={post.personaId}>{post.personaId}</option>
         ) : null}

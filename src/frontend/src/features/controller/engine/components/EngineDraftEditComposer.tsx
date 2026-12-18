@@ -37,6 +37,7 @@ import { usePersonas } from '@/features/personas'
 import type { ReviewQueueEditSlotProps } from './ReviewQueue'
 // D5 dark operator-chrome tokens (matches `ReviewQueue`'s `chrome`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { COARSE_GAP_SX, COARSE_TARGET_SX } from '../../consoleTouch'
 
 /** Fallback avatar identity when the persona isn't resolved yet (mirrors `ReviewQueue`). */
@@ -94,6 +95,7 @@ export function EngineDraftEditComposer({
         minHeight: 0,
         overflowY: 'auto',
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         fontFamily: "'Figtree', system-ui, sans-serif",
       }}

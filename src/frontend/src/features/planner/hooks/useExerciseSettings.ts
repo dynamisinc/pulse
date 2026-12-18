@@ -15,10 +15,10 @@
  * THE QUERY KEY CARRIES NO EXERCISE ID, on purpose. The endpoint takes no
  * exercise parameter — the scope is server-resolved (COR-001) — and the shipped
  * staff exercise switcher (`features/staff/hooks/useSetActiveExercise.ts`)
- * already `invalidateQueries()`s the WHOLE cache when the active exercise
- * changes, so switching exercises re-fetches these settings rather than serving
- * the previous exercise's block. `core/auth/endSession.ts` clears the same
- * client on logout, so no settings survive into a different user's session.
+ * RELOADS the whole console when the active exercise changes (#856), so the in-memory
+ * cache starts empty and this block is read fresh for the new exercise rather than
+ * serving the previous one's. `core/auth/endSession.ts` clears the same client on logout,
+ * so nothing survives into a different user's session.
  *
  * ON SUCCESS THE MUTATION SEEDS THE QUERY CACHE WITH THE SERVER'S RESPONSE
  * (`setQueryData`) rather than invalidating. `PUT` returns the freshly

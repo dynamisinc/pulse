@@ -22,6 +22,8 @@ export type {
   PersonaKind,
   AudienceBand,
   PersonaTemplate,
+  PersonaLibraryTemplate,
+  TemplateAvatar,
   Persona,
   StaffPersona,
 } from './types'
@@ -47,6 +49,7 @@ export {
   resolvePersonas,
   usePersonas,
   resolveStaffPersonas,
+  resolveStaffPersonasIncludingArchived,
   useStaffPersonas,
   usePersonaTemplates,
 } from './personaService'

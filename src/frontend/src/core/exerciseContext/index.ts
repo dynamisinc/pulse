@@ -19,8 +19,14 @@ export {
   useExerciseContext,
   useExerciseScopeRefresh,
   useOptionalExerciseContext,
+  useOptionalExerciseScopeRefresh,
+  useResolvedScope,
 } from './exerciseContext'
-export type { ExerciseContextProviderProps, ExerciseScopeRefresh } from './exerciseContext'
+export type {
+  ExerciseContextProviderProps,
+  ExerciseScopeRefresh,
+  ResolvedScope,
+} from './exerciseContext'
 export type { ExerciseScope, ExerciseStatus } from './exerciseContextResolver'
 export {
   resolveExerciseContext,

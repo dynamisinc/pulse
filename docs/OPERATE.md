@@ -138,16 +138,180 @@ Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
 - **Shared devices: tap Sign out.** A participant session ends at midnight in the exercise time zone.
   A **View-only code** session also persists, but is not day-capped (accepted for the demo).
 
-## Test staff accounts (role smoke)
+## Email (Azure Communication Services, #895)
 
-UAT has one staff login (`controller1`, the lead). To add a non-lead controller, a planner or an evaluator:
+**UAT sends email** from #895 on (`deployCommunication = true` in `infrastructure/parameters/uat.bicepparam`). Tom
+decided on 2026-12-15 to use the Azure-managed sender (`DoNotReply@<guid>.azurecomm.net`), so no DNS work is needed;
+a custom domain can come later through the `emailCustomDomain` parameter.
 
-1. Replace the `STAFF_IDENTITY_ACCOUNTS_JSON` secret with the full array, keeping `controller1` unchanged.
-2. Re-run **Deploy Infrastructure**.
-3. Enroll each login by re-running `bootstrap-exercise` with only the `staff` sub-request.
+**What is emailed.** One keyless ACS client (the App Service's managed identity, no connection string or key) sends:
 
-Steps and caveats:
-[login/06 → Adding test staff accounts](features/login/06-uat-goLive-config-runbook.md#adding-test-staff-accounts-role-smoke).
+- participant personal links (the roster's **Email links**, easy-login/13);
+- the staff invite (**Invite person**, the directory's **Invite** / **Send invite**);
+- the ops first-admin invite (`POST /api/ops/organizations` and its re-issue, #847);
+- the admin reset link (the directory's **Reset link**);
+- forgot password (#576, once it lands).
+
+Each credential email names the **organization only**, never an exercise (#376), and ends with
+`Email__SupportAddress` (`webapp.bicep` default `pulse-support@cobrasoftware.com`). Confirm that mailbox is monitored
+before turning email on. The forgot-password wording names no product, and a mail marked participant-world
+(`CredentialMail.ParticipantWorld`) also drops the support footer, so a participant reset keeps the fiction.
+
+**The switch.** A host is "configured" when `Email__Endpoint` is an absolute `https` URL and `Email__SenderAddress` is
+a bare address (the participant mailer's rule). Bicep sets both only when `deployCommunication = true`. With either
+missing or unusable, the host falls back to the no-op mailer: nothing is sent and every link comes back to whoever made
+it. A misconfigured value is named once at startup (`Link email is requested but not usable: check …`).
+
+**What changes for people once it is on (CR-001, accepted by Tom 2026-11-20).** The link is **emailed only**, and
+not returned, for:
+
+- **Invite person** when it re-invites someone already in the directory;
+- the directory's **Invite** and **Send invite** (by id);
+- the ops provisioning call and its re-issue;
+- the directory's **Reset link** (`POST /api/org/people/{id}/password-reset`: `{ resetUrl: null, emailed }`). Tom
+  extended CR-001 to it on 2026-12-16 (#895, "option A"), so once email is on an admin never holds a credential for
+  someone else's account. If the send is not confirmed, the admin is told to try again; a new link voids the old one.
+  A person with no email on file is refused with `409 person-has-no-email` before anything is issued (add their email
+  first).
+
+**Invite person** for a brand-new person still returns the link and also emails it. The participant roster's reset
+link (planner/controller, #576) is not under CR-001: it still shows the link once and also emails it. Anyone testing
+on UAT needs a real inbox at the address they invite.
+
+**Limits and failures.** Azure-managed domains allow **5 emails a minute and 10 an hour per subscription** (not
+raisable), shared by participant and staff mail. A throttled or refused send is reported to the admin as not sent or not
+confirmed (`emailed: false`). On the CR-001 paths the link was not returned either, so send a new invite later (a brand-new
+**Invite person** still shows its link). The App Service
+identity's send role takes about 10 minutes to propagate after the first deploy; until then every send fails with a
+`credential` status in the log.
+
+**Forgot password under throttling (accepted, follow-up tracked).** Each forgot-password request issues a new link and
+voids the earlier one. A person who presses it several times while the sender is throttled can be left with no working
+link: the earlier emails were voided and the last one was not sent. It is bounded: forgot-password allows **3 requests
+per email per 15 minutes**, so the worst case is a wait of up to 15 minutes, then one more request.
+The admin **Reset link** is no fallback here: it is email-only too while email is on, and draws on the same ACS
+sending limit (5 a minute, 10 an hour). A guard (do not re-issue while a recent unexpired link exists) is a follow-up.
+
+**Logs.** A failed send logs the template and the outcome (`Credential email not sent (template StaffInvite, outcome
+RateLimited)`) and the transport's status (`Link email send failed: acs-email-send -> 429`). Never the recipient, the
+subject, the body, the link or the token.
+
+**Turning it on (post-merge, Tom's go-ahead).**
+
+1. Check that UAT holds no real people's addresses that should not receive mail. Mail is sent only on an explicit
+   action (an invite, a reset, a forgot-password request, **Email links**), never in bulk on deploy.
+2. Re-run **Deploy Infrastructure** for `uat`. It creates `acs-pulse-uat` + `email-pulse-uat` and grants the send role.
+   ⚠ It also **re-applies every Bicep-owned app setting**, so any value changed by hand in the portal is reset to the
+   Bicep value.
+3. Check that the settings are populated:
+   `az webapp config appsettings list -g <rg> -n app-pulse-api-uat --query "[?starts_with(name,'Email__')].{n:name,v:value}" -o table`
+   (`Email__Endpoint` and `Email__SenderAddress` non-empty).
+4. Wait about 10 minutes, then send a test invite to a real inbox you control (**People → Invite person**) and confirm
+   it arrives (check junk: the managed sender looks untrusted to some providers).
+
+**Turning it off.** Set `deployCommunication = false` and re-run **Deploy Infrastructure**: the email settings go empty,
+the app falls back to the no-op mailer, and links come back to the admin again.
+
+## Adding staff (invite, #575b)
+
+Staff are added **in the app**, not through secrets. An org admin opens **People → Invite person**, enters the email
+and name. Where email is on (UAT from #895) Pulse emails the invite; elsewhere the admin hands the one-time link to the
+person. See [Email](#email-azure-communication-services-895). The person sets a password at `/staff/invite`; a planner or org admin then assigns them on the exercise's
+**Staff** tab (or before they redeem — then the invite signs them straight in). No secret edit, infra deploy or
+`bootstrap-exercise` call is needed.
+
+**`STAFF_IDENTITY_ACCOUNTS_JSON` is break-glass only** (ADMIN-IDENTITY-MODEL §1.3). Keep `controller1`'s entry as it
+is; do not add new people to it. A person who has a Pulse password is never signed in by the allowlist.
+The old secret-based steps remain in
+[login/06 → Adding test staff accounts](features/login/06-uat-goLive-config-runbook.md#adding-test-staff-accounts-role-smoke)
+for break-glass use only.
+
+## Provisioning a customer organization (`POST /api/ops/organizations`, #575b)
+
+The one platform action Dynamis performs for a new customer (§7.6). Gated by the same `X-Bootstrap-Secret` as the other
+ops routes (`Authentication__Bootstrap__Secret`); a wrong or unconfigured secret is a bare `404`. Needs
+`Authentication__FrontendBaseUrl` (else `503 invite-link-unavailable`).
+
+```bash
+curl -sS -X POST "$API/api/ops/organizations" \
+  -H "X-Bootstrap-Secret: $BOOTSTRAP_SECRET" -H "Content-Type: application/json" \
+  -d '{"name":"Lantern County OEM","adminEmail":"admin@lantern.example","adminDisplayName":"Avery Admin"}'
+```
+
+`201 { name, slug, adminPersonId, inviteUrl, emailed }` (no organization id: the tenant id never reaches the wire).
+`inviteUrl` is returned **only while email is off**; once a mailer is configured it is `null` and the invite goes to the
+admin's address by email only (CR-001, accepted by Tom 2026-11-20) — **even if the send fails**: with a mailer
+configured, `emailed: false` means the org and admin exist (the name is now taken) but the invite was not confirmed as sent (it may not have
+gone out) and the link is not returned; re-issue it (below). It creates the organization (slug from the
+name, `-2`, `-3`… on a collision), its first org admin (with the staff facet) and a 7-day invite. **The `inviteUrl` is
+shown once** and is a bearer credential: send it to the admin over a private channel, never paste it in a ticket or
+chat log. The admin sets a password and is signed in to the (empty) organization. Until the org sign-in page ships
+(story 27 / #835, `/o/{slug}`) that automatic sign-in is their only UI way in while the organization has no exercise. `409 organization-exists` when the
+name is taken. Re-running the call for an organization that already exists is always that `409`; to replace an
+expired or undelivered first-admin invite, re-issue it.
+
+### Re-issuing the first admin's invite (`POST /api/ops/organizations/{slug}/admin-invite`, #847)
+
+Use this when the first admin's invite **expired unused** or was **never delivered** (with a mailer configured, the
+provisioning answered `emailed: false`). Same `X-Bootstrap-Secret` gate, rate limit and no-store as the provisioning
+call; needs `Authentication__FrontendBaseUrl` (else `503 invite-link-unavailable`). The organization is addressed by
+its **slug** (from the provisioning's 201), and `adminEmail` names its org admin.
+
+```bash
+curl -sS -X POST "$API/api/ops/organizations/lantern-county-oem/admin-invite" \
+  -H "X-Bootstrap-Secret: $BOOTSTRAP_SECRET" -H "Content-Type: application/json" \
+  -d '{"adminEmail":"admin@lantern.example"}'
+```
+
+`200 { slug, adminPersonId, inviteUrl, emailed }` (no organization id). It issues a new 7-day invite and **voids the
+earlier one**, so an old link stops working. The CR-001 rule is unchanged: `inviteUrl` is returned **only while email is
+off**; with a mailer configured it is `null` and the invite goes to the admin's address by email only (if `emailed` is
+`false`, the send was not confirmed: try again). Treat a returned `inviteUrl` exactly like the provisioning's: shown
+once, a bearer credential, private channel only.
+
+- **`404`** (bare, no body): a wrong or unconfigured secret, an unknown slug, or an email that is not an org admin of
+  that organization. These three are identical on the wire, so without the secret nobody can tell a real slug from a
+  made-up one. With a valid secret, the `409`s below do tell an existing admin apart from an unknown one; only a
+  secret holder can see that.
+- **`409 already-active`**: that admin is already active: they have set a Pulse password, or they sign in through the
+  Dynamis allowlist. They do not need an invite (they can sign in, or reset their own password), and the re-issue
+  never lets the secret holder set the password of a live account.
+- **`409 person-disabled`**: that admin is disabled. A link would not work.
+- **`400 invalid-admin-email`**: `adminEmail` is missing or not an email address.
+
+### Accepted risk while email is off: whoever holds an invite link can redeem it (#862)
+
+This applies to any host without a mailer (UAT has one from #895: see [Email](#email-azure-communication-services-895)).
+Until a mailer is configured, every invite link is handed to a person rather than emailed: the ops caller for the
+first admin (above), and the org admin for **Invite person** and the directory's **Invite** / **Send invite** row
+actions (`POST /api/org/people/{id}/invite`). Whoever holds the link can set that person's password, including the
+admin or operator who made it. Tom accepted this on 2026-11-20 for the email-off period, and the planner guide tells
+org admins.
+
+Once `IPulseMailer.IsConfigured` is true, the link is emailed to the person's address only and `inviteUrl` is `null`
+(CR-001) on:
+- the ops routes;
+- the by-id invite;
+- **Invite person** (`POST /api/org/people/invite`) when it re-invites a person already in the directory
+  (`created: false`).
+
+**Invite person** for a brand-new person still returns its link, and emails it too.
+
+**Residual risk, accepted (#862 F2).** For a person with no email on file, the by-id invite saves and sends to the
+address the org admin types. **An org admin can set a legacy person's email to any address they control** and receive
+the link, even with a mailer configured. Org admins already control everyone in their organization (Tom's principle on
+#849), so this is accepted. The planner guide tells admins to check the address.
+
+## Demo reset and the AI cast (#971)
+
+Binding a persona to a participant or PIO now takes it out of the AI cast (`Castable = false`, audited as
+`org.persona.castable-changed` with reason `binding`), so the AI never posts as someone a person is posting as. The
+roster, `POST /api/ops/bind-participant-persona` and `POST /api/ops/bootstrap-exercise` all do this and return a
+warning: "@{handle} was taken out of the AI cast because a participant now posts as it."
+
+`scripts/uat/Reset-DemoState.ps1` re-binds the PIO to `@KestrelCoEM`, so after a reset `@KestrelCoEM` is **out of
+the AI cast**. That is intended: the PIO posts as it, and the starter storyline's silence test still waits for its
+official statement. The reset output's `personasCastableClosed` is always 0 now; the seed no longer closes anything.
 
 ## Timeout auto-send (swamped mode): single instance only
 
@@ -233,11 +397,12 @@ script is idempotent-forward only and is never auto-reversed. A schema rollback 
 directly):
 
 ```bash
-dotnet ef migrations script <target-migration> <migration-to-undo> --idempotent --project src/Pulse.WebApi
+dotnet ef migrations script <migration-to-undo> <target-migration> --idempotent --project src/Pulse.WebApi
 ```
 
-where `<target-migration>` is the one you want to land back on — i.e. the arguments are from-then-to,
-so undoing the newest migration means naming the one **before** it first.
+where `<target-migration>` is the one you want to land back on. The arguments are **from, then to**: a down script
+goes *from* the migration being undone *to* the one before it, so name the **newest** migration first. (Naming
+the older one first generates an *up* script instead.)
 
 Note that a `Down` is not guaranteed loss-free: where a migration widens a vocabulary, `Down` maps the
 new values back onto the narrower legacy set, so distinctions collapse (and a `Down` **then** re-`Up` is
@@ -294,6 +459,205 @@ job. That is the point-in-time-restore (PITR) target if a rollback is needed.
      org-admin access only on per-exercise rows. Re-grant it by hand after `Down` if needed.
    - Everything that exists only from A1 on is dropped: people's emails and passwords, org audit events, login
      choices, organization slugs, `FirstLiveAt`.
+
+### A2CredentialFoundation (#576): pre-check, deploy order and rollback
+
+This migration adds the `CredentialTokens` table (invite and reset links, stored as SHA-256 hashes only), three
+schema-only columns (`People.AvatarBlobName`, `Exercises.SignInMethods` defaulting to 7 = all three participant sign-in
+methods, `MediaAssets.UploadedByAccountId`), and `Enrollments.DeletedAt`: removing a staff member from an exercise now
+keeps the row as history instead of deleting it. No existing row changes meaning, and nothing is backfilled.
+
+**Pre-check (read-only, run against the target database before the deploy).** Each query must return what its comment
+says; anything else means the database is not at the expected post-A3 shape, so stop and investigate:
+
+```sql
+SELECT TOP 1 [MigrationId] FROM [__EFMigrationsHistory] ORDER BY [MigrationId] DESC;
+-- expect 20261030173000_A3SetupContentParticipantName (A3, #670, is applied first)
+SELECT OBJECT_ID('CredentialTokens') AS CredentialTokens,
+       COL_LENGTH('Enrollments', 'DeletedAt') AS DeletedAt,
+       COL_LENGTH('Exercises', 'SignInMethods') AS SignInMethods;
+-- expect NULL, NULL, NULL
+SELECT [ExerciseId], [PersonId], COUNT(*) FROM [Enrollments] WHERE [PersonId] IS NOT NULL
+GROUP BY [ExerciseId], [PersonId] HAVING COUNT(*) > 1;
+-- expect no rows (already enforced by the A1 unique index; the A2 index only loosens it)
+SELECT [ExerciseId], COUNT(*) FROM [Enrollments] WHERE [IsLead] = 1 GROUP BY [ExerciseId] HAVING COUNT(*) > 1;
+-- expect no rows
+```
+
+**Deploy order: after A3 (#670) is applied, in a quiet window; backend and frontend from the same merge.** A2's migration
+sorts after A3's (`20261030173000_A3SetupContentParticipantName`); deploy it only once A3 is on UAT. Existing routes keep
+their wire shapes, but the admin reset link points at the new `/staff/reset` page, so the frontend must be serving
+before any org admin issues a link (a backend-only deploy hands out links that land on the SPA fallback). The
+migration takes brief schema locks on `Enrollments`, `Exercises`, `People` and `MediaAssets`. The new routes are
+`POST /api/auth/password/reset` (pre-auth) and `POST /api/org/people/{personId}/password-reset` (org admin). Email is
+not sent anywhere yet: the admin reset returns the link once, for the admin to hand over.
+
+**Rollback.** Forward-fix is preferred. The migration's `Down` is reversible but **not loss-free**: every issued invite
+and reset link stops working (the table is dropped), staff avatar names and upload attribution are dropped, and every
+removed (soft-deleted) enrollment row is hard-deleted first, which is what removal did before A2. EF generates a
+rollback script when the FROM migration is newer than the TO migration:
+`dotnet ef migrations script 20261106153923_A2CredentialFoundation 20261030173000_A3SetupContentParticipantName --project src/Pulse.WebApi`.
+
+### PersonSoftDelete (#885): deploy and rollback
+
+Adds one nullable column, `People.DeletedAt`, for the org admin's **Delete** of a person (a soft delete).
+
+**Deploy in a quiet window.** The column add is metadata-only, but the migration takes a brief schema lock on
+`People`, which every sign-in, refresh and session check reads. Expect a stall of a few seconds while it applies, and
+about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend and
+frontend from the same merge, in either order: an old bundle simply has no **Delete** button, and a new bundle
+against the old backend shows an error on **Delete** (the old backend has no such route) until the backend deploys.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the column. It is **not loss-free**: every deleted person
+becomes an ordinary disabled person with no email or password (they still cannot sign in, and their enrollments stay
+removed), and they reappear in the People directory. EF generates the rollback script with
+`dotnet ef migrations script 20261214142356_PersonSoftDelete 20261106153923_A2CredentialFoundation --project src/Pulse.WebApi`.
+
+### AccountTemporaryPassword (#576): deploy and rollback
+
+Adds one nullable column, `Accounts.TemporaryPasswordExpiresAt` (`datetimeoffset`), for the planner's or controller's
+one-time **temporary password** for a participant with no email (story 21, decision 8). No existing row changes meaning
+and nothing is backfilled: every existing account reads `NULL` and signs in exactly as before.
+
+**Deploy in a quiet window.** The column add is metadata-only, but the migration takes a brief schema lock on
+`Accounts`, which every participant password, link and day-word sign-in reads. Expect a stall of a few seconds while it
+applies, and about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend
+and frontend from the same merge, backend first: the new routes are `POST /api/auth/password/forgot` and
+`POST /api/auth/participant/password/forgot` (pre-auth, always `202`), `POST /api/staff/roster/{id}/password-reset` and
+`POST /api/staff/roster/{id}/temporary-password` (planner / controller), and `POST /api/auth/password/reset` now also
+redeems participant links. An old bundle simply has no forgot / reset / temporary-password screens; a new bundle against
+the old backend gets `404` from the new routes until the backend deploys.
+
+**Email.** With no credential mailer configured (UAT today), both forgot-password routes answer `202` and issue nothing
+(decision 6); the admin and participant resets are copy-link only. Real delivery arrives with #895. The forgot-password
+wall-clock floor is `Authentication:ForgotPasswordTiming:FloorMilliseconds` (default 1000; never set it to 0 outside
+tests).
+
+**Rollback.** Forward-fix is preferred. `Down` drops the column. It is **not loss-free**: an outstanding temporary
+password stops being treated as temporary and becomes an ordinary password (it keeps working past its 72 hours and no
+longer forces a change). If that matters, have staff issue a fresh reset link or temporary password after the rollback.
+EF generates the rollback script with
+`dotnet ef migrations script 20261215185524_AccountTemporaryPassword 20261214142356_PersonSoftDelete --project src/Pulse.WebApi`.
+
+### PersonaCreatedByStaffUser (#55): deploy and rollback
+
+Adds one nullable column, `Personas.CreatedByStaffUserId` (`uniqueidentifier`, no foreign key, no index), recording which
+staff user created a persona through the new `POST /api/staff/personas` (persona-management story 03). Nothing is
+backfilled: every existing persona (seeded cast, roster citizens, ops-bound) reads `NULL`, so its handle stays
+immutable exactly as before.
+
+**Deploy in a quiet window.** The column add is metadata-only, but the migration takes a brief schema lock on
+`Personas`, which every feed, profile and composer read touches. Expect a stall of a few seconds while it applies, and
+about 3 minutes of the old process on the new schema (harmless: the old code ignores the column). Backend and frontend
+from the same merge, backend first: an old bundle simply has no **New persona** action or Settings → **Personas**
+section; a new bundle against the old backend gets `405` from the create route and a `400` (unknown field) on a handle
+edit until the backend deploys.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the column. It is loss-free for content (every persona, post and
+reference stays), but staff-created personas lose their "created by staff" mark: their handles become immutable and the
+Settings list shows them as **Built in**. EF generates the rollback script with
+`dotnet ef migrations script 20261216182921_PersonaCreatedByStaffUser 20261215185524_AccountTemporaryPassword --project src/Pulse.WebApi`.
+
+### PersonaTemplatesAndArchive (#53): deploy and rollback
+
+Gives `PersonaTemplates` (the organization persona library, persona-management story 01) its authoring columns: `Kind`,
+`PersonaType`, `Verified`, `AudienceBand`, `Bio`, `VoiceNotes`, `Backstory`, `ArchivedAt`, `CreatedAt`, `UpdatedAt`,
+`CreatedByStaffUserId`. It narrows `PersonaTemplates.Handle` to `nvarchar(256)` and adds the unique index
+`IX_PersonaTemplates_OrganizationId_Handle` (a handle is unique per organization, case-insensitive under the database
+collation). It adds three nullable columns to `Personas`: `VoiceNotes`, `Backstory`, `ArchivedAt`. Existing template rows
+are backfilled by column defaults: `human` / `citizen` / unverified / `nano` / voice notes `(none yet)` / both timestamps
+the migration time. Existing personas read `NULL` for all three new columns. Nothing is archived. The next engine seed
+writes the catalog voice notes onto seeded personas that have none.
+
+**Pre-flight.** Before it changes anything, the migration throws if any organization has two template rows with the same
+handle, or if any template handle is longer than 256 characters. Either case fails the deploy with nothing changed.
+Run this against the target database first, and rename or remove any rows it returns:
+`SELECT OrganizationId, Handle, COUNT(*) FROM PersonaTemplates GROUP BY OrganizationId, Handle HAVING COUNT(*) > 1`.
+
+**Deploy in a quiet window.** The migration takes a brief schema lock on `Personas` (every feed, profile and composer
+read touches it) and on `PersonaTemplates`. Expect a stall of a few seconds. The old process on the new schema is
+harmless: it ignores the new columns, and its template inserts get the column defaults. Deploy the backend first, then
+the frontend from the same merge. An old bundle has no library or archive actions. A new bundle against the old backend
+gets `404` from the library and archive routes, and `400` (unknown field) when it sends `templateId`, `voiceNotes` or
+`backstory`.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the new columns and the unique index, and widens the handle again.
+Content is kept: every template's name and handle, and every persona, post and reference. You lose template authoring
+(type, band, verification, bio, voice notes, backstory), template and persona archive state, and staff-authored persona
+voice notes and backstories. Archived personas come back as active, and the engine can cast them again on the next seed.
+EF generates the rollback script with
+`dotnet ef migrations script 20261216210733_PersonaTemplatesAndArchive 20261216182921_PersonaCreatedByStaffUser --project src/Pulse.WebApi`.
+
+### PersonaTemplateAvatars (#57): deploy and rollback
+
+Template avatars (persona-management story 05). Creates the table `OrganizationMediaAssets` (organization-owned images:
+today only template avatars, with a unique `BlobName` and an index on `OrganizationId`). Adds two nullable columns to
+`PersonaTemplates`: `AvatarLibraryId` (`nvarchar(128)`, a bundled-library id such as `citizen/citizen-curly-teal`) and
+`AvatarOrganizationMediaId` (a foreign key to `OrganizationMediaAssets`, Restrict). The check constraint
+`CK_PersonaTemplates_OneAvatarSource` allows at most one of the two. Additive only: every existing template reads `NULL`
+for both, so it has no avatar, exactly as before. Nothing is backfilled.
+
+Template uploads are stored in the same private media container as exercise media, under the prefix
+`org/{organizationId}/templates/`. The App Service's managed identity already has the rights it needs there, so there is
+no infrastructure change. A persona created from a template gets a COPY of the template's avatar in its exercise's media,
+so participants only ever read ordinary exercise media.
+
+**Deploy.** The migration takes a brief schema lock on `PersonaTemplates`, which only the staff library reads. The
+old process on the new schema is harmless: it ignores the new table and columns. Deploy the backend first, then the
+frontend from the same merge. An old bundle has no avatar library or template avatar field. A new bundle against the old
+backend gets `404` from `/api/staff/avatar-library` and `POST /api/staff/persona-templates/avatar`, and `400` (unknown
+field) when it sends `avatarLibraryId` or `avatarOrganizationMediaId`.
+
+**Rollback.** Forward-fix is preferred. `Down` drops the foreign key, the check constraint, both columns and the
+`OrganizationMediaAssets` table. Templates lose their avatars and render initials again. Personas keep theirs: each one is
+an ordinary exercise image. The uploaded template images stay in the container under `org/` with no row pointing at
+them; they are harmless and can be deleted by hand. EF generates the rollback script with
+`dotnet ef migrations script 20261217142550_PersonaTemplateAvatars 20261216210733_PersonaTemplatesAndArchive --project src/Pulse.WebApi`.
+
+### PersonaCasts (#54): deploy and rollback
+
+Casts (persona-management story 02). Creates two tables. `PersonaCasts` holds an organization's named casts (unique
+`IX_PersonaCasts_OrganizationId_Name`, case-insensitive under the database collation, archived casts included).
+`PersonaCastMembers` holds each cast's templates in order (key `CastId` + `PersonaTemplateId`; both foreign keys
+Restrict, the house rule, because casts and templates are only archived, never deleted). Additive only: no existing table, column or row
+changes, and nothing is backfilled. New routes: `GET/POST /api/staff/persona-casts`, `GET/PATCH
+/api/staff/persona-casts/{id}`, `POST /api/staff/persona-casts/{id}/archive` and `/restore`, and the exercise-scoped
+`POST /api/staff/personas/seed-cast` (build and staged only). A seed writes one `org.persona.cast-seeded` org-audit row,
+plus one `org.persona.castable-changed` row (reason `seed`) per persona put into the AI cast.
+
+**Deploy.** The migration only creates the two tables, so it takes no lock on any existing table. The old process on
+the new schema is harmless: it ignores both tables. Deploy the backend first, then the frontend from the same merge. A
+new bundle against the old backend gets `404` from the cast routes and the seed route.
+
+**Rollback.** Forward-fix is preferred. `Down` drops both tables, so every cast is lost; templates are untouched.
+Personas already seeded stay as ordinary exercise personas (they point only at their template, never at a cast). EF
+generates the rollback script with
+`dotnet ef migrations script 20261217225739_PersonaCasts 20261217142550_PersonaTemplateAvatars --project src/Pulse.WebApi`.
+
+### Avatar library drop-in folder (#57)
+
+The bundled avatar library ships with the API in `AvatarLibrary/{personaType}/` next to the app (in the repo,
+`src/Pulse.WebApi/AvatarLibrary/`). The type folders are the persona types: `agency`, `news-outlet`,
+`weather-scientific` and `business` hold organization marks; `citizen`, `influencer` and `bad-actor` hold
+head-and-shoulders portraits. The API reads the folder once, at startup.
+
+- **Add images.** Put `.png`, `.jpg`/`.jpeg` or `.webp` files in a type folder and deploy. No code change. The file name
+  without its extension becomes the id, so it must be lower-case letters, digits and hyphens, 64 characters at most
+  (`citizen/flood-volunteer-02`). Each file must really be a PNG, JPEG or WebP (the contents are checked, not the
+  extension) and at most 5 MB.
+- **Labels.** Optionally add `library.json` to a type folder: `[{ "file": "flood-volunteer-02.png", "label": "Volunteer
+  in a rain jacket" }]`. Without it, the label comes from the file name (`flood-volunteer-02` reads "Flood Volunteer 02").
+- **Re-running the generator.** The folder is shared with `npm --prefix src/frontend run avatars:render`. The generator
+  only removes files it lists in that folder's `.generated.json` and merges its labels into `library.json`, so your own
+  files and label entries survive a re-run. Do not edit `.generated.json`, and do not delete a folder to "reset" it:
+  the generated files come back on the next run. The API ignores dotfiles in these folders.
+- **Replace the generated set.** Delete the generated PNGs from a folder and add the licensed ones. A template that named a
+  removed image keeps the id, and a persona created from it starts without an avatar (the API logs a warning). Personas that
+  already copied the image keep their copy.
+- **Problems.** A file that breaks a rule is skipped and never served; the startup log names it ("Avatar library file
+  citizen/x.png skipped: …"). An unknown folder is skipped the same way. A missing `AvatarLibrary` folder is an empty
+  library, with a warning. The location can be changed with the `AvatarLibrary__Path` app setting (relative to the app
+  folder); the default is `AvatarLibrary`.
 
 ## Incident log
 

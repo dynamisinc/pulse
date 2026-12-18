@@ -68,6 +68,11 @@ export interface RosterEntryDto {
   role?: string
   /** Staff-only (XC-002): never on any participant projection. */
   email?: string
+  /**
+   * Whether the account has a sign-in email (#576). ABSENT = unknown: treat as "do not offer the
+   * temporary-password action". A temporary password is only for accounts WITHOUT an email.
+   */
+  hasEmail?: boolean
   /** `Account.Username` — what the participant types. Not the persona handle (EL-1). */
   signInName: string
   exerciseRole: 'participant' | 'pio'
@@ -80,6 +85,11 @@ export interface RosterEntryDto {
   /** `Account.LastLoginAt`. */
   lastSignInAt?: string
   createdAt: string
+  /**
+   * Only on the `POST /api/staff/roster` (add) answer, when the add changed something else: for
+   * example "@{handle} was taken out of the AI cast because a participant now posts as it." (#971).
+   */
+  warnings?: string[]
 }
 
 /** `GET /api/staff/roster` body. */
@@ -147,3 +157,15 @@ export interface RosterActionResultDto {
 
 /** The four per-participant mutations the roster offers (`/{id}/link/reissue` …). */
 export type RosterActionKind = 'reissue' | 'revoke' | 'disable' | 'enable'
+
+/** `POST /api/staff/roster/{id}/password-reset` body: the one-time link (SECRET, shown once). */
+export interface RosterResetLinkDto {
+  resetUrl: string
+}
+
+/** `POST /api/staff/roster/{id}/temporary-password` body (SECRET password, shown once). */
+export interface RosterTemporaryPasswordDto {
+  temporaryPassword: string
+  /** ISO-8601 instant after which the temporary password no longer works. */
+  expiresAt: string
+}

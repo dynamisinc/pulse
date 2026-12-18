@@ -100,6 +100,7 @@ public class QueryFilterModelTests
 
     [Theory]
     [InlineData(typeof(PersonaTemplate))]
+    [InlineData(typeof(PersonaCast))] // persona-management 02 (#54)
     public void EveryOrganizationScopedEntity_HasTheTenantGlobalQueryFilter(Type orgScopedType)
     {
         using var context = BuildModelOnlyContext();

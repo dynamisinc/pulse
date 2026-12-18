@@ -82,7 +82,8 @@
  *      with an accessible name — which IS this header's version of "the
  *      COBRA staff look" (see point 7 above). Calls the shared `endSession()`
  *      helper (`@/core/auth` — clears the React Query cache + logs out) then
- *      navigates to `LOGIN_PATH` — reachable by keyboard like every other
+ *      navigates to `staffSignOutPath()` (#835: the `/o/{slug}` the tab signed in at, else
+ *      `/staff/login`) — reachable by keyboard like every other
  *      control here.
  */
 
@@ -96,10 +97,10 @@ import {
   faEyeSlash,
   faRightFromBracket,
 } from '@fortawesome/free-solid-svg-icons'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useResolvedScope } from '@/core/exerciseContext'
+import { staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { useScenarioTime } from '@/core/clock'
 import { endSession } from '@/core/auth'
-import { LOGIN_PATH } from '@/features/app-shell/constants'
 import type { StaffRouteRegistry, StaffSurfaceRole } from '@/features/app-shell'
 import {
   STAFF_COARSE_POINTER_MEDIA,
@@ -112,6 +113,9 @@ import { useStaffPresence, useStaffRoleCell } from '../staffHeaderMocks'
 import { STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
 import { SurfaceLauncher } from './SurfaceLauncher'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
+import { useSwitchUnconfirmedNotice } from '@/features/staff/hooks/useSwitchUnconfirmedNotice'
+import { StaffAccountMenu } from '@/features/staffAccount/components/StaffAccountMenu'
+import { navyFocusScope, staffFocusScopeProps } from '@/theme/focusRing'
 
 /**
  * Classification marking shown in every staff header (SHELL-CONTRACT §1
@@ -232,7 +236,14 @@ export function StaffHeader({
   role: launcherRole,
   currentPath,
 }: StaffHeaderProps) {
-  const { timeZone, status } = useExerciseContext()
+  // #967: at ORG scope there is no exercise, so there is no scenario clock and no exercise state
+  // pill; the header shows the organization (identity badge), the wall clock and the account
+  // controls only. Never a host or placeholder exercise's clock or state.
+  const resolvedScope = useResolvedScope()
+  const exerciseScope = resolvedScope.kind === 'exercise' ? resolvedScope.scope : null
+  const timeZone = exerciseScope?.timeZone
+  // After an ambiguous exercise-switch failure + reload (#856): tell the human once.
+  useSwitchUnconfirmedNotice()
   // NOTE: this `role`/`cell` pair is the identity-badge's display seam (e.g.
   // "CONTROLLER" / "SIMCELL-1", derived from the controller identity's call sign —
   // see staffHeaderMocks.ts) — a different thing from the launcher's
@@ -253,12 +264,15 @@ export function StaffHeader({
     // never block on a slow/hung request, and no prior-user cached data can
     // survive into the next session on this tab.
     void endSession()
-    navigate(LOGIN_PATH)
+    // #835: back to the org address this tab signed in at, else the staff sign-in page.
+    navigate(staffSignOutPath())
   }
 
   // The steering pause tier (when active) overrides the lifecycle status pill
   // (D7-010); otherwise the lifecycle status drives it (LIVE / STAGED / ...).
-  const statePill = stateOverride ?? STATE_PILL_CONFIG[status]
+  const statePill: StatePillConfig | null = exerciseScope === null
+    ? null
+    : stateOverride ?? STATE_PILL_CONFIG[exerciseScope.status]
   const scenarioTimeText = formatClock(scenarioInstant, timeZone, TIME_WITH_SECONDS)
   const wallTimeText = formatClock(wallInstant, undefined, TIME_ONLY)
   const wallDateText = formatClock(wallInstant, undefined, DAY_MONTH).toUpperCase()
@@ -280,7 +294,7 @@ export function StaffHeader({
     [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
   } as const
 
-  const scenarioClock = (
+  const scenarioClock = exerciseScope === null ? null : (
     <Stack
       data-testid="staff-header-scenario-clock"
       sx={{ alignItems: 'flex-start', lineHeight: 1, gap: '3px', flex: 'none' }}
@@ -341,7 +355,7 @@ export function StaffHeader({
   )
 
   // State pill — dot AND text, never color-only (NFR-001). Never collapses at any width.
-  const pill = (
+  const pill = statePill === null ? null : (
     <Box
       role="status"
       data-testid="staff-header-state-pill"
@@ -633,6 +647,9 @@ export function StaffHeader({
             paper: {
               role: 'dialog',
               'aria-label': 'More header options',
+              // A portal, outside the shell frame: mark it so the plain preview toggle gets the
+              // staff ring, white here from the navy scope below (#932).
+              ...staffFocusScopeProps,
               // Navy like the header it extends, so header-styled controls inside keep contrast.
               sx: {
                 width: 'min(320px, calc(100vw - 16px))',
@@ -641,6 +658,8 @@ export function StaffHeader({
                 bgcolor: staffShellTokens.header.background,
                 color: staffShellTokens.header.textPrimary,
                 border: `1px solid ${staffShellTokens.header.borderColor}`,
+                // A portal does not inherit the header's white ring, so it sets its own (#932).
+                ...navyFocusScope,
               },
             },
           }}
@@ -675,6 +694,8 @@ export function StaffHeader({
           </Stack>
         </Popover>
 
+        {/* #886: the account menu (name + "Edit my name"); icon only in portrait. */}
+        <StaffAccountMenu iconOnly={portrait} />
         {signOutButton}
       </Box>
     )
@@ -727,7 +748,10 @@ export function StaffHeader({
       {/* 7. Preview-as-participant button (handler-gated). */}
       {previewButton}
 
-      {/* 8. Sign-out control. */}
+      {/* 8. Account menu (#886): the person's name and "Edit my name". */}
+      <StaffAccountMenu />
+
+      {/* 9. Sign-out control. */}
       {signOutButton}
     </Box>
   )

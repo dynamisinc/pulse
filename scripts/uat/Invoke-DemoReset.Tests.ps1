@@ -4,12 +4,13 @@
 .SYNOPSIS
     Pester 5 tests for Invoke-DemoReset.ps1 (demo-feedback story 26, #544). No network and no child script really
     runs: the API is an in-memory fake behind a mocked Invoke-WebRequest, Invoke-DemoScript (the one seam that runs
-    Reset-DemoState / Clear-DemoContent / Seed-DemoContent / Test-DemoReady) is mocked, and Start-Sleep is mocked.
+    Reset-DemoState / Clear-DemoContent / Seed-DemoContent / Seed-DemoNews / Test-DemoReady) is mocked, and
+    Start-Sleep is mocked.
 
 .DESCRIPTION
     Covers:
       - the order: the runtime reset, then Reset-DemoState, Clear-DemoContent, Seed-DemoContent -RunSheet
-        exceptMsel and Test-DemoReady, with the arguments each gets;
+        exceptMsel, Seed-DemoNews and Test-DemoReady, with the arguments each gets; -SkipNews leaves news out;
       - stop at the first failure (a non-zero exit or a throw), naming the failed step and the steps not run;
       - the fallback when POST /api/steering/runtime-state/reset answers 404 (story 18 not deployed): mark the old
         process, Reset-DemoState -Restart, poll until the new process serves; its failures;
@@ -152,7 +153,7 @@ Describe 'Invoke-DemoReset.ps1' {
     }
 
     Describe 'Order' {
-        It 'runs the runtime reset, then Reset-DemoState, Clear-DemoContent, Seed-DemoContent and Test-DemoReady, and exits 0' {
+        It 'runs the runtime reset, then Reset-DemoState, Clear-DemoContent, Seed-DemoContent, Seed-DemoNews and Test-DemoReady, and exits 0' {
             $run = Invoke-Reset
             $run.Code | Should -Be 0
             $log = @($global:ResetFake.Log | Where-Object { $_ -like 'script *' -or $_ -eq 'POST /api/steering/runtime-state/reset' })
@@ -161,9 +162,36 @@ Describe 'Invoke-DemoReset.ps1' {
                 'script Reset-DemoState.ps1'
                 'script Clear-DemoContent.ps1'
                 'script Seed-DemoContent.ps1'
+                'script Seed-DemoNews.ps1'
                 'script Test-DemoReady.ps1'
             )
             $run.Text | Should -Match 'DEMO RESET DONE'
+        }
+
+        It 'the news seed gets the host, the site and the staff login, and -NoTranscript (this run''s transcript holds it); no -WhatIf on a live run' {
+            Invoke-Reset | Out-Null
+            $news = ($global:ResetFake.Scripts | Where-Object Name -eq 'Seed-DemoNews.ps1').Arguments
+            $news['ApiHost'] | Should -Be 'api.fake.test'
+            $news['SiteUrl'] | Should -Be 'https://site.fake.test'
+            $news['StaffUsername'] | Should -Be 'controller1'
+            $news['NoTranscript'] | Should -BeTrue
+            $news.ContainsKey('WhatIf') | Should -BeFalse
+            @($news.Keys | Sort-Object) | Should -Be @('ApiHost', 'NoTranscript', 'SiteUrl', 'StaffUsername')
+            # News is cleared (step 3, no -KeepNews) before it is seeded (step 5), and checked last (no -SkipNews).
+            $byName = @{}; foreach ($s in $global:ResetFake.Scripts) { $byName[$s.Name] = $s.Arguments }
+            $byName['Clear-DemoContent.ps1'].ContainsKey('KeepNews') | Should -BeFalse
+            $byName['Test-DemoReady.ps1'].ContainsKey('SkipNews') | Should -BeFalse
+        }
+
+        It '-SkipNews leaves news out: Clear-DemoContent -KeepNews, no Seed-DemoNews, Test-DemoReady -SkipNews, and the pre-flight is still step 6' {
+            $run = Invoke-Reset -Extra @{ SkipNews = $true }
+            $run.Code | Should -Be 0
+            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Test-DemoReady.ps1')
+            $byName = @{}; foreach ($s in $global:ResetFake.Scripts) { $byName[$s.Name] = $s.Arguments }
+            $byName['Clear-DemoContent.ps1']['KeepNews'] | Should -BeTrue
+            $byName['Test-DemoReady.ps1']['SkipNews'] | Should -BeTrue
+            $run.Text | Should -Not -Match 'Seed-DemoNews\.ps1 -'
+            $run.Text | Should -Match '6\. Pre-flight: Test-DemoReady\.ps1'
         }
 
         It 'the runtime reset signs in as staff for the host''s exercise and signs out before step 2' {
@@ -194,7 +222,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $run = Invoke-Reset -Extra @{ AllowLiveProvider = $true }
             $byName = @{}; foreach ($s in $global:ResetFake.Scripts) { $byName[$s.Name] = $s.Arguments }
             $byName['Test-DemoReady.ps1']['AllowLiveProvider'] | Should -BeTrue
-            foreach ($other in 'Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1') { $byName[$other].ContainsKey('AllowLiveProvider') | Should -BeFalse }
+            foreach ($other in 'Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1') { $byName[$other].ContainsKey('AllowLiveProvider') | Should -BeFalse }
 
             $global:ResetFake.Scripts.Clear()
             $run = Invoke-Reset
@@ -229,7 +257,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $run = Invoke-Reset -Extra @{ ApiHost = $Value }
             $run.Code | Should -Be 0
             @($global:ResetFake.Calls | ForEach-Object Host | Select-Object -Unique) | Should -Be 'api.fake.test'
-            @($global:ResetFake.Scripts).Count | Should -Be 5
+            @($global:ResetFake.Scripts).Count | Should -Be 6      # -Restart, then steps 2 to 6
             foreach ($s in $global:ResetFake.Scripts) { $s.Arguments['ApiHost'] | Should -BeExactly 'api.fake.test' }
         }
 
@@ -257,17 +285,19 @@ Describe 'Invoke-DemoReset.ps1' {
             @{ Number = 2; Script = 'Reset-DemoState.ps1'; How = 'exit 1'; Throw = $null }
             @{ Number = 3; Script = 'Clear-DemoContent.ps1'; How = 'a throw'; Throw = 'No exercise is bound to api.fake.test.' }
             @{ Number = 4; Script = 'Seed-DemoContent.ps1'; How = 'exit 1'; Throw = $null }
-            @{ Number = 5; Script = 'Test-DemoReady.ps1'; How = 'exit 1'; Throw = $null }
+            @{ Number = 5; Script = 'Seed-DemoNews.ps1'; How = 'exit 1'; Throw = $null }
+            @{ Number = 6; Script = 'Test-DemoReady.ps1'; How = 'exit 1'; Throw = $null }
         ) {
             if ($Throw) { $global:ResetFake.Throws[$Script] = $Throw } else { $global:ResetFake.Codes[$Script] = 1 }
             $run = Invoke-Reset
             $run.Code | Should -Be 1
-            $order = 'Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Test-DemoReady.ps1'
+            $order = 'Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1', 'Test-DemoReady.ps1'
             Get-ScriptNames | Should -Be @($order[0..($Number - 2)])
             $run.Text | Should -Match "\[FAIL\] $Number\. .*$([regex]::Escape($Script))"
             $run.Text | Should -Match "STOPPED at step $Number\."
             if ($Throw) { $run.Text | Should -Match ([regex]::Escape($Throw)) }
-            if ($Number -lt 5) { $run.Text | Should -Match 'Not run: .*5\. Pre-flight' }
+            if ($Number -lt 6) { $run.Text | Should -Match 'Not run: .*6\. Pre-flight' }
+            if ($Number -lt 5) { $run.Text | Should -Match 'Not run: .*5\. Seed the news, 6\. Pre-flight' }
         }
 
         It 'a refused runtime reset (<Status>) stops at step 1 and runs no script' -ForEach @(@{ Status = 403 }, @{ Status = 500 }) {
@@ -282,7 +312,7 @@ Describe 'Invoke-DemoReset.ps1' {
     }
 
     Describe 'After a failure past step 1, the engine is paused (M-1)' {
-        It 'a failed step <Number> sets pause tier engine after the failure and prints the tier in red' -ForEach @(@{ Number = 3; Script = 'Clear-DemoContent.ps1' }, @{ Number = 5; Script = 'Test-DemoReady.ps1' }) {
+        It 'a failed step <Number> sets pause tier engine after the failure and prints the tier in red' -ForEach @(@{ Number = 3; Script = 'Clear-DemoContent.ps1' }, @{ Number = 5; Script = 'Seed-DemoNews.ps1' }, @{ Number = 6; Script = 'Test-DemoReady.ps1' }) {
             $global:ResetFake.Codes[$Script] = 1
             $global:ResetFake.Tier = 'running'
             $run = Invoke-Reset
@@ -343,7 +373,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $run.Code | Should -Be 1
             $global:ResetFake.Scripts | Should -BeNullOrEmpty
             $run.Text | Should -Match "\[FAIL\] 1b\. White noise off — PUT /api/staff/noise \{ level: off \} -> $Status"
-            $run.Text | Should -Match 'STOPPED at step 1b\. White noise off\. Not run: 2\. Engine re-seed, 3\. Clear old content, 4\. Seed the demo, 5\. Pre-flight'
+            $run.Text | Should -Match 'STOPPED at step 1b\. White noise off\. Not run: 2\. Engine re-seed, 3\. Clear old content, 4\. Seed the demo, 5\. Seed the news, 6\. Pre-flight'
             @($global:ResetFake.Calls | Where-Object { $_.Method -eq 'POST' -and $_.Path -eq '/api/steering/pause-tier' }).Count | Should -Be 1
             $run.Text | Should -Match 'Pause tier after the failure: engine'
         }
@@ -397,7 +427,7 @@ Describe 'Invoke-DemoReset.ps1' {
     Describe 'Fallback: the reset route answers 404 (story 18 not deployed)' {
         BeforeEach { $global:ResetFake.ResetStatus = 404 }
 
-        It 'marks the old process, restarts, polls until the new process serves, then runs steps 2 to 5' {
+        It 'marks the old process, restarts, polls until the new process serves, then runs steps 2 to 6' {
             $global:ResetFake.Tier = 'running'
             'engine', 'engine', 'running', 'running' | ForEach-Object { $global:ResetFake.AfterRestart.Enqueue($_) }
             $run = Invoke-Reset
@@ -410,6 +440,7 @@ Describe 'Invoke-DemoReset.ps1' {
                 'script Reset-DemoState.ps1'
                 'script Clear-DemoContent.ps1'
                 'script Seed-DemoContent.ps1'
+                'script Seed-DemoNews.ps1'
                 'script Test-DemoReady.ps1'
             )
             (($global:ResetFake.Calls | Where-Object { $_.Method -eq 'POST' -and $_.Path -eq '/api/steering/pause-tier' }).Body | ConvertFrom-Json).tier | Should -Be 'engine'
@@ -491,8 +522,11 @@ Describe 'Invoke-DemoReset.ps1' {
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
             $run.Code | Should -Be 0
             $global:ResetFake.Calls | Should -BeNullOrEmpty
-            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1')
+            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1')
             $byName = @{}; foreach ($s in $global:ResetFake.Scripts) { $byName[$s.Name] = $s.Arguments }
+            $byName['Seed-DemoNews.ps1']['WhatIf'] | Should -BeTrue
+            $byName['Seed-DemoNews.ps1']['NoTranscript'] | Should -BeTrue
+            $run.Text | Should -Match '6\. Pre-flight: Test-DemoReady\.ps1 .*\(not run with -WhatIf\)'
             $byName['Reset-DemoState.ps1']['CheckOnly'] | Should -BeTrue
             $byName['Reset-DemoState.ps1'].ContainsKey('Restart') | Should -BeFalse
             $byName['Reset-DemoState.ps1'].ContainsKey('AutoConfirmResponses') | Should -BeFalse
@@ -509,7 +543,7 @@ Describe 'Invoke-DemoReset.ps1' {
             $global:ResetFake.Throws['Clear-DemoContent.ps1'] = 'az login needed'
             $run = Invoke-Reset -Extra @{ WhatIf = $true }
             $run.Code | Should -Be 1
-            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1')
+            Get-ScriptNames | Should -Be @('Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1')
             $run.Text | Should -Match 'WHATIF — 1 preview\(s\) failed: 3\. Clear old content'
         }
     }
@@ -518,7 +552,7 @@ Describe 'Invoke-DemoReset.ps1' {
         It 'writes a transcript to the log folder as demo-reset-<timestamp>.log, holding every step''s output' {
             $run = Invoke-Reset
             $run.LogFile.Name | Should -Match '^demo-reset-\d{8}-\d{6}\.log$'
-            foreach ($name in 'Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Test-DemoReady.ps1') {
+            foreach ($name in 'Reset-DemoState.ps1', 'Clear-DemoContent.ps1', 'Seed-DemoContent.ps1', 'Seed-DemoNews.ps1', 'Test-DemoReady.ps1') {
                 $run.LogText | Should -Match ([regex]::Escape("[$name says hello]"))
             }
             $run.LogText | Should -Match 'DEMO RESET DONE'

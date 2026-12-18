@@ -53,14 +53,15 @@ import type { LiveWorldPost } from './liveWorldModel'
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
-  return {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
     ...actual,
     useExerciseContext: () => ({
       exerciseId: 'ex-mock-0001',
       exerciseName: 'Mock Exercise',
       timeZone: 'America/New_York',
     }),
-  }
+  })
 })
 
 vi.mock('../identity/controllerIdentity', async importOriginal => {

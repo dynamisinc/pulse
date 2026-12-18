@@ -53,6 +53,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useMediaLibrary, type StaffMediaAssetView } from '@/core/media'
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetButton, RunSheetIconButton } from '../RunSheetButtons'
 import { RunSheetField } from '../RunSheetField'
 import { INJECT_LIMITS, countCodePoints, mediaSetError } from '../injectRules'
@@ -115,6 +116,7 @@ function Thumb({ asset }: { readonly asset: StaffMediaAssetView | undefined }) {
         justifyContent: 'center',
         color: chrome.inkMuted,
         bgcolor: chrome.bg,
+        ...darkChromeFocusScope,
       }}
     >
       {src ? (

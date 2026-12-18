@@ -19,8 +19,9 @@
  *     ever sent and the whole persona is never echoed back (the server answers an
  *     `id` / `avatarUrl` / `handle` in the body with a 400).
  *
- * `handle`, `kind`, `personaType` and `exerciseId` are NOT in `PersonaPatch` on
- * purpose: they are immutable (the engine matches on handles, plan §9) and the
+ * `kind`, `personaType` and `exerciseId` are NOT in `PersonaPatch` on
+ * purpose (and `handle` is, but only for an unused staff-created persona): they are immutable
+ * (the engine matches on handles, plan §9) and the
  * type makes it impossible to build a patch naming one.
  */
 
@@ -30,6 +31,7 @@
  * values: implementation.md §1.8).
  */
 export type PersonaEditField =
+  | 'handle'
   | 'displayName'
   | 'bio'
   | 'location'
@@ -37,12 +39,19 @@ export type PersonaEditField =
   | 'avatarMediaId'
   | 'bannerMediaId'
   | 'imitatesPersonaId'
+  | 'voiceNotes'
+  | 'backstory'
 
 /**
  * The JSON merge-patch body. Every member is optional; an absent member is
  * "unchanged". `null` is only representable where the server accepts it.
  */
 export interface PersonaPatch {
+  /**
+   * Persona-create story (#55): ONLY a staff-created persona that has not been used yet may
+   * change its handle (the server answers 409 otherwise). The dialog sends it only then.
+   */
+  readonly handle?: string
   readonly displayName?: string
   readonly bio?: string | null
   readonly location?: string | null
@@ -51,6 +60,12 @@ export interface PersonaPatch {
   readonly bannerMediaId?: string | null
   /** Story 33 (DF-49): the verified persona this unverified one imitates; `null` clears. */
   readonly imitatesPersonaId?: string | null
+  /**
+   * Persona-templates story (#53): the persona's own voice notes / backstory (<= 4000 each);
+   * `null` clears.
+   */
+  readonly voiceNotes?: string | null
+  readonly backstory?: string | null
 }
 
 /**
@@ -68,19 +83,27 @@ export type ImageChoice =
 
 /** The dialog's working copy of the persona's editable profile. */
 export interface PersonaEditDraft {
+  /** The handle as typed (an `@` prefix is tolerated); only editable for `createdByStaff`. */
+  readonly handle: string
   readonly displayName: string
   readonly bio: string
   readonly location: string
   readonly verified: boolean
   /** Story 33: the imitation target while unverified; always null once Verified is on. */
   readonly imitatesPersonaId: string | null
+  /** Persona-templates story (#53): voice notes (COR-020) and backstory, as typed. */
+  readonly voiceNotes: string
+  readonly backstory: string
   readonly avatar: ImageChoice
   readonly banner: ImageChoice
 }
 
 /** Per-field validation messages; a missing key means the field is valid. */
 export interface DraftProblems {
+  readonly handle?: string
   readonly displayName?: string
   readonly bio?: string
   readonly location?: string
+  readonly voiceNotes?: string
+  readonly backstory?: string
 }

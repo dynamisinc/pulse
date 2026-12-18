@@ -15,7 +15,9 @@
  * ## Role/cell has ONE source (demo-polish C4)
  * `useStaffRoleCell()` derives both halves from the controller identity seam
  * (`features/controller/identity/controllerIdentity`): `role` is the identity's
- * `role` upper-cased and `cell` is its `callSign` VERBATIM. The console body
+ * `roleLabel` upper-cased (CONTROLLER / LEAD CONTROLLER / PLANNER / EVALUATOR for a real
+ * session) and `cell` is its `callSign` VERBATIM (EMPTY for a real session until the session
+ * carries a person name; the badge then shows the role alone). The console body
  * prints the same `callSign` (`ControllerConsole`), so the header and the body
  * can never disagree about the cell name again (they used to read "SimCell-1"
  * and "SIMCELL-1" from two separate literals). Do not re-introduce a literal
@@ -38,7 +40,10 @@
  * internals for real data requires no change to the component.
  */
 
-import { useControllerIdentity } from '@/features/controller/identity/controllerIdentity'
+import {
+  roleLabelOf,
+  useControllerIdentity,
+} from '@/features/controller/identity/controllerIdentity'
 
 /** A staff member's role + assigned cell/team, as shown in the identity badge. */
 export interface StaffRoleCell {
@@ -54,7 +59,7 @@ export interface StaffRoleCell {
  */
 export function useStaffRoleCell(): StaffRoleCell {
   const identity = useControllerIdentity()
-  return { role: identity.role.toUpperCase(), cell: identity.callSign }
+  return { role: roleLabelOf(identity).toUpperCase(), cell: identity.callSign }
 }
 
 /** One entry in the staff presence roster. */

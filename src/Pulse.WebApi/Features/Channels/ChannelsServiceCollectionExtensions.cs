@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Channels.Content.Staff;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Channels.Outlets;
+using Pulse.WebApi.Features.Channels.Social;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 
 /// <summary>
@@ -31,6 +32,10 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// <para>
 /// <b>Story 08 (enablement)</b> registers <c>IChannelEnablement</c>, which <c>RequireChannelEnabled</c> and the outlet
 /// reads resolve per request.
+/// </para>
+/// <para>
+/// <b>Story 18 (paired post)</b> registers the real <c>IPairedSocialPoster</c>, which posts through the host's
+/// <c>PostIngestService</c> (<c>AddSocialPostWrite()</c>).
 /// </para>
 /// </remarks>
 public static class ChannelsServiceCollectionExtensions
@@ -63,6 +68,9 @@ public static class ChannelsServiceCollectionExtensions
         services.AddContentRead(); // 06: the participant read service, projector and IInSimLinkResolver
         // Story 07: the staff content API's service, the funnel's featured-slot half and the content-publish policy.
         services.AddStaffContent();
+
+        // Story 18: the real paired social poster (IPairedSocialPoster) through the post ingest funnel.
+        services.AddPairedSocialPoster();
         return services;
     }
 }

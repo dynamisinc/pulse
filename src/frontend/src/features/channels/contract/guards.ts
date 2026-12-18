@@ -37,12 +37,14 @@ import type {
   ChannelContentListDto,
   ChannelContentReadDto,
   ChannelContentStaffDto,
+  ChannelContentListWire,
   ChannelContentSummaryDto,
+  ChannelContentSummaryWire,
   ChannelContentTombstoneDto,
   ContentBylineDto,
   ContentMediaDto,
   ContentRetractedDto,
-  ContentRevisedDto,
+  ContentRevisedWire,
   ContentRevisionDto,
   ContentRevisionLogEntryDto,
   LinkPreviewDto,
@@ -211,9 +213,21 @@ function hasContentIdentity(c: Candidate): boolean {
   )
 }
 
+/**
+ * `payload` on a summary row / revised frame: an object, or ABSENT. Absent is accepted because the
+ * frontend deploys before the API: a row from a server that predates the field must not fail the
+ * whole list (a blank home). A PRESENT non-object (null, string, array) is malformed and fails
+ * closed like any other bad field. The full read (`hasBodyFields`) stays strict: its server has
+ * always sent `payload`.
+ */
+function isOptionalPayload(value: unknown): boolean {
+  return value === undefined || asRecord(value) !== null
+}
+
 function hasSummaryFields(c: Candidate): boolean {
   return (
     hasContentIdentity(c) &&
+    isOptionalPayload(c.payload) &&
     isNonEmptyString(c.headline) &&
     isNullableString(c.dek) &&
     isNullableString(c.kicker) &&
@@ -236,7 +250,7 @@ function hasBodyFields(c: Candidate): boolean {
   )
 }
 
-export function isChannelContentSummaryDto(value: unknown): value is ChannelContentSummaryDto {
+export function isChannelContentSummaryDto(value: unknown): value is ChannelContentSummaryWire {
   const c = asRecord(value)
   return (
     !!c &&
@@ -244,6 +258,20 @@ export function isChannelContentSummaryDto(value: unknown): value is ChannelCont
     hasSummaryFields(c) &&
     isIsoScenarioTime(c.publishedScenarioTime)
   )
+}
+
+/** The strict summary: `payload` always an object (`{}` when the server sent none). */
+export function normalizeSummary(item: ChannelContentSummaryWire): ChannelContentSummaryDto {
+  return item.payload === undefined ? { ...item, payload: {} } : (item as ChannelContentSummaryDto)
+}
+
+/**
+ * Boundary normaliser for a list page: every row gets a `payload` object, so nothing downstream
+ * (cache, merge, home) ever sees an optional one. Returns the same object when nothing was missing.
+ */
+export function normalizeContentList(list: ChannelContentListWire): ChannelContentListDto {
+  if (list.items.every(item => item.payload !== undefined)) return list as ChannelContentListDto
+  return { ...list, items: list.items.map(normalizeSummary) }
 }
 
 export function isChannelContentDto(value: unknown): value is ChannelContentDto {
@@ -266,7 +294,7 @@ export function isChannelContentReadDto(value: unknown): value is ChannelContent
   return isChannelContentDto(value) || isChannelContentTombstoneDto(value)
 }
 
-export function isChannelContentListDto(value: unknown): value is ChannelContentListDto {
+export function isChannelContentListDto(value: unknown): value is ChannelContentListWire {
   const c = asRecord(value)
   return !!c && isArrayOf(c.items, isChannelContentSummaryDto) && isNullableString(c.nextCursor)
 }
@@ -316,7 +344,7 @@ export function isAlertsChangedDto(value: unknown): value is AlertsChangedDto {
   return !!c && isArrayOf(c.alerts, isAlertDto)
 }
 
-export function isContentRevisedDto(value: unknown): value is ContentRevisedDto {
+export function isContentRevisedDto(value: unknown): value is ContentRevisedWire {
   const c = asRecord(value)
   return (
     !!c &&
@@ -326,7 +354,8 @@ export function isContentRevisedDto(value: unknown): value is ContentRevisedDto 
     isNullableIsoScenarioTime(c.updatedScenarioTime) &&
     isArrayOf(c.revisions, isContentRevisionDto) &&
     isNonEmptyString(c.headline) &&
-    isNullableString(c.dek)
+    isNullableString(c.dek) &&
+    isOptionalPayload(c.payload)
   )
 }
 

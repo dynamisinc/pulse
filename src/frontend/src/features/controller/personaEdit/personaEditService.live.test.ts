@@ -251,10 +251,10 @@ describe('patchPersona (live) — failures reject with staff copy', () => {
   it('400: every shipped text passes through untouched', async () => {
     for (const sentence of [
       'handle cannot be changed.',
-      "Unknown field 'x'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId.",
+      "Unknown field 'x'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.",
       'avatarMediaId must name an image in this exercise, or be null to clear it.',
       'The request body must be a JSON object naming the fields to change (JSON merge-patch).',
-      'The request body must be at most 16384 bytes.',
+      'The request body must be at most 65536 bytes.',
     ]) {
       expect((await failureOf(httpError(400, `  ${sentence}\n`))).message).toBe(sentence)
     }

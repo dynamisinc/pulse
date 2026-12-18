@@ -85,6 +85,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     private readonly IServiceProvider _services;
     private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
     private readonly IReadOnlyList<IContentPublishGate> _gates;
+    private readonly List<IContentRestoreGate> _restoreGates;
     private readonly IReadOnlyList<IContentPublishedObserver> _observers;
     private readonly IAlertRaiser? _alertRaiser;
     private readonly IPairedSocialPoster? _pairedPoster;
@@ -92,6 +93,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     private readonly ContentScheduleSignal? _scheduleSignal;
     private readonly TimeProvider _time;
     private readonly ILogger<ContentPublishService> _logger;
+    private readonly ContentPublishNotes? _notes;
 
     /// <summary>Creates the funnel.</summary>
     /// <param name="db">The scoped unit of work.</param>
@@ -108,6 +110,10 @@ public sealed partial class ContentPublishService : IContentPublishService
     /// <param name="clock">The native exercise clock (COR-053).</param>
     /// <param name="timeProvider">The wall clock; <see cref="TimeProvider.System"/> when absent.</param>
     /// <param name="logger">Diagnostics for post-commit failures.</param>
+    /// <param name="notes">Observer notes for the change's result (story 04 cold-review M-2); optional.</param>
+    /// <param name="restoreGates">
+    /// Restore gates (weather-source story 13, additive), in registration order; none = restore is unchanged.
+    /// </param>
     /// <param name="scheduleSignal">Woken after a schedule commits, so the sleeping scheduler (story 05) sweeps at once.</param>
     public ContentPublishService(
         PulseDbContext db,
@@ -124,6 +130,8 @@ public sealed partial class ContentPublishService : IContentPublishService
         IExerciseClock? clock = null,
         TimeProvider? timeProvider = null,
         ILogger<ContentPublishService>? logger = null,
+        ContentPublishNotes? notes = null,
+        IEnumerable<IContentRestoreGate>? restoreGates = null,
         ContentScheduleSignal? scheduleSignal = null)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -147,6 +155,8 @@ public sealed partial class ContentPublishService : IContentPublishService
         _clock = clock;
         _time = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<ContentPublishService>.Instance;
+        _notes = notes;
+        _restoreGates = restoreGates?.ToList() ?? [];
         _scheduleSignal = scheduleSignal;
     }
 
@@ -336,6 +346,10 @@ public sealed partial class ContentPublishService : IContentPublishService
         var callOptions = caller.Origin == ChannelVocabulary.OriginParticipant ? null : options;
         var (resolved, _) = PublishOptionsResolver.Resolve(callOptions, item, descriptor);
 
+        // A kind that owns its options ignores supplied ones (story 04 CR-1); asking for something is reported, never a 400.
+        var ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(callOptions, descriptor)
+            || PublishOptionsResolver.IgnoresRequestedOptions(PublishOptionsResolver.Deserialize(item.PublishOptionsJson), descriptor);
+
         // Read after the gates, so the stamp is the moment the item goes live (a slow gate never back-dates it).
         var time = await ClockAsync(exerciseId, cancellationToken);
         var publishedAt = claim is null ? time.ScenarioTime : ScheduledPublishTime(item, claim, time);
@@ -359,6 +373,13 @@ public sealed partial class ContentPublishService : IContentPublishService
         await BroadcastPublishedAsync(item);
         await NotifyAsync(item, ObserverEvent.Published);
         var warnings = await RunSideEffectsAsync(item, resolved, caller);
+        await NotifySideEffectsCompletedAsync(
+            item, new PublishSideEffectsOutcome { AlertRequested = resolved?.Alert is not null, AlertId = item.AlertId });
+        if (ignoredOptions)
+        {
+            LogOwnedOptionsIgnored(item.Id, item.Kind);
+            warnings = [OwnedOptionsIgnoredMessage, .. warnings];
+        }
 
         return await OkAsync(item, warnings);
     }
@@ -375,7 +396,7 @@ public sealed partial class ContentPublishService : IContentPublishService
             return refusal;
         }
 
-        var (item, _, exerciseId) = (load.Item!, load.Descriptor!, load.ExerciseId);
+        var (item, descriptor, exerciseId) = (load.Item!, load.Descriptor!, load.ExerciseId);
 
         if (!TryParseIsoInstant(scenarioTime, out var scheduledAt))
         {
@@ -395,9 +416,19 @@ public sealed partial class ContentPublishService : IContentPublishService
         // FC-7a (this funnel's reading; the frozen interface doc predates it): explicit options are what the runner replays. Null keeps whatever is already persisted (an inject attach
         // or an earlier schedule), so a dialog-less schedule never wipes a delivery decision; an explicitly empty
         // PublishOptions ({}) is how a caller says "no side effects". A participant caller never sets them (staff lever).
+        // A kind that owns its options (weather, story 04 CR-1) never persists supplied ones: the runner resolves them from
+        // the item itself at publish time.
+        var ignoredOptions = false;
         if (options is not null && caller.Origin != ChannelVocabulary.OriginParticipant)
         {
-            item.PublishOptionsJson = PublishOptionsResolver.Serialize(options);
+            if (descriptor.OwnsPublishOptions)
+            {
+                ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(options, descriptor);
+            }
+            else
+            {
+                item.PublishOptionsJson = PublishOptionsResolver.Serialize(options);
+            }
         }
 
         item.LastError = null;
@@ -411,6 +442,12 @@ public sealed partial class ContentPublishService : IContentPublishService
 
         // After commit: the scheduler sleeps while idle (#673), so a new schedule wakes it (a past time is due at once).
         _scheduleSignal?.Wake();
+
+        if (ignoredOptions)
+        {
+            LogOwnedOptionsIgnored(item.Id, item.Kind);
+            return await OkAsync(item, [OwnedOptionsIgnoredMessage]);
+        }
 
         return await OkAsync(item, warnings: null);
     }
@@ -482,8 +519,14 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         // A restore puts back what was already published: PublishedScenarioTime keeps the FIRST publish (FC-2), and
-        // the publish options and gates (a decision about first publication) are not replayed.
+        // the publish options and gates (a decision about first publication) are not replayed. Only the opt-in restore
+        // gates are asked (none by default; weather holds a restore that names a deleted zone).
         var item = load.Item!;
+        if (await EvaluateRestoreGatesAsync(item, caller, cancellationToken) is { } held)
+        {
+            return held;
+        }
+
         var time = await ClockAsync(load.ExerciseId, cancellationToken);
         item.Status = ChannelVocabulary.StatusPublished;
         item.Version++;
@@ -755,6 +798,41 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <summary>
+    /// Runs every restore gate in registration order; the first <c>Hold</c> wins and nothing changes (409 <c>held</c>, the
+    /// item still retracted). Null when all allow (or none is registered).
+    /// </summary>
+    private async Task<ContentPublishResult?> EvaluateRestoreGatesAsync(
+        ContentItem item, ContentCaller caller, CancellationToken cancellationToken)
+    {
+        if (_restoreGates.Count == 0)
+        {
+            return null;
+        }
+
+        var context = new PublishContext
+        {
+            Action = PublishContext.Restore,
+            Origin = caller.Origin,
+            ActingHumanId = caller.ActingHumanId,
+        };
+        foreach (var gate in _restoreGates)
+        {
+            var decision = await gate.EvaluateRestoreAsync(item, context, cancellationToken);
+            if (!decision.Allowed)
+            {
+                return new ContentPublishResult
+                {
+                    Outcome = ContentPublishOutcome.Held,
+                    Item = await _projector.ToStaffAsync(item, cancellationToken),
+                    Errors = [decision.Reason ?? "The restore is held."],
+                };
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Saves; on a lost race (the version token, or a unique index such as the slug) clears the unit of work and answers
     /// the 409 with the item as it is now. Null when the save committed.
     /// </summary>
@@ -846,8 +924,19 @@ public sealed partial class ContentPublishService : IContentPublishService
         {
             Outcome = ContentPublishOutcome.Ok,
             Item = view,
-            SideEffectWarnings = warnings is { Count: > 0 } ? warnings : null,
+            SideEffectWarnings = Combine(warnings, _notes?.Drain()),
         };
+    }
+
+    /// <summary>The side-effect warnings, then any observer notes (story 04 cold-review M-2); null when there are none.</summary>
+    private static IReadOnlyList<string>? Combine(IReadOnlyList<string>? warnings, IReadOnlyList<string>? notes)
+    {
+        if (notes is not { Count: > 0 })
+        {
+            return warnings is { Count: > 0 } ? warnings : null;
+        }
+
+        return [.. warnings ?? [], .. notes];
     }
 
     private sealed record LoadResult(

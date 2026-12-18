@@ -127,8 +127,10 @@ public sealed class WeatherProductDescriptorTests : IDisposable
         result.Errors.Should().Contain($"payload.{field}: is required");
     }
 
-    [Fact]
-    public async Task Ibw_IsRequiredForAWarning_ButOptionalForWatchAndAdvisory()
+    [Theory]
+    [InlineData(ChannelVocabulary.StatusScheduled)]
+    [InlineData(ChannelVocabulary.StatusPublished)]
+    public async Task Ibw_IsRequiredForAScheduledOrPublishedWarning_ButOptionalForWatchAndAdvisory(string targetStatus)
     {
         var exercise = _harness.NewExercise();
         var warning = WeatherPayloads.Warning();
@@ -136,11 +138,45 @@ public sealed class WeatherProductDescriptorTests : IDisposable
         var advisory = WeatherPayloads.Watch();
         advisory["productType"] = "advisory";
 
-        (await _descriptor.ValidatePayloadAsync(warning, _harness.ValidationContext(exercise)))
+        (await _descriptor.ValidatePayloadAsync(warning, _harness.ValidationContext(exercise, targetStatus: targetStatus)))
             .Errors.Should().Contain("payload.ibw: is required for a warning");
-        (await _descriptor.ValidatePayloadAsync(WeatherPayloads.Watch(), _harness.ValidationContext(exercise)))
+        (await _descriptor.ValidatePayloadAsync(WeatherPayloads.Watch(), _harness.ValidationContext(exercise, targetStatus: targetStatus)))
             .IsValid.Should().BeTrue();
-        (await _descriptor.ValidatePayloadAsync(advisory, _harness.ValidationContext(exercise))).IsValid.Should().BeTrue();
+        (await _descriptor.ValidatePayloadAsync(advisory, _harness.ValidationContext(exercise, targetStatus: targetStatus)))
+            .IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Ibw_IsNotRequiredOnAWarningDraft_ItIsRequiredAtSchedulePublish()
+    {
+        // Tom's decision (story 05 Gate 1 M-1, 2026-12-16): a warning needs its IBW at publish, not on a draft. The
+        // schedule/publish refusal is WeatherWarningIbwPublishGate.
+        var exercise = _harness.NewExercise();
+        var warning = WeatherPayloads.Warning();
+        warning.Remove("ibw");
+
+        var result = await _descriptor.ValidatePayloadAsync(warning, _harness.ValidationContext(exercise));
+
+        result.IsValid.Should().BeTrue(string.Join("; ", result.Errors));
+        warning["ibw"].Should().BeNull("a draft without an IBW stores none");
+    }
+
+    [Theory]
+    [InlineData(ChannelVocabulary.StatusDraft)]
+    [InlineData(ChannelVocabulary.StatusScheduled)]
+    [InlineData(ChannelVocabulary.StatusPublished)]
+    public async Task APartialIbw_IsRefusedAtEveryStage(string targetStatus)
+    {
+        var exercise = _harness.NewExercise();
+        var warning = WeatherPayloads.Warning();
+        warning["ibw"]!.AsObject().Remove("impacts");
+        var watch = WeatherPayloads.Watch();
+        watch["ibw"] = new JsonObject { ["what"] = "Rotation.", ["where"] = "North.", ["when"] = "Tonight." };
+
+        (await _descriptor.ValidatePayloadAsync(warning, _harness.ValidationContext(exercise, targetStatus: targetStatus)))
+            .Errors.Should().Contain("payload.ibw.impacts: is required");
+        (await _descriptor.ValidatePayloadAsync(watch, _harness.ValidationContext(exercise, targetStatus: targetStatus)))
+            .Errors.Should().Contain("payload.ibw.impacts: is required");
     }
 
     [Theory]

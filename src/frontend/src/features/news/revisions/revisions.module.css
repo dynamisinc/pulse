@@ -1,0 +1,91 @@
+/*
+ * features/news/revisions/revisions.module.css
+ * Story 08. The correction note and the retraction tombstone. Skin custom properties only,
+ * each with a neutral fallback; no skin key is named here. Never colour-only: every note has a
+ * text label, an icon and a heavy leading border. Text is the skin's text colour on its surface
+ * (AA pairs the skin tests pin); the accent colours only the border and the icon, which are
+ * extra cues, never the sole carrier of meaning.
+ */
+
+.corrections {
+  margin: 0;
+  padding: 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pulse-skin-space, 8px) * 1.5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note,
+.tombstone {
+  box-sizing: border-box;
+  padding: calc(var(--pulse-skin-space, 8px) * 1.5) calc(var(--pulse-skin-space, 8px) * 2);
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-left: calc(var(--pulse-skin-rule-weight, 1px) + 4px) solid var(--pulse-skin-accent, #1f4e79);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-surface, #f4f5f7);
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  font-size: var(--pulse-skin-body-size, max(1rem, 16px));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--pulse-skin-space, 8px) * 0.5) calc(var(--pulse-skin-space, 8px) * 1.25);
+  margin: 0;
+}
+
+.icon {
+  color: var(--pulse-skin-accent, #1f4e79);
+}
+
+.label {
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+.time {
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.875rem;
+  color: var(--pulse-skin-ext-news-meta-color, var(--pulse-skin-text, #1c1c1c));
+}
+
+.text {
+  margin: calc(var(--pulse-skin-space, 8px) * 0.75) 0 0;
+  /* The note is plain text: authored line breaks survive. */
+  white-space: pre-line;
+}
+
+.tombstone {
+  margin: calc(var(--pulse-skin-space, 8px) * 2) 0 0;
+}
+
+.notice {
+  margin: 0;
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: clamp(1.0625rem, 1rem + 0.4vw, 1.25rem);
+}
+
+.retractedAt {
+  margin: calc(var(--pulse-skin-space, 8px) * 0.75) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  /* The label and the time share ONE baseline (a stretched flex row put the smaller-line-height
+     time visibly higher, like a superscript). Same for every skin: no skin token touches this. */
+  align-items: baseline;
+  gap: calc(var(--pulse-skin-space, 8px) * 0.5);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.875rem;
+  color: var(--pulse-skin-ext-news-meta-color, var(--pulse-skin-text, #1c1c1c));
+}

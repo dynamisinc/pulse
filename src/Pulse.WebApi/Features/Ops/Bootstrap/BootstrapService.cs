@@ -13,6 +13,8 @@ using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Providers;
 using Pulse.WebApi.Features.Identity.SharedAccess;
+using Pulse.WebApi.Features.Ops.Organizations;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The guarded, idempotent UAT bootstrap service behind <c>POST /api/ops/bootstrap-exercise</c> (story login/05).
@@ -110,6 +112,7 @@ public sealed class BootstrapService
     private readonly ISharedCredentialHasher _sharedCredentialHasher;
     private readonly ParticipantPasswordHasher _participantPasswordHasher;
     private readonly OpsPersonaResolver _personaResolver;
+    private readonly PersonaCastSwitch _castSwitch;
 
     /// <summary>Creates the bootstrap service over its collaborators.</summary>
     /// <param name="dbContext">The persistence context every seed row is written through in one unit of work.</param>
@@ -118,13 +121,15 @@ public sealed class BootstrapService
     /// <param name="sharedCredentialHasher">The slow-KDF hasher the shared password is hashed with (NFR-009).</param>
     /// <param name="participantPasswordHasher">The slow-KDF hasher an optional participant password is hashed with (NFR-009).</param>
     /// <param name="personaResolver">The shared, exercise-confined persona resolver an optional account persona binding is resolved through (story identity-auth-roles/10, COR-001).</param>
+    /// <param name="castSwitch">Takes a newly bound persona out of the AI cast (persona-management 07, #971).</param>
     public BootstrapService(
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
         IOptions<DynamisIdentityProviderOptions> staffAllowlist,
         ISharedCredentialHasher sharedCredentialHasher,
         ParticipantPasswordHasher participantPasswordHasher,
-        OpsPersonaResolver personaResolver)
+        OpsPersonaResolver personaResolver,
+        PersonaCastSwitch castSwitch)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
@@ -132,6 +137,7 @@ public sealed class BootstrapService
         ArgumentNullException.ThrowIfNull(sharedCredentialHasher);
         ArgumentNullException.ThrowIfNull(participantPasswordHasher);
         ArgumentNullException.ThrowIfNull(personaResolver);
+        ArgumentNullException.ThrowIfNull(castSwitch);
 
         _dbContext = dbContext;
         _options = options.Value ?? new BootstrapOptions();
@@ -139,6 +145,7 @@ public sealed class BootstrapService
         _sharedCredentialHasher = sharedCredentialHasher;
         _participantPasswordHasher = participantPasswordHasher;
         _personaResolver = personaResolver;
+        _castSwitch = castSwitch;
     }
 
     /// <summary>
@@ -319,6 +326,22 @@ public sealed class BootstrapService
             accountResult = provisioned.Result;
         }
 
+        // #971: when the account ends this call bound to the persona it asked for (a new binding, a filled-in one, or
+        // the idempotent repeat), a castable persona is switched out of the AI cast with its audit record, in this unit
+        // of work. A preserved DIFFERENT binding (PersonaHandle null) is not this call's binding and is left alone.
+        Guid? boundPersonaId = accountResult is { PersonaId: { } accountPersonaId, PersonaHandle: not null } ? accountPersonaId : null;
+        var warnings = new List<string>(1);
+        if (boundPersonaId is { } castPersonaId
+            && await _castSwitch.SwitchOffForBindingAsync(
+                exerciseId,
+                castPersonaId,
+                new PersonaCastExercise(exercise.OrganizationId, exercise.CurrentScenarioTime),
+                actorPersonId: null,
+                cancellationToken) is { } castWarning)
+        {
+            warnings.Add(castWarning);
+        }
+
         // Exactly one XC-004 audit event per successful call (COR-001-stamped with the exercise's own id).
         _dbContext.TelemetryEvents.Add(BuildBootstrapTelemetry(
             exercise, now, exerciseCreated, staffResult, sharedCredentialResult, accountResult));
@@ -326,8 +349,14 @@ public sealed class BootstrapService
         // One SaveChanges — the write-guard runs here; every scoped row carries the non-empty exercise id.
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        // After the commit: a running loop stops voicing the bound persona on its next tick.
+        if (boundPersonaId is { } liveExcluded)
+        {
+            _castSwitch.ExcludeLive(exerciseId, liveExcluded);
+        }
+
         return BootstrapResult.Provisioned(
-            exerciseId, host, exerciseCreated, staffResult, sharedCredentialResult, accountResult);
+            exerciseId, host, exerciseCreated, staffResult, sharedCredentialResult, accountResult, warnings);
     }
 
     /// <summary>
@@ -361,7 +390,7 @@ public sealed class BootstrapService
         {
             Id = Organization.DefaultOrganizationId,
             Name = Organization.DefaultOrganizationName,
-            Slug = OrganizationSlug.FromName(Organization.DefaultOrganizationName),
+            Slug = await OrganizationSlugAllocator.UniqueAsync(_dbContext, Organization.DefaultOrganizationName, cancellationToken),
             CreatedAt = now,
         });
 
@@ -535,6 +564,7 @@ public sealed class BootstrapService
         // by host, and staffUser.Id the human it just resolved — no request value can point this at another tenant.
         var assignment = await _dbContext.Enrollments
             .IgnoreQueryFilters()
+            .Active()
             .FirstOrDefaultAsync(a => a.PersonId == staffUser.Id && a.ExerciseId == exerciseId, cancellationToken);
         var assignmentCreated = assignment is null;
 
@@ -608,6 +638,9 @@ public sealed class BootstrapService
 
         switch (resolution.Outcome)
         {
+            case PersonaBindingOutcome.Invalid when resolution.Archived:
+                // persona-management 01 (#53): an archived persona is never bound; the text is a sentence, not a field error.
+                return AccountProvisionOutcome.Failed($"participantAccount persona binding refused: {resolution.Error}");
             case PersonaBindingOutcome.Invalid:
                 return AccountProvisionOutcome.Failed($"participantAccount.{resolution.Error}");
             case PersonaBindingOutcome.NotFound:
@@ -869,7 +902,8 @@ public sealed class BootstrapResult
         bool exerciseCreated,
         BootstrapStaffResult? staff,
         BootstrapSharedCredentialResult? sharedCredential,
-        BootstrapAccountResult? participantAccount)
+        BootstrapAccountResult? participantAccount,
+        IReadOnlyList<string>? warnings = null)
     {
         Outcome = outcome;
         Error = error;
@@ -879,6 +913,7 @@ public sealed class BootstrapResult
         Staff = staff;
         SharedCredential = sharedCredential;
         ParticipantAccount = participantAccount;
+        Warnings = warnings ?? [];
     }
 
     /// <summary>Which outcome occurred.</summary>
@@ -905,6 +940,12 @@ public sealed class BootstrapResult
     /// <summary>The participant-account result, or <c>null</c> when no participant-account sub-request was included.</summary>
     public BootstrapAccountResult? ParticipantAccount { get; }
 
+    /// <summary>
+    /// Plain-words warnings about what the bootstrap also did (#971: the bound persona was taken out of the AI cast);
+    /// empty when there is nothing to say.
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; }
+
     /// <summary>A successful bootstrap.</summary>
     /// <param name="exerciseId">The bootstrapped exercise id.</param>
     /// <param name="hostname">The bound host.</param>
@@ -912,6 +953,7 @@ public sealed class BootstrapResult
     /// <param name="staff">The staff-assignment result, or <c>null</c>.</param>
     /// <param name="sharedCredential">The shared-credential result, or <c>null</c>.</param>
     /// <param name="participantAccount">The participant-account result, or <c>null</c>.</param>
+    /// <param name="warnings">What the bootstrap also did, in words (#971), or <c>null</c> for none.</param>
     /// <returns>A provisioned result.</returns>
     public static BootstrapResult Provisioned(
         Guid exerciseId,
@@ -919,12 +961,13 @@ public sealed class BootstrapResult
         bool exerciseCreated,
         BootstrapStaffResult? staff,
         BootstrapSharedCredentialResult? sharedCredential,
-        BootstrapAccountResult? participantAccount)
+        BootstrapAccountResult? participantAccount,
+        IReadOnlyList<string>? warnings = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(hostname);
         return new BootstrapResult(
             BootstrapOutcome.Provisioned, null, exerciseId, hostname, exerciseCreated,
-            staff, sharedCredential, participantAccount);
+            staff, sharedCredential, participantAccount, warnings);
     }
 
     /// <summary>A validation failure.</summary>

@@ -18,6 +18,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetClientSession, setTokens } from '@/core/auth'
+import { STAFF_SIGN_IN_SLUG_KEY, staffSignOutPath } from '@/core/auth/staffSignInSlug'
 import { completeSignIn, SIGNED_IN_PATH } from './completeSignIn'
 
 vi.mock('@/core/auth', () => ({
@@ -112,7 +113,14 @@ describe('completeSignIn - the three pages all finish through it', () => {
     // The pieces live in the helper only: a page that called these directly could skip one.
     expect(source).not.toMatch(/\bsetTokens\(/)
     expect(source).not.toMatch(/\bresetClientSession\(/)
-    expect(source).not.toMatch(/\bnavigate\(/)
+    // The only navigations a page may make itself are to the fixed password-recovery pages
+    // (#576): the forgot link, and the temporary-password hand-off to /reset with the token in
+    // router state. Neither path is built from anything typed, and neither creates a session.
+    const ownNavigations = Array.from(source.matchAll(/\bnavigate\(([^)]*)\)/g), m => m[1]?.trim())
+    expect(ownNavigations.filter(call => ![
+      'forgotPath',
+      'PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } }',
+    ].includes(call ?? ''))).toEqual([])
   })
 
   it('the participant pages persist and the staff page does not (read from the call itself)', () => {
@@ -163,3 +171,45 @@ function callArguments(source: string, name: string): string {
   }
   return source.slice(open)
 }
+
+describe('completeSignIn - the invite page (#575b) finishes through it too', () => {
+  const sources = import.meta.glob(
+    ['../staffPasswordReset/pages/StaffSetPasswordPage.tsx'],
+    { eager: true, query: '?raw', import: 'default' },
+  ) as Record<string, string>
+  const path = '../staffPasswordReset/pages/StaffSetPasswordPage.tsx'
+  const code = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+
+  it('signs a granted invitee in through completeSignIn, never by hand', () => {
+    const source = code(sources[path] ?? '')
+    expect(source).toMatch(/\bcompleteSignIn\(/)
+    expect(source).toMatch(/from '@\/features\/login\/completeSignIn'/)
+    expect(source).toMatch(/\bpersist:\s*false\b/)
+    expect(source).not.toMatch(/\bpersist:\s*true\b/)
+    expect(source).not.toMatch(/\bsetTokens\(/)
+    expect(source).not.toMatch(/\bresetClientSession\(/)
+  })
+})
+
+describe('completeSignIn - the staff sign-out slug (#835)', () => {
+  const pair = { token: 't', refreshToken: 'r' }
+  beforeEach(() => window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY))
+
+  it('stores the org address slug of a staff sign-in', () => {
+    completeSignIn(pair, { persist: false, navigate: vi.fn(), staffSignInSlug: 'acme' })
+    expect(staffSignOutPath()).toBe('/o/acme')
+  })
+
+  it('forgets a stored slug on a staff sign-in without one (e.g. the invite landing)', () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'old-org')
+    completeSignIn(pair, { persist: false, navigate: vi.fn() })
+    expect(staffSignOutPath()).toBe('/staff/login')
+  })
+
+  it('leaves the staff slug alone on a participant sign-in', () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'old-org')
+    completeSignIn(pair, { persist: true, navigate: vi.fn() })
+    expect(window.sessionStorage.getItem(STAFF_SIGN_IN_SLUG_KEY)).toBe('old-org')
+  })
+})

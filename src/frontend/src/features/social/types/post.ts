@@ -136,20 +136,27 @@ export interface PostEditHistory {
 }
 
 /**
- * An in-sim link preview card (SOC-004, story 04 — not built here; the shape
- * is defined now so `Post` can carry one). `domain` is an in-fiction/in-sim
- * domain only — never a real external URL/domain.
+ * An in-sim link preview card (SOC-004). `domain` is an in-fiction/in-sim
+ * domain or source name only — never a real external URL/domain.
+ *
+ * The server sends one only for a post that shares a published in-sim content
+ * item (channels-foundation story 18, Gate-1 M-2: an outlet's paired post);
+ * `services/narrowLinkPreview.ts` rebuilds it from these keys.
  */
 export interface PostLinkPreview {
   readonly title: string
   readonly domain: string
   readonly imageLabel?: string
   /**
-   * An in-sim preview image URL. CLIENT-TYPED ONLY this push: the server never
-   * sends a link preview (feature.md "cut"), so this is exercised by the mocks
-   * and the F2 link card alone.
+   * An in-sim preview image URL (the shared item's hero image on a server card;
+   * a mock path otherwise). It passes the media allow-list before it renders.
    */
   readonly imageUrl?: string
+  /**
+   * The shared item's participant permalink (`/{channel}/{outletSlug}/{contentSlug}`),
+   * the card's one link (story 18). Absent on mock cards, which stay inert.
+   */
+  readonly permalink?: string
 }
 
 /** Engagement counts. Order everywhere in the product is reply · repost ·

@@ -27,6 +27,22 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- identity-auth-roles/21: the NIST SP 800-63B blocklist PasswordPolicy loads (provenance + MIT licence in the
+         sibling NOTICE file). A fixed logical name so a folder move cannot silently break the lookup. -->
+    <EmbeddedResource Include="Features\Identity\Credentials\Resources\common-passwords-10k.txt"
+                      LogicalName="Pulse.WebApi.Credentials.common-passwords-10k.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- persona-management 05 (#57): the bundled avatar library (AvatarLibrary/{personaType}/*.png|jpg|webp plus an optional
+         library.json per folder) ships next to the app; AvatarLibraryCatalog scans it at startup. Re-included as ONE content
+         set so the SDK's default json/None globs cannot double-list a file. A missing folder is an empty library. -->
+    <None Remove="AvatarLibrary\**" />
+    <Content Remove="AvatarLibrary\**" />
+    <Content Include="AvatarLibrary\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Pulse.Core\Pulse.Core.csproj" />
   </ItemGroup>
 

@@ -138,10 +138,17 @@ export interface ChannelContentSummaryDto {
   /** The Updated stamp (moved by update / correction / silent_rewrite). */
   readonly updatedScenarioTime: string | null
   readonly featured: boolean
+  /**
+   * The kind's participant-safe projection (the same value `ChannelContentDto.payload` carries);
+   * always an object, `{}` when the kind has none. An article's is
+   * `{ breaking: { text } | null, dateline, slugCode }`. A row from a server that predates the
+   * field arrives without it; `normalizeContentList` / `normalizeSummary` (guards.ts) fill `{}`.
+   */
+  readonly payload: JsonObject
 }
 export const CHANNEL_CONTENT_SUMMARY_KEYS = wireKeys<ChannelContentSummaryDto>()([
   'id', 'channelId', 'kind', 'outlet', 'slug', 'permalink', 'state', 'headline', 'dek', 'kicker', 'category',
-  'hero', 'publishedScenarioTime', 'updatedScenarioTime', 'featured',
+  'hero', 'publishedScenarioTime', 'updatedScenarioTime', 'featured', 'payload',
 ])
 
 /** The permalink read of a PUBLISHED item. */
@@ -158,7 +165,7 @@ export interface ChannelContentDto extends ChannelContentSummaryDto {
 }
 export const CHANNEL_CONTENT_KEYS = wireKeys<ChannelContentDto>()([
   ...CHANNEL_CONTENT_SUMMARY_KEYS,
-  'byline', 'bodyHtml', 'media', 'revisions', 'pairedPostId', 'alertId', 'payload',
+  'byline', 'bodyHtml', 'media', 'revisions', 'pairedPostId', 'alertId',
 ])
 
 /** The permalink read of a RETRACTED item (XC-010 tombstone). No headline, no body. */
@@ -284,10 +291,29 @@ export interface ContentRevisedDto {
   readonly revisions: readonly ContentRevisionDto[]
   readonly headline: string
   readonly dek: string | null
+  /** The revised item's participant-safe projection, same value as the summary's `payload`. */
+  readonly payload: JsonObject
 }
 export const CONTENT_REVISED_KEYS = wireKeys<ContentRevisedDto>()([
-  'id', 'channelId', 'permalink', 'updatedScenarioTime', 'revisions', 'headline', 'dek',
+  'id', 'channelId', 'permalink', 'updatedScenarioTime', 'revisions', 'headline', 'dek', 'payload',
 ])
+
+/**
+ * What a client actually receives during a deploy gap (frontend ahead of the API): the same
+ * shapes with `payload` possibly absent. Guards return these; `normalizeSummary` /
+ * `normalizeContentList` produce the strict types. A revised frame is NOT normalised to `{}`:
+ * absent means "this server does not say", so the merge leaves the row's payload alone.
+ */
+export type ChannelContentSummaryWire = Omit<ChannelContentSummaryDto, 'payload'> & {
+  readonly payload?: JsonObject
+}
+export interface ChannelContentListWire {
+  readonly items: readonly ChannelContentSummaryWire[]
+  readonly nextCursor: string | null
+}
+export type ContentRevisedWire = Omit<ContentRevisedDto, 'payload'> & {
+  readonly payload?: JsonObject
+}
 
 /** `ContentRetracted` frame. */
 export interface ContentRetractedDto {

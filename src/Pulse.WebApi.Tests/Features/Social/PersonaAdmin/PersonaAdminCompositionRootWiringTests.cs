@@ -40,6 +40,26 @@ public sealed class PersonaAdminCompositionRootWiringTests
             "AddPersonaAdmin must be reached from Program.cs; a mapped route whose service is missing 500s on first use");
     }
 
+    [Fact]
+    public void ProgramCs_MapsThePersonaCreateRouteExactlyOnce_AndResolvesItsService()
+    {
+        // persona-management 03 (#55): mapped inside MapPersonaAdminEndpoints, so Program.cs needed no change.
+        using var factory = new WiringProbeFactory();
+
+        var dataSource = factory.Services.GetRequiredService<EndpointDataSource>();
+        var matches = dataSource.Endpoints
+            .OfType<RouteEndpoint>()
+            .Count(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText, PersonaAdminEndpoints.PersonasRoute, StringComparison.OrdinalIgnoreCase)
+                && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") ?? false));
+
+        matches.Should().Be(1, "POST /api/staff/personas must be mapped exactly once");
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<PersonaCreateService>().Should().NotBeNull(
+            "AddPersonaAdmin registers the create service the route resolves");
+    }
+
     /// <summary>Boots the real <c>Program</c> host with a never-connecting connection string, enough to enumerate endpoints.</summary>
     private sealed class WiringProbeFactory : WebApplicationFactory<Program>
     {

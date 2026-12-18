@@ -153,6 +153,13 @@ public class ThreadReplyDtoShapeTests
         Viewer = new PostViewerStateDto(true, true, true),
         PinnedForAll = true,
         Edited = new PostEditedSummaryDto { Count = 2, ScenarioTime = new DateTimeOffset(2033, 9, 4, 14, 5, 0, TimeSpan.FromHours(-5)).ToString("O") },
+        LinkPreview = new ParticipantLinkPreviewDto
+        {
+            Title = "Bridge closed after overnight flooding",
+            Domain = "Newsline 7",
+            ImageUrl = "https://media.example.test/hero.jpg",
+            Permalink = "/news/newsline-7/bridge-closed",
+        },
     };
 
     private static PropertyInfo[] JsonProperties(Type type) => type

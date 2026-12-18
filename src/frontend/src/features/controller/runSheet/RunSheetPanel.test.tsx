@@ -25,6 +25,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { RunSheetPanel } from './RunSheetPanel'
+import { resetMockPersonaEdits, updateMockPersona } from '../personaEdit/personaEditMock'
+import { personaById } from '@/features/personas'
 import { MOCK_ME, injectMock } from './injectMock'
 import { InjectConflictError, InjectRateLimitedError, InjectValidationError } from './injectErrors'
 import { FILTERS_STORAGE_PREFIX } from './useRunSheetFilters'
@@ -142,6 +144,18 @@ describe('RunSheetPanel — the list', () => {
     expect(screen.getByTestId('run-sheet-count')).toHaveTextContent('4 of 4 shown')
     // Persona names resolve from the staff persona list.
     await within(rowOf('Alpha')).findByText('Fairhaven Water Utility')
+  })
+
+  it('still resolves the author of a row once that persona is ARCHIVED (lookup, not picker)', async () => {
+    const author = personaById('persona-fairhavenwater')
+    if (author === undefined) throw new Error('seed persona missing')
+    updateMockPersona({ ...author, archived: true })
+    try {
+      await mountPanel()
+      await within(rowOf('Alpha')).findByText('Fairhaven Water Utility')
+    } finally {
+      resetMockPersonaEdits()
+    }
   })
 
   it('shows status as text + icon on every row (never colour alone)', async () => {

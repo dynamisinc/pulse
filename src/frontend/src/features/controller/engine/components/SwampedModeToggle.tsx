@@ -51,6 +51,7 @@ import { useEngineSettings } from '../hooks/useEngineSettings'
 import { timeoutAutoSendState, type TimeoutAutoSendState } from '../models/effectiveTimeoutAutoSend'
 // D5 dark operator-chrome tokens (matches `ReviewQueue`'s `chrome`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { useCanControl } from '../../access'
 import { LeadOnlyNote } from './LeadOnlyNote'
 
@@ -282,6 +283,7 @@ export function SwampedModeToggle() {
             px: 1,
             py: 0.6,
             bgcolor: chrome.card,
+            ...darkChromeFocusScope,
             border: `1px solid ${chrome.amber}`,
             borderRadius: '7px',
           }}

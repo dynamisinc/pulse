@@ -1,9 +1,11 @@
 /**
  * features/staffShell/components/ExerciseIdentityBadge.tsx
  * ---------------------------------------------------------------------------
- * The exercise identity badge in `StaffHeader` ("Pulse UAT Pilot / CONTROLLER ·
- * SIMCELL-1"), which is also the staff EXERCISE SWITCHER when the signed-in
- * staff member holds two or more exercise assignments.
+ * The exercise identity badge in `StaffHeader` ("Pulse UAT Pilot / PLANNER ·
+ * Jane Doe": the second line is the role and the signed-in person's name, #886;
+ * the dev mock shows "CONTROLLER · SIMCELL-1"), which is also the staff EXERCISE
+ * SWITCHER when the signed-in staff member holds two or more exercise
+ * assignments, or can enter or leave an exercise from org scope (#835).
  *
  * WHY HERE (UAT 10/16): the switcher used to mount as a full panel ABOVE the
  * whole staff console (`ExerciseSwitcherSlot`), pushing the console down and
@@ -17,15 +19,25 @@
  *    `aria-expanded`) with a FontAwesome chevron, opening a MUI `Menu` that lists
  *    each assignment (name + role). The active one carries a check icon AND the
  *    text "Active" plus `aria-current` (never color alone). Choosing another one
- *    calls the SAME `useSetActiveExercise` mutation `ExerciseSwitcher` uses (scope
- *    re-resolve, cache reset and all); the menu closes on success and stays open
- *    on failure with the error shown inside it (`role="alert"`, icon + text).
+ *    calls the SAME `useSetActiveExercise` mutation `ExerciseSwitcher` uses (stop the hub,
+ *    POST, then a full page reload so boot re-resolves the scope - #856); the menu closes
+ *    on success and stays open on failure with the error shown inside it (`role="alert"`,
+ *    icon + text).
  *  - The menu can always be dismissed, even mid-switch (no keyboard trap); the
  *    switch keeps running and reopening shows it still pending.
  *  - The last-known assignments are retained while a post-switch refetch runs, so
  *    the trigger is never unmounted and focus returns to it.
  *  - Keyboard: Enter/Space open the trigger; arrows move; Escape closes and MUI
  *    restores focus to the trigger; the trigger has a visible focus ring.
+ *
+ * ORG SCOPE (#835)
+ *  - An org-scope session (signed in as org admin, no exercise bound) shows "Organization" on
+ *    the name line, and the badge is a menu as soon as there is ONE enrollment to enter: the
+ *    "Organization" row is marked active and each enrollment enters that exercise (the same
+ *    switch, the same reload).
+ *  - Inside an exercise, an org admin (a LIVE read, `useOrgScopeStatus`: the session's role is
+ *    the enrollment role there) gets a "Back to organization" item, even with one enrollment. It
+ *    calls the same mutation with `ORG_SCOPE_TARGET` (`POST /api/staff/org-scope`, then reload).
  *
  * The mutation hook lives in the inner `SwitchableBadge` so the static path (and
  * every header render with fewer than two assignments) never touches it.
@@ -37,19 +49,25 @@
  * `SurfaceLauncher` uses (COBRA has no menu component).
  */
 
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { Box, CircularProgress, ListItemText, Menu, MenuItem, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  faBuilding,
   faCheck,
   faChevronDown,
   faChevronUp,
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
-import { useExerciseContext } from '@/core/exerciseContext'
+import { useResolvedScope } from '@/core/exerciseContext'
+import { useOptionalSession } from '@/core/auth/session'
+import { useOrgScopeStatus } from '@/features/staff/hooks/useOrgScopeStatus'
 import { useStaffAssignments } from '@/features/staff/hooks/useStaffAssignments'
 import { selectInternalName } from '@/features/staff/hooks/useActiveExerciseInternalName'
-import { useSetActiveExercise } from '@/features/staff/hooks/useSetActiveExercise'
+import {
+  ORG_SCOPE_TARGET,
+  useSetActiveExercise,
+} from '@/features/staff/hooks/useSetActiveExercise'
 import { friendlyErrorMessage, sameExercise } from '@/features/staff/components/switcherShared'
 import type { Enrollment } from '@/features/staff/types'
 import {
@@ -62,10 +80,13 @@ import {
 /** The minimum number of assignments for there to be anything to switch between. */
 const MIN_ASSIGNMENTS_TO_SWITCH = 2
 
+/** The badge's name line for an org-scope session (no exercise bound). */
+export const ORG_SCOPE_NAME = 'Organization'
+
 export interface ExerciseIdentityBadgeProps {
   /** Role label shown on the badge's second line, e.g. "CONTROLLER". */
   role: string
-  /** Cell / call sign shown after the role, e.g. "SIMCELL-1". */
+  /** The person's name (#886) or the dev mock's call sign, shown after the role; may be empty. */
   cell: string
 }
 
@@ -101,7 +122,7 @@ function BadgeText({ exerciseName, role, cell }: BadgeTextProps) {
           whiteSpace: 'nowrap',
         }}
       >
-        {role} · {cell}
+        {cell ? `${role} · ${cell}` : role}
       </Typography>
     </>
   )
@@ -130,29 +151,42 @@ const badgeTabletSx = {
   [STAFF_COARSE_POINTER_MEDIA]: { minHeight: STAFF_TOUCH_TARGET_PX },
 } as const
 
-interface SwitchableBadgeProps extends ExerciseIdentityBadgeProps {
-  assignments: Enrollment[]
+/** Copy for a refused "Back to organization" (403: the org-admin grant is gone). */
+function orgReturnErrorMessage(error: Parameters<typeof friendlyErrorMessage>[0]): string {
+  if (error.status === 403) return 'You are no longer an org admin, so there is no organization view to return to.'
+  return friendlyErrorMessage(error, 'Could not return to your organization.')
 }
 
-/** The 2+ assignments form: a menu button that switches the active exercise. */
-function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
-  const scope = useExerciseContext()
+interface SwitchableBadgeProps extends ExerciseIdentityBadgeProps {
+  assignments: Enrollment[]
+  /** The session is org scope: no exercise is active, "Organization" is. */
+  orgScope: boolean
+  /** Offer "Back to organization" (an org admin inside an exercise). */
+  canReturnToOrg: boolean
+}
+
+/** The menu form: switch exercise, enter one from org scope, or go back to the organization. */
+function SwitchableBadge({
+  role,
+  cell,
+  assignments,
+  orgScope,
+  canReturnToOrg,
+}: SwitchableBadgeProps) {
+  // #967: at org scope the provider binds no exercise at all, so there is none to read.
+  const resolvedScope = useResolvedScope()
+  const scopeExerciseId = resolvedScope.kind === 'exercise' ? resolvedScope.scope.exerciseId : null
   const switchMutation = useSetActiveExercise()
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
-  // Provisional echo of the switch response, superseded the moment the provider
-  // re-resolves (same rationale as `ExerciseSwitcher`'s `justSwitchedTo`).
-  const [justSwitchedTo, setJustSwitchedTo] = useState<Enrollment | null>(null)
   const menuId = useId()
   const open = anchorEl !== null
 
-  useEffect(() => {
-    setJustSwitchedTo(null)
-  }, [scope.exerciseId])
-
-  const activeExerciseId = justSwitchedTo?.exerciseId ?? scope.exerciseId
+  // At org scope no exercise is active.
+  const activeExerciseId = orgScope ? null : scopeExerciseId
   // INTERNAL name from the assignments, never the (nullable) participant-facing scope name.
-  const displayName =
-    justSwitchedTo?.exerciseName ?? selectInternalName(assignments, scope.exerciseId)
+  const displayName = orgScope || scopeExerciseId === null
+    ? ORG_SCOPE_NAME
+    : selectInternalName(assignments, scopeExerciseId)
 
   // Dismissal is ALWAYS allowed (Esc, Tab, backdrop): a slow or stalled switch must
   // never trap a keyboard user in the modal menu. Closing does not cancel the
@@ -169,16 +203,20 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
 
   const handleSelect = (assignment: Enrollment) => {
     if (switchMutation.isPending) return
-    if (sameExercise(assignment.exerciseId, activeExerciseId)) {
+    if (activeExerciseId !== null && sameExercise(assignment.exerciseId, activeExerciseId)) {
       setAnchorEl(null)
       return
     }
+    // On success the page reloads (see `useSetActiveExercise`); closing the menu is for the
+    // instant before it does.
     switchMutation.mutate(assignment.exerciseId, {
-      onSuccess: switched => {
-        setJustSwitchedTo(switched)
-        setAnchorEl(null)
-      },
+      onSuccess: () => setAnchorEl(null),
     })
+  }
+
+  const handleReturnToOrg = () => {
+    if (switchMutation.isPending) return
+    switchMutation.mutate(ORG_SCOPE_TARGET, { onSuccess: () => setAnchorEl(null) })
   }
 
   return (
@@ -190,7 +228,7 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Switch exercise — current: ${displayName ? `${displayName}, ` : ''}${role} ${cell}`}
+        aria-label={`${orgScope ? 'Enter an exercise' : 'Switch exercise'} — current: ${displayName ? `${displayName}, ` : ''}${cell ? `${role} ${cell}` : role}`}
         onClick={event => handleOpen(event.currentTarget)}
         sx={{
           ...badgeFrameSx,
@@ -235,8 +273,34 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
           list: { 'aria-label': 'Your exercises', dense: true, sx: { minWidth: 280, py: 0.5 } },
         }}
       >
+        {orgScope && (
+          <MenuItem
+            data-testid="staff-header-org-scope-item"
+            aria-current="true"
+            disabled={switchMutation.isPending}
+            onClick={handleClose}
+            sx={{ py: 0.875, gap: 1, alignItems: 'center' }}
+          >
+            <ListItemText
+              primary={ORG_SCOPE_NAME}
+              secondary="ORG ADMIN"
+              slotProps={{
+                primary: { sx: { fontSize: 13, fontWeight: 700 } },
+                secondary: { sx: { fontSize: 11 } },
+              }}
+            />
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5, flex: 'none' }}>
+              <FontAwesomeIcon icon={faCheck} size="xs" aria-hidden="true" />
+              <Typography component="span" sx={{ fontSize: 10, fontWeight: 700 }}>
+                Active
+              </Typography>
+            </Stack>
+          </MenuItem>
+        )}
+
         {assignments.map(assignment => {
-          const isActive = sameExercise(assignment.exerciseId, activeExerciseId)
+          const isActive =
+            activeExerciseId !== null && sameExercise(assignment.exerciseId, activeExerciseId)
           const roleLabel = assignment.role.toUpperCase()
           return (
             <MenuItem
@@ -266,6 +330,25 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
             </MenuItem>
           )
         })}
+
+        {canReturnToOrg && (
+          <MenuItem
+            data-testid="staff-header-return-to-org"
+            disabled={switchMutation.isPending}
+            onClick={handleReturnToOrg}
+            sx={{ py: 0.875, gap: 1, alignItems: 'center', borderTop: '1px solid', borderColor: 'divider' }}
+          >
+            <FontAwesomeIcon icon={faBuilding} size="sm" aria-hidden="true" />
+            <ListItemText
+              primary="Back to organization"
+              secondary="Org admin: Exercise Management and People"
+              slotProps={{
+                primary: { sx: { fontSize: 13, fontWeight: 600 } },
+                secondary: { sx: { fontSize: 11 } },
+              }}
+            />
+          </MenuItem>
+        )}
 
         {switchMutation.isPending && (
           <Stack
@@ -301,7 +384,9 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
               <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
             </Box>
             <Typography variant="body2">
-              {friendlyErrorMessage(switchMutation.error, 'Could not switch your active exercise.')}
+              {switchMutation.variables === ORG_SCOPE_TARGET
+                ? orgReturnErrorMessage(switchMutation.error)
+                : friendlyErrorMessage(switchMutation.error, 'Could not switch your active exercise.')}
             </Typography>
           </Stack>
         )}
@@ -312,10 +397,18 @@ function SwitchableBadge({ role, cell, assignments }: SwitchableBadgeProps) {
 
 /**
  * The header's exercise identity badge: static with fewer than two assignments,
- * a switcher menu button with two or more. See the module header.
+ * a switcher menu button with two or more (or, #835, from org scope with one, and for an org
+ * admin inside an exercise). See the module header.
  */
 export function ExerciseIdentityBadge({ role, cell }: ExerciseIdentityBadgeProps) {
-  const { exerciseId } = useExerciseContext()
+  const resolvedScope = useResolvedScope()
+  const exerciseId = resolvedScope.kind === 'exercise' ? resolvedScope.scope.exerciseId : null
+  const session = useOptionalSession()
+  // Org scope by EITHER answer (#967): the router already refused a session/provider mismatch.
+  const orgScope = session?.scope === 'org' || exerciseId === null
+  // Only an exercise-bound STAFF session needs the live read; at org scope the answer is known.
+  const orgScopeStatus = useOrgScopeStatus(session?.scope === 'exercise' && session.world === 'staff')
+  const canReturnToOrg = !orgScope && orgScopeStatus.data === true
   const assignmentsQuery = useStaffAssignments()
   // The switch mutation's `resetQueries()` clears the assignments while they refetch.
   // Keep the last-known list so `SwitchableBadge` (the menu, the trigger, and the
@@ -326,8 +419,20 @@ export function ExerciseIdentityBadge({ role, cell }: ExerciseIdentityBadgeProps
   }
   const assignments = assignmentsQuery.isSuccess ? assignmentsQuery.data : lastKnown
 
-  if (assignments.length >= MIN_ASSIGNMENTS_TO_SWITCH) {
-    return <SwitchableBadge role={role} cell={cell} assignments={assignments} />
+  if (
+    assignments.length >= MIN_ASSIGNMENTS_TO_SWITCH ||
+    (orgScope && assignments.length > 0) ||
+    canReturnToOrg
+  ) {
+    return (
+      <SwitchableBadge
+        role={role}
+        cell={cell}
+        assignments={assignments}
+        orgScope={orgScope}
+        canReturnToOrg={canReturnToOrg}
+      />
+    )
   }
 
   return (
@@ -337,7 +442,9 @@ export function ExerciseIdentityBadge({ role, cell }: ExerciseIdentityBadgeProps
       sx={{ ...badgeFrameSx, ...badgeTabletSx }}
     >
       <BadgeText
-        exerciseName={selectInternalName(assignments, exerciseId)}
+        exerciseName={orgScope || exerciseId === null
+          ? ORG_SCOPE_NAME
+          : selectInternalName(assignments, exerciseId)}
         role={role}
         cell={cell}
       />

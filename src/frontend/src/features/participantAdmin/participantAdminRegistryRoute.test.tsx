@@ -41,6 +41,8 @@ import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { RoleAwareEntry } from '@/features/app-shell'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
+import { isMockSessionOrgScope } from '@/core/auth/mockSession'
+import { resolveSession } from '@/core/auth/sessionResolver'
 
 // Story 17: role-gated controls read the session; stand in the session this suite signs in as.
 vi.mock('@/core/auth/session', async importOriginal => ({
@@ -58,6 +60,17 @@ vi.mock('@/core/auth', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/auth')>()
   return { ...actual, useSession: vi.fn(), useRole: vi.fn() }
 })
+
+// #967: an org-scope session resolves the REAL provider to its org state, as the server makes it
+// (the mock `/exercise-context` answers 404, the provider's `/session` read says org scope).
+vi.mock('@/core/auth/mockSession', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth/mockSession')>()),
+  isMockSessionOrgScope: vi.fn(() => false),
+}))
+vi.mock('@/core/auth/sessionResolver', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth/sessionResolver')>()),
+  resolveSession: vi.fn(),
+}))
 
 // The full COBRA page mounts through three mock backends; give a loaded CI box
 // headroom over the 10 s test default and the 5 s `findBy`/`waitFor` default.
@@ -81,8 +94,11 @@ const BASE_SESSION: ExerciseSession = {
 }
 
 function primeSession(role: SessionRole) {
-  vi.mocked(useSession).mockReturnValue(withRole(BASE_SESSION, role))
+  const session = withRole(BASE_SESSION, role)
+  vi.mocked(useSession).mockReturnValue(session)
   vi.mocked(useRole).mockReturnValue(role)
+  vi.mocked(isMockSessionOrgScope).mockReturnValue(session.scope === 'org')
+  vi.mocked(resolveSession).mockResolvedValue(session)
 }
 
 /** Reports the router's live pathname, so a redirect (or its absence) is visible. */
@@ -127,6 +143,8 @@ beforeEach(() => {
   setStubSession({ role: 'planner', isLead: false })
   vi.mocked(useSession).mockReset()
   vi.mocked(useRole).mockReset()
+  vi.mocked(isMockSessionOrgScope).mockReset().mockReturnValue(false)
+  vi.mocked(resolveSession).mockReset()
 })
 
 describe('/staff/participant-admin — a controller or planner reaches the composed surface', () => {
@@ -179,7 +197,7 @@ describe('/staff/participant-admin — refused exactly as the registry gates oth
     expect(
       screen.getByText('You need the planner or controller role to open Participants.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Go to Evaluator Dashboard' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to Controller Console' })).toBeInTheDocument()
     expect(screen.getByTestId('pathname')).toHaveTextContent(PATH)
     expect(screen.queryByTestId('roster-table')).not.toBeInTheDocument()
     expect(screen.queryByTestId('day-word-panel')).not.toBeInTheDocument()

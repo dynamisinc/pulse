@@ -61,14 +61,15 @@ vi.mock('@/features/social/services/feedService', async importOriginal => {
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
-  return {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
     ...actual,
     useExerciseContext: () => ({
       exerciseId: 'ex-1',
       exerciseName: 'Exercise One',
       timeZone: 'America/New_York',
     }),
-  }
+  })
 })
 
 // The service stands in for the server: it records the id like the real one does after a 2xx.

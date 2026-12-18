@@ -22,7 +22,7 @@ import {
   resolveDefaultStaffRoute,
   staffRoutesForRole,
 } from '@/features/app-shell'
-import { STAFF_ROUTE_REGISTRY } from './staffRouteRegistry'
+import { STAFF_ROUTE_REGISTRY, buildStaffRouteRegistry } from './staffRouteRegistry'
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 
@@ -85,6 +85,13 @@ describe('STAFF_ROUTE_REGISTRY — default surface per role', () => {
     expect(defaults).toHaveLength(1)
   })
 
+  it.each([true, false])('holds for every role when useMockData=%s', useMock => {
+    const registry = buildStaffRouteRegistry(useMock)
+    for (const role of STAFF_SURFACE_ROLES) {
+      expect(registry.filter(e => e.isDefaultFor?.includes(role) === true)).toHaveLength(1)
+    }
+  })
+
   it.each([...STAFF_SURFACE_ROLES])('resolves a default surface for %s', role => {
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, role)).toBeDefined()
   })
@@ -138,7 +145,7 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
     const administer = staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'planner')
       .filter(candidate => candidate.group === 'administer')
       .map(candidate => candidate.id)
-    expect(administer).toEqual(['exercise-management', 'participant-admin'])
+    expect(administer).toEqual(['exercise-management', 'participant-admin', 'persona-library'])
   })
 
   it('is invisible to the evaluator and the org admin', () => {
@@ -150,9 +157,17 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
 
   it('gives the controller more than one surface, so the launcher shows', () => {
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
-    // printable report.
-    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id))
-      .toEqual(['controller-console', 'exercise-management', 'participant-admin', 'exercise-report'])
+    // printable report; 'channel-content' (channels-foundation 17) is content authoring;
+    // 'weather-zones' (weather 13) is the weather zone admin.
+    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)).toEqual([
+      'controller-console',
+      'exercise-management',
+      'participant-admin',
+      'exercise-report',
+      'channel-content',
+      'weather-zones',
+      'persona-library',
+    ])
   })
 })
 
@@ -204,14 +219,34 @@ describe('STAFF_ROUTE_REGISTRY — the controller-console entry (demo-feedback s
 
   it('admits the evaluator read-only and the planner (story 17), but stays the controller’s home page only', () => {
     expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
-    expect(entry?.isDefaultFor).toEqual(['controller'])
+    expect(entry?.isDefaultFor).toEqual(['controller', 'evaluator'])
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id)
-      .toBe('evaluator-dashboard')
+      .toBe('controller-console')
   })
 
-  it('lists the console and the exercise report in the evaluator’s launcher', () => {
-    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'evaluator').map(e => e.id))
-      .toEqual(['controller-console', 'evaluator-dashboard', 'exercise-report'])
+  it.each([true, false])('lands the evaluator on the console when useMockData=%s', useMock => {
+    const registry = buildStaffRouteRegistry(useMock)
+    expect(resolveDefaultStaffRoute(registry, 'evaluator')?.path).toBe('/staff/console')
+    expect(resolveDefaultStaffRoute(registry, 'controller')?.path).toBe('/staff/console')
+    expect(resolveDefaultStaffRoute(registry, 'planner')?.path).toBe('/staff/plan')
+    expect(resolveDefaultStaffRoute(registry, 'orgAdmin')?.path).toBe('/staff/exercises')
+  })
+
+  it('offers the mock dashboard in a mock build only', () => {
+    const ids = (useMock: boolean) =>
+      staffRoutesForRole(buildStaffRouteRegistry(useMock), 'evaluator').map(e => e.id)
+    expect(ids(true)).toEqual([
+      'controller-console',
+      'evaluator-dashboard',
+      'exercise-report',
+      'channel-content',
+      'weather-zones',
+      'persona-library',
+    ])
+    expect(ids(false)).toEqual([
+      'controller-console', 'exercise-report', 'channel-content', 'weather-zones', 'persona-library',
+    ])
+    expect(buildStaffRouteRegistry(false).some(e => e.path === '/staff/evaluate')).toBe(false)
   })
 })
 
@@ -227,5 +262,35 @@ describe('STAFF_ROUTE_REGISTRY — a planner may enter /staff/console (story 17,
   it('never admits a participant-world role (participant, pio, readonly)', () => {
     const allowed = (entry?.allowedRoles ?? []) as readonly string[]
     for (const role of ['participant', 'pio', 'readonly']) expect(allowed).not.toContain(role)
+  })
+})
+
+describe('STAFF_ROUTE_REGISTRY — the channel-content entry (channels-foundation 17)', () => {
+  const entry = STAFF_ROUTE_REGISTRY.find(candidate => candidate.id === 'channel-content')
+
+  it('exists at /staff/content under Conduct, in both builds', () => {
+    expect(entry?.path).toBe('/staff/content')
+    expect(entry?.label).toBe('Channel content')
+    expect(entry?.group).toBe('conduct')
+    for (const useMock of [true, false]) {
+      expect(buildStaffRouteRegistry(useMock).some(e => e.id === 'channel-content')).toBe(true)
+    }
+  })
+
+  it('mirrors the server READ gate: controller, evaluator and planner, nobody else', () => {
+    expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
+  })
+
+  it('is invisible to the org admin, who is not assigned to an exercise', () => {
+    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'orgAdmin').map(e => e.id))
+      .not.toContain('channel-content')
+  })
+
+  it('is nobody\'s home page, so it moves no role\'s default', () => {
+    expect(entry?.isDefaultFor).toBeUndefined()
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'controller')?.id).toBe('controller-console')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id).toBe('controller-console')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'planner')?.id).toBe('planner-workspace')
+    expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'orgAdmin')?.id).toBe('exercise-management')
   })
 })

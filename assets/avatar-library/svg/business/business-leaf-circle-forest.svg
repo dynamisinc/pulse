@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Leaf in circle, forest green">
+<defs><linearGradient id="bg-businessleafcircleforest" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#446956"/><stop offset="1" stop-color="#1e412f"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-businessleafcircleforest)"/>
+<circle cx="256" cy="256" r="150" fill="none" stroke="#eef6ec" stroke-width="18"/><path d="M256 134 C356 190 356 322 256 378 C156 322 156 190 256 134 Z" fill="#eef6ec"/><path d="M256 168 V352" stroke="#25513b" stroke-width="12" stroke-linecap="round"/>
+</svg>

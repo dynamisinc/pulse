@@ -1,0 +1,6 @@
+/* features/news/home/StoryList.module.css — the list reset; rows own their look. */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

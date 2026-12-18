@@ -13,6 +13,11 @@ using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
+using Pulse.Core.Features.Generation.Models;
+using Pulse.Core.Features.ReactionLoop.Models;
+using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Tests.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Story identity-auth-roles/10 (Tier-2) integration tests for <see cref="ParticipantPersonaBindingService"/> — the guarded
@@ -40,8 +45,13 @@ public sealed class ParticipantPersonaBindingServiceTests
 
     private static string NewHostname() => $"uat-{Guid.NewGuid():N}.example.com";
 
-    private static ParticipantPersonaBindingService NewService(PulseDbContext context, string? secret = Secret) =>
-        new(context, Options.Create(new BootstrapOptions { Secret = secret ?? string.Empty }), new OpsPersonaResolver(context));
+    private static ParticipantPersonaBindingService NewService(
+        PulseDbContext context, string? secret = Secret, IReactionLoopRegistry? loops = null) =>
+        new(
+            context,
+            Options.Create(new BootstrapOptions { Secret = secret ?? string.Empty }),
+            new OpsPersonaResolver(context),
+            new PersonaCastSwitch(context, TimeProvider.System, loops));
 
     /// <summary>
     /// Seeds a host-bound exercise plus one UNBOUND participant account and two personas — the exact state a live
@@ -183,6 +193,64 @@ public sealed class ParticipantPersonaBindingServiceTests
     }
 
     [RequiresDockerFact]
+    public async Task Bind_ACastablePersona_TakesItOutOfTheAiCast_WithTheWarning_AnAudit_AndTheRunningLoop()
+    {
+        // #971: a participant now posts as the persona, so the AI must stop. The seeded persona is castable (default).
+        var seeded = await SeedAsync(NewHostname());
+        var loops = new ReactionLoopRegistry();
+        var registration = PersonaCastTestLoops.Registration(
+            seeded.ExerciseId,
+            new EnginePersona(seeded.FirstPersonaId, new PersonaDossier
+            {
+                Handle = "@" + seeded.FirstHandle, DisplayName = "Kestrel County EM", Type = PersonaType.Agency,
+            }));
+        loops.Register(registration);
+
+        await using (var context = _fixture.CreateContext())
+        {
+            var result = await NewService(context, loops: loops).BindPersonaAsync(
+                new BindParticipantPersonaRequest
+                {
+                    Hostname = seeded.Hostname,
+                    Username = seeded.Username,
+                    PersonaHandle = seeded.FirstHandle,
+                },
+                Secret);
+
+            result.Outcome.Should().Be(ParticipantPersonaBindingOutcome.Bound);
+            result.Warnings.Should().Equal(PersonaAdminMessages.CastRemovedByBinding(seeded.FirstHandle));
+        }
+
+        registration.PersonasByHandle.Values.Should().NotContain(p => p.InstanceId == seeded.FirstPersonaId,
+            "the running loop stops voicing the bound persona at once");
+
+        await using (var read = _fixture.CreateContext())
+        {
+            (await read.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == seeded.FirstPersonaId)).Castable.Should().BeFalse();
+            var audits = await PersonaCastTestLoops.ReadCastAuditsAsync(read, seeded.FirstPersonaId);
+            audits.Should().ContainSingle();
+            PersonaCastTestLoops.ReasonOf(audits[0]).Should().Be(PersonaCastSwitch.ReasonBinding);
+            audits[0].ActorPersonId.Should().BeNull("the ops path has no staff actor");
+        }
+
+        // Re-running the bind is still a no-op success, and nothing is left to switch off.
+        await using (var context = _fixture.CreateContext())
+        {
+            var again = await NewService(context).BindPersonaAsync(
+                new BindParticipantPersonaRequest
+                {
+                    Hostname = seeded.Hostname,
+                    Username = seeded.Username,
+                    PersonaHandle = seeded.FirstHandle,
+                },
+                Secret);
+
+            again.Changed.Should().BeFalse();
+            again.Warnings.Should().BeEmpty();
+        }
+    }
+
+    [RequiresDockerFact]
     public async Task Bind_ByHandle_MatchesCaseInsensitivelyAndIgnoresLeadingAt()
     {
         var seeded = await SeedAsync(NewHostname());
@@ -201,6 +269,36 @@ public sealed class ParticipantPersonaBindingServiceTests
         result.PersonaId.Should().Be(
             seeded.FirstPersonaId,
             "a leading @ is normalized away and matching is case-insensitive, matching how the cast seeder keys handles");
+    }
+
+    [RequiresDockerFact]
+    public async Task Bind_AnArchivedPersona_ByHandleOrId_IsInvalid_NamingTheArchive_AndBindsNothing()
+    {
+        // persona-management 01 (#53): the bind-side half of the archive guard.
+        var seeded = await SeedAsync(NewHostname());
+        await using (var archive = _fixture.CreateContext())
+        {
+            var persona = await archive.Personas.IgnoreQueryFilters().SingleAsync(p => p.Id == seeded.FirstPersonaId);
+            persona.ArchivedAt = DateTimeOffset.UtcNow;
+            await archive.SaveChangesAsync();
+        }
+
+        foreach (var request in new[]
+        {
+            new BindParticipantPersonaRequest { Hostname = seeded.Hostname, Username = seeded.Username, PersonaHandle = seeded.FirstHandle },
+            new BindParticipantPersonaRequest { Hostname = seeded.Hostname, Username = seeded.Username, PersonaId = seeded.FirstPersonaId.ToString() },
+        })
+        {
+            await using var context = _fixture.CreateContext();
+            var result = await NewService(context).BindPersonaAsync(request, Secret);
+
+            result.Outcome.Should().Be(ParticipantPersonaBindingOutcome.Invalid);
+            result.Error.Should().Be($"persona '@{seeded.FirstHandle}' is archived.");
+        }
+
+        await using var read = _fixture.CreateContext();
+        var account = await read.Accounts.IgnoreQueryFilters().Include(a => a.Enrollment).SingleAsync(a => a.Id == seeded.AccountId);
+        account.Enrollment.PersonaId.Should().BeNull("a refused bind writes nothing");
     }
 
     [RequiresDockerFact]

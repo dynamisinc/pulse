@@ -58,13 +58,17 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import type { ExerciseScope, ExerciseStatus } from '@/core/exerciseContext'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { endSession } from '@/core/auth'
-import { LOGIN_PATH } from '@/features/app-shell/constants'
+import { STAFF_LOGIN_PATH } from '@/features/app-shell/constants'
+import { STAFF_SIGN_IN_SLUG_KEY } from '@/core/auth/staffSignInSlug'
 import { resolveMockControllerIdentity } from '@/features/controller/identity/controllerIdentity'
 import { useStaffPresence, useStaffRoleCell } from '../staffHeaderMocks'
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: vi.fn(),
-}))
+vi.mock('@/core/exerciseContext', async () => {
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({
+    useExerciseContext: vi.fn(),
+  })
+})
 
 vi.mock('@/core/auth', () => ({
   endSession: vi.fn(),
@@ -493,14 +497,26 @@ describe('StaffHeader — sign-out control (feature: login, story 04; COR-012)',
     expect(button.tagName).toBe('BUTTON')
   })
 
-  it('calls the shared endSession() helper, then navigates to LOGIN_PATH, on click', async () => {
+  it('calls the shared endSession() helper, then navigates to the staff sign-in, on click', async () => {
+    window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY)
     const user = userEvent.setup()
     render(<StaffHeader surfaceName="Controller Console" />)
 
     await user.click(screen.getByRole('button', { name: /sign out/i }))
 
     await waitFor(() => expect(mockEndSession).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(LOGIN_PATH))
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(STAFF_LOGIN_PATH))
+  })
+
+  it('returns to the org address the tab signed in at (#835)', async () => {
+    window.sessionStorage.setItem(STAFF_SIGN_IN_SLUG_KEY, 'county-em')
+    const user = userEvent.setup()
+    render(<StaffHeader surfaceName="Controller Console" />)
+
+    await user.click(screen.getByRole('button', { name: /sign out/i }))
+
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/o/county-em'))
+    window.sessionStorage.removeItem(STAFF_SIGN_IN_SLUG_KEY)
   })
 
   it('is keyboard-operable: reachable by Tab and activatable with Enter', async () => {

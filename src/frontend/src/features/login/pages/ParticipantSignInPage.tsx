@@ -153,6 +153,11 @@
  *     the link method is redundant (those share the browser's storage) but harmless,
  *     and it is deliberately NOT narrowed to iOS: one check, one behaviour.
  *
+ * FORGOT PASSWORD / TEMPORARY PASSWORD (#576): the Password form links to `/forgot`. A password
+ * sign-in may answer 200 `{ passwordChangeRequired, resetToken }` (a one-time temporary password
+ * was used; no session): the page then navigates to `/reset` with the token in router STATE (never
+ * a URL) and the reset page says "Choose a new password to finish signing in."
+ *
  * SCENARIO TIME (COR-053): not applicable — no participant-visible
  * timestamps on this page.
  *
@@ -173,7 +178,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTowerBroadcast, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { resolveExerciseContext } from '@/core/exerciseContext'
-import { STAFF_LOGIN_PATH } from '@/features/app-shell/constants'
+import {
+  PARTICIPANT_FORGOT_PATH,
+  PARTICIPANT_RESET_PATH,
+  STAFF_LOGIN_PATH,
+} from '@/features/app-shell/constants'
 import { isStandalone } from '@/features/pwa/install/installEnv'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { takeReturnTo } from '@/core/auth/returnTo'
@@ -184,6 +193,7 @@ import {
   signInWithDayWord,
   signInWithPassword,
   signInWithSharedCode,
+  isPasswordChangeRequired,
   isRateLimitedSignInError,
   isUnauthorizedSignInError,
   type LoginEnvelope,
@@ -384,8 +394,15 @@ export function ParticipantSignInPage() {
     setError(null)
     setIsSubmitting(true)
     try {
-      const envelope = await signInWithPassword({ username, password })
-      finishSignIn(envelope)
+      const result = await signInWithPassword({ username, password })
+      if (isPasswordChangeRequired(result)) {
+        // A one-time temporary password (#576): no session. Hand the reset token to the reset
+        // page in router state (never a URL) and drop the typed password.
+        setPassword('')
+        navigate(PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } })
+        return
+      }
+      finishSignIn(result)
     } catch (caught) {
       if (isUnauthorizedSignInError(caught)) {
         setError({ mode: 'named', message: NAMED_UNAUTHORIZED_MESSAGE })
@@ -602,6 +619,11 @@ export function ParticipantSignInPage() {
             <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
               Sign in
             </button>
+            <p className={styles.forgotRow}>
+              <Link to={PARTICIPANT_FORGOT_PATH} className={styles.textLink}>
+                Forgot password?
+              </Link>
+            </p>
           </form>
         ) : (
           <form

@@ -25,6 +25,10 @@ public sealed partial class ContentPublishService
     /// <summary>The warning when the paired post could not be made.</summary>
     public const string PairedPostFailedMessage = "The paired Social post could not be made; the item was published without it.";
 
+    /// <summary>The note when a kind that owns its publish options was sent options asking for a side effect (story 04 CR-1).</summary>
+    public const string OwnedOptionsIgnoredMessage =
+        "This kind sets its own alert and post from its content; the alert and post options sent with the request were ignored.";
+
     /// <summary>The warning when the side effects' ids could not be recorded on the item.</summary>
     public const string SideEffectIdsNotRecordedMessage = "The side effects ran, but their ids could not be recorded on the item.";
 
@@ -98,6 +102,27 @@ public sealed partial class ContentPublishService
     }
 
     /// <summary>
+    /// Tells every observer that a publish's side effects have run (story 04 cold-review CR-1), through the interface type
+    /// (a default no-op). An observer that throws is logged and skipped; the rest still run.
+    /// </summary>
+    private async Task NotifySideEffectsCompletedAsync(ContentItem item, PublishSideEffectsOutcome outcome)
+    {
+        foreach (IContentPublishedObserver observer in _observers)
+        {
+            try
+            {
+                await observer.OnPublishSideEffectsCompletedAsync(item, outcome, CancellationToken.None);
+            }
+#pragma warning disable CA1031 // An observer fault must never fail a change that has already committed.
+            catch (Exception ex)
+            {
+                LogObserverFailed(ex, observer.GetType().Name, item.Id);
+            }
+#pragma warning restore CA1031
+        }
+    }
+
+    /// <summary>
     /// The optional side effects of a publish (FC-7): the alert through <see cref="IAlertRaiser"/> and the link card
     /// through <see cref="IPairedSocialPoster"/>, each only when the resolved options ask for it. An absent seam or a
     /// failure is a warning in the result, never a failed publish. The ids that come back are recorded on the item in
@@ -109,6 +134,12 @@ public sealed partial class ContentPublishService
         if (options is null)
         {
             return warnings;
+        }
+
+        // A side effect the resolver chose not to request (e.g. weather's stale-on-jump guard) is reported, not attempted.
+        if (options.SkippedSideEffects is { Count: > 0 } skipped)
+        {
+            warnings.AddRange(skipped);
         }
 
         var recorded = false;
@@ -152,6 +183,11 @@ public sealed partial class ContentPublishService
             }
         }
 
+        // Story 18 Gate-1 L-3: the paired post shares this unit of work, so the post's own save also flushes a pending
+        // item.AlertId from the alert above. If that item write conflicts, the save fails as a whole: the post is really
+        // not made (PairedPostFailedMessage is true, though the cause is the item), and the final id-recording save below
+        // meets the same conflict and adds SideEffectIdsNotRecordedMessage. The alert stays raised either way. Kept as is
+        // on purpose: recording the alert id first would add a save to every alert-and-post publish for a rare race.
         if (options.PairedPost is { } paired)
         {
             var before = PendingEntities();
@@ -263,4 +299,10 @@ public sealed partial class ContentPublishService
         Level = LogLevel.Warning,
         Message = "Staff projection failed for committed item {ItemId}; the result carries no item.")]
     private partial void LogProjectionFailed(Exception exception, Guid itemId);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Information,
+        Message = "Publish options sent for item {ItemId} of kind {Kind} were ignored: the kind owns its publish options.")]
+    private partial void LogOwnedOptionsIgnored(Guid itemId, string kind);
 }

@@ -4,11 +4,13 @@ using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// The staff cross-exercise read/switch service behind <c>GET /api/staff/assignments</c> and
-/// <c>POST /api/staff/active-exercise</c> (COR-005). It lists the authenticated staff user's OWN assignments
+/// <c>POST /api/staff/active-exercise</c> (COR-005), and (identity-auth-roles/27) the live org-admin flag and the return
+/// to org scope behind <c>GET</c> / <c>POST /api/staff/org-scope</c>. It lists the authenticated staff user's OWN assignments
 /// across exercises (the data source for the <c>exercise-isolation/05</c> switcher) and sets the staff
 /// session's active exercise — the staff arm of the shared scope seam. Scoped lifetime, matching the
 /// <see cref="PulseDbContext"/> unit of work.
@@ -50,6 +52,9 @@ public sealed class StaffAssignmentService
     private const string SystemChannel = "system";
     private const string StaffSessionKind = "staff";
     private const string ExerciseSwitchedEventType = "exercise.switched";
+
+    /// <summary>The <see cref="OrgAuditEvent.Kind"/> of a return to org scope (identity-auth-roles/27).</summary>
+    public const string OrgScopeReturnAuditKind = "org.scope.return";
 
     private readonly PulseDbContext _dbContext;
     private readonly ICurrentStaffSessionAccessor _currentStaffSession;
@@ -125,7 +130,7 @@ public sealed class StaffAssignmentService
         var rows = await (
             // org-scope-exempt(TenantChecked): own-only (PersonId == the caller's session-carried id) and every row
             // must inner-join an Exercise of the caller's OWN organization, so no other customer's exercise is listed.
-            from a in _dbContext.Enrollments.IgnoreQueryFilters().AsNoTracking().Where(EnrollmentRoles.IsStaffEnrollment)
+            from a in _dbContext.Enrollments.IgnoreQueryFilters().Active().AsNoTracking().Where(EnrollmentRoles.IsStaffEnrollment)
             where a.PersonId == current.StaffUserId
             join e in _dbContext.Exercises.AsNoTracking().InOrganization(callerOrganizationId) on a.ExerciseId equals e.Id
             orderby e.Name
@@ -198,6 +203,13 @@ public sealed class StaffAssignmentService
             return SetActiveExerciseResult.NotFound();
         }
 
+        // #839: the switch re-binds a session to an enrollment, so it is serialized against an enrollment removal or role
+        // change exactly like a sign-in mint: the caller's person row is locked FIRST, then the enrollment is read under
+        // it. A change that locked first has committed (its enrollment is gone or changed by the read below); one that
+        // locks after waits for this commit and its sweep sees the re-bound session. See PersonSessionLock.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await PersonSessionLock.LockAsync(_dbContext, current.StaffUserId, exercise.OrganizationId, cancellationToken);
+
         // Authorization: the caller must hold a STAFF enrollment in the target exercise (never one with an account,
         // so a staff session can never cross into the participant world). Rejecting an unassigned exercise is the
         // crux of this endpoint (COR-005) — it fails closed. The read is cross-exercise (the target is not the
@@ -206,6 +218,7 @@ public sealed class StaffAssignmentService
         // exercise was just resolved INSIDE the caller's own organization, so this never reaches another customer.
         var assignment = await _dbContext.Enrollments
             .IgnoreQueryFilters()
+            .Active()
             .AsNoTracking()
             .Where(EnrollmentRoles.IsStaffEnrollment)
             .FirstOrDefaultAsync(a => a.PersonId == current.StaffUserId && a.ExerciseId == exerciseId, cancellationToken);
@@ -232,6 +245,18 @@ public sealed class StaffAssignmentService
         // a session id that is not the caller's own staff session — never mutate someone else's / a non-staff row.
         if (session.StaffUserId != current.StaffUserId ||
             !string.Equals(session.Kind, StaffSessionKind, StringComparison.Ordinal))
+        {
+            return SetActiveExerciseResult.Unauthenticated();
+        }
+
+        // S-002 (#858): re-checked UNDER the person lock. A sweep that committed while this request was in flight (a
+        // disable, a credential change) has revoked this session or disabled its person; re-binding it then would hand
+        // a dead session a fresh grant. Fail closed, as for any session that no longer authenticates.
+        var callerDisabled = await _dbContext.People
+            .AsNoTracking()
+            .InOrganization(exercise.OrganizationId)
+            .AnyAsync(p => p.Id == current.StaffUserId && p.DisabledAt != null, cancellationToken);
+        if (session.RevokedAt is not null || callerDisabled)
         {
             return SetActiveExerciseResult.Unauthenticated();
         }
@@ -270,6 +295,7 @@ public sealed class StaffAssignmentService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         // identity-auth-roles/15 (ADMIN-IDENTITY-MODEL §1.2, realtime scope): the switch MOVES the session's live hub
         // connections — out of the old exercise's groups now (no further old-exercise push reaches them), and closed so
@@ -288,6 +314,145 @@ public sealed class StaffAssignmentService
             IsLead = assignment.IsLead,
         });
     }
+
+    /// <summary>
+    /// Reads the caller's LIVE org-admin flag (identity-auth-roles/27): <c>true</c> when their person row in their own
+    /// organization holds the org-admin grant and is not disabled. Returns <c>null</c> when there is no authenticated
+    /// staff session (fail closed — the endpoint returns 401).
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The flag, or <c>null</c> when unauthenticated.</returns>
+    public async Task<bool?> GetIsOrgAdminAsync(CancellationToken cancellationToken = default)
+    {
+        var current = await _currentStaffSession.GetCurrentStaffSessionAsync(cancellationToken);
+        if (current is null)
+        {
+            return null;
+        }
+
+        var callerOrganizationId = await CallerOrganizationIdAsync(current.StaffUserId, cancellationToken);
+
+        // Bounded by the caller's own organization (fail closed: an unresolved tenant matches nothing, so the flag is
+        // false). Read live on every call, never from the session row, so a demote or disable shows at once.
+        return await _dbContext.People
+            .AsNoTracking()
+            .InOrganization(callerOrganizationId)
+            .AnyAsync(
+                p => p.Id == current.StaffUserId && p.DisabledAt == null && p.DeletedAt == null && p.OrgRole == Person.OrgAdminRole,
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the caller's staff session to ORG scope (identity-auth-roles/27): <see cref="Session.ExerciseId"/> null and
+    /// <see cref="Session.Role"/> <see cref="Person.OrgAdminRole"/>, with one <see cref="OrgAuditEvent"/> in the same unit
+    /// of work. The org-admin grant is re-checked UNDER the caller's person-row lock
+    /// (<see cref="PersonSessionLock.LockIfAuthorizedAsync"/>), so a demote or disable that committed first refuses it and
+    /// one that locks after sweeps the re-bound session. A session already at org scope is left as it is (still only after
+    /// the grant check). Fails CLOSED: nothing changes on any refusal.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The outcome the endpoint maps to 204 / 401 / 403.</returns>
+    public async Task<ReturnToOrgScopeOutcome> ReturnToOrgScopeAsync(CancellationToken cancellationToken = default)
+    {
+        var current = await _currentStaffSession.GetCurrentStaffSessionAsync(cancellationToken);
+        if (current is null)
+        {
+            return ReturnToOrgScopeOutcome.Unauthenticated;
+        }
+
+        if (await CallerOrganizationIdAsync(current.StaffUserId, cancellationToken) is not { } organizationId)
+        {
+            // The session names no staff human any more: it does not authenticate (fail closed).
+            return ReturnToOrgScopeOutcome.Unauthenticated;
+        }
+
+        // Like a switch, this re-binds a session, so it is serialized against every session sweep by the caller's ONE
+        // person row (see PersonSessionLock), locked only while the caller is enabled AND an org admin.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (!await PersonSessionLock.LockIfAuthorizedAsync(
+                _dbContext, current.StaffUserId, organizationId, requireOrgAdmin: true, cancellationToken))
+        {
+            return ReturnToOrgScopeOutcome.NotOrgAdmin;
+        }
+
+        // Session is unscoped; the caller's own row by the authenticated id, re-read under the lock.
+        var session = await _dbContext.Sessions
+            .FirstOrDefaultAsync(s => s.Id == current.SessionId, cancellationToken);
+
+        // Re-assert ownership and kind at the point of mutation (as the switch does), and refuse a session a sweep revoked
+        // while this request was in flight.
+        if (session is null
+            || session.StaffUserId != current.StaffUserId
+            || !string.Equals(session.Kind, StaffSessionKind, StringComparison.Ordinal)
+            || session.RevokedAt is not null)
+        {
+            return ReturnToOrgScopeOutcome.Unauthenticated;
+        }
+
+        // ORDERING (keep it): this check must stay AFTER the conditional lock above. Moved before it, a non-admin's
+        // org-scope probe would answer 204 without the grant check (an org-admin oracle, and a no-op that skips it).
+        if (session.ExerciseId is null)
+        {
+            // Already org scope: idempotent, nothing to change or audit.
+            return ReturnToOrgScopeOutcome.Ok;
+        }
+
+        var previousExerciseId = session.ExerciseId;
+        var now = DateTimeOffset.UtcNow;
+
+        // Satisfies CK_Sessions_ExerciseId_OrgAdminOnly: no exercise is an orgAdmin-only shape.
+        session.ExerciseId = null;
+        session.Role = Person.OrgAdminRole;
+        session.PersonId ??= current.StaffUserId;
+
+        _dbContext.OrgAuditEvents.Add(new OrgAuditEvent
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Kind = OrgScopeReturnAuditKind,
+            Outcome = OrgStaffLoginService.SuccessOutcome,
+            ActorPersonId = current.StaffUserId,
+            SubjectPersonId = current.StaffUserId,
+            ExerciseId = previousExerciseId,
+            Payload = "{}",
+            OccurredAt = now,
+        });
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        // As for a switch: drop the session's live hub connections out of the old exercise's groups (and close them; the
+        // hub refuses an org-scope session on reconnect), so no further push of that exercise reaches them.
+        if (_connectionRevoker is not null)
+        {
+            await _connectionRevoker.RevokeAsync([session.Id], cancellationToken);
+        }
+
+        return ReturnToOrgScopeOutcome.Ok;
+    }
+
+    /// <summary>The caller's own organization, from their staff row (server-side, never a client value).</summary>
+    private async Task<Guid?> CallerOrganizationIdAsync(Guid staffUserId, CancellationToken cancellationToken) =>
+        // org-scope-exempt(OwnIdentity): this reads the CALLER'S OWN staff row, by the id their server-issued session
+        // carries — it is how the caller's tenant is discovered, so it cannot itself be tenant-bound.
+        await _dbContext.StaffUsers
+            .AsNoTracking()
+            .Where(u => u.Id == staffUserId)
+            .Select(u => (Guid?)u.OrganizationId)
+            .FirstOrDefaultAsync(cancellationToken);
+}
+
+/// <summary>The outcome kind of a <see cref="StaffAssignmentService.ReturnToOrgScopeAsync"/> call.</summary>
+public enum ReturnToOrgScopeOutcome
+{
+    /// <summary>The session is now at org scope (or already was) — 204.</summary>
+    Ok,
+
+    /// <summary>No live staff session (or it is not the caller's, or revoked) — 401 (fail closed).</summary>
+    Unauthenticated,
+
+    /// <summary>The caller lacks the live org-admin grant, or is disabled — 403 <c>not-org-admin</c>.</summary>
+    NotOrgAdmin,
 }
 
 /// <summary>The outcome kind of a <see cref="StaffAssignmentService.SetActiveExerciseAsync"/> call.</summary>

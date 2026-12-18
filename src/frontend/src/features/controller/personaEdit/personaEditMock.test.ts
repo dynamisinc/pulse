@@ -144,17 +144,24 @@ describe('mock persona edit — merge-patch semantics (RFC 7396)', () => {
 })
 
 describe('mock persona edit — the server\'s exact 400 texts', () => {
-  it('immutable fields are loud: handle / kind / personaType / exerciseId', async () => {
-    for (const field of ['handle', 'kind', 'personaType', 'exerciseId']) {
+  it('immutable fields are loud: kind / personaType / exerciseId', async () => {
+    for (const field of ['kind', 'personaType', 'exerciseId']) {
       expect(await refusal(WATER, { [field]: 'x' })).toBe(`${field} cannot be changed.`)
     }
-    expect(await refusal(WATER, { handle: 'x' })).toBe('handle cannot be changed.')
+  })
+
+  it('a seeded persona\'s handle is a 409 with the contract text (persona create story, #55)', async () => {
+    const response = await raw(WATER, { handle: 'x' })
+    expect(response.status).toBe(409)
+    expect(response.data).toBe(
+      'This handle can no longer change: the persona has already been used.',
+    )
   })
 
   it('an unknown field (and the whole-persona echo) is a 400 naming the editable fields', async () => {
     const expected = (field: string) =>
       `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, `
-      + 'avatarMediaId, bannerMediaId, imitatesPersonaId.'
+      + 'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.'
     expect(await refusal(WATER, { nickname: 'x' })).toBe(expected('nickname'))
     expect(await refusal(WATER, { id: WATER })).toBe(expected('id'))
     expect(await refusal(WATER, { avatarUrl: '/x.svg' })).toBe(expected('avatarUrl'))
@@ -204,10 +211,10 @@ describe('mock persona edit — the server\'s exact 400 texts', () => {
     expect((await raw(WATER, 'null')).data).toBe(text)
   })
 
-  it('a body over 16384 bytes is a 400', async () => {
-    const response = await raw(WATER, { bio: 'x'.repeat(20000) })
+  it('a body over 65536 bytes is a 400', async () => {
+    const response = await raw(WATER, { bio: 'x'.repeat(70000) })
     expect(response.status).toBe(400)
-    expect(response.data).toBe('The request body must be at most 16384 bytes.')
+    expect(response.data).toBe('The request body must be at most 65536 bytes.')
   })
 
   it('exports the texts used above (so the UI tests can quote the same strings)', () => {

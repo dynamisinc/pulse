@@ -45,14 +45,17 @@ pwsh scripts/uat/Test-DemoReady.ps1 -Json                                       
    Then white noise goes off (`PUT /api/staff/noise`, checked) and the script waits until no noise post has landed
    for 10 s, so `Clear-DemoContent.ps1` (which archives posts older than the moment it starts) catches every one.
 2. `Reset-DemoState.ps1` (engine loop re-seed).
-3. `Clear-DemoContent.ps1` (old posts and MSEL-imported run-sheet items archived, stale drafts vetoed).
+3. `Clear-DemoContent.ps1` (old posts, MSEL-imported run-sheet items and news articles archived, stale drafts vetoed).
 4. `Seed-DemoContent.ps1 -RunSheet exceptMsel` (which sets pause tier `engine`, DF-38).
-5. `Test-DemoReady.ps1`.
+5. `Seed-DemoNews.ps1` (the news outlets and opening articles; see [News](#news-seed-demonewsps1)).
+6. `Test-DemoReady.ps1` (its check 12 is the news).
+
+`-SkipNews` leaves news out of all three: step 3 gets `-KeepNews`, step 5 is not run, step 6 gets `-SkipNews`.
 
 The transcript goes to `scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log` (git-ignored). No secret is ever passed on a
 command line or written to the log: step 1 and the pre-flight read the staff secret from `PULSE_STAFF_SECRET` or the
-App Setting (through your `az login`), and the seed asks for it with a hidden prompt when `PULSE_STAFF_SECRET` is not
-set; answer it in the same window. Needs `az login` and the SQL firewall rule (for `Clear-DemoContent.ps1`).
+App Setting (through your `az login`), and each seed (steps 4 and 5) asks for it with a hidden prompt when
+`PULSE_STAFF_SECRET` is not set; answer it in the same window. Needs `az login` and the SQL firewall rule (for `Clear-DemoContent.ps1`).
 
 **After story 18 an App Service restart no longer clears the pause tier or the scenario clock (DF-28).** They are
 persisted per exercise and come back on start, so a world left FROZEN stays frozen across a restart. The clean slate
@@ -69,7 +72,7 @@ cannot be loaded fails the pre-flight, with the pins, run-sheet, anchor and edit
 
 **Check 4 and the live AI.** By default check 4 expects the Fake provider (DF-38) and FAILS on a live one. When the
 demo runs the live AI on purpose (as on 10/20, AzureOpenAI), pass `-AllowLiveProvider` to `Test-DemoReady.ps1`, or to
-`Invoke-DemoReset.ps1`, which hands it to its step 5. Check 4 then PASSES on a live provider (AzureOpenAI or ClaudeFoundry), and WARNS if a live
+`Invoke-DemoReset.ps1`, which hands it to its step 6. Check 4 then PASSES on a live provider (AzureOpenAI or ClaudeFoundry), and WARNS if a live
 provider is configured but generation has been cut to Fake (the kill switch), because the live AI would not answer.
 
 ```text
@@ -229,6 +232,227 @@ deleted in the console, and never duplicates one. Pack shape (`docs/demo/pack/sc
               { "persona": "FulcoEM", "text": "…", "replyTo": { "item": "i01", "sequence": 1 } }] }  // a post of an EARLIER item
 ] }
 ```
+
+## News: `Seed-DemoNews.ps1`
+
+The news channel's demo content: the two skinned outlets (**Metro Desk 9**, skin `newsline7`; **The
+Courier-Ledger**, skin `courier-ledger`) and nine opening articles in the Fairhaven boil-water storyline, from
+[`docs/demo/pack/news-pack.json`](../../docs/demo/pack/news-pack.json) (`pulse.demonewspack.v1`). Change the
+articles **there**, never by editing UAT. The full behaviour is in `Get-Help scripts/uat/Seed-DemoNews.ps1 -Full`.
+
+| Key | Outlet / section | What it is for |
+|---|---|---|
+| `n01` | Courier-Ledger / Local | The Courier-Ledger's **featured lead** (rank 1): the advisory explainer |
+| `n02` | Metro Desk 9 / Traffic | Plain: the Elm Street closure |
+| `n03` | Courier-Ledger / Government | Published, then **corrected** (four jugs becomes two): shows a Correction note |
+| `n04` | Metro Desk 9 / Weather | Plain |
+| `n05` | Courier-Ledger / Business | Plain |
+| `n06` | Metro Desk 9 / Community | Published, then **retracted** (it repeated the lookalike's $5 claim): shows the retraction notice |
+| `n07` | Courier-Ledger / Opinion | Plain: the editorial on the lookalike account |
+| `n08` | Metro Desk 9 / Local | Metro Desk 9's **featured lead** (rank 2), with **breaking text**: crews isolate the break. The banner shows on the Metro Desk 9 home and on the article page |
+| `n09` | Metro Desk 9 / Local | Published, then **updated**: pressure returning, shows an Updated time |
+
+The articles describe the **opening state** only. The on-stage beats (the Mill Road break, the "do NOT boil" post)
+are not in them. They read consistently in any order: the main is isolated (`n08`) and only the later story
+(`n09`'s update) looks back on that.
+
+### 1. Turn the news channel on (once, by a planner)
+
+News is off for an exercise until someone enables it, and **only a planner can**: the save is
+`PUT /api/staff/exercise-settings`, which answers 403 to a controller or an evaluator. `controller1` cannot do it.
+No script does it either, on purpose: that PUT replaces every exercise setting at once, so the settings page (which
+reads them all first) is the safe way.
+
+1. Sign in at `https://pulse-uat.cobrasoftware.com/staff/login` as a **planner** of the demo exercise.
+2. Open **Exercise Settings** (`/staff/plan`), section **Channels**.
+3. Under **Enabled channels**, tick **News**. Leave the others as they are.
+4. **Save**.
+
+It stays on across resets. Until it is on, participants see no News and every news page answers 404; staff can
+still read and write news, so the seed works either way and only warns. `Test-DemoReady.ps1` check 12 fails
+until it is on.
+
+If the demo exercise has no planner login yet, add one first: an org admin invites the person (**People**, then
+**Invite person**) and assigns them as a planner of the demo exercise. See "Adding staff" in
+[`docs/OPERATE.md`](../../docs/OPERATE.md#adding-staff-invite-575b).
+
+### 2. Seed
+
+```powershell
+pwsh scripts/uat/Seed-DemoNews.ps1 -WhatIf          # checks the pack, prints the plan; NO network call, no sign-in
+pwsh scripts/uat/Seed-DemoNews.ps1                  # the seed, as controller1 (hidden secret prompt, or $env:PULSE_STAFF_SECRET)
+pwsh scripts/uat/Seed-DemoNews.ps1                  # again: writes nothing ("already in the pack's state")
+```
+
+It signs in as a **controller** (a planner or evaluator gets 403 on every write) and then:
+
+1. creates each pack outlet that is missing (`POST /api/outlets`), enabled, paired with `@MetroDesk9` when that
+   persona exists. An outlet that already exists is never edited. If one is disabled, or lacks a section an
+   article needs, the run stops before writing any article and says what to fix;
+2. for each article, in pack order: create the draft, publish (with empty options: **no paired social post and
+   no alert**), then the pack's revision, featured rank and retraction;
+3. reads every article back through the participant route.
+
+**Idempotent and resumable.** The server makes an article's slug from its headline and the client cannot set
+it, so an article is matched by **outlet + slug** (the headline's slug, or that slug with the server's `-2`,
+`-3` suffix). Each run reads the server first and does only what is missing. After a failure, run the same
+command again: it resumes and never writes an article twice. There is no `-Resume` switch because a re-run is
+the resume. A seeded article a person retracted or scheduled is left alone and reported. A featured rank a person
+changed on a seeded article is put back.
+
+**Only its own articles.** Every draft the seed creates carries a mark the staff page never sets and that
+survives later edits: `externalSource` = `pulse-demo-news` and an `externalRef` that starts with the pack key
+(`n03/<id>`; staff-only fields, never shown to participants). A live item with a pack article's slug is taken
+up only when it carries that mark for that key **and** still reads as the pack says (the pack's text or the
+pack's revised text, compared by their words, so the server's own tidying of spaces and markup is not taken
+for an edit). Otherwise the seed stops **that article** with a `FAIL`, names it, and writes nothing to it:
+
+- an article a person wrote under the same headline is never revised, re-ranked or retracted;
+- a draft the seed did not create is never published;
+- a seeded article a person edited since is left as they made it.
+
+What to do then: clear the news first (`Clear-DemoContent.ps1`, or the whole `Invoke-DemoReset.ps1`), or rename
+or delete that article in `/staff/content`, and run the seed again. In the reset flow the clear runs before the
+seed, so this only shows on a seed run by hand.
+
+**Why a separate script.** `Seed-DemoContent.ps1` may only call the API paths its stories list, and its tests
+compare that allowlist with the story files. News has its own routes, and its own pack, so it has its own script.
+
+**Scenario time and the order on the page.** The server stamps a publish with the scenario clock's time when
+the clock is running. With the clock stopped it uses the exercise's stored scenario time, **the same instant for
+every article** (wall-clock time only when the exercise has none). A demo reset leaves the clock stopped, and
+the client cannot backdate an article. So:
+
+- **The lead is fixed.** An outlet's page leads with its newest **featured** story, or with its newest story
+  when none is featured (`news/home/homeModel.ts`). The pack features exactly one article per outlet (`n01`,
+  `n08`), and the pack check refuses a pack that does not, so each page has the same lead whether or not the
+  clock ran. The pre-flight checks both.
+- **The order of the other stories is not.** They are listed newest first. Seeded with the clock stopped they
+  all carry one time and the server breaks the tie by item id: the order is stable from one read to the next,
+  but arbitrary, and different after each seed. The seed says so when it happens (`[INFO] ... tie-break`).
+- **For a natural newest-first order** (pack order, the last article newest), seed while the scenario clock is
+  running (the exercise started and not frozen): then run `Seed-DemoNews.ps1` by hand, after a
+  `Clear-DemoContent.ps1` if news is already there. The reset itself seeds with the clock stopped.
+- Every seeded article reads as published at seed time, while the opening feed reaches back six hours. Seed
+  news on the morning of the session.
+- Someone who features another story in an outlet changes its lead (the newest featured one leads). The
+  pre-flight then fails check 12 and says which story to unfeature.
+
+**The breaking banner shows on the outlet home and on the article page.** The home draws the banner of its
+**lead** story from that story's list row (`payload.breaking.text`; list rows carry `payload`, the same
+participant-safe projection the article read has: `src/frontend/src/features/news/README.md`, "Breaking on the
+home"). So the Metro Desk 9 home shows `n08`'s banner because `n08` is its lead, and the article page shows the
+same text. A breaking story that is not the lead shows its banner on its own page only; the section page has no
+banner by design. The pre-flight checks the text on the lead's list row and on its article read.
+
+**Lifecycle state.** The seed works in every state a reset can meet (`staged`, `live`, `paused`). The lifecycle
+gate covers a fixed list of participant routes; the staff content and outlet routes are not on it, and a staff
+session passes the gate on the routes that are. Nothing needs to be checked first.
+
+**Pack rules** (checked before anything is sent, with one line per problem): the server's own limits (headline
+300, dek 600, kicker 80, byline 160, breaking text 120, known payload keys and story types); body HTML of
+`p, br, strong, em, h2, h3, ul, ol, li, blockquote, cite` only, no attributes except
+`<blockquote class="pull-quote">`, properly nested, on one line, 3 to 6 paragraphs (the server strips anything
+else **silently**, so the pack refuses it instead; links, images and embedded posts are not allowed in the pack);
+an article's section must be one of its outlet's, exact case (the section page filters on it); unique keys and
+ranks; a slug of at most 70 characters that cannot be confused with another article's in the same outlet; a
+correction or update needs a note; a retracted article cannot be featured. No hero image: the pack carries none.
+
+### 3. Reset
+
+`Invoke-DemoReset.ps1` does it all (steps 3, 5 and 6 above). By hand:
+
+```powershell
+pwsh scripts/uat/Clear-DemoContent.ps1 -WhatIf      # counts: "News articles to archive (channel news, any status): N", by status
+pwsh scripts/uat/Clear-DemoContent.ps1              # archives posts, imported run-sheet items AND news; prints the undo command
+pwsh scripts/uat/Seed-DemoNews.ps1                  # seeds fresh copies
+pwsh scripts/uat/Clear-DemoContent.ps1 -KeepNews    # the old behaviour: news is not read or written
+```
+
+The clear archives **every** news article of the demo exercise created before it started, seeded or written by a
+person, whatever its status: one SQL `UPDATE` on `ContentItems`, scoped to the exercise id and `ChannelId = 'news'`,
+inside the same transaction as the posts, setting `DeletedAt` and bumping `Version` as the staff page's Delete does.
+Nothing is deleted. Outlets, and press, weather and portal content, are never touched. The restore manifest records
+the count, and `-RestoreManifest` puts back exactly the rows of that run.
+
+Good to know:
+
+- **Slugs move.** An archived article keeps its slug, so the fresh copy becomes `...-2`, then `...-3` after the
+  next reset. The seed and the pre-flight follow that. A bookmarked article link from before a reset answers
+  404; link to the outlet page (`/news/metro-desk-9`) in training material, not to an article.
+- **Open pages.** SQL sends no live push, so a news page that was open during the clear keeps its articles until
+  it is refreshed.
+- **A restore will not put old news over live news.** Before it restores news, `-RestoreManifest` counts the
+  news articles live in the exercise. If there are any (seeded or written since that clear), it restores the
+  posts, drafts and run-sheet items as always but **not** the news, and says so: two copies of each story, with
+  two leads, would be live, and the next seed would stop. To restore the news too, delete the live articles in
+  `/staff/content` (retract a published one first) and run the same restore again, or pass
+  `-RestoreNewsOverLive` to restore them beside the live ones. A restore that refused the news ends with
+  **exit code 2** and the line `RESTORE INCOMPLETE`, so it cannot be read as a clean restore; what it did
+  restore is committed.
+- **Alerts are not cleared.** An article a person published with "Raise alert" keeps its alert on the alert bar
+  after a clear, as it does after the staff page's Delete. Clear the alert from the console. The seed never
+  raises one.
+- A run-sheet item that publishes a news article is not looked for; delete it in the console if it pointed at
+  an archived one.
+- **The news SQL has not yet run against a real SQL Server.** It is pinned in the tests against a mock. Run
+  `Clear-DemoContent.ps1 -WhatIf` first on UAT: it runs only the two `SELECT`s and shows the counts.
+
+### 4. Check
+
+```powershell
+pwsh scripts/uat/Test-DemoReady.ps1                 # check 12 is the news
+pwsh scripts/uat/Test-DemoReady.ps1 -SkipNews       # a demo without news
+```
+
+```text
+  [PASS] 12. News channel — expected news enabled for participants; got enabled
+  [PASS] 12. News outlets — expected 2 pack outlet(s) present and enabled (metro-desk-9, courier-ledger); got all 2
+  [PASS] 12. News articles — expected at least 8 published pack article(s), each the seed's own; got 8, each with the seed's mark (8 published in all across the pack's outlets)
+  [PASS] 12. News lead — expected each outlet's page to lead with its one featured pack article (metro-desk-9: n08; courier-ledger: n01); got metro-desk-9 leads with n08, with its breaking text on the page's row and on the article; courier-ledger leads with n01
+  [PASS] 12. News article details — expected the pack's correction, update and breaking text on the participant read (n03, n08, n09); got n03 correction, n08 breaking, n09 update
+  [PASS] 12. News retraction — expected a retraction notice, without the story, for n06; got state retracted for n06
+```
+
+Every line is read-only (`GET`). A `FAIL` says what to do: enable news as a planner, or run `Seed-DemoNews.ps1`.
+"News lead" picks each outlet's lead the way the page does (the outlet's list, newest first; the first story
+marked featured), so it passes or fails the same whether the clock ran during the seed or not. For a lead with
+breaking text it reads the text from that list row, which is what the page draws its banner from.
+
+**Only the seed's own articles count.** A pack article is matched by outlet and slug, and the staff item with
+the same id must carry the seed's mark for that key (`externalSource` = `pulse-demo-news`, `externalRef` =
+`<key>/...`; `GET /api/content-items?channel=news`, a staff-only read). An article a person wrote under a pack
+headline has no mark: "News articles" then fails and names it, as the seed does. The retracted article and both
+leads must carry the mark too.
+
+### 5. Manual smoke test (about 10 minutes)
+
+Do this once on UAT after the first seed, and again after any deploy that touches news. Use two browsers (or one
+normal and one private window): a **controller** in one, a **participant** in the other. Write a throwaway
+article; do not edit the seeded ones.
+
+| # | Controller: `/staff/content` ("Channel content") | Participant should see |
+|---|---|---|
+| 1 | Sign in at `/staff/login` as `controller1`. Open **Channel content**. The list shows the nine seeded articles with their status (eight published, one retracted). | Sign in at `/login`. **News** is in the channel navigation. `/news/metro-desk-9` shows the Metro Desk 9 look with "Crews isolate Elm Street break" leading and its **breaking banner** ("Boil water advisory in effect for Fairhaven Zones 2, 3 and 4"); open that story: its page shows the same banner. `/news/courier-ledger` shows the newspaper look with the boil water advisory story leading. The other stories may be in any order when the seed ran with the clock stopped. |
+| 2 | **New article**. Outlet **The Courier-Ledger**, Category **Local**, Headline `Smoke test: library opens a water refill table`, a Dek, a Byline name, three short paragraphs of body. **Save draft**. | Nothing yet: a draft is not on `/news/courier-ledger`. |
+| 3 | **Preview**. | (Controller only.) The preview shows the article in the outlet's own look, not the staff look. |
+| 4 | **Publish now**, and confirm. Leave "Raise alert" and "Post from the outlet's account" off. | The article appears in the list on `/news/courier-ledger` (within a few seconds if the page is open, or on refresh) and under its **Local** section. The boil water advisory story still leads: it is featured. The article's own page shows the headline, dek, byline and a scenario time, and no "Updated" time. |
+| 5 | Change a fact in the body. **Revise**, choose **Correction**, type a note (`An earlier version gave the wrong room.`), **Publish revision**. | The article shows the new text, an **Updated** time, and a **Correction** note with your sentence and its time. (With the scenario clock stopped these times can equal the published time.) |
+| 6 | Type `Refill table open until 8 PM` in **Breaking banner text**. **Revise**, choose **Update** with a short note, **Publish revision**. | The article's page shows the **breaking banner** with exactly that text. `/news/courier-ledger` shows no banner yet: there the banner is the lead story's, and your article is not the lead. |
+| 7 | **Featured rank**: type `1`, **Set rank**. | Two stories are now featured on `/news/courier-ledger`, and the newest featured one leads. With the scenario clock **running**, that is your article, and its banner now shows on the outlet page too. With the clock **stopped**, both carry the same time and either may lead (with the banner only if yours does); that is expected, not a bug. |
+| 8 | **Unfeature**. | The boil water advisory story leads again, whatever the clock, and the outlet page shows no banner. |
+| 9 | **Retract**, type `RETRACT`, confirm. | The article page now shows **"This story is no longer available"** with a withdrawal notice and the time. The headline and body are gone. It is no longer on the outlet page or its section. |
+| 10 | **Delete** the test article (so the next seed and pre-flight see only pack articles). | Its link answers the not-found page. |
+| 11 | Sign out. As a **planner**, untick **News** in Exercise Settings and save; then tick it again and save. | While it is off: News leaves the navigation and `/news` answers not found. Back on: everything returns. |
+
+If step 1 shows no **News** for the participant, the channel is not enabled (section 1). If the outlet pages are
+empty, run the seed. If a step shows the default staff look on a participant page, or a wall-clock time, that is
+a bug: note the page and the step.
+
+Tests: `Invoke-Pester scripts/uat/Seed-DemoNews.Tests.ps1 -Output Detailed` (no network; an in-memory fake that
+makes slugs, keeps archived slugs taken, bumps versions and answers 409 on a stale one, as the server does). The
+news parts of the other scripts are in `Clear-DemoContent.Tests.ps1` (second `Describe`), `Test-DemoReady.Tests.ps1`
+(`Check 12: news`) and `Invoke-DemoReset.Tests.ps1`.
 
 ## Pins, white noise, media marking and `-RunSheet` (demo-feedback S1, #510)
 

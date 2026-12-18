@@ -1,5 +1,9 @@
 # Evaluator Dashboard (D6)
 
+> **Mock/dev builds only.** This dashboard runs on canned data. `buildStaffRouteRegistry` leaves
+> it out of non-mock builds (no launcher entry; `/staff/evaluate` redirects to the console), and
+> it is nobody's default: evaluators land on the read-only controller console.
+
 Staff surface — COBRA theme, dense-on-purpose, desktop-first. **Never** apply participant
 skins to this surface's own chrome; the one place participant styling legitimately appears is
 `ParticipantStageFrame`, a *read-only reproduction* of the Portal/Pulse participant stage used

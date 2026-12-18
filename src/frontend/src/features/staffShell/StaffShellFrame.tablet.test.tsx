@@ -42,7 +42,8 @@ import { engineUsageStore } from '@/features/controller/engine/hooks/useEngineUs
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
-  return { ...actual, useExerciseContext: vi.fn(actual.useExerciseContext) }
+  const { withExerciseScope } = await import('@/core/exerciseContext/mockScope.testUtils')
+  return withExerciseScope({ ...actual, useExerciseContext: vi.fn(actual.useExerciseContext) })
 })
 vi.mock('./participantAdminMocks', () => ({
   useParticipantAdminRoster: vi.fn(),

@@ -91,6 +91,7 @@ describe('RosterRowActions — which buttons', () => {
       'Reissue link for Dana Whitfield',
       'Revoke link for Dana Whitfield',
       'Disable Dana Whitfield',
+      'Reset link for Dana Whitfield', // #576: the credential action
     ])
   })
 

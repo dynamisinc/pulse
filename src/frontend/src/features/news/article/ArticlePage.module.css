@@ -1,0 +1,95 @@
+/*
+ * features/news/article/ArticlePage.module.css
+ * Story 04. The page frame: skip link, main and discussion footer. Skin variables only.
+ * No `overflow-x` clipping is used to hide overflow; the grid's `minmax(0, ...)` tracks
+ * are what prevent horizontal scroll at 320px.
+ */
+
+.page {
+  min-width: 0;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+}
+
+/*
+ * Visually hidden until focused (the standard clip pattern), NOT moved off-screen with an
+ * offset: an offset is relative to wherever the page sits in the shell, and below the
+ * classification banner and channel nav it drew the unfocused link over the nav. Hidden, it
+ * stays in the normal flow at the top of the page (still the first focusable element); focused,
+ * it is a normal visible block at the top of the page, inside it, so it never overlaps the
+ * shell's nav. 44px target and a visible outline.
+ */
+.skip {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip:focus,
+.skip:focus-visible {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 12px 16px;
+  min-height: 44px;
+  box-sizing: border-box;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  background: var(--pulse-skin-text, #1c1c1c);
+  color: var(--pulse-skin-bg, #ffffff);
+  font-weight: 700;
+  outline: 3px solid var(--pulse-skin-accent, #1f4e79);
+  outline-offset: -3px;
+}
+
+.main {
+  display: block;
+  min-width: 0;
+}
+
+.main:focus {
+  outline: none;
+}
+
+.footer {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 16px calc(var(--pulse-skin-space, 8px) * 4);
+  box-sizing: border-box;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+@media (min-width: 768px) {
+  .footer {
+    max-width: calc(680px + 48px);
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+.footerInner {
+  min-width: 0;
+}
+
+/* With a rail the footer shares the body's column: the 680px measure at the well's left edge. */
+@media (min-width: 1116px) {
+  .footer[data-rail='true'] {
+    max-width: 1140px;
+  }
+
+  .footer[data-rail='true'] .footerInner {
+    max-width: 680px;
+  }
+}

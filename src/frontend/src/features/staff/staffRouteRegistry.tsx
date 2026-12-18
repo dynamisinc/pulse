@@ -50,20 +50,29 @@
  */
 
 import {
+  faAddressBook, // #574
   faClipboardCheck,
   faFilePdf,
   faFolderOpen,
   faGear,
+  faIdCard,
+  faMapLocationDot, // weather 13
+  faNewspaper,
   faSliders,
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import type { StaffRouteRegistry } from '@/features/app-shell'
 import { ControllerConsoleRoute } from '@/features/controller'
+import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
 import { ExerciseReportPage } from '@/features/controller/report'
 import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
+import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
 import { ParticipantAdminSurface } from '@/features/participantAdmin'
+import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLibrary'
 import { PlannerWorkspaceRoute } from '@/features/planner'
+import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
+import { USE_MOCK_DATA } from '@/core/config/mockData'
 
 /**
  * The declared staff surfaces, in launcher/registry order.
@@ -95,7 +104,8 @@ const REGISTRY_TABLE = [
     element: <ControllerConsoleRoute />,
     // Seam S-3 (demo-feedback DF-14): evaluators may open the console READ-ONLY. Story 11's
     // `useCanControl()` removes every write control for them; the console is still nobody's
-    // home page but the controller's (the evaluator keeps `/staff/evaluate`). The API lets an
+    // home page for the controller AND the evaluator: the read-only console is the evaluator's
+    // real tool (the mock Evaluator Dashboard is dev/mock-only). The API lets an
     // evaluator read every console endpoint; the server enforces every write through the
     // role-matrix filters (`Features/Identity/RoleMatrix/*`, `LeadControllerRaiseFilter`,
     // write-time lead checks), and the UI gates only mirror it.
@@ -103,18 +113,19 @@ const REGISTRY_TABLE = [
     // post/pin in build; every controller-only and lead-only control is gated by `can()` and fails
     // closed, and the server role matrix refuses those routes for planners.
     allowedRoles: ['controller', 'evaluator', 'planner'],
-    isDefaultFor: ['controller'],
+    isDefaultFor: ['controller', 'evaluator'],
     group: 'conduct',
     description: 'Drive the simulated world: personas, injects, steering and the review queue.',
   },
   {
+    // MOCK-ONLY (see MOCK_ONLY_ROUTE_IDS): canned data, notes lost on reload. Nobody's home page;
+    // the evaluator lands on the read-only console. Absent from non-mock builds.
     id: 'evaluator-dashboard',
     path: '/staff/evaluate',
     label: 'Evaluator Dashboard',
     icon: faClipboardCheck,
     element: <EvaluatorDashboardRoute />,
     allowedRoles: ['evaluator'],
-    isDefaultFor: ['evaluator'],
     group: 'evaluate',
     description: 'Observe and score the exercise: annotations, expected actions and AAR export.',
   },
@@ -184,10 +195,87 @@ const REGISTRY_TABLE = [
     group: 'conduct',
     description: 'A printable record of the posts, metrics and charts, to save as a PDF.',
   },
+  {
+    // SURFACE #7 (channels-foundation 17, #713): staff authoring for channel content (news, press,
+    // weather). Its id, path, label, roles, group and description come from the feature's
+    // `CONTENT_AUTHORING_ROUTE`, because the run sheet's Preview link builds its URL from the same
+    // object: `channel-content` at `/staff/content`, group `conduct`.
+    //
+    // `allowedRoles` (controller, evaluator, planner) mirrors the server's READ gate for
+    // `/api/content-items*` (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the
+    // exercise). Every mutation is controller-only on the server
+    // (`EngineCockpitControllerRoleFilter`); the page shows no mutating control without
+    // `useCanControl()`, so evaluators and planners get the list and the preview. An org admin is
+    // not assigned to an exercise and would get a 403, so the surface is not offered. Nobody's
+    // home page.
+    ...CONTENT_AUTHORING_ROUTE,
+    icon: faNewspaper,
+    element: <ContentAuthoringRoute />,
+  },
+  {
+    // SURFACE #8 (weather 13, #764): the exercise's weather zones (named counties and cities a
+    // product or forecast is issued for). An exercise starts with none, and the product and
+    // forecast editors cannot author without one; their "Add a zone first" prompt opens the same
+    // panel in a dialog. `allowedRoles` mirrors the server's READ gate for
+    // `GET /api/weather/zones/staff`
+    // (`EngineCockpitStaffAuthorizationFilter`: any staff assigned to the exercise). Every write is
+    // controller-only on the server (`EngineCockpitControllerRoleFilter`) and the panel shows no
+    // mutating control without `useCanControl()`. Nobody's home page.
+    id: 'weather-zones',
+    path: '/staff/weather-zones',
+    label: 'Weather Zones',
+    icon: faMapLocationDot,
+    element: <WeatherZoneAdminRoute />,
+    allowedRoles: ['controller', 'evaluator', 'planner'],
+    group: 'conduct',
+    description: 'Add, rename, reorder and remove the zones weather products are issued for.',
+  },
+  { // #574 org people directory (org admin only)
+    id: 'org-people-directory',
+    path: '/staff/people',
+    label: 'People',
+    icon: faAddressBook,
+    element: <OrgDirectoryRoute />,
+    allowedRoles: ['orgAdmin'],
+    group: 'administer',
+    description: 'See your organization\'s people, grant org admin, disable and reset passwords.',
+  },
+  {
+    // SURFACE #9 (persona-management 01, #53): the org's persona-template library. READ is any
+    // live staff session of the org, so every staff role (and org admin) may open it; WRITE
+    // (create / edit / clone / archive / restore) is an org admin or a planner assigned to any
+    // exercise of the org, enforced by the server (the page offers the controls per
+    // `useCanWriteLibrary` and shows the 403 as copy). Nobody's home page.
+    id: 'persona-library',
+    path: PERSONA_LIBRARY_PATH,
+    label: 'Persona Library',
+    icon: faIdCard,
+    element: <PersonaLibraryRoute />,
+    allowedRoles: ['planner', 'controller', 'evaluator', 'orgAdmin'],
+    group: 'administer',
+    description: 'Reusable persona templates: create, edit, clone and archive the accounts you cast.',
+  },
 ] as const satisfies StaffRouteRegistry
 
 /** The literal ids in the registry — usable as a telemetry/launcher key type. */
 export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
 
-/** The registry as consumers see it: the widened contract type. */
-export const STAFF_ROUTE_REGISTRY: StaffRouteRegistry = REGISTRY_TABLE
+/**
+ * Surfaces that run on canned data only. They are declared above like any other entry but are
+ * left out of a real (non-mock) build, so the launcher never offers them and a typed URL falls
+ * through to the unknown-path redirect to the role's default surface.
+ */
+const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
+
+/** The registry for a build: every entry in mock mode, minus the mock-only ones otherwise. */
+export function buildStaffRouteRegistry(useMockData: boolean): StaffRouteRegistry {
+  return useMockData
+    ? REGISTRY_TABLE
+    : REGISTRY_TABLE.filter(entry => !MOCK_ONLY_ROUTE_IDS.includes(entry.id))
+}
+
+/**
+ * The registry as consumers see it: the widened contract type. BUILD-DEPENDENT: it is
+ * `buildStaffRouteRegistry(USE_MOCK_DATA)`, so mock-only surfaces exist in mock/dev builds only.
+ */
+export const STAFF_ROUTE_REGISTRY: StaffRouteRegistry = buildStaffRouteRegistry(USE_MOCK_DATA)

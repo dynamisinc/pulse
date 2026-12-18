@@ -77,6 +77,9 @@ namespace Pulse.WebApi.Data.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<DateTimeOffset?>("TemporaryPasswordExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -414,6 +417,64 @@ namespace Pulse.WebApi.Data.Migrations
                     b.ToTable("ContentItemRevisions");
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.CredentialToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("IssuedByPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("IssuedByPersonId");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("PersonId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("CredentialTokens", t =>
+                        {
+                            t.HasCheckConstraint("CK_CredentialTokens_OneSubject", "([PersonId] IS NOT NULL AND [AccountId] IS NULL) OR ([PersonId] IS NULL AND [AccountId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_CredentialTokens_Purpose", "[Purpose] IN ('invite', 'reset')");
+                        });
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.EngineReviewItemEntity", b =>
                 {
                     b.Property<Guid>("DraftId")
@@ -469,6 +530,9 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("ExerciseId")
                         .HasColumnType("uniqueidentifier");
 
@@ -496,14 +560,18 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.HasIndex("ExerciseId", "PersonId")
                         .IsUnique()
-                        .HasFilter("[PersonId] IS NOT NULL");
+                        .HasFilter("[PersonId] IS NOT NULL AND [DeletedAt] IS NULL");
 
                     b.HasIndex(new[] { "ExerciseId" }, "IX_Enrollments_ExerciseId_Lead")
                         .IsUnique()
-                        .HasFilter("[IsLead] = 1");
+                        .HasFilter("[IsLead] = 1 AND [DeletedAt] IS NULL");
 
                     b.ToTable("Enrollments", t =>
                         {
+                            t.HasCheckConstraint("CK_Enrollments_DeletedAt_NotLead", "[DeletedAt] IS NULL OR [IsLead] = 0");
+
+                            t.HasCheckConstraint("CK_Enrollments_DeletedAt_StaffOnly", "[DeletedAt] IS NULL OR [Role] IN ('planner', 'controller', 'evaluator')");
+
                             t.HasCheckConstraint("CK_Enrollments_IsLead_ControllerOnly", "[IsLead] = 0 OR [Role] = 'controller'");
 
                             t.HasCheckConstraint("CK_Enrollments_PersonaId_ParticipantRolesOnly", "[PersonaId] IS NULL OR [Role] IN ('participant', 'pio')");
@@ -624,6 +692,11 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<DateTimeOffset?>("ScheduledStartAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<int>("SignInMethods")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(7);
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -657,7 +730,10 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.HasIndex("OrganizationId");
 
-                    b.ToTable("Exercises");
+                    b.ToTable("Exercises", t =>
+                        {
+                            t.HasCheckConstraint("CK_Exercises_SignInMethods", "[SignInMethods] >= 0 AND [SignInMethods] <= 7");
+                        });
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.ExerciseDayWord", b =>
@@ -1088,6 +1164,9 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<Guid?>("PosterMediaAssetId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("UploadedByAccountId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("UploadedByHumanId")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -1104,6 +1183,8 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasIndex("ExerciseId");
 
                     b.HasIndex("PosterMediaAssetId");
+
+                    b.HasIndex("UploadedByAccountId");
 
                     b.ToTable("MediaAssets");
                 });
@@ -1216,6 +1297,54 @@ namespace Pulse.WebApi.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Organizations");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.OrganizationMediaAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BlobName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<Guid>("UploadedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BlobName")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("OrganizationMediaAssets");
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Outlet", b =>
@@ -1352,7 +1481,14 @@ namespace Pulse.WebApi.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AvatarBlobName")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset?>("DisabledAt")
@@ -1409,6 +1545,9 @@ namespace Pulse.WebApi.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("AudienceBand")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1424,6 +1563,10 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<Guid?>("AvatarMediaId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Backstory")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<Guid?>("BannerMediaId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1435,6 +1578,9 @@ namespace Pulse.WebApi.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
+
+                    b.Property<Guid?>("CreatedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
@@ -1477,6 +1623,10 @@ namespace Pulse.WebApi.Data.Migrations
                     b.Property<bool>("Verified")
                         .HasColumnType("bit");
 
+                    b.Property<string>("VoiceNotes")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AvatarMediaId");
@@ -1491,10 +1641,99 @@ namespace Pulse.WebApi.Data.Migrations
                     b.ToTable("Personas");
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCast", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("PersonaCasts");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCastMember", b =>
+                {
+                    b.Property<Guid>("CastId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PersonaTemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.HasKey("CastId", "PersonaTemplateId");
+
+                    b.HasIndex("PersonaTemplateId");
+
+                    b.ToTable("PersonaCastMembers");
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaTemplate", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("AudienceBand")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("nano");
+
+                    b.Property<string>("AvatarLibraryId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid?>("AvatarOrganizationMediaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Backstory")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("Bio")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<Guid?>("CreatedByStaffUserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("DisplayName")
@@ -1503,16 +1742,54 @@ namespace Pulse.WebApi.Data.Migrations
 
                     b.Property<string>("Handle")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("human");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("PersonaType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .HasDefaultValue("citizen");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<bool>("Verified")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("VoiceNotes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)")
+                        .HasDefaultValue("(none yet)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("AvatarOrganizationMediaId");
 
                     b.HasIndex("OrganizationId");
 
-                    b.ToTable("PersonaTemplates");
+                    b.HasIndex("OrganizationId", "Handle")
+                        .IsUnique();
+
+                    b.ToTable("PersonaTemplates", t =>
+                        {
+                            t.HasCheckConstraint("CK_PersonaTemplates_OneAvatarSource", "[AvatarLibraryId] IS NULL OR [AvatarOrganizationMediaId] IS NULL");
+                        });
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.PortalConfig", b =>
@@ -2152,6 +2429,30 @@ namespace Pulse.WebApi.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.CredentialToken", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pulse.WebApi.Data.Entities.Person", null)
+                        .WithMany()
+                        .HasForeignKey("IssuedByPersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pulse.WebApi.Data.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pulse.WebApi.Data.Entities.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.EngineReviewItemEntity", b =>
                 {
                     b.OwnsMany("Pulse.WebApi.Data.Entities.EngineReviewDraftPost", "Posts", b1 =>
@@ -2270,6 +2571,11 @@ namespace Pulse.WebApi.Data.Migrations
                         .WithMany()
                         .HasForeignKey("PosterMediaAssetId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pulse.WebApi.Data.Entities.Account", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedByAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.Outlet", b =>
@@ -2297,6 +2603,29 @@ namespace Pulse.WebApi.Data.Migrations
                     b.HasOne("Pulse.WebApi.Data.Entities.MediaAsset", null)
                         .WithMany()
                         .HasForeignKey("BannerMediaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCastMember", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.PersonaCast", null)
+                        .WithMany("Members")
+                        .HasForeignKey("CastId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pulse.WebApi.Data.Entities.PersonaTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaTemplate", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.OrganizationMediaAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AvatarOrganizationMediaId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -2437,6 +2766,11 @@ namespace Pulse.WebApi.Data.Migrations
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.InjectItem", b =>
                 {
                     b.Navigation("Posts");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCast", b =>
+                {
+                    b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
         }
