@@ -19,6 +19,10 @@ import type { StaffOutletDto } from '../../types'
 
 installProseMirrorPolyfills()
 
+// Independent of the demo switch (#936): these tests need the Press channel offered.
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
+
 vi.mock('@/features/controller/access/useCanControl', () => ({
   useCanControl: () => true,
   useCanEditContent: () => true,
