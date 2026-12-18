@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -199,7 +200,8 @@ public sealed partial class ReleasePublishService
             return Invalid(crossPostError);
         }
 
-        if (await StateOrVersionConflictAsync(release, ContentTransitions.Publish, version, cancellationToken) is { } conflict)
+        var check = await TrackedCheckAsync(release, ContentTransitions.Publish, version, cancellationToken);
+        if (check.Refusal is { } conflict)
         {
             return conflict;
         }
@@ -209,7 +211,12 @@ public sealed partial class ReleasePublishService
             return held;
         }
 
-        var options = Options(request.CrossPost, release.Item.Headline);
+        if (await StillTrackedAsync(check.Item!, version, cancellationToken) is { } lost)
+        {
+            return lost;
+        }
+
+        var options = Options(request.CrossPost, check.Item!.Headline);
         var result = await _funnel.PublishAsync(release.Item.Id, options, Caller(humanId), cancellationToken);
         if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } published)
         {
@@ -270,7 +277,8 @@ public sealed partial class ReleasePublishService
             return Invalid(ScenarioTimePastMessage);
         }
 
-        if (await StateOrVersionConflictAsync(release, ContentTransitions.Schedule, version, cancellationToken) is { } conflict)
+        var check = await TrackedCheckAsync(release, ContentTransitions.Schedule, version, cancellationToken);
+        if (check.Refusal is { } conflict)
         {
             return conflict;
         }
@@ -280,7 +288,12 @@ public sealed partial class ReleasePublishService
             return held;
         }
 
-        var options = Options(request.CrossPost, release.Item.Headline);
+        if (await StillTrackedAsync(check.Item!, version, cancellationToken) is { } lost)
+        {
+            return lost;
+        }
+
+        var options = Options(request.CrossPost, check.Item!.Headline);
         var caller = Caller(humanId);
 
         // One transaction around the funnel's schedule and the embargo event (relational only: the EF in-memory test
@@ -347,13 +360,14 @@ public sealed partial class ReleasePublishService
             return Invalid(VersionRequiredMessage);
         }
 
-        if (await StateOrVersionConflictAsync(release, ContentTransitions.Unschedule, version, cancellationToken) is { } conflict)
+        var check = await TrackedCheckAsync(release, ContentTransitions.Unschedule, version, cancellationToken);
+        if (check.Refusal is { } conflict)
         {
             return conflict;
         }
 
         var exerciseId = release.Item.ExerciseId;
-        var embargo = release.Item.ScheduledScenarioTime ?? release.Item.CreatedScenarioTime;
+        var embargo = check.Item!.ScheduledScenarioTime ?? check.Item.CreatedScenarioTime;
         var caller = Caller(humanId);
 
         await using var transaction = _dbContext.Database.IsRelational()
@@ -426,7 +440,8 @@ public sealed partial class ReleasePublishService
 
         if (ContentTransitions.TargetOf(ContentTransitions.Revise, release.Item.Status) is null)
         {
-            return await ConflictAsync(release, ContentTransitions.IllegalMessage(ContentTransitions.Revise, release.Item.Status), cancellationToken);
+            return await ConflictAsync(
+                release.Item, ContentTransitions.IllegalMessage(ContentTransitions.Revise, release.Item.Status), cancellationToken);
         }
 
         var prepared = await _authors.PrepareEditAsync(humanId, release, fields, cancellationToken);
@@ -587,22 +602,68 @@ public sealed partial class ReleasePublishService
             : (release, null);
     }
 
-    /// <summary>409 for an illegal transition (FC-1), then for a stale version, both with the release as it is now.</summary>
-    private async Task<ReleasePublishResult<ReleaseActionResultDto>?> StateOrVersionConflictAsync(
+    /// <summary>
+    /// Loads the release TRACKED on the scoped context the funnel shares, then answers 409 for an illegal transition (FC-1)
+    /// and for a stale version, both with the release as it is now (Gate-1 W-1).
+    /// </summary>
+    /// <remarks>
+    /// The funnel's own load (<c>LoadForActionAsync</c>) is a tracked query on the same context, so EF identity resolution
+    /// hands it THIS instance, with the values (and the <c>Version</c> concurrency token) read here, never re-read. A save
+    /// by anyone else that commits after this check (an org-mate's autosave during the approval gate) therefore fails the
+    /// funnel's <c>SaveChanges</c> on the token, which the funnel answers as a conflict: the version the human confirmed is
+    /// the only version that can go out.
+    /// </remarks>
+    private async Task<(ContentItem? Item, ReleasePublishResult<ReleaseActionResultDto>? Refusal)> TrackedCheckAsync(
         ResolvedRelease release, string action, int version, CancellationToken cancellationToken)
     {
-        if (ContentTransitions.TargetOf(action, release.Item.Status) is null)
+        var item = await TrackedAsync(release.Item.Id, release.Item.ExerciseId, cancellationToken);
+        if (item is null)
         {
-            return await ConflictAsync(release, ContentTransitions.IllegalMessage(action, release.Item.Status), cancellationToken);
+            return (null, ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound));
         }
 
-        return version != release.Item.Version ? await ConflictAsync(release, StaleVersionMessage, cancellationToken) : null;
+        if (ContentTransitions.TargetOf(action, item.Status) is null)
+        {
+            return (null, await ConflictAsync(item, ContentTransitions.IllegalMessage(action, item.Status), cancellationToken));
+        }
+
+        return version != item.Version
+            ? (null, await ConflictAsync(item, StaleVersionMessage, cancellationToken))
+            : (item, null);
     }
 
-    private async Task<ReleasePublishResult<ReleaseActionResultDto>> ConflictAsync(
-        ResolvedRelease release, string message, CancellationToken cancellationToken)
+    /// <summary>
+    /// After the approval gate: the checked instance must still be the tracked one (a gate that cleared the change tracker
+    /// would let the funnel re-read the row). If it was detached, the row is re-loaded tracked and re-checked; null when the
+    /// funnel will act on a checked instance.
+    /// </summary>
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>?> StillTrackedAsync(
+        ContentItem checkedItem, int version, CancellationToken cancellationToken)
     {
-        var current = await _authors.ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
+        if (_dbContext.Entry(checkedItem).State != EntityState.Detached)
+        {
+            return null;
+        }
+
+        var item = await TrackedAsync(checkedItem.Id, checkedItem.ExerciseId, cancellationToken);
+        if (item is null)
+        {
+            return ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound);
+        }
+
+        return item.Version != version ? await ConflictAsync(item, StaleVersionMessage, cancellationToken) : null;
+    }
+
+    /// <summary>The release row, TRACKED (the explicit exercise predicate restates the central filter).</summary>
+    private Task<ContentItem?> TrackedAsync(Guid id, Guid exerciseId, CancellationToken cancellationToken) =>
+        _dbContext.ContentItems.FirstOrDefaultAsync(
+            candidate => candidate.Id == id && candidate.ExerciseId == exerciseId && candidate.Kind == ChannelVocabulary.KindRelease,
+            cancellationToken);
+
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>> ConflictAsync(
+        ContentItem item, string message, CancellationToken cancellationToken)
+    {
+        var current = await _authors.ToAuthorAsync(await _projector.ToStaffAsync(item, cancellationToken), cancellationToken);
         return ReleasePublishResult.Conflict<ReleaseActionResultDto>(current, [message]);
     }
 
