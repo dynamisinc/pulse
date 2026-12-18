@@ -269,6 +269,10 @@ export function BodyEditor(
     item => toolIds.includes(item.id) && (item.inTable !== true || active.table),
   )
 
+  // The toolbar's one tab stop. `shown` shrinks when the cursor leaves a table, so the stored index
+  // is clamped: it must always name a button that exists.
+  const stopIndex = Math.min(activeIndex, Math.max(shown.length - 1, 0))
+
   const run = (id: string) => {
     // No `.focus()`: the selection survives in the editor, and focus stays on the toolbar so a
     // keyboard user can keep moving along it (the mouse path never leaves the editor, see
@@ -283,9 +287,11 @@ export function BodyEditor(
       case 'table': chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break
       case 'addRow': chain.addRowAfter().run(); break
       case 'addColumn': chain.addColumnAfter().run(); break
-      case 'deleteRow': chain.deleteRow().run(); break
-      case 'deleteColumn': chain.deleteColumn().run(); break
-      case 'deleteTable': chain.deleteTable().run(); break
+      // A delete can remove the button just pressed (the table tools only show inside a table), so
+      // focus goes back to the editor rather than to a button that has unmounted.
+      case 'deleteRow': chain.deleteRow().focus().run(); break
+      case 'deleteColumn': chain.deleteColumn().focus().run(); break
+      case 'deleteTable': chain.deleteTable().focus().run(); break
       case 'bulletList': chain.toggleBulletList().run(); break
       case 'orderedList': chain.toggleOrderedList().run(); break
       case 'blockquote': chain.toggleBlockquote().run(); break
@@ -352,7 +358,7 @@ export function BodyEditor(
                 aria-pressed={pressed}
                 aria-keyshortcuts={item.shortcut}
                 title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
-                tabIndex={index === activeIndex ? 0 : -1}
+                tabIndex={index === stopIndex ? 0 : -1}
                 data-testid={`body-tool-${item.id}`}
                 onFocus={() => setActiveIndex(index)}
                 onMouseDown={event => event.preventDefault()}

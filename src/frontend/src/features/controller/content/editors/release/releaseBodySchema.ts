@@ -8,22 +8,45 @@
  * server allows:
  *
  *   p, br, strong, em, ul, ol, li, blockquote (PLAIN: no pull quote, no cite), h2 h3 h4,
- *   a[href] (the article link rules), and tables: table, tr, th, td (colspan / rowspan).
+ *   a[href] (the article link rules), and tables: table, tbody, tr, th, td (colspan / rowspan).
  *   NOT in the schema: figure / pulse-post (media lives in the article), cite, caption, thead,
- *   tfoot, th[scope] (a pasted caption's text flows in as a paragraph; header-row grouping is
- *   rebuilt as plain rows, which the server accepts).
+ *   tfoot, th[scope]. A pasted caption becomes a data row (its text kept), and header-row grouping
+ *   is rebuilt as plain rows; the server accepts both.
  *
  * Like the article gate, pasted or loaded HTML is parsed THROUGH the schema, so a pasted Word table
  * stays a table and anything else (`style`, `class`, `<div>`, `<span>`, scripts) is not
  * represented; `editor.getHTML()` can emit only what is declared here. The server remains the
- * authority. Tiptap also writes a `<colgroup>` and a `style` on `<table>` (column widths); the
- * server strips both, and with no resizing no width is ever set.
+ * authority. Tiptap's stock table output carries a `<colgroup>`, a width `style` and a `colwidth`
+ * (which a pasted `<col width>` did set); this schema renders a bare `table > tbody` and drops
+ * column widths entirely, so nothing outside `rich-tables` is emitted.
  */
 
 import StarterKit from '@tiptap/starter-kit'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { Editor } from '@tiptap/react'
 import { ArticleLink, ReadOnlyGuard, emitBodyHtml } from '../../article/bodySchema'
+
+/** `table > tbody` with no attributes (no colgroup, no width style). */
+const BareTable = Table.extend({
+  renderHTML() {
+    return ['table', ['tbody', 0]]
+  },
+})
+
+/** Cell attributes: colspan / rowspan only. A column width is neither read nor written. */
+const noColwidth = {
+  colwidth: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
+}
+const BareHeader = TableHeader.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...noColwidth }
+  },
+})
+const BareCell = TableCell.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...noColwidth }
+  },
+})
 
 /** The full extension list for a release body. A fresh array each call. */
 export function releaseExtensions() {
@@ -39,10 +62,10 @@ export function releaseExtensions() {
       trailingNode: false,
     }),
     ArticleLink,
-    Table.configure({ resizable: false }),
+    BareTable.configure({ resizable: false }),
     TableRow,
-    TableHeader,
-    TableCell,
+    BareHeader,
+    BareCell,
     ReadOnlyGuard,
   ]
 }

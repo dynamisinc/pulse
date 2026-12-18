@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { act, fireEvent, render as rtlRender, screen } from '@testing-library/react'
+import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import { ThemeProvider } from '@mui/material/styles'
 import { cobraTheme } from '@/theme/cobraTheme'
 import type { Editor } from '@tiptap/react'
@@ -21,7 +21,7 @@ const render = (ui: ReactElement) => rtlRender(
 const RELEASE: BodyProfile = {
   extensions: releaseExtensions,
   toolbarLabel: 'Release body formatting',
-  tools: ['bold', 'h2', 'h3', 'h4', 'blockquote', 'link', 'table', 'addRow', 'undo'],
+  tools: ['bold', 'h2', 'h3', 'h4', 'blockquote', 'link', 'table', 'addRow', 'deleteTable', 'undo'],
 }
 
 describe('release body toolbar', () => {
@@ -63,6 +63,19 @@ describe('release body toolbar', () => {
     act(() => { (live as Editor | null)?.commands.insertContent('<p>x</p>') })
     expect(onHtmlChange).toHaveBeenCalled()
     expect(onHtmlChange.mock.calls.at(-1)?.[0]).toContain('<table')
+  })
+})
+
+describe('toolbar tab stop', () => {
+  it('keeps exactly one tab stop after the focused table tool is deleted with the table', async () => {
+    render(<BodyEditor profile={RELEASE} html="" readOnly={false} onHtmlChange={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Insert table' }))
+    const del = await screen.findByRole('button', { name: 'Delete table' })
+    act(() => { del.focus() })
+    fireEvent.click(del)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete table' })).toBeNull())
+    const stops = screen.getByRole('toolbar').querySelectorAll('button[tabindex="0"]')
+    expect(stops).toHaveLength(1)
   })
 })
 
