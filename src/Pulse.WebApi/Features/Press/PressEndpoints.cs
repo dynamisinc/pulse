@@ -61,7 +61,7 @@ public static class PressEndpoints
     public const string CrossPostPreviewRoute = "/api/press/releases/{id:guid}/crosspost-preview";
 
     /// <summary>
-    /// The request-body ceiling of the JSON release create / autosave (NFR-009), applied by endpoint routing to the
+    /// The request-body ceiling of the JSON release create / autosave / revise (NFR-009), applied by endpoint routing to the
     /// server's body-size feature before the JSON is read; Kestrel answers 413 above it. Sized from the funnel's raw body
     /// cap (<c>ContentPublishService.MaxRawBodyLength</c>, 400,000 characters): up to 3 UTF-8 bytes per character plus JSON
     /// escaping and the other fields, so a legal body always fits and an absurd one is never buffered. A body over the
@@ -206,7 +206,9 @@ public static class PressEndpoints
         writes.MapPost(PublishRoute, PublishAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapPost(ScheduleRoute, ScheduleAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapPost(UnscheduleRoute, UnscheduleAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
-        writes.MapPost(ReviseRoute, ReviseAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(ReviseRoute, ReviseAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
+            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapPost(CrossPostPreviewRoute, PreviewCrossPostAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
     }
 

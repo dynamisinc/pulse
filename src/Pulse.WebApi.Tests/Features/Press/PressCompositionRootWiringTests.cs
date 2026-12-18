@@ -90,11 +90,13 @@ public sealed class PressCompositionRootWiringTests
 
         var writes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText is PressEndpoints.ReleasesRoute or PressEndpoints.ReleaseRoute)
+            .Where(e => e.RoutePattern.RawText is PressEndpoints.ReleasesRoute or PressEndpoints.ReleaseRoute or PressEndpoints.ReviseRoute)
             .Where(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Any(m => m is "POST" or "PUT") == true)
             .ToList();
 
-        writes.Should().HaveCount(2);
+        // Create, autosave and story 05's revise (which carries the composer's full fields, Gate-1 W-3).
+        writes.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo(
+            [PressEndpoints.ReleasesRoute, PressEndpoints.ReleaseRoute, PressEndpoints.ReviseRoute]);
         writes.Should().AllSatisfy(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()!
             .MaxRequestBodySize.Should().Be(PressEndpoints.MaxReleaseRequestBodyBytes, "Kestrel answers 413 above it (NFR-009)"));
         PressEndpoints.MaxReleaseRequestBodyBytes.Should().BeGreaterThan(
