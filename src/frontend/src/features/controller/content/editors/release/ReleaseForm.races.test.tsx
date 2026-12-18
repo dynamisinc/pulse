@@ -14,7 +14,7 @@ import { blankDraft } from '../../draftModel'
 import { installProseMirrorPolyfills } from '../../article/articleTestSetup'
 import { AUTOSAVE_DELAY_MS } from '../../useDraftEditor'
 import { releaseReadiness } from './releaseModel'
-import { newsroomFor, setKnownOutlets, setReleaseBusy } from './releaseOutlets'
+import { isReleaseBusy, newsroomFor, setKnownOutlets, setReleaseBusy } from './releaseOutlets'
 import type { StaffOutletDto } from '../../types'
 
 installProseMirrorPolyfills()
@@ -171,14 +171,33 @@ describe('Publish while something is in flight (S-5)', () => {
   }, 10_000)
 })
 
+describe('the busy mark is per form instance', () => {
+  it('is not cleared by another instance unmounting', () => {
+    const first = Symbol('a')
+    const second = Symbol('b')
+    setReleaseBusy(second, true)
+    setReleaseBusy(first, false)
+    expect(isReleaseBusy()).toBe(true)
+    setReleaseBusy(second, false)
+    expect(isReleaseBusy()).toBe(false)
+  })
+})
+
 describe('a finished await while the form is locked (W-4)', () => {
-  // An open Publish dialog freezes the form (the shell holds the draft).
-  async function openPublishDialog() {
-    // Publish is refused while an upload / create runs (S-5), so clear that flag first: this test
-    // is about the form being locked, which the open dialog does.
-    setReleaseBusy(false)
-    fireEvent.click(screen.getByTestId('action-publish'))
-    await screen.findByTestId('publish-dialog')
+  // A conflict freezes the form the real way: someone else saves the item, then the controller's
+  // autosave is refused (409) and the shell holds the draft until it is resolved.
+  async function lockByConflict(item: Awaited<ReturnType<typeof setup>>['item']) {
+    await contentMock.update(item.id, {
+      ...blankDraft('release', item.outlet.id),
+      headline: 'Edited elsewhere',
+      payload: item.payload,
+      version: item.version,
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: /Headline/ }), { target: { value: 'Mine' } })
+    await waitFor(
+      () => expect(orgSelect().disabled).toBe(true),
+      { timeout: AUTOSAVE_DELAY_MS + 3000 },
+    )
   }
 
   it('says so when a PDF upload ends after the form was locked', async () => {
@@ -191,7 +210,7 @@ describe('a finished await while the form is locked (W-4)', () => {
     fireEvent.change(screen.getByTestId('release-pdf-input'), {
       target: { files: [new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })] },
     })
-    await openPublishDialog()
+    await lockByConflict(item)
     await act(async () => { upload.resolve({ mediaId: 'm2', fileName: 'p.pdf', sizeBytes: 4, url: '' }) })
     expect((await screen.findByTestId('release-pdf-error')).textContent).toMatch(/locked/)
   })
@@ -205,7 +224,7 @@ describe('a finished await while the form is locked (W-4)', () => {
     await waitFor(() => expect(within(orgSelect()).getAllByRole('option').length).toBeGreaterThan(1))
     fireEvent.change(screen.getByTestId('release-newsroom-org'), { target: { value: bare.id } })
     fireEvent.click(screen.getByTestId('release-newsroom-button'))
-    await openPublishDialog()
+    await lockByConflict(item)
     const room = mockCreateOutlet({
       slug: 'locked-room', name: bare.displayName,
       parentOutletId: outlets.find(o => o.channelId === 'press' && o.parentOutletId === null)?.id ?? null,

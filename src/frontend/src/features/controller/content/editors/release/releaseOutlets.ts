@@ -132,14 +132,21 @@ export function setKnownOutlets(outlets: readonly StaffOutletDto[] | null): void
  * Whether the form has a PDF upload or a newsroom create in flight. Readiness (draft only) reads it
  * here: a Publish while one runs would publish without what is about to land.
  */
-let busy = false
+let busyOwner: symbol | null = null
 
-export function setReleaseBusy(value: boolean): void {
-  busy = value
+/**
+ * Marks the form instance `token` busy (or not). The flag is module state because readiness only
+ * receives the draft; one release form is expected per shell. The owner is recorded so a form that
+ * unmounts (a remount on `draftEpoch`, a second editor) clears ONLY its own mark, never another
+ * instance's.
+ */
+export function setReleaseBusy(token: symbol, busy: boolean): void {
+  if (busy) busyOwner = token
+  else if (busyOwner === token) busyOwner = null
 }
 
 export function isReleaseBusy(): boolean {
-  return busy
+  return busyOwner !== null
 }
 
 export function getKnownOutlets(): readonly StaffOutletDto[] | null {

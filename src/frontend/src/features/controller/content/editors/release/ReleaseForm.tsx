@@ -115,6 +115,7 @@ function ReleaseForm(props: ContentKindEditorProps) {
   // Whether this form is still the one on screen and still editable, for code that runs after an
   // await. The shell swaps the form (a new `draftEpoch`) when a publish is adopted, and a late
   // upload or newsroom create must not write a pre-publish payload into the new one.
+  const [busyToken] = useState(() => Symbol('release-form'))
   const mountedRef = useRef(true)
   const editableRef = useRef(false)
   useEffect(() => {
@@ -248,9 +249,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
   useEffect(() => { editableRef.current = editable }, [editable])
 
   useEffect(() => {
-    setReleaseBusy(uploading || creating)
-    return () => setReleaseBusy(false)
-  }, [uploading, creating])
+    setReleaseBusy(busyToken, uploading || creating)
+    return () => setReleaseBusy(busyToken, false)
+  }, [busyToken, uploading, creating])
 
   // Readiness (`isReadyToPublish`) only gets the draft, so it reads the outlets from here.
   useEffect(() => {
