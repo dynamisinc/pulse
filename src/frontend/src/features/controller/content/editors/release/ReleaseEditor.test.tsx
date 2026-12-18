@@ -140,7 +140,7 @@ describe('read-only and loading', () => {
         item: seeded, outlets: await contentMock.outlets(), canControl,
       })
       await screen.findByTestId('release-editor')
-      // Retracted in the fixtures, so read-only for everyone; a viewer never has a control either way.
+      // Retracted in the fixtures, so read-only for everyone; a viewer never has a control.
       expect(screen.queryByTestId('release-pdf-attach')).toBeNull()
       expect(screen.queryByTestId('release-pdf-remove')).toBeNull()
       expect(screen.queryByRole('toolbar')).toBeNull()

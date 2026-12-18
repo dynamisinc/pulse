@@ -4,7 +4,8 @@
  * The component registered for the `release` kind (press-room story 13). STAFF world.
  *
  * A STUB THAT LOADS THE FORM. This file is in the staff app's main bundle (reached from
- * `/staff/content` -> `editors.ts` -> `registerReleaseEditor.ts`); the real form (`ReleaseForm.tsx`,
+ * `/staff/content` -> `editors.ts` -> `registerReleaseEditor.ts`); the real form
+ * (`ReleaseForm.tsx`,
  * which pulls in Tiptap through the article `BodyEditor`) is a separate chunk fetched with
  * `React.lazy` the first time a release opens. A load can fail (offline, or a deploy replaced the
  * hashed chunk): the boundary below shows "Could not load the editor." with a Retry that builds a

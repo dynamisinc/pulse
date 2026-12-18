@@ -13,7 +13,7 @@ status, schedule, publish, retract, preview and "attach to inject"; E5 supplies 
 - [x] **Publish as any org (PRS-020).** Given the editor, then a COBRA select lists **every** org persona in the exercise (not only granted ones), setting `orgPersonaId` and the outlet; the item is created with `origin: controller` (or `inject` when attached) and the controller as acting human.
 - [x] **Release fields.** Given the editor, then headline, rich body (sanitized server-side), contact block, dateline and a PDF attachment (via story 02's upload, staff rule; shows file name/size and a download link, no inline preview) exist, using `@/theme/styledComponents`; validation messages come from the server descriptor (story 01).
 - [ ] **Preview as participant (COR-041).** Given any state, then "Preview" shows the release page exactly as participants see it (story 09's `ReleasePage` in the participant subtree inside the staff frame); staff chrome never restyles it.
-- [x] **Attach to inject.** Given a saved release, then F17's "Add to inject queue" works for `release` (content inject, F16) and the run-sheet row shows org, headline and Preview.
+- [ ] **Attach to inject.** Given a saved release, then F17's "Add to inject queue" works for `release` (content inject, F16) and the run-sheet row shows org, headline and Preview.
 - [ ] **Pending-approval visibility.** Given a participant release pending approval, then the list shows "Pending approval" with text + icon; publishing it from here is allowed (staff authority, Q-E5-6) and warns that it bypasses the org's gate, recording the audit row.
 - [x] **Staff only, keyboard-first.** Editor is keyboard-operable with the console's shortcut hints, FontAwesome icons, read-only roles see no mutating controls; axe clean (NFR-001).
 - [x] **Two worlds.** No participant skin or composer components leak into the editor chrome; the participant sheet (07) is not imported.
@@ -29,6 +29,7 @@ Stories 01, 02; foundation F07, F17 (and F16 for the attach control). Can run wi
 
 ## Tests
 RTL for the editor within a stub shell; org-list test (all personas); unregistered-kind test; two-worlds lint.
+Built: `ReleaseEditor.test.tsx`, `ReleaseEditor.newsroom.test.tsx` (org switch on a saved draft, org without a newsroom, reopened mismatch, revise lock, create a newsroom, read-only draft, save-shortcut hint, no client origin), `ContentEditorView.ownsOutlet.test.tsx` (shell seam). The run-sheet row (outlet = the org's newsroom, headline, Preview) is evidenced by F17's `ContentInjectLine.test.tsx` (kind-agnostic).
 
 ## Implementation notes (build, 12/18)
 - `features/controller/content/editors/release/**`: `ReleaseEditor` (lazy-loads the form so Tiptap stays out of the main bundle), `ReleaseForm`, `releaseModel` (payload read/write that spreads the existing payload so unowned keys survive), `releaseOutlets` (org -> newsroom, child of The Wire Room), `releaseDocument` (staff PDF upload/fetch, mock behind `USE_MOCK_DATA`), `releaseFormLoader`, `registerReleaseEditor`. The org picker lists every org persona (archived only if already chosen).
@@ -37,3 +38,9 @@ RTL for the editor within a stub shell; org-list test (all personas); unregister
 - **Deferred / partial:**
   - Preview as participant (COR-041): the shell's generic participant preview renders a release today; story 09's `ReleasePage` is not built, so the AC stays unticked until it lands (swap the preview after 09).
   - Pending-approval visibility: the staff content DTO exposes no approval state yet; deferred to after story 06, with the bypass warning and audit row.
+
+### Gate-1 fold (12/18)
+- **CR-001 fixed.** The server never checks that a release's outlet is its org's newsroom, so the editor does: the org is locked in revise mode (with a line saying it is fixed with the permalink); an org with no newsroom is a disabled "(no newsroom)" option and the outlet is never set to empty on a saved item; a reopened mismatch is re-filed when editable, otherwise an error shows and readiness blocks Publish/Schedule (`releaseOutlets.newsroomFit`; the form publishes the outlet list to `isReadyToPublish` through `setKnownOutlets`, since readiness receives only the draft).
+- **W-001: built.** `POST /api/outlets` (controller-only) already exists, so a controller sees "Create a newsroom for {org}" (`releaseNewsroom.ts`): the provisioner's shape (child of The Wire Room, `pairedPersonaId`, Wire Room skin key, handle-based unique slug). **Open item:** the persona avatar is not copied as the logo (the console does not hold it), so a created newsroom has no logo until set in outlet admin.
+- **Attach to inject: unticked.** F16's content inject is not built (nothing calls `registerContentInjectAttach` yet), so the control cannot be evidenced here.
+- Also: S-001 the save message says "organization" for an outlet-owning kind; S-004 upload errors map from status only (400 is the generic failure).

@@ -16,8 +16,8 @@
  * not read the file's bytes; the server sniffs the real ones (the client check is type and size
  * only, for fast feedback).
  *
- * The server refuses with an empty body, so errors are mapped from the status alone, never from
- * a raw response.
+ * The server's refusals may carry a body (ProblemDetails), but this never shows it: errors are
+ * mapped from the status alone to fixed messages, never from a raw response.
  */
 
 import { api } from '@/core/services/api'
@@ -84,7 +84,7 @@ function statusOf(error: unknown): number | undefined {
 
 function messageForStatus(status: number | undefined): string {
   switch (status) {
-    case 400: case 401: case 403: return DOCUMENT_ERRORS.refused
+    case 401: case 403: return DOCUMENT_ERRORS.refused
     case 413: return DOCUMENT_ERRORS.tooLarge
     case 415: return DOCUMENT_ERRORS.unsupported
     case 422: return DOCUMENT_ERRORS.scanned

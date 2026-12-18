@@ -8,7 +8,8 @@
  *    outlet (`onOutletChange`) and the shell shows it as text instead of its own select.
  *  - `isReadyToPublish`: a headline and an organization at minimum (a headline-only release is
  *    allowed, Q-23); see `releaseModel.releaseReadiness`.
- *  - `ownsDeliveryOptions` is NOT set: a release uses the shell's generic alert / paired-post block.
+ *  - `ownsDeliveryOptions` is NOT set: a release uses the shell's generic
+ *    alert / paired-post block.
  *  - No `suggestAlert`: the descriptor's `DefaultAlertMapping` is null.
  */
 
