@@ -93,3 +93,26 @@ chatter today.
   optional engagement baseline), and **Generate** (count, window, optional brief) → an editable review list (edit
   text/time, drop items) → **Add selected**. Unavailable outside build/staged with the reason shown. Participant: the
   profile timeline as above. Planner and controller guides updated.
+
+## Review fold 2026-12-18 (PR #982): Tom's answers and contract changes
+
+**Tom's answers.**
+1. **Planners can delete history.** `DELETE /api/staff/personas/{personaId:guid}/history/{postId:guid}` on the writable
+   group (planner or controller, read-only denied), build/staged only (same 409 text as add). It removes only a setup
+   post of that persona in this exercise (soft delete, as the take-down does); a non-setup post or another persona's →
+   bare 404. `204`. Live take-down stays controller-only. The History dialog uses this route.
+2. **The Fake provider counts as configured** (canned drafts on UAT are fine). 503 only when no provider is set.
+3. **No live push for history.** Setup posts are never broadcast to connected clients and never notify engine
+   observers; they appear on the next load.
+
+**Other changes from the reviews.**
+- A provider fault while generating → 503 "AI generation failed. Try again in a minute." (cancellation still cancels).
+  Each chunk gets at most 2 attempts; the client allows 120 s. Setup generation is not charged to the engine's
+  per-exercise generation window (build/staged only; bounded by the per-user rate limit) — a deliberate exemption.
+- **Timeline cursor is `(scenarioTime, id)`:** `GET /api/personas/{id}/posts?before={iso}&beforeId={guid}&take=` —
+  strictly older, or the same instant with a smaller id. No tie cap.
+- The lifecycle/archive check and the write are not one atomic step; a status change in that instant can still let one
+  add land (accepted: setup work, narrow window).
+- Wording: history is "marked as setup content"; reset/duplicate do not yet honour the flag (no claim they do). The limit
+  in refusals is shown as `yyyy-MM-dd HH:mm` in the exercise time zone, and the guide quotes it that way.
+- Front end: legacy `scheduled` counts as build (story 02's helper); "Load older posts" announces how many loaded.
