@@ -16,19 +16,15 @@ import { Component, Suspense, lazy, useState, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faRotateRight } from '@fortawesome/free-solid-svg-icons'
-import type { ContentKindEditorComponent, ContentKindEditorProps } from '../../kindEditors'
+import type { ContentKindEditorProps } from '../../kindEditors'
 import { ContentButton } from '../../ContentButton'
+import { releaseFormLoader } from './releaseFormLoader'
 
 class FormLoadError extends Error {
   constructor(cause: unknown) {
     super('The release editor could not be loaded.', { cause })
     this.name = 'FormLoadError'
   }
-}
-
-/** The import itself: a seam so a test can make it fail, then succeed. */
-export const releaseFormLoader = {
-  load: (): Promise<{ default: ContentKindEditorComponent }> => import('./ReleaseForm'),
 }
 
 function createLazyForm() {

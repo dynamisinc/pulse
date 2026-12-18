@@ -14,7 +14,8 @@ import { renderEditorView } from '../../contentTestKit'
 import { getContentKindEditor, resetContentKindEditorsForTests } from '../../kindEditors'
 import { installProseMirrorPolyfills } from '../../article/articleTestSetup'
 import { AUTOSAVE_DELAY_MS } from '../../useDraftEditor'
-import { ReleaseEditor, releaseFormLoader } from './ReleaseEditor'
+import { ReleaseEditor } from './ReleaseEditor'
+import { releaseFormLoader } from './releaseFormLoader'
 import { releaseReadiness } from './releaseModel'
 
 installProseMirrorPolyfills()
@@ -81,7 +82,7 @@ describe('org picker', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Contact phone' }), { target: { value: '555-0100' } })
 
     await waitFor(async () => {
-      const saved = (await contentMock.list({ channel: '', outletId: '', status: '', kind: 'release', mine: false }))
+      const saved = (await contentMock.list({ channel: '', outletId: '', status: '', kind: 'release' }))
         .find(item => item.headline === 'Outage update')
       expect(saved).toBeTruthy()
       expect(saved?.outlet.name).toBe(`${chosen.displayName} Newsroom`)
