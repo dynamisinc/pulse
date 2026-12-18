@@ -98,9 +98,14 @@ describe('Channel content with everything offered', () => {
     for (const kind of CONTENT_KINDS) expect(screen.getByTestId(`new-kind-${kind}`)).toBeTruthy()
     for (const headline of headlinesOf('weather')) expect(text).toContain(headline)
     expect(optionsOf('filter-channel')).toEqual(['All channels', 'News', 'Press', 'Weather'])
-    expect(optionsOf('filter-outlet')).toEqual(
-      ['All outlets', 'Newsline 7', 'The Wire Room', 'The Weather Desk'],
-    )
+    // The filter lists every outlet, children included: the mock gives four org personas a
+    // newsroom (a child of The Wire Room, as the live server does, press-room story 13), so those
+    // are real outlets here too.
+    expect(optionsOf('filter-outlet')).toEqual([
+      'All outlets', 'Newsline 7', 'The Wire Room', 'The Weather Desk',
+      'Fairhaven Water Utility Newsroom', 'Fairhaven Water Update Newsroom',
+      'Fulton County EM Newsroom', 'Newsline 7 Newsroom',
+    ])
   })
 })
 

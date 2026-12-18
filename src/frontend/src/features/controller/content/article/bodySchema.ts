@@ -74,7 +74,7 @@ export function isHostRelativePath(href: string): boolean {
 }
 
 /** The `<a>`: `href` only. A pasted target / rel / class / title is dropped. */
-const ArticleLink: Mark = Link.extend({
+export const ArticleLink: Mark = Link.extend({
   addAttributes() {
     return {
       href: {
@@ -186,7 +186,7 @@ const PulsePost = TiptapNode.create({
  * mutates a read-only editor. The shell's rule is that the text on screen is the text that
  * publishes (a dialog is open, a conflict is unresolved), so nothing may change it meanwhile.
  */
-const ReadOnlyGuard = Extension.create({
+export const ReadOnlyGuard = Extension.create({
   name: 'readOnlyGuard',
   addProseMirrorPlugins() {
     return [new Plugin({
