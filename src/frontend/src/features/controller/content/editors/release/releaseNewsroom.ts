@@ -33,6 +33,13 @@ export const NEWSROOM_ERRORS = {
   failed: 'The newsroom could not be created. Check your role and try again.',
 } as const
 
+const MAX_SLUG_ATTEMPTS = 5
+
+function statusOf(error: unknown): number | undefined {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status
+  return typeof status === 'number' ? status : undefined
+}
+
 export async function createNewsroom(
   org: NewsroomOrg,
   outlets: readonly StaffOutletDto[],
@@ -41,20 +48,34 @@ export async function createNewsroom(
     && outlet.slug === WIRE_ROOM_SLUG && outlet.parentOutletId === null)
   if (wire === undefined) throw new Error(NEWSROOM_ERRORS.noWireRoom)
   const taken = new Set(outlets.filter(outlet => outlet.channelId === 'press').map(o => o.slug))
-  const fields = {
-    slug: newsroomSlug(org.handle, org.displayName, taken),
-    name: org.displayName.trim().slice(0, 120),
-    parentOutletId: wire.id,
-    pairedPersonaId: org.id,
-    skinKey: wire.skinKey,
+  // The server counts soft-deleted slugs too, which the list never shows: on a 409 slug
+  // conflict take the next -N suffix and try again.
+  for (let attempt = 1; attempt <= MAX_SLUG_ATTEMPTS; attempt += 1) {
+    const fields = {
+      slug: newsroomSlug(org.handle, org.displayName, taken),
+      name: org.displayName.trim().slice(0, 120),
+      parentOutletId: wire.id,
+      pairedPersonaId: org.id,
+      skinKey: wire.skinKey,
+    }
+    if (USE_MOCK_DATA) return mockCreateOutlet(fields)
+    try {
+      const response = await api.post<unknown>('/outlets', {
+        channelId: 'press',
+        enabled: true,
+        ...fields,
+      })
+      const data = response.data
+      if (!isOutletDto(data)) throw new Error(NEWSROOM_ERRORS.failed)
+      // The server's own values are kept; only a field its response omits gets a default.
+      return { logoMediaId: null, enabled: true, sortOrder: 0, version: 1, ...data }
+    } catch (error) {
+      if (statusOf(error) === 409 && attempt < MAX_SLUG_ATTEMPTS) {
+        taken.add(fields.slug)
+        continue
+      }
+      throw new Error(NEWSROOM_ERRORS.failed, { cause: error })
+    }
   }
-  if (USE_MOCK_DATA) return mockCreateOutlet(fields)
-  try {
-    const response = await api.post<unknown>('/outlets', { channelId: 'press', enabled: true, ...fields })
-    const data = response.data
-    if (!isOutletDto(data)) throw new Error(NEWSROOM_ERRORS.failed)
-    return { ...data, logoMediaId: null, enabled: true, sortOrder: 0, version: 1 }
-  } catch {
-    throw new Error(NEWSROOM_ERRORS.failed)
-  }
+  throw new Error(NEWSROOM_ERRORS.failed)
 }

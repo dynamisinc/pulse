@@ -44,3 +44,11 @@ Built: `ReleaseEditor.test.tsx`, `ReleaseEditor.newsroom.test.tsx` (org switch o
 - **W-001: built.** `POST /api/outlets` (controller-only) already exists, so a controller sees "Create a newsroom for {org}" (`releaseNewsroom.ts`): the provisioner's shape (child of The Wire Room, `pairedPersonaId`, Wire Room skin key, handle-based unique slug). **Open item:** the persona avatar is not copied as the logo (the console does not hold it), so a created newsroom has no logo until set in outlet admin.
 - **Attach to inject: unticked.** F16's content inject is not built (nothing calls `registerContentInjectAttach` yet), so the control cannot be evidenced here.
 - Also: S-001 the save message says "organization" for an outlet-owning kind; S-004 upload errors map from status only (400 is the generic failure).
+
+### Cold review fold (12/18)
+- **W-1, W-2:** `commit` now builds the payload from the latest draft and a contact ref, so an edit made during a PDF upload or a newsroom create is kept (the upload and the create both go through `commit`).
+- **W-3:** the org select is disabled, with "Loading organizations…", until outlets load.
+- **W-4:** readiness is NOT ready ("Loading outlets…") while the outlet list is unknown. The `setKnownOutlets` singleton stays: `isReadyToPublish` receives only the draft, and a query-based read would need a shell signature change.
+- **S-2, S-3:** `createNewsroom` returns the server's values (defaults only for omitted fields) and retries the next `-N` slug on a 409, up to 5 attempts.
+- **S-4:** an always-present `role="status"` region announces the upload.
+- Tests: `ReleaseForm.races.test.tsx` (edits during an upload / create, outlets not loaded, the shell's Publish gate), `releaseApi.test.ts` (live upload and create with `api` mocked). The shell gate test uses an org with no newsroom; the wrong-outlet case is covered at the readiness function and by the re-file test, because an editable wrong-outlet item is re-filed before Publish can be clicked.
