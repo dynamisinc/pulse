@@ -19,8 +19,8 @@ using Pulse.WebApi.Features.Ops.EngineContentSeed;
 /// <remarks>
 /// <para>
 /// <b>Audit.</b> One <see cref="OrgAuditEvent"/> per change, kind <see cref="AuditKind"/>, payload
-/// <c>{ personaId, old, new, reason, scenarioTime }</c> (reason <see cref="ReasonToggle"/> or
-/// <see cref="ReasonBinding"/>), staged beside the row change so both commit in one save. No server
+/// <c>{ personaId, old, new, reason, scenarioTime }</c> (reason <see cref="ReasonToggle"/>,
+/// <see cref="ReasonBinding"/> or <see cref="ReasonSeed"/>), staged beside the row change so both commit in one save. No server
 /// <see cref="TelemetryEvent"/>: the console emits the <c>steering_action</c> for a toggle.
 /// </para>
 /// <para>
@@ -41,6 +41,12 @@ public sealed class PersonaCastSwitch
 
     /// <summary>The audit reason when binding a participant took the persona out of the cast.</summary>
     public const string ReasonBinding = "binding";
+
+    /// <summary>
+    /// The audit reason when a cast seed (persona-management 02, #54) put a persona it just created into the AI cast
+    /// ("Include these personas in the AI cast").
+    /// </summary>
+    public const string ReasonSeed = "seed";
 
     private const string SuccessOutcome = "success";
 
@@ -76,7 +82,7 @@ public sealed class PersonaCastSwitch
     /// </summary>
     /// <param name="persona">The tracked persona row.</param>
     /// <param name="castable">The new value.</param>
-    /// <param name="reason"><see cref="ReasonToggle"/> or <see cref="ReasonBinding"/>.</param>
+    /// <param name="reason"><see cref="ReasonToggle"/>, <see cref="ReasonBinding"/> or <see cref="ReasonSeed"/>.</param>
     /// <param name="exercise">The exercise's organization and stored scenario instant (server-resolved).</param>
     /// <param name="actorPersonId">The acting staff person, or <c>null</c> for an ops (secret-gated) caller.</param>
     /// <returns><c>true</c> when the value changed.</returns>

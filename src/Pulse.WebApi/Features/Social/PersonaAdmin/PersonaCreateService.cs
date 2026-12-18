@@ -24,8 +24,8 @@ using Pulse.WebApi.Features.Social.PersonaLibrary;
 /// <b>What is written.</b> <c>Kind</c> derived from the type (<see cref="PersonaTypeDefaults"/>), the band (or the
 /// type's default) with <see cref="PersonaCastSeeder.DeriveAudienceMagnitude"/>, <c>Castable = false</c> written
 /// explicitly (a staff-created persona is never in the AI cast; the column's sentinel is <c>true</c>, so
-/// <c>false</c> always reaches the INSERT), the fixed pre-exercise <see cref="Persona.DefaultJoinedAt"/>
-/// (never the wall clock, COR-053), no location or banner, and <see cref="Persona.CreatedByStaffUserId"/>. Since
+/// <c>false</c> always reaches the INSERT), the fixed pre-exercise <see cref="Persona.DefaultJoinedAt"/> (the cast
+/// seed, #54, passes a derived one through <see cref="CreateForSeedAsync"/>; never the wall clock, COR-053), no location or banner, and <see cref="Persona.CreatedByStaffUserId"/>. Since
 /// persona-management 01 (#53) the request may also carry a <c>templateId</c> (recorded as
 /// <see cref="Persona.PersonaTemplateId"/> after it resolves in the caller's organization), a bio, voice notes and a
 /// backstory: the persona stores the REQUEST's values, a snapshot of what the client pre-filled from the template,
@@ -102,6 +102,44 @@ public sealed partial class PersonaCreateService
         Guid staffUserId,
         CancellationToken cancellationToken = default)
     {
+        var written = await WriteAsync(request, staffUserId, joinedAt: null, cancellationToken);
+        if (written.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        // 6. The signed staff read-back (BP). It cannot miss — the row was just written in this scope — but never
+        //    answer 201 without a body.
+        var created = await _personaReadService.GetStaffPersonaAsync(written.Persona!.Id, cancellationToken);
+        return created is null
+            ? throw new InvalidOperationException("The persona just created could not be read back in its own exercise.")
+            : PersonaCreateResult.Created(created);
+    }
+
+    /// <summary>
+    /// The cast seed's door into the create rules (persona-management 02, #54): every rule and write of
+    /// <see cref="CreateAsync"/>, except that the persona's join instant is <paramref name="joinedAt"/> (the seed's
+    /// derived, backdated <see cref="PersonaCastSeeder.DeriveJoinedAt"/>) instead of <see cref="Persona.DefaultJoinedAt"/>,
+    /// and there is no signed read-back. The public create route never reaches this overload.
+    /// </summary>
+    /// <param name="request">The persona to create.</param>
+    /// <param name="staffUserId">The creating staff user (server-resolved).</param>
+    /// <param name="joinedAt">The persona's scenario join instant.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The refusal, or the tracked persona row just saved.</returns>
+    internal Task<PersonaSeedWrite> CreateForSeedAsync(
+        PersonaCreateRequest request,
+        Guid staffUserId,
+        DateTimeOffset joinedAt,
+        CancellationToken cancellationToken = default) =>
+        WriteAsync(request, staffUserId, joinedAt, cancellationToken);
+
+    private async Task<PersonaSeedWrite> WriteAsync(
+        PersonaCreateRequest request,
+        Guid staffUserId,
+        DateTimeOffset? joinedAt,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(request);
         if (staffUserId == Guid.Empty)
         {
@@ -112,7 +150,7 @@ public sealed partial class PersonaCreateService
         var scope = _exerciseContext.CurrentExerciseId;
         if (scope is null || scope.Value == Guid.Empty)
         {
-            return PersonaCreateResult.ScopeUnresolved();
+            return new PersonaSeedWrite(PersonaCreateResult.ScopeUnresolved(), null);
         }
 
         var exerciseId = scope.Value;
@@ -120,14 +158,14 @@ public sealed partial class PersonaCreateService
         // 2. Every value rule that needs no database (idempotent on a parser-built request).
         if (!request.TryNormalize(out var normalized, out var kind, out var error))
         {
-            return PersonaCreateResult.Invalid(error);
+            return new PersonaSeedWrite(PersonaCreateResult.Invalid(error), null);
         }
 
         // 3. The avatar must name an IMAGE in this exercise (DP-16).
         if (normalized.AvatarMediaId is { } avatarId
             && !await PersonaAdminQueries.IsImageInExerciseAsync(_dbContext, exerciseId, avatarId, cancellationToken))
         {
-            return PersonaCreateResult.Invalid(PersonaAdminMessages.AvatarMediaNotFound);
+            return new PersonaSeedWrite(PersonaCreateResult.Invalid(PersonaAdminMessages.AvatarMediaNotFound), null);
         }
 
         // 3b. A templateId (#53) must name a template of the caller's organization: the central org filter AND the
@@ -135,14 +173,14 @@ public sealed partial class PersonaCreateService
         //     same (400, one text), so nothing about another customer's library is disclosed.
         if (normalized.TemplateId is { } templateId && !await IsTemplateInOrganizationAsync(templateId, cancellationToken))
         {
-            return PersonaCreateResult.Invalid(PersonaAdminMessages.TemplateNotFound);
+            return new PersonaSeedWrite(PersonaCreateResult.Invalid(PersonaAdminMessages.TemplateNotFound), null);
         }
 
         // 4. The handle must be free in this exercise (case-insensitive). The index settles a race below.
         var handle = normalized.Handle;
         if (await PersonaAdminQueries.IsHandleTakenAsync(_dbContext, exerciseId, handle, exceptPersonaId: null, cancellationToken))
         {
-            return PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle));
+            return new PersonaSeedWrite(PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle)), null);
         }
 
         // 4b. #57: a persona created from a template with no avatar of its own gets a COPY of the template's avatar in
@@ -150,6 +188,7 @@ public sealed partial class PersonaCreateService
         //     warning (logged by the copier), never a failed create. It runs only AFTER every refusal decided up front
         //     (scope, validation, avatar, template, handle pre-check), so none of those 400/409s leaves a copied image.
         var avatarMediaId = normalized.AvatarMediaId;
+        Guid? copiedAvatarId = null;
         if (avatarMediaId is null
             && normalized.TemplateId is { } sourceTemplateId
             && _avatarCopies is not null
@@ -157,6 +196,7 @@ public sealed partial class PersonaCreateService
             && organizationId != Guid.Empty)
         {
             avatarMediaId = await _avatarCopies.CopyTemplateAvatarToExerciseAsync(organizationId, sourceTemplateId, cancellationToken);
+            copiedAvatarId = avatarMediaId;
         }
 
         // 5. One write. The band is resolved by TryNormalize (the caller's, or the type's default).
@@ -175,7 +215,7 @@ public sealed partial class PersonaCreateService
             AvatarMediaId = avatarMediaId,
             Castable = false,
             PersonaTemplateId = normalized.TemplateId,
-            JoinedAt = Persona.DefaultJoinedAt,
+            JoinedAt = joinedAt ?? Persona.DefaultJoinedAt,
             Bio = normalized.Bio,
             VoiceNotes = normalized.VoiceNotes,
             Backstory = normalized.Backstory,
@@ -191,20 +231,20 @@ public sealed partial class PersonaCreateService
         }
         catch (DbUpdateException ex) when (PersonaAdminQueries.IsHandleUniqueViolation(ex))
         {
-            // A concurrent create took the handle between the check and the write: the same 409, never a 500.
-            // Known gap: a template avatar copied in 4b stays as an unused media row and blob (no media delete exists yet).
+            // A concurrent create took the handle between the check and the write: the same 409, never a 500. The
+            // persona is detached (never re-inserted by a later save on this context), and a template avatar copied in
+            // 4b for it is deleted again, row and blob, best effort (#54: a seed's race skip leaves no orphan image).
             _dbContext.Entry(persona).State = EntityState.Detached;
-            return PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle));
+            if (copiedAvatarId is { } orphan)
+            {
+                await _avatarCopies!.DiscardExerciseCopyAsync(orphan, cancellationToken);
+            }
+
+            return new PersonaSeedWrite(PersonaCreateResult.Conflict(PersonaAdminMessages.HandleTaken(handle)), null);
         }
 
         LogPersonaCreated(persona.Id, exerciseId, staffUserId);
-
-        // 6. The signed staff read-back (BP). It cannot miss — the row was just written in this scope — but never
-        //    answer 201 without a body.
-        var created = await _personaReadService.GetStaffPersonaAsync(persona.Id, cancellationToken);
-        return created is null
-            ? throw new InvalidOperationException("The persona just created could not be read back in its own exercise.")
-            : PersonaCreateResult.Created(created);
+        return new PersonaSeedWrite(null, persona);
     }
 
     private async Task<bool> IsTemplateInOrganizationAsync(Guid templateId, CancellationToken cancellationToken)
@@ -225,3 +265,11 @@ public sealed partial class PersonaCreateService
         Message = "Persona {PersonaId} created in exercise {ExerciseId} by staff user {StaffUserId}.")]
     private partial void LogPersonaCreated(Guid personaId, Guid exerciseId, Guid staffUserId);
 }
+
+/// <summary>
+/// What <see cref="PersonaCreateService.CreateForSeedAsync"/> did (persona-management 02, #54): a refusal (400 / 409 /
+/// scope outcome, nothing written), or the persona row it saved (tracked by the caller's context).
+/// </summary>
+/// <param name="Refusal">The refusal, or <c>null</c> when the persona was written.</param>
+/// <param name="Persona">The written persona, or <c>null</c> when refused.</param>
+internal sealed record PersonaSeedWrite(PersonaCreateResult? Refusal, Persona? Persona);

@@ -102,6 +102,18 @@ public sealed class OrgScopeRouteSweepTests
             "persona-management 05 (#57): the bundled avatar library list; identical for every organization (bundled, rights-cleared, not exercise data), any staff session of the organization (the org-area template editor picks from it)",
         ["GET /api/staff/avatar-library/{personaType}/{slug}"] =
             "persona-management 05 (#57): one bundled library image; identical for every organization, not exercise data; any staff session of the organization",
+        ["GET /api/staff/persona-casts"] =
+            "persona-management 02 (#54): the org cast library list; any staff session of the organization, the caller's own organization only (central org filter + restated OrganizationId)",
+        ["GET /api/staff/persona-casts/{castId:guid}"] =
+            "persona-management 02 (#54): one library cast with its member templates, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-casts"] =
+            "persona-management 02 (#54): create a library cast in the caller's own organization (org admin, or a planner of any of its exercises); every member template must be in that organization",
+        ["PATCH /api/staff/persona-casts/{castId:guid}"] =
+            "persona-management 02 (#54): edit a library cast, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-casts/{castId:guid}/archive"] =
+            "persona-management 02 (#54): archive a library cast, resolved in the caller's organization (a foreign id is the bare 404)",
+        ["POST /api/staff/persona-casts/{castId:guid}/restore"] =
+            "persona-management 02 (#54): restore a library cast, resolved in the caller's organization (a foreign id is the bare 404)",
     };
 
     /// <summary>

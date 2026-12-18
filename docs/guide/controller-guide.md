@@ -935,6 +935,13 @@ engine at the **next engine seed**, not immediately.
 **Save to library** on the same row keeps a copy of the persona as a template for future exercises (it needs
 permission to edit the library, which planners and organization admins have).
 
+### To seed personas from a cast
+
+**Seed from cast** on the same Personas list creates a persona for each template in an organization cast the
+exercise does not have yet. It is available only while the exercise is in **build** or **staged**; once it is live
+the button is disabled and you add personas one at a time with **New persona**. It never changes a persona that
+already exists. Planners normally do this before the exercise; see the [planner guide](planner-guide.md).
+
 ### To include a persona in the AI cast
 
 Each persona has an **Include in AI cast** switch that decides whether the AI engine posts as it. It is on the

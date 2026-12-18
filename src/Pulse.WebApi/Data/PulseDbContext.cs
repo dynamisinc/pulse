@@ -132,6 +132,17 @@ public class PulseDbContext : DbContext
     /// <summary>The persona authoring library, shared across an ORGANIZATION's runs (XC-005 within the tenant).</summary>
     public DbSet<PersonaTemplate> PersonaTemplates => Set<PersonaTemplate>();
 
+    /// <summary>
+    /// Named sets of an organization's persona templates (persona-management 02, #54). Org-scoped
+    /// (<see cref="IOrganizationScoped"/>), shared across the organization's runs like the templates.
+    /// </summary>
+    public DbSet<PersonaCast> PersonaCasts => Set<PersonaCast>();
+
+    /// <summary>
+    /// The templates of each <see cref="PersonaCast"/>, ordered (#54). Reached only through an org-filtered cast.
+    /// </summary>
+    public DbSet<PersonaCastMember> PersonaCastMembers => Set<PersonaCastMember>();
+
     /// <summary>Personas instantiated within a single exercise run.</summary>
     public DbSet<Persona> Personas => Set<Persona>();
 
@@ -421,6 +432,47 @@ public class PulseDbContext : DbContext
             entity.ToTable(table => table.HasCheckConstraint(
                 "CK_PersonaTemplates_OneAvatarSource",
                 "[AvatarLibraryId] IS NULL OR [AvatarOrganizationMediaId] IS NULL"));
+        });
+
+        modelBuilder.Entity<PersonaCast>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            // persona-management 02 (#54): IOrganizationScoped, like the templates it groups. The org reflection loop
+            // below gives it the central tenant filter; GuardOrganizationScope refuses an empty OrganizationId.
+            entity.Property(e => e.OrganizationId).IsRequired();
+
+            // Names are unique PER ORGANIZATION and case-insensitive (the model-wide CI collation), archived casts
+            // included. The unique index leads with OrganizationId, so it also serves the tenant lookups.
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(PersonaCast.MaxNameLength);
+            entity.HasIndex(e => new { e.OrganizationId, e.Name }).IsUnique();
+            entity.Property(e => e.Description).HasMaxLength(PersonaCast.MaxDescriptionLength);
+            entity.Property(e => e.CreatedAt).IsRequired();
+            entity.Property(e => e.UpdatedAt).IsRequired();
+
+            // A nullable LOGICAL reference with no foreign key (staff users can be deleted) and no index.
+            entity.Property(e => e.CreatedByStaffUserId);
+
+            // Restrict, not Cascade (house rule, XC-010; DemoPolishSchemaModelTests): a cast is only archived, never
+            // deleted, and a membership replace deletes the member rows it drops explicitly.
+            entity.HasMany(e => e.Members)
+                .WithOne()
+                .HasForeignKey(member => member.CastId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PersonaCastMember>(entity =>
+        {
+            // NOT IOrganizationScoped (see the entity remarks): reached only through its org-filtered cast. The composite
+            // key makes "a template belongs to a cast at most once" a schema fact.
+            entity.HasKey(e => new { e.CastId, e.PersonaTemplateId });
+            entity.Property(e => e.Order).IsRequired();
+
+            // Restrict: templates are only archived, never deleted (XC-010).
+            entity.HasOne<PersonaTemplate>()
+                .WithMany()
+                .HasForeignKey(e => e.PersonaTemplateId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<OrganizationMediaAsset>(entity =>

@@ -417,6 +417,75 @@ public sealed partial class MediaUploadService
         }
     }
 
+    /// <summary>
+    /// Undoes an <see cref="ImportImageAssetAsync"/> whose asset is no longer wanted (persona-management 02, #54): the
+    /// persona it was copied for lost a handle race, so nothing references it. Deletes the row (saved now, inside the
+    /// caller's transaction when one is open), then its blob. Only a row this context imported, still tracked and in the
+    /// current exercise, is touched; any other id is a no-op. Best effort: a failed delete is logged and the row is left
+    /// as it was (consistent with its blob), never a failed caller. Cancellation still surfaces.
+    /// </summary>
+    /// <param name="assetId">The id <see cref="ImportImageAssetAsync"/> returned.</param>
+    /// <param name="cancellationToken">Cancels the row delete.</param>
+    /// <returns>A task that completes when the attempt has finished.</returns>
+    public async Task DiscardImportedAssetAsync(Guid assetId, CancellationToken cancellationToken = default)
+    {
+        var scope = _exerciseContext.CurrentExerciseId;
+        var asset = _dbContext.MediaAssets.Local.FirstOrDefault(row => row.Id == assetId);
+        if (asset is null || scope is null || scope.Value == Guid.Empty || asset.ExerciseId != scope.Value)
+        {
+            return;
+        }
+
+        _dbContext.MediaAssets.Remove(asset);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+#pragma warning disable CA1031 // Best effort: a failed cleanup leaves a consistent (unused) row and blob, never a failed caller.
+        catch (Exception ex) when (ex is not OperationCanceledException and not ExerciseScopeViolationException)
+        {
+            // Never leave a Deleted entry for the caller's next SaveChanges to retry.
+            _dbContext.Entry(asset).State = EntityState.Detached;
+            LogImportNotDiscarded(ex, asset.Id, asset.ExerciseId);
+            return;
+        }
+#pragma warning restore CA1031
+
+        await DeleteImportedBlobsAsync([asset.BlobName]);
+    }
+
+    /// <summary>
+    /// Best-effort deletion of blobs <see cref="ImportImageAssetAsync"/> stored whose rows were rolled back with the
+    /// caller's transaction (persona-management 02, #54: a failed cast seed). Only names under the current exercise's
+    /// prefix are deleted; any other name is ignored. A failed delete is logged and skipped: this runs while the caller is
+    /// already failing, so it must never mask the original exception.
+    /// </summary>
+    /// <param name="blobNames">The imported blob names.</param>
+    /// <returns>A task that completes when every attempt has finished.</returns>
+    public async Task DeleteImportedBlobsAsync(IReadOnlyCollection<string> blobNames)
+    {
+        ArgumentNullException.ThrowIfNull(blobNames);
+
+        if (_exerciseContext.CurrentExerciseId is not { } exerciseId || exerciseId == Guid.Empty)
+        {
+            return;
+        }
+
+        foreach (var blobName in blobNames.Where(name => MediaBlobNames.IsUnderExercisePrefix(exerciseId, name)))
+        {
+            try
+            {
+                await _store.DeleteAsync(blobName, CancellationToken.None);
+            }
+#pragma warning disable CA1031 // Cleanup on a failure path: any store fault is logged, never thrown over the original error.
+            catch (Exception ex)
+            {
+                LogImportBlobNotDeleted(ex, blobName, exerciseId);
+            }
+#pragma warning restore CA1031
+        }
+    }
+
     private async Task<MediaUploadResult> UploadCoreAsync(
         UploadRoute route, string? contentType, Stream body, CancellationToken cancellationToken)
     {
@@ -1000,6 +1069,18 @@ public sealed partial class MediaUploadService
         Level = LogLevel.Information,
         Message = "Document upload rejected by the structural scan in exercise {ExerciseId} by account {Account}: {Reason}.")]
     private partial void LogDocumentRejected(Guid exerciseId, string account, string reason);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Warning,
+        Message = "Imported media asset {AssetId} in exercise {ExerciseId} is no longer used but could not be deleted; it stays as an unused image.")]
+    private partial void LogImportNotDiscarded(Exception exception, Guid assetId, Guid exerciseId);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Warning,
+        Message = "Blob {BlobName} of a rolled-back media import in exercise {ExerciseId} could not be deleted; it is orphaned in storage.")]
+    private partial void LogImportBlobNotDeleted(Exception exception, string blobName, Guid exerciseId);
 
     /// <summary>Which route an upload came in on — and so which kinds it accepts.</summary>
     private enum UploadRoute

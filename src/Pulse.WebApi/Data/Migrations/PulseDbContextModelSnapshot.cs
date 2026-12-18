@@ -1641,6 +1641,62 @@ namespace Pulse.WebApi.Data.Migrations
                     b.ToTable("Personas");
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCast", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedByStaffUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("PersonaCasts");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCastMember", b =>
+                {
+                    b.Property<Guid>("CastId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PersonaTemplateId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.HasKey("CastId", "PersonaTemplateId");
+
+                    b.HasIndex("PersonaTemplateId");
+
+                    b.ToTable("PersonaCastMembers");
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2550,6 +2606,21 @@ namespace Pulse.WebApi.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCastMember", b =>
+                {
+                    b.HasOne("Pulse.WebApi.Data.Entities.PersonaCast", null)
+                        .WithMany("Members")
+                        .HasForeignKey("CastId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pulse.WebApi.Data.Entities.PersonaTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("PersonaTemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaTemplate", b =>
                 {
                     b.HasOne("Pulse.WebApi.Data.Entities.OrganizationMediaAsset", null)
@@ -2695,6 +2766,11 @@ namespace Pulse.WebApi.Data.Migrations
             modelBuilder.Entity("Pulse.WebApi.Data.Entities.InjectItem", b =>
                 {
                     b.Navigation("Posts");
+                });
+
+            modelBuilder.Entity("Pulse.WebApi.Data.Entities.PersonaCast", b =>
+                {
+                    b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
         }

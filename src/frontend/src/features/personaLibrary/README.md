@@ -19,3 +19,10 @@ this folder.
 - `usePersonaLibrary({ includeArchived })` + `invalidateTemplates()`: a plain hook (not React Query) so any dialog can
   list templates without a provider.
 - Templates carry no avatar until #57: initials only. No telemetry (outside any exercise: the server logs only).
+
+## Casts (story 02, #54)
+
+`CastsSection` (on the library page) lists and edits the organization's casts: named, ordered sets of
+templates. `services/castService.ts` is the API seam for the cast routes and the seed route
+(`POST /staff/personas/seed-cast`); `services/castMock.ts` implements the contract's rules for mock mode.
+The planner's Seed from cast dialog lives in `features/planner/components/SeedFromCastDialog.tsx`.
