@@ -67,7 +67,8 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), under
   draft, scheduled, published and retracted, checking keys at every depth; Gate 1 W-5)
 - `ReleaseAuthorServiceTests.Create_AWordPaste_IsRenamedThenSanitized` (AC-6, the sanitizer corpus)
 - `ReleaseAuthorUnprojectedTests.*` (a committed write that no longer projects is a 500, not a 404; a committed create names its
-  id, a rolled-back one does not; cold review S-3, re-review W-1)
+  id, a rolled-back one does not, an attach conflict inside the create shows no item, and a projection that throws after the
+  commit still names the draft; cold review S-3, re-reviews W-1, S-1, S-2)
 - `PressEndpointsResultMappingTests.*` (the 500 mapping: no detail, no refusal extensions; the committed create's `id` extension
   and `Location` header; re-review S-3c)
 - `ReleaseAuthorServiceTests.List_OverTheCandidateCap_ReturnsExactlyTheNewest100_InOrder_AndTheStateFilterApplies` (re-review S-3b)
@@ -222,6 +223,15 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
 - S-2: the list breaks scenario-time ties by the server wall clock, then the id (ordering only, never shown; COR-053).
 - S-3: a real delete race on the in-memory provider (the funnel's tracked item goes stale, the save loses on the concurrency
   token, nothing is deleted), the list over its 200-row candidate cap, and the 500 HTTP mapping.
+
+**Second re-review fold (12/18).**
+- W-1: the list-cap test now makes the 120 OLDEST rows drafts, so a state filter applied after the 200-row cap would return 90
+  drafts instead of 100. Checked by temporarily moving the filter after `Take`: the test failed, and the edit was reverted.
+- S-1: a Conflict or Held at the document attach inside the create's transaction no longer returns a 409 carrying the
+  funnel's just-inserted (about to be rolled back) item. It is a 500 with no item and no id: nothing survived, so the create
+  may be retried.
+- S-2: an exception while projecting a COMMITTED create is caught and logged, and the 500 still names the new release (`id`
+  extension and `Location`), so the client never re-posts a duplicate.
 
 **Open items.**
 - If staff disable an org's newsroom, the org leaves `GET /api/press/orgs` and the list, but its releases stay reachable by id
