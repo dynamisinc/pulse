@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
+using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
 /// The press room's one DI entry point (E5), called once from the orchestrator-owned <c>Program.cs</c>. Each backend
@@ -52,6 +53,13 @@ public static class PressServiceCollectionExtensions
             services.AddRateLimiter(options =>
                 options.AddPolicy<string, PressWriteRateLimiterPolicy>(PressWriteRateLimiterPolicy.PolicyName));
         }
+
+        // Story 05: the publish verbs, and the story 06 seams they call (approval settings, approver notices, the audit
+        // trail). TryAdd: story 06 replaces each by registering its own first (or RemoveAll + add).
+        services.TryAddScoped<IPressApprovalSettings, ApprovalOffPressApprovalSettings>();
+        services.TryAddScoped<IApprovalNotifier, NoOpApprovalNotifier>();
+        services.TryAddScoped<IPressAuditTrail, NoOpPressAuditTrail>();
+        services.TryAddScoped<ReleasePublishService>();
 
         return services;
     }

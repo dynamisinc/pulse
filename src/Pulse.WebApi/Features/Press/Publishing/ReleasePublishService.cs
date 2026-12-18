@@ -1,0 +1,677 @@
+namespace Pulse.WebApi.Features.Press.Publishing;
+
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Pulse.WebApi.Data;
+using Pulse.WebApi.Features.Channels.Content.Publish;
+using Pulse.WebApi.Features.Channels.Content.Read;
+using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Press.Authoring;
+using Pulse.WebApi.Features.Press.Contracts;
+
+/// <summary>
+/// The verbs that make a release visible (press-room story 05, #741; PRS-003, PRS-005, PRS-013, PRS-022, D4-002..004):
+/// publish now, embargo (schedule), cancel the embargo (unschedule), revise after publish, and the cross-post preview. Every
+/// state change goes through the F04 funnel (<see cref="IContentPublishService"/>) as an <c>origin: participant</c> caller
+/// acting as the session's human; this service never writes a <c>ContentItem</c> row. Scoped, like the
+/// <see cref="PulseDbContext"/> it shares with the funnel.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Who may.</b> Every verb resolves the release with <see cref="ReleaseAuthorService.ResolveReleaseAsync"/> (story 04's
+/// visibility rule: a release of an org the human may release as, in the resolved exercise); anything else is the one bare
+/// 404, identical for an unknown, cross-exercise, deleted or other-org id (XC-001). There is NO retract verb (Q6).
+/// </para>
+/// <para>
+/// <b>Order of refusals.</b> 401 (no scope / human) → 404 (not visible) → 400 (no body, no <c>confirmed: true</c> (D4-002), no
+/// <c>version</c>, a bad embargo time or cross-post text, a staff-only revision kind) → 409 (an illegal transition, then a
+/// stale version; with the release as it is now) → the approval gate (<see cref="IReleaseApprovalGate"/>, 202 on a hold) →
+/// the funnel. Nothing changes before the gate passes.
+/// </para>
+/// <para>
+/// <b>Telemetry (XC-004).</b> A publish emits exactly ONE <c>press_release</c>, and it is the funnel's (FC-6, never also
+/// <c>content_published</c>), with the PC-5 payload the release descriptor supplies (<see cref="ReleasePublishTelemetry"/>).
+/// Schedule and unschedule add ONE <c>press_embargo_set</c> / <c>press_embargo_cancelled</c> to the funnel's own
+/// <c>content_scheduled</c> (which the F05 runner reads to act as the scheduling human), committed in one transaction with
+/// the state change. A revise is the funnel's <c>content_revised</c> only.
+/// </para>
+/// <para>
+/// <b>Cross-post (PRS-013, D4-004).</b> Explicit options are ALWAYS passed: <c>pairedPost</c> only when the request carries
+/// <c>crossPost</c>, else an empty set, so an earlier schedule's persisted decision is never replayed by a publish-now. A
+/// failed post never blocks the publish; the result reports it.
+/// </para>
+/// </remarks>
+public sealed partial class ReleasePublishService
+{
+    /// <summary>The 400 when the body is missing.</summary>
+    public const string BodyRequiredMessage = "A request body is required.";
+
+    /// <summary>The 400 when a publish or schedule is not confirmed (D4-002).</summary>
+    public const string ConfirmRequiredMessage = "Confirm the release first: send confirmed: true.";
+
+    /// <summary>The 400 when cancelling an embargo is not confirmed (D4-002).</summary>
+    public const string ConfirmCancelRequiredMessage = "Confirm cancelling the embargo first: send confirmed: true.";
+
+    /// <summary>The 400 when <c>version</c> is missing.</summary>
+    public const string VersionRequiredMessage = "version is required: send the version of the release you confirmed.";
+
+    /// <summary>The 409 when the confirmed version is not the current one.</summary>
+    public const string StaleVersionMessage = ContentPublishService.StaleVersionMessage;
+
+    /// <summary>The 400 when the embargo time is missing or not an ISO-8601 instant with an offset.</summary>
+    public const string ScenarioTimeMessage = "scenarioTime must be an ISO-8601 instant with an offset (for example 2033-09-04T14:00:00Z).";
+
+    /// <summary>The 400 when the embargo time is before the current scenario time.</summary>
+    public const string ScenarioTimePastMessage = "The embargo time cannot be earlier than the current scenario time.";
+
+    /// <summary>The 400 for cross-post text over the cap.</summary>
+    public const string CrossPostTextTooLongMessage = "The cross-post text must be at most 280 characters.";
+
+    /// <summary>The 400 for a revision kind a participant may not use.</summary>
+    public const string ReviseKindMessage =
+        "A published release is revised as an update. Corrections and silent rewrites are made by exercise staff.";
+
+    /// <summary>The 400 when a revise carries no fields.</summary>
+    public const string ReviseFieldsRequiredMessage = "fields is required: send the release as revised.";
+
+    /// <summary>The most code points of cross-post text (the composer's and the poster's rule).</summary>
+    public const int MaxCrossPostCodePoints = PressVocabulary.CrossPostTextMaxLength;
+
+    private const string FallbackTimeZone = "UTC";
+
+    private readonly PulseDbContext _dbContext;
+    private readonly IExerciseContext _exerciseContext;
+    private readonly IContentPublishService _funnel;
+    private readonly ReleaseAuthorService _authors;
+    private readonly IReleaseApprovalGate _gate;
+    private readonly IPressApprovalSettings _approvalSettings;
+    private readonly IApprovalNotifier _notifier;
+    private readonly IPressAuditTrail _audit;
+    private readonly ContentProjector _projector;
+    private readonly ParticipantContentProjector _linkCards;
+    private readonly IExerciseClock _clock;
+    private readonly ExerciseFactsReader _exerciseFacts;
+    private readonly TimeProvider _time;
+    private readonly ILogger<ReleasePublishService> _logger;
+
+    /// <summary>Creates the service.</summary>
+    /// <param name="dbContext">The exercise-scoped unit of work (shared with the funnel).</param>
+    /// <param name="exerciseContext">The server-resolved exercise scope.</param>
+    /// <param name="funnel">The F04 publish funnel.</param>
+    /// <param name="authors">Story 04's author service: the visibility rule and the author view.</param>
+    /// <param name="gate">The release approval gate (story 06; pass-through by default).</param>
+    /// <param name="approvalSettings">Whether approval is on for an org (story 06; off by default).</param>
+    /// <param name="notifier">Tells approvers of a cancelled embargo (story 06; no-op by default).</param>
+    /// <param name="audit">The release audit trail (story 06; no-op by default).</param>
+    /// <param name="projector">The funnel's staff projector (the author view is built from it).</param>
+    /// <param name="linkCards">F06's participant projector: the link card the cross-post carries.</param>
+    /// <param name="clock">The native scenario clock (COR-053).</param>
+    /// <param name="exerciseFacts">The exercise's time zone and stored scenario instant.</param>
+    /// <param name="time">The server wall clock.</param>
+    /// <param name="logger">Diagnostics.</param>
+    public ReleasePublishService(
+        PulseDbContext dbContext,
+        IExerciseContext exerciseContext,
+        IContentPublishService funnel,
+        ReleaseAuthorService authors,
+        IReleaseApprovalGate gate,
+        IPressApprovalSettings approvalSettings,
+        IApprovalNotifier notifier,
+        IPressAuditTrail audit,
+        ContentProjector projector,
+        ParticipantContentProjector linkCards,
+        IExerciseClock clock,
+        ExerciseFactsReader exerciseFacts,
+        TimeProvider time,
+        ILogger<ReleasePublishService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(exerciseContext);
+        ArgumentNullException.ThrowIfNull(funnel);
+        ArgumentNullException.ThrowIfNull(authors);
+        ArgumentNullException.ThrowIfNull(gate);
+        ArgumentNullException.ThrowIfNull(approvalSettings);
+        ArgumentNullException.ThrowIfNull(notifier);
+        ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(projector);
+        ArgumentNullException.ThrowIfNull(linkCards);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _dbContext = dbContext;
+        _exerciseContext = exerciseContext;
+        _funnel = funnel;
+        _authors = authors;
+        _gate = gate;
+        _approvalSettings = approvalSettings;
+        _notifier = notifier;
+        _audit = audit;
+        _projector = projector;
+        _linkCards = linkCards;
+        _clock = clock;
+        _exerciseFacts = exerciseFacts;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// <c>POST /api/press/releases/{id}/publish</c>: publish now (PRS-022). Consults the approval gate, then publishes through
+    /// the funnel (scenario time from the exercise clock, <c>ContentPublished</c> push, observers, the one <c>press_release</c>).
+    /// </summary>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="id">The release id.</param>
+    /// <param name="request">The untrusted request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>200 with the published release and the cross-post status, 202 on a hold, or the refusal.</returns>
+    public async Task<ReleasePublishResult<ReleaseActionResultDto>> PublishAsync(
+        string humanId, Guid id, ReleasePublishRequest? request, CancellationToken cancellationToken = default)
+    {
+        var resolved = await ResolveAsync(humanId, id, cancellationToken);
+        if (resolved.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        var release = resolved.Release!;
+        if (request is null)
+        {
+            return Invalid(BodyRequiredMessage);
+        }
+
+        if (request.Confirmed != true)
+        {
+            return Invalid(ConfirmRequiredMessage);
+        }
+
+        if (request.Version is not { } version)
+        {
+            return Invalid(VersionRequiredMessage);
+        }
+
+        if (WhyCrossPostInvalid(request.CrossPost) is { } crossPostError)
+        {
+            return Invalid(crossPostError);
+        }
+
+        if (await StateOrVersionConflictAsync(release, ContentTransitions.Publish, version, cancellationToken) is { } conflict)
+        {
+            return conflict;
+        }
+
+        if (await HeldAsync(release, humanId, cancellationToken) is { } held)
+        {
+            return held;
+        }
+
+        var options = Options(request.CrossPost, release.Item.Headline);
+        var result = await _funnel.PublishAsync(release.Item.Id, options, Caller(humanId), cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } published)
+        {
+            return await FailedAsync(result, cancellationToken);
+        }
+
+        return await ActionResultAsync(published, PairedPostStatus(options, result.SideEffectWarnings), cancellationToken);
+    }
+
+    /// <summary>
+    /// <c>POST /api/press/releases/{id}/schedule</c>: embargo until a scenario time (PRS-003). Consults the approval gate, then
+    /// schedules through the funnel, which persists the cross-post decision for the F05 runner, and emits one
+    /// <c>press_embargo_set</c> in the same transaction.
+    /// </summary>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="id">The release id.</param>
+    /// <param name="request">The untrusted request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>200 with the scheduled release, 202 on a hold, or the refusal.</returns>
+    public async Task<ReleasePublishResult<ReleaseActionResultDto>> ScheduleAsync(
+        string humanId, Guid id, ReleaseScheduleRequest? request, CancellationToken cancellationToken = default)
+    {
+        var resolved = await ResolveAsync(humanId, id, cancellationToken);
+        if (resolved.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        var release = resolved.Release!;
+        if (request is null)
+        {
+            return Invalid(BodyRequiredMessage);
+        }
+
+        if (request.Confirmed != true)
+        {
+            return Invalid(ConfirmRequiredMessage);
+        }
+
+        if (request.Version is not { } version)
+        {
+            return Invalid(VersionRequiredMessage);
+        }
+
+        if (!TryParseIsoInstant(request.ScenarioTime, out var embargo))
+        {
+            return Invalid(ScenarioTimeMessage);
+        }
+
+        if (WhyCrossPostInvalid(request.CrossPost) is { } crossPostError)
+        {
+            return Invalid(crossPostError);
+        }
+
+        var exerciseId = release.Item.ExerciseId;
+        if (embargo < (await TimeAsync(exerciseId, cancellationToken)).ScenarioTime)
+        {
+            return Invalid(ScenarioTimePastMessage);
+        }
+
+        if (await StateOrVersionConflictAsync(release, ContentTransitions.Schedule, version, cancellationToken) is { } conflict)
+        {
+            return conflict;
+        }
+
+        if (await HeldAsync(release, humanId, cancellationToken) is { } held)
+        {
+            return held;
+        }
+
+        var options = Options(request.CrossPost, release.Item.Headline);
+        var caller = Caller(humanId);
+
+        // One transaction around the funnel's schedule and the embargo event (relational only: the EF in-memory test
+        // provider has none). A refusal returns before the commit, so nothing survives (story 04's create precedent).
+        await using var transaction = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        var result = await _funnel.ScheduleAsync(
+            release.Item.Id, request.ScenarioTime!, options, caller, cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } scheduled)
+        {
+            return await FailedAsync(result, cancellationToken);
+        }
+
+        var time = await TimeAsync(exerciseId, cancellationToken);
+        _dbContext.TelemetryEvents.Add(PressTelemetry.ForEmbargoSet(
+            new PressEventTarget(exerciseId, release.Item.Id, release.OrgPersonaId), embargo, caller, time));
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        var pairedPost = new ReleasePairedPostStatusDto
+        {
+            Status = options.PairedPost is null ? ReleasePairedPostStatuses.None : ReleasePairedPostStatuses.Scheduled,
+        };
+        return await ActionResultAsync(scheduled, pairedPost, cancellationToken);
+    }
+
+    /// <summary>
+    /// <c>POST /api/press/releases/{id}/unschedule</c>: cancel the embargo (D4-002 sign-off #2). Back to <c>draft</c> through
+    /// the funnel; the audit row is staged (<see cref="IPressAuditTrail"/>), approvers are told when approval is on for the org
+    /// (<see cref="IApprovalNotifier"/>), and one <c>press_embargo_cancelled</c> is emitted, all in one transaction.
+    /// </summary>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="id">The release id.</param>
+    /// <param name="request">The untrusted request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>200 with the draft and <c>approversNotified</c>, or the refusal.</returns>
+    public async Task<ReleasePublishResult<ReleaseActionResultDto>> UnscheduleAsync(
+        string humanId, Guid id, ReleaseUnscheduleRequest? request, CancellationToken cancellationToken = default)
+    {
+        var resolved = await ResolveAsync(humanId, id, cancellationToken);
+        if (resolved.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        var release = resolved.Release!;
+        if (request is null)
+        {
+            return Invalid(BodyRequiredMessage);
+        }
+
+        if (request.Confirmed != true)
+        {
+            return Invalid(ConfirmCancelRequiredMessage);
+        }
+
+        if (request.Version is not { } version)
+        {
+            return Invalid(VersionRequiredMessage);
+        }
+
+        if (await StateOrVersionConflictAsync(release, ContentTransitions.Unschedule, version, cancellationToken) is { } conflict)
+        {
+            return conflict;
+        }
+
+        var exerciseId = release.Item.ExerciseId;
+        var embargo = release.Item.ScheduledScenarioTime ?? release.Item.CreatedScenarioTime;
+        var caller = Caller(humanId);
+
+        await using var transaction = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        var result = await _funnel.UnscheduleAsync(release.Item.Id, caller, cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } draft)
+        {
+            return await FailedAsync(result, cancellationToken);
+        }
+
+        var time = await TimeAsync(exerciseId, cancellationToken);
+        var cancelled = new EmbargoCancelled(
+            exerciseId, release.Item.Id, release.OrgPersonaId, humanId, embargo, time.ScenarioTime, time.WallClock);
+        await _audit.RecordEmbargoCancelledAsync(cancelled, cancellationToken);
+        var notified = await _approvalSettings.IsApprovalRequiredAsync(release.OrgPersonaId, cancellationToken)
+            ? await _notifier.NotifyEmbargoCancelledAsync(cancelled, cancellationToken)
+            : 0;
+        _dbContext.TelemetryEvents.Add(PressTelemetry.ForEmbargoCancelled(
+            new PressEventTarget(exerciseId, release.Item.Id, release.OrgPersonaId), embargo, notified, caller, time));
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        if (await _authors.ToAuthorAsync(draft, cancellationToken) is not { } dto)
+        {
+            return Unprojected(result.Outcome);
+        }
+
+        return ReleasePublishResult.Ok(new ReleaseActionResultDto { Release = dto, ApproversNotified = notified });
+    }
+
+    /// <summary>
+    /// <c>POST /api/press/releases/{id}/revise</c>: a visible <c>update</c> revision of a published release (PRS-005, Q6). The
+    /// funnel snapshots the prior content, increments <c>RevisionCount</c>, pushes <c>ContentRevised</c> and emits one
+    /// <c>content_revised</c>. <c>correction</c> and <c>silent_rewrite</c> are staff levers: a 400 here.
+    /// </summary>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="id">The release id.</param>
+    /// <param name="request">The untrusted request.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>200 with the revised release, or the refusal.</returns>
+    public async Task<ReleasePublishResult<ReleaseActionResultDto>> ReviseAsync(
+        string humanId, Guid id, ReleaseReviseRequest? request, CancellationToken cancellationToken = default)
+    {
+        var resolved = await ResolveAsync(humanId, id, cancellationToken);
+        if (resolved.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        var release = resolved.Release!;
+        if (request is null)
+        {
+            return Invalid(BodyRequiredMessage);
+        }
+
+        if (request.Kind is not null && !string.Equals(request.Kind, ChannelVocabulary.RevisionUpdate, StringComparison.Ordinal))
+        {
+            return Invalid(ReviseKindMessage);
+        }
+
+        if (request.Fields is not { } fields)
+        {
+            return Invalid(ReviseFieldsRequiredMessage);
+        }
+
+        if (ContentTransitions.TargetOf(ContentTransitions.Revise, release.Item.Status) is null)
+        {
+            return await ConflictAsync(release, ContentTransitions.IllegalMessage(ContentTransitions.Revise, release.Item.Status), cancellationToken);
+        }
+
+        var prepared = await _authors.PrepareEditAsync(humanId, release, fields, cancellationToken);
+        if (prepared.Refusal is { } prepareRefusal)
+        {
+            return prepareRefusal.Outcome == ReleaseAuthorOutcome.Invalid
+                ? Invalid([.. prepareRefusal.Errors])
+                : ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound);
+        }
+
+        var options = new ReviseOptions
+        {
+            Kind = ChannelVocabulary.RevisionUpdate,
+            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note,
+            Fields = prepared.Write!,
+            TouchUpdatedStamp = true,
+            AcceptAttachedMedia = true,
+        };
+        var result = await _funnel.ReviseAsync(release.Item.Id, options, Caller(humanId), cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } revised)
+        {
+            return await FailedAsync(result, cancellationToken);
+        }
+
+        return await ActionResultAsync(revised, pairedPost: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// <c>POST /api/press/releases/{id}/crosspost-preview</c>: the exact link card the cross-post would carry, built by F06's
+    /// link-card projector, even for an unpublished release; only for humans who may release as its org. Never writes.
+    /// </summary>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="id">The release id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>200 with the card, or the refusal (401 / the one 404).</returns>
+    public async Task<ReleasePublishResult<ReleaseCrossPostPreviewDto>> PreviewCrossPostAsync(
+        string humanId, Guid id, CancellationToken cancellationToken = default)
+    {
+        if (Scope() is null || string.IsNullOrWhiteSpace(humanId))
+        {
+            return ReleasePublishResult.Refused<ReleaseCrossPostPreviewDto>(ReleasePublishOutcome.Unauthorized);
+        }
+
+        var release = await _authors.ResolveReleaseAsync(humanId, id, cancellationToken);
+        var outlet = release is null
+            ? null
+            : await _dbContext.Outlets.AsNoTracking().FirstOrDefaultAsync(o => o.Id == release.Item.OutletId, cancellationToken);
+        if (release is null || outlet is null)
+        {
+            return ReleasePublishResult.Refused<ReleaseCrossPostPreviewDto>(ReleasePublishOutcome.NotFound);
+        }
+
+        var card = await _linkCards.ToLinkPreviewAsync(release.Item, outlet, cancellationToken);
+        var handle = outlet.PairedPersonaId is { } personaId
+            ? await _dbContext.Personas.AsNoTracking()
+                .Where(p => p.Id == personaId)
+                .Select(p => p.Handle)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
+
+        return ReleasePublishResult.Ok(new ReleaseCrossPostPreviewDto
+        {
+            Title = card.Title,
+            Description = card.Description,
+            Image = card.Image,
+            SourceName = card.SourceName,
+            Handle = string.IsNullOrWhiteSpace(handle) ? null : "@" + handle,
+            Permalink = card.Permalink,
+        });
+    }
+
+    /// <summary>
+    /// The post text for a cross-post: the request's text, or null so the poster uses the headline verbatim, or, when the
+    /// headline is longer than <see cref="MaxCrossPostCodePoints"/>, its first 280 code points (D4-004).
+    /// </summary>
+    /// <param name="text">The requested text, or null.</param>
+    /// <param name="headline">The release's headline.</param>
+    /// <returns>The text to pass as <c>pairedPost.text</c>.</returns>
+    public static string? CrossPostText(string? text, string headline)
+    {
+        ArgumentNullException.ThrowIfNull(headline);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            return text.Trim();
+        }
+
+        return headline.EnumerateRunes().Count() <= MaxCrossPostCodePoints
+            ? null
+            : string.Concat(headline.EnumerateRunes().Take(MaxCrossPostCodePoints).Select(r => r.ToString())).TrimEnd();
+    }
+
+    private static ContentCaller Caller(string humanId) =>
+        new() { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = humanId };
+
+    /// <summary>Always explicit options: the paired post only when the request asks for it (absent = no post).</summary>
+    private static PublishOptions Options(ReleaseCrossPostRequest? crossPost, string headline) => new()
+    {
+        PairedPost = crossPost is null ? null : new PairedPostOptions { Text = CrossPostText(crossPost.Text, headline) },
+    };
+
+    private static string? WhyCrossPostInvalid(ReleaseCrossPostRequest? crossPost) =>
+        crossPost?.Text is { } text && text.Trim().EnumerateRunes().Count() > MaxCrossPostCodePoints
+            ? CrossPostTextTooLongMessage
+            : null;
+
+    /// <summary>The cross-post status of a committed publish, read from the funnel's side-effect warnings.</summary>
+    private static ReleasePairedPostStatusDto PairedPostStatus(PublishOptions options, IReadOnlyList<string>? warnings)
+    {
+        if (options.PairedPost is null)
+        {
+            return new ReleasePairedPostStatusDto { Status = ReleasePairedPostStatuses.None };
+        }
+
+        var all = warnings ?? [];
+        if (all.Contains(ContentPublishService.PairedPostFailedMessage, StringComparer.Ordinal))
+        {
+            return new ReleasePairedPostStatusDto
+            {
+                Status = ReleasePairedPostStatuses.Failed, Message = ContentPublishService.PairedPostFailedMessage,
+            };
+        }
+
+        var skipped = all.FirstOrDefault(w => w is ContentPublishService.NoPairedPosterMessage or ContentPublishService.NoPairedPersonaMessage);
+        return skipped is not null
+            ? new ReleasePairedPostStatusDto { Status = ReleasePairedPostStatuses.Skipped, Message = skipped }
+            : new ReleasePairedPostStatusDto { Status = ReleasePairedPostStatuses.Posted };
+    }
+
+    private static ReleasePublishResult<ReleaseActionResultDto> Invalid(params string[] errors) =>
+        ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.Invalid, errors);
+
+    /// <summary>
+    /// A strict ISO-8601 instant with an explicit offset or <c>Z</c> (the funnel's own rule): a bare time or a locale date is
+    /// refused, never read as "today".
+    /// </summary>
+    private static bool TryParseIsoInstant(string? value, out DateTimeOffset instant)
+    {
+        instant = default;
+        return value is not null
+            && IsoInstant().IsMatch(value)
+            && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out instant);
+    }
+
+    private Guid? Scope() => _exerciseContext.CurrentExerciseId is { } scope && scope != Guid.Empty ? scope : null;
+
+    /// <summary>401 / the one 404, or the release the human may act on.</summary>
+    private async Task<(ResolvedRelease? Release, ReleasePublishResult<ReleaseActionResultDto>? Refusal)> ResolveAsync(
+        string humanId, Guid id, CancellationToken cancellationToken)
+    {
+        if (Scope() is null || string.IsNullOrWhiteSpace(humanId))
+        {
+            return (null, ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.Unauthorized));
+        }
+
+        var release = await _authors.ResolveReleaseAsync(humanId, id, cancellationToken);
+        return release is null
+            ? (null, ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound))
+            : (release, null);
+    }
+
+    /// <summary>409 for an illegal transition (FC-1), then for a stale version, both with the release as it is now.</summary>
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>?> StateOrVersionConflictAsync(
+        ResolvedRelease release, string action, int version, CancellationToken cancellationToken)
+    {
+        if (ContentTransitions.TargetOf(action, release.Item.Status) is null)
+        {
+            return await ConflictAsync(release, ContentTransitions.IllegalMessage(action, release.Item.Status), cancellationToken);
+        }
+
+        return version != release.Item.Version ? await ConflictAsync(release, StaleVersionMessage, cancellationToken) : null;
+    }
+
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>> ConflictAsync(
+        ResolvedRelease release, string message, CancellationToken cancellationToken)
+    {
+        var current = await _authors.ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
+        return ReleasePublishResult.Conflict<ReleaseActionResultDto>(current, [message]);
+    }
+
+    /// <summary>The approval gate (PC-4): null on <c>Pass</c>, else the 202 naming the approval the release waits on.</summary>
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>?> HeldAsync(
+        ResolvedRelease release, string humanId, CancellationToken cancellationToken)
+    {
+        var decision = await _gate.EvaluateAsync(release.Item, humanId, cancellationToken);
+        if (!decision.IsHeld)
+        {
+            return null;
+        }
+
+        // Story 06's gate records the approval; re-read the release so the answer shows what it left behind.
+        var item = await _dbContext.ContentItems.AsNoTracking()
+            .FirstOrDefaultAsync(candidate => candidate.Id == release.Item.Id, cancellationToken) ?? release.Item;
+        var dto = await _authors.ToAuthorAsync(await _projector.ToStaffAsync(item, cancellationToken), cancellationToken);
+        return dto is null
+            ? ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound)
+            : ReleasePublishResult.Held(new ReleaseActionResultDto { Release = dto, ApprovalId = decision.ApprovalId!.Value.ToString() });
+    }
+
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>> ActionResultAsync(
+        ChannelContentStaffDto item, ReleasePairedPostStatusDto? pairedPost, CancellationToken cancellationToken) =>
+        await _authors.ToAuthorAsync(item, cancellationToken) is { } dto
+            ? ReleasePublishResult.Ok(new ReleaseActionResultDto { Release = dto, PairedPost = pairedPost })
+            : Unprojected(ContentPublishOutcome.Ok);
+
+    /// <summary>A funnel refusal as the publish result (a 409 carries the release as it is now, as the author sees it).</summary>
+    private async Task<ReleasePublishResult<ReleaseActionResultDto>> FailedAsync(
+        ContentPublishResult result, CancellationToken cancellationToken)
+    {
+        switch (result.Outcome)
+        {
+            case ContentPublishOutcome.Conflict:
+            case ContentPublishOutcome.Held:
+                var current = result.Item is { } item ? await _authors.ToAuthorAsync(item, cancellationToken) : null;
+                return ReleasePublishResult.Conflict<ReleaseActionResultDto>(current, result.Errors);
+            case ContentPublishOutcome.Invalid:
+                return Invalid([.. result.Errors]);
+            case ContentPublishOutcome.NotFound:
+                return ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound);
+            default:
+                return Unprojected(result.Outcome);
+        }
+    }
+
+    /// <summary>The change committed but could not be shown: logged, and answered as the one 404 (never a bare 200).</summary>
+    private ReleasePublishResult<ReleaseActionResultDto> Unprojected(ContentPublishOutcome outcome)
+    {
+        LogUnprojected(outcome);
+        return ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound);
+    }
+
+    /// <summary>The one clock read for an event: native clock, then the stored instant, then the wall clock (COR-053).</summary>
+    private async Task<ContentEventTime> TimeAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        var facts = await _exerciseFacts.GetAsync(exerciseId, cancellationToken);
+        var now = _time.GetUtcNow();
+        var scenario = _clock.CurrentScenarioTime(exerciseId) ?? facts?.StoredScenarioTime ?? now;
+        var timeZone = facts?.TimeZone is { } zone && !string.IsNullOrWhiteSpace(zone) ? zone : FallbackTimeZone;
+        return new ContentEventTime(now, scenario, timeZone);
+    }
+
+    [GeneratedRegex(
+        @"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,7})?)?(Z|[+-][0-9]{2}:[0-9]{2})\z",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex IsoInstant();
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "A press release action ended {Outcome} without a projected item.")]
+    private partial void LogUnprojected(ContentPublishOutcome outcome);
+}

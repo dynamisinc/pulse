@@ -8,6 +8,7 @@ using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
 /// The press room's participant routes (PC-3; press-room story 04, #740), mapped once from the orchestrator-owned
@@ -44,6 +45,21 @@ public static class PressEndpoints
     /// <summary>The release PDF upload route (story 02's pipeline).</summary>
     public const string DocumentsRoute = "/api/press/documents";
 
+    /// <summary>Publish now (story 05).</summary>
+    public const string PublishRoute = "/api/press/releases/{id:guid}/publish";
+
+    /// <summary>Embargo until a scenario time (story 05).</summary>
+    public const string ScheduleRoute = "/api/press/releases/{id:guid}/schedule";
+
+    /// <summary>Cancel the embargo (story 05).</summary>
+    public const string UnscheduleRoute = "/api/press/releases/{id:guid}/unschedule";
+
+    /// <summary>Revise a published release as an update (story 05).</summary>
+    public const string ReviseRoute = "/api/press/releases/{id:guid}/revise";
+
+    /// <summary>The cross-post link card preview (story 05).</summary>
+    public const string CrossPostPreviewRoute = "/api/press/releases/{id:guid}/crosspost-preview";
+
     /// <summary>The ProblemDetails extension carrying the release's current state on a 409.</summary>
     public const string ConflictItemExtension = "item";
 
@@ -76,6 +92,7 @@ public static class PressEndpoints
         writes.MapDelete(ReleaseRoute, DeleteAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
         writes.MapPost(DocumentsRoute, UploadDocumentAsync).RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 
+        MapPublishing(press, writes);
         return endpoints;
     }
 
@@ -157,6 +174,93 @@ public static class PressEndpoints
             // Unreachable; fail closed rather than emit a bare 200.
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
+    }
+
+    /// <summary>
+    /// Story 05 (#741): the publish verbs (writes: read-only sessions refused, paused world refused, the press write rate
+    /// limit) and the cross-post preview (a read over POST: read-only sessions refused, never paused). Every verb answers
+    /// <see cref="ReleaseActionResultDto"/>; 202 is a hold by the approval gate (story 06).
+    /// </summary>
+    private static void MapPublishing(RouteGroupBuilder press, RouteGroupBuilder writes)
+    {
+        writes.MapPost(PublishRoute, PublishAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(ScheduleRoute, ScheduleAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(UnscheduleRoute, UnscheduleAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(ReviseRoute, ReviseAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        press.MapPost(CrossPostPreviewRoute, PreviewCrossPostAsync)
+            .DenyReadOnlySessions()
+            .RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+    }
+
+    private static async Task<IResult> PublishAsync(
+        Guid id,
+        ReleasePublishRequest? request,
+        HttpContext httpContext,
+        [FromServices] ReleasePublishService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToPublishResult(await service.PublishAsync(humanId, id, request, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> ScheduleAsync(
+        Guid id,
+        ReleaseScheduleRequest? request,
+        HttpContext httpContext,
+        [FromServices] ReleasePublishService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToPublishResult(await service.ScheduleAsync(humanId, id, request, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> UnscheduleAsync(
+        Guid id,
+        ReleaseUnscheduleRequest? request,
+        HttpContext httpContext,
+        [FromServices] ReleasePublishService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToPublishResult(await service.UnscheduleAsync(humanId, id, request, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> ReviseAsync(
+        Guid id,
+        ReleaseReviseRequest? request,
+        HttpContext httpContext,
+        [FromServices] ReleasePublishService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToPublishResult(await service.ReviseAsync(humanId, id, request, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> PreviewCrossPostAsync(
+        Guid id, HttpContext httpContext, [FromServices] ReleasePublishService service, CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToPublishResult(await service.PreviewCrossPostAsync(humanId, id, cancellationToken))
+            : Results.Unauthorized();
+
+    /// <summary>Maps a story 05 result onto exactly one status: fail closed, never a default/empty 200.</summary>
+    private static IResult ToPublishResult<T>(ReleasePublishResult<T> result) => result.Outcome switch
+    {
+        ReleasePublishOutcome.Ok => Results.Json(result.Value),
+        ReleasePublishOutcome.Held => Results.Json(result.Value, statusCode: StatusCodes.Status202Accepted),
+        ReleasePublishOutcome.Unauthorized => Results.Unauthorized(),
+
+        // Bare: an unknown, cross-exercise and other-org id must be indistinguishable (XC-001).
+        ReleasePublishOutcome.NotFound => Results.NotFound(),
+        ReleasePublishOutcome.Invalid => PublishProblem(result, StatusCodes.Status400BadRequest),
+        ReleasePublishOutcome.Conflict => PublishProblem(result, StatusCodes.Status409Conflict),
+        _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+    };
+
+    private static IResult PublishProblem<T>(ReleasePublishResult<T> result, int statusCode)
+    {
+        var extensions = new Dictionary<string, object?> { [ErrorsExtension] = result.Errors };
+        if (result.Current is { } current)
+        {
+            extensions[ConflictItemExtension] = current;
+        }
+
+        return Results.Problem(detail: string.Join(" ", result.Errors), statusCode: statusCode, extensions: extensions);
     }
 
     /// <summary>Maps a result onto exactly one status: fail closed, never a default/empty 200.</summary>

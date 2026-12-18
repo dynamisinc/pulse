@@ -476,10 +476,7 @@ public sealed partial class ReleaseAuthorService
         }
 
         var release = await ResolveReleaseAsync(humanId, id, cancellationToken);
-        var stored = release is null
-            ? null
-            : ReleasePayloadReader.Read(ReleasePayloadReader.TryParseObject(release.Item.PayloadJson) ?? [], fromStore: true, []);
-        if (release is null || stored is null)
+        if (release is null)
         {
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
         }
@@ -489,13 +486,63 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, BodyRequiredMessage);
         }
 
+        var prepared = await PrepareEditAsync(humanId, release, request, cancellationToken);
+        if (prepared.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        // The FIRST attach of a document is always its own edit revision (the evaluator's attach instant, FU-9).
+        var options = new DraftUpdateOptions
+        {
+            EditCoalescingWindow = prepared.FirstAttach ? null : EditCoalescingWindow,
+            SkipUnchanged = true,
+            AcceptAttachedMedia = true,
+        };
+
+        var result = await _funnel.UpdateDraftAsync(release.Item.Id, prepared.Write!, Caller(humanId), options, cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } updated)
+        {
+            return await FailedAsync(result, cancellationToken);
+        }
+
+        return await ToAuthorAsync(updated, cancellationToken) is { } dto
+            ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
+            : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+    }
+
+    /// <summary>
+    /// The composer's fields as the funnel write for an edit of <paramref name="release"/>: the org is fixed, images and the
+    /// attachment are resolved under the own-upload rule, the body is Word-normalized, the dek follows the R-P1 rule, and
+    /// <c>boilerplate</c> / <c>crossPost</c> are carried forward. Shared by the autosave (<see cref="UpdateAsync"/>) and
+    /// story 05's revise, so both write a release the same way. Never writes.
+    /// </summary>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="release">The release, as <see cref="ResolveReleaseAsync"/> resolved it for this human.</param>
+    /// <param name="request">The untrusted write (PUT-replace of the composer's fields; its <c>version</c> is kept).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The write, or the refusal (the one 404, or a 400).</returns>
+    public async Task<ReleaseEditPreparation> PrepareEditAsync(
+        string humanId, ResolvedRelease release, ReleaseWriteRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var stored = ReleasePayloadReader.Read(
+            ReleasePayloadReader.TryParseObject(release.Item.PayloadJson) ?? [], fromStore: true, []);
+        if (stored is null)
+        {
+            return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
+        }
+
         if (!string.IsNullOrWhiteSpace(request.OrgPersonaId)
             && !(TryParseId(request.OrgPersonaId, out var requestedOrg) && requestedOrg == release.OrgPersonaId))
         {
             // An org the human may not release as is the one 404; one they may is still not a move this route makes.
-            return TryParseId(request.OrgPersonaId, out var other) && await _orgs.CanReleaseAsync(humanId, other, cancellationToken)
-                ? ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, OrgFixedMessage)
-                : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            return ReleaseEditPreparation.Refuse(
+                TryParseId(request.OrgPersonaId, out var other) && await _orgs.CanReleaseAsync(humanId, other, cancellationToken)
+                    ? ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, OrgFixedMessage)
+                    : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
         }
 
         var item = release.Item;
@@ -503,13 +550,13 @@ public sealed partial class ReleaseAuthorService
         var images = await ResolveImagesAsync(humanId, request, attachedImages, cancellationToken);
         if (images.Refusal is { } imageRefusal)
         {
-            return imageRefusal;
+            return ReleaseEditPreparation.Refuse(imageRefusal);
         }
 
         var document = await ResolveDocumentAsync(humanId, request.DocumentMediaId, stored.DocumentMediaId, cancellationToken);
         if (document.NotFound)
         {
-            return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
         }
 
         var body = WordHtmlNormalizer.Normalize(request.BodyHtml);
@@ -539,25 +586,8 @@ public sealed partial class ReleaseAuthorService
                 stored.Boilerplate,
                 stored.CrossPost));
 
-        // The FIRST attach of a document is always its own edit revision (the evaluator's attach instant, FU-9).
         var firstAttach = stored.DocumentMediaId is null && document.MediaId is not null;
-        var options = new DraftUpdateOptions
-        {
-            EditCoalescingWindow = firstAttach ? null : EditCoalescingWindow,
-            SkipUnchanged = true,
-            AcceptAttachedMedia = true,
-        };
-
-        var result = await _funnel.UpdateDraftAsync(
-            item.Id, Write(fields, outletId: string.Empty, request.Version), Caller(humanId), options, cancellationToken);
-        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } updated)
-        {
-            return await FailedAsync(result, cancellationToken);
-        }
-
-        return await ToAuthorAsync(updated, cancellationToken) is { } dto
-            ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
-            : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+        return new ReleaseEditPreparation(Write(fields, outletId: string.Empty, request.Version), firstAttach, Refusal: null);
     }
 
     /// <summary>
@@ -953,6 +983,18 @@ public sealed partial class ReleaseAuthorService
     }
 
     private sealed record DocumentResolution(Guid? MediaId, bool NotFound);
+}
+
+/// <summary>The outcome of <see cref="ReleaseAuthorService.PrepareEditAsync"/>: the funnel write, or the refusal.</summary>
+/// <param name="Write">The funnel write (its <c>version</c> is the request's), or null on a refusal.</param>
+/// <param name="FirstAttach">Whether this edit attaches the release's first document (its own <c>edit</c> revision).</param>
+/// <param name="Refusal">The refusal (the one 404, or a 400), or null.</param>
+public sealed record ReleaseEditPreparation(ContentWriteRequest? Write, bool FirstAttach, ReleaseAuthorResult<ReleaseAuthorDto>? Refusal)
+{
+    /// <summary>A refusal.</summary>
+    /// <param name="refusal">The refusal.</param>
+    /// <returns>The preparation.</returns>
+    public static ReleaseEditPreparation Refuse(ReleaseAuthorResult<ReleaseAuthorDto> refusal) => new(null, false, refusal);
 }
 
 /// <summary>A release the calling human may see (story 04's visibility rule), for stories 05 and 06.</summary>
