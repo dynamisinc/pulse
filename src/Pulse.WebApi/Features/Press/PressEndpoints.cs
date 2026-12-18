@@ -275,16 +275,8 @@ public static class PressEndpoints
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 
-    private static IResult PublishProblem<T>(ReleasePublishResult<T> result, int statusCode)
-    {
-        var extensions = new Dictionary<string, object?> { [ErrorsExtension] = result.Errors };
-        if (result.Current is { } current)
-        {
-            extensions[ConflictItemExtension] = current;
-        }
-
-        return Results.Problem(detail: string.Join(" ", result.Errors), statusCode: statusCode, extensions: extensions);
-    }
+    private static IResult PublishProblem<T>(ReleasePublishResult<T> result, int statusCode) =>
+        RefusalProblem(result.Errors, result.Current, statusCode);
 
     /// <summary>Maps a result onto exactly one status: fail closed, never a default/empty 200.</summary>
     /// <typeparam name="T">The success value.</typeparam>
@@ -321,15 +313,22 @@ public static class PressEndpoints
         return new LocatedResult(problem, $"{ReleasesRoute}/{committedId}");
     }
 
-    private static IResult Problem<T>(ReleaseAuthorResult<T> result, int statusCode)
+    private static IResult Problem<T>(ReleaseAuthorResult<T> result, int statusCode) =>
+        RefusalProblem(result.Errors, result.Current, statusCode);
+
+    /// <summary>
+    /// The one ProblemDetails shape of a press refusal (stories 04 and 05): every message in <c>detail</c> and in the
+    /// <c>errors</c> extension, and on a 409 the release as it is now (the author view) in the <c>item</c> extension.
+    /// </summary>
+    private static IResult RefusalProblem(IReadOnlyList<string> errors, ReleaseAuthorDto? current, int statusCode)
     {
-        var extensions = new Dictionary<string, object?> { [ErrorsExtension] = result.Errors };
-        if (result.Current is { } current)
+        var extensions = new Dictionary<string, object?> { [ErrorsExtension] = errors };
+        if (current is not null)
         {
             extensions[ConflictItemExtension] = current;
         }
 
-        return Results.Problem(detail: string.Join(" ", result.Errors), statusCode: statusCode, extensions: extensions);
+        return Results.Problem(detail: string.Join(" ", errors), statusCode: statusCode, extensions: extensions);
     }
 }
 
