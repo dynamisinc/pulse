@@ -29,3 +29,53 @@ export function newsroomFor(
       && outlet.pairedPersonaId === orgPersonaId)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))[0]
 }
+
+/** How a draft's outlet relates to its org's newsroom. */
+export type NewsroomFit = 'ok' | 'no-newsroom' | 'wrong-outlet'
+
+/**
+ * Whether `outletId` is the org's newsroom. The server never checks this (CR-001): an empty or
+ * foreign outlet id would file a release issued as org B under org A's newsroom.
+ */
+export function newsroomFit(
+  outlets: readonly StaffOutletDto[],
+  orgPersonaId: string,
+  outletId: string,
+): NewsroomFit {
+  const room = newsroomFor(outlets, orgPersonaId)
+  if (room === undefined) return 'no-newsroom'
+  return room.id === outletId ? 'ok' : 'wrong-outlet'
+}
+
+/**
+ * The outlets the form last saw. `isReadyToPublish` receives only the draft, so it cannot read the
+ * outlet list itself; the form publishes the list here (and `null` on unmount). While it is `null`
+ * (outlets not loaded) the readiness check does not judge the fit.
+ */
+let knownOutlets: readonly StaffOutletDto[] | null = null
+
+export function setKnownOutlets(outlets: readonly StaffOutletDto[] | null): void {
+  knownOutlets = outlets
+}
+
+export function getKnownOutlets(): readonly StaffOutletDto[] | null {
+  return knownOutlets
+}
+
+/** The slug a new newsroom takes: lowercase `[a-z0-9-]`, from the handle (else the name). */
+export function newsroomSlug(
+  handle: string,
+  displayName: string,
+  taken: ReadonlySet<string>,
+  maxLength = 80,
+): string {
+  const slugify = (value: string) => value.toLowerCase().replace(/^@/, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  const stem = (slugify(handle) || slugify(displayName) || 'newsroom').slice(0, maxLength)
+  if (!taken.has(stem)) return stem
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`
+    const candidate = `${stem.slice(0, maxLength - suffix.length).replace(/-+$/, '')}${suffix}`
+    if (!taken.has(candidate)) return candidate
+  }
+}

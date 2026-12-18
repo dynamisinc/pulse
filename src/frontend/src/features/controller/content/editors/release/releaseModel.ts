@@ -25,6 +25,7 @@
 import type { ContentWriteRequest, JsonObject } from '@/features/channels/contract'
 import { PRESS_LIMITS } from '@/features/press/contract'
 import { bodyHasContent, plainText } from '../../article/articleModel'
+import { getKnownOutlets, newsroomFit } from './releaseOutlets'
 
 export { plainText }
 
@@ -131,14 +132,20 @@ export function writePayload(
   next.dateline = parts.dateline.trim() === '' ? null : parts.dateline
   next.document = parts.document === null
     ? null
-    : { mediaId: parts.document.mediaId, fileName: parts.document.fileName, sizeBytes: parts.document.sizeBytes }
+    : {
+      mediaId: parts.document.mediaId,
+      fileName: parts.document.fileName,
+      sizeBytes: parts.document.sizeBytes,
+    }
   return next as JsonObject
 }
 
 export const MESSAGES = {
   headline: 'Add a headline.',
   org: 'Choose the organization this release is issued as.',
-  newsroom: 'That organization has no newsroom outlet yet, so the release cannot be filed.',
+  newsroom: 'That organization has no newsroom outlet yet. Create one in the Issued as box, '
+    + 'or ask an administrator to give it one.',
+  wrongOutlet: 'This release is filed under a different organization\'s newsroom.',
 } as const
 
 /**
@@ -152,6 +159,13 @@ export function releaseProblems(draft: ContentWriteRequest): string[] {
   const org = readPayload(draft.payload).orgPersonaId
   if (org === '') problems.push(MESSAGES.org)
   else if (draft.outletId === '') problems.push(MESSAGES.newsroom)
+  else {
+    // The server never checks that the outlet is the org's newsroom (CR-001), so this does.
+    const known = getKnownOutlets()
+    const fit = known === null ? 'ok' : newsroomFit(known, org, draft.outletId)
+    if (fit === 'no-newsroom') problems.push(MESSAGES.newsroom)
+    else if (fit === 'wrong-outlet') problems.push(MESSAGES.wrongOutlet)
+  }
   return problems
 }
 

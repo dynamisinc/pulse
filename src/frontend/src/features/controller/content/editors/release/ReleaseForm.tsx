@@ -17,7 +17,7 @@
  *   headline        draft.headline
  *   dateline        draft.payload.dateline          (null when empty)
  *   contact block   draft.payload.contact           (written once it has a name)
- *   body            draft.bodyHtml                  (BodyEditor; the server sanitizes, `rich-tables`)
+ *   body            draft.bodyHtml                  (BodyEditor; server sanitizes)
  *   PDF             draft.payload.document          (upload `POST /api/media/documents`)
  *
  * ORG PICKER. Lists EVERY org persona in the exercise (`kind === 'org'`, archived ones excluded
@@ -33,9 +33,9 @@
  * controls are ABSENT.
  */
 
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Box } from '@mui/material'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleExclamation,
@@ -43,6 +43,7 @@ import {
   faDownload,
   faFilePdf,
   faPaperclip,
+  faPlus,
   faTrash,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraTextField } from '@/theme/styledComponents'
@@ -50,7 +51,7 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { useStaffPersonas } from '@/features/personas'
 import type { ContentKindEditorProps } from '../../kindEditors'
 import { ContentButton } from '../../ContentButton'
-import { useContentOutlets } from '../../useContentData'
+import { contentKeys, useContentOutlets } from '../../useContentData'
 import { BodyEditor } from '../../article/BodyEditor'
 import { PLAIN_TEXT_HINT } from '../../article/articleModel'
 import {
@@ -64,16 +65,21 @@ import {
   type ReleaseContactParts,
   type ReleasePayloadParts,
 } from './releaseModel'
-import { newsroomFor } from './releaseOutlets'
+import { newsroomFit, newsroomFor, setKnownOutlets } from './releaseOutlets'
+import { createNewsroom } from './releaseNewsroom'
 import { DocumentUploadError, fetchReleaseDocument, uploadReleaseDocument } from './releaseDocument'
 
 const ORG_NOTE_ID = 'release-org-note'
 
 function ReleaseForm(props: ContentKindEditorProps) {
-  const { draft, mode, item, onChange, onPayloadChange, onOutletChange, readOnly, validation } = props
+  const { draft, mode, item, onChange, onPayloadChange, onOutletChange } = props
+  const { readOnly, validation } = props
   const parts = readPayload(draft.payload)
   const { exerciseId } = useExerciseContext()
-  const { data: outlets = [] } = useContentOutlets()
+  const { data: outletData } = useContentOutlets()
+  const outlets = useMemo(() => outletData ?? [], [outletData])
+  const outletsLoaded = outletData !== undefined
+  const queryClient = useQueryClient()
   // Archived too: a chosen org that was archived later must still resolve and show.
   const { personas } = useStaffPersonas(true)
   const orgs = personas
@@ -109,10 +115,33 @@ function ReleaseForm(props: ContentKindEditorProps) {
     }
   }, [onChange])
 
-  const chooseOrg = (orgPersonaId: string) => {
+  const chooseOrg = (orgPersonaId: string, outletId?: string) => {
+    // Filed under the org's newsroom, never The Wire Room (descriptor R-P1 handoff). Never set
+    // to '' on a saved item: the server would keep the OLD outlet under the NEW org (CR-001).
+    const room = outletId ?? newsroomFor(outlets, orgPersonaId)?.id
+    if (room === undefined) return
     commit({ orgPersonaId })
-    // Filed under the org's newsroom, never The Wire Room (descriptor R-P1 handoff).
-    onOutletChange?.(newsroomFor(outlets, orgPersonaId)?.id ?? '')
+    onOutletChange?.(room)
+  }
+
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [orgToCreate, setOrgToCreate] = useState('')
+  const createFor = async () => {
+    const org = orgs.find(candidate => candidate.id === orgToCreate)
+    if (org === undefined) return
+    setCreateError(null)
+    setCreating(true)
+    try {
+      const room = await createNewsroom(org, outlets)
+      await queryClient.invalidateQueries({ queryKey: contentKeys.outlets(exerciseId) })
+      setOrgToCreate('')
+      chooseOrg(org.id, room.id)
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : 'The newsroom could not be created.')
+    } finally {
+      setCreating(false)
+    }
   }
 
   const editContact = (change: Partial<ReleaseContactParts>) => {
@@ -132,7 +161,15 @@ function ReleaseForm(props: ContentKindEditorProps) {
       const current = readPayload(latest.current.payload)
       onPayloadChange(writePayload(
         latest.current.payload,
-        { ...current, contact, document: { mediaId: asset.mediaId, fileName: asset.fileName, sizeBytes: asset.sizeBytes } },
+        {
+          ...current,
+          contact,
+          document: {
+            mediaId: asset.mediaId,
+            fileName: asset.fileName,
+            sizeBytes: asset.sizeBytes,
+          },
+        },
         latest.current.bodyHtml,
       ))
     } catch (error) {
@@ -151,6 +188,26 @@ function ReleaseForm(props: ContentKindEditorProps) {
 
   const newsroom = parts.orgPersonaId === '' ? undefined : newsroomFor(outlets, parts.orgPersonaId)
   const filedUnder = outlets.find(outlet => outlet.id === draft.outletId)
+  const fit = parts.orgPersonaId === '' || !outletsLoaded
+    ? 'ok'
+    : newsroomFit(outlets, parts.orgPersonaId, draft.outletId)
+  const editable = !readOnly && mode !== 'revise'
+    && (item === null || item.status === 'draft' || item.status === 'scheduled')
+
+  // Readiness (`isReadyToPublish`) only gets the draft, so it reads the outlets from here.
+  useEffect(() => {
+    setKnownOutlets(outletsLoaded ? outlets : null)
+    return () => setKnownOutlets(null)
+  }, [outlets, outletsLoaded])
+
+  // A reopened item whose outlet is not its org's newsroom is re-filed once outlets load.
+  const refile = newsroomFor(outlets, parts.orgPersonaId)?.id
+  useEffect(() => {
+    if (fit === 'wrong-outlet' && editable && refile !== undefined) onOutletChange?.(refile)
+  }, [fit, editable, refile, onOutletChange])
+
+  const noNewsroom = orgs.filter(org => org.id !== parts.orgPersonaId
+    && newsroomFor(outlets, org.id) === undefined)
   const published = mode === 'revise' || item?.status === 'published'
   const readOnlyInput = { readOnly }
   const contactWithoutName = contact.name.trim() === ''
@@ -178,7 +235,8 @@ function ReleaseForm(props: ContentKindEditorProps) {
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', fontSize: 13, color: 'text.secondary' }}>
           <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" style={{ marginTop: 3 }} />
           <Box>
-            <strong>Revising a published release.</strong> Your changes reach participants only through
+            <strong>Revising a published release.</strong> Your changes reach participants only
+            through
             the Revise dialog, where you choose how they are shown.
           </Box>
         </Box>
@@ -191,7 +249,7 @@ function ReleaseForm(props: ContentKindEditorProps) {
           required
           label="Issued as (organization)"
           value={parts.orgPersonaId}
-          disabled={readOnly}
+          disabled={readOnly || mode === 'revise'}
           onChange={event => chooseOrg(event.target.value)}
           slotProps={{
             select: { native: true },
@@ -200,22 +258,95 @@ function ReleaseForm(props: ContentKindEditorProps) {
           }}
         >
           <option value="">Choose an organization</option>
-          {orgs.map(org => (
-            <option key={org.id} value={org.id}>{`${org.displayName} (@${org.handle})`}</option>
-          ))}
+          {orgs.map(org => {
+            const hasRoom = !outletsLoaded || org.id === parts.orgPersonaId
+              || newsroomFor(outlets, org.id) !== undefined
+            return (
+              <option key={org.id} value={org.id} disabled={!hasRoom}>
+                {`${org.displayName} (@${org.handle})${hasRoom ? '' : ' (no newsroom)'}`}
+              </option>
+            )
+          })}
         </CobraTextField>
         <Box id={ORG_NOTE_ID} data-testid="release-org-note" sx={{ fontSize: 13, color: 'text.secondary' }}>
           {parts.orgPersonaId === '' ? (
             'Every organization in this exercise is listed. The release is filed under its newsroom.'
-          ) : newsroom === undefined && filedUnder === undefined ? (
-            <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', color: 'error.main' }}>
+          ) : fit === 'no-newsroom' ? (
+            <Box
+              component="span"
+              role="alert"
+              data-testid="release-org-problem"
+              sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', color: 'error.main' }}
+            >
               <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
-              This organization has no newsroom outlet yet, so a release cannot be filed for it.
+              This organization has no newsroom outlet, so a release cannot be filed for it. Create
+              one below, or ask an administrator to give it one.
+            </Box>
+          ) : fit === 'wrong-outlet' ? (
+            <Box
+              component="span"
+              role="alert"
+              data-testid="release-org-problem"
+              sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', color: 'error.main' }}
+            >
+              <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+              This release is filed under {filedUnder?.name ?? 'another outlet'}, not this
+              organization&apos;s newsroom.{editable ? ' Re-filing it.' : ' It cannot be published as it is.'}
             </Box>
           ) : (
             <>Filed under <strong>{filedUnder?.name ?? newsroom?.name}</strong>.</>
           )}
+          {mode === 'revise' ? (
+            <Box data-testid="release-org-locked">
+              The issuing organization is fixed with the release&apos;s permalink and cannot be
+              changed
+              in a revision.
+            </Box>
+          ) : null}
         </Box>
+        {editable && noNewsroom.length > 0 ? (
+          <Box
+            data-testid="release-newsroom-create"
+            sx={{ display: 'flex', gap: 1, alignItems: 'flex-end', flexWrap: 'wrap', mt: 0.5 }}
+          >
+            <CobraTextField
+              select
+              size="small"
+              label="Organization without a newsroom"
+              value={orgToCreate}
+              onChange={event => setOrgToCreate(event.target.value)}
+              slotProps={{
+                select: { native: true },
+                htmlInput: { 'data-testid': 'release-newsroom-org' },
+                inputLabel: { shrink: true },
+              }}
+            >
+              <option value="">Choose an organization</option>
+              {noNewsroom.map(org => (
+                <option key={org.id} value={org.id}>{`${org.displayName} (@${org.handle})`}</option>
+              ))}
+            </CobraTextField>
+            <ContentButton
+              label={`Create a newsroom${orgToCreate === ''
+                ? ''
+                : ` for ${orgs.find(org => org.id === orgToCreate)?.displayName ?? ''}`}`}
+              icon={faPlus}
+              testId="release-newsroom-button"
+              disabled={creating || orgToCreate === ''}
+              onClick={() => void createFor()}
+            />
+            {createError !== null ? (
+              <Box
+                role="alert"
+                data-testid="release-newsroom-error"
+                sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 13, color: 'error.main' }}
+              >
+                <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+                {createError}
+              </Box>
+            ) : null}
+          </Box>
+        ) : null}
       </Box>
 
       <CobraTextField
@@ -259,7 +390,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
             size="small"
             label={label}
             value={contact[key]}
-            onChange={event => editContact({ [key]: plainText(event.target.value, CONTACT_LIMITS[key]) })}
+            onChange={event => editContact({
+              [key]: plainText(event.target.value, CONTACT_LIMITS[key]),
+            })}
             error={key === 'name' && contactWithoutName}
             helperText={key === 'name' && contactWithoutName ? (
               <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
