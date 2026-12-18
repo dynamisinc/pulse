@@ -135,7 +135,7 @@ export class PersonaEditError extends Error {
  * 400), or — defensively — a ProblemDetails-ish object. Trimmed; `undefined` when
  * there is nothing to show.
  */
-function serverSentence(data: unknown): string | undefined {
+export function serverSentence(data: unknown): string | undefined {
   if (typeof data === 'string') {
     const trimmed = data.trim()
     return trimmed.length > 0 ? trimmed : undefined

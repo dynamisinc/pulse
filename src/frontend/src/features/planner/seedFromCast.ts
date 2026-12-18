@@ -42,6 +42,12 @@ export function previewSeed(
  * legacy `scheduled` is build to the server). */
 const SEEDABLE_STATES: readonly string[] = ['build', 'scheduled', 'staged']
 
+/** True while the exercise is in build or staged (legacy `scheduled` counts as build). Unknown
+ * is false: callers that must fail closed (the History dialog) use this. */
+export function isBuildOrStaged(status: string | undefined): boolean {
+  return status !== undefined && SEEDABLE_STATES.includes(status)
+}
+
 /**
  * Why "Seed from cast" is unavailable, in words, or `undefined` when it is available. An unknown
  * state (no exercise scope: only in isolated tests) is left to the server, the authority.
