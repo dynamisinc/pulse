@@ -222,8 +222,17 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
+    public Task<ContentPublishResult> UpdateDraftAsync(
+        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        UpdateDraftAsync(id, request, caller, options: null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<ContentPublishResult> UpdateDraftAsync(
-        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
+        Guid id,
+        ContentWriteRequest request,
+        ContentCaller caller,
+        DraftUpdateOptions? options,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         caller = NormalizeCaller(caller);
@@ -264,8 +273,17 @@ public sealed partial class ContentPublishService : IContentPublishService
             return Invalid([.. prepared.Errors]);
         }
 
+        // Press-room story 04 (opt-in; null options keep the original behaviour): an unchanged save writes nothing.
+        if (options?.SkipUnchanged == true && await IsUnchangedAsync(item, outletId, prepared.Fields!, cancellationToken))
+        {
+            return await OkAsync(item, warnings: null);
+        }
+
         var time = await ClockAsync(exerciseId, cancellationToken);
-        await AddRevisionAsync(item, ChannelVocabulary.RevisionEdit, note: null, visible: false, caller, time, cancellationToken);
+        if (!await CoalescesEditAsync(item, caller, time, options?.EditCoalescingWindow, cancellationToken))
+        {
+            await AddRevisionAsync(item, ChannelVocabulary.RevisionEdit, note: null, visible: false, caller, time, cancellationToken);
+        }
 
         // The permalink is free to move until the item is first published (FC-1: immutable once published).
         if (item.PublishedScenarioTime is null

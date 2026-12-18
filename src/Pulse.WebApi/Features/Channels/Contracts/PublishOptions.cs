@@ -88,6 +88,29 @@ public sealed record ReviseOptions
 }
 
 /// <summary>
+/// Opt-in behaviour for <see cref="IContentPublishService.UpdateDraftAsync(Guid, ContentWriteRequest, ContentCaller, DraftUpdateOptions?, CancellationToken)"/>
+/// (press-room story 04, the participant autosave). Null, or the default instance, is the original behaviour: every
+/// update writes an <c>edit</c> revision and bumps the version, exactly as the staff editors rely on.
+/// </summary>
+public sealed record DraftUpdateOptions
+{
+    /// <summary>
+    /// When set (and positive), an update does NOT write a new <c>edit</c> revision if the item's latest revision is an
+    /// <c>edit</c> by the SAME acting human whose wall-clock time is less than this long ago: the change is still saved and
+    /// the version still bumps, so the edit timeline keeps at most one revision per window per human (PRS-004). Null
+    /// writes a revision on every update.
+    /// </summary>
+    public TimeSpan? EditCoalescingWindow { get; init; }
+
+    /// <summary>
+    /// When true, an update whose validated, sanitized fields equal the stored ones writes NOTHING (no revision, no
+    /// version bump) and answers <see cref="ContentPublishOutcome.Ok"/> with the item as it is. A stale version is still a
+    /// conflict. False (the default) saves every update.
+    /// </summary>
+    public bool SkipUnchanged { get; init; }
+}
+
+/// <summary>
 /// Who is calling the funnel, taken from the caller's AUTHENTICATED session (never a request body, FC-7).
 /// Staff and participant callers are both valid; authorization is the calling endpoint's.
 /// </summary>

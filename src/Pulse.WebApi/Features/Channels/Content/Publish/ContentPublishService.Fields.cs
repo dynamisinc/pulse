@@ -480,6 +480,75 @@ public sealed partial class ContentPublishService
     }
 
     /// <summary>
+    /// Whether an <c>edit</c> revision folds into the item's latest one (press-room story 04, opt-in): the latest revision
+    /// is an <c>edit</c> by the same acting human, written less than <paramref name="window"/> ago on the wall clock. A null
+    /// or non-positive window never coalesces (the original behaviour).
+    /// </summary>
+    private async Task<bool> CoalescesEditAsync(
+        ContentItem item, ContentCaller caller, ContentEventTime time, TimeSpan? window, CancellationToken cancellationToken)
+    {
+        if (window is not { } span || span <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        var latest = await _db.ContentItemRevisions
+            .AsNoTracking()
+            .Where(revision => revision.ContentItemId == item.Id)
+            .OrderByDescending(revision => revision.Number)
+            .Select(revision => new { revision.Kind, revision.ActingHumanId, revision.WallClock })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latest is null)
+        {
+            return false;
+        }
+
+        var age = time.WallClock - latest.WallClock;
+        return latest.Kind == ChannelVocabulary.RevisionEdit
+            && string.Equals(latest.ActingHumanId, caller.ActingHumanId, StringComparison.Ordinal)
+            && age >= TimeSpan.Zero
+            && age < span;
+    }
+
+    /// <summary>
+    /// Whether the prepared fields (and the outlet) equal what the item already stores, media rows included, so saving
+    /// them would change nothing (press-room story 04's <see cref="DraftUpdateOptions.SkipUnchanged"/>).
+    /// </summary>
+    private async Task<bool> IsUnchangedAsync(
+        ContentItem item, Guid outletId, PreparedFields fields, CancellationToken cancellationToken)
+    {
+        if (outletId != item.OutletId
+            || !string.Equals(item.Headline, fields.Headline, StringComparison.Ordinal)
+            || !string.Equals(item.Dek, fields.Dek, StringComparison.Ordinal)
+            || !string.Equals(item.Kicker, fields.Kicker, StringComparison.Ordinal)
+            || !string.Equals(item.Category, fields.Category, StringComparison.Ordinal)
+            || !string.Equals(item.BylineName, fields.BylineName, StringComparison.Ordinal)
+            || item.BylinePersonaId != fields.BylinePersonaId
+            || !string.Equals(item.BodyHtml, fields.BodyHtml, StringComparison.Ordinal)
+            || item.HeroMediaId != fields.HeroMediaId
+            || !string.Equals(item.PayloadJson, fields.PayloadJson, StringComparison.Ordinal)
+            || item.Background != fields.Background
+            || item.FeaturedRank != fields.FeaturedRank
+            || !string.Equals(item.ExternalSource, fields.ExternalSource, StringComparison.Ordinal)
+            || !string.Equals(item.ExternalRef, fields.ExternalRef, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var current = await _db.ContentItemMedia
+            .AsNoTracking()
+            .Where(row => row.ContentItemId == item.Id)
+            .OrderBy(row => row.SortOrder)
+            .Select(row => new { row.MediaAssetId, row.Role, row.Alt })
+            .ToListAsync(cancellationToken);
+        return current.Count == fields.Media.Count
+            && current.Zip(fields.Media).All(pair =>
+                pair.First.MediaAssetId == pair.Second.AssetId
+                && pair.First.Role == pair.Second.Role
+                && pair.First.Alt == pair.Second.Alt);
+    }
+
+    /// <summary>
     /// A slug unique within the outlet (FC-1): <c>[a-z0-9-]{1,80}</c> derived from the headline, <c>-2</c>, <c>-3</c> ...
     /// on collision. Soft-deleted items keep their slugs (the unique index covers them), so they count as taken.
     /// </summary>
