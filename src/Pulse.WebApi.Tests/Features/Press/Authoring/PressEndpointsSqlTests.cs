@@ -144,6 +144,64 @@ public sealed class PressEndpointsSqlTests
         (await author.PostAsJsonAsync("/api/press/releases", Write(world.Org))).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [RequiresDockerFact]
+    public async Task ACreateWithAnInvalidOrForeignDocument_LeavesNoReleaseAndNoTelemetry()
+    {
+        var world = await WorldAsync();
+        var foreignPdf = ChannelRows.MediaAsset(world.ExerciseId);
+        foreignPdf.Kind = MediaKinds.Document;
+        foreignPdf.ContentType = "application/pdf";
+        foreignPdf.OriginalFileName = "someone-elses.pdf";
+        foreignPdf.UploadedByHumanId = $"human-{Guid.NewGuid():N}";
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.MediaAssets.Add(foreignPdf);
+            await seed.SaveChangesAsync();
+        }
+
+        using var factory = new PressApiFactory(_seed.ConnectionString);
+        using var author = factory.Client(world.Host, world.AuthorToken);
+
+        foreach (var documentMediaId in new[] { "not-an-id", Guid.NewGuid().ToString(), foreignPdf.Id.ToString() })
+        {
+            var response = await author.PostAsJsonAsync("/api/press/releases", Write(world.Org) with { DocumentMediaId = documentMediaId });
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound, documentMediaId);
+        }
+
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+        (await read.ContentItems.IgnoreQueryFilters().CountAsync(i => i.ExerciseId == world.ExerciseId))
+            .Should().Be(0, "a refused attach leaves no draft behind");
+        (await read.TelemetryEvents.CountAsync(e => e.EventType == ChannelTelemetryEventTypes.PressDraftCreated))
+            .Should().Be(0, "and no press_draft_created");
+    }
+
+    [RequiresDockerFact]
+    public async Task AStaffSession_OnAPressDisabledExercise_Is403_TheSessionFilterRunsFirst()
+    {
+        var world = await WorldAsync();
+        await _seed.SetEnabledChannelsAsync(world.ExerciseId, "social,news");
+        var staff = await _seed.Moderation.SeedControllerSessionAsync(world.ExerciseId);
+        using var factory = new PressApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(world.Host, staff);
+
+        (await client.GetAsync("/api/press/orgs")).StatusCode.Should().Be(
+            HttpStatusCode.Forbidden, "a staff session never reaches the channel gate on a participant route");
+        (await client.PostAsJsonAsync("/api/press/releases", Write(world.Org))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [RequiresDockerFact]
+    public async Task AParticipantSessionOfExerciseA_OnExerciseBsHost_Is403()
+    {
+        var a = await WorldAsync();
+        var b = await WorldAsync();
+        using var factory = new PressApiFactory(_seed.ConnectionString);
+        using var client = factory.Client(b.Host, a.AuthorToken);
+
+        (await client.GetAsync("/api/press/orgs")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync("/api/press/releases")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PostAsJsonAsync("/api/press/releases", Write(b.Org))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private static ReleaseWriteRequest Write(Guid org, string headline = "Shelters open at three county schools", int version = 0) => new()
     {
         OrgPersonaId = org.ToString(),

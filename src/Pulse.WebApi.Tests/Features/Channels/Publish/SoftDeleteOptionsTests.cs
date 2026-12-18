@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Xunit;
@@ -47,7 +48,7 @@ public sealed class SoftDeleteOptionsTests
     }
 
     [Fact]
-    public async Task AStatusChangeBetweenReadAndDelete_IsAConflict_AndNothingIsDeleted()
+    public async Task StalePreconditions_AStatusOrVersionChangedSinceTheRead_AreAConflict_AndNothingIsDeleted()
     {
         using var harness = FunnelHarness.Create();
         var draft = await harness.CreateAsync();
@@ -77,6 +78,18 @@ public sealed class SoftDeleteOptionsTests
         byVersion.Errors.Should().Equal(ContentPublishService.StaleVersionMessage);
         (await harness.ItemAsync(draft.Id)).DeletedAt.Should().BeNull("a failed precondition writes nothing");
         (await harness.EventsAsync()).Should().HaveCount(eventsBefore, "no delete event is emitted either");
+    }
+
+    [Fact]
+    public void TheRowVersion_IsAConfiguredConcurrencyToken_SoAChangeAfterThePreconditionCheckStillLosesTheSave()
+    {
+        using var harness = FunnelHarness.Create();
+        using var scope = harness.InA();
+
+        var version = scope.Db.Model.FindEntityType(typeof(ContentItem))!.FindProperty(nameof(ContentItem.Version))!;
+
+        version.IsConcurrencyToken.Should().BeTrue(
+            "the preconditions are checked on the loaded item; the save's concurrency token closes the window after the check");
     }
 
     [Fact]
