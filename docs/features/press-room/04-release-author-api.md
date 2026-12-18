@@ -66,6 +66,7 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), under
 - `ReleaseAuthorServiceTests.TheAuthorDto_OnTheWire_CarriesNoStaffField_InAnyState` (AC-5, the serialized-JSON leak test over
   draft, scheduled, published and retracted, checking keys at every depth; Gate 1 W-5)
 - `ReleaseAuthorServiceTests.Create_AWordPaste_IsRenamedThenSanitized` (AC-6, the sanitizer corpus)
+- `ReleaseAuthorUnprojectedTests.*` (a committed write that no longer projects is a 500, not a 404; cold review S-3)
 - `PressParticipantSessionTests.*` (AC-10: 401/403 gate; AC-6: the Word renamer theory)
 - `DraftUpdateOptionsTests.*` and `SoftDeleteOptionsTests.*` in `Features/Channels/Publish/` (the foundation opt-ins; the
   default path is unchanged)
@@ -74,6 +75,7 @@ Wiring and sweeps:
 
 - `PressCompositionRootWiringTests.ProgramCs_RegistersTheReleaseKind_AndResolvesTheSeamDefaults` (resolver, service, press document gate)
 - `PressCompositionRootWiringTests.ProgramCs_MapsThePressRoutes_Once` (the seven routes; no retract route, AC-9)
+- `PressCompositionRootWiringTests.ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit` (cold review S-4)
 - `PressCompositionRootWiringTests.AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate`
 - `ExerciseLifecycleGatedRoutesTests` (`/api/press` is lifecycle-gated)
 - `RoleMatrixTests` rows for `POST /api/press/releases`, `PUT`/`DELETE /api/press/releases/{id:guid}`, `POST /api/press/documents`; the existing `POST /api/content-items/{id:guid}/retract` row (ControllerOnly) pins the staff retract route refusing a participant (AC-9)
@@ -85,6 +87,9 @@ Docker only (`[RequiresDockerFact]`, real `Program` + SQL), `PressEndpointsSqlTe
 - `CreateAutosaveDelete_EndToEnd_WithThe409Shape` (AC-2, AC-3, AC-8)
 - `AnotherExercisesRelease_IsTheSame404_AsAnUnknownId` (AC-10, the cross-exercise test that fails closed)
 - `APressDisabledExercise_IsTheBare404` (AC-10)
+- `ACreateWithAnInvalidOrForeignDocument_LeavesNoReleaseAndNoTelemetry` (AC-2, AC-7; cold review W-2a)
+- `AStaffSession_OnAPressDisabledExercise_Is403_TheSessionFilterRunsFirst` (AC-10; cold review W-2b)
+- `AParticipantSessionOfExerciseA_OnExerciseBsHost_Is403` (AC-10; cold review W-2c)
 
 **Before merge (Gate 1 W-6):** `PressEndpointsSqlTests` and `RoleMatrixTests` (with the four new press rows) are Docker-only.
 They did not run in the build worktree and must pass in CI before this story merges.
@@ -172,6 +177,34 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
   visible revisions in the foundation).
 - `AddPress()` replaces `IDocumentUploadAuthorizer` with `PressDocumentUploadAuthorizer`, and guards the rate-limit policy
   against a second `AddPress()`.
+
+**Cold review fold (12/18).**
+- W-1, the edit timeline is revisions, not events (orchestrator decision). AC-4 says "each `edit` revision and event records
+  the individual human". Per `implementation.md` PC-5, the PRS-004 edit timeline is NOT an event stream: it is the
+  `ContentItemRevision` rows of kind `edit`, each carrying its acting human, scenario time and wall time. So an autosave
+  emits no telemetry event of its own, and there is no new event. **Story 12 projects the timeline from those revision rows
+  plus `press_draft_created`.** Coalescing folds only the same human's edits within 60 s, so alternating humans still each
+  get a revision, and the first document attach is always its own revision. A `SkipUnchanged` save is by definition a no-op
+  (nothing changed), so writing no revision for it loses nothing.
+- W-2: three Docker endpoint cases (see Tests): a create with an invalid, unknown or other human's `documentMediaId` leaves
+  no release and no telemetry; a staff session on a press-off exercise is 403 (the session filter runs before the channel
+  gate); exercise A's participant session on exercise B's host is 403. A true mid-transaction attach failure is not reachable
+  from the API (the document is validated before any write), so (a) pins the refusal path; rollback itself rests on the
+  relational transaction.
+- W-3: `SoftDeleteOptionsTests` names the stale-precondition case and pins `ContentItem.Version` as a configured concurrency
+  token in the EF model.
+- S-1: the list now filters the state in SQL and reads at most `ListCandidateCap` (200) newest candidate rows before the
+  in-memory payload org check, then returns at most 100.
+- S-2, **for story 07: a PUT is a full replace** of the composer's fields. Send every field every time: a null `contact`
+  clears the contact block, a missing `documentMediaId` detaches the document, and an image not listed is removed. The
+  server carries forward `boilerplate`, `crossPost`, the org and the outlet. Documented on `ReleaseWriteRequest` (C#) and in
+  `types.ts`.
+- S-3: a create or update that committed but whose release no longer projects is logged and answered 500 (ProblemDetails, no
+  detail), never a bare 404 that would hide a draft the caller just created.
+- S-4: `POST /api/press/releases` and `PUT /api/press/releases/{id}` carry a 2 MiB request-body limit
+  (`PressEndpoints.MaxReleaseRequestBodyBytes`; the funnel caps the body at 400,000 characters, so up to 3 UTF-8 bytes per
+  character plus JSON overhead fits). Kestrel answers 413 above it. TestServer does not enforce body limits, so the test pins
+  the route metadata rather than a live 413.
 
 **Open items.**
 - If staff disable an org's newsroom, the org leaves `GET /api/press/orgs` and the list, but its releases stay reachable by id
