@@ -389,6 +389,52 @@ public sealed class ReleaseAuthorServiceTests
         (await service.ListAsync(Outsider, null, null)).Outcome.Should().Be(ReleaseAuthorOutcome.Forbidden);
     }
 
+    [Fact]
+    public async Task List_OverTheCandidateCap_ReturnsExactlyTheNewest100_InOrder_AndTheStateFilterApplies()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var template = await world.CreateAsync(request: Write(world.Org, headline: "Template"));
+        var newsroom = await world.NewsroomAsync();
+        var stored = await world.Press.Funnel.ItemAsync(template.Id);
+        var baseTime = stored.CreatedScenarioTime.AddDays(1);
+
+        var seeded = Enumerable.Range(0, 230).Select(i =>
+        {
+            var row = Pulse.WebApi.Tests.Data.ChannelRows.ContentItem(world.ExerciseId, newsroom.Id, $"r-{i:D3}");
+            row.ChannelId = ChannelVocabulary.Press;
+            row.Kind = ChannelVocabulary.KindRelease;
+            row.Origin = ChannelVocabulary.OriginParticipant;
+            row.ActingHumanId = Author;
+            row.Headline = $"R{i:D3}";
+            row.PayloadJson = stored.PayloadJson;
+            row.Status = i % 2 == 0 ? ChannelVocabulary.StatusDraft : ChannelVocabulary.StatusPublished;
+
+            // Pairs share a scenario instant (a frozen clock); the later wall clock wins the tie (S-2).
+            row.CreatedScenarioTime = baseTime.AddMinutes(i / 2);
+            row.CreatedWallClock = FunnelHarness.WallStart.AddSeconds(i);
+            return row;
+        }).ToList();
+        using (var scope = world.Press.InA())
+        {
+            scope.Db.ContentItems.AddRange(seeded);
+            await scope.Db.SaveChangesAsync();
+        }
+
+        static string[] Newest(System.Collections.Generic.IEnumerable<ContentItem> rows) => rows
+            .OrderByDescending(r => r.CreatedScenarioTime).ThenByDescending(r => r.CreatedWallClock).ThenByDescending(r => r.Id)
+            .Take(ReleaseAuthorService.ListLimit).Select(r => r.Headline).ToArray();
+
+        using var read = world.Press.InA();
+        var all = (await Service(read).ListAsync(Author, null, null)).Value!;
+        var drafts = (await Service(read).ListAsync(Author, null, PressVocabulary.StateDraft)).Value!;
+
+        all.Select(r => r.Headline).Should().Equal(Newest(seeded), "exactly the newest 100, newest first");
+        all[0].Headline.Should().Be("R229", "R228 and R229 share a scenario instant; R229's later wall clock breaks the tie");
+        drafts.Select(r => r.Headline).Should().Equal(
+            Newest(seeded.Where(r => r.Status == ChannelVocabulary.StatusDraft)), "the state filter runs before the cap");
+        drafts.Should().OnlyContain(r => r.State == PressVocabulary.StateDraft);
+    }
+
     // ---- delete (AC: drafts only, soft) ----
 
     [Fact]

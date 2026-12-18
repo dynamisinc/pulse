@@ -4,6 +4,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -78,6 +79,35 @@ public sealed class SoftDeleteOptionsTests
         byVersion.Errors.Should().Equal(ContentPublishService.StaleVersionMessage);
         (await harness.ItemAsync(draft.Id)).DeletedAt.Should().BeNull("a failed precondition writes nothing");
         (await harness.EventsAsync()).Should().HaveCount(eventsBefore, "no delete event is emitted either");
+    }
+
+    [Fact]
+    public async Task ARealRace_TheItemChangesAfterTheFunnelLoadedIt_IsAConflict_AndNothingIsDeleted()
+    {
+        using var harness = FunnelHarness.Create();
+        var draft = await harness.CreateAsync();
+        var id = Guid.Parse(draft.Id);
+
+        using var deleter = harness.InA();
+
+        // The deleter's context already tracks the draft, so the funnel's load inside SoftDeleteAsync resolves to this
+        // (now stale) instance: its precondition check passes on stale values, exactly as in a real race.
+        var stale = await deleter.Db.ContentItems.SingleAsync(i => i.Id == id);
+        stale.Status.Should().Be(ChannelVocabulary.StatusDraft);
+
+        using (var publisher = harness.InA())
+        {
+            var row = await publisher.Db.ContentItems.SingleAsync(i => i.Id == id);
+            row.Status = ChannelVocabulary.StatusPublished;
+            row.Version++;
+            await publisher.Db.SaveChangesAsync();
+        }
+
+        var result = await deleter.Funnel.SoftDeleteAsync(
+            id, FunnelHarness.Controller, new SoftDeleteOptions { RequireStatus = ChannelVocabulary.StatusDraft });
+
+        result.Outcome.Should().Be(ContentPublishOutcome.Conflict, "the save loses on the concurrency token");
+        (await harness.ItemAsync(draft.Id)).DeletedAt.Should().BeNull("the published release is not deleted (no participant retract)");
     }
 
     [Fact]
