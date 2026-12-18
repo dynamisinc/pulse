@@ -4,6 +4,8 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Tests.Data;
@@ -167,6 +169,97 @@ public sealed class DraftUpdateOptionsTests
         byDefault.Errors.Should().Equal([ContentPublishService.MediaNotFoundMessage], "by default a participant attaches only their own uploads");
         accepted.Outcome.Should().Be(ContentPublishOutcome.Ok, "an image already on the draft may be kept by an org-mate");
         newImage.Errors.Should().Equal([ContentPublishService.MediaNotFoundMessage], "a NEW id must still be the caller's own upload");
+    }
+
+    [Fact]
+    public async Task AcceptAttachedMedia_RejectsAnAttachmentAlreadyRemoved_AndAnotherExercisesMedia()
+    {
+        using var harness = FunnelHarness.Create();
+        var authorImage = await ImageAsync(harness, uploadedBy: "human-ptc");
+        var orgMate = FunnelHarness.Participant with { ActingHumanId = "human-org-mate" };
+        var keep = new DraftUpdateOptions { AcceptAttachedMedia = true };
+        var withImage = harness.Request(kind: "release") with
+        {
+            Media = [new ContentMediaWriteRequest { MediaId = authorImage.ToString(), Alt = "Shelter entrance" }],
+        };
+        var draft = await harness.CreateAsync(FunnelHarness.Participant, withImage);
+        var id = Guid.Parse(draft.Id);
+
+        Guid otherExerciseImage;
+        using (var b = harness.In(harness.OtherExerciseId))
+        {
+            var asset = ChannelRows.MediaAsset(harness.OtherExerciseId);
+            asset.UploadedByHumanId = "human-org-mate";
+            b.Db.MediaAssets.Add(asset);
+            await b.Db.SaveChangesAsync();
+            otherExerciseImage = asset.Id;
+        }
+
+        using var scope = harness.InA();
+        var removed = await scope.Funnel.UpdateDraftAsync(
+            id, withImage with { Headline = "No image", Media = [], Version = 1 }, FunnelHarness.Participant);
+        var reAdded = await scope.Funnel.UpdateDraftAsync(
+            id, withImage with { Headline = "Image back", Version = removed.Item!.Version }, orgMate, keep);
+        var crossExercise = await scope.Funnel.UpdateDraftAsync(
+            id,
+            withImage with
+            {
+                Headline = "Other exercise",
+                Media = [new ContentMediaWriteRequest { MediaId = otherExerciseImage.ToString(), Alt = "Map" }],
+                Version = removed.Item.Version,
+            },
+            orgMate,
+            keep);
+
+        removed.Outcome.Should().Be(ContentPublishOutcome.Ok);
+        reAdded.Errors.Should().Equal(
+            [ContentPublishService.MediaNotFoundMessage], "only media attached NOW may be kept; a removed attachment is new again");
+        crossExercise.Errors.Should().Equal(
+            [ContentPublishService.MediaNotFoundMessage], "another exercise's media is not found, whatever the option");
+    }
+
+    [Fact]
+    public async Task Coalescing_NeverFoldsIntoALatestRevisionThatIsNotAnEdit()
+    {
+        using var harness = FunnelHarness.Create();
+        var draft = await harness.CreateAsync(FunnelHarness.Participant, harness.Request(kind: "release"));
+        var id = Guid.Parse(draft.Id);
+
+        int version;
+        using (var scope = harness.InA())
+        {
+            var first = await scope.Funnel.UpdateDraftAsync(
+                id, harness.Request("Shelters open", "release") with { Version = 1 }, FunnelHarness.Participant, Coalescing);
+            version = first.Item!.Version;
+
+            // The latest revision becomes a non-edit one by the SAME human, inside the window (e.g. an update or a publish).
+            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == id);
+            item.RevisionCount++;
+            scope.Db.ContentItemRevisions.Add(new ContentItemRevision
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = harness.ExerciseId,
+                ContentItemId = id,
+                Number = item.RevisionCount,
+                Kind = ChannelVocabulary.RevisionUpdate,
+                ScenarioTime = FunnelHarness.WallStart,
+                WallClock = harness.Time.GetUtcNow(),
+                ActingHumanId = FunnelHarness.Participant.ActingHumanId,
+                Visible = true,
+            });
+            await scope.Db.SaveChangesAsync();
+        }
+
+        harness.Time.Advance(TimeSpan.FromSeconds(5));
+        using (var scope = harness.InA())
+        {
+            var next = await scope.Funnel.UpdateDraftAsync(
+                id, harness.Request("Shelters open tonight", "release") with { Version = version }, FunnelHarness.Participant, Coalescing);
+            next.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", next.Errors));
+        }
+
+        (await harness.RevisionsAsync(draft.Id)).Select(r => r.Kind).Should().Equal(
+            ["edit", "update", "edit"], "only an edit by the same human within the window absorbs the next edit");
     }
 
     private static async Task<Guid> ImageAsync(FunnelHarness harness, string uploadedBy)
