@@ -75,6 +75,9 @@ if (WIRE_ROOM) {
   })
 }
 
+/** The outlets the mock starts with; `mockCreateOutlet` rows beyond it are dropped on reset. */
+const SEEDED_OUTLET_COUNT = OUTLETS.length
+
 function refOf(outlet: StaffOutletDto): MutableItem['outlet'] {
   return {
     id: outlet.id,
@@ -443,4 +446,30 @@ export function resetContentMock(): void {
   items = seed()
   counter = 0
   pendingFailure = null
+  OUTLETS.length = SEEDED_OUTLET_COUNT
+}
+
+/**
+ * Mock of the staff `POST /api/outlets` for a press newsroom (press-room story 13): appends the
+ * outlet so the next `outlets()` read lists it, like the live server. Mock mode only.
+ */
+export function mockCreateOutlet(
+  fields: Pick<StaffOutletDto, 'slug' | 'name' | 'parentOutletId' | 'pairedPersonaId' | 'skinKey'>,
+): StaffOutletDto {
+  const outlet: StaffOutletDto = {
+    id: `mock-newsroom-created-${OUTLETS.length}`,
+    channelId: 'press',
+    tagline: null,
+    logo: null,
+    categories: [],
+    skinOverrides: null,
+    homeRoute: `/press/${fields.slug}`,
+    logoMediaId: null,
+    enabled: true,
+    sortOrder: OUTLETS.length,
+    version: 1,
+    ...fields,
+  }
+  OUTLETS.push(outlet)
+  return outlet
 }
