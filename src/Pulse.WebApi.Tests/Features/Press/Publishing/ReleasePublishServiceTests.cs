@@ -628,6 +628,46 @@ public sealed class ReleasePublishServiceTests
         (await service.PreviewCrossPostAsync(Author, Guid.NewGuid())).Outcome.Should().Be(ReleasePublishOutcome.NotFound);
     }
 
+    [Fact]
+    public async Task CrossPostPreview_NamesThePersonaTheRealPosterPostsAs_AndNoHandleMeansTheCrossPostIsSkipped()
+    {
+        // Cold review S-4: the preview's handle and F18's paired poster read the same thing (the newsroom's paired persona,
+        // in this exercise), so what the composer shows is who posts. With no paired persona the preview has no handle, and
+        // that is the composer's signal that a cross-post would be skipped (the response has no separate flag).
+        using var world = await ReleaseAuthorWorld.CreateAsync(realPairedPoster: true);
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.CreateAsync();
+        var newsroom = await world.NewsroomAsync();
+
+        var preview = await PreviewAsync(world, draft.Id);
+        var published = await PublishAsync(world, Author, draft.Id, Confirmed(draft.Version) with { CrossPost = new() });
+
+        published.Value!.PairedPost!.Status.Should().Be(ReleasePairedPostStatuses.Posted);
+        using (var scope = world.Press.InA())
+        {
+            var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            var post = await scope.Db.Posts.AsNoTracking().SingleAsync(p => p.Id == item.PairedPostId);
+            post.AuthorPersonaId.Should().Be(newsroom.PairedPersonaId!.Value);
+            var handle = await scope.Db.Personas.AsNoTracking().Where(p => p.Id == post.AuthorPersonaId).Select(p => p.Handle).SingleAsync();
+            preview.Handle.Should().Be("@" + handle, "the preview names the persona the post actually goes out as");
+            post.Body.Should().Contain(preview.Permalink, "and the card it links is the preview's");
+        }
+
+        // No paired persona: no handle in the preview, and the real poster skips the cross-post.
+        var second = await world.CreateAsync(request: Write(world.Org, headline: "Shelter list updated"));
+        using (var scope = world.Press.InA())
+        {
+            var row = await scope.Db.Outlets.SingleAsync(o => o.Id == newsroom.Id);
+            row.PairedPersonaId = null;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        (await PreviewAsync(world, second.Id)).Handle.Should().BeNull("no paired persona: nobody to post as");
+        var unpaired = await PublishAsync(world, Author, second.Id, Confirmed(second.Version) with { CrossPost = new() });
+        unpaired.Outcome.Should().Be(ReleasePublishOutcome.Ok, "a skipped cross-post never blocks the publish");
+        unpaired.Value!.PairedPost!.Status.Should().Be(ReleasePairedPostStatuses.Skipped);
+    }
+
     // ---- isolation and no leaks (AC: XC-001, XC-002) ----
 
     [Fact]
@@ -773,6 +813,14 @@ public sealed class ReleasePublishServiceTests
     {
         using var scope = world.Press.InA();
         return await Publisher(scope).PublishAsync(human, Guid.Parse(id), request);
+    }
+
+    private static async Task<ReleaseCrossPostPreviewDto> PreviewAsync(ReleaseAuthorWorld world, string id)
+    {
+        using var scope = world.Press.InA();
+        var preview = await Publisher(scope).PreviewCrossPostAsync(Author, Guid.Parse(id));
+        preview.Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        return preview.Value!;
     }
 
     private static async Task<ReleasePublishResult<ReleaseActionResultDto>> ScheduleAsync(
