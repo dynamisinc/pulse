@@ -13,6 +13,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Publishing;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -225,6 +226,44 @@ public sealed class ReleasePublishServiceTests
         (await EventsForAsync(world, draft.Id)).Should().NotContain(e => e.EventType == ContentTelemetry.PressRelease);
     }
 
+    [Fact]
+    public async Task AGateThatAnswersNoDecision_FailsClosed_AsADetailFree500_WithNothingChanged()
+    {
+        // Gate-1 S-2. A held decision without an approval id cannot be built (ReleaseApprovalDecision.Hold refuses an empty
+        // id and IsHeld IS "has an id"), so the reachable fault is a gate that answers null. It is never read as a pass.
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.CreateAsync();
+        var before = (await EventsForAsync(world, draft.Id)).Select(e => e.EventId).ToList();
+
+        ReleasePublishResult<ReleaseActionResultDto> published;
+        ReleasePublishResult<ReleaseActionResultDto> scheduled;
+        using (var scope = world.Press.InA())
+        {
+            var publisher = Publisher(scope, new NullDecisionGate());
+            published = await publisher.PublishAsync(Author, Guid.Parse(draft.Id), Confirmed(draft.Version));
+            scheduled = await publisher.ScheduleAsync(
+                Author, Guid.Parse(draft.Id), Scheduled(draft.Version, FunnelHarness.ScenarioStart.AddHours(1)));
+        }
+
+        foreach (var result in new[] { published, scheduled })
+        {
+            result.Outcome.Should().Be(ReleasePublishOutcome.Failed);
+            result.Value.Should().BeNull();
+            result.Current.Should().BeNull();
+            result.Errors.Should().BeEmpty("a seam fault says nothing to the caller");
+            var mapped = PressEndpoints.ToPublishResult(result);
+            mapped.Should().BeOfType<Microsoft.AspNetCore.Http.HttpResults.StatusCodeHttpResult>()
+                .Which.StatusCode.Should().Be(500, "a detail-free 500, never a 200 and never a 202");
+        }
+
+        var item = await world.Press.Funnel.ItemAsync(draft.Id);
+        item.Status.Should().Be(ChannelVocabulary.StatusDraft);
+        item.Version.Should().Be(draft.Version, "nothing changed");
+        world.Press.Funnel.Broadcaster.Published.Should().BeEmpty();
+        (await EventsForAsync(world, draft.Id)).Select(e => e.EventId).Should().Equal(before, "no telemetry for a refused verb");
+    }
+
     // ---- cross-post (AC: Cross-post, PRS-013, D4-004) ----
 
     [Fact]
@@ -394,6 +433,7 @@ public sealed class ReleasePublishServiceTests
         published.Value!.PairedPost!.Status.Should().Be(ReleasePairedPostStatuses.None);
         world.Press.Funnel.PairedPoster?.Posts.Should().BeEmpty("absent crossPost means no post, whatever was stored");
     }
+
 
     // ---- cancel embargo (AC: Cancel embargo, D4-002 sign-off #2) ----
 
@@ -676,6 +716,13 @@ public sealed class ReleasePublishServiceTests
             Calls.Add((release.Id, humanId));
             return Task.FromResult(Decision);
         }
+    }
+
+    /// <summary>A faulty gate: answers no decision at all.</summary>
+    private sealed class NullDecisionGate : IReleaseApprovalGate
+    {
+        public Task<ReleaseApprovalDecision> EvaluateAsync(ContentItem release, string humanId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<ReleaseApprovalDecision>(null!);
     }
 
     private sealed class RecordingAudit : IPressAuditTrail

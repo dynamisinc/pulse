@@ -22,6 +22,9 @@ public enum ReleasePublishOutcome
 
     /// <summary>409: an illegal transition or a stale version; carries the release as it is now.</summary>
     Conflict,
+
+    /// <summary>500, detail-free: a seam answered something unusable (an approval gate with no decision); nothing changed.</summary>
+    Failed,
 }
 
 /// <summary>The result of a <see cref="ReleasePublishService"/> call.</summary>

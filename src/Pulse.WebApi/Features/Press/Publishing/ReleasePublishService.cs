@@ -672,6 +672,15 @@ public sealed partial class ReleasePublishService
         ResolvedRelease release, string humanId, CancellationToken cancellationToken)
     {
         var decision = await _gate.EvaluateAsync(release.Item, humanId, cancellationToken);
+
+        // Fail closed (Gate-1 S-2): a gate that answers no decision, or a hold that names no approval, is a fault, never a
+        // pass. Nothing has changed yet; the caller gets a detail-free 500.
+        if (decision is null || (decision.IsHeld && decision.ApprovalId is null))
+        {
+            LogGateFault(release.Item.Id);
+            return ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.Failed);
+        }
+
         if (!decision.IsHeld)
         {
             return null;
@@ -683,7 +692,7 @@ public sealed partial class ReleasePublishService
         var dto = await _authors.ToAuthorAsync(await _projector.ToStaffAsync(item, cancellationToken), cancellationToken);
         return dto is null
             ? ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound)
-            : ReleasePublishResult.Held(new ReleaseActionResultDto { Release = dto, ApprovalId = decision.ApprovalId!.Value.ToString() });
+            : ReleasePublishResult.Held(new ReleaseActionResultDto { Release = dto, ApprovalId = decision.ApprovalId.ToString() });
     }
 
     private async Task<ReleasePublishResult<ReleaseActionResultDto>> ActionResultAsync(
@@ -735,4 +744,10 @@ public sealed partial class ReleasePublishService
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "A press release action ended {Outcome} without a projected item.")]
     private partial void LogUnprojected(ContentPublishOutcome outcome);
+
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Error,
+        Message = "The release approval gate answered no usable decision for release {ReleaseId}; nothing was changed.")]
+    private partial void LogGateFault(Guid releaseId);
 }

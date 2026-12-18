@@ -238,7 +238,7 @@ public static class PressEndpoints
             : Results.Unauthorized();
 
     /// <summary>Maps a story 05 result onto exactly one status: fail closed, never a default/empty 200.</summary>
-    private static IResult ToPublishResult<T>(ReleasePublishResult<T> result) => result.Outcome switch
+    internal static IResult ToPublishResult<T>(ReleasePublishResult<T> result) => result.Outcome switch
     {
         ReleasePublishOutcome.Ok => Results.Json(result.Value),
         ReleasePublishOutcome.Held => Results.Json(result.Value, statusCode: StatusCodes.Status202Accepted),
@@ -248,6 +248,8 @@ public static class PressEndpoints
         ReleasePublishOutcome.NotFound => Results.NotFound(),
         ReleasePublishOutcome.Invalid => PublishProblem(result, StatusCodes.Status400BadRequest),
         ReleasePublishOutcome.Conflict => PublishProblem(result, StatusCodes.Status409Conflict),
+
+        // Failed (a seam fault) and anything unknown: a detail-free 500, never a 200.
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 
