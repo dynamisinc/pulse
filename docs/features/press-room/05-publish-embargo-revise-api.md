@@ -65,12 +65,15 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `EveryVerb_IsTheOne404_ForAStaffOrInjectRelease_FiledAsTheOrg` (AC-10; story 04's participant-origin-only rule, draft and published)
 - `CrossPostPreview_NamesThePersonaTheRealPosterPostsAs_AndNoHandleMeansTheCrossPostIsSkipped` (AC-6, AC-7; cold review S-4, real F18 poster)
 - `Unschedule_AScheduledRowWithoutItsTime_RecordsTheScenarioClock_NotTheCreationTime` (AC-4; cold review S-2)
-
-Carried-forward fields (cold review W-1), `ReleaseEditCarryForwardTests` (AC-5, AC-8):
-
-- `Autosave_AnOrgMateCommitDuringPreparation_Is409_AndKeepsTheirCarriedFields`
-- `Revise_AnOrgMateCommitDuringPreparation_Is409_AndKeepsTheirCarriedFields`
 - `Responses_NeverCarryStaffFields` (AC-9, serialized-JSON leak test)
+
+Carried-forward fields (cold review W-1; re-review S-1/S-2), `ReleaseEditCarryForwardTests` (AC-5, AC-8). Each 409 also
+asserts that its `item` is the row as it is now:
+
+- `Autosave_AnOrgMateCommitDuringPreparation_Is409_AndKeepsTheirCarriedFields` (the version-check branch)
+- `Autosave_TheTokenBranch_AClientOnTheVersionItRead_Is409_AndTheMatesCommitStands` (the concurrency-token branch)
+- `Revise_AnOrgMateCommitDuringPreparation_Is409_AndKeepsTheirCarriedFields` (the version-check branch)
+- `Revise_TheTokenBranch_AClientOnTheVersionItRead_Is409_AndTheMatesCommitStands` (the concurrency-token branch)
 
 The R-P1 list test (`Schedule_IsScheduledViaTheFunnel_…`) checks the channel-wide list, the org's newsroom
 (outlet-filtered) list and The Wire Room list, against a published control release (Gate-1 S-3).
@@ -202,7 +205,11 @@ autosave, so neither autosave nor preview traffic can ever 429 a publish.
 
 **Carried-forward fields (cold review W-1).** `PrepareEditAsync` (shared by autosave and revise) reads the carried fields
 (`boilerplate`, `crossPost`, the document, the dek) from the row loaded tracked on the funnel's scoped context, so the
-funnel writes the same instance: an org-mate commit after that read is a 409, never an overwrite with older values.
+funnel writes the same instance: an org-mate commit after that read is a 409, never an overwrite with older values. A
+409's `item` is re-read without tracking (by id, in scope, participant origin only), so it shows the row as it is now and
+never the older instance the preparation read (re-review S-1). One accepted edge: an autosave whose content is unchanged
+against that tracked instance takes story 04's `SkipUnchanged` path and answers 200 with the version it read, even if an
+org-mate committed in between. Nothing is written, and the client's next save carries the old version and gets the 409.
 
 **Seams for story 06** (`Features/Press/Contracts/PressPublishingSeams.cs`, defaults in `PressPublishingSeamDefaults.cs`,
 TryAdd in `AddPress()`):

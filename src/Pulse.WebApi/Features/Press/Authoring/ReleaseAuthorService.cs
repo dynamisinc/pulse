@@ -711,6 +711,29 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>
+    /// The release as it is NOW in the database, as this human's author view, for a 409's <c>item</c>: re-read without
+    /// tracking (by id, in scope, participant origin only), never the tracked instance an edit's preparation read, which can
+    /// be older than the row after a lost race (story 05 re-review S-1). Null when it is no longer there or no longer
+    /// projects.
+    /// </summary>
+    /// <param name="id">The release id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The current author view, or null.</returns>
+    public async Task<ReleaseAuthorDto?> CurrentAuthorViewAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (Scope() is not { } exerciseId)
+        {
+            return null;
+        }
+
+        var row = await _dbContext.ContentItems
+            .AsNoTracking()
+            .Where(AuthorVisible)
+            .FirstOrDefaultAsync(candidate => candidate.Id == id && candidate.ExerciseId == exerciseId, cancellationToken);
+        return row is null ? null : await ToAuthorAsync(await _projector.ToStaffAsync(row, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
     /// The author view of a funnel staff view, field by field (XC-002): nothing staff-only is copied. Null when the stored
     /// payload no longer reads as a release (fail closed).
     /// </summary>
@@ -952,7 +975,9 @@ public sealed partial class ReleaseAuthorService
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
-                var current = result.Item is { } item ? await ToAuthorAsync(item, cancellationToken) : null;
+                var current = result.Item is { } item && Guid.TryParse(item.Id, out var itemId)
+                    ? await CurrentAuthorViewAsync(itemId, cancellationToken)
+                    : null;
                 return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, result.Errors);
             case ContentPublishOutcome.Invalid:
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, [.. result.Errors]);

@@ -726,7 +726,8 @@ public sealed partial class ReleasePublishService
             // gates with IReleaseApprovalGate it should probably be the 202 hold, with its approval id.
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
-                var current = result.Item is { } item ? await _authors.ToAuthorAsync(item, cancellationToken) : null;
+                // The row as it is now, never the (possibly older) tracked instance the funnel acted on (re-review S-1).
+                var current = await _authors.CurrentAuthorViewAsync(releaseId, cancellationToken);
                 return ReleasePublishResult.Conflict<ReleaseActionResultDto>(current, result.Errors);
             case ContentPublishOutcome.Invalid:
                 return Invalid([.. result.Errors]);
