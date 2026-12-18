@@ -14,6 +14,7 @@ using Pulse.WebApi.Tests.Features.Channels.Publish;
 /// <summary>
 /// Press-room story 04 test support over the in-memory <see cref="PressHarness"/>: an org persona ("Fulton County EM") in
 /// exercise A, its PIO author and an org-mate (two accounts holding the org's grant), and an outsider with no grant.
+/// Exercise A is <c>live</c> with the press channel on (participant writes accepted, so a granted org is provisioned).
 /// </summary>
 internal sealed class ReleaseAuthorWorld : IDisposable
 {
@@ -37,10 +38,22 @@ internal sealed class ReleaseAuthorWorld : IDisposable
     public static async Task<ReleaseAuthorWorld> CreateAsync()
     {
         var press = new PressHarness();
+        var world = new ReleaseAuthorWorld(press, Guid.Empty);
+        await world.SetExerciseAsync("live", "social,press");
         var org = await press.AddOrgAsync(press.ExerciseId, OrgName, "fultonem", pio: false);
         await press.AddAuthorAsync(press.ExerciseId, org, Author, "Jordan Alvarez");
         await press.AddAuthorAsync(press.ExerciseId, org, OrgMate, "Sam Okafor");
         return new ReleaseAuthorWorld(press, org);
+    }
+
+    /// <summary>Sets exercise A's lifecycle status and stored enabled channels.</summary>
+    public async Task SetExerciseAsync(string status, string enabledChannels)
+    {
+        using var scope = Press.InA();
+        var exercise = await scope.Db.Exercises.SingleAsync(e => e.Id == Press.ExerciseId);
+        exercise.Status = status;
+        exercise.EnabledChannels = enabledChannels;
+        await scope.Db.SaveChangesAsync();
     }
 
     public static ReleaseAuthorService Service(FunnelHarness.Scope scope) =>

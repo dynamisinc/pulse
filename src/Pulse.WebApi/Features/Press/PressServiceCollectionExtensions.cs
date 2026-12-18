@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Press;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Media.Documents;
@@ -42,6 +43,7 @@ public static class PressServiceCollectionExtensions
         services.TryAddScoped<ExerciseFactsReader>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddParticipantWriteGate();
+        services.AddChannelEnablement();
         services.Replace(ServiceDescriptor.Scoped<IDocumentUploadAuthorizer, PressDocumentUploadAuthorizer>());
 
         // AddRateLimiter's AddPolicy throws on a duplicate name, so the policy (and the author service that marks it) is

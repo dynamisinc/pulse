@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>
@@ -26,26 +27,35 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// recreated and is not offered. <see cref="CanReleaseAsync"/> and <see cref="GrantedPersonaIdsAsync"/> check the grant
 /// only and never write.
 /// </para>
+/// <para>
+/// <b>A read that may write.</b> Provisioning is the one write a list call can make, so it is skipped while participant
+/// writes are refused (a paused or frozen world, #379): the org is then simply not offered until the world resumes.
+/// </para>
 /// </remarks>
 public sealed class ReleaseOrgResolver : IReleaseOrgResolver
 {
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly IOrgNewsroomProvisioner _provisioner;
+    private readonly ParticipantWriteGate _writeGate;
 
     /// <summary>Creates the resolver.</summary>
     /// <param name="dbContext">The exercise-scoped persistence context.</param>
     /// <param name="exerciseContext">The server-resolved exercise scope.</param>
     /// <param name="provisioner">Creates a missing org newsroom (story 01).</param>
-    public ReleaseOrgResolver(PulseDbContext dbContext, IExerciseContext exerciseContext, IOrgNewsroomProvisioner provisioner)
+    /// <param name="writeGate">Whether participant writes are refused right now (no provisioning then).</param>
+    public ReleaseOrgResolver(
+        PulseDbContext dbContext, IExerciseContext exerciseContext, IOrgNewsroomProvisioner provisioner, ParticipantWriteGate writeGate)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(provisioner);
+        ArgumentNullException.ThrowIfNull(writeGate);
 
         _dbContext = dbContext;
         _exerciseContext = exerciseContext;
         _provisioner = provisioner;
+        _writeGate = writeGate;
     }
 
     /// <inheritdoc />
@@ -57,16 +67,23 @@ public sealed class ReleaseOrgResolver : IReleaseOrgResolver
             return [];
         }
 
-        // A granted org with no press outlet at all gets its newsroom now (the grant path of story 01's provisioner).
+        // A granted org with no press outlet at all gets its newsroom now (the grant path of story 01's provisioner). This
+        // is the one write a GET can make, so it is skipped while participant writes are refused (paused / frozen world).
         var paired = await _dbContext.IncludingSoftDeleted<Outlet>()
             .AsNoTracking()
             .Where(o => o.ChannelId == ChannelVocabulary.Press && o.PairedPersonaId != null && granted.Contains(o.PairedPersonaId.Value))
             .Select(o => o.PairedPersonaId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        foreach (var personaId in granted.Where(id => !paired.Contains(id)))
+        var missing = granted.Where(id => !paired.Contains(id)).ToList();
+        if (missing.Count > 0
+            && _exerciseContext.CurrentExerciseId is { } exerciseId
+            && !await _writeGate.IsRefusedAsync(exerciseId, cancellationToken))
         {
-            await _provisioner.EnsureForPersonaAsync(personaId, cancellationToken);
+            foreach (var personaId in missing)
+            {
+                await _provisioner.EnsureForPersonaAsync(personaId, cancellationToken);
+            }
         }
 
         var newsrooms = await _dbContext.Outlets
