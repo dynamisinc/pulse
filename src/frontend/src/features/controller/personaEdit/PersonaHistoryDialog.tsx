@@ -28,7 +28,7 @@
  * is shown as is.
  */
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Box,
   Dialog,
@@ -147,6 +147,17 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
   const [baselineFields, setBaselineFields] = useState(EMPTY_BASELINE)
   const [announcement, setAnnouncement] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  // A delete unmounts the focused button (success or 404), so focus moves to the list heading.
+  const listHeadingRef = useRef<HTMLHeadingElement>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  useEffect(() => {
+    if (focusTick > 0) listHeadingRef.current?.focus()
+  }, [focusTick])
+  const deletePost = async (postId: string) => {
+    const problem = await history.remove(postId)
+    if (problem === undefined) setFocusTick(current => current + 1)
+    return problem
+  }
 
   const archived = persona.archived === true
   const unavailableReason = archived
@@ -234,6 +245,16 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
                 <Typography variant="body2">{announcement}</Typography>
               </Stack>
             ) : null}
+            {history.notice !== undefined ? (
+              <Stack
+                direction="row"
+                data-testid="history-notice"
+                sx={{ gap: 0.75, alignItems: 'center' }}
+              >
+                <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
+                <Typography variant="body2">{history.notice}</Typography>
+              </Stack>
+            ) : null}
           </Box>
           <Box role="alert" data-testid="history-error">
             {history.error !== undefined ? (
@@ -261,7 +282,13 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
           </Box>
 
           <Box component="section" aria-label="Existing history">
-            <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700 }}>
+            <Typography
+              variant="subtitle1"
+              component="h3"
+              ref={listHeadingRef}
+              tabIndex={-1}
+              sx={{ fontWeight: 700, outline: 'none' }}
+            >
               Existing history
             </Typography>
             {history.loading ? (
@@ -284,7 +311,7 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
                     key={post.id}
                     post={post}
                     timeZone={timeZone}
-                    onDelete={history.remove}
+                    onDelete={deletePost}
                   />
                 ))}
               </Stack>

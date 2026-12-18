@@ -21,6 +21,7 @@ import {
   setMockHistoryGeneration,
   setMockHistoryGenerationFailure,
 } from '@/features/controller/services/personaHistoryMock'
+import { deletePersonaHistoryPost, PERSONA_HISTORY_TEXT } from '../services/personaHistoryService'
 import { postStore } from '@/features/social/services/postStore'
 import { renderInConsole } from './PersonaCreateHarness.testUtils'
 import { PersonaHistoryDialog } from './PersonaHistoryDialog'
@@ -303,5 +304,32 @@ describe('Delete', () => {
     await userEvent.setup().click(within(list).getByRole('button', { name: /^Delete history post/ }))
     await waitFor(() => expect(screen.queryByText('Delete me.')).toBeNull())
     expect(postStore.getPosts().some(post => post.text === 'Delete me.')).toBe(false)
+  })
+
+  it('moves focus to the list heading after a successful delete', async () => {
+    await open()
+    await addOne('Focus me.', '2033-08-20T10:30')
+    const list = await screen.findByTestId('history-list')
+    await userEvent.setup().click(within(list).getByRole('button', { name: /^Delete history post/ }))
+    await waitFor(() => expect(screen.queryByText('Focus me.')).toBeNull())
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Existing history' })).toHaveFocus())
+  })
+
+  it('reports an already-removed post at list level, re-reads, moves focus, emits nothing', async () => {
+    await open()
+    await addOne('Already gone.', '2033-08-20T10:30')
+    const list = await screen.findByTestId('history-list')
+    const row = within(list).getByText('Already gone.').closest('li')
+    const postId = row?.getAttribute('data-testid')?.replace('history-post-', '') ?? ''
+    // Someone else removed it behind the dialog's back.
+    await deletePersonaHistoryPost(PERSONA.id, postId)
+    await userEvent.setup().click(within(list).getByRole('button', { name: /^Delete history post/ }))
+    await waitFor(() => expect(screen.queryByText('Already gone.')).toBeNull())
+    expect(screen.getByTestId('history-status')).toHaveTextContent(
+      PERSONA_HISTORY_TEXT.postGone,
+    )
+    expect(screen.getByRole('heading', { name: 'Existing history' })).toHaveFocus()
+    expect(steering().filter(e => e.payload?.action === 'persona_history_delete')).toHaveLength(0)
   })
 })

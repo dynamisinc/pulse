@@ -57,11 +57,17 @@ export interface UsePersonaHistoryResult {
   /** The last failure's sentence (verbatim for a 400 / 409 / 503), or `undefined`. */
   readonly error: string | undefined
   readonly clearError: () => void
+  /** A list-level, non-failure notice (a delete that found the post already gone). */
+  readonly notice: string | undefined
   /** Adds the items; `true` when the server accepted them all. `generated`: reviewed AI drafts. */
   readonly add: (items: readonly HistoryItemInput[], generated: boolean) => Promise<boolean>
   /** Asks for drafts; `undefined` on failure (see `error`). Nothing is saved. */
   readonly generate: (request: GenerateHistoryRequest) => Promise<GenerateHistoryResult | undefined>
-  /** Deletes one setup post; resolves with the failure sentence, or `undefined` on success. */
+  /**
+   * Deletes one setup post; resolves with the failure sentence, or `undefined` on success. A 404
+   * (already gone / not this persona's) is NOT a row failure: the row is dropped, the list is
+   * re-read and `notice` carries the sentence, so it shows even though the row unmounts.
+   */
   readonly remove: (postId: string) => Promise<string | undefined>
   /** Re-reads the list. */
   readonly refresh: () => void
@@ -87,6 +93,7 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
   const [posts, setPosts] = useState<readonly HistoryPost[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | undefined>(undefined)
+  const [notice, setNotice] = useState<string | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [version, setVersion] = useState(0)
@@ -201,19 +208,23 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
 
   const remove = useCallback(
     async (postId: string): Promise<string | undefined> => {
+      setNotice(undefined)
       try {
         await deletePersonaHistoryPost(personaId, postId)
         setPosts(current => current.filter(post => post.id !== postId))
         emitSteering({ action: 'persona_history_delete', count: 1 })
         return undefined
       } catch (failure) {
-        const error = toPersonaEditError(failure)
-        if (error.status === 404) {
-          // Already gone (or not this persona's): drop the row and re-read the list.
+        const refusal = toPersonaEditError(failure)
+        if (refusal.status === 404) {
+          // Already gone (or not this persona's): drop the row, re-read the list and report it at
+          // list level (the row is unmounting, so it cannot show the sentence itself).
           setPosts(current => current.filter(post => post.id !== postId))
+          setNotice(refusal.message)
           refresh()
+          return undefined
         }
-        return error.message
+        return refusal.message
       }
     },
     [personaId, emitSteering, refresh],
@@ -226,6 +237,7 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
     loading,
     error,
     clearError,
+    notice,
     add,
     generate,
     remove,
