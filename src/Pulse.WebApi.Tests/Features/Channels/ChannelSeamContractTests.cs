@@ -130,9 +130,10 @@ public class ChannelSeamContractTests
     [Fact]
     public void PublishService_DeclaresTheFrozenFunnelMembers()
     {
+        // UpdateDraftAsync has two overloads: press-room story 04 added the opt-in DraftUpdateOptions one.
         typeof(IContentPublishService).GetMethods().Select(m => m.Name).Should().BeEquivalentTo(
         [
-            "CreateDraftAsync", "UpdateDraftAsync", "PublishAsync", "ScheduleAsync", "UnscheduleAsync",
+            "CreateDraftAsync", "UpdateDraftAsync", "UpdateDraftAsync", "PublishAsync", "ScheduleAsync", "UnscheduleAsync",
             "RetractAsync", "RestoreAsync", "ReviseAsync", "SoftDeleteAsync",
         ]);
     }
