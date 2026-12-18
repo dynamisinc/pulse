@@ -4,6 +4,12 @@
 **Requirements:** PRS-003, PRS-005, PRS-013, PRS-022 (publish event), PRS-020 (the single-gate server half)  ·  **Design decisions:** D4-002, D4-003, D4-004  ·  **Issue:** #741
 **Stack:** backend  ·  **World:** participant write path  ·  **Wave:** 4  ·  **Effort:** L
 
+> **Funnel sign-off (Tom, 2026-12-18: "All three (Recommended)").** The three additive F04 funnel changes this story makes
+> are approved: `IContentKindDescriptor.AcceptsParticipantPairedPost` (only `release` opts in, and it admits only
+> `pairedPost`), `IContentKindDescriptor.PublishTelemetryPayload`, and `ReviseOptions.AcceptAttachedMedia`. **Condition:**
+> each changes nothing while unset, pinned by tests (`FunnelReleaseSeamTests`: default members answer false / null, the
+> revise flag defaults to false, a non-opting kind and an unset flag behave exactly as before).
+
 ## Context
 The verbs that make a release visible: publish now, embargo/schedule, cancel the embargo, revise after publish, and the optional social cross-post. All go through `IContentPublishService`
 (FC-7); embargo release at the scheduled scenario time is foundation F05. The approval gate is consulted through `IReleaseApprovalGate` (story 01 seam; real impl story 06).
