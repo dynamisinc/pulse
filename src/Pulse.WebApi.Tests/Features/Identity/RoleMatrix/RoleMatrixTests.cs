@@ -296,6 +296,15 @@ public sealed class RoleMatrixTests
         // nothing written). The library copy is the persona gates (planner or controller in the exercise, read-only denied);
         // the probe names no library item, so an allowed caller gets the bare 404 and nothing is copied.
         Probe("POST /api/staff/persona-templates/avatar", OrgAdminOrPlanner);
+
+        // persona-management 02 (#54): casts are the template library's write gate ({} is a 400 on create; the by-id routes
+        // target a fresh id, the bare 404). The seed is the persona gates (planner or controller in the exercise,
+        // read-only denied); {} is a 400 (no castId), so nothing is seeded.
+        Probe("POST /api/staff/persona-casts", OrgAdminOrPlanner);
+        Probe("PATCH /api/staff/persona-casts/{castId:guid}", OrgAdminOrPlanner);
+        Probe("POST /api/staff/persona-casts/{castId:guid}/archive", OrgAdminOrPlanner);
+        Probe("POST /api/staff/persona-casts/{castId:guid}/restore", OrgAdminOrPlanner);
+        Probe("POST /api/staff/personas/seed-cast", PlannerOrController);
         Probe("POST /api/staff/avatar-library/{personaType}/{slug}/copy", PlannerOrController);
         Probe("POST /api/injects", PlannerOrController);
         Probe("PUT /api/injects/{id:guid}", PlannerOrController);

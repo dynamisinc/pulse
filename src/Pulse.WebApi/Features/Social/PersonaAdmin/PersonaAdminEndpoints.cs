@@ -10,6 +10,7 @@ using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Identity.RoleMatrix;
 using Pulse.WebApi.Features.Social.PersonaAdmin.History;
+using Pulse.WebApi.Features.Social.PersonaCasts;
 using Pulse.WebApi.Features.Social.PersonaLibrary;
 
 /// <summary>
@@ -120,6 +121,9 @@ public static class PersonaAdminEndpoints
         // so it needs no Program.cs line of its own.
         services.AddPersonaLibrary();
 
+        // persona-management 02 (#54): casts and the one-action seed ride on this registration too.
+        services.AddPersonaCasts();
+
         return services;
     }
 
@@ -168,8 +172,14 @@ public static class PersonaAdminEndpoints
         // (planner or controller).
         PersonaHistoryEndpoints.MapPersonaHistoryEndpoints(personaEditors, writable);
 
+        // persona-management 02 (#54): seed the exercise from an organization cast (persona gates).
+        writable.MapPost(PersonaCastEndpoints.SeedCastRoute, PersonaCastEndpoints.SeedCastAsync);
+
         // The org persona library (#53) rides on this mapping, so it needs no Program.cs line of its own.
         endpoints.MapPersonaLibraryEndpoints();
+
+        // The org casts (#54) sit beside the templates, behind the same library gates.
+        endpoints.MapPersonaCastEndpoints();
 
         return endpoints;
     }

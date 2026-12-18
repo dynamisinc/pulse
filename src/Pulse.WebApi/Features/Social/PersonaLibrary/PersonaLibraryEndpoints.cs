@@ -261,8 +261,15 @@ public static class PersonaLibraryEndpoints
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 
-    /// <summary>Content-type check, capped read and JSON parse, with the persona endpoints' exact refusals.</summary>
-    private static async Task<JsonBody> ReadJsonAsync(HttpRequest request, string notObjectMessage, CancellationToken cancellationToken)
+    /// <summary>
+    /// Content-type check, capped read and JSON parse, with the persona endpoints' exact refusals. Shared with the cast
+    /// routes (persona-management 02, #54).
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="notObjectMessage">The 400 text for a missing or malformed body.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The parsed root, or the refusal.</returns>
+    internal static async Task<JsonBody> ReadJsonAsync(HttpRequest request, string notObjectMessage, CancellationToken cancellationToken)
     {
         if (!PersonaAdminEndpoints.HasAcceptedContentType(request))
         {
@@ -316,5 +323,8 @@ public static class PersonaLibraryEndpoints
         }
     }
 
-    private sealed record JsonBody(JsonElement Root, IResult? Refusal);
+    /// <summary>A parsed body, or the refusal to answer instead.</summary>
+    /// <param name="Root">The parsed root (a clone; valid UTF-8 throughout).</param>
+    /// <param name="Refusal">The 400 / 415 to answer, or <c>null</c>.</param>
+    internal sealed record JsonBody(JsonElement Root, IResult? Refusal);
 }

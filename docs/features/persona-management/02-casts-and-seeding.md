@@ -1,6 +1,6 @@
 # Story: Casts & one-action seeding with derived state
 
-**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Not Started
+**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Complete (PR #980)
 **Requirements:** COR-021  ·  **Design decisions:** none  ·  **Issue:** #54
 
 ## Context
@@ -47,3 +47,71 @@ Story 01 (templates); exercise-isolation story 03 (instances); SOC-054 (magnitud
 
 Source: [`docs/design/ADMIN-IDENTITY-MODEL.md`](../../design/ADMIN-IDENTITY-MODEL.md) §6.1 (Tier-2 signed off by Tom, 2026-10-16). Wave A4. Cast seeding goes through the same persona create service and `ContentPackItem` idempotency as the content-pack applier (story 06): re-seeding updates in place and never duplicates.
 - [ ] User guide (C5 docs-as-done): `docs/guide/planner-guide.md` is updated in the same PR, or the PR states "no guide impact".
+
+## Build decisions 2026-12-17 (Tom) and contract
+
+**Tom's answers.**
+1. **Casts live in the organization library**, beside templates: a named, reusable set of the organization's templates.
+2. **Re-seed adds missing personas only.** A template whose handle already exists in the exercise (any persona,
+   archived included) is skipped and left exactly as it is; staff edits win (the #971 rule). No update in place, so
+   this story needs no `ContentPackItem` (that stays with story 06, on hold).
+3. **Seeding is allowed in build and staged.** Live, paused, completed and archived exercises refuse it; once live,
+   personas come one at a time through mid-exercise create (story 03).
+4. **AI cast:** the seed dialog has one "Include these personas in the AI cast" checkbox, off by default. Seeded
+   personas then go through the story 07 switch (audit, live cast); a bound or archived persona never joins.
+
+**Data (migration `PersonaCasts`, additive).**
+- `PersonaCast` (`IOrganizationScoped`): `Id`, `OrganizationId`, `Name` (required, 1–80, unique per organization
+  case-insensitively, archived included), `Description` (optional, ≤500), `ArchivedAt?`, `CreatedAt`, `UpdatedAt`,
+  `CreatedByStaffUserId?`.
+- `PersonaCastMember`: `CastId` + `PersonaTemplateId` (composite key), `Order` (int). Cascade delete from the cast;
+  Restrict from the template (templates are only archived, never deleted). A template belongs to a cast at most once;
+  a cast holds at most 200 members; every member must be a template of the same organization.
+
+**Routes (org library; the template library's read and write gates).**
+- `GET /api/staff/persona-casts` → list (id, name, description, memberCount, archived, updatedAt), archived last.
+- `GET /api/staff/persona-casts/{id}` → cast + ordered members as template summaries (id, displayName, handle,
+  personaType, audienceBand, archived).
+- `POST /api/staff/persona-casts` `{ name, description?, templateIds[] }` → 201. `PATCH /{id}` (any of the three;
+  `templateIds` replaces membership in the given order). `POST /{id}/archive`, `POST /{id}/restore`.
+- Refusals in words: duplicate name 409 "A cast named '{name}' already exists in this organization."; unknown or
+  another organization's template 400 "Template {id} is not in this organization's library."; over 200 members 400;
+  unknown field 400 naming the allowed fields; another organization's cast → bare 404.
+
+**Seed (exercise-scoped).** `POST /api/staff/personas/seed-cast` `{ castId, includeInAiCast }` on the persona admin
+writable group (planner or controller in the exercise, read-only denied).
+- Lifecycle not build/staged → 409 "Casts can be seeded while the exercise is in build or staged. Once it is live,
+  add personas one at a time with New persona."; archived cast → 409 "This cast is archived. Restore it before
+  seeding."; unknown or another organization's cast → 404.
+- For each member in order: archived template → skipped ("template archived"); handle already in the exercise →
+  skipped ("already in this exercise"); otherwise created through `PersonaCreateService` from the template (bio,
+  voice notes, backstory, type, band, verified, the template's avatar copied best-effort, `PersonaTemplateId` set)
+  with derived state: `AudienceMagnitude` from the band (existing), and **`JoinedAt = DeriveJoinedAt(type, handle)`**
+  (varied, before the exercise; bad actors days old), not the fixed default. With `includeInAiCast`, each created
+  persona is switched on through the story 07 cast switch (audit reason `seed`).
+- All creates commit together (one transaction); an unexpected failure creates nothing. Avatar copy failures never
+  fail the seed.
+- `200` `{ created: [{ personaId, handle, displayName }], skipped: [{ templateId, handle, reason }] }`.
+- Audit: one `OrgAuditEvent` `org.persona.cast-seeded` (cast id, created and skipped counts). The console emits
+  `steering_action` `persona_cast_seed` `{ castId, created, skipped, includeInAiCast }`.
+
+**UI.**
+- Persona library page gains a **Casts** section: list, create/edit dialog (name, description, pick and order
+  templates; archived templates shown as such), archive/restore. Read-only for library readers.
+- Planner Personas panel gains **Seed from cast**: pick a cast, the AI cast checkbox, a preview of what will be
+  created vs skipped (computed in the client from the cast detail and the exercise persona list; no dry-run route),
+  then one action; the result lists created and skipped in words. Hidden outside build/staged
+  with the reason shown.
+- Planner guide updated. The mock `casts.ts`/`seedCast.ts` stay for mock mode only.
+
+**As built (deviations from the contract above).**
+- `PersonaCastMember` → `PersonaCast` is **Restrict**, not Cascade: XC-010's schema test forbids cascade paths. No cast
+  delete path exists; a membership replace deletes the dropped rows itself.
+- `description` is always returned as a string (empty when unset).
+- Extra refusals: a template listed twice → 400 "Template {id} is listed more than once."; `templateIds` is required on
+  create (an empty list is allowed). Legacy `scheduled` exercises count as build for seeding.
+- Seed from cast is **disabled** (not hidden) outside build/staged, with the reason shown beside it.
+- A template the persona create rules refuse is skipped ("template could not be created") rather than failing the seed.
+- A failed seed deletes the avatar copies it made; a lost handle race discards its copied avatar. Concurrent cast edits
+  answer 409 "This cast was changed by someone else. Reload it and try again." A loop fault after the commit is logged
+  and the seed still answers 200.

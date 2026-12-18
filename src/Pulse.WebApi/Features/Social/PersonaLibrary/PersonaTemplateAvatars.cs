@@ -232,6 +232,7 @@ public sealed partial class PersonaAvatarCopyService
     private readonly OrganizationMediaService _organizationMedia;
     private readonly IMediaBlobReader _blobReader;
     private readonly ILogger<PersonaAvatarCopyService> _logger;
+    private readonly List<string> _exerciseCopyBlobNames = [];
 
     /// <summary>Creates the service.</summary>
     /// <param name="dbContext">The persistence context.</param>
@@ -262,6 +263,32 @@ public sealed partial class PersonaAvatarCopyService
         _blobReader = blobReader;
         _logger = logger;
     }
+
+    /// <summary>
+    /// The blob names of every template avatar this instance (one request scope) copied into exercise media, in copy
+    /// order (persona-management 02, #54). A cast seed reads it to delete the blobs of copies its rolled-back transaction
+    /// un-wrote (<see cref="DeleteExerciseCopyBlobsAsync"/>).
+    /// </summary>
+    public IReadOnlyList<string> ExerciseCopyBlobNames => _exerciseCopyBlobNames;
+
+    /// <summary>
+    /// Undoes a template avatar copy whose persona was never written (it lost a handle race): deletes the copied row and
+    /// blob, best effort (persona-management 02, #54). See <see cref="MediaUploadService.DiscardImportedAssetAsync"/>.
+    /// </summary>
+    /// <param name="mediaId">The id <see cref="CopyTemplateAvatarToExerciseAsync"/> returned.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the attempt has finished.</returns>
+    public Task DiscardExerciseCopyAsync(Guid mediaId, CancellationToken cancellationToken = default) =>
+        _uploadService.DiscardImportedAssetAsync(mediaId, cancellationToken);
+
+    /// <summary>
+    /// Deletes, best effort, the blobs of exercise copies whose rows a rolled-back transaction un-wrote
+    /// (persona-management 02, #54). Never throws a store fault (it runs on a failure path).
+    /// </summary>
+    /// <param name="blobNames">Names from <see cref="ExerciseCopyBlobNames"/>.</param>
+    /// <returns>A task that completes when every attempt has finished.</returns>
+    public Task DeleteExerciseCopyBlobsAsync(IReadOnlyCollection<string> blobNames) =>
+        _uploadService.DeleteImportedBlobsAsync(blobNames);
 
     /// <summary>
     /// Copies the avatar of template <paramref name="templateId"/> (of <paramref name="organizationId"/>) into the current
@@ -314,6 +341,7 @@ public sealed partial class PersonaAvatarCopyService
                 var imported = await _uploadService.ImportImageAssetAsync(source, fileName, cancellationToken);
                 if (imported.Asset is { } created)
                 {
+                    _exerciseCopyBlobNames.Add(created.BlobName);
                     return created.Id;
                 }
 
