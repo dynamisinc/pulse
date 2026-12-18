@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
@@ -62,7 +63,7 @@ public sealed class ReleaseAuthorUnprojectedTests
         using var world = await ReleaseAuthorWorld.CreateAsync();
         using var scope = world.Press.InA();
 
-        var result = await BrokenProjection(scope, dropItem: true).CreateAsync(Author, Write(world.Org));
+        var result = await BrokenProjection(scope, Breakage.DropItem).CreateAsync(Author, Write(world.Org));
 
         result.Outcome.Should().Be(ReleaseAuthorOutcome.ServerError);
         result.CommittedId.Should().BeNull("the create returned before its commit (rolled back on SQL): there is no id to adopt");
@@ -70,13 +71,44 @@ public sealed class ReleaseAuthorUnprojectedTests
             e => e.EventType == ChannelTelemetryEventTypes.PressDraftCreated, "no draft event for a create that was not committed");
     }
 
-    private static ReleaseAuthorService BrokenProjection(FunnelHarness.Scope scope, bool dropItem = false)
+    [Fact]
+    public async Task AConflictAtTheAttachInsideTheCreate_NeverShowsTheRolledBackItem_OrAnId()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        using var scope = world.Press.InA();
+
+        var result = await BrokenProjection(scope, Breakage.ConflictOnUpdate)
+            .CreateAsync(Author, Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+
+        result.Outcome.Should().Be(ReleaseAuthorOutcome.ServerError, "the funnel's item is about to be rolled back: no 409 item");
+        result.Current.Should().BeNull();
+        result.CommittedId.Should().BeNull("nothing survives the rollback, so there is no id to adopt");
+        result.Errors.Should().BeEmpty();
+        (await world.Press.Funnel.EventsAsync()).Should().NotContain(e => e.EventType == ChannelTelemetryEventTypes.PressDraftCreated);
+    }
+
+    [Fact]
+    public async Task AProjectionThatThrowsAfterTheCommit_StillNamesTheCommittedDraft()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        using var scope = world.Press.InA();
+
+        var result = await BrokenProjection(scope, Breakage.NullPayload).CreateAsync(Author, Write(world.Org));
+
+        var draft = await scope.Db.ContentItems.SingleAsync(i => i.Kind == ChannelVocabulary.KindRelease);
+        result.Outcome.Should().Be(ReleaseAuthorOutcome.ServerError);
+        result.CommittedId.Should().Be(draft.Id.ToString(), "an exception after the commit must not become an id-less 500");
+        (await world.Press.Funnel.EventsAsync()).Should().ContainSingle(e => e.EventType == ChannelTelemetryEventTypes.PressDraftCreated);
+    }
+
+    private static ReleaseAuthorService BrokenProjection(FunnelHarness.Scope scope, Breakage breakage = Breakage.BlankPayload)
     {
         var services = scope.Services;
         return new ReleaseAuthorService(
             services.GetRequiredService<PulseDbContext>(),
             services.GetRequiredService<IExerciseContext>(),
-            new ProjectionBreakingFunnel(services.GetRequiredService<IContentPublishService>(), dropItem),
+            new ProjectionBreakingFunnel(services.GetRequiredService<IContentPublishService>(), breakage),
             services.GetRequiredService<IReleaseOrgResolver>(),
             services.GetRequiredService<ContentProjector>(),
             services.GetRequiredService<ISanitizerProfileRegistry>(),
@@ -86,11 +118,17 @@ public sealed class ReleaseAuthorUnprojectedTests
             services.GetRequiredService<ILogger<ReleaseAuthorService>>());
     }
 
-    /// <summary>
-    /// Forwards every call; the item a draft create/update returns has its payload blanked, or (with
-    /// <paramref name="dropItem"/>) is dropped from an otherwise Ok result.
-    /// </summary>
-    private sealed class ProjectionBreakingFunnel(IContentPublishService inner, bool dropItem) : IContentPublishService
+    /// <summary>How the wrapped funnel spoils a draft create/update result (the real write still happens).</summary>
+    private enum Breakage
+    {
+        BlankPayload,
+        DropItem,
+        NullPayload,
+        ConflictOnUpdate,
+    }
+
+    /// <summary>Forwards every call; the result of a draft create/update is spoiled as <paramref name="breakage"/> says.</summary>
+    private sealed class ProjectionBreakingFunnel(IContentPublishService inner, Breakage breakage) : IContentPublishService
     {
         public async Task<ContentPublishResult> CreateDraftAsync(
             ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
@@ -101,8 +139,13 @@ public sealed class ReleaseAuthorUnprojectedTests
             Break(await inner.UpdateDraftAsync(id, request, caller, cancellationToken));
 
         public async Task<ContentPublishResult> UpdateDraftAsync(
-            Guid id, ContentWriteRequest request, ContentCaller caller, DraftUpdateOptions? options, CancellationToken cancellationToken = default) =>
-            Break(await inner.UpdateDraftAsync(id, request, caller, options, cancellationToken));
+            Guid id, ContentWriteRequest request, ContentCaller caller, DraftUpdateOptions? options, CancellationToken cancellationToken = default)
+        {
+            var result = await inner.UpdateDraftAsync(id, request, caller, options, cancellationToken);
+            return breakage == Breakage.ConflictOnUpdate
+                ? result with { Outcome = ContentPublishOutcome.Conflict, Errors = [ContentPublishService.StaleVersionMessage] }
+                : Break(result);
+        }
 
         public Task<ContentPublishResult> PublishAsync(
             Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
@@ -134,7 +177,12 @@ public sealed class ReleaseAuthorUnprojectedTests
 
         private ContentPublishResult Break(ContentPublishResult result) =>
             result.Item is not { } item ? result
-            : dropItem ? result with { Item = null }
-            : result with { Item = item with { Payload = new JsonObject() } };
+            : breakage switch
+            {
+                Breakage.DropItem => result with { Item = null },
+                Breakage.NullPayload => result with { Item = item with { Payload = null! } },
+                Breakage.ConflictOnUpdate => result,
+                _ => result with { Item = item with { Payload = new JsonObject() } },
+            };
     }
 }

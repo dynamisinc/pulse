@@ -489,8 +489,22 @@ public sealed partial class ReleaseAuthorService
             await transaction.CommitAsync(cancellationToken);
         }
 
-        // Committed: if it cannot be shown, the 500 names the new release so the client adopts it instead of re-creating.
-        return await ToAuthorAsync(item, cancellationToken) is { } dto
+        // Committed: if it cannot be shown (no projection, or the projection throws), the 500 names the new release so the
+        // client adopts it instead of re-creating. Nothing after the commit may surface as an id-less 500.
+        ReleaseAuthorDto? dto;
+        try
+        {
+            dto = await ToAuthorAsync(item, cancellationToken);
+        }
+#pragma warning disable CA1031 // After the commit, ANY projection failure must still name the committed draft.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogProjectionThrewAfterCommit(ex, item.Id);
+            dto = null;
+        }
+#pragma warning restore CA1031
+
+        return dto is not null
             ? ReleaseAuthorResult.Created<ReleaseAuthorDto>(dto)
             : Unprojected(item.Id, committedCreate: true);
     }
@@ -890,6 +904,11 @@ public sealed partial class ReleaseAuthorService
     {
         switch (result.Outcome)
         {
+            case ContentPublishOutcome.Conflict or ContentPublishOutcome.Held when disposition == WriteDisposition.RolledBack:
+                // Inside the create's transaction: the item the funnel returned is about to be rolled back, so it is never
+                // shown and no id is offered. A 500 without an id: nothing survived, the create may simply be retried.
+                LogCreateConflictRolledBack(result.Outcome);
+                return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
                 var current = result.Item is { } item ? await ToAuthorAsync(item, cancellationToken) : null;
@@ -1025,6 +1044,15 @@ public sealed partial class ReleaseAuthorService
         Level = LogLevel.Error,
         Message = "A press release create ended {Outcome} without a projected item before its commit; the create was rolled back.")]
     private partial void LogUnprojectedRolledBack(ContentPublishOutcome outcome);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Error,
+        Message = "A press release create ended {Outcome} inside its transaction; the create was rolled back and its item is not shown.")]
+    private partial void LogCreateConflictRolledBack(ContentPublishOutcome outcome);
+
+    [LoggerMessage(EventId = 6, Level = LogLevel.Error, Message = "Projecting committed press release {ContentItemId} threw.")]
+    private partial void LogProjectionThrewAfterCommit(Exception exception, string contentItemId);
 
     /// <summary>
     /// A committed write whose release cannot be shown: logged, then a detail-free 500 (never a 404). A committed CREATE
