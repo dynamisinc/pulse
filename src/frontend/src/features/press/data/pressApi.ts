@@ -30,12 +30,14 @@ import {
   type ReleaseDocumentDto,
   type ReleaseOrgDto,
 } from '../contract'
-import { withPressMock } from '../mocks'
+import { getAccessToken } from '@/core/auth/tokenStore'
+import { USE_MOCK_PRESS, withPressMock } from '../mocks'
 import type { ReleaseWriteBody } from './pressWriteBody'
 import {
   PressApiError,
   PressContractError,
   ReleaseConflictError,
+  retryAfterMsOf,
   statusOf,
   toDocumentError,
 } from './pressErrors'
@@ -64,7 +66,7 @@ export function readReleaseAuthorDto(body: unknown): ReleaseAuthorDto {
 
 function fail(error: unknown, fallback: string): never {
   if (error instanceof PressApiError) throw error
-  throw new PressApiError(fallback, statusOf(error))
+  throw new PressApiError(fallback, statusOf(error), retryAfterMsOf(error))
 }
 
 /**
@@ -105,6 +107,23 @@ export async function createRelease(body: ReleaseWriteBody): Promise<ReleaseAuth
 }
 
 /**
+ * The release a 409 carries. Story 04's 409 is ProblemDetails with the current release under the
+ * `item` extension; a bare DTO body is read too (tolerant). null when neither parses.
+ */
+function conflictCopyOf(error: unknown): ReleaseAuthorDto | null {
+  const body = (error as { response?: { data?: unknown } } | null)?.response?.data
+  const record = asRecord(body)
+  for (const candidate of [record?.item, body]) {
+    try {
+      return readReleaseAuthorDto(candidate)
+    } catch {
+      // try the next shape
+    }
+  }
+  return null
+}
+
+/**
  * `PUT /press/releases/{id}`: autosave. 409 → `ReleaseConflictError` carrying the server's copy.
  */
 export async function updateRelease(id: string, body: ReleaseWriteBody): Promise<ReleaseAuthorDto> {
@@ -116,16 +135,7 @@ export async function updateRelease(id: string, body: ReleaseWriteBody): Promise
     )
     return readReleaseAuthorDto(data)
   } catch (error) {
-    if (statusOf(error) === 409) {
-      const body409 = (error as { response?: { data?: unknown } }).response?.data
-      let current: ReleaseAuthorDto | null
-      try {
-        current = readReleaseAuthorDto(body409)
-      } catch {
-        current = null
-      }
-      throw new ReleaseConflictError(current)
-    }
+    if (statusOf(error) === 409) throw new ReleaseConflictError(conflictCopyOf(error))
     return fail(error, 'The draft could not be saved.')
   }
 }
@@ -186,5 +196,32 @@ export async function uploadPressDocument(
     if (error instanceof PressApiError) throw error
     if ((error as { code?: unknown } | null)?.code === 'ERR_CANCELED') throw error
     throw toDocumentError(error)
+  }
+}
+
+/**
+ * The FINAL save as the page is going away (`pagehide`). An axios XHR is cancelled by an unload,
+ * so this uses `fetch` with `keepalive`, with the same base URL and bearer token as the shared
+ * client. Best effort by nature: no response is read, no refresh-on-401, and browsers cap a
+ * keepalive body (about 64 KB); a failure here is swallowed and the unload warning is the net.
+ * Never used in mock mode.
+ */
+export function saveOnPageHide(id: string | null, body: ReleaseWriteBody): void {
+  if (USE_MOCK_PRESS || typeof fetch !== 'function') return
+  const base = String(api.defaults.baseURL ?? '/api').replace(/\/$/, '')
+  const path = id === null ? '/press/releases' : `/press/releases/${encodeURIComponent(id)}`
+  const token = getAccessToken()
+  try {
+    void fetch(`${base}${path}`, {
+      method: id === null ? 'POST' : 'PUT',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+    }).catch(() => undefined)
+  } catch {
+    // a body over the keepalive cap throws synchronously in some browsers
   }
 }

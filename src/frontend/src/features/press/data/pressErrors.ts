@@ -17,11 +17,14 @@ import type { ReleaseAuthorDto } from '../contract'
  */
 export class PressApiError extends Error {
   readonly status: number | null
+  /** The server's `Retry-After`, in ms (capped), when it sent one. */
+  readonly retryAfterMs: number | null
 
-  constructor(message: string, status: number | null) {
+  constructor(message: string, status: number | null, retryAfterMs: number | null = null) {
     super(message)
     this.name = 'PressApiError'
     this.status = status
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -110,5 +113,33 @@ export function saveRejectionText(status: number | null): string {
 /** A refusal that retrying the same body will not cure (4xx, but not a version conflict). */
 export function isSaveRejection(error: unknown): error is PressApiError {
   return error instanceof PressApiError
-    && error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 409
+    && error.status !== null && error.status >= 400 && error.status < 500
+    && error.status !== 409 && !TRANSIENT_STATUSES.has(error.status)
+}
+
+/** Refusals that pass: a timeout, paused writes (423 / 503) and the write rate limit (429). */
+const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([408, 423, 429, 503])
+
+/** Readable copy for a transient refusal (the text stays on the sheet and is retried), or null. */
+export function transientSaveText(status: number | null): string | null {
+  switch (status) {
+    case 429: return 'The wire is busy. Saving again shortly.'
+    case 423:
+    case 503: return 'Saving is paused right now. Your text is kept and will save when it resumes.'
+    case 408: return 'The connection timed out. Saving again shortly.'
+    default: return null
+  }
+}
+
+const RETRY_AFTER_CAP_MS = 30_000
+
+/** `Retry-After` (delta-seconds form) of an axios failure, in ms, capped; null when absent. */
+export function retryAfterMsOf(error: unknown): number | null {
+  const headers = (error as { response?: { headers?: Record<string, unknown> } } | null)
+    ?.response?.headers
+  const raw = headers?.['retry-after']
+  const seconds = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : Number.NaN
+  return Number.isFinite(seconds) && seconds >= 0
+    ? Math.min(seconds * 1000, RETRY_AFTER_CAP_MS)
+    : null
 }

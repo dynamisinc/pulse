@@ -266,12 +266,22 @@ function createDraft(body: Candidate): [number, unknown] {
   return [201, created]
 }
 
+/** Story 04's 409: ProblemDetails with the current release under the `item` extension. */
+function conflictBody(current: ReleaseAuthorDto): unknown {
+  return {
+    title: 'Conflict',
+    status: 409,
+    errors: {},
+    item: current,
+  }
+}
+
 function updateDraft(id: string, body: Candidate): [number, unknown] {
   const current = readOne(id)
   if (!current) return [404, null]
   const sent = body.version
-  if (current.state !== 'draft' && current.state !== 'returned') return [409, current]
-  if (typeof sent !== 'number' || sent !== current.version) return [409, current]
+  if (current.state !== 'draft' && current.state !== 'returned') return [409, conflictBody(current)]
+  if (typeof sent !== 'number' || sent !== current.version) return [409, conflictBody(current)]
   // Like the server (story 04, OrgFixedMessage): a release's organization is fixed at creation.
   if (typeof body.orgPersonaId === 'string' && body.orgPersonaId !== current.orgPersonaId) return [400, null]
   const org = PRESS_SCENARIOS[activeScenario].orgs.find(o => o.personaId === current.orgPersonaId)
