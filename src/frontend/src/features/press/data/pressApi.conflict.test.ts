@@ -69,6 +69,7 @@ describe('readCreateFailure (story 04: a 500 on create)', () => {
     expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}` })).id).toBe(G)
     expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}/` })).id).toBe(G)
     expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}?x=1` })).id).toBe(G)
+    expect(readCreateFailure(err({}, { location: `https://host.example/api/press/releases/${G}` })).id).toBe(G)
   })
 
   it('an id or Location that is present but unusable is "unknown", never an id', () => {
@@ -77,6 +78,8 @@ describe('readCreateFailure (story 04: a 500 on create)', () => {
     expect(readCreateFailure(err({}, { location: '/api/press/releases/not-a-guid' })).unknown).toBe(true)
     expect(readCreateFailure(err({}, { location: `/api/other/${G}` })).unknown).toBe(true)
     expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}/extra` })).unknown).toBe(true)
+    expect(readCreateFailure(err({}, { location: `/evil/api/press/releases/${G}` })).unknown).toBe(true)
+    expect(readCreateFailure(err({}, { location: `/x?next=/press/releases/${G}` })).unknown).toBe(true)
   })
 
   it('a 500 naming nothing, or any other status, is none', () => {

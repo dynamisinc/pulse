@@ -31,12 +31,17 @@ vi.mock('@/core/auth/tokenStore', async importOriginal => ({
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
 }))
+const uploadStart = vi.hoisted(() => vi.fn())
+
 vi.mock('@/core/media', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/media')>()),
   useMediaUpload: () => ({
-    start: () => Promise.resolve({
-      id: 'media-9', kind: 'image', url: '/mock-media/x.jpg', width: 400, height: 300,
-    }),
+    start: (...args: unknown[]) => {
+      uploadStart(...args)
+      return Promise.resolve({
+        id: 'media-9', kind: 'image', url: '/mock-media/x.jpg', width: 400, height: 300,
+      })
+    },
     state: 'idle',
     progress: 0,
     cancel: () => {},
@@ -90,12 +95,14 @@ describe('CR-001: autosave is bound to the identity the page signed in as', () =
     expect(put.mock.calls.length).toBe(sent)
     // A Retry could never succeed here: the status offers Reload, and says only "Not saved".
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy()
     expect(status().textContent).not.toMatch(/retry/i)
+    // Read-only, but the text stays on the sheet to select and copy.
+    expect(headline().readOnly).toBe(true)
     await userEvent.type(headline(), 'more')
     await new Promise(resolve => setTimeout(resolve, 60))
     expect(put.mock.calls.length).toBe(sent)
-    expect(headline().value).toMatch(/\?more$/)
+    expect(headline().value).toMatch(/\?$/)
   })
 
   it('does not hold up the identity reload with a leave prompt (and still prompts otherwise)', async () => {
@@ -216,7 +223,7 @@ describe('story 04: a create that committed but could not be read back', () => {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'x')
     await waitFor(() => expect(status().textContent).toMatch(/saved, but it could not be loaded/))
     expect(status().textContent).toMatch(/Reload to keep editing/)
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
     expect(router.state.location.pathname).toBe(`/press/compose/${GUID}`)
     await userEvent.type(headline(), 'yz')
@@ -278,7 +285,7 @@ describe('story 04: a create that committed but could not be read back', () => {
     mount()
     await userEvent.type(headline(), 'x')
     await waitFor(() => expect(status().textContent).toMatch(/may have been saved/))
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy()
     await userEvent.type(headline(), 'yz')
     await new Promise(resolve => setTimeout(resolve, 80))
     expect(post).toHaveBeenCalledTimes(1)
@@ -298,6 +305,106 @@ describe('story 04: a create that committed but could not be read back', () => {
   })
 })
 
+describe('re-review 3: reload states keep what they must and lock what they must', () => {
+  const unknown500 = () => failure(500, { title: 'e', id: '../../admin' })
+
+  it('W-1: an unknown commit keeps the text unsaved: leaving prompts, and the note says to copy it', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(unknown500())
+    mount()
+    await userEvent.type(headline(), 'my words')
+    await waitFor(() => expect(status().textContent).toMatch(/Copy your text before you reload/))
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('W-1: a committed-but-unreadable create is clean unless more was typed during it', async () => {
+    const G = '3f2b8c1e-5d4a-4b7e-9c10-0a1b2c3d4e5f'
+    let fail: (() => void) | null = null
+    vi.spyOn(api, 'post').mockImplementation(() => new Promise((_resolve, reject) => {
+      fail = () => reject(failure(500, { id: G }))
+    }))
+    vi.spyOn(api, 'get').mockRejectedValue(failure(500))
+    mount()
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(fail).not.toBeNull())
+    await act(async () => { (fail as unknown as () => void)() })
+    await waitFor(() => expect(status().textContent).toMatch(/saved, but it could not be loaded/))
+    const clean = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+  })
+
+  it('W-1: typed during the create, the same state prompts before leaving', async () => {
+    const G = '3f2b8c1e-5d4a-4b7e-9c10-0a1b2c3d4e5f'
+    let fail: (() => void) | null = null
+    const post = vi.spyOn(api, 'post').mockImplementation(() => new Promise((_resolve, reject) => {
+      fail = () => reject(failure(500, { id: G }))
+    }))
+    vi.spyOn(api, 'get').mockRejectedValue(failure(500))
+    mount()
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    await userEvent.type(headline(), 'y')
+    await act(async () => { (fail as unknown as () => void)() })
+    await waitFor(() => expect(status().textContent).toMatch(/saved, but it could not be loaded/))
+    const dirty = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirty)
+    expect(dirty.defaultPrevented).toBe(true)
+  })
+
+  it('W-2: in a reload state the sheet is read-only and attaches are gone or disabled', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(unknown500())
+    mount()
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy())
+    expect(headline().readOnly).toBe(true)
+    expect(screen.queryByTestId('image-input')).toBeNull()
+    const pdf = screen.queryByTestId('pdf-input') as HTMLInputElement | null
+    expect(pdf === null || pdf.disabled).toBe(true)
+  })
+
+  it('W-3: focus stays on the button when Retry becomes Reload page', async () => {
+    markers.session = 'sess-a'
+    markers.page = 'sess-a'
+    vi.spyOn(api, 'put').mockRejectedValueOnce(axiosError(503))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(headline(), '!')
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    markers.session = 'sess-b'
+    await userEvent.click(retry)
+    const reload = await screen.findByRole('button', { name: 'Reload page' })
+    expect(reload).toBe(retry)
+    expect(document.activeElement).toBe(reload)
+  })
+
+  it('S-6: a Retry-After timer that fires after the sheet went to reload sends nothing', async () => {
+    markers.session = 'sess-a'
+    markers.page = 'sess-a'
+    const put = vi.spyOn(api, 'put').mockRejectedValue(failure(429, null, { 'retry-after': '1' }))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(headline(), '!')
+    await waitFor(() => expect(status().textContent).toMatch(/Trying again shortly/))
+    markers.session = 'sess-b'
+    await waitFor(
+      () => expect(status().textContent).toMatch(/signed in as someone else/),
+      { timeout: 3000 },
+    )
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
+  it('S-6: the unmount flush sends nothing in a reload state', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue(unknown500())
+    const view = mount()
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy())
+    view.unmount()
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('re-review 2: uploads and organizations', () => {
   it('W-1: an image upload sends nothing once another tab signed in as someone else', async () => {
     markers.session = 'sess-a'
@@ -309,10 +416,12 @@ describe('re-review 2: uploads and organizations', () => {
       new File([new Uint8Array(900)], 'm.png', { type: 'image/png' }),
     )
     expect((await screen.findByTestId('image-refusal')).textContent).toMatch(/signed in as someone else/)
+    expect(uploadStart).not.toHaveBeenCalled()
     expect(screen.queryByRole('textbox', { name: 'Description of image 1' })).toBeNull()
   })
 
   it('W-1: a PDF attach sends nothing either', async () => {
+    const post = vi.spyOn(api, 'post')
     markers.session = 'sess-a'
     markers.page = 'sess-a'
     mount()
@@ -322,6 +431,7 @@ describe('re-review 2: uploads and organizations', () => {
       new File([new Uint8Array(900)], 'r.pdf', { type: 'application/pdf' }),
     )
     expect((await screen.findAllByText(/signed in as someone else/)).length).toBeGreaterThan(0)
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('S-7: a draft whose organization is not in the list says so instead of silently not saving', async () => {
@@ -331,7 +441,7 @@ describe('re-review 2: uploads and organizations', () => {
     mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: other })
     await userEvent.type(headline(), '!')
     await waitFor(() => expect(status().textContent).toMatch(/can no longer release as/))
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy()
     expect(put).not.toHaveBeenCalled()
   })
 })

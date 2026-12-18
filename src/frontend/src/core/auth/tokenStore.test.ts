@@ -518,6 +518,23 @@ describe('tokenStore — the marker this PAGE signed in as (S-2)', () => {
     expect(isPageIdentityCurrent()).toBe(false)
   })
 
+  it('isPageIdentityCurrent: a staff (sessionStorage) sign-in is current until its marker changes', () => {
+    clearTokens()
+    setTokens({ token: 's', refreshToken: 'r' })
+    expect(isPageIdentityCurrent()).toBe(true)
+    sessionStorage.setItem(SESSION_MARKER_KEY, 'someone-else')
+    expect(isPageIdentityCurrent()).toBe(false)
+  })
+
+  it('isPageIdentityCurrent: a pair with no marker yet (mid sign-in) is not a change', () => {
+    clearTokens()
+    localStorage.setItem(ACCESS_KEY, 'a')
+    localStorage.setItem(REFRESH_KEY, 'r')
+    expect(getSessionMarker()).toBeNull()
+    expect(getPageSessionMarker()).toBeNull()
+    expect(isPageIdentityCurrent()).toBe(true)
+  })
+
   it('a refresh rotation keeps it', () => {
     setTokens({ token: 'a', refreshToken: 'r' }, { persist: true })
     const mine = getPageSessionMarker()

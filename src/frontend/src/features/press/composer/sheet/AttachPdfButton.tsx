@@ -82,6 +82,7 @@ export function AttachPdfButton(
         tabIndex={-1}
         aria-hidden="true"
         data-testid="pdf-input"
+        disabled={disabled}
         onChange={onChange}
       />
     </div>

@@ -66,7 +66,7 @@ export const AUTOSAVE_DEBOUNCE_MS = 1200
 const NO_ORG_NOTE
   = 'This draft belongs to an organization you can no longer release as. Reload to continue.'
 const COMMIT_UNKNOWN_NOTE
-  = 'The draft may have been saved. Reload to check before you keep editing.'
+  = 'The draft may have been saved, but this page cannot tell. Copy your text before you reload.'
 const COMMITTED_UNREADABLE_NOTE
   = 'Your draft was saved, but it could not be loaded. Reload to keep editing.'
 
@@ -255,8 +255,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         setCreating(false)
         if (failure instanceof ReleaseCommitUnknownError) {
           // The 500 named an id we cannot use: the draft may exist. Never POST again on our own.
-          dirtyRef.current = false
-          setUnsaved(false)
+          // The text may exist nowhere: keep it dirty and unsaved so leaving prompts. A reload
+          // checks nothing (the address is still /press/compose and there is no drafts list).
           setNote(COMMIT_UNKNOWN_NOTE)
           setState('reload')
           return result(false)
@@ -271,8 +271,10 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
           if (mountedRef.current) optionsRef.current.onCreated?.(failure.id)
           const copy = await fetchRelease(failure.id).catch(() => null)
           if (copy === null) {
-            dirtyRef.current = false
-            setUnsaved(false)
+            // Saved, unless more was typed while the create was in flight.
+            const typedSince = fieldsRef.current !== snapshot
+            dirtyRef.current = typedSince
+            setUnsaved(typedSince)
             setNote(COMMITTED_UNREADABLE_NOTE)
             setState('reload')
             return result(false)
@@ -375,6 +377,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   }, [clearTimer, debounceMs, flush, isOpenForEdit, setState])
 
   const keepMine = useCallback(async (): Promise<FlushResult> => {
+    // Backstop: only a live conflict can be resolved.
+    if (stateRef.current !== 'conflict') return result(false)
     const current = conflict
     // A server copy that is now locked (scheduled / published by an org-mate) cannot be saved over.
     if (current !== null && !isEditableState(current.state)) return result(false)
@@ -397,6 +401,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   }, [])
 
   const takeTheirs = useCallback((): ReleaseAuthorDto | null => {
+    if (stateRef.current !== 'conflict') return null
     const current = conflict
     clearTimer()
     dirtyRef.current = false
@@ -440,8 +445,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   // pagehide save (a keepalive fetch was cut as a scope decision): the debounce, the unmount flush
   // and this warning are the nets; a hard close past the warning can lose one debounce window.
   useEffect(() => {
-    // `reload` states hold nothing the server lacks unless something was typed since.
-    const unsaved = () => (stateRef.current === 'reload' ? dirtyRef.current : (dirtyRef.current || !isClean()))
+    // In `reload`, `dirtyRef` says whether the sheet holds text the server may lack (a committed
+    // but unreadable create clears it unless more was typed; an unknown commit keeps it set).
+    const unsaved = () => (
+      stateRef.current === 'reload' ? dirtyRef.current : (dirtyRef.current || !isClean())
+    )
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       // A changed identity reloads this tab on purpose (crossTabSessionSync): never hold it up.
       if (!isPageIdentityCurrent() || !unsaved()) return

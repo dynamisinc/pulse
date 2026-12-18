@@ -78,7 +78,9 @@ export class ReleaseCommitUnknownError extends PressApiError {
 }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const LOCATION_ID = /\/press\/releases\/([0-9a-fA-F-]{36})\/?(?:[?#]|$)/
+// Anchored on the path: optional origin, optional `/api`, then exactly `/press/releases/{id}`.
+const LOCATION_ID
+  = /^(?:https?:\/\/[^/]+)?(?:\/api)?\/press\/releases\/([0-9a-fA-F-]{36})\/?(?:[?#]|$)/
 
 interface CreateFailure {
   /** A valid new release id, when the 500 names one. */

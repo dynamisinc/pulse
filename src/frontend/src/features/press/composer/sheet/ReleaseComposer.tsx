@@ -402,7 +402,7 @@ export function ReleaseComposer({
             <ReleaseSheet
               org={org}
               fields={fields}
-              locked={locked}
+              locked={locked || autosave.state === 'reload'}
               bodyKey={`${body.epoch}`}
               initialBodyHtml={body.html}
               headlineOnlyNote={note}

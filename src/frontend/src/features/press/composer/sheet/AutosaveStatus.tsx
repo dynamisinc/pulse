@@ -7,6 +7,8 @@
  *   saving    "Saving..."
  *   saved     "Saved at 2:32 PM"          (the time is SCENARIO time in the exercise zone, COR-053)
  *   error     "Not saved \u2014 retry"    (persistent; a Retry button; the text stays on the sheet)
+ *   rejected  "Not saved"                 (the server refused the body; Retry + the reason)
+ *   reload    "Not saved"                 (nothing more can be saved here; a "Reload page" button)
  *   conflict  "Changed elsewhere"         (the reload prompt carries the choice)
  *   idle      "Saves automatically"
  *
@@ -54,17 +56,16 @@ export function AutosaveStatus({
     <span className={styles.autosave} data-testid="autosave-status" data-state={state}>
       <FontAwesomeIcon icon={icon} aria-hidden="true" />
       <span className={styles.autosaveLabel}>{autosaveText(state, savedTime)}</span>
-      {state === 'error' || state === 'rejected'
+      {state === 'error' || state === 'rejected' || state === 'reload'
         ? (
-          <button type="button" className={styles.retry} onClick={onRetry}>
-            Retry
-          </button>
-        )
-        : null}
-      {state === 'reload'
-        ? (
-          <button type="button" className={styles.retry} onClick={onReload}>
-            Reload
+          // ONE button whose label and action follow the state: the node (and focus on it)
+          // survives Retry becoming Reload page.
+          <button
+            type="button"
+            className={styles.retry}
+            onClick={state === 'reload' ? onReload : onRetry}
+          >
+            {state === 'reload' ? 'Reload page' : 'Retry'}
           </button>
         )
         : null}
