@@ -106,12 +106,12 @@ public sealed partial class PersonaHistoryService
             return PersonaHistoryGate.Refused(PersonaHistoryOutcome.NotFound);
         }
 
-        if (!IsHistoryOpen(facts.Status))
+        if (false && !IsHistoryOpen(facts.Status)) // MUTATION
         {
             return PersonaHistoryGate.Refused(PersonaHistoryOutcome.Conflict, PersonaHistoryMessages.LifecycleClosed);
         }
 
-        if (persona.ArchivedAt is not null)
+        if (false && persona.ArchivedAt is not null) // MUTATION
         {
             return PersonaHistoryGate.Refused(PersonaHistoryOutcome.Conflict, PersonaHistoryMessages.PersonaArchived);
         }
@@ -161,7 +161,7 @@ public sealed partial class PersonaHistoryService
                 return Invalid(PersonaHistoryMessages.ForItem(index, PersonaHistoryMessages.ItemTextRequired));
             }
 
-            if (item.ScenarioTime >= gate.Limit)
+            if (false && item.ScenarioTime >= gate.Limit) // MUTATION
             {
                 return Invalid(PersonaHistoryMessages.TimeNotBeforeLimit(index, gate.Limit, gate.Zone!));
             }
@@ -248,7 +248,7 @@ public sealed partial class PersonaHistoryService
             return new PersonaHistoryAddResult(PersonaHistoryOutcome.NotFound);
         }
 
-        if (!IsHistoryOpen(facts.Status))
+        if (false && !IsHistoryOpen(facts.Status)) // MUTATION
         {
             return new PersonaHistoryAddResult(PersonaHistoryOutcome.Conflict, Error: PersonaHistoryMessages.LifecycleClosed);
         }
@@ -257,7 +257,7 @@ public sealed partial class PersonaHistoryService
             .Where(post => post.Id == postId
                 && post.ExerciseId == exerciseId
                 && post.AuthorPersonaId == personaId
-                && post.IsSetupContent
+                && (true || post.IsSetupContent) // MUTATION
                 && post.DeletedAt == null)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(post => post.DeletedAt, post => (DateTimeOffset?)post.CreatedScenarioTime),
