@@ -18,13 +18,18 @@ import { SEEDED_PERSONAS, type StaffPersona } from '@/features/personas'
 import { postStore } from '@/features/social/services/postStore'
 import {
   addPersonaHistory,
+  deletePersonaHistoryPost,
+  GENERATE_TIMEOUT_MS,
   generatePersonaHistory,
   listPersonaHistory,
   PERSONA_HISTORY_TEXT,
   type HistoryContext,
 } from './personaHistoryService'
-import { resetMockPersonaHistory, setMockHistoryGeneration } from './personaHistoryMock'
-import { takeDownPost } from './takedownService'
+import {
+  resetMockPersonaHistory,
+  setMockHistoryGeneration,
+  setMockHistoryGenerationFailure,
+} from './personaHistoryMock'
 
 const PERSONA = 'persona-tbrandt41'
 const NOW = new Date('2033-09-04T15:00:00.000Z')
@@ -67,8 +72,8 @@ describe('refusal texts (verbatim)', () => {
     expect(PERSONA_HISTORY_TEXT.archived)
       .toBe('This persona is archived. Restore it before adding history.')
     expect(PERSONA_HISTORY_TEXT.noProvider).toBe('AI generation isn\'t set up for this environment.')
-    expect(PERSONA_HISTORY_TEXT.timeNotBefore(2, 'Sep 4, 2033, 11:00 AM'))
-      .toBe('Item 2: the time must be before Sep 4, 2033, 11:00 AM (scenario time).')
+    expect(PERSONA_HISTORY_TEXT.timeNotBefore(2, '2033-09-04 11:00'))
+      .toBe('Item 2: the time must be before 2033-09-04 11:00 (scenario time).')
   })
 })
 
@@ -130,7 +135,7 @@ describe('add history (mock rules)', () => {
     ], CONTEXT))
     expect(error.status).toBe(400)
     expect(error.message).toBe(
-      'Item 2: the time must be before Sep 4, 2033, 11:00 AM (scenario time).',
+      'Item 2: the time must be before 2033-09-04 11:00 (scenario time).',
     )
     expect(await listPersonaHistory(PERSONA)).toEqual([])
     expect(postStore.getPosts().some(post => post.text === 'fine')).toBe(false)
@@ -155,11 +160,44 @@ describe('add history (mock rules)', () => {
     expect(error.message).toMatch(/^Item 1: /)
   })
 
-  it('removing one uses the existing staff takedown and the list follows', async () => {
+  it('works in the legacy scheduled state (counts as build)', async () => {
+    setMockExerciseStatus('scheduled')
+    const added = await addPersonaHistory(
+      PERSONA, [{ text: 'sched', scenarioTime: '2033-08-10T14:00:00.000Z' }], CONTEXT)
+    expect(added).toHaveLength(1)
+  })
+})
+
+describe('delete one history post (mock rules)', () => {
+  const add = async (persona = PERSONA) => {
     const [post] = await addPersonaHistory(
-      PERSONA, [{ text: 'bye', scenarioTime: '2033-08-10T14:00:00.000Z' }], CONTEXT)
-    await takeDownPost(post?.id ?? '')
+      persona, [{ text: 'bye', scenarioTime: '2033-08-10T14:00:00.000Z' }], CONTEXT)
+    return post?.id ?? ''
+  }
+
+  it('removes it from the list and the post store', async () => {
+    const id = await add()
+    await deletePersonaHistoryPost(PERSONA, id)
     expect(await listPersonaHistory(PERSONA)).toEqual([])
+    expect(postStore.getPosts().some(post => post.id === id)).toBe(false)
+  })
+
+  it('a post that is not this persona\'s setup post is a 404', async () => {
+    const id = await add()
+    const other = await failure(() => deletePersonaHistoryPost('persona-fairhavenwater', id))
+    expect(other.status).toBe(404)
+    const live = postStore.getPosts().find(post => post.id !== id)
+    const notSetup = await failure(() => deletePersonaHistoryPost(PERSONA, live?.id ?? 'nope'))
+    expect(notSetup.status).toBe(404)
+    expect(await listPersonaHistory(PERSONA)).toHaveLength(1)
+  })
+
+  it('is refused with the lifecycle text outside build / staged', async () => {
+    const id = await add()
+    setMockExerciseStatus('live')
+    const error = await failure(() => deletePersonaHistoryPost(PERSONA, id))
+    expect(error.status).toBe(409)
+    expect(error.message).toBe(PERSONA_HISTORY_TEXT.lifecycle)
   })
 })
 
@@ -197,6 +235,18 @@ describe('generate drafts (mock rules)', () => {
       generatePersonaHistory(PERSONA, { count: 3, fromDaysAgo: 10, toDaysAgo: 1 }, CONTEXT))
     expect(error.message).toBe('AI generation isn\'t set up for this environment.')
     expect(error.status).toBe(503)
+  })
+
+  it('shows the server text verbatim when the AI fails (also 503)', async () => {
+    setMockHistoryGenerationFailure(true)
+    const error = await failure(() =>
+      generatePersonaHistory(PERSONA, { count: 3, fromDaysAgo: 10, toDaysAgo: 1 }, CONTEXT))
+    expect(error.status).toBe(503)
+    expect(error.message).toBe('AI generation failed. Try again in a minute.')
+  })
+
+  it('allows the client 120 s', () => {
+    expect(GENERATE_TIMEOUT_MS).toBe(120_000)
   })
 
   it('uses the same lifecycle gate', async () => {

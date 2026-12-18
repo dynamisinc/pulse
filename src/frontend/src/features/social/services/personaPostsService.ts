@@ -4,12 +4,14 @@
  * The PROFILE TIMELINE read (persona-management story 04, #56). Participant world: pure service,
  * no UI.
  *
- *   GET /api/personas/{personaId}/posts?before={iso}&take={n<=50}
+ *   GET /api/personas/{personaId}/posts?before={iso}&beforeId={guid}&take={n<=50}
  *
  * returns one persona's TOP-LEVEL, non-deleted posts in the caller's exercise, NEWEST scenario
- * time first (Id tiebreak), keyset-paged: `before` is the scenario time of the OLDEST post already
- * held (exclusive), absent for the first page. The body is the same participant post shape as the
- * feed (XC-002: no staff fields), so the same `isPostArray` guard, `assembleFeedView` and
+ * time first (Id tiebreak), keyset-paged on `(scenarioTime, id)`: `before` + `beforeId` are the
+ * scenario time and id of the OLDEST post already held; the next page is strictly older, or the
+ * same instant with a smaller id (no tie is ever skipped or repeated). Both are absent for the
+ * first page. The body is the same participant post shape as the feed (XC-002: no staff fields),
+ * so the same `isPostArray` guard, `assembleFeedView` and
  * `<PostCard>` apply. It replaces the profile's old client-side filter of the newest feed posts,
  * which silently lost anything older than the feed window (backdated history).
  *
@@ -36,8 +38,10 @@ export const MAX_TIMELINE_TAKE = 50
 export const TIMELINE_PAGE_SIZE = 20
 
 export interface PersonaPostsQuery {
-  /** Exclusive upper bound: the scenario time (ISO) of the oldest post already loaded. */
+  /** Cursor: the scenario time (ISO) of the oldest post already loaded. */
   readonly before?: string
+  /** Cursor: the id of that oldest post (breaks a tie on the same instant). */
+  readonly beforeId?: string
   readonly take?: number
 }
 
@@ -59,14 +63,19 @@ function personaIdOfUrl(url: string | undefined): string {
 }
 
 const mockAdapter: AxiosAdapter = config => {
-  const params = config.params as { before?: string; take?: number } | undefined
+  const params = config.params as { before?: string; beforeId?: string; take?: number } | undefined
   const personaId = personaIdOfUrl(config.url)
   const before = params?.before !== undefined ? Date.parse(params.before) : Number.POSITIVE_INFINITY
   const take = Math.min(params?.take ?? TIMELINE_PAGE_SIZE, MAX_TIMELINE_TAKE)
   const data = postStore
     .getPosts()
     .filter(post => post.authorPersonaId === personaId && post.inReplyTo === undefined)
-    .filter(post => Date.parse(post.scenarioTime) < before)
+    .filter(post => {
+      const instant = Date.parse(post.scenarioTime)
+      if (instant < before) return true
+      // Same instant: only a smaller id (the order is time desc, then id desc).
+      return instant === before && params?.beforeId !== undefined && post.id < params.beforeId
+    })
     .sort(newestFirst)
     .slice(0, take)
   return Promise.resolve({ data, status: 200, statusText: 'OK', headers: {}, config })
@@ -82,6 +91,7 @@ export async function resolvePersonaPosts(
 ): Promise<Post[]> {
   const params = {
     ...(query.before !== undefined ? { before: query.before } : {}),
+    ...(query.beforeId !== undefined ? { beforeId: query.beforeId } : {}),
     take: Math.min(query.take ?? TIMELINE_PAGE_SIZE, MAX_TIMELINE_TAKE),
   }
   const response = await api.get<Post[]>(`/personas/${encodeURIComponent(personaId)}/posts`, {

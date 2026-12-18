@@ -8,15 +8,16 @@
  *
  *   POST /api/staff/personas/{id}/history           201  add 1..50 backdated posts, all or nothing
  *   GET  /api/staff/personas/{id}/history           200  the persona's setup posts, newest first
- *   POST /api/staff/personas/{id}/history/generate  200  AI DRAFTS (`{ drafts, note? }`); saves nothing
+ *   POST /api/staff/personas/{id}/history/generate  200  AI DRAFTS (`{ drafts, note? }`); no save
+ *   DELETE /api/staff/personas/{id}/history/{postId} 204  remove one setup post
  *
- * Removing one history post uses the EXISTING staff post delete (`takeDownPost`); there is no
- * history-specific delete.
+ * The live take-down stays controller-only; history has its own delete.
  *
  * Who / when (server-enforced, mirrored by the mock): planner or controller of THIS exercise (read
  * only denied), and only while the exercise is in build or staged. Refusals the console shows
- * VERBATIM (`PERSONA_HISTORY_TEXT`, pinned by a test): 409 lifecycle, 409 archived persona, 400 "Item
- * {n}: the time must be before {limit} (scenario time)." and, for generation only, 503 "AI generation
+ * VERBATIM (`PERSONA_HISTORY_TEXT`, pinned by a test): 409 lifecycle, 409 archived persona,
+ * 400 "Item {n}: the time must be before {limit} (scenario time)." and, for generation only, 503
+ * "AI generation
  * isn't set up for this environment.". Failures reject with a `PersonaEditError` whose `message` is
  * ready to show.
  *
@@ -24,11 +25,13 @@
  * writes the posts into the mock post store, so the participant profile timeline shows them.
  */
 
+import axios from 'axios'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
 import { api } from '@/core/services/api'
 import {
   PERSONA_EDIT_TIMEOUT_MS,
   PersonaEditError,
+  serverSentence,
   toPersonaEditError,
 } from '@/features/controller/personaEdit/personaEditService'
 import * as mock from './personaHistoryMock'
@@ -44,6 +47,9 @@ import {
 
 export * from './personaHistoryTypes'
 
+/** Generation calls an AI provider (up to 2 attempts a chunk): the server allows 120 s. */
+export const GENERATE_TIMEOUT_MS = 120_000
+
 function basePath(personaId: string): string {
   return `/staff/personas/${encodeURIComponent(personaId)}/history`
 }
@@ -58,7 +64,12 @@ function toHistoryError(failure: unknown, generation: boolean): PersonaEditError
     })
   }
   if (generation && error.status === 503) {
-    return new PersonaEditError('server', PERSONA_HISTORY_TEXT.noProvider, {
+    // 503 is either "not set up" or "AI generation failed. Try again in a minute.": the server's
+    // own text verbatim, the not-set-up sentence when it sent none.
+    const sentence = serverSentence(
+      axios.isAxiosError(error.cause) ? error.cause.response?.data : undefined,
+    )
+    return new PersonaEditError('server', sentence ?? PERSONA_HISTORY_TEXT.noProvider, {
       status: 503,
       cause: error,
     })
@@ -136,7 +147,9 @@ export async function addPersonaHistory(
 export async function listPersonaHistory(personaId: string): Promise<readonly HistoryPost[]> {
   try {
     if (USE_MOCK_DATA) return mock.mockListHistory(personaId)
-    const response = await api.get<unknown>(basePath(personaId), { timeout: PERSONA_EDIT_TIMEOUT_MS })
+    const response = await api.get<unknown>(basePath(personaId), {
+      timeout: PERSONA_EDIT_TIMEOUT_MS,
+    })
     return parsePosts(response.data)
   } catch (failure) {
     throw toHistoryError(failure, false)
@@ -152,10 +165,25 @@ export async function generatePersonaHistory(
   try {
     if (USE_MOCK_DATA) return mock.mockGenerateHistory(personaId, request, context)
     const response = await api.post<unknown>(`${basePath(personaId)}/generate`, request, {
-      timeout: PERSONA_EDIT_TIMEOUT_MS * 2,
+      timeout: GENERATE_TIMEOUT_MS,
     })
     return parseDrafts(response.data)
   } catch (failure) {
     throw toHistoryError(failure, true)
+  }
+}
+
+/** Removes one setup post of this persona (204). 404 / 409 reject with the text to show. */
+export async function deletePersonaHistoryPost(personaId: string, postId: string): Promise<void> {
+  try {
+    if (USE_MOCK_DATA) {
+      mock.mockDeleteHistoryPost(personaId, postId)
+      return
+    }
+    await api.delete(`${basePath(personaId)}/${encodeURIComponent(postId)}`, {
+      timeout: PERSONA_EDIT_TIMEOUT_MS,
+    })
+  } catch (failure) {
+    throw toHistoryError(failure, false)
   }
 }

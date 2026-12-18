@@ -262,7 +262,8 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
   // the posts against THIS cast rather than starting another read through `useFeed()`.
   const directory = useSocialDirectory()
   const { personas, loading: personasLoading, error: personasError } = directory
-  // The persona's OWN timeline, a page at a time from `GET /api/personas/{id}/posts` (story 04, #56),
+  // The persona's OWN timeline, a page at a time from `GET /api/personas/{id}/posts` (story 04,
+  // #56),
   // so backdated history older than the feed window is reachable through "Load older posts".
   const {
     posts,
@@ -273,6 +274,23 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
     loadMore: loadOlderPosts,
   } = usePersonaTimeline(personaId, personas)
   const { format } = useScenarioTime(timeZone)
+
+  // "Load older posts" announces how many it added (polite live region; S-4). `heldBeforeLoad` is
+  // the post count at the press; the announcement is made when that page has landed.
+  const [olderAnnouncement, setOlderAnnouncement] = useState('')
+  const heldBeforeLoad = useRef<number | null>(null)
+  const postCount = posts.length
+  useEffect(() => {
+    if (loadingOlderPosts || heldBeforeLoad.current === null) return
+    const added = postCount - heldBeforeLoad.current
+    heldBeforeLoad.current = null
+    if (added > 0) setOlderAnnouncement(`Loaded ${added} older ${added === 1 ? 'post' : 'posts'}`)
+  }, [loadingOlderPosts, postCount])
+  const onLoadOlder = () => {
+    heldBeforeLoad.current = postCount
+    setOlderAnnouncement('')
+    loadOlderPosts()
+  }
 
   // WR-003 (COR-015/D1-011): mirrors `<Feed>` exactly — the shell variant
   // decides whether every `<PostCard>` this page renders gets the interactive
@@ -734,12 +752,16 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
             onOpenProfile={onOpenProfile}
           />
         )}
+        {/* Polite live region: announces how many older posts a "Load older posts" press added. */}
+        <div role="status" aria-live="polite" className={styles.srOnly} data-testid="profile-older-status">
+          {olderAnnouncement}
+        </div>
         {(activeTab === 'posts' || activeTab === 'media') && hasOlderPosts ? (
           <button
             type="button"
             className={styles.loadMore}
             disabled={loadingOlderPosts}
-            onClick={loadOlderPosts}
+            onClick={onLoadOlder}
             data-testid="profile-load-older"
           >
             {loadingOlderPosts ? 'Loading older posts…' : 'Load older posts'}

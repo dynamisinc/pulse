@@ -13,12 +13,15 @@ export const PERSONA_HISTORY_TEXT = {
   lifecycle: 'Backdated history can be added while the exercise is in build or staged.',
   archived: 'This persona is archived. Restore it before adding history.',
   noProvider: 'AI generation isn\'t set up for this environment.',
+  generationFailed: 'AI generation failed. Try again in a minute.',
   /** 400: `{n}` is the 1-based item number, `{limit}` the limit in scenario time. */
   timeNotBefore: (n: number, limit: string) =>
     `Item ${n}: the time must be before ${limit} (scenario time).`,
   forbidden:
     'You are not allowed to add history in this exercise. Only a planner or controller '
     + 'assigned to it can, and a read-only session cannot.',
+  /** Shown when the dialog cannot add for lack of exercise/session context. */
+  noContext: 'History cannot be added right now: the exercise or your session is not ready. Reload and try again.',
   rateLimited: 'Too many requests. Wait a moment, then try again.',
   malformed: 'The server answered, but this console could not read the reply.',
 } as const

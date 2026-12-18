@@ -3,7 +3,7 @@
  * Persona backdated history (story 04, #56), the dialog half, through the REAL dialog, hook,
  * providers and the mock backend: add a post, generate -> review -> add selected (edit, remove,
  * exclude), the lifecycle-unavailable and archived states with the reason in words, the verbatim
- * refusal texts (time limit, 503), delete via the existing takedown, and the ONE
+ * refusal texts (time limit, 503), delete via the history delete route, and the ONE
  * `steering_action` `persona_history_add` { count, generated } per successful add.
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -19,6 +19,7 @@ import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetr
 import {
   resetMockPersonaHistory,
   setMockHistoryGeneration,
+  setMockHistoryGenerationFailure,
 } from '@/features/controller/services/personaHistoryMock'
 import { postStore } from '@/features/social/services/postStore'
 import { renderInConsole } from './PersonaCreateHarness.testUtils'
@@ -110,7 +111,7 @@ describe('Add a post', () => {
     await addOne('Too late.', '2033-09-04T12:00')
     const text = await screen.findByTestId('history-error-text')
     expect(text).toHaveTextContent(
-      'Item 1: the time must be before Sep 4, 2033, 11:00 AM (scenario time).',
+      'Item 1: the time must be before 2033-09-04 11:00 (scenario time).',
     )
     expect(screen.getByTestId('history-error')).toHaveAttribute('role', 'alert')
     expect(screen.getByTestId('history-text')).toHaveValue('Too late.')
@@ -211,7 +212,30 @@ describe('Generate -> review -> Add selected', () => {
   })
 })
 
+describe('wording', () => {
+  it('says setup content and makes no reset / duplicate claim', async () => {
+    await open()
+    const dialog = screen.getByTestId('persona-history-dialog')
+    expect(dialog).toHaveTextContent(/marked as setup content/)
+    expect(dialog).not.toHaveTextContent(/reset|duplicated|only a controller/i)
+  })
+
+  it('shows the AI fault text verbatim', async () => {
+    setMockHistoryGenerationFailure(true)
+    await open()
+    await userEvent.setup().click(screen.getByTestId('history-generate-button'))
+    expect(await screen.findByTestId('history-error-text'))
+      .toHaveTextContent('AI generation failed. Try again in a minute.')
+  })
+})
+
 describe('availability', () => {
+  it('legacy scheduled counts as build', async () => {
+    setMockExerciseStatus('scheduled')
+    await open()
+    expect(await screen.findByTestId('history-add')).toBeInTheDocument()
+  })
+
   it('outside build / staged: shows the reason in words, hides add and generate, keeps the list', async () => {
     setMockExerciseStatus('live')
     await open()
@@ -242,7 +266,37 @@ describe('availability', () => {
 })
 
 describe('Delete', () => {
-  it('removes a history post through the existing takedown and drops it from the list', async () => {
+  it('emits ONE persona_history_delete on success and nothing on a refusal', async () => {
+    await open()
+    await addOne('Gone.', '2033-08-20T10:30')
+    const list = await screen.findByTestId('history-list')
+    const user = userEvent.setup()
+    setMockExerciseStatus('live')
+    await user.click(within(list).getByRole('button', { name: /^Delete history post/ }))
+    await within(list).findByRole('alert')
+    expect(steering().filter(e => e.payload?.action === 'persona_history_delete')).toHaveLength(0)
+    setMockExerciseStatus('build')
+    await user.click(within(list).getByRole('button', { name: /^Delete history post/ }))
+    await waitFor(() => expect(screen.queryByText('Gone.')).toBeNull())
+    const deletes = steering().filter(e => e.payload?.action === 'persona_history_delete')
+    expect(deletes).toHaveLength(1)
+    expect(deletes[0]?.payload).toMatchObject({ count: 1 })
+  })
+
+  it('shows the server refusal under the row when the delete is refused', async () => {
+    await open()
+    await addOne('Stuck.', '2033-08-20T10:30')
+    const list = await screen.findByTestId('history-list')
+    setMockExerciseStatus('live')
+    await userEvent.setup().click(within(list).getByRole('button', { name: /^Delete history post/ }))
+    expect(await within(list).findByRole('alert')).toHaveTextContent(
+      'Backdated history can be added while the exercise is in build or staged.',
+    )
+    expect(screen.getByText('Stuck.')).toBeInTheDocument()
+  })
+
+  it('removes a history post through the history delete (as a planner) and drops it', async () => {
+    setStubSession({ role: 'planner', isLead: false })
     await open()
     await addOne('Delete me.', '2033-08-20T10:30')
     const list = await screen.findByTestId('history-list')

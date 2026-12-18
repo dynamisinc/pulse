@@ -16,17 +16,20 @@
  * An accepted request creates each post through the shipped `createPost` (sanitizing, one XC-004
  * `post` event, origin `controller-as-persona`) and appends it to the MOCK POST STORE, so the
  * participant profile timeline shows it. The ids are remembered as setup content (the list read).
- * Removing one is the existing `takeDownPost`, which drops it from the same store.
+ * Removing one is `mockDeleteHistoryPost` (planner or controller), which drops it from the same
+ * store.
  *
  * `generate` is DETERMINISTIC: drafts are spread evenly across the window before the limit, oldest
- * first, with varied hours and minutes (never two within a minute). `setMockHistoryGeneration(false)`
+ * first, with varied hours and minutes (never two within a minute).
+ * `setMockHistoryGeneration(false)`
  * makes it answer 503 (no provider configured).
  */
 
 import { AxiosError, AxiosHeaders } from 'axios'
 import { scenarioNow } from '@/core/clock'
-import { formatScenarioTime } from '@/core/clock/scenarioTime'
+import { removedPosts } from '@/features/social/services/removedPosts'
 import { getMockExerciseStatus } from '@/core/exerciseContext/exerciseContextResolver'
+import { isBuildOrStaged } from '@/features/planner/seedFromCast'
 import { mockDirectory } from '@/features/controller/personaEdit/personaEditMock'
 import { postStore } from '@/features/social/services/postStore'
 import { createPost } from '@/features/social'
@@ -47,6 +50,7 @@ const DAY_MS = 24 * 60 * MINUTE_MS
 /** Ids of the posts added through this mock (the "setup content" the list read returns). */
 const setupPostIds = new Set<string>()
 let generationAvailable = true
+let generationFails = false
 
 /** Test/dev: whether the mock has an AI provider (`false` -> generate answers 503). */
 export function setMockHistoryGeneration(available: boolean): void {
@@ -54,9 +58,15 @@ export function setMockHistoryGeneration(available: boolean): void {
 }
 
 /** Test isolation: forgets remembered setup posts and restores the provider flag. */
+/** Test/dev: a provider fault while generating (`true` -> 503 "AI generation failed..."). */
+export function setMockHistoryGenerationFailure(fails: boolean): void {
+  generationFails = fails
+}
+
 export function resetMockPersonaHistory(): void {
   setupPostIds.clear()
   generationAvailable = true
+  generationFails = false
 }
 
 function refuse(status: number, data: string): AxiosError {
@@ -69,23 +79,40 @@ function refuse(status: number, data: string): AxiosError {
     {
       data,
       status,
-      statusText: status === 404 ? 'Not Found' : status === 409 ? 'Conflict' : 'Bad Request',
+      statusText: status === 404
+        ? 'Not Found'
+        : status === 409 ? 'Conflict' : status === 503 ? 'Service Unavailable' : 'Bad Request',
       headers: {},
       config,
     },
   )
 }
 
-/** The persona, or throws the gate's refusals in the server's order (404, then lifecycle, then archived). */
+/** The persona, or throws the gate's refusals in the server's order (404, lifecycle, archived). */
 function gate(personaId: string) {
   const persona = mockDirectory().find(entry => entry.id === personaId)
   if (persona === undefined) throw refuse(404, '')
   const status = getMockExerciseStatus()
-  if (status !== 'build' && status !== 'staged') {
+  if (!isBuildOrStaged(status)) {
     throw refuse(409, PERSONA_HISTORY_TEXT.lifecycle)
   }
   if (persona.archived === true) throw refuse(409, PERSONA_HISTORY_TEXT.archived)
   return persona
+}
+
+/** The limit as the server words it: `yyyy-MM-dd HH:mm` in the exercise zone. */
+function formatLimit(limit: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(limit)
+  const part = (type: string) => parts.find(entry => entry.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`
 }
 
 /** The mock's limit for a backdated time: now on the scenario clock. */
@@ -111,7 +138,7 @@ export function mockAddHistory(
     if (Number.isNaN(time.getTime()) || time.getTime() >= limit.getTime()) {
       throw refuse(
         400,
-        PERSONA_HISTORY_TEXT.timeNotBefore(n, formatScenarioTime(limit, context.timeZone)),
+        PERSONA_HISTORY_TEXT.timeNotBefore(n, formatLimit(limit, context.timeZone)),
       )
     }
     const baselineProblem = validateEngagementBaseline(item.engagementBaseline)
@@ -146,6 +173,22 @@ export function mockListHistory(personaId: string): readonly HistoryPost[] {
     .sort((a, b) => Date.parse(b.scenarioTime) - Date.parse(a.scenarioTime))
 }
 
+/** (Id order here is mock-only; the real server orders ids itself and the client never does.) */
+/**
+ * DELETE one setup post of this persona: same gate as add (404, lifecycle, archived); a post that
+ * is not this persona's setup post is a bare 404. Soft delete, like the take-down.
+ */
+export function mockDeleteHistoryPost(personaId: string, postId: string): void {
+  gate(personaId)
+  const post = postStore.getPosts().find(entry => entry.id === postId)
+  if (post === undefined || post.authorPersonaId !== personaId || !setupPostIds.has(postId)) {
+    throw refuse(404, '')
+  }
+  postStore.removePost(postId)
+  removedPosts.add(postId)
+  setupPostIds.delete(postId)
+}
+
 const DRAFT_LINES: readonly string[] = [
   'Another early start. Checking the forecast before anything else.',
   'Good to see the neighbourhood out this morning. Thanks to everyone who helped.',
@@ -166,6 +209,7 @@ export function mockGenerateHistory(
 ): GenerateHistoryResult {
   const persona = gate(personaId)
   if (!generationAvailable) throw refuse(503, PERSONA_HISTORY_TEXT.noProvider)
+  if (generationFails) throw refuse(503, PERSONA_HISTORY_TEXT.generationFailed)
   const { count, fromDaysAgo, toDaysAgo } = request
   if (
     !Number.isInteger(count) || count < 1 || count > PERSONA_HISTORY_LIMITS.maxGenerateCount

@@ -9,8 +9,8 @@
  * WHAT IT DOES
  *  1. EXISTING HISTORY. The persona's backdated "setup" posts, newest first, each with its
  *     scenario date and time (in the exercise zone, scenario time only) and a Delete that uses the
- *     existing staff post takedown (`useTakedown`; its server gate is the controller, so a planner
- *     may see its refusal in words).
+ *     history delete (`DELETE .../history/{postId}`; planner or controller, build/staged only;
+ *     a 404 / 409 sentence appears in words under the row).
  *  2. ADD A POST. Text, a scenario date and time (a `datetime-local` read in the EXERCISE zone,
  *     converted with the shared `zonedLocalToInstant`) and an optional engagement baseline (the
  *     composer's own collapsed "Starting engagement" section). One post per press.
@@ -60,7 +60,6 @@ import {
 } from '@/theme/styledComponents'
 import { EngagementBaselineSection } from '../components/EngagementBaselineSection'
 import type { BaselineField } from '../hooks/useComposeAsPersona'
-import { useTakedown } from '../hooks/useTakedown'
 import { parseBaselineField } from '../services/composeService'
 import {
   PERSONA_HISTORY_TEXT,
@@ -82,10 +81,24 @@ export interface PersonaHistoryDialogProps {
 const BASELINE_KEYS: readonly BaselineField[] = ['like', 'repost', 'reply']
 const EMPTY_BASELINE: Readonly<Record<BaselineField, string>> = { like: '', repost: '', reply: '' }
 
-/** One existing history post with its Delete (the existing staff takedown). Hides once removed. */
-function HistoryRow({ post, timeZone }: { readonly post: HistoryPost; readonly timeZone: string }) {
-  const takedown = useTakedown(post.id)
-  if (takedown.removed) return null
+/** One existing history post with its Delete (the history delete route). */
+function HistoryRow({ post, timeZone, onDelete }: {
+  readonly post: HistoryPost
+  readonly timeZone: string
+  readonly onDelete: (postId: string) => Promise<string | undefined>
+}) {
+  const [pending, setPending] = useState(false)
+  const [failure, setFailure] = useState<string | undefined>(undefined)
+  const remove = async () => {
+    setPending(true)
+    setFailure(undefined)
+    const problem = await onDelete(post.id)
+    // On success the row unmounts (the list drops it), so only a failure sets state again.
+    if (problem !== undefined) {
+      setFailure(problem)
+      setPending(false)
+    }
+  }
   return (
     <Box
       component="li"
@@ -103,22 +116,22 @@ function HistoryRow({ post, timeZone }: { readonly post: HistoryPost; readonly t
         </Box>
         <CobraSecondaryButton
           size="small"
-          disabled={takedown.phase === 'pending'}
+          disabled={pending}
           aria-label={`Delete history post from ${formatScenarioTime(post.scenarioTime, timeZone)}`}
-          onClick={() => takedown.takeDown('other')}
-          startIcon={<FontAwesomeIcon icon={takedown.phase === 'pending' ? faCircleNotch : faTrash} spin={takedown.phase === 'pending'} />}
+          onClick={() => void remove()}
+          startIcon={<FontAwesomeIcon icon={pending ? faCircleNotch : faTrash} spin={pending} />}
         >
           Delete
         </CobraSecondaryButton>
       </Stack>
-      {takedown.failure !== undefined ? (
+      {failure !== undefined ? (
         <Stack
           direction="row"
           role="alert"
           sx={{ gap: 0.75, mt: 0.5, color: 'notifications.errorText' }}
         >
           <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden />
-          <Typography variant="body2">{takedown.failure}</Typography>
+          <Typography variant="body2">{failure}</Typography>
         </Stack>
       ) : null}
     </Box>
@@ -188,8 +201,7 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
         <Stack sx={{ gap: 2.5 }}>
           <Typography variant="body2" sx={{ color: MUTED_TEXT }}>
             Posts dated before the exercise, so this persona&apos;s profile already has a past when
-            participants arrive. They are kept when the exercise is reset and copied when it is
-            duplicated.
+            participants arrive. They are marked as setup content.
           </Typography>
 
           {disabled ? (
@@ -268,7 +280,12 @@ function PersonaHistoryBody({ persona, onClose }: Omit<PersonaHistoryDialogProps
                 sx={{ listStyle: 'none', m: 0, p: 0, gap: 1, mt: 1 }}
               >
                 {history.posts.map(post => (
-                  <HistoryRow key={post.id} post={post} timeZone={timeZone} />
+                  <HistoryRow
+                    key={post.id}
+                    post={post}
+                    timeZone={timeZone}
+                    onDelete={history.remove}
+                  />
                 ))}
               </Stack>
             )}

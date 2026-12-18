@@ -95,8 +95,40 @@ describe('the personaPosts read (mock adapter)', () => {
 
     const first = await resolvePersonaPosts(FW_ID, { take: 2 })
     expect(first.map(p => p.id)).toEqual(['c', 'b'])
-    const next = await resolvePersonaPosts(FW_ID, { before: first[1]?.scenarioTime, take: 2 })
+    const next = await resolvePersonaPosts(FW_ID, {
+      before: first[1]?.scenarioTime,
+      beforeId: first[1]?.id,
+      take: 2,
+    })
     expect(next.map(p => p.id)).toEqual(['a'])
+  })
+
+  it('keyset ties across a page boundary: neither skipped nor repeated', async () => {
+    const instant = '2033-08-02T10:00:00.000Z'
+    for (const p of [
+      post('t1', instant), post('t2', instant), post('t3', instant), post('t4', instant),
+      post('old', '2033-08-01T10:00:00.000Z'),
+    ]) postStore.appendPost(p)
+    const seen: string[] = []
+    let cursor: { before: string; beforeId: string } | undefined
+    for (let guard = 0; guard < 5; guard += 1) {
+      const page = await resolvePersonaPosts(FW_ID, { ...(cursor ?? {}), take: 2 })
+      if (page.length === 0) break
+      seen.push(...page.map(p => p.id))
+      const oldest = page[page.length - 1]
+      if (oldest === undefined) break
+      cursor = { before: oldest.scenarioTime, beforeId: oldest.id }
+    }
+    expect(seen).toEqual(['t4', 't3', 't2', 't1', 'old'])
+  })
+
+  it('sends before AND beforeId on the wire', async () => {
+    const get = vi.spyOn(api, 'get')
+    await resolvePersonaPosts(FW_ID, { before: '2033-08-02T10:00:00.000Z', beforeId: 'x', take: 2 })
+    expect((get.mock.calls[0]?.[1] as { params: Record<string, unknown> }).params).toMatchObject({
+      before: '2033-08-02T10:00:00.000Z',
+      beforeId: 'x',
+    })
   })
 
   it('never asks for more than the server ceiling', async () => {
@@ -137,6 +169,9 @@ describe('the profile timeline', () => {
 
     await user.click(screen.getByTestId('profile-load-older'))
     await waitFor(() => expect(screen.getByText('Text of hist-01')).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByTestId('profile-older-status')).toHaveTextContent('Loaded 5 older posts'))
+    expect(screen.getByTestId('profile-older-status')).toHaveAttribute('aria-live', 'polite')
     const all = cardTexts().filter(text => text?.startsWith('Text of hist-'))
     expect(all).toHaveLength(25)
     expect(new Set(all).size).toBe(25) // no post twice

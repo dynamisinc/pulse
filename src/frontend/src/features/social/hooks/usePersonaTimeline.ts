@@ -8,7 +8,8 @@
  *
  * REACT QUERY `useInfiniteQuery`. The key carries the EXERCISE id and the persona id, so two
  * exercises (or two profiles) never share a cache entry (COR-001). The next page's cursor is the
- * scenario time of the oldest post in the last page; a page shorter than the page size is the end.
+ * `(scenarioTime, id)` of the oldest post in the last page; a page shorter than the page size
+ * is the end.
  * Pages are converged through the same `assembleFeedView` as the feed (XC-002 narrowing, author
  * resolution, newest-first), de-duplicated by id so a boundary tie never shows a post twice.
  *
@@ -16,7 +17,8 @@
  * next page never blanks the list (burst legibility, NFR-002). The persona cast comes from the
  * caller (the profile's shared directory), so no second cast read happens here.
  *
- * NO-PROVIDER FALLBACK. The app always mounts the shared `QueryClientProvider` (`App.tsx`), and this
+ * NO-PROVIDER FALLBACK. The app always mounts the shared `QueryClientProvider` (`App.tsx`), and
+ * this
  * hook uses it. A page mounted without one (the profile's many isolated tests) gets a private,
  * per-mount client instead of throwing, so nothing is shared between two mounts and no cache can
  * leak from one exercise or test to the next.
@@ -29,6 +31,11 @@ import type { Persona } from '@/features/personas'
 import type { Post, PostView } from '@/features/social'
 import { assembleFeedView } from '../services/feedService'
 import { resolvePersonaPosts, TIMELINE_PAGE_SIZE } from '../services/personaPostsService'
+
+interface TimelineCursor {
+  readonly before: string
+  readonly beforeId: string
+}
 
 export interface UsePersonaTimelineResult {
   readonly posts: readonly PostView[]
@@ -47,18 +54,25 @@ export function usePersonaTimeline(
   const { exerciseId } = useExerciseContext()
   const provided = useContext(QueryClientContext)
   const [fallback] = useState<QueryClient | undefined>(() =>
-    provided === undefined ? new QueryClient({ defaultOptions: { queries: { retry: false } } }) : undefined)
+    provided === undefined
+      ? new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      : undefined)
   const query = useInfiniteQuery({
     queryKey: ['social', 'persona-posts', exerciseId, personaId],
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: undefined as TimelineCursor | undefined,
     queryFn: ({ pageParam }) =>
       resolvePersonaPosts(personaId, {
-        ...(pageParam !== undefined ? { before: pageParam } : {}),
+        ...(pageParam !== undefined
+          ? { before: pageParam.before, beforeId: pageParam.beforeId }
+          : {}),
         take: TIMELINE_PAGE_SIZE,
       }),
-    getNextPageParam: (lastPage: Post[]) => {
+    getNextPageParam: (lastPage: Post[]): TimelineCursor | undefined => {
       if (lastPage.length < TIMELINE_PAGE_SIZE) return undefined
-      return lastPage[lastPage.length - 1]?.scenarioTime
+      const oldest = lastPage[lastPage.length - 1]
+      return oldest === undefined
+        ? undefined
+        : { before: oldest.scenarioTime, beforeId: oldest.id }
     },
   }, provided ?? fallback)
 

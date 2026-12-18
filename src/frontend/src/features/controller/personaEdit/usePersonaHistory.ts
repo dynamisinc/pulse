@@ -8,12 +8,12 @@
  *    staged. The status is read OPTIONALLY off the exercise scope (`useOptionalExerciseContext`);
  *    an unknown status FAILS CLOSED (unavailable). `available` / `unavailableReason` drive the
  *    dialog; the server enforces the same rule (409) and the dialog shows its sentence verbatim.
- *    (Story 02's shared lifecycle helper is not on this branch, so the same build/staged check is
- *    applied here directly.)
+ *    The check is story 02's `isBuildOrStaged` (legacy `scheduled` counts as build).
  *  - the existing history list (`posts`, newest first) and a refresh after every change.
  *  - TELEMETRY (XC-004): ONE `steering_action` `persona_history_add` `{ count, generated }` per
  *    SUCCESSFUL add (never for a refused one, never for drafts), like `persona_cast_toggle`. The
  *    server emits its own `post` event per created post, with the backdated scenario time.
+ *    A successful delete emits `persona_history_delete` `{ count: 1 }` (the server writes none).
  *    `generated` is true when every added item came from an AI draft the staff reviewed.
  *
  * Failures never throw: `error` carries the ready-to-show sentence (the server's 400 / 409 / 503
@@ -33,6 +33,7 @@ import {
 } from '../identity/controllerIdentity'
 import {
   addPersonaHistory,
+  deletePersonaHistoryPost,
   generatePersonaHistory,
   listPersonaHistory,
   PERSONA_HISTORY_TEXT,
@@ -42,6 +43,7 @@ import {
   type HistoryItemInput,
   type HistoryPost,
 } from '../services/personaHistoryService'
+import { isBuildOrStaged } from '@/features/planner/seedFromCast'
 import { toPersonaEditError } from './personaEditService'
 
 export interface UsePersonaHistoryResult {
@@ -55,11 +57,13 @@ export interface UsePersonaHistoryResult {
   /** The last failure's sentence (verbatim for a 400 / 409 / 503), or `undefined`. */
   readonly error: string | undefined
   readonly clearError: () => void
-  /** Adds the items; `true` when the server accepted them all. `generated`: from reviewed AI drafts. */
+  /** Adds the items; `true` when the server accepted them all. `generated`: reviewed AI drafts. */
   readonly add: (items: readonly HistoryItemInput[], generated: boolean) => Promise<boolean>
   /** Asks for drafts; `undefined` on failure (see `error`). Nothing is saved. */
   readonly generate: (request: GenerateHistoryRequest) => Promise<GenerateHistoryResult | undefined>
-  /** Re-reads the list (after a delete). */
+  /** Deletes one setup post; resolves with the failure sentence, or `undefined` on success. */
+  readonly remove: (postId: string) => Promise<string | undefined>
+  /** Re-reads the list. */
   readonly refresh: () => void
   readonly busy: boolean
   readonly generating: boolean
@@ -79,7 +83,7 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
     [session, displayName, exerciseId],
   )
 
-  const available = status === 'build' || status === 'staged'
+  const available = isBuildOrStaged(status)
   const [posts, setPosts] = useState<readonly HistoryPost[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -119,33 +123,46 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
   const refresh = useCallback(() => setVersion(current => current + 1), [])
   const clearError = useCallback(() => setError(undefined), [])
 
+  /** One `steering_action` for this persona (XC-004); never throws. No context -> nothing. */
+  const emitSteering = useCallback(
+    (payload: Record<string, string | number | boolean>) => {
+      if (context === undefined) return
+      try {
+        buildAndEmit({
+          exerciseId: context.exerciseId,
+          eventType: 'steering_action',
+          channel: 'system',
+          actor: {
+            kind: 'system',
+            actingHumanId: context.actingHumanId,
+            role: identity?.role ?? 'controller',
+          },
+          wallClockTime: wallClockNowIso(),
+          scenarioTime: scenarioNow().toISOString(),
+          timeZone: context.timeZone,
+          target: { entityType: 'persona', entityId: personaId },
+          payload,
+        })
+      } catch (failure) {
+        console.error('usePersonaHistory: telemetry failed', failure)
+      }
+    },
+    [context, identity, personaId],
+  )
+
   const add = useCallback(
     async (items: readonly HistoryItemInput[], generated: boolean): Promise<boolean> => {
-      if (addingRef.current || context === undefined) return false
+      if (addingRef.current) return false
+      if (context === undefined) {
+        setError(PERSONA_HISTORY_TEXT.noContext)
+        return false
+      }
       addingRef.current = true
       setBusy(true)
       setError(undefined)
       try {
         const created = await addPersonaHistory(personaId, items, context)
-        try {
-          buildAndEmit({
-            exerciseId: context.exerciseId,
-            eventType: 'steering_action',
-            channel: 'system',
-            actor: {
-              kind: 'system',
-              actingHumanId: context.actingHumanId,
-              role: identity?.role ?? 'controller',
-            },
-            wallClockTime: wallClockNowIso(),
-            scenarioTime: scenarioNow().toISOString(),
-            timeZone: context.timeZone,
-            target: { entityType: 'persona', entityId: personaId },
-            payload: { action: 'persona_history_add', count: created.length, generated },
-          })
-        } catch (failure) {
-          console.error('usePersonaHistory: telemetry failed', failure)
-        }
+        emitSteering({ action: 'persona_history_add', count: created.length, generated })
         refresh()
         return true
       } catch (failure) {
@@ -156,12 +173,16 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
         setBusy(false)
       }
     },
-    [personaId, context, identity, refresh],
+    [personaId, context, emitSteering, refresh],
   )
 
   const generate = useCallback(
     async (request: GenerateHistoryRequest): Promise<GenerateHistoryResult | undefined> => {
-      if (generatingRef.current || context === undefined) return undefined
+      if (generatingRef.current) return undefined
+      if (context === undefined) {
+        setError(PERSONA_HISTORY_TEXT.noContext)
+        return undefined
+      }
       generatingRef.current = true
       setGenerating(true)
       setError(undefined)
@@ -178,6 +199,20 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
     [personaId, context],
   )
 
+  const remove = useCallback(
+    async (postId: string): Promise<string | undefined> => {
+      try {
+        await deletePersonaHistoryPost(personaId, postId)
+        setPosts(current => current.filter(post => post.id !== postId))
+        emitSteering({ action: 'persona_history_delete', count: 1 })
+        return undefined
+      } catch (failure) {
+        return toPersonaEditError(failure).message
+      }
+    },
+    [personaId, emitSteering],
+  )
+
   return {
     available,
     unavailableReason: available ? undefined : PERSONA_HISTORY_TEXT.lifecycle,
@@ -187,6 +222,7 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
     clearError,
     add,
     generate,
+    remove,
     refresh,
     busy,
     generating,
