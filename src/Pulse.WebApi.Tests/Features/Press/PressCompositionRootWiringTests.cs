@@ -14,6 +14,7 @@ using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
+using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
 /// Composition-root guard for the press room (FC-9.10; plain facts, no Docker): boots the REAL <c>Program</c> host and
@@ -44,6 +45,12 @@ public sealed class PressCompositionRootWiringTests
         scope.ServiceProvider.GetRequiredService<ReleaseAuthorService>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<IDocumentUploadAuthorizer>().Should().BeOfType<PressDocumentUploadAuthorizer>(
             "AddPress() replaces the default deny, whatever order the slices register in");
+
+        // Story 05: the publish service resolves (with F06's link-card projector), and the story 06 seams are the defaults.
+        scope.ServiceProvider.GetRequiredService<ReleasePublishService>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IPressApprovalSettings>().Should().BeOfType<ApprovalOffPressApprovalSettings>();
+        scope.ServiceProvider.GetRequiredService<IApprovalNotifier>().Should().BeOfType<NoOpApprovalNotifier>();
+        scope.ServiceProvider.GetRequiredService<IPressAuditTrail>().Should().BeOfType<NoOpPressAuditTrail>();
     }
 
     [Fact]
@@ -66,8 +73,13 @@ public sealed class PressCompositionRootWiringTests
                 "PUT /api/press/releases/{id:guid}",
                 "DELETE /api/press/releases/{id:guid}",
                 "POST /api/press/documents",
+                "POST /api/press/releases/{id:guid}/publish",
+                "POST /api/press/releases/{id:guid}/schedule",
+                "POST /api/press/releases/{id:guid}/unschedule",
+                "POST /api/press/releases/{id:guid}/revise",
+                "POST /api/press/releases/{id:guid}/crosspost-preview",
             ],
-            "story 04's routes are mapped exactly once, and there is no participant retract route (Q6)");
+            "stories 04 and 05's routes are mapped exactly once, and there is no participant retract route (Q6)");
     }
 
     [Fact]
@@ -90,6 +102,7 @@ public sealed class PressCompositionRootWiringTests
         [
             typeof(IReleaseApprovalGate), typeof(IReleaseReactionHook), typeof(IOrgNewsroomProvisioner),
             typeof(IReleaseOrgResolver), typeof(ReleaseAuthorService), typeof(IDocumentUploadAuthorizer),
+            typeof(ReleasePublishService), typeof(IPressApprovalSettings), typeof(IApprovalNotifier), typeof(IPressAuditTrail),
         ];
         foreach (var type in pressOwned)
         {
