@@ -7,8 +7,8 @@ using Pulse.WebApi.Features.Press.Authoring;
 
 /// <summary>
 /// The <c>press-confirm</c> rate-limit policy (NFR-009, press-room story 05 cold review S-3): ONE token bucket per ACCOUNT for
-/// the five confirm verbs (publish, schedule, unschedule, revise, cross-post preview), separate from the autosave's
-/// <c>press-write</c> bucket so a burst of autosaves can never 429 a publish. A human confirms rarely, so the bucket is small
+/// the four state-changing confirm verbs (publish, schedule, unschedule, revise), separate from the <c>press-write</c> bucket
+/// that the autosave and the live cross-post preview share, so neither can ever 429 a publish. A human confirms rarely, so the bucket is small
 /// (a burst of <see cref="TokenLimit"/>, then one token every <see cref="ReplenishmentSeconds"/> seconds), keyed like the
 /// media upload limit (the stable account, never the session or the IP). A rejection is <c>429</c> ProblemDetails with
 /// <c>Retry-After</c>.

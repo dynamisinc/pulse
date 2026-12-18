@@ -197,8 +197,8 @@ public static class PressEndpoints
 
     /// <summary>
     /// Story 05 (#741): the publish verbs and the cross-post preview, all on the write group (read-only sessions refused,
-    /// paused world refused) under their own <c>press-confirm</c> rate limit, so autosave traffic on <c>press-write</c> can
-    /// never 429 a publish (cold review S-3). The preview writes nothing, but it is a POST from the composer and a paused
+    /// paused world refused). The four state-changing verbs have their own <c>press-confirm</c> rate limit, so autosave and
+    /// live-preview traffic on <c>press-write</c> can never 429 a publish (cold review S-3). The preview writes nothing, but it is a POST from the composer and a paused
     /// world cannot publish either, so it follows the write rules (#661 coverage). Every verb answers
     /// <see cref="ReleaseActionResultDto"/>; 202 is a hold by the approval gate (story 06).
     /// </summary>
@@ -210,7 +210,9 @@ public static class PressEndpoints
         writes.MapPost(ReviseRoute, ReviseAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxReleaseRequestBodyBytes))
             .RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
-        writes.MapPost(CrossPostPreviewRoute, PreviewCrossPostAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
+        // The preview is re-fetched live as the composer types (story 08), so it rides the autosave's press-write bucket and
+        // can never use up the confirm bucket a publish needs.
+        writes.MapPost(CrossPostPreviewRoute, PreviewCrossPostAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
     }
 
     private static async Task<IResult> PublishAsync(

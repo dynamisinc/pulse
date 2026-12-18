@@ -87,7 +87,7 @@ public sealed class PressCompositionRootWiringTests
     [Fact]
     public void ProgramCs_TheConfirmVerbs_HaveTheirOwnRateLimit_SeparateFromTheAutosave()
     {
-        // Story 05 cold review S-3: autosave traffic on press-write can never 429 a publish.
+        // Story 05 cold review S-3: autosave and live-preview traffic on press-write can never 429 a publish.
         using var factory = new WiringProbeFactory();
 
         var policies = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
@@ -108,7 +108,7 @@ public sealed class PressCompositionRootWiringTests
             ["POST /api/press/releases/{id:guid}/schedule"] = PressConfirmRateLimiterPolicy.PolicyName,
             ["POST /api/press/releases/{id:guid}/unschedule"] = PressConfirmRateLimiterPolicy.PolicyName,
             ["POST /api/press/releases/{id:guid}/revise"] = PressConfirmRateLimiterPolicy.PolicyName,
-            ["POST /api/press/releases/{id:guid}/crosspost-preview"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/crosspost-preview"] = PressWriteRateLimiterPolicy.PolicyName,
         });
         PressConfirmRateLimiterPolicy.PolicyName.Should().NotBe(PressWriteRateLimiterPolicy.PolicyName);
 

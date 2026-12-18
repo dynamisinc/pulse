@@ -120,7 +120,8 @@ Docker only (`[RequiresDockerFact]`, real `Program` + SQL), `ReleasePublishEndpo
 ## Implementation notes (build, 12/18)
 
 **Routes** (`PressEndpoints.MapPress()`, all on the write group: press session filter → `RequireChannelEnabled("press")` →
-`DenyReadOnlySessions()` → `RefuseWhenWritesPaused()` → the `press-confirm` token bucket, 10 burst / 1 per 2 seconds):
+`DenyReadOnlySessions()` → `RefuseWhenWritesPaused()` → a token bucket: `press-confirm` for the four state-changing verbs,
+`press-write` for the preview):
 `POST /api/press/releases/{id:guid}/publish | schedule | unschedule | revise | crosspost-preview`. 404 is bare. 400 and 409
 are ProblemDetails with `errors`; a 409 also carries `item` (the current `ReleaseAuthorDto`), built by the same helper as
 story 04's author routes. 202 means the approval gate held the release (story 06). A 500 is detail-free: a gate fault
@@ -194,9 +195,10 @@ done. Once #817 lands, add a runner-tick test that a release published early is 
 **Unschedule records the scheduled time it cancels (cold review S-2).** If a `scheduled` row has no
 `ScheduledScenarioTime`, the service logs a warning and records the scenario clock, never the creation time.
 
-**Rate limits (cold review S-3).** The five confirm verbs use their own `press-confirm` bucket
-(`PressConfirmRateLimiterPolicy`: 10 burst, then one every 2 seconds, per account), separate from story 04's
-`press-write`, so autosave traffic can never 429 a publish.
+**Rate limits (cold review S-3, re-review W-1/W-2).** The four state-changing verbs (publish, schedule, unschedule,
+revise) use their own `press-confirm` bucket (`PressConfirmRateLimiterPolicy`: 10 burst, then one every 2 seconds, per
+account). The cross-post preview, which story 08's composer re-fetches live, stays on story 04's `press-write` with the
+autosave, so neither autosave nor preview traffic can ever 429 a publish.
 
 **Carried-forward fields (cold review W-1).** `PrepareEditAsync` (shared by autosave and revise) reads the carried fields
 (`boilerplate`, `crossPost`, the document, the dek) from the row loaded tracked on the funnel's scoped context, so the
