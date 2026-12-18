@@ -514,7 +514,6 @@ archived. Restore it before adding history."). If the environment has no AI set 
 isn't set up for this environment." and you can still add posts by hand. If the AI fails, it says "AI generation
 failed. Try again in a minute."
 
-
 History posts are marked as **setup content**. They are not pushed live to people already signed in; participants
 see them on the persona's profile, in time order, with older ones under a full date; they appear in the
 feed by their date too.

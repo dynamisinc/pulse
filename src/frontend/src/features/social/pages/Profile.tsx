@@ -263,8 +263,7 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
   const directory = useSocialDirectory()
   const { personas, loading: personasLoading, error: personasError } = directory
   // The persona's OWN timeline, a page at a time from `GET /api/personas/{id}/posts` (story 04,
-  // #56),
-  // so backdated history older than the feed window is reachable through "Load older posts".
+  // #56), so backdated history older than the feed window is reachable through "Load older posts".
   const {
     posts,
     loading: postsLoading,

@@ -192,6 +192,20 @@ describe('delete one history post (mock rules)', () => {
     expect(await listPersonaHistory(PERSONA)).toHaveLength(1)
   })
 
+  it('an archived persona\'s history can still be deleted', async () => {
+    const id = await add()
+    const persona = SEEDED_PERSONAS.find(p => p.id === PERSONA) as StaffPersona
+    updateMockPersona({ ...persona, archived: true })
+    await deletePersonaHistoryPost(PERSONA, id)
+    expect(await listPersonaHistory(PERSONA)).toEqual([])
+  })
+
+  it('a 404 on delete says the post was already removed', async () => {
+    const error = await failure(() => deletePersonaHistoryPost(PERSONA, 'nope'))
+    expect(error.status).toBe(404)
+    expect(error.message).toBe(PERSONA_HISTORY_TEXT.postGone)
+  })
+
   it('is refused with the lifecycle text outside build / staged', async () => {
     const id = await add()
     setMockExerciseStatus('live')

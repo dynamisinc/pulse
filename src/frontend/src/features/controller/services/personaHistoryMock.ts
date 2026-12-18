@@ -57,12 +57,12 @@ export function setMockHistoryGeneration(available: boolean): void {
   generationAvailable = available
 }
 
-/** Test isolation: forgets remembered setup posts and restores the provider flag. */
 /** Test/dev: a provider fault while generating (`true` -> 503 "AI generation failed..."). */
 export function setMockHistoryGenerationFailure(fails: boolean): void {
   generationFails = fails
 }
 
+/** Test isolation: forgets remembered setup posts and restores the provider flag. */
 export function resetMockPersonaHistory(): void {
   setupPostIds.clear()
   generationAvailable = true
@@ -173,13 +173,16 @@ export function mockListHistory(personaId: string): readonly HistoryPost[] {
     .sort((a, b) => Date.parse(b.scenarioTime) - Date.parse(a.scenarioTime))
 }
 
-/** (Id order here is mock-only; the real server orders ids itself and the client never does.) */
 /**
- * DELETE one setup post of this persona: same gate as add (404, lifecycle, archived); a post that
- * is not this persona's setup post is a bare 404. Soft delete, like the take-down.
+ * DELETE one setup post of this persona: 404 and lifecycle rules only, so an ARCHIVED persona's
+ * history can still be deleted (as the server allows); a post that is not this persona's setup
+ * post is a bare 404. Soft delete, like the take-down.
  */
 export function mockDeleteHistoryPost(personaId: string, postId: string): void {
-  gate(personaId)
+  if (!mockDirectory().some(entry => entry.id === personaId)) throw refuse(404, '')
+  if (!isBuildOrStaged(getMockExerciseStatus())) {
+    throw refuse(409, PERSONA_HISTORY_TEXT.lifecycle)
+  }
   const post = postStore.getPosts().find(entry => entry.id === postId)
   if (post === undefined || post.authorPersonaId !== personaId || !setupPostIds.has(postId)) {
     throw refuse(404, '')

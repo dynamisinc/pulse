@@ -18,8 +18,7 @@
  * caller (the profile's shared directory), so no second cast read happens here.
  *
  * NO-PROVIDER FALLBACK. The app always mounts the shared `QueryClientProvider` (`App.tsx`), and
- * this
- * hook uses it. A page mounted without one (the profile's many isolated tests) gets a private,
+ * this hook uses it. A page mounted without one (the profile's many isolated tests) gets a private,
  * per-mount client instead of throwing, so nothing is shared between two mounts and no cache can
  * leak from one exercise or test to the next.
  */

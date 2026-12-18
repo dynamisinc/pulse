@@ -207,10 +207,16 @@ export function usePersonaHistory(personaId: string): UsePersonaHistoryResult {
         emitSteering({ action: 'persona_history_delete', count: 1 })
         return undefined
       } catch (failure) {
-        return toPersonaEditError(failure).message
+        const error = toPersonaEditError(failure)
+        if (error.status === 404) {
+          // Already gone (or not this persona's): drop the row and re-read the list.
+          setPosts(current => current.filter(post => post.id !== postId))
+          refresh()
+        }
+        return error.message
       }
     },
-    [personaId, emitSteering],
+    [personaId, emitSteering, refresh],
   )
 
   return {

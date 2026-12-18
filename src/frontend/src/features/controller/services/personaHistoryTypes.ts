@@ -17,9 +17,9 @@ export const PERSONA_HISTORY_TEXT = {
   /** 400: `{n}` is the 1-based item number, `{limit}` the limit in scenario time. */
   timeNotBefore: (n: number, limit: string) =>
     `Item ${n}: the time must be before ${limit} (scenario time).`,
-  forbidden:
-    'You are not allowed to add history in this exercise. Only a planner or controller '
-    + 'assigned to it can, and a read-only session cannot.',
+  forbidden: 'You\'re not allowed to change this persona\'s history.',
+  /** 404 on delete: the post is gone already, or is not this persona's setup post. */
+  postGone: 'This history post was already removed or isn\'t this persona\'s.',
   /** Shown when the dialog cannot add for lack of exercise/session context. */
   noContext: 'History cannot be added right now: the exercise or your session is not ready. Reload and try again.',
   rateLimited: 'Too many requests. Wait a moment, then try again.',

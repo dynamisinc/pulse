@@ -17,9 +17,8 @@
  * only denied), and only while the exercise is in build or staged. Refusals the console shows
  * VERBATIM (`PERSONA_HISTORY_TEXT`, pinned by a test): 409 lifecycle, 409 archived persona,
  * 400 "Item {n}: the time must be before {limit} (scenario time)." and, for generation only, 503
- * "AI generation
- * isn't set up for this environment.". Failures reject with a `PersonaEditError` whose `message` is
- * ready to show.
+ * "AI generation isn't set up for this environment." or "AI generation failed. Try again in a
+ * minute.". Failures reject with a `PersonaEditError` whose `message` is ready to show.
  *
  * Mock mode (`USE_MOCK_DATA`) routes to `personaHistoryMock`, which implements the same rules and
  * writes the posts into the mock post store, so the participant profile timeline shows them.
@@ -55,8 +54,18 @@ function basePath(personaId: string): string {
 }
 
 /** Failure -> a `PersonaEditError` with history copy for the statuses that need it. */
-function toHistoryError(failure: unknown, generation: boolean): PersonaEditError {
+function toHistoryError(
+  failure: unknown,
+  generation: boolean,
+  deletion = false,
+): PersonaEditError {
   const error = toPersonaEditError(failure)
+  if (deletion && error.status === 404) {
+    return new PersonaEditError('notFound', PERSONA_HISTORY_TEXT.postGone, {
+      status: 404,
+      cause: error,
+    })
+  }
   if (error.kind === 'forbidden') {
     return new PersonaEditError('forbidden', PERSONA_HISTORY_TEXT.forbidden, {
       ...(error.status !== undefined ? { status: error.status } : {}),
@@ -184,6 +193,6 @@ export async function deletePersonaHistoryPost(personaId: string, postId: string
       timeout: PERSONA_EDIT_TIMEOUT_MS,
     })
   } catch (failure) {
-    throw toHistoryError(failure, false)
+    throw toHistoryError(failure, false, true)
   }
 }
