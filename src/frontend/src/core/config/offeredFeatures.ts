@@ -6,11 +6,12 @@
  * on, change its line below: no other file and no test needs to change.
  *
  * Today's switches (set for the 12 Jan 2027 demo):
- *  - Portal, Press and Weather channels: hidden. Exercise Settings does not offer their checkboxes
- *    or outlet names (unless an exercise already has the channel on, so a planner can switch it
- *    off), Channel content offers no Press or Weather kinds, and the Evaluator World view shows no
- *    Portal tab or Press/Weather labels. Participants were already kept out of a switched-off
- *    channel by the server and the participant router.
+ *  - Portal and Press channels: hidden. Exercise Settings does not offer their checkboxes or
+ *    outlet names (unless an exercise already has the channel on, so a planner can switch it off),
+ *    Channel content offers no Press release kind, and the Evaluator World view shows no Portal
+ *    tab or Press label. Participants were already kept out of a switched-off channel by the
+ *    server and the participant router.
+ *  - Weather: offered (its stories have landed), so it is not listed below.
  *  - Scheduled publish: hidden until the scheduled-publish runner (#701 / PR #817) merges, because
  *    without it a scheduled item never goes live. Unschedule stays, so anything already scheduled
  *    can be undone.
@@ -22,7 +23,7 @@
  */
 
 /** Channel ids switched out of the staff UI. A channel not listed here is offered. */
-const HIDDEN_CHANNELS: readonly string[] = ['portal', 'press', 'weather']
+const HIDDEN_CHANNELS: readonly string[] = ['portal', 'press']
 
 /** Whether staff may schedule content to publish at a scenario time. */
 const SCHEDULED_PUBLISH_OFFERED = false
