@@ -69,6 +69,10 @@ public static class ExerciseLifecycleGatedRoutes
         // staff stay exempt like everywhere else on this list. /api/staff/media is NOT covered (staff surface).
         "/api/media",
 
+        // press-room story 04: the participant release author routes (orgs, drafts, the PDF upload), every one a
+        // participant-world read or write. Staff stay exempt; the staff press surfaces live elsewhere.
+        "/api/press",
+
         // fix/noise-new-posts-clock: the server scenario clock read (scenario time only), gated like /api/personas.
         "/api/clock",
 
