@@ -10,6 +10,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Staff;
+using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
 using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
@@ -95,6 +96,19 @@ public sealed partial class WeatherSampleSeedService
     /// </summary>
     public const string InProgressNote =
         "Another run of the sample is in progress, so the warning was not created yet. Run the sample again in a moment to finish it.";
+
+    /// <summary>The note when the warning is not created because its hour has already passed (it would go out expired).</summary>
+    public const string WarningTooLateNote =
+        "The sample warning was not created because its hour has already passed in scenario time. Going out expired, it would "
+        + "retire the watch and raise no alert. Write a new warning in the product editor if the storm still needs one.";
+
+    /// <summary>
+    /// The note when a warning draft an earlier run left behind is not scheduled: its effective time is not after the watch, its
+    /// times do not read, or it has already expired.
+    /// </summary>
+    public const string StrandedWarningHeldNote =
+        "The sample warning was left as a draft by an earlier run, but it would not go out after the watch while still in force, "
+        + "so it was not scheduled. Open it in the product editor, set its effective and expiry times, and schedule it.";
 
     /// <summary>The note when the watch was moved to or past hour 3, so the warning follows it.</summary>
     /// <param name="warningAt">The warning's instant (round-trip ISO).</param>
@@ -265,62 +279,71 @@ public sealed partial class WeatherSampleSeedService
 
         items.Add(watch.Item!);
 
-        // S-3: a warning can only be written against a watch that is scheduled or published (story 01, amended by story 15).
-        // When the planner deleted, unscheduled or retracted the watch, the warning is left out with a note, never a raw 409.
+        // S-3 / Gate 2 M-1: a warning this run would write (missing, or a stranded draft) needs a watch that is scheduled or
+        // published (story 01, amended by story 15). When the planner deleted, unscheduled or retracted the watch, the warning
+        // is left out (or left as the draft it is) with a note, never a raw 409. An existing warning is left alone.
         var watchItem = watch.Item!;
         var watchLinkable = !watchItem.Deleted
             && (watchItem.Status == ChannelVocabulary.StatusScheduled || watchItem.Status == ChannelVocabulary.StatusPublished);
-        if (!existing.ContainsKey(WeatherSampleScript.WarningRef) && !watchLinkable)
+        existing.TryGetValue(WeatherSampleScript.WarningRef, out var storedWarning);
+        var warningPending = storedWarning is null || IsStranded(storedWarning);
+        if (!warningPending)
+        {
+            items.Add(Found(Steps[2], storedWarning!));
+        }
+        else if (!watchLinkable)
         {
             // A watch another run created a moment ago and has not scheduled yet is not the planner's doing: say so.
             notes.Add(watch.InProgress ? InProgressNote : WarningSkippedNote);
+            if (storedWarning is not null)
+            {
+                items.Add(Found(Steps[2], storedWarning));
+            }
         }
         else
         {
-            // W-1 tie rule: the scheduled-publish runner goes in ScheduledScenarioTime order (ties in id order), so the warning
-            // must be strictly later than a still-scheduled watch or the runner may try it first and its publish is held. A
-            // watch the planner moved to hour 3 or later gets the warning one hour after it instead of at the script's hour 3.
-            // The time (and its note) only matters when this run writes the warning's schedule: an existing warning is left
-            // exactly as it is.
-            var warningAt = start + WeatherSampleScript.WarningAt;
-            var nudged = false;
-            if (watchItem.Status == ChannelVocabulary.StatusScheduled
-                && watch.ScheduledAt is { } watchAt
-                && watchAt >= warningAt)
+            var plan = await PlanWarningAsync(storedWarning, start, watchItem, watch.ScheduledAt, exerciseId, cancellationToken);
+            if (plan.SkipNote is { } skipNote)
             {
-                warningAt = watchAt + (WeatherSampleScript.WarningAt - WeatherSampleScript.WatchAt);
-                nudged = true;
+                notes.Add(skipNote);
+                if (storedWarning is not null)
+                {
+                    items.Add(Found(Steps[2], storedWarning));
+                }
             }
-
-            var warning = await EnsureAsync(
-                Steps[2],
-                existing,
-                WeatherSampleScript.WarningRef,
-                () => WeatherSampleScript.Warning(outletId, slug, name, start, Guid.Parse(watchItem.Id)),
-                warningAt,
-                caller,
-                notes,
-                cancellationToken);
-            if (warning.Failure is { } warningFailure)
+            else
             {
-                return warningFailure;
-            }
+                var warning = await EnsureAsync(
+                    Steps[2],
+                    existing,
+                    WeatherSampleScript.WarningRef,
+                    () => WeatherSampleScript.Warning(outletId, slug, name, plan.At, Guid.Parse(watchItem.Id)),
+                    plan.At,
+                    caller,
+                    notes,
+                    cancellationToken);
+                if (warning.Failure is { } warningFailure)
+                {
+                    return warningFailure;
+                }
 
-            items.Add(warning.Item!);
-            if (warning.Item!.Created)
-            {
-                notes.Add(ImageryNote);
-            }
+                items.Add(warning.Item!);
+                if (warning.Item!.Created)
+                {
+                    notes.Add(ImageryNote);
+                }
 
-            // Both notes describe what this run did to the warning's schedule, so neither is added for a warning left alone.
-            if (warning.Touched && nudged)
-            {
-                notes.Add(WarningNudgedNote(ContentProjector.Iso(warningAt)));
-            }
+                // Both notes describe what this run did to the warning's schedule, so neither is added for a warning it did
+                // not write (one a concurrent run created first).
+                if (warning.Touched && plan.Nudged)
+                {
+                    notes.Add(WarningNudgedNote(ContentProjector.Iso(plan.At)));
+                }
 
-            if (warning.Touched && watchItem.Status == ChannelVocabulary.StatusScheduled)
-            {
-                notes.Add(RetitleNote);
+                if (warning.Touched && watchItem.Status == ChannelVocabulary.StatusScheduled)
+                {
+                    notes.Add(RetitleNote);
+                }
             }
         }
 
@@ -417,6 +440,66 @@ public sealed partial class WeatherSampleSeedService
 
         static Step Failed(string message) =>
             new(null, WeatherTimelineResult.Conflict<WeatherSampleSeedDto>(message), null, Touched: false, InProgress: false);
+    }
+
+    /// <summary>
+    /// When the warning this run is about to write goes out, or why it must not (Gate 2 CR-1). A missing warning is scheduled at
+    /// StartEx + 3h, or one hour after a still-scheduled watch at or past that (the W-1 tie rule: the runner goes in scheduled
+    /// order, ties in id order), and is built effective from that instant, so it is in force when it publishes. A stranded
+    /// draft keeps the times it was written with: it is scheduled at its stored <c>effectiveScenarioTime</c>, and is left as a
+    /// draft when that is not after a still-scheduled watch or not before its own expiry. Either is skipped when its expiry is
+    /// at or before scenario now: a warning that goes out expired raises no alert and makes no post (story 04's stale guard)
+    /// but still retires the watch, clearing its alert with nothing in its place.
+    /// </summary>
+    private async Task<WarningPlan> PlanWarningAsync(
+        Existing? stranded,
+        DateTimeOffset start,
+        WeatherSampleSeedItemDto watch,
+        DateTimeOffset? watchAt,
+        Guid exerciseId,
+        CancellationToken cancellationToken)
+    {
+        var watchScheduledAt = watch.Status == ChannelVocabulary.StatusScheduled ? watchAt : null;
+        DateTimeOffset at;
+        DateTimeOffset expires;
+        var nudged = false;
+        if (stranded is null)
+        {
+            at = start + WeatherSampleScript.WarningAt;
+            if (watchScheduledAt is { } late && late >= at)
+            {
+                at = late + (WeatherSampleScript.WarningAt - WeatherSampleScript.WatchAt);
+                nudged = true;
+            }
+
+            expires = at + WeatherSampleScript.WarningValidity;
+        }
+        else
+        {
+            var json = await _db.ContentItems
+                .AsNoTracking()
+                .Where(item => item.Id == stranded.Id && item.ExerciseId == exerciseId)
+                .Select(item => item.PayloadJson)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (json is null
+                || WeatherKindSupport.TryParseObject(json) is not { } stored
+                || WeatherPayloadReader.ReadProduct(stored, fromStore: true, []) is not { } product
+                || !WeatherSiteResolver.TryInstant(product.EffectiveScenarioTime, out at)
+                || !WeatherSiteResolver.TryInstant(product.ExpiresScenarioTime, out expires)
+                || at >= expires
+                || (watchScheduledAt is { } watchTime && watchTime >= at))
+            {
+                return new WarningPlan(default, false, StrandedWarningHeldNote);
+            }
+        }
+
+        if (await WeatherCandidateLoader.ScenarioNowAsync(_clock, _exerciseFacts, exerciseId, cancellationToken) is { } now
+            && expires <= now)
+        {
+            return new WarningPlan(default, false, stranded is null ? WarningTooLateNote : StrandedWarningHeldNote);
+        }
+
+        return new WarningPlan(at, nudged, null);
     }
 
     /// <summary>
@@ -575,6 +658,9 @@ public sealed partial class WeatherSampleSeedService
 
     private sealed record Existing(
         Guid Id, string ExternalRef, string Kind, string Status, DateTimeOffset? ScheduledScenarioTime, bool Deleted, int Version);
+
+    /// <summary>The warning's schedule (and whether it was moved after a late watch), or the note saying why it is skipped.</summary>
+    private sealed record WarningPlan(DateTimeOffset At, bool Nudged, string? SkipNote);
 
     private sealed record OutletRow(Guid Id, string Slug, int SortOrder, Guid? PairedPersonaId);
 

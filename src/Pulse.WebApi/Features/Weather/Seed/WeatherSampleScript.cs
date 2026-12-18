@@ -8,7 +8,8 @@ using Pulse.WebApi.Features.Weather.Kinds;
 
 /// <summary>
 /// The scripted storm (weather-source story 15, #766; the E6 §3 narrative): partly cloudy at StartEx, a Severe Thunderstorm
-/// Watch at scenario hour 2, upgraded to a Warning at hour 3. Pure: builds the three funnel write requests; the
+/// Watch at scenario hour 2 (in force to hour 6), upgraded to a Warning at hour 3 (in force for an hour from when it is
+/// scheduled). Pure: builds the three funnel write requests; the
 /// <see cref="WeatherSampleSeedService"/> creates and schedules them. Every name and string is fictional (WX-001): the zone is
 /// the exercise's own, the default zone is the fixtures' "Kestrel County", and there is no agency name, office code, county
 /// code or absolute URL anywhere. A watch or warning body is the narrative only (plus the warning's HAZARD and IMPACT lines),
@@ -158,18 +159,20 @@ internal static class WeatherSampleScript
     }
 
     /// <summary>
-    /// The upgrade to a Severe Thunderstorm Warning, effective at StartEx + 3h, superseding <paramref name="watchId"/>, with its
-    /// IBW block. Its imagery slot is left empty for the planner (no stock radar image exists to attach).
+    /// The upgrade to a Severe Thunderstorm Warning, superseding <paramref name="watchId"/>, with its IBW block. It is effective
+    /// from <paramref name="effective"/>, the instant it is scheduled for (StartEx + 3h in the script, or one hour after a watch
+    /// the planner moved later), and expires <see cref="WarningValidity"/> after it, so it is always in force when it goes out
+    /// (Gate 2 CR-1: a warning that expired before it published would retire the watch and raise nothing). Its imagery slot is
+    /// left empty for the planner (no stock radar image exists to attach).
     /// </summary>
     /// <param name="outletId">The weather outlet.</param>
     /// <param name="zoneSlug">The zone slug.</param>
     /// <param name="zoneName">The zone's display name.</param>
-    /// <param name="start">StartEx, in scenario time.</param>
+    /// <param name="effective">When it takes effect, which is when it is scheduled, in scenario time.</param>
     /// <param name="watchId">The scheduled (or published) watch it upgrades.</param>
     /// <returns>The write request.</returns>
-    public static ContentWriteRequest Warning(Guid outletId, string zoneSlug, string zoneName, DateTimeOffset start, Guid watchId)
+    public static ContentWriteRequest Warning(Guid outletId, string zoneSlug, string zoneName, DateTimeOffset effective, Guid watchId)
     {
-        var effective = start + WarningAt;
         var payload = new WeatherProductPayload
         {
             ProductType = WeatherVocabulary.ProductWarning,

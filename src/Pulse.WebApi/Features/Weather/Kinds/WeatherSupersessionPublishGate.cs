@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Weather.Contracts;
+using Pulse.WebApi.Features.Weather.Delivery;
 
 /// <summary>
 /// A superseding product goes out only after the product it replaces (weather-source story 15, amending story 01). Story 01
@@ -22,14 +24,21 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// edited while it was still scheduled, which moves its slug): the site and the alert lifecycle match by permalink, so the link
 /// would retire nothing. Saving the superseder again re-stamps it (<see cref="RelinkMessage"/>);</item>
 /// <item>the named product cannot be found in this exercise at all, deleted rows included, so the link cannot be checked
-/// (<see cref="UnknownTargetMessage"/>; fail closed).</item>
+/// (<see cref="UnknownTargetMessage"/>; fail closed);</item>
+/// <item>the superseder itself has already expired at scenario now (Gate 2 CR-1, any chain, not only the seed's): story 04's
+/// stale guard would raise no alert and make no post for it, yet the site and the alert lifecycle would still count it as
+/// replacing its target, so a watch still in force would lose its alert to nothing (<see cref="ExpiredMessage"/>). "Now" and
+/// "expired" are the stale guard's own (<see cref="WeatherDeliveryRules.IsStale"/> over <see cref="IExerciseClock"/>; an
+/// unknown now judges nothing).</item>
 /// </list>
 /// </summary>
 /// <remarks>
 /// <para>
 /// Nothing changes for a product that names an already-published one (every chain before story 15): its permalink was stamped
 /// from a published, immutable slug, so it always matches, and a target retracted or deleted since it published is still
-/// allowed, exactly as before. A product with no supersession, a non-product kind, a schedule and a restore are allowed.
+/// allowed, exactly as before; the one change for such a chain is the expired-superseder hold (Gate 2), which replaces story
+/// 04's "raise nothing and clear the target". A product with no supersession, a non-product kind, a schedule and a restore are
+/// allowed.
 /// </para>
 /// <para>
 /// Scoped (registered by <c>AddWeather()</c> after the IBW and zone gates). Reads through the request's
@@ -53,14 +62,22 @@ public sealed class WeatherSupersessionPublishGate : IContentPublishGate
         "The product this one replaces cannot be found in this exercise. Open this product and choose what it replaces again, or "
         + "make it a new product.";
 
+    /// <summary>The hold reason when the superseder has already expired at scenario now.</summary>
+    public const string ExpiredMessage =
+        "This product has already expired in scenario time. Publishing it would retire the product it replaces and raise no alert "
+        + "in its place. Change its effective and expiry times, or make it a new product.";
+
     private readonly PulseDbContext _db;
+    private readonly IExerciseClock? _clock;
 
     /// <summary>Creates the gate.</summary>
     /// <param name="db">The request's scoped context (reads only).</param>
-    public WeatherSupersessionPublishGate(PulseDbContext db)
+    /// <param name="clock">The native scenario clock (the stale guard's "now"); none = nothing is judged expired.</param>
+    public WeatherSupersessionPublishGate(PulseDbContext db, IExerciseClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         _db = db;
+        _clock = clock;
     }
 
     /// <inheritdoc />
@@ -78,6 +95,12 @@ public sealed class WeatherSupersessionPublishGate : IContentPublishGate
             || !Guid.TryParse(Text(stored, "supersedesContentId"), out var targetId))
         {
             return ContentPublishGateDecision.Allow();
+        }
+
+        if (WeatherPayloadReader.ReadProduct(stored, fromStore: true, []) is { } product
+            && WeatherDeliveryRules.IsStale(product, _clock?.CurrentScenarioTime(item.ExerciseId)))
+        {
+            return ContentPublishGateDecision.Hold(ExpiredMessage);
         }
 
         // Deleted rows included: a target deleted before it ever went out still holds; one deleted after it published does not.

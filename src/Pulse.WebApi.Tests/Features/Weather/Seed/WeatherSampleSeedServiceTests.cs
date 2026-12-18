@@ -440,7 +440,7 @@ public sealed class WeatherSampleSeedServiceTests
     }
 
     [Fact]
-    public async Task AC2_AWatchMovedAfterTheWarningExists_LeavesTheWarningAlone_AndClaimsNothingAboutIt()
+    public async Task AC2_AllThreeExisting_AfterTheWatchMoved_AreReportedAsTheyAre_WithNoNotes()
     {
         using var harness = Create();
         await SeedAsync(harness, StartText);
@@ -464,7 +464,7 @@ public sealed class WeatherSampleSeedServiceTests
     public async Task AC2_ALostRace_WhoseWatchTheWinnerHasNotScheduledYet_SaysAnotherRunIsInProgress()
     {
         using var harness = Create(extra: services => services.Replace(ServiceDescriptor.Scoped<IContentPublishService>(provider =>
-            new WinnerCreatesTheWatchFirstFunnel(ActivatorUtilities.CreateInstance<ContentPublishService>(provider)))));
+            new WinnerCreatesFirstFunnel(ActivatorUtilities.CreateInstance<ContentPublishService>(provider), WeatherSampleScript.WatchRef))));
 
         var result = await SeedAsync(harness, StartText);
 
@@ -508,6 +508,109 @@ public sealed class WeatherSampleSeedServiceTests
         var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
 
         second.StartScenarioTime.Should().Be(first.StartScenarioTime, "the watch's time less two hours");
+    }
+
+    [Fact]
+    public async Task AC2_AWarningAConcurrentRunCreatedFirst_GetsNoNudgeOrRetitleNote_FromThisRun()
+    {
+        // Gate 2 L-1: reaches the note rule with a warning this run did not write (the lost race), the watch moved to hour 3.
+        using var harness = Create(extra: services => services.Replace(ServiceDescriptor.Scoped<IContentPublishService>(provider =>
+            new WinnerCreatesFirstFunnel(ActivatorUtilities.CreateInstance<ContentPublishService>(provider), WeatherSampleScript.WarningRef))));
+        await EarlierRunAsync(harness, Start, watchAt: Start.AddHours(3));
+
+        var result = await SeedAsync(harness, startScenarioTime: null);
+
+        result.Outcome.Should().Be(WeatherTimelineOutcome.Ok, string.Join("; ", result.Errors));
+        result.Value!.Items[2].Created.Should().BeFalse("the other run created it");
+        result.Value.Notes.Should().NotContain(WeatherSampleSeedService.WarningNudgedNote(Iso(Start.AddHours(4))))
+            .And.NotContain(WeatherSampleSeedService.RetitleNote, "this run did not write the warning's schedule");
+    }
+
+    [Fact]
+    public async Task AC2_ARerunAfterTheWarningsHourHasPassed_CreatesNoStaleWarning_AndSaysWhy()
+    {
+        // Gate 2 CR-1: a warning scheduled in the past goes out at once, already expired, and would retire the in-force watch.
+        using var harness = Create();
+        var start = WeatherDeliveryHarness.ScenarioStart;
+        await EarlierRunAsync(harness, start, watchAt: start.AddHours(2));
+        harness.Jump(TimeSpan.FromHours(4)); // the script's warning would run 3h to 4h
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        second.StartScenarioTime.Should().Be(Iso(start), "the start is still the forecast's");
+        second.Notes.Should().Equal(WeatherSampleSeedService.WarningTooLateNote);
+        (await AllItemsAsync(harness)).Should().NotContain(item => item.ExternalRef == WeatherSampleScript.WarningRef);
+    }
+
+    [Fact]
+    public async Task AC2_AStrandedWarning_IsScheduledAtItsOwnStoredEffectiveTime()
+    {
+        using var harness = Create();
+        var (_, warningId) = await EarlierRunAsync(
+            harness, Start, watchAt: Start.AddHours(2), strandedWarningAt: Start.AddHours(3).AddMinutes(30));
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        var warning = await harness.ItemAsync(warningId!.Value);
+        warning.Status.Should().Be(ChannelVocabulary.StatusScheduled);
+        warning.ScheduledScenarioTime.Should().Be(Start.AddHours(3).AddMinutes(30), "its stored effective time, not the anchor's hour 3");
+        second.Notes.Should().Contain(WeatherSampleSeedService.StrandedNote("warning"));
+    }
+
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("unschedule")]
+    public async Task AC2_AStrandedWarning_WithAWatchNoLongerScheduled_IsLeftAsADraft_WithTheSkipNote(string planner)
+    {
+        // Gate 2 M-1: the skip rule covers a stranded warning, not only a missing one.
+        using var harness = Create();
+        var (watchId, warningId) = await EarlierRunAsync(
+            harness, Start, watchAt: Start.AddHours(2), strandedWarningAt: Start.AddHours(3));
+        using (var scope = harness.InA())
+        {
+            var undone = planner == "delete"
+                ? await scope.Funnel.SoftDeleteAsync(watchId, WeatherDeliveryHarness.Controller)
+                : await scope.Funnel.UnscheduleAsync(watchId, WeatherDeliveryHarness.Controller);
+            undone.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", undone.Errors));
+        }
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        second.Notes.Should().Contain(WeatherSampleSeedService.WarningSkippedNote);
+        second.Items[2].Status.Should().Be(ChannelVocabulary.StatusDraft);
+        var warning = await harness.ItemAsync(warningId!.Value);
+        warning.Status.Should().Be(ChannelVocabulary.StatusDraft, "left as the draft it is");
+        warning.ScheduledScenarioTime.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AC2_AStrandedWarning_ThatHasAlreadyExpired_IsLeftAsADraft_WithANote()
+    {
+        using var harness = Create();
+        var start = WeatherDeliveryHarness.ScenarioStart;
+        var (_, warningId) = await EarlierRunAsync(harness, start, watchAt: start.AddHours(2), strandedWarningAt: start.AddHours(3));
+        harness.Jump(TimeSpan.FromHours(5));
+
+        var second = (await SeedAsync(harness, startScenarioTime: null)).Value!;
+
+        second.Notes.Should().Contain(WeatherSampleSeedService.StrandedWarningHeldNote);
+        (await harness.ItemAsync(warningId!.Value)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+    }
+
+    [Fact]
+    public async Task AC2_TheRerunStart_FallsBackToTheWarning_WhenTheForecastAndWatchLostTheirScheduledTimes()
+    {
+        // Gate 2 L-2: the last link of the anchor chain (the warning's time less three hours).
+        using var harness = Create();
+        var first = (await SeedAsync(harness, StartText)).Value!;
+        var (forecast, watch, _) = await ItemsAsync(harness);
+        using (var scope = harness.InA())
+        {
+            (await scope.Funnel.UnscheduleAsync(forecast.Id, WeatherDeliveryHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+            (await scope.Funnel.UnscheduleAsync(watch.Id, WeatherDeliveryHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        (await SeedAsync(harness, startScenarioTime: null)).Value!.StartScenarioTime.Should().Be(first.StartScenarioTime);
     }
 
     [Fact]
@@ -621,6 +724,31 @@ public sealed class WeatherSampleSeedServiceTests
         posts.Should().OnlyContain(post => post.AuthorPersonaId == harness.WeatherDeskPersonaId);
         posts.Should().ContainSingle(post => post.Body.StartsWith(warning.Headline + "\n", StringComparison.Ordinal));
         (await harness.ItemAsync(warning.Id)).PairedPostId.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AC3_ANudgedWarning_IsInForceWhenItFires_RaisesItsAlert_AndTakesOverFromTheWatch()
+    {
+        // Gate 2 CR-1: the nudged warning is built effective from when it is scheduled, not from the script's hour 3.
+        using var harness = Create();
+        var start = WeatherDeliveryHarness.ScenarioStart;
+        var (watchId, _) = await EarlierRunAsync(harness, start, watchAt: start.AddHours(3));
+        await SeedAsync(harness, startScenarioTime: null);
+        var (_, _, warning) = await ItemsAsync(harness);
+        warning.ScheduledScenarioTime.Should().Be(start.AddHours(4));
+        Instant(Payload(warning)["effectiveScenarioTime"]).Should().Be(start.AddHours(4));
+        Instant(Payload(warning)["expiresScenarioTime"]).Should().Be(start.AddHours(5));
+
+        harness.Jump(TimeSpan.FromHours(3));
+        (await harness.PublishAsync(watchId)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        (await harness.ActiveAlertsForAsync(watchId)).Should().ContainSingle();
+        harness.Jump(TimeSpan.FromHours(1));
+        var fired = await harness.PublishAsync(warning.Id);
+
+        fired.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", fired.Errors));
+        (await harness.ActiveAlertsForAsync(warning.Id)).Should().ContainSingle("in force when it goes out, so it raises its alert")
+            .Which.Severity.Should().Be("emergency");
+        (await harness.ActiveAlertsForAsync(watchId)).Should().BeEmpty("the watch's alert moves to the warning");
     }
 
     [Fact]
@@ -765,6 +893,34 @@ public sealed class WeatherSampleSeedServiceTests
         return await seed.SeedAsync(new WeatherSampleSeedRequest { StartScenarioTime = startScenarioTime });
     }
 
+    /// <summary>
+    /// An earlier run's leftovers, through the funnel: the forecast scheduled at <paramref name="start"/>, the watch scheduled
+    /// at <paramref name="watchAt"/>, and, when <paramref name="strandedWarningAt"/> is given, a warning draft effective then
+    /// that was never scheduled (version 1).
+    /// </summary>
+    private static async Task<(Guid WatchId, Guid? WarningId)> EarlierRunAsync(
+        WeatherDeliveryHarness harness, DateTimeOffset start, DateTimeOffset watchAt, DateTimeOffset? strandedWarningAt = null)
+    {
+        const string ZoneSlug = "kestrel-county-north";
+        const string ZoneName = "Kestrel County (North)";
+        using var scope = harness.InA();
+        var caller = WeatherDeliveryHarness.Controller;
+        var forecast = await scope.Funnel.CreateDraftAsync(WeatherSampleScript.Forecast(harness.OutletId, ZoneSlug, ZoneName, start), caller);
+        (await scope.Funnel.ScheduleAsync(Guid.Parse(forecast.Item!.Id), Iso(start), null, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        var watch = await scope.Funnel.CreateDraftAsync(WeatherSampleScript.Watch(harness.OutletId, ZoneSlug, ZoneName, start), caller);
+        var watchId = Guid.Parse(watch.Item!.Id);
+        (await scope.Funnel.ScheduleAsync(watchId, Iso(watchAt), null, caller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
+        if (strandedWarningAt is not { } warningAt)
+        {
+            return (watchId, null);
+        }
+
+        var warning = await scope.Funnel.CreateDraftAsync(
+            WeatherSampleScript.Warning(harness.OutletId, ZoneSlug, ZoneName, warningAt, watchId), caller);
+        warning.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", warning.Errors));
+        return (watchId, Guid.Parse(warning.Item!.Id));
+    }
+
     private static async Task<List<ContentItem>> AllItemsAsync(WeatherDeliveryHarness harness)
     {
         using var scope = harness.InA();
@@ -812,17 +968,17 @@ public sealed class WeatherSampleSeedServiceTests
     private static string Iso(DateTimeOffset value) => value.ToString("O", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// The lost race: when this run creates the watch, another run has just created it (and not scheduled it yet), so this
-    /// run's create is refused on the key and the seed reads the winner's watch back.
+    /// The lost race: when this run creates the item keyed <paramref name="externalRef"/>, another run has just created it (and
+    /// not scheduled it yet), so this run's create is refused on the key and the seed reads the winner's item back.
     /// </summary>
-    private sealed class WinnerCreatesTheWatchFirstFunnel(IContentPublishService inner) : IContentPublishService
+    private sealed class WinnerCreatesFirstFunnel(IContentPublishService inner, string externalRef) : IContentPublishService
     {
         private bool _raced;
 
         public async Task<ContentPublishResult> CreateDraftAsync(
             ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
         {
-            if (!_raced && request.ExternalRef == WeatherSampleScript.WatchRef)
+            if (!_raced && request.ExternalRef == externalRef)
             {
                 _raced = true;
                 (await inner.CreateDraftAsync(request, caller, cancellationToken)).Outcome.Should().Be(ContentPublishOutcome.Ok);

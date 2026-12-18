@@ -65,12 +65,20 @@ Other hazards/scenarios (parked scenario packs), UI beyond a console button owne
    Story 07's `ProductText` builds the `...headline...` line, the PRECAUTIONARY/PREPAREDNESS section from the stored
    `actions`, and the `&&` / `$$` terminators, so the body never repeats them.
 
-   The warning is only written against a watch that is scheduled or published. If a rerun finds the watch deleted,
-   unscheduled or retracted, the warning is left out with a note, not a `409`. If this run lost a race and the other run
-   has created the watch but not scheduled it yet, the note says another run is in progress and to run again. The warning is always scheduled strictly
-   after a still-scheduled watch: if the planner moved the watch to +3h or later, the warning goes one hour after it, with
-   a note (see Deviation 1, *Order*). That note, and the retitle note, appear only when this run created or scheduled the
-   warning; an existing warning is left alone and nothing is said about it.
+   **The warning step (Gate 1 and Gate 2).** An existing warning (anything but a stranded draft) is reported and left
+   alone. A warning this run would write, missing or a stranded draft, is handled like this:
+   - It needs a watch that is scheduled or published. If a rerun finds the watch deleted, unscheduled or retracted, the
+     warning is left out, or left as the draft it is, with a note, not a `409`. If this run lost a race and the other run
+     has created the watch but not scheduled it yet, the note says another run is in progress and to run again.
+   - A **missing** warning is scheduled at +3h, or one hour after a still-scheduled watch at +3h or later (with a note;
+     see Deviation 1, *Order*). It is built **effective from the instant it is scheduled** and expires an hour later, so
+     it is always in force when it goes out (Gate 2 CR-1).
+   - A **stranded** warning keeps the times it was written with. It is scheduled at its stored `effectiveScenarioTime`,
+     and left as a draft with a note when that time is not after a still-scheduled watch, or not before its own expiry.
+   - Either is skipped with a note when its expiry is at or before scenario now, for example on a rerun after +4h. A
+     warning that goes out expired raises no alert and makes no post (story 04's stale guard), but the site and the alert
+     lifecycle still count it as replacing the watch, so the watch's alert would be cleared with nothing in its place.
+   - The nudge note and the retitle note appear only when this run created or scheduled the warning.
 
    The watch and warning carry story 04 / Q2's delivery defaults: `raiseAlert: true`, `post.enabled: true` and
    `post.text: null` (the headline verbatim). The warning's alert is forced on: the reader refuses `false` on a warning,
@@ -125,10 +133,25 @@ guard refuses to delete that zone while they exist (`409`, `inForceCount: 2`; th
      force on the site and the alert bar, and point participants at a page that does not exist.
      A third case (Gate 1, S-1): a target that cannot be found in the exercise at all, deleted rows included, is held
      ("…cannot be found in this exercise…") rather than let out unverified. That covers another exercise's id.
+     A fourth case (Gate 2, CR-1, for every chain, not only the seed's): a superseder that has **already expired** at
+     scenario now is held ("This product has already expired in scenario time…"). See *Expired superseders* below.
    - **No loops (Gate 1, S-2).** Since a scheduled target may itself be a superseder, the descriptor refuses a target
      whose supersession chain leads back to this item, at any length ("cannot name a product that replaces this one").
      Otherwise the gate would hold every product in the loop forever. The walk follows `supersedesContentId` over live rows
-     and stops after 16 hops, the alert converger's `MaxChainRounds`, or at a product already visited.
+     with no hop cap (Gate 2 L-3: a cap would let a longer loop through). It ends at a product that supersedes nothing, one
+     not in the exercise, or one already visited. That is one read per product in the chain, on draft and scheduled writes
+     only.
+   - **Expired superseders (Gate 2, CR-1): the general guard.** Before this, publishing an `update`/`upgrade` that had
+     already expired (by hand, after a clock jump, or by the F05 runner) was handled consistently but badly. The stale guard
+     raised no alert and made no post. The site still counted it as superseding its target, because the resolver ignores a
+     superseder's expiry. The converger cleared the target's alert because the new product "carries what it should"
+     (nothing). So a watch still in force lost its alert and its place on the site to an expired product. Story 04 had
+     pinned that as `AStaleUpgrade_RaisesNone_AndClearsTheWatch_BecauseTheSiteShowsNeitherInForce`. The supersession gate
+     now **holds** that publish, using the stale guard's own rule (`WeatherDeliveryRules.IsStale` over `IExerciseClock`;
+     when the clock has not started, nothing is judged expired). The story 04 test is now
+     `AStaleUpgrade_IsHeld_SoTheWatchStillInForceKeepsItsAlert`, and story 04's doc carries the amendment. Under F05, a
+     held due item goes back to draft with this text as its `LastError`. A product with no supersession is unchanged and
+     still publishes stale with no alert or post.
    - **Unchanged.** Chains that name an already-published product, which covers every chain before this story, are
      untouched: their permalink is immutable, and a target retracted or deleted after it published is still allowed.
    - **Under F05.** A held publish becomes the runner's `LastError`, and the item goes back to draft (F05 AC "Failure is
@@ -162,7 +185,11 @@ guard refuses to delete that zone while they exist (`409`, `inForceCount: 2`; th
    that was scheduled, a skipped warning, a warning moved after a late watch, and the retitle warning. Notes are
    read-only text; the behaviour they describe is in the steps above.
 5. **Rerun behaviour (Gate 1).** "Leave existing items alone" has two exceptions: a stranded draft (never scheduled,
-   never edited) is scheduled, and the start is taken from the existing items rather than the request.
+   never edited) is scheduled, and the start is taken from the existing items rather than the request. A rerun that
+   overlaps a run still in progress sees that run's version-1 drafts as stranded and schedules them (Gate 2 L-5). That is
+   harmless: they are the same script items at the same times. The other run's own `ScheduleAsync` then loses to the
+   version change and it answers `409` ("…created as a draft but could not be scheduled…"); running again reports
+   everything as done.
 
 **Follow-ups (logged by Gate 1).**
 - **Relink at publish.** Re-derive a superseder's link from its target's current permalink when it publishes (or have
@@ -179,8 +206,8 @@ under a true concurrent double POST is covered only by the service's re-read pat
 frontend button (story 12, optional).
 
 ## Tests
-- AC-1: `WeatherSampleSeedServiceTests.AC1_ASeed_CreatesTheForecastWatchAndWarning_AsScheduled_AtStartExPlus0_2_3Hours`, `.AC1_TheForecast_IsPartlyCloudyAtStartEx`, `.AC1_TheWarning_UpgradesTheScheduledWatch_WithIbwText_AndAnEmptyImagerySlot`, `.AC1_AnExerciseWithNoZone_GetsTheDefaultZone_ThroughTheZoneService`, `.AC1_ADeletedZoneHoldingTheDefaultSlug_IsSkipped_ForTheNextSlug`, `.AC1_AnExistingDefaultZone_IsUsed_AndNoZoneIsCreated`, `.AC1_WithNoStart_TheScriptStartsAtScenarioNow_TruncatedToTheMinute_NeverTheWallClock`, `.AC1_WithNoStart_AndNoScenarioTime_Is400_AndWritesNothing`, `.AC1_AMalformedStart_Is400`, `.AC1_NoEnabledWeatherOutlet_Is409_WithReadableText`; `WeatherSampleSeedEndpointsTests.AC1_AController_Seeds_200_AndARepeatIs200WithNothingCreated`, `.AC1_AMalformedStart_Is400_ProblemDetails`; deviation 1: `WeatherProductDescriptorTests.Supersedes_AScheduledProduct_IsAccepted_ForADraftOrScheduledWrite_AndStampsItsPermalink`, `.Supersedes_AScheduledProduct_Fails_ForAPublishedWrite`, `.Supersedes_AnotherExercisesScheduledProduct_Fails`, `.Supersedes_AnUnpublishedProduct_Fails` (now draft and retracted), `.Supersedes_AProductThatSupersedesThisOne_Fails_SoNoTwoProductLoopIsHeldForever`, `.Supersedes_AChainThatLeadsBackToThisOne_Fails_AtAnyLength`; `WeatherSupersessionPublishGateTests.*` (including `.ASuperseder_WhoseTargetWasUnscheduled_OrDeletedBeforeItWentOut_IsHeld` for both cases, `.APublishedSuperseder_CannotBeRevised_ToRelinkToAScheduledProduct`, `.AnotherExercisesProduct_IsNeverFound_SoThePublishIsHeld_FailClosed`).
-- AC-2: `WeatherSampleSeedServiceTests.AC2_ASecondRun_CreatesNothing_AndReportsTheSameItems`, `.AC2_APlannersDelete_Stands_OnARerun`, `.AC2_APartialRun_IsCompletedByRunningAgain_LinkingTheWarningToTheExistingWatch`, `.AC2_ADraftAHalfFinishedRunLeftUnscheduled_IsScheduledOnTheRerun_AndTheWarningIsLinkedToIt`, `.AC2_ADraftAPlannerEdited_IsLeftAlone_AndTheWarningIsSkippedWithANote_NotA409`, `.AC2_ADeletedWatch_SkipsTheWarningWithANote_NotA409`, `.AC2_AWatchMovedToHour3_GetsTheWarningAnHourAfterIt_NeverATie`, `.AC2_AWatchMovedAfterTheWarningExists_LeavesTheWarningAlone_AndClaimsNothingAboutIt`, `.AC2_ALostRace_WhoseWatchTheWinnerHasNotScheduledYet_SaysAnotherRunIsInProgress`, `.AC2_TheRerunStart_SurvivesTheForecastPublishing_WhichKeepsItsScheduledTime`, `.AC2_TheRerunStart_FallsBackToTheWatch_WhenTheForecastLostItsScheduledTime`, `.AC2_EverySeededName_ZoneAndString_IsFictional_AndPassesTheNwsScan` (also: no body carries `&&`, `$$`, `PRECAUTIONARY` or a leading `...`).
-- AC-3: `WeatherSampleSeedServiceTests.AC3_TheWatchAndWarning_CarryStory04sDeliveryDefaults_AndTheWarningsAlertIsForcedOn`, `.AC3_NothingPublishes_UntilTheScheduleFires`, `.AC3_WhenTheScriptFires_TheWarningRetiresTheWatch_RaisesTheEmergencyAlert_AndPostsAsWeatherDesk`, `.AC3_TheWarningCannotGoOut_BeforeTheWatch_ItIsHeld_WithReadableText`, `.AC3_ARenamedWatch_HoldsTheWarning_UntilItIsSavedAgain_WhichReLinksIt`.
+- AC-1: `WeatherSampleSeedServiceTests.AC1_ASeed_CreatesTheForecastWatchAndWarning_AsScheduled_AtStartExPlus0_2_3Hours`, `.AC1_TheForecast_IsPartlyCloudyAtStartEx`, `.AC1_TheWarning_UpgradesTheScheduledWatch_WithIbwText_AndAnEmptyImagerySlot`, `.AC1_AnExerciseWithNoZone_GetsTheDefaultZone_ThroughTheZoneService`, `.AC1_ADeletedZoneHoldingTheDefaultSlug_IsSkipped_ForTheNextSlug`, `.AC1_AnExistingDefaultZone_IsUsed_AndNoZoneIsCreated`, `.AC1_WithNoStart_TheScriptStartsAtScenarioNow_TruncatedToTheMinute_NeverTheWallClock`, `.AC1_WithNoStart_AndNoScenarioTime_Is400_AndWritesNothing`, `.AC1_AMalformedStart_Is400`, `.AC1_NoEnabledWeatherOutlet_Is409_WithReadableText`; `WeatherSampleSeedEndpointsTests.AC1_AController_Seeds_200_AndARepeatIs200WithNothingCreated`, `.AC1_AMalformedStart_Is400_ProblemDetails`; deviation 1: `WeatherProductDescriptorTests.Supersedes_AScheduledProduct_IsAccepted_ForADraftOrScheduledWrite_AndStampsItsPermalink`, `.Supersedes_AScheduledProduct_Fails_ForAPublishedWrite`, `.Supersedes_AnotherExercisesScheduledProduct_Fails`, `.Supersedes_AnUnpublishedProduct_Fails` (now draft and retracted), `.Supersedes_AProductThatSupersedesThisOne_Fails_SoNoTwoProductLoopIsHeldForever`, `.Supersedes_AChainThatLeadsBackToThisOne_Fails_AtAnyLength`; `WeatherSupersessionPublishGateTests.*` (including `.ASuperseder_WhoseTargetWasUnscheduled_OrDeletedBeforeItWentOut_IsHeld` for both cases, `.APublishedSuperseder_CannotBeRevised_ToRelinkToAScheduledProduct`, `.AnotherExercisesProduct_IsNeverFound_SoThePublishIsHeld_FailClosed`, `.ASuperseder_ThatHasAlreadyExpired_MayBeScheduled_ButItsPublishIsHeld_AndTheWatchKeepsItsAlert`); `WeatherDeliveryColdReviewTests.AStaleUpgrade_IsHeld_SoTheWatchStillInForceKeepsItsAlert`.
+- AC-2: `WeatherSampleSeedServiceTests.AC2_ASecondRun_CreatesNothing_AndReportsTheSameItems`, `.AC2_APlannersDelete_Stands_OnARerun`, `.AC2_APartialRun_IsCompletedByRunningAgain_LinkingTheWarningToTheExistingWatch`, `.AC2_ADraftAHalfFinishedRunLeftUnscheduled_IsScheduledOnTheRerun_AndTheWarningIsLinkedToIt`, `.AC2_ADraftAPlannerEdited_IsLeftAlone_AndTheWarningIsSkippedWithANote_NotA409`, `.AC2_ADeletedWatch_SkipsTheWarningWithANote_NotA409`, `.AC2_AWatchMovedToHour3_GetsTheWarningAnHourAfterIt_NeverATie`, `.AC2_AllThreeExisting_AfterTheWatchMoved_AreReportedAsTheyAre_WithNoNotes`, `.AC2_ALostRace_WhoseWatchTheWinnerHasNotScheduledYet_SaysAnotherRunIsInProgress`, `.AC2_TheRerunStart_SurvivesTheForecastPublishing_WhichKeepsItsScheduledTime`, `.AC2_TheRerunStart_FallsBackToTheWatch_WhenTheForecastLostItsScheduledTime`, `.AC2_TheRerunStart_FallsBackToTheWarning_WhenTheForecastAndWatchLostTheirScheduledTimes`, `.AC2_AWarningAConcurrentRunCreatedFirst_GetsNoNudgeOrRetitleNote_FromThisRun`, `.AC2_ARerunAfterTheWarningsHourHasPassed_CreatesNoStaleWarning_AndSaysWhy`, `.AC2_AStrandedWarning_IsScheduledAtItsOwnStoredEffectiveTime`, `.AC2_AStrandedWarning_WithAWatchNoLongerScheduled_IsLeftAsADraft_WithTheSkipNote`, `.AC2_AStrandedWarning_ThatHasAlreadyExpired_IsLeftAsADraft_WithANote`, `.AC2_EverySeededName_ZoneAndString_IsFictional_AndPassesTheNwsScan` (also: no body carries `&&`, `$$`, `PRECAUTIONARY` or a leading `...`).
+- AC-3: `WeatherSampleSeedServiceTests.AC3_TheWatchAndWarning_CarryStory04sDeliveryDefaults_AndTheWarningsAlertIsForcedOn`, `.AC3_NothingPublishes_UntilTheScheduleFires`, `.AC3_WhenTheScriptFires_TheWarningRetiresTheWatch_RaisesTheEmergencyAlert_AndPostsAsWeatherDesk`, `.AC3_ANudgedWarning_IsInForceWhenItFires_RaisesItsAlert_AndTakesOverFromTheWatch`, `.AC3_TheWarningCannotGoOut_BeforeTheWatch_ItIsHeld_WithReadableText`, `.AC3_ARenamedWatch_HoldsTheWarning_UntilItIsSavedAgain_WhichReLinksIt`.
 - AC-4: `WeatherSampleSeedServiceTests.AC4_TheFunnelsScheduleEvents_CarryTheActingHuman_AndTheSeedAddsNoEventOfItsOwn`, `.AC4_NoScope_OrNoStaffSession_Is401_FailClosed_AndWritesNothing`, `.AC4_ASeed_StaysInItsExercise_AndAnotherExercisesSampleNeverCountsAsSeeded`; `WeatherSampleSeedEndpointsTests.AC4_AParticipantOrAnonymousCaller_Is401_AndNothingIsWritten`, `.AC4_AStaffUserWhoIsNotAController_Is403`, `.AC4_AStaffUserNotAssignedToTheExercise_Is403`; `WeatherCompositionRootWiringTests.ProgramCs_ResolvesTheSampleSeedService_Scoped`, `.ProgramCs_MapsTheSampleSeedRoute_ExactlyOnce_AsAPost`, `.AnAnonymousCallToTheSampleSeedRoute_IsRefused_NeverA404`, `.AddWeather_IsIdempotent`, `.ProgramCs_HandsTheFunnelTheIbwAndLiveZoneGates_Once`.
 - Story 13 fit: `WeatherSampleSeedServiceTests.Story13Fit_TheSeededZone_CannotBeDeleted_WhileTheScheduledWatchAndWarningUseIt`.

@@ -9,7 +9,6 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Weather.Contracts;
-using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Read;
 
 /// <summary>What the two weather descriptors share: the zone check, the stored-item lookup and the normalized write-back.</summary>
@@ -166,9 +165,10 @@ internal static class WeatherKindSupport
     /// True when following the supersession chain from the <c>weather_product</c> <paramref name="id"/> in the resolved exercise
     /// (each product's <c>supersedesContentId</c>, live rows only) reaches <paramref name="other"/>: naming <paramref name="id"/>
     /// from <paramref name="other"/> would close a loop (story 15 Gate 1, S-2 and its cold review: a loop of any length, not
-    /// only A and B naming each other). The walk is bounded at <see cref="WeatherAlertConverger.MaxChainRounds"/> hops (the
-    /// alert lifecycle's own chain cap) and stops at a product already visited, so a loop elsewhere never spins it; a chain
-    /// longer than the cap is not refused.
+    /// only A and B naming each other). There is no hop cap (Gate 2 L-3: a cap would let a loop longer than it through): the
+    /// walk ends at a product that supersedes nothing, at one not in the exercise, or at one already visited (so a loop that does
+    /// not include <paramref name="other"/> never spins it). It is one read per product in the chain, on a draft or scheduled
+    /// write only.
     /// </summary>
     /// <param name="context">The validation context.</param>
     /// <param name="id">The candidate target.</param>
@@ -180,7 +180,7 @@ internal static class WeatherKindSupport
     {
         var visited = new HashSet<Guid>();
         Guid? current = id;
-        for (var hop = 0; current is { } at && hop < WeatherAlertConverger.MaxChainRounds && visited.Add(at); hop++)
+        while (current is { } at && visited.Add(at))
         {
             var json = await context.Db.ContentItems
                 .Where(c => c.Id == at && c.ExerciseId == context.ExerciseId
