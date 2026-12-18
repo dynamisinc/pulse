@@ -83,6 +83,40 @@ public interface IContentKindDescriptor
     /// </summary>
     /// <remarks>Additive default interface member (false): every other kind keeps the FC-7a order unchanged.</remarks>
     bool OwnsPublishOptions => false;
+
+    /// <summary>
+    /// Whether a PARTICIPANT caller's <see cref="PublishOptions.PairedPost"/> is honoured for this kind (press-room story 05,
+    /// PRS-013: a PIO decides whether their release is cross-posted). The funnel otherwise treats both halves of the
+    /// options as staff levers and ignores a participant's. Even when true, a participant's <see cref="PublishOptions.Alert"/>
+    /// is still dropped: only the paired post is taken from the call, and persisted by <c>ScheduleAsync</c> for the runner.
+    /// </summary>
+    /// <remarks>Additive default interface member (false): every other kind keeps the participant rule unchanged.</remarks>
+    bool AcceptsParticipantPairedPost => false;
+
+    /// <summary>
+    /// The payload of the ONE telemetry event a publish emits, when the kind declares its own shape for it (press-room story
+    /// 05: a participant <c>release</c> publish is <c>press_release</c> with the PC-5 payload). Null (the default) keeps the
+    /// funnel's own payload. Called once per publish, after the state change and before the save, so the event still lands
+    /// in the same unit of work. Must be pure: no I/O, and it must not change <paramref name="item"/>.
+    /// </summary>
+    /// <param name="item">The item AFTER the publish (status, publish instant and revision count already stamped).</param>
+    /// <param name="facts">What the funnel knows about the publish that the item no longer shows.</param>
+    /// <returns>The payload to emit, or null for the funnel's default.</returns>
+    /// <remarks>Additive default interface member (null).</remarks>
+    JsonObject? PublishTelemetryPayload(ContentItem item, PublishTelemetryFacts facts) => null;
+}
+
+/// <summary>What <see cref="IContentKindDescriptor.PublishTelemetryPayload"/> may read besides the item (press-room story 05).</summary>
+public sealed record PublishTelemetryFacts
+{
+    /// <summary>The publish call's caller (origin and acting human).</summary>
+    public required ContentCaller Caller { get; init; }
+
+    /// <summary>The item's status before the publish (<c>scheduled</c> for an embargo the runner released).</summary>
+    public required string PreviousStatus { get; init; }
+
+    /// <summary>Whether the resolved publish options ask for a paired Social post.</summary>
+    public required bool PairedPostRequested { get; init; }
 }
 
 /// <summary>What <see cref="IContentKindDescriptor.ValidatePayloadAsync"/> may read.</summary>

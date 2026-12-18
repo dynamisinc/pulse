@@ -340,8 +340,9 @@ public sealed partial class ContentPublishService : IContentPublishService
 
         // FC-7a: decided BEFORE the state change, from the item as it stands (the runner and inject fire pass null). The
         // alert and the persona post are staff levers: a participant caller's own options are ignored (the persisted
-        // and kind-derived steps still apply), as the funnel already ignores a participant's staff-only fields.
-        var callOptions = caller.Origin == ChannelVocabulary.OriginParticipant ? null : options;
+        // and kind-derived steps still apply), as the funnel already ignores a participant's staff-only fields, except
+        // the paired post of a kind that accepts it (press-room story 05).
+        var callOptions = caller.Origin == ChannelVocabulary.OriginParticipant ? ParticipantOptions(options, descriptor) : options;
         var (resolved, _) = PublishOptionsResolver.Resolve(callOptions, item, descriptor);
 
         // A kind that owns its options ignores supplied ones (story 04 CR-1); asking for something is reported, never a 400.
@@ -349,6 +350,7 @@ public sealed partial class ContentPublishService : IContentPublishService
             || PublishOptionsResolver.IgnoresRequestedOptions(PublishOptionsResolver.Deserialize(item.PublishOptionsJson), descriptor);
 
         var time = await ClockAsync(exerciseId, cancellationToken);
+        var previousStatus = item.Status;
         item.Status = ChannelVocabulary.StatusPublished;
         item.PublishedScenarioTime = time.ScenarioTime;
         item.PublishedWallClock = time.WallClock;
@@ -359,7 +361,20 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         item.Version++;
-        _db.TelemetryEvents.Add(ContentTelemetry.Build(ContentTransitions.Publish, item, caller, time, gateNote: gate.Note));
+        var published = ContentTelemetry.Build(ContentTransitions.Publish, item, caller, time, gateNote: gate.Note);
+
+        // Press-room story 05: a kind may declare the publish event's payload (a participant release is press_release with
+        // the PC-5 payload); still the ONE event, in the same SaveChanges.
+        var facts = new PublishTelemetryFacts
+        {
+            Caller = caller, PreviousStatus = previousStatus, PairedPostRequested = resolved?.PairedPost is not null,
+        };
+        if (descriptor.PublishTelemetryPayload(item, facts) is { } kindPayload)
+        {
+            published.Payload = kindPayload.ToJsonString();
+        }
+
+        _db.TelemetryEvents.Add(published);
 
         if (await TrySaveAsync(item.Id, cancellationToken) is { } conflict)
         {
@@ -411,19 +426,21 @@ public sealed partial class ContentPublishService : IContentPublishService
 
         // FC-7a (this funnel's reading; the frozen interface doc predates it): explicit options are what the runner replays. Null keeps whatever is already persisted (an inject attach
         // or an earlier schedule), so a dialog-less schedule never wipes a delivery decision; an explicitly empty
-        // PublishOptions ({}) is how a caller says "no side effects". A participant caller never sets them (staff lever).
+        // PublishOptions ({}) is how a caller says "no side effects". A participant caller never sets them (staff lever),
+        // except the paired post of a kind that accepts it (press-room story 05), which is persisted without any alert.
         // A kind that owns its options (weather, story 04 CR-1) never persists supplied ones: the runner resolves them from
         // the item itself at publish time.
         var ignoredOptions = false;
-        if (options is not null && caller.Origin != ChannelVocabulary.OriginParticipant)
+        var supplied = caller.Origin == ChannelVocabulary.OriginParticipant ? ParticipantOptions(options, descriptor) : options;
+        if (supplied is not null)
         {
             if (descriptor.OwnsPublishOptions)
             {
-                ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(options, descriptor);
+                ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(supplied, descriptor);
             }
             else
             {
-                item.PublishOptionsJson = PublishOptionsResolver.Serialize(options);
+                item.PublishOptionsJson = PublishOptionsResolver.Serialize(supplied);
             }
         }
 
@@ -579,8 +596,20 @@ public sealed partial class ContentPublishService : IContentPublishService
             return Invalid(noteError);
         }
 
+        // Press-room story 05 (opt-in): an org-mate may keep media another human already attached.
+        IReadOnlySet<Guid>? attachedMedia = null;
+        if (options.AcceptAttachedMedia)
+        {
+            var attached = await _db.ContentItemMedia
+                .AsNoTracking()
+                .Where(row => row.ContentItemId == item.Id)
+                .Select(row => row.MediaAssetId)
+                .ToListAsync(cancellationToken);
+            attachedMedia = attached.ToHashSet();
+        }
+
         var prepared = await PrepareAsync(
-            options.Fields, descriptor, caller, item, ChannelVocabulary.StatusPublished, exerciseId, cancellationToken);
+            options.Fields, descriptor, caller, item, ChannelVocabulary.StatusPublished, exerciseId, cancellationToken, attachedMedia);
         if (prepared.Errors.Count > 0)
         {
             return Invalid([.. prepared.Errors]);
@@ -649,6 +678,14 @@ public sealed partial class ContentPublishService : IContentPublishService
     /// <summary>The server-resolved scope, or null (fail closed).</summary>
     private Guid? Scope() =>
         _exerciseContext.CurrentExerciseId is { } scope && scope != Guid.Empty ? scope : null;
+
+    /// <summary>
+    /// A participant caller's options as the funnel takes them: none (staff levers), except, for a kind that
+    /// <see cref="IContentKindDescriptor.AcceptsParticipantPairedPost"/>, the paired post alone (never the alert). Supplied
+    /// options stay explicit, so an empty set still means "no side effects" rather than "resolve them".
+    /// </summary>
+    private static PublishOptions? ParticipantOptions(PublishOptions? options, IContentKindDescriptor descriptor) =>
+        options is not null && descriptor.AcceptsParticipantPairedPost ? new PublishOptions { PairedPost = options.PairedPost } : null;
 
     /// <summary>Only an inject caller carries an inject id.</summary>
     private static ContentCaller NormalizeCaller(ContentCaller caller)
