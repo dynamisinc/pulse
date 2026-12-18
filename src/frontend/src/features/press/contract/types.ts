@@ -171,6 +171,12 @@ export const RELEASE_IMAGE_WRITE_KEYS = wireKeys<ReleaseImageWriteDto>()(['media
  * `boilerplate`, `crossPost`, the org (`orgPersonaId` never changes on a PUT)
  * and the outlet. On a create, a null `contact` is prefilled from the
  * org's letterhead.
+ *
+ * A create that COMMITTED but whose release could not be shown answers 500
+ * (ProblemDetails, no `detail`) with an `id` extension naming the new release
+ * and a `Location: /api/press/releases/{id}` header. Do NOT retry the POST
+ * (that files another draft): adopt the id and continue with PUT. A 500
+ * without `id` wrote nothing that survives, so the create may be retried.
  */
 export interface ReleaseWriteRequest {
   readonly orgPersonaId: string | null

@@ -37,7 +37,8 @@ public sealed class ReleaseAuthorUnprojectedTests
 
         result.Outcome.Should().Be(ReleaseAuthorOutcome.ServerError, "the draft was written; a 404 would orphan it silently");
         result.Errors.Should().BeEmpty("nothing about the failure reaches the client");
-        (await scope.Db.ContentItems.CountAsync(i => i.Kind == ChannelVocabulary.KindRelease)).Should().Be(1);
+        var draft = await scope.Db.ContentItems.SingleAsync(i => i.Kind == ChannelVocabulary.KindRelease);
+        result.CommittedId.Should().Be(draft.Id.ToString(), "the client adopts the committed draft instead of re-creating it");
     }
 
     [Fact]
@@ -51,16 +52,31 @@ public sealed class ReleaseAuthorUnprojectedTests
             Author, Guid.Parse(created.Id), Write(world.Org, headline: "Edited", version: created.Version));
 
         result.Outcome.Should().Be(ReleaseAuthorOutcome.ServerError);
+        result.CommittedId.Should().BeNull("only a committed CREATE names an id; an update's id is already the caller's");
         (await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(created.Id))).Headline.Should().Be("Edited");
     }
 
-    private static ReleaseAuthorService BrokenProjection(FunnelHarness.Scope scope)
+    [Fact]
+    public async Task ACreateWhoseFunnelResultHasNoItem_IsRefusedBeforeTheCommit_AndOffersNoId()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        using var scope = world.Press.InA();
+
+        var result = await BrokenProjection(scope, dropItem: true).CreateAsync(Author, Write(world.Org));
+
+        result.Outcome.Should().Be(ReleaseAuthorOutcome.ServerError);
+        result.CommittedId.Should().BeNull("the create returned before its commit (rolled back on SQL): there is no id to adopt");
+        (await world.Press.Funnel.EventsAsync()).Should().NotContain(
+            e => e.EventType == ChannelTelemetryEventTypes.PressDraftCreated, "no draft event for a create that was not committed");
+    }
+
+    private static ReleaseAuthorService BrokenProjection(FunnelHarness.Scope scope, bool dropItem = false)
     {
         var services = scope.Services;
         return new ReleaseAuthorService(
             services.GetRequiredService<PulseDbContext>(),
             services.GetRequiredService<IExerciseContext>(),
-            new ProjectionBreakingFunnel(services.GetRequiredService<IContentPublishService>()),
+            new ProjectionBreakingFunnel(services.GetRequiredService<IContentPublishService>(), dropItem),
             services.GetRequiredService<IReleaseOrgResolver>(),
             services.GetRequiredService<ContentProjector>(),
             services.GetRequiredService<ISanitizerProfileRegistry>(),
@@ -70,8 +86,11 @@ public sealed class ReleaseAuthorUnprojectedTests
             services.GetRequiredService<ILogger<ReleaseAuthorService>>());
     }
 
-    /// <summary>Forwards every call; the item a draft create/update returns has its payload blanked.</summary>
-    private sealed class ProjectionBreakingFunnel(IContentPublishService inner) : IContentPublishService
+    /// <summary>
+    /// Forwards every call; the item a draft create/update returns has its payload blanked, or (with
+    /// <paramref name="dropItem"/>) is dropped from an otherwise Ok result.
+    /// </summary>
+    private sealed class ProjectionBreakingFunnel(IContentPublishService inner, bool dropItem) : IContentPublishService
     {
         public async Task<ContentPublishResult> CreateDraftAsync(
             ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
@@ -113,7 +132,9 @@ public sealed class ReleaseAuthorUnprojectedTests
             Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default) =>
             inner.SoftDeleteAsync(id, caller, options, cancellationToken);
 
-        private static ContentPublishResult Break(ContentPublishResult result) =>
-            result.Item is { } item ? result with { Item = item with { Payload = new JsonObject() } } : result;
+        private ContentPublishResult Break(ContentPublishResult result) =>
+            result.Item is not { } item ? result
+            : dropItem ? result with { Item = null }
+            : result with { Item = item with { Payload = new JsonObject() } };
     }
 }

@@ -292,6 +292,9 @@ public sealed partial class ReleaseAuthorService
 
         var candidates = await query
             .OrderByDescending(item => item.CreatedScenarioTime)
+
+            // Ties (a frozen scenario clock) by the server wall clock, then the id: ordering only, never shown (COR-053).
+            .ThenByDescending(item => item.CreatedWallClock)
             .ThenByDescending(item => item.Id)
             .Take(ListCandidateCap)
             .Select(item => new { item.Id, item.PayloadJson })
@@ -462,7 +465,7 @@ public sealed partial class ReleaseAuthorService
         var created = await _funnel.CreateDraftAsync(Write(withoutDocument, org.OutletId.ToString(), version: 0), caller, cancellationToken);
         if (created.Outcome != ContentPublishOutcome.Ok || created.Item is not { } item)
         {
-            return await FailedAsync(created, cancellationToken);
+            return await FailedAsync(created, WriteDisposition.RolledBack, cancellationToken);
         }
 
         if (document.MediaId is not null)
@@ -471,7 +474,7 @@ public sealed partial class ReleaseAuthorService
                 Guid.Parse(item.Id), Write(fields, outletId: string.Empty, item.Version), caller, options: null, cancellationToken);
             if (attached.Outcome != ContentPublishOutcome.Ok || attached.Item is not { } withDocument)
             {
-                return await FailedAsync(attached, cancellationToken);
+                return await FailedAsync(attached, WriteDisposition.RolledBack, cancellationToken);
             }
 
             item = withDocument;
@@ -486,9 +489,10 @@ public sealed partial class ReleaseAuthorService
             await transaction.CommitAsync(cancellationToken);
         }
 
+        // Committed: if it cannot be shown, the 500 names the new release so the client adopts it instead of re-creating.
         return await ToAuthorAsync(item, cancellationToken) is { } dto
             ? ReleaseAuthorResult.Created<ReleaseAuthorDto>(dto)
-            : Unprojected(item.Id);
+            : Unprojected(item.Id, committedCreate: true);
     }
 
     /// <summary>
@@ -599,7 +603,7 @@ public sealed partial class ReleaseAuthorService
 
         return await ToAuthorAsync(updated, cancellationToken) is { } dto
             ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
-            : Unprojected(updated.Id);
+            : Unprojected(updated.Id, committedCreate: false);
     }
 
     /// <summary>
@@ -877,7 +881,12 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>A funnel refusal as the author result (a 409 carries the release as it is now, as the author sees it).</summary>
-    private async Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(ContentPublishResult result, CancellationToken cancellationToken)
+    private Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(ContentPublishResult result, CancellationToken cancellationToken) =>
+        FailedAsync(result, WriteDisposition.SavedByTheFunnel, cancellationToken);
+
+    /// <summary>A funnel refusal as the author result; <paramref name="disposition"/> says what became of the write.</summary>
+    private async Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(
+        ContentPublishResult result, WriteDisposition disposition, CancellationToken cancellationToken)
     {
         switch (result.Outcome)
         {
@@ -890,8 +899,18 @@ public sealed partial class ReleaseAuthorService
             case ContentPublishOutcome.NotFound:
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
             default:
-                // Ok without a projected item: the change committed but could not be shown. A 500, never a 404.
-                LogUnprojected(result.Outcome);
+                // Ok without a projected item. Inside the create's transaction (RolledBack) the caller returns before the
+                // commit, so the create is undone on SQL and no id is offered; outside it the funnel saved the change. A
+                // 500 either way, never a 404.
+                if (disposition == WriteDisposition.RolledBack)
+                {
+                    LogUnprojectedRolledBack(result.Outcome);
+                }
+                else
+                {
+                    LogUnprojectedSaved(result.Outcome);
+                }
+
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
         }
     }
@@ -995,17 +1014,40 @@ public sealed partial class ReleaseAuthorService
     [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Press letterhead logo signing failed; serving the orgs without logos.")]
     private partial void LogLogoSigningFailed(Exception exception);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "A press release write ended {Outcome} without a projected item.")]
-    private partial void LogUnprojected(ContentPublishOutcome outcome);
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "A press release write ended {Outcome} without a projected item; the funnel saved it.")]
+    private partial void LogUnprojectedSaved(ContentPublishOutcome outcome);
 
-    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Press release {ContentItemId} was saved but no longer projects as a release.")]
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Press release {ContentItemId} was committed but no longer projects as a release.")]
     private partial void LogCommittedButUnprojected(string contentItemId);
 
-    /// <summary>A committed write whose release cannot be shown: logged, then a detail-free 500 (never a 404).</summary>
-    private ReleaseAuthorResult<ReleaseAuthorDto> Unprojected(string contentItemId)
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Error,
+        Message = "A press release create ended {Outcome} without a projected item before its commit; the create was rolled back.")]
+    private partial void LogUnprojectedRolledBack(ContentPublishOutcome outcome);
+
+    /// <summary>
+    /// A committed write whose release cannot be shown: logged, then a detail-free 500 (never a 404). A committed CREATE
+    /// carries the new id so the client adopts it rather than filing another draft.
+    /// </summary>
+    private ReleaseAuthorResult<ReleaseAuthorDto> Unprojected(string contentItemId, bool committedCreate)
     {
         LogCommittedButUnprojected(contentItemId);
-        return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
+        return new ReleaseAuthorResult<ReleaseAuthorDto>
+        {
+            Outcome = ReleaseAuthorOutcome.ServerError,
+            CommittedId = committedCreate ? contentItemId : null,
+        };
+    }
+
+    /// <summary>What became of a write that ended without a projected item (for the log only).</summary>
+    private enum WriteDisposition
+    {
+        /// <summary>The funnel saved it (an update or delete outside a service transaction).</summary>
+        SavedByTheFunnel,
+
+        /// <summary>Inside the create's transaction, returned before the commit: rolled back on a relational provider.</summary>
+        RolledBack,
     }
 
     /// <summary>The composer's fields for one funnel write.</summary>

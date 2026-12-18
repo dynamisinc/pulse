@@ -30,8 +30,10 @@ public enum ReleaseAuthorOutcome
     Conflict,
 
     /// <summary>
-    /// 500: a write COMMITTED but its result could not be shown (the stored release no longer projects). Logged; the
-    /// response carries no detail. Never a 404, which would hide a draft the caller just created.
+    /// 500: the write's result could not be shown (the release no longer projects, or the funnel returned no item). Logged;
+    /// the response carries no detail. Never a 404, which would hide a draft the caller just created. When a CREATE had
+    /// already committed, <see cref="ReleaseAuthorResult{T}.CommittedId"/> names the new release so the client can adopt it
+    /// (and switch to PUT) instead of retrying the create and filing another draft.
     /// </summary>
     ServerError,
 }
@@ -48,6 +50,13 @@ public sealed record ReleaseAuthorResult<T>
 
     /// <summary>The release as it is now, on a <see cref="ReleaseAuthorOutcome.Conflict"/> (the author view only).</summary>
     public ReleaseAuthorDto? Current { get; init; }
+
+    /// <summary>
+    /// On a <see cref="ReleaseAuthorOutcome.ServerError"/> from a create that COMMITTED, the new release's id (the endpoint
+    /// returns it as the ProblemDetails <c>id</c> extension and a <c>Location</c> header). Null on every rolled-back path and
+    /// on every other outcome, so a client never adopts an id that does not exist.
+    /// </summary>
+    public string? CommittedId { get; init; }
 
     /// <summary>The readable reasons (400 / 409).</summary>
     public IReadOnlyList<string> Errors { get; init; } = [];
