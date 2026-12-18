@@ -4,10 +4,13 @@ using System;
 using System.Linq;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Media.Documents;
 using Pulse.WebApi.Features.Press;
+using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
@@ -35,6 +38,36 @@ public sealed class PressCompositionRootWiringTests
         scope.ServiceProvider.GetRequiredService<IReleaseApprovalGate>().Should().BeOfType<PassThroughReleaseApprovalGate>();
         scope.ServiceProvider.GetRequiredService<IReleaseReactionHook>().Should().BeOfType<NoOpReleaseReactionHook>();
         scope.ServiceProvider.GetRequiredService<IOrgNewsroomProvisioner>().Should().BeOfType<OrgNewsroomProvisioner>();
+
+        // Story 04: the author service resolves, and the document gate is press's (not story 02's default deny).
+        scope.ServiceProvider.GetRequiredService<IReleaseOrgResolver>().Should().BeOfType<ReleaseOrgResolver>();
+        scope.ServiceProvider.GetRequiredService<ReleaseAuthorService>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IDocumentUploadAuthorizer>().Should().BeOfType<PressDocumentUploadAuthorizer>(
+            "AddPress() replaces the default deny, whatever order the slices register in");
+    }
+
+    [Fact]
+    public void ProgramCs_MapsThePressRoutes_Once()
+    {
+        using var factory = new WiringProbeFactory();
+
+        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/press", StringComparison.Ordinal) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(m => $"{m} {e.RoutePattern.RawText}"))
+            .ToList();
+
+        routes.Should().BeEquivalentTo(
+            [
+                "GET /api/press/orgs",
+                "GET /api/press/releases",
+                "POST /api/press/releases",
+                "GET /api/press/releases/{id:guid}",
+                "PUT /api/press/releases/{id:guid}",
+                "DELETE /api/press/releases/{id:guid}",
+                "POST /api/press/documents",
+            ],
+            "story 04's routes are mapped exactly once, and there is no participant retract route (Q6)");
     }
 
     [Fact]
@@ -50,7 +83,22 @@ public sealed class PressCompositionRootWiringTests
         services.Where(d => d.ServiceType == typeof(IReleaseApprovalGate)).Select(d => d.ImplementationType)
             .Should().Equal([typeof(HoldEverythingGate)], "a gate registered first wins (TryAdd)");
         services.Count(d => d.ServiceType == typeof(IOrgNewsroomProvisioner)).Should().Be(1);
-        services.Should().OnlyContain(d => d.Lifetime == ServiceLifetime.Scoped);
+
+        // Press-owned registrations only: AddPress() also TryAdds shared dependencies (the clock, the write gate, the
+        // rate limiter's options), which other slices own and may register with other lifetimes.
+        Type[] pressOwned =
+        [
+            typeof(IReleaseApprovalGate), typeof(IReleaseReactionHook), typeof(IOrgNewsroomProvisioner),
+            typeof(IReleaseOrgResolver), typeof(ReleaseAuthorService), typeof(IDocumentUploadAuthorizer),
+        ];
+        foreach (var type in pressOwned)
+        {
+            services.Where(d => d.ServiceType == type).Should().ContainSingle($"{type.Name} is registered once")
+                .Which.Lifetime.Should().Be(ServiceLifetime.Scoped);
+        }
+
+        services.Single(d => d.ServiceType == typeof(IDocumentUploadAuthorizer)).ImplementationType
+            .Should().Be<PressDocumentUploadAuthorizer>();
     }
 
     [Fact]

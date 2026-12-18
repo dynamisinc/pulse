@@ -1,0 +1,188 @@
+namespace Pulse.WebApi.Features.Press;
+
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Channels.Enablement;
+using Pulse.WebApi.Features.Identity.SharedAccess;
+using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.Press.Authoring;
+using Pulse.WebApi.Features.Press.Contracts;
+
+/// <summary>
+/// The press room's participant routes (PC-3; press-room story 04, #740), mapped once from the orchestrator-owned
+/// <c>Program.cs</c> by <see cref="MapPress"/>: the orgs a human may release as, the release drafts of those orgs, and the
+/// release PDF upload. No exercise id in any URL or body: the scope is the session's (COR-001).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Filters, outermost first.</b> <see cref="PressParticipantSessionFilter"/> (no session or scope → 401; anything but a
+/// participant session bound to the resolved exercise → 403, so staff never reach a press handler), then
+/// <c>RequireChannelEnabled("press")</c> (a disabled channel is the bare 404). The writes add
+/// <c>DenyReadOnlySessions()</c>, <c>RefuseWhenWritesPaused()</c> (a paused or frozen world, #379) and the per-account
+/// <see cref="PressWriteRateLimiterPolicy"/>; the upload reuses the media upload limit and request-size ceiling.
+/// <c>/api/press</c> is lifecycle-gated (<c>ExerciseLifecycleGatedRoutes</c>).
+/// </para>
+/// <para>
+/// <b>Answers.</b> 404 is bare and identical for an unknown, cross-exercise, deleted or other-org release (and for a
+/// persona or media id the human may not use); a human who may release as no org gets 403 on the orgs, list, create and
+/// upload routes. A 409 is ProblemDetails with the release as it is now (the author view) in the <c>item</c> extension.
+/// There is NO participant retract route (Q6): retract is the staff F07 route, which a participant session cannot pass.
+/// </para>
+/// </remarks>
+public static class PressEndpoints
+{
+    /// <summary>The orgs route.</summary>
+    public const string OrgsRoute = "/api/press/orgs";
+
+    /// <summary>The release collection route.</summary>
+    public const string ReleasesRoute = "/api/press/releases";
+
+    /// <summary>One release.</summary>
+    public const string ReleaseRoute = "/api/press/releases/{id:guid}";
+
+    /// <summary>The release PDF upload route (story 02's pipeline).</summary>
+    public const string DocumentsRoute = "/api/press/documents";
+
+    /// <summary>The ProblemDetails extension carrying the release's current state on a 409.</summary>
+    public const string ConflictItemExtension = "item";
+
+    /// <summary>The ProblemDetails extension listing every refusal message.</summary>
+    public const string ErrorsExtension = "errors";
+
+    /// <summary>Maps the <c>/api/press/*</c> participant routes.</summary>
+    /// <param name="endpoints">The route builder.</param>
+    /// <returns>The same route builder, for chaining.</returns>
+    public static IEndpointRouteBuilder MapPress(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        var press = endpoints
+            .MapGroup(string.Empty)
+            .AddEndpointFilter<PressParticipantSessionFilter>()
+            .RequireChannelEnabled(ChannelVocabulary.Press);
+
+        press.MapGet(OrgsRoute, ListOrgsAsync);
+        press.MapGet(ReleasesRoute, ListAsync);
+        press.MapGet(ReleaseRoute, GetAsync);
+
+        var writes = press
+            .MapGroup(string.Empty)
+            .DenyReadOnlySessions()
+            .RefuseWhenWritesPaused();
+
+        writes.MapPost(ReleasesRoute, CreateAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPut(ReleaseRoute, UpdateAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapDelete(ReleaseRoute, DeleteAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        writes.MapPost(DocumentsRoute, UploadDocumentAsync).RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
+
+        return endpoints;
+    }
+
+    private static async Task<IResult> ListOrgsAsync(
+        HttpContext httpContext, [FromServices] ReleaseAuthorService service, CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.ListOrgsAsync(humanId, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> ListAsync(
+        HttpContext httpContext,
+        [FromQuery] string? org,
+        [FromQuery] string? state,
+        [FromServices] ReleaseAuthorService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.ListAsync(humanId, org, state, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> GetAsync(
+        Guid id, HttpContext httpContext, [FromServices] ReleaseAuthorService service, CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.GetAsync(humanId, id, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> CreateAsync(
+        ReleaseWriteRequest? request,
+        HttpContext httpContext,
+        [FromServices] ReleaseAuthorService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.CreateAsync(humanId, request, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> UpdateAsync(
+        Guid id,
+        ReleaseWriteRequest? request,
+        HttpContext httpContext,
+        [FromServices] ReleaseAuthorService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.UpdateAsync(humanId, id, request, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> DeleteAsync(
+        Guid id, HttpContext httpContext, [FromServices] ReleaseAuthorService service, CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.DeleteAsync(humanId, id, cancellationToken))
+            : Results.Unauthorized();
+
+    /// <summary>
+    /// <c>POST /api/press/documents</c>: story 02's document pipeline (sniff, size cap, deny-list scan, attachment-only
+    /// storage). <see cref="PressDocumentUploadAuthorizer"/> admits only a human who may release as an org. 201
+    /// <c>{ mediaId, fileName, sizeBytes }</c>.
+    /// </summary>
+    private static async Task<IResult> UploadDocumentAsync(
+        HttpContext httpContext,
+        [FromServices] MediaUploadService uploadService,
+        [FromServices] IOptions<MediaUploadOptions> uploadOptions,
+        CancellationToken cancellationToken)
+    {
+        MediaEndpoints.ApplyRequestSizeLimit(httpContext, uploadOptions.Value);
+
+        var result = await uploadService.UploadDocumentAsync(httpContext.Request.ContentType, httpContext.Request.Body, cancellationToken);
+        return result.Outcome switch
+        {
+            MediaUploadOutcome.Created => Results.Json(result.Document, statusCode: StatusCodes.Status201Created),
+            MediaUploadOutcome.ScopeUnresolved => Results.Unauthorized(),
+            MediaUploadOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            MediaUploadOutcome.Invalid => Results.BadRequest(result.Error),
+            MediaUploadOutcome.TooLarge => Results.Json(result.Error, statusCode: StatusCodes.Status413PayloadTooLarge),
+            MediaUploadOutcome.UnsupportedMediaType => Results.Json(result.Error, statusCode: StatusCodes.Status415UnsupportedMediaType),
+            MediaUploadOutcome.Rejected => Results.Json(
+                new DocumentRejectedDto(MediaEndpoints.DocumentRejectedErrorCode, result.Reason!),
+                statusCode: StatusCodes.Status422UnprocessableEntity),
+            MediaUploadOutcome.StoreUnavailable => Results.Json(
+                new MediaErrorDto(MediaEndpoints.StoreUnavailableErrorCode), statusCode: StatusCodes.Status503ServiceUnavailable),
+
+            // Unreachable; fail closed rather than emit a bare 200.
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
+
+    /// <summary>Maps a result onto exactly one status: fail closed, never a default/empty 200.</summary>
+    private static IResult ToResult<T>(ReleaseAuthorResult<T> result) => result.Outcome switch
+    {
+        ReleaseAuthorOutcome.Ok => Results.Json(result.Value),
+        ReleaseAuthorOutcome.Created => Results.Json(result.Value, statusCode: StatusCodes.Status201Created),
+        ReleaseAuthorOutcome.Deleted => Results.NoContent(),
+        ReleaseAuthorOutcome.Unauthorized => Results.Unauthorized(),
+        ReleaseAuthorOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+
+        // Bare: an unknown, cross-exercise and other-org id must be indistinguishable (XC-001).
+        ReleaseAuthorOutcome.NotFound => Results.NotFound(),
+        ReleaseAuthorOutcome.Invalid => Problem(result, StatusCodes.Status400BadRequest),
+        ReleaseAuthorOutcome.Conflict => Problem(result, StatusCodes.Status409Conflict),
+        _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+    };
+
+    private static IResult Problem<T>(ReleaseAuthorResult<T> result, int statusCode)
+    {
+        var extensions = new Dictionary<string, object?> { [ErrorsExtension] = result.Errors };
+        if (result.Current is { } current)
+        {
+            extensions[ConflictItemExtension] = current;
+        }
+
+        return Results.Problem(detail: string.Join(" ", result.Errors), statusCode: statusCode, extensions: extensions);
+    }
+}

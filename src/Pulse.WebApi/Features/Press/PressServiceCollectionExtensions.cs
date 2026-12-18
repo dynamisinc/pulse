@@ -2,6 +2,10 @@ namespace Pulse.WebApi.Features.Press;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.EngineRuntime.Steering;
+using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Media.Documents;
+using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
@@ -30,6 +34,25 @@ public static class PressServiceCollectionExtensions
 
         // Story 01: org newsrooms under The Wire Room (PRS-012), for exercise setup and story 04's grant path.
         services.TryAddScoped<IOrgNewsroomProvisioner, OrgNewsroomProvisioner>();
+
+        // Story 04: who may release as which org (the ONLY place it is decided), the author service, the participant
+        // document gate (REPLACES story 02's default deny whatever order the slices register in), and the routes'
+        // dependencies (the exercise-facts read, the paused-world write gate).
+        services.TryAddScoped<IReleaseOrgResolver, ReleaseOrgResolver>();
+        services.TryAddScoped<ExerciseFactsReader>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddParticipantWriteGate();
+        services.Replace(ServiceDescriptor.Scoped<IDocumentUploadAuthorizer, PressDocumentUploadAuthorizer>());
+
+        // AddRateLimiter's AddPolicy throws on a duplicate name, so the policy (and the author service that marks it) is
+        // registered once however often AddPress() runs; enforcement is the single app.UseRateLimiter() in Program.cs.
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(ReleaseAuthorService)))
+        {
+            services.AddScoped<ReleaseAuthorService>();
+            services.AddRateLimiter(options =>
+                options.AddPolicy<string, PressWriteRateLimiterPolicy>(PressWriteRateLimiterPolicy.PolicyName));
+        }
+
         return services;
     }
 }
