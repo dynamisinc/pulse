@@ -407,7 +407,9 @@ public sealed class ReleaseAuthorServiceTests
             row.ActingHumanId = Author;
             row.Headline = $"R{i:D3}";
             row.PayloadJson = stored.PayloadJson;
-            row.Status = i % 2 == 0 ? ChannelVocabulary.StatusDraft : ChannelVocabulary.StatusPublished;
+            // The 120 OLDEST rows are drafts: the newest 200 candidates hold only 90 of them, so a state filter applied after
+            // the candidate cap would return 90, not 100.
+            row.Status = i < 120 ? ChannelVocabulary.StatusDraft : ChannelVocabulary.StatusPublished;
 
             // Pairs share a scenario instant (a frozen clock); the later wall clock wins the tie (S-2).
             row.CreatedScenarioTime = baseTime.AddMinutes(i / 2);
@@ -432,7 +434,9 @@ public sealed class ReleaseAuthorServiceTests
         all[0].Headline.Should().Be("R229", "R228 and R229 share a scenario instant; R229's later wall clock breaks the tie");
         drafts.Select(r => r.Headline).Should().Equal(
             Newest(seeded.Where(r => r.Status == ChannelVocabulary.StatusDraft)), "the state filter runs before the cap");
+        drafts.Should().HaveCount(ReleaseAuthorService.ListLimit, "120 drafts exist; only 90 are among the newest 200 rows");
         drafts.Should().OnlyContain(r => r.State == PressVocabulary.StateDraft);
+        drafts[0].Headline.Should().Be("R119", "R118 and R119 share a scenario instant; the later wall clock wins the tie");
     }
 
     // ---- delete (AC: drafts only, soft) ----
