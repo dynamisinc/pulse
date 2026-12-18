@@ -8,7 +8,8 @@
  *
  *   list view     filters + rows (`ContentList`), POLLING for live sync; a "New" group with one
  *                 button per content kind (a kind with no editor shows a disabled "No editor for
- *                 this kind" row); a "Preview as participant" pane for any row.
+ *                 this kind" row); a "Preview as participant" pane for any row. A kind whose
+ *                 channel is switched out (#936, `core/config/offeredFeatures`) gets no button.
  *   editor view   `ContentEditorView`: the registered editor wrapped in autosave, version-conflict
  *                 handling, validation, publish / schedule / revise / retract / restore / delete.
  *
@@ -33,7 +34,7 @@ import { ContentButton } from './ContentButton'
 import { ContentEditorView } from './ContentEditorView'
 import { ContentList } from './ContentList'
 import { ContentPreviewPane } from './ContentPreviewPane'
-import { KIND_LABELS } from './contentVocabulary'
+import { KIND_LABELS, isContentKindOffered } from './contentVocabulary'
 import {
   contentKindEditorsVersion,
   hasContentKindEditor,
@@ -156,7 +157,7 @@ export function ContentAuthoringShell({ initialPreviewId = null }: ContentAuthor
           {canControl ? (
             <Box role="group" aria-label="New content" data-testid="new-group" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
               <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-              {CONTENT_KINDS.map(kind => (
+              {CONTENT_KINDS.filter(isContentKindOffered).map(kind => (
                 hasContentKindEditor(kind) ? (
                   <ContentButton
                     key={kind}

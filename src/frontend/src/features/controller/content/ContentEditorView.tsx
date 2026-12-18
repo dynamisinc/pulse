@@ -87,6 +87,7 @@ import {
   isEngineDraft,
   type StatusActions,
 } from './contentVocabulary'
+import { isScheduledPublishOffered } from '@/core/config/offeredFeatures'
 import { ContentEditorBoundary } from './ContentEditorBoundary'
 import { errorMessages } from './contentErrors'
 import { useContentInjectAttach } from './contentInjectSeam'
@@ -744,7 +745,10 @@ export function ContentEditorView({
                   onClick={() => void open({ type: 'publish' })}
                 />
               ) : null}
-              {(item === null || allowed.canSchedule) ? (
+              {/* Schedule is switched out until the scheduled-publish runner ships (#936): without
+                  it nothing goes live at the chosen time. Unschedule stays, so a scheduled item
+                  can always be taken back. */}
+              {isScheduledPublishOffered() && (item === null || allowed.canSchedule) ? (
                 <ContentButton
                   icon={faCalendarCheck}
                   label="Schedule"
