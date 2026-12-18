@@ -267,7 +267,20 @@ public sealed partial class ContentPublishService : IContentPublishService
             outletId = outlet.Id;
         }
 
-        var prepared = await PrepareAsync(request, descriptor, caller, item, item.Status, exerciseId, cancellationToken);
+        // Press-room story 04 (opt-in): an org-mate may keep media another human already attached.
+        IReadOnlySet<Guid>? attachedMedia = null;
+        if (options?.AcceptAttachedMedia == true)
+        {
+            var attached = await _db.ContentItemMedia
+                .AsNoTracking()
+                .Where(row => row.ContentItemId == item.Id)
+                .Select(row => row.MediaAssetId)
+                .ToListAsync(cancellationToken);
+            attachedMedia = attached.ToHashSet();
+        }
+
+        var prepared = await PrepareAsync(
+            request, descriptor, caller, item, item.Status, exerciseId, cancellationToken, attachedMedia);
         if (prepared.Errors.Count > 0)
         {
             return Invalid([.. prepared.Errors]);

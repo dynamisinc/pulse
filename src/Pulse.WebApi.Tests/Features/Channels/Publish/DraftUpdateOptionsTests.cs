@@ -4,7 +4,9 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Tests.Data;
 using Xunit;
 
 /// <summary>
@@ -131,5 +133,49 @@ public sealed class DraftUpdateOptionsTests
 
         first.Item.Version.Should().Be(2);
         (await harness.RevisionsAsync(draft.Id)).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AcceptAttachedMedia_LetsAnOrgMateKeepAnotherHumansAttachedImage_ButNotAttachANewOne()
+    {
+        using var harness = FunnelHarness.Create();
+        var authorImage = await ImageAsync(harness, uploadedBy: "human-ptc");
+        var otherImage = await ImageAsync(harness, uploadedBy: "human-ptc");
+        var orgMate = FunnelHarness.Participant with { ActingHumanId = "human-org-mate" };
+        var withImage = harness.Request(kind: "release") with
+        {
+            Media = [new ContentMediaWriteRequest { MediaId = authorImage.ToString(), Alt = "Shelter entrance" }],
+        };
+        var draft = await harness.CreateAsync(FunnelHarness.Participant, withImage);
+        var id = Guid.Parse(draft.Id);
+
+        using var scope = harness.InA();
+        var byDefault = await scope.Funnel.UpdateDraftAsync(id, withImage with { Headline = "B", Version = 1 }, orgMate);
+        var accepted = await scope.Funnel.UpdateDraftAsync(
+            id, withImage with { Headline = "B", Version = 1 }, orgMate, new DraftUpdateOptions { AcceptAttachedMedia = true });
+        var newImage = await scope.Funnel.UpdateDraftAsync(
+            id,
+            withImage with
+            {
+                Headline = "C",
+                Version = accepted.Item!.Version,
+                Media = [.. withImage.Media, new ContentMediaWriteRequest { MediaId = otherImage.ToString(), Alt = "Map" }],
+            },
+            orgMate,
+            new DraftUpdateOptions { AcceptAttachedMedia = true });
+
+        byDefault.Errors.Should().Equal([ContentPublishService.MediaNotFoundMessage], "by default a participant attaches only their own uploads");
+        accepted.Outcome.Should().Be(ContentPublishOutcome.Ok, "an image already on the draft may be kept by an org-mate");
+        newImage.Errors.Should().Equal([ContentPublishService.MediaNotFoundMessage], "a NEW id must still be the caller's own upload");
+    }
+
+    private static async Task<Guid> ImageAsync(FunnelHarness harness, string uploadedBy)
+    {
+        using var scope = harness.InA();
+        var asset = ChannelRows.MediaAsset(harness.ExerciseId);
+        asset.UploadedByHumanId = uploadedBy;
+        scope.Db.MediaAssets.Add(asset);
+        await scope.Db.SaveChangesAsync();
+        return asset.Id;
     }
 }

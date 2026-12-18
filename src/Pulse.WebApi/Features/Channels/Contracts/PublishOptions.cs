@@ -108,6 +108,13 @@ public sealed record DraftUpdateOptions
     /// conflict. False (the default) saves every update.
     /// </summary>
     public bool SkipUnchanged { get; init; }
+
+    /// <summary>
+    /// When true, a PARTICIPANT caller may keep (re-send) media already attached to the item even when another human
+    /// uploaded it: an org-mate autosaving a shared draft (press COR-018). A media id NOT already attached must still be
+    /// the caller's own upload. False (the default) applies the own-uploads rule to every id.
+    /// </summary>
+    public bool AcceptAttachedMedia { get; init; }
 }
 
 /// <summary>

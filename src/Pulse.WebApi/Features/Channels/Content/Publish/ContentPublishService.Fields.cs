@@ -61,7 +61,8 @@ public sealed partial class ContentPublishService
         ContentItem? existing,
         string targetStatus,
         Guid exerciseId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? attachedMedia = null)
     {
         var errors = new List<string>();
 
@@ -97,7 +98,8 @@ public sealed partial class ContentPublishService
             }
         }
 
-        var (heroMediaId, media) = await ResolveMediaAsync(request, descriptor, caller, exerciseId, errors, cancellationToken);
+        var (heroMediaId, media) = await ResolveMediaAsync(
+            request, descriptor, caller, exerciseId, errors, cancellationToken, attachedMedia);
 
         bool background;
         int? featuredRank;
@@ -248,7 +250,8 @@ public sealed partial class ContentPublishService
         ContentCaller caller,
         Guid exerciseId,
         List<string> errors,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? attachedMedia = null)
     {
         var requested = request.Media ?? [];
         if (requested.Count > MaxMediaPerItem)
@@ -311,9 +314,12 @@ public sealed partial class ContentPublishService
         var participant = caller.Origin == ChannelVocabulary.OriginParticipant;
         foreach (var id in ids)
         {
-            // A participant may attach only their OWN uploads; same message as unknown, so nothing is confirmed.
+            // A participant may attach only their OWN uploads; same message as unknown, so nothing is confirmed. With the
+            // opt-in attachedMedia set (press-room story 04), an id ALREADY on the item may be kept whoever uploaded it.
             if (!assets.TryGetValue(id, out var asset)
-                || (participant && !string.Equals(asset.UploadedByHumanId, caller.ActingHumanId, StringComparison.Ordinal)))
+                || (participant
+                    && !string.Equals(asset.UploadedByHumanId, caller.ActingHumanId, StringComparison.Ordinal)
+                    && attachedMedia?.Contains(id) != true))
             {
                 notFound = true;
             }
