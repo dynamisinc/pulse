@@ -31,6 +31,8 @@ export interface NewsroomOrg {
 export const NEWSROOM_ERRORS = {
   noWireRoom: 'The Wire Room outlet is missing, so a newsroom cannot be created.',
   failed: 'The newsroom could not be created. Try again, or ask an administrator.',
+  switchedOff:
+    'A newsroom exists for this organization but is switched off. Ask an administrator to enable it.',
   forbidden: 'Your role cannot create a newsroom.',
 } as const
 
@@ -41,17 +43,17 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
-/** The staff outlet list as the server has it now (empty when it cannot be read). */
-async function freshOutlets(): Promise<StaffOutletDto[]> {
+/** The staff outlet list as the server has it now (`null` when it cannot be read). */
+async function freshOutlets(): Promise<StaffOutletDto[] | null> {
   try {
     const response = await api.get<unknown>('/outlets/staff')
     const data = response.data
-    if (!Array.isArray(data)) return []
+    if (!Array.isArray(data)) return null
     return data
       .filter(isOutletDto)
       .map(row => ({ logoMediaId: null, enabled: true, sortOrder: 0, version: 1, ...row }))
   } catch {
-    return []
+    return null
   }
 }
 
@@ -90,8 +92,15 @@ export async function createNewsroom(
       if (status === 409) {
         // A timed-out-but-created first attempt, another controller or the provisioner may have
         // made this org's newsroom already: look before creating a second one.
-        const found = existingNewsroom(await freshOutlets(), org.id)
-        if (found !== undefined) return found
+        const fresh = await freshOutlets()
+        // Cannot look: stop rather than guess a new slug, which could duplicate a newsroom that a
+        // timed-out first attempt did create.
+        if (fresh === null) throw new Error(NEWSROOM_ERRORS.failed, { cause: error })
+        const found = existingNewsroom(fresh, org.id)
+        if (found !== undefined) {
+          if (!found.enabled) throw new Error(NEWSROOM_ERRORS.switchedOff, { cause: error })
+          return found
+        }
         if (attempt < MAX_SLUG_ATTEMPTS) {
           taken.add(fields.slug)
           continue

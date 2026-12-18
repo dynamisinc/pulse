@@ -115,6 +115,26 @@ describe('newsroom choice', () => {
     expect(newsroomFor([WIRE, room(low, 0), room(high, 1)], 'p1')?.id).toBe(low)
   })
 
+  it('reverses the little-endian groups 1-3 like SQL Server (checked on LocalDB)', () => {
+    const tail = '0000-0000-000000000000'
+    const before = (a: string, b: string) => guidSqlSortKey(a) < guidSqlSortKey(b)
+    // Differ only in group 1.
+    expect(before(`01000000-0000-${tail}`, `00000001-0000-${tail}`)).toBe(true)
+    // Only in group 2.
+    expect(before('00000000-0100-0000-0000-000000000000', '00000000-0001-0000-0000-000000000000'))
+      .toBe(true)
+    // Only in group 3.
+    expect(before('00000000-0000-0100-0000-000000000000', '00000000-0000-0001-0000-000000000000'))
+      .toBe(true)
+    // Not a Guid: its lowercased text.
+    expect(guidSqlSortKey('Mock-Room')).toBe('mock-room')
+  })
+
+  it('prefers an enabled newsroom over a switched-off one when finding an existing one', () => {
+    const list = [WIRE, room('off', 0, false), room('on', 5)]
+    expect(existingNewsroom(list, 'p1')?.id).toBe('on')
+  })
+
   it('knows a switched-off newsroom, and finds an existing one of any state', () => {
     const off = [WIRE, room('x', 0, false)]
     expect(newsroomFor(off, 'p1')).toBeUndefined()

@@ -149,6 +149,49 @@ describe('a form that is gone before the await ends (W-1)', () => {
   }, 10_000)
 })
 
+describe('a finished await while the form is locked (W-4)', () => {
+  // An open Publish dialog freezes the form (the shell holds the draft).
+  async function openPublishDialog() {
+    fireEvent.click(screen.getByTestId('action-publish'))
+    await screen.findByTestId('publish-dialog')
+  }
+
+  it('says so when a PDF upload ends after the form was locked', async () => {
+    const { outlets, item } = await setup()
+    const upload = deferred<unknown>()
+    gate.upload = () => upload.promise
+    await renderEditorView({ item, outlets })
+    await screen.findByTestId('release-editor')
+    await waitFor(() => expect(orgSelect().disabled).toBe(false))
+    fireEvent.change(screen.getByTestId('release-pdf-input'), {
+      target: { files: [new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })] },
+    })
+    await openPublishDialog()
+    await act(async () => { upload.resolve({ mediaId: 'm2', fileName: 'p.pdf', sizeBytes: 4, url: '' }) })
+    expect((await screen.findByTestId('release-pdf-error')).textContent).toMatch(/locked/)
+  })
+
+  it('says the newsroom was created when the form was locked before it finished', async () => {
+    const { outlets, bare, item } = await setup()
+    const create = deferred<unknown>()
+    gate.create = () => create.promise
+    await renderEditorView({ item, outlets })
+    await screen.findByTestId('release-editor')
+    await waitFor(() => expect(within(orgSelect()).getAllByRole('option').length).toBeGreaterThan(1))
+    fireEvent.change(screen.getByTestId('release-newsroom-org'), { target: { value: bare.id } })
+    fireEvent.click(screen.getByTestId('release-newsroom-button'))
+    await openPublishDialog()
+    const room = mockCreateOutlet({
+      slug: 'locked-room', name: bare.displayName,
+      parentOutletId: outlets.find(o => o.channelId === 'press' && o.parentOutletId === null)?.id ?? null,
+      pairedPersonaId: bare.id, skinKey: 'wire-room',
+    })
+    await act(async () => { create.resolve(room) })
+    expect((await screen.findByTestId('release-newsroom-error')).textContent)
+      .toMatch(/was created.*choose the organization again/i)
+  })
+})
+
 describe('a reopened org without a newsroom (W-3) and the re-file notice (S-1)', () => {
   it('offers to create a newsroom for the CURRENT org', async () => {
     const { outlets, a, bare } = await setup()

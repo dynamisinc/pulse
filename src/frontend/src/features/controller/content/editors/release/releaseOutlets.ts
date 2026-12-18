@@ -12,19 +12,39 @@
 import { WIRE_ROOM_SLUG } from '@/features/press/contract'
 import type { StaffOutletDto } from '../../types'
 
-/**
- * A Guid's SQL Server sort key. `uniqueidentifier` does NOT sort like its text: the last group is
- * the most significant, then the fourth, third, second and first. The server's tie-break
- * (`OrderBy(SortOrder).ThenBy(Id)` in `ReleaseKindDescriptor`) runs in SQL, so the client picks the
- * same newsroom only by using this key. A non-Guid id (the mock's) falls back to its text.
- */
-export function guidSqlSortKey(id: string): string {
-  const parts = id.toLowerCase().split('-')
-  if (parts.length !== 5) return id.toLowerCase()
-  const [g1, g2, g3, g4, g5] = parts
-  return `${g5}${g4}${g3}${g2}${g1}`
+const GUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Reverses the hex byte pairs of a group ("0100" becomes "0001"). */
+function swapBytes(group: string): string {
+  return (group.match(/../g) ?? []).reverse().join('')
 }
 
+/**
+ * A Guid's SQL Server sort key. `uniqueidentifier` does NOT sort like its text. The last group is
+ * the most significant, then the fourth; the first three groups are stored little-endian, so each
+ * of those compares with its byte pairs reversed (checked on LocalDB: `01000000-0000-...` sorts
+ * BEFORE `00000001-0000-...`). The server's tie-break (`OrderBy(SortOrder).ThenBy(Id)` in
+ * `ReleaseKindDescriptor`) runs in SQL, so the client picks the same newsroom only by using this
+ * key, compared with plain `<` (never `localeCompare`). A non-Guid id (the mock's) falls back to
+ * its lowercased text.
+ */
+export function guidSqlSortKey(id: string): string {
+  const lower = id.toLowerCase()
+  if (!GUID_SHAPE.test(lower)) return lower
+  const [g1, g2, g3, g4, g5] = lower.split('-') as [string, string, string, string, string]
+  return `${g5}${g4}${swapBytes(g3)}${swapBytes(g2)}${swapBytes(g1)}`
+}
+
+/** Plain code-unit comparison of two sort keys. */
+function compareKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * The Wire Room as the client finds it. The client ALSO requires `parentOutletId === null`; the
+ * server (`ReleaseKindDescriptor`) checks only the press channel and the slug. The slug is unique
+ * per channel, so the two agree on real data; this is the stricter reading.
+ */
 function wireRoomOf(outlets: readonly StaffOutletDto[]): StaffOutletDto | undefined {
   return outlets.find(
     outlet => outlet.channelId === 'press' && outlet.slug === WIRE_ROOM_SLUG && outlet.parentOutletId === null,
@@ -54,7 +74,7 @@ export function newsroomFor(
   return pressChildrenOf(outlets, orgPersonaId)
     .filter(outlet => outlet.enabled)
     .sort((a, b) => a.sortOrder - b.sortOrder
-      || guidSqlSortKey(a.id).localeCompare(guidSqlSortKey(b.id)))[0]
+      || compareKeys(guidSqlSortKey(a.id), guidSqlSortKey(b.id)))[0]
 }
 
 /**
@@ -69,12 +89,15 @@ export function hasDisabledNewsroom(
   return children.length > 0 && !children.some(outlet => outlet.enabled)
 }
 
-/** An existing press child of The Wire Room paired with the org (enabled or not), if any. */
+/**
+ * An existing press child of The Wire Room paired with the org: an ENABLED one first (the
+ * server's order), else a switched-off one. The caller must check `enabled` before using it.
+ */
 export function existingNewsroom(
   outlets: readonly StaffOutletDto[],
   orgPersonaId: string,
 ): StaffOutletDto | undefined {
-  return pressChildrenOf(outlets, orgPersonaId)[0]
+  return newsroomFor(outlets, orgPersonaId) ?? pressChildrenOf(outlets, orgPersonaId)[0]
 }
 
 /** How a draft's outlet relates to its org's newsroom. */

@@ -161,6 +161,7 @@ function ReleaseForm(props: ContentKindEditorProps) {
     if (room === undefined) return
     commit({ orgPersonaId })
     onOutletChange?.(room)
+    setRefiledTo(null)
   }
 
   const [creating, setCreating] = useState(false)
@@ -175,7 +176,14 @@ function ReleaseForm(props: ContentKindEditorProps) {
       const room = await createNewsroom(org, outlets)
       await queryClient.invalidateQueries({ queryKey: contentKeys.outlets(exerciseId) })
       // The newsroom exists either way; only the form's own write is skipped when it is gone.
-      if (!mountedRef.current || !editableRef.current) return
+      if (!mountedRef.current) return
+      if (!editableRef.current) {
+        setCreateError(
+          `The newsroom for ${org.displayName} was created, but the form was locked before it `
+          + 'finished. Choose the organization again.',
+        )
+        return
+      }
       setOrgToCreate('')
       chooseOrg(org.id, room.id)
     } catch (error) {
@@ -201,7 +209,11 @@ function ReleaseForm(props: ContentKindEditorProps) {
     setUploading(true)
     try {
       const asset = await uploadReleaseDocument(file)
-      if (!mountedRef.current || !editableRef.current) return
+      if (!mountedRef.current) return
+      if (!editableRef.current) {
+        setUploadError('The form was locked before the upload finished. Attach the PDF again.')
+        return
+      }
       commit({
         document: { mediaId: asset.mediaId, fileName: asset.fileName, sizeBytes: asset.sizeBytes },
       })
@@ -404,18 +416,19 @@ function ReleaseForm(props: ContentKindEditorProps) {
               disabled={creating || orgToCreate === ''}
               onClick={() => void createFor()}
             />
-            {createError !== null ? (
-              <Box
-                role="alert"
-                data-testid="release-newsroom-error"
-                sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 13, color: 'error.main' }}
-              >
-                <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
-                {createError}
-              </Box>
-            ) : null}
           </Box>
         ) : null}
+        {createError !== null ? (
+          <Box
+            role="alert"
+            data-testid="release-newsroom-error"
+            sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', fontSize: 13, color: 'error.main' }}
+          >
+            <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+            {createError}
+          </Box>
+        ) : null}
+
       </Box>
 
       <CobraTextField
