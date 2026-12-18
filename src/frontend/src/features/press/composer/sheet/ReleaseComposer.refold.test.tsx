@@ -26,6 +26,7 @@ vi.mock('@/core/auth/tokenStore', async importOriginal => ({
   ...(await importOriginal<typeof import('@/core/auth/tokenStore')>()),
   getSessionMarker: () => markers.session,
   getPageSessionMarker: () => markers.page,
+  isPageIdentityCurrent: () => markers.session === markers.page,
 }))
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -87,9 +88,14 @@ describe('CR-001: autosave is bound to the identity the page signed in as', () =
     await userEvent.type(headline(), '?')
     await waitFor(() => expect(status().textContent).toMatch(/signed in as someone else/))
     expect(put.mock.calls.length).toBe(sent)
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    // A Retry could never succeed here: the status offers Reload, and says only "Not saved".
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(status().textContent).not.toMatch(/retry/i)
+    await userEvent.type(headline(), 'more')
+    await new Promise(resolve => setTimeout(resolve, 60))
     expect(put.mock.calls.length).toBe(sent)
-    expect(headline().value).toMatch(/\?$/)
+    expect(headline().value).toMatch(/\?more$/)
   })
 
   it('does not hold up the identity reload with a leave prompt (and still prompts otherwise)', async () => {
@@ -137,7 +143,7 @@ describe('W-3: the organization cannot change during or after the first save', (
         ...MOCK_RETURNED_RELEASE_AUTHOR,
         id: 'rel-1',
         state: 'draft',
-        orgPersonaId: MOCK_KESTREL_ORG.personaId,
+        orgPersonaId: MOCK_HARBOR_ORG.personaId,
         headline: 'x',
         version: 1,
       }))
@@ -146,7 +152,7 @@ describe('W-3: the organization cannot change during or after the first save', (
       ...MOCK_RETURNED_RELEASE_AUTHOR,
       id: 'rel-1',
       state: 'draft',
-      orgPersonaId: MOCK_KESTREL_ORG.personaId,
+      orgPersonaId: MOCK_HARBOR_ORG.personaId,
       headline: 'xy',
       version: 2,
     }))
@@ -160,44 +166,123 @@ describe('W-3: the organization cannot change during or after the first save', (
     await userEvent.type(headline(), 'y')
     await waitFor(() => expect(put).toHaveBeenCalled())
     const sentBody = put.mock.calls[0]?.[1] as { orgPersonaId: string }
-    expect(sentBody.orgPersonaId).toBe(MOCK_KESTREL_ORG.personaId)
-    expect(screen.getByRole('heading', { name: 'Kestrel County EM' })).toBeTruthy()
+    // The server's org wins: the PUT carries it and the sheet snapped back to it.
+    expect(sentBody.orgPersonaId).toBe(MOCK_HARBOR_ORG.personaId)
+    expect(screen.getByRole('heading', { name: 'Harbor Point Fire Rescue' })).toBeTruthy()
   })
 })
 
+const GUID = '3f2b8c1e-5d4a-4b7e-9c10-0a1b2c3d4e5f'
+
 describe('story 04: a create that committed but could not be read back', () => {
-  const stored = {
-    ...MOCK_RETURNED_RELEASE_AUTHOR, id: 'rel-77', state: 'draft' as const, version: 2,
+  const copy = {
+    ...MOCK_RETURNED_RELEASE_AUTHOR,
+    id: GUID,
+    state: 'draft' as const,
+    orgPersonaId: MOCK_KESTREL_ORG.personaId,
+    headline: 'x',
+    version: 2,
+  }
+  const committed500 = () => failure(500, { title: 'Internal Server Error', status: 500, id: GUID })
+
+  /** Real mock adapter for everything except the release routes, which answer `copy` or fail. */
+  function stubReleaseReads(readable: boolean) {
+    const realGet = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (String(url).includes('/press/releases/')) {
+        return readable ? Promise.resolve(reply(copy)) : Promise.reject(failure(500))
+      }
+      return realGet(url, config)
+    })
   }
 
-  it('adopts the id from the 500 body, never POSTs again, and continues with PUT', async () => {
-    const created: string[] = []
-    const post = vi.spyOn(api, 'post').mockRejectedValue(
-      failure(500, { title: 'Internal Server Error', status: 500, id: 'rel-77' }),
+  async function mountRouted(entries: string[]) {
+    const router = createMemoryRouter([
+      { path: '/press/*', element: <PressChannel options={{ compose: { debounceMs: 15 } }} /> },
+    ], { initialEntries: entries })
+    render(
+      <QueryClientProvider client={newClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
     )
-    vi.spyOn(api, 'get').mockRejectedValue(failure(500))
-    const put = vi.spyOn(api, 'put').mockResolvedValue(reply(stored))
-    mount({ onCreated: id => created.push(id) })
-    await userEvent.type(headline(), 'x')
-    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+    return router
+  }
+
+  it('re-read fails: no PUT, no re-POST, a Reload action, and the address already follows the id', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue(committed500())
+    stubReleaseReads(false)
+    const put = vi.spyOn(api, 'put')
+    const router = await mountRouted(['/press/compose'])
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'x')
+    await waitFor(() => expect(status().textContent).toMatch(/saved, but it could not be loaded/))
+    expect(status().textContent).toMatch(/Reload to keep editing/)
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(router.state.location.pathname).toBe(`/press/compose/${GUID}`)
     await userEvent.type(headline(), 'yz')
-    await waitFor(() => expect(put.mock.calls.length).toBeGreaterThan(1))
+    await new Promise(resolve => setTimeout(resolve, 80))
     expect(post).toHaveBeenCalledTimes(1)
-    expect(String(put.mock.calls[0]?.[0])).toMatch(/\/press\/releases\/rel-77$/)
-    expect(created).toEqual(['rel-77'])
+    expect(put).not.toHaveBeenCalled()
   })
 
-  it('reads the id from the Location header when the body has none', async () => {
+  it('re-read works and nothing was typed since: the copy is the sheet, no second write', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue(committed500())
+    stubReleaseReads(true)
+    const put = vi.spyOn(api, 'put')
+    const router = await mountRouted(['/press/compose'])
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'x')
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+    expect(router.state.location.pathname).toBe(`/press/compose/${GUID}`)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('re-read works and text was typed during the create: PUT at the copy\'s version', async () => {
+    let fail: (() => void) | null = null
+    const post = vi.spyOn(api, 'post').mockImplementation(() => new Promise((_resolve, reject) => {
+      fail = () => reject(committed500())
+    }))
+    stubReleaseReads(true)
+    const put = vi.spyOn(api, 'put').mockResolvedValue(reply({ ...copy, headline: 'xy', version: 3 }))
+    const router = await mountRouted(['/press/compose'])
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'x')
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    await userEvent.type(headline(), 'y')
+    await act(async () => { (fail as unknown as () => void)() })
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(String(put.mock.calls[0]?.[0])).toMatch(new RegExp(`/press/releases/${GUID}$`))
+    expect((put.mock.calls[0]?.[1] as { version: number }).version).toBe(2)
+    expect(router.state.location.pathname).toBe(`/press/compose/${GUID}`)
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the id from a well-formed Location header when the body has none', async () => {
     const post = vi.spyOn(api, 'post').mockRejectedValue(
-      failure(500, { title: 'Internal Server Error', status: 500 }, { location: '/api/press/releases/rel-77' }),
+      failure(500, { title: 'Internal Server Error' }, { location: `/api/press/releases/${GUID}` }),
     )
-    vi.spyOn(api, 'get').mockRejectedValue(failure(500))
-    const put = vi.spyOn(api, 'put').mockResolvedValue(reply(stored))
+    stubReleaseReads(true)
+    const router = await mountRouted(['/press/compose'])
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'x')
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/press/compose/${GUID}`))
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a body id that is not a Guid', { title: 'e', id: '../../admin' }, {}],
+    ['a malformed Location', { title: 'e' }, { location: '/api/press/releases/not-a-guid' }],
+    ['a Location with the wrong path', { title: 'e' }, { location: `/api/other/${GUID}` }],
+  ])('%s: the outcome is unknown, so it never re-POSTs and asks for a reload', async (_name, body, headers) => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue(failure(500, body, headers))
+    const put = vi.spyOn(api, 'put')
     mount()
     await userEvent.type(headline(), 'x')
-    await waitFor(() => expect(put).toHaveBeenCalled())
+    await waitFor(() => expect(status().textContent).toMatch(/may have been saved/))
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    await userEvent.type(headline(), 'yz')
+    await new Promise(resolve => setTimeout(resolve, 80))
     expect(post).toHaveBeenCalledTimes(1)
-    expect(String(put.mock.calls[0]?.[0])).toMatch(/rel-77$/)
+    expect(put).not.toHaveBeenCalled()
   })
 
   it('a 500 with no id wrote nothing: the create may be retried', async () => {
@@ -206,8 +291,47 @@ describe('story 04: a create that committed but could not be read back', () => {
     mount()
     await userEvent.type(headline(), 'x')
     await waitFor(() => expect(status().textContent).toMatch(/Not saved/))
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     await userEvent.type(headline(), 'y')
     await waitFor(() => expect(post.mock.calls.length).toBeGreaterThanOrEqual(2))
+    expect(put).not.toHaveBeenCalled()
+  })
+})
+
+describe('re-review 2: uploads and organizations', () => {
+  it('W-1: an image upload sends nothing once another tab signed in as someone else', async () => {
+    markers.session = 'sess-a'
+    markers.page = 'sess-a'
+    mount()
+    markers.session = 'sess-b'
+    await userEvent.upload(
+      screen.getByTestId('image-input'),
+      new File([new Uint8Array(900)], 'm.png', { type: 'image/png' }),
+    )
+    expect((await screen.findByTestId('image-refusal')).textContent).toMatch(/signed in as someone else/)
+    expect(screen.queryByRole('textbox', { name: 'Description of image 1' })).toBeNull()
+  })
+
+  it('W-1: a PDF attach sends nothing either', async () => {
+    markers.session = 'sess-a'
+    markers.page = 'sess-a'
+    mount()
+    markers.session = 'sess-b'
+    await userEvent.upload(
+      screen.getByTestId('pdf-input'),
+      new File([new Uint8Array(900)], 'r.pdf', { type: 'application/pdf' }),
+    )
+    expect((await screen.findAllByText(/signed in as someone else/)).length).toBeGreaterThan(0)
+  })
+
+  it('S-7: a draft whose organization is not in the list says so instead of silently not saving', async () => {
+    const put = vi.spyOn(api, 'put')
+    const other = [MOCK_KESTREL_ORG, MOCK_HARBOR_ORG]
+      .filter(o => o.personaId !== MOCK_RETURNED_RELEASE_AUTHOR.orgPersonaId)
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR, orgs: other })
+    await userEvent.type(headline(), '!')
+    await waitFor(() => expect(status().textContent).toMatch(/can no longer release as/))
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
     expect(put).not.toHaveBeenCalled()
   })
 })
@@ -223,11 +347,14 @@ describe('W-5: copy that matches what happens', () => {
 
   it('a 429 with Retry-After says it will try again shortly (a timer really is armed)', async () => {
     const put = vi.spyOn(api, 'put')
-      .mockRejectedValueOnce(failure(429, null, { 'retry-after': '0' }))
+      .mockRejectedValueOnce(failure(429, null, { 'retry-after': '1' }))
       .mockResolvedValue(reply({ ...MOCK_RETURNED_RELEASE_AUTHOR, version: 9 }))
     mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
     await userEvent.type(headline(), '!')
-    await waitFor(() => expect(put.mock.calls.length).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(status().textContent).toMatch(/Trying again shortly/))
+    expect(put).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(put.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 3000 })
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
   })
 
   it('announces only the buttons the conflict prompt shows', async () => {
@@ -241,6 +368,20 @@ describe('W-5: copy that matches what happens', () => {
     expect(live).not.toMatch(/keep yours/i)
     await userEvent.click(screen.getByRole('button', { name: 'Try loading their version again' }))
     await waitFor(() => expect(screen.getByTestId('autosave-live').textContent).toMatch(/still could not/))
+  })
+
+  it('a reloaded copy that turns out to be locked is announced without Keep mine', async () => {
+    vi.spyOn(api, 'put').mockRejectedValueOnce(failure(409, { title: 'Conflict' }))
+    const get = vi.spyOn(api, 'get').mockRejectedValue(failure(500))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(headline(), '!')
+    await screen.findByTestId('conflict-prompt')
+    get.mockResolvedValue(reply({ ...MOCK_RETURNED_RELEASE_AUTHOR, state: 'published', version: 9 }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try loading their version again' }))
+    await waitFor(() => expect(screen.getByTestId('autosave-live').textContent)
+      .toMatch(/can no longer be edited here/))
+    expect(screen.getByTestId('autosave-live').textContent).not.toMatch(/Keep mine/)
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull()
   })
 
   it('announces a locked copy without naming Keep mine', async () => {
@@ -368,12 +509,21 @@ describe('W-1 / W-6: the leave guard', () => {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Headline' }), 'x')
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/press\/compose\/.+/))
     expect(document.activeElement).toBe(headline())
-    await act(async () => { await router.navigate('/press/compose/other') })
-    await screen.findByRole('textbox', { name: 'Headline' }).catch(() => null)
+    const adoptedPath = router.state.location.pathname
+    // Another release (its read is stubbed), then Back onto the adopted entry.
+    const realGet = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => (
+      String(url).includes('/press/releases/')
+        ? Promise.resolve(reply({ ...MOCK_RETURNED_RELEASE_AUTHOR, id: 'other-1' }))
+        : realGet(url, config)
+    ))
+    await act(async () => { await router.navigate('/press/compose/other-1') })
+    await waitFor(() => expect(headline().value).toBe(MOCK_RETURNED_RELEASE_AUTHOR.headline))
     await act(async () => { await router.navigate(-1) })
+    await waitFor(() => expect(router.state.location.pathname).toBe(adoptedPath))
     await waitFor(
-      () => expect(router.state.location.pathname).toMatch(/^\/press\/compose\/(?!other)/),
+      () => expect(document.activeElement?.tagName).toMatch(/^H[1-6]$/),
+      { timeout: 1500 },
     )
-    await waitFor(() => expect(document.activeElement?.tagName).toMatch(/^H[1-6]$/))
   })
 })

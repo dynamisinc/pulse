@@ -24,8 +24,12 @@ export function isAdoptionOfOwnDraft(
   currentPath: string,
   next: { pathname: string, state: unknown },
 ): boolean {
+  const trim = (path: string) => path.replace(/\/+$/, '')
+  const compose = composePath(null)
+  const target = trim(next.pathname)
   return historyAction === 'REPLACE'
-    && currentPath === composePath(null)
-    && next.pathname.startsWith(`${composePath(null)}/`)
+    && trim(currentPath) === compose
+    && target.startsWith(`${compose}/`)
+    && target.length > compose.length + 1
     && isAdoptedDraft(next.state)
 }

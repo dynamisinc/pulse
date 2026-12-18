@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError } from 'axios'
 import { api } from '@/core/services/api'
 import { MOCK_RETURNED_RELEASE_AUTHOR } from '../mocks'
-import { ReleaseConflictError } from './pressErrors'
+import { ReleaseConflictError, readCreateFailure } from './pressErrors'
 import { updateRelease } from './pressApi'
 import type { ReleaseWriteBody } from './pressWriteBody'
 
@@ -56,5 +56,31 @@ describe('a 409 carries the current release', () => {
       .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ReleaseConflictError)
     expect((error as ReleaseConflictError).current?.id).toBe(MOCK_RETURNED_RELEASE_AUTHOR.id)
+  })
+})
+
+describe('readCreateFailure (story 04: a 500 on create)', () => {
+  const G = '3f2b8c1e-5d4a-4b7e-9c10-0a1b2c3d4e5f'
+  const err = (data: unknown, headers: Record<string, string> = {}, status = 500) =>
+    ({ response: { status, data, headers } })
+
+  it('takes a Guid id from the body, else from a well-formed Location', () => {
+    expect(readCreateFailure(err({ id: G }))).toEqual({ id: G, unknown: false })
+    expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}` })).id).toBe(G)
+    expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}/` })).id).toBe(G)
+    expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}?x=1` })).id).toBe(G)
+  })
+
+  it('an id or Location that is present but unusable is "unknown", never an id', () => {
+    expect(readCreateFailure(err({ id: 'abc' }))).toEqual({ id: null, unknown: true })
+    expect(readCreateFailure(err({ id: `${G}/../x` }))).toEqual({ id: null, unknown: true })
+    expect(readCreateFailure(err({}, { location: '/api/press/releases/not-a-guid' })).unknown).toBe(true)
+    expect(readCreateFailure(err({}, { location: `/api/other/${G}` })).unknown).toBe(true)
+    expect(readCreateFailure(err({}, { location: `/api/press/releases/${G}/extra` })).unknown).toBe(true)
+  })
+
+  it('a 500 naming nothing, or any other status, is none', () => {
+    expect(readCreateFailure(err({ title: 'x' }))).toEqual({ id: null, unknown: false })
+    expect(readCreateFailure(err({ id: G }, {}, 503))).toEqual({ id: null, unknown: false })
   })
 })

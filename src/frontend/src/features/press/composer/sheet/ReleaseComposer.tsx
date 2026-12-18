@@ -200,6 +200,8 @@ export function ReleaseComposer({
       announceSave(autosaveText('saved', savedTime))
     } else if (autosave.state === 'error') {
       announceSave(`Not saved. ${autosave.note ?? 'Your text is kept. Choose Retry.'}`)
+    } else if (autosave.state === 'reload') {
+      announceSave(`Not saved. ${autosave.note ?? 'Reload to continue.'}`)
     } else if (autosave.state === 'rejected') {
       announceSave(`Not saved. ${autosave.note ?? ''}`.trim())
     } else if (autosave.state === 'conflict') {
@@ -225,11 +227,14 @@ export function ReleaseComposer({
   }, [markDirty])
 
   const reloadTheirs = async () => {
-    const ok = await autosave.reloadConflict()
+    const copy = await autosave.reloadConflict()
+    // Name only the buttons the prompt will now show.
     announceSave(
-      ok
-        ? 'Their version loaded. Choose Load their version or Keep mine.'
-        : 'Their version still could not be loaded. Try again in a moment.',
+      copy === null
+        ? 'Their version still could not be loaded. Try again in a moment.'
+        : isEditableState(copy.state)
+          ? 'Their version loaded. Choose Load their version or Keep mine.'
+          : 'Their version loaded. It can no longer be edited here. Choose Load their version.',
     )
   }
 

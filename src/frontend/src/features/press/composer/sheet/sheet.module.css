@@ -655,13 +655,27 @@ button.releasingAs {
 
 .autosave {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 0.75rem;
   font-weight: 600;
 }
 
+.autosaveLabel {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* A long note wraps on a line of its own, below the label and the button. */
+.autosaveNote {
+  flex-basis: 100%;
+  font-weight: 400;
+}
+
 .retry {
+  flex-shrink: 0;
+  white-space: nowrap;
   min-height: 36px;
   padding: 0 10px;
   border: 1px solid currentColor;

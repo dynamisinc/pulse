@@ -18,6 +18,8 @@
  * World: participant. CSS Module, FontAwesome, no COBRA, no MUI.
  */
 
+import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
+import { IDENTITY_CHANGED_NOTE } from './identityNote'
 import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faImage, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -58,6 +60,12 @@ export function ImageAttach({ images, onChange, onAnnounce, disabled = false }: 
         setRefusal(message)
         onAnnounce(message)
         continue
+      }
+      // Another tab signed in as someone else: an upload would carry that identity's token.
+      if (!isPageIdentityCurrent()) {
+        setRefusal(IDENTITY_CHANGED_NOTE)
+        onAnnounce(IDENTITY_CHANGED_NOTE)
+        break
       }
       setBusy(true)
       onAnnounce(`Uploading ${file.name}.`)

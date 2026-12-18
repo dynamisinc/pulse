@@ -24,6 +24,7 @@ export {
   saveRejectionText,
   transientSaveText,
   ReleaseCommittedError,
+  ReleaseCommitUnknownError,
   ReleaseConflictError,
   statusOf,
 } from './pressErrors'

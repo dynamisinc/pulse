@@ -30,7 +30,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { scenarioNow } from '@/core/clock'
-import { getPageSessionMarker, getSessionMarker } from '@/core/auth/tokenStore'
+import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
+import { IDENTITY_CHANGED_NOTE } from './identityNote'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import {
   fetchRelease,
@@ -38,6 +39,7 @@ import {
   ReleaseConflictError,
   PressApiError,
   ReleaseCommittedError,
+  ReleaseCommitUnknownError,
   saveRejectionText,
   transientSaveText,
   useSaveRelease,
@@ -51,19 +53,22 @@ import {
   type DraftFields,
 } from './draftModel'
 
-export type AutosaveState = 'idle' | 'saving' | 'saved' | 'error' | 'rejected' | 'conflict'
+/**
+ * `reload`: nothing more can be saved from this page and a Retry cannot help (another tab signed
+ * in as someone else, a create whose outcome is unknown or unreadable, an organization this
+ * person can no longer release as). The status offers Reload, not Retry.
+ */
+export type AutosaveState =
+  'idle' | 'saving' | 'saved' | 'error' | 'rejected' | 'conflict' | 'reload'
 
 export const AUTOSAVE_DEBOUNCE_MS = 1200
 
-/** Shown when another tab signed in as someone else: nothing is sent under the other identity. */
-export const IDENTITY_CHANGED_NOTE
-  = 'You signed in as someone else in another tab, so nothing more is saved from this page. '
-  + 'Reload to continue.'
-
-/** The sign-in this page started under is no longer the stored one (see crossTabSessionSync). */
-function identityChanged(): boolean {
-  return getSessionMarker() !== getPageSessionMarker()
-}
+const NO_ORG_NOTE
+  = 'This draft belongs to an organization you can no longer release as. Reload to continue.'
+const COMMIT_UNKNOWN_NOTE
+  = 'The draft may have been saved. Reload to check before you keep editing.'
+const COMMITTED_UNREADABLE_NOTE
+  = 'Your draft was saved, but it could not be loaded. Reload to keep editing.'
 
 export interface FlushResult {
   /** `false` when a failure or a conflict stopped the save. */
@@ -107,7 +112,7 @@ export interface UseReleaseAutosaveResult {
   retry(): Promise<FlushResult>
   keepMine(): Promise<FlushResult>
   /** After a 409 whose copy could not be read: fetches the server's copy again. */
-  reloadConflict(): Promise<boolean>
+  reloadConflict(): Promise<ReleaseAuthorDto | null>
   /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
   takeTheirs(): ReleaseAuthorDto | null
   adoptRelease(release: ReleaseAuthorDto): void
@@ -157,7 +162,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   )
 
   const isClean = useCallback(
-    () => !['conflict', 'error', 'rejected'].includes(stateRef.current),
+    () => !['conflict', 'error', 'rejected', 'reload'].includes(stateRef.current),
     [],
   )
 
@@ -193,15 +198,23 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         : undefined
       // A blank sheet is never CREATED; once the draft exists every edit saves, clearing included.
       const blankNew = idRef.current === null && snapshot !== null && !isMeaningful(snapshot)
+      if (snapshot !== null && org === undefined && !blankNew) {
+        // The draft's organization is not one this person can release as (any more): saving
+        // would silently stop. Say so.
+        setNote(NO_ORG_NOTE)
+        setUnsaved(true)
+        setState('reload')
+        return result(false)
+      }
       if (snapshot === null || org === undefined || blankNew) {
         dirtyRef.current = false
         break
       }
       // Another tab signed in as someone else: this page must not write under that token.
-      if (identityChanged()) {
+      if (!isPageIdentityCurrent()) {
         setNote(IDENTITY_CHANGED_NOTE)
         setUnsaved(true)
-        setState('error')
+        setState('reload')
         return result(false)
       }
       dirtyRef.current = false
@@ -240,20 +253,41 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         dirtyRef.current = true
         setUnsaved(true)
         setCreating(false)
+        if (failure instanceof ReleaseCommitUnknownError) {
+          // The 500 named an id we cannot use: the draft may exist. Never POST again on our own.
+          dirtyRef.current = false
+          setUnsaved(false)
+          setNote(COMMIT_UNKNOWN_NOTE)
+          setState('reload')
+          return result(false)
+        }
         if (failure instanceof ReleaseCommittedError) {
-          // The create COMMITTED (story 04): the draft exists, so never POST again. Adopt its id,
-          // take its copy if it can be read now, else carry on with PUT at version 1 (a 409 then
-          // brings the copy through the usual conflict prompt).
+          // The create COMMITTED (story 04): the draft exists, so never POST again. Adopt its id
+          // and the address, then re-read it. Its version is the server's to say (a create with a
+          // PDF is already past 1), so a failed re-read stops here for a reload; it never guesses.
           idRef.current = failure.id
           orgLockRef.current = snapshot.orgPersonaId
           setLockedOrg(snapshot.orgPersonaId)
-          const copy = await fetchRelease(failure.id).catch(() => null)
-          versionRef.current = copy?.version ?? 1
-          if (copy !== null) {
-            releaseRef.current = copy
-            setRelease(copy)
-          }
           if (mountedRef.current) optionsRef.current.onCreated?.(failure.id)
+          const copy = await fetchRelease(failure.id).catch(() => null)
+          if (copy === null) {
+            dirtyRef.current = false
+            setUnsaved(false)
+            setNote(COMMITTED_UNREADABLE_NOTE)
+            setState('reload')
+            return result(false)
+          }
+          versionRef.current = copy.version
+          releaseRef.current = copy
+          setRelease(copy)
+          if (fieldsRef.current === snapshot) {
+            // Nothing was typed since the POST: the server's copy IS the sheet. No second write.
+            dirtyRef.current = false
+            setUnsaved(false)
+            setSavedAt(copy.updatedScenarioTime ?? scenarioNow().toISOString())
+            setState('saved')
+            return result(true)
+          }
           continue
         }
         if (failure instanceof ReleaseConflictError) {
@@ -298,7 +332,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     // Re-check after every await: another caller may have started the next save meanwhile, and
     // returning before it lands would hand story 08 a release with a stale version.
     while (chainRef.current !== null) await chainRef.current
-    if (!dirtyRef.current || stateRef.current === 'conflict') {
+    if (!dirtyRef.current || stateRef.current === 'conflict' || stateRef.current === 'reload') {
       return result(isClean())
     }
     // A refused body is not re-sent by a blur or an unmount: only an explicit Retry sends it.
@@ -316,7 +350,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   const markDirty = useCallback((fields: DraftFields) => {
     fieldsRef.current = fields
     dirtyRef.current = true
-    if (!isOpenForEdit() || stateRef.current === 'conflict') return
+    if (!isOpenForEdit() || stateRef.current === 'conflict' || stateRef.current === 'reload') return
     // A failed FIRST save followed by clearing the sheet to blank: nothing is left to save.
     if (
       idRef.current === null && !isMeaningful(fields) && chainRef.current === null
@@ -355,11 +389,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     return flush()
   }, [conflict, flush, result, setState])
 
-  const reloadConflict = useCallback(async (): Promise<boolean> => {
-    if (idRef.current === null) return false
+  const reloadConflict = useCallback(async (): Promise<ReleaseAuthorDto | null> => {
+    if (idRef.current === null) return null
     const current = await fetchRelease(idRef.current).catch(() => null)
     if (current !== null) setConflict(current)
-    return current !== null
+    return current
   }, [])
 
   const takeTheirs = useCallback((): ReleaseAuthorDto | null => {
@@ -406,10 +440,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   // pagehide save (a keepalive fetch was cut as a scope decision): the debounce, the unmount flush
   // and this warning are the nets; a hard close past the warning can lose one debounce window.
   useEffect(() => {
-    const unsaved = () => dirtyRef.current || !isClean()
+    // `reload` states hold nothing the server lacks unless something was typed since.
+    const unsaved = () => (stateRef.current === 'reload' ? dirtyRef.current : (dirtyRef.current || !isClean()))
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       // A changed identity reloads this tab on purpose (crossTabSessionSync): never hold it up.
-      if (identityChanged() || !unsaved()) return
+      if (!isPageIdentityCurrent() || !unsaved()) return
       event.preventDefault()
       event.returnValue = ''
     }

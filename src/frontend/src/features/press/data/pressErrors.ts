@@ -66,23 +66,50 @@ export class ReleaseCommittedError extends PressApiError {
   }
 }
 
-/** The new release's id from a 500 on create (`id` extension, else the `Location` header). */
-export function committedIdOf(error: unknown): string | null {
+/**
+ * A 500 on create that CARRIES an id (body) or a Location but not a usable one. Whether the draft
+ * was written is unknown, so the composer never POSTs again on its own: it asks for a reload.
+ */
+export class ReleaseCommitUnknownError extends PressApiError {
+  constructor() {
+    super('The draft may have been created.', 500)
+    this.name = 'ReleaseCommitUnknownError'
+  }
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const LOCATION_ID = /\/press\/releases\/([0-9a-fA-F-]{36})\/?(?:[?#]|$)/
+
+interface CreateFailure {
+  /** A valid new release id, when the 500 names one. */
+  readonly id: string | null
+  /** The 500 named an id or a Location, but not a usable one: committed state unknown. */
+  readonly unknown: boolean
+}
+
+/**
+ * Reads a 500 on create (story 04): a valid Guid `id` extension, else a Location header
+ * `/press/releases/{guid}`. An id or Location that is present but not valid is `unknown`; a 500
+ * that names neither wrote nothing and is retried like any server error. Never decoded: an id
+ * is a Guid or it is not one.
+ */
+export function readCreateFailure(error: unknown): CreateFailure {
   const response = (error as {
     response?: { status?: unknown, data?: unknown, headers?: Record<string, unknown> }
   } | null)?.response
-  if (response?.status !== 500) return null
+  const none: CreateFailure = { id: null, unknown: false }
+  if (response?.status !== 500) return none
   const data = response.data
-  const fromBody = typeof data === 'object' && data !== null
-    ? (data as { id?: unknown }).id
-    : undefined
-  if (typeof fromBody === 'string' && fromBody !== '') return fromBody
+  const record = typeof data === 'object' && data !== null ? (data as { id?: unknown }) : null
+  const bodyId = record?.id
+  if (typeof bodyId === 'string' && GUID.test(bodyId)) return { id: bodyId, unknown: false }
   const location = response.headers?.location
-  if (typeof location === 'string') {
-    const last = location.split('?')[0]?.replace(/\/+$/, '').split('/').pop()
-    if (last !== undefined && last !== '') return decodeURIComponent(last)
+  const hasLocation = typeof location === 'string' && location !== ''
+  if (hasLocation) {
+    const captured = LOCATION_ID.exec(location)?.[1]
+    if (captured !== undefined && GUID.test(captured)) return { id: captured, unknown: false }
   }
-  return null
+  return { id: null, unknown: (record !== null && 'id' in record) || hasLocation }
 }
 
 /** Why a PDF was refused (story 02): the composer shows `message`, never the raw error. */

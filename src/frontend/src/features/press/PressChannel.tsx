@@ -21,7 +21,7 @@ import { useLocation, useNavigationType } from 'react-router-dom'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { PressRouteView, type PressRouteViewProps } from './routes'
 import { OuterThemeRoot } from './skin/OuterThemeRoot'
-import { composePath, isAdoptedDraft } from './pages/composePath'
+import { isAdoptionOfOwnDraft } from './pages/composePath'
 import styles from './PressChannel.module.css'
 
 export interface PressChannelProps {
@@ -45,10 +45,7 @@ export function PressChannel({ options }: PressChannelProps) {
   const [track, setTrack] = useState({ path: pathname, prev: pathname })
   if (track.path !== pathname) setTrack({ path: pathname, prev: track.path })
   const settled = track.path === pathname
-  const adopted = navigationType === 'REPLACE'
-    && track.prev === composePath(null)
-    && pathname.startsWith(`${composePath(null)}/`)
-    && isAdoptedDraft(state)
+  const adopted = isAdoptionOfOwnDraft(navigationType, track.prev, { pathname, state })
   const [focusKey, setFocusKey] = useState(pathname)
   if (settled && !adopted && focusKey !== pathname) setFocusKey(pathname)
   useChannelSwitchFocus(scopeRef, focusKey)

@@ -36,6 +36,7 @@ import {
   isSessionScoped,
   clearActiveTokens,
   getPageSessionMarker,
+  isPageIdentityCurrent,
   getTokenGeneration,
   getSessionMarker,
   rotateTokens,
@@ -502,6 +503,19 @@ describe('tokenStore — the marker this PAGE signed in as (S-2)', () => {
 
     clearTokens()
     expect(getPageSessionMarker()).toBeNull()
+  })
+
+  it('isPageIdentityCurrent is true until another tab signs in as someone else or out', () => {
+    clearTokens()
+    expect(isPageIdentityCurrent()).toBe(true)
+    setTokens({ token: 'a', refreshToken: 'r' }, { persist: true })
+    expect(isPageIdentityCurrent()).toBe(true)
+    rotateTokens('r', { token: 'a2', refreshToken: 'r2' })
+    expect(isPageIdentityCurrent()).toBe(true)
+    localStorage.setItem(SESSION_MARKER_KEY, 'someone-else')
+    expect(isPageIdentityCurrent()).toBe(false)
+    localStorage.clear()
+    expect(isPageIdentityCurrent()).toBe(false)
   })
 
   it('a refresh rotation keeps it', () => {

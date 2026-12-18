@@ -33,11 +33,15 @@ export interface AutosaveStatusProps {
   /** Scenario-time ISO of the last save. */
   readonly savedAt: string | null
   readonly onRetry: () => void
+  /** The `reload` state's action (defaults to reloading the page). */
+  readonly onReload?: () => void
   /** Why a refused save was refused (state `rejected`). */
   readonly note?: string | null
 }
 
-export function AutosaveStatus({ state, savedAt, onRetry, note = null }: AutosaveStatusProps) {
+export function AutosaveStatus({
+  state, savedAt, onRetry, onReload = () => window.location.reload(), note = null,
+}: AutosaveStatusProps) {
   const savedTime = useSavedTime(savedAt)
   const icon = state === 'saving'
     ? faCircleNotch
@@ -49,14 +53,23 @@ export function AutosaveStatus({ state, savedAt, onRetry, note = null }: Autosav
   return (
     <span className={styles.autosave} data-testid="autosave-status" data-state={state}>
       <FontAwesomeIcon icon={icon} aria-hidden="true" />
-      <span>{autosaveText(state, savedTime)}</span>
-      {note !== null && (state === 'rejected' || state === 'error') ? <span>{`\u2014 ${note}`}</span> : null}
+      <span className={styles.autosaveLabel}>{autosaveText(state, savedTime)}</span>
       {state === 'error' || state === 'rejected'
         ? (
           <button type="button" className={styles.retry} onClick={onRetry}>
             Retry
           </button>
         )
+        : null}
+      {state === 'reload'
+        ? (
+          <button type="button" className={styles.retry} onClick={onReload}>
+            Reload
+          </button>
+        )
+        : null}
+      {note !== null && (state === 'rejected' || state === 'error' || state === 'reload')
+        ? <span className={styles.autosaveNote}>{note}</span>
         : null}
     </span>
   )

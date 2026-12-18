@@ -36,8 +36,9 @@ import {
   PressApiError,
   PressContractError,
   ReleaseCommittedError,
+  ReleaseCommitUnknownError,
   ReleaseConflictError,
-  committedIdOf,
+  readCreateFailure,
   retryAfterMsOf,
   statusOf,
   toDocumentError,
@@ -103,8 +104,9 @@ export async function createRelease(body: ReleaseWriteBody): Promise<ReleaseAuth
     const { data } = await api.post<unknown>('/press/releases', body, withPressMock())
     return readReleaseAuthorDto(data)
   } catch (error) {
-    const id = committedIdOf(error)
-    if (id !== null) throw new ReleaseCommittedError(id)
+    const created = readCreateFailure(error)
+    if (created.id !== null) throw new ReleaseCommittedError(created.id)
+    if (created.unknown) throw new ReleaseCommitUnknownError()
     return fail(error, 'The draft could not be saved.')
   }
 }

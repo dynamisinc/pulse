@@ -18,6 +18,8 @@
  * World: participant. CSS Module, FontAwesome, no COBRA, no MUI.
  */
 
+import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
+import { IDENTITY_CHANGED_NOTE } from './identityNote'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -53,6 +55,11 @@ export function PdfAttachment(
 
   const pick = useCallback((file: File) => {
     setRefusal(null)
+    if (!isPageIdentityCurrent()) {
+      setRefusal(IDENTITY_CHANGED_NOTE)
+      onAnnounce(IDENTITY_CHANGED_NOTE)
+      return
+    }
     setUploadingName(file.name)
     onAnnounce(`Attaching ${file.name}.`)
     upload.start(file).then(
