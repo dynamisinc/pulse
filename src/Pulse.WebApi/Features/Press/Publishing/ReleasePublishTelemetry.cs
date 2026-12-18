@@ -16,8 +16,10 @@ using Pulse.WebApi.Features.Press.Kind;
 /// <remarks>
 /// <para>
 /// <b>Keys</b> are exactly <see cref="PressTelemetry.Release"/>'s: <c>kind</c> (always <c>release</c>), <c>inputPath</c>,
-/// <c>crossPost</c> (the resolved options asked for a paired post), <c>embargoed</c> (it was <c>scheduled</c> before this
-/// publish), <c>approvalRequired</c> (the stored <c>payload.approval.required</c>, which story 06 owns; false when unset),
+/// <c>crossPost</c> (the resolved options asked for a paired post), <c>embargoed</c> (the EMBARGO released it: it was
+/// <c>scheduled</c> and the call left the options to the persisted schedule, as the F05 runner does), <c>embargoBrokenEarly</c>
+/// (it was <c>scheduled</c> and a human published it now, with options of their own, as story 05's publish verb always
+/// does), <c>approvalRequired</c> (the stored <c>payload.approval.required</c>, which story 06 owns; false when unset),
 /// <c>draftStartedScenarioTime</c> (the item's creation, scenario time), <c>draftToPublishSec</c> (scenario seconds from
 /// creation to this publish, never negative), <c>revisionCountAtPublish</c> and <c>orgPersonaId</c>.
 /// </para>
@@ -43,6 +45,7 @@ public static class ReleasePublishTelemetry
             return null;
         }
 
+        var wasScheduled = string.Equals(facts.PreviousStatus, ChannelVocabulary.StatusScheduled, StringComparison.Ordinal);
         var publishedAt = item.PublishedScenarioTime ?? item.CreatedScenarioTime;
         var draftToPublish = Math.Max(0, (long)Math.Floor((publishedAt - item.CreatedScenarioTime).TotalSeconds));
         var payload = new JsonObject
@@ -50,7 +53,8 @@ public static class ReleasePublishTelemetry
             ["kind"] = ChannelVocabulary.KindRelease,
             ["inputPath"] = release.InputPath,
             ["crossPost"] = facts.PairedPostRequested,
-            ["embargoed"] = string.Equals(facts.PreviousStatus, ChannelVocabulary.StatusScheduled, StringComparison.Ordinal),
+            ["embargoed"] = wasScheduled && !facts.OptionsFromCall,
+            ["embargoBrokenEarly"] = wasScheduled && facts.OptionsFromCall,
             ["approvalRequired"] = ReleasePayloadReader.StoredApproval(stored) ?? false,
             ["draftStartedScenarioTime"] = item.CreatedScenarioTime.ToString("o", CultureInfo.InvariantCulture),
             ["draftToPublishSec"] = draftToPublish,

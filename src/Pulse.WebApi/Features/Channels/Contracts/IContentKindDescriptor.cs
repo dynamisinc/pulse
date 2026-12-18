@@ -117,6 +117,13 @@ public sealed record PublishTelemetryFacts
 
     /// <summary>Whether the resolved publish options ask for a paired Social post.</summary>
     public required bool PairedPostRequested { get; init; }
+
+    /// <summary>
+    /// Whether the publish call supplied its own options (FC-7a step 1: a publish dialog or composer), rather than leaving
+    /// them to be resolved from the persisted schedule or the kind (the scheduled runner and inject fire pass none). Lets a
+    /// kind tell an embargo the runner released from a human publishing a scheduled item early (press-room story 05).
+    /// </summary>
+    public bool OptionsFromCall { get; init; }
 }
 
 /// <summary>What <see cref="IContentKindDescriptor.ValidatePayloadAsync"/> may read.</summary>

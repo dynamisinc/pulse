@@ -367,7 +367,10 @@ public sealed partial class ContentPublishService : IContentPublishService
         // the PC-5 payload); still the ONE event, in the same SaveChanges.
         var facts = new PublishTelemetryFacts
         {
-            Caller = caller, PreviousStatus = previousStatus, PairedPostRequested = resolved?.PairedPost is not null,
+            Caller = caller,
+            PreviousStatus = previousStatus,
+            PairedPostRequested = resolved?.PairedPost is not null,
+            OptionsFromCall = callOptions is not null,
         };
         if (descriptor.PublishTelemetryPayload(item, facts) is { } kindPayload)
         {

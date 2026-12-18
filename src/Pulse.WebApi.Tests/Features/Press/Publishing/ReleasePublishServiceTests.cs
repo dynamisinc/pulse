@@ -69,6 +69,7 @@ public sealed class ReleasePublishServiceTests
         payload["inputPath"]!.GetValue<string>().Should().Be(PressVocabulary.InputPathRich);
         payload["crossPost"]!.GetValue<bool>().Should().BeFalse();
         payload["embargoed"]!.GetValue<bool>().Should().BeFalse();
+        payload["embargoBrokenEarly"]!.GetValue<bool>().Should().BeFalse("a draft published now was never under embargo");
         payload["approvalRequired"]!.GetValue<bool>().Should().BeFalse();
         payload["orgPersonaId"]!.GetValue<string>().Should().Be(world.Org.ToString());
         payload["revisionCountAtPublish"]!.GetValue<int>().Should().Be(item.RevisionCount);
@@ -413,7 +414,8 @@ public sealed class ReleasePublishServiceTests
         var release = (await EventsForAsync(world, draft.Id)).Single(e => e.EventType == ContentTelemetry.PressRelease);
         release.Actor.ActingHumanId.Should().Be(OrgMate);
         var payload = JsonNode.Parse(release.Payload!)!;
-        payload["embargoed"]!.GetValue<bool>().Should().BeTrue();
+        payload["embargoed"]!.GetValue<bool>().Should().BeTrue("the embargo released it: the options came from the persisted schedule");
+        payload["embargoBrokenEarly"]!.GetValue<bool>().Should().BeFalse();
         payload["crossPost"]!.GetValue<bool>().Should().BeTrue();
     }
 
@@ -434,6 +436,27 @@ public sealed class ReleasePublishServiceTests
         world.Press.Funnel.PairedPoster?.Posts.Should().BeEmpty("absent crossPost means no post, whatever was stored");
     }
 
+    [Fact]
+    public async Task APublishNowOfAScheduledRelease_IsNotEmbargoed_ButBrokenEarly()
+    {
+        // Gate-1 S-1: embargoed means the embargo released it (the runner, options from the persisted schedule). A human
+        // publishing the scheduled release now broke the embargo early, whatever its scheduled time was.
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.CreateAsync();
+        var scheduled = (await ScheduleAsync(world, Author, draft.Id, Scheduled(draft.Version, FunnelHarness.ScenarioStart.AddHours(1))))
+            .Value!.Release;
+
+        (await PublishAsync(world, OrgMate, draft.Id, Confirmed(scheduled.Version) with { CrossPost = new() }))
+            .Outcome.Should().Be(ReleasePublishOutcome.Ok);
+
+        var release = (await EventsForAsync(world, draft.Id)).Should().ContainSingle(e => e.EventType == ContentTelemetry.PressRelease).Subject;
+        var payload = JsonNode.Parse(release.Payload!)!.AsObject();
+        payload.Select(p => p.Key).Should().BeEquivalentTo(PressTelemetry.Release.PayloadKeys);
+        payload["embargoed"]!.GetValue<bool>().Should().BeFalse("a human published it, not the embargo");
+        payload["embargoBrokenEarly"]!.GetValue<bool>().Should().BeTrue();
+        payload["crossPost"]!.GetValue<bool>().Should().BeTrue();
+    }
 
     // ---- cancel embargo (AC: Cancel embargo, D4-002 sign-off #2) ----
 
