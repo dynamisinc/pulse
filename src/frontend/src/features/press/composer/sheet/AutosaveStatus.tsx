@@ -34,10 +34,10 @@ export interface AutosaveStatusProps {
   readonly savedAt: string | null
   readonly onRetry: () => void
   /** Why a refused save was refused (state `rejected`). */
-  readonly rejection?: string | null
+  readonly note?: string | null
 }
 
-export function AutosaveStatus({ state, savedAt, onRetry, rejection = null }: AutosaveStatusProps) {
+export function AutosaveStatus({ state, savedAt, onRetry, note = null }: AutosaveStatusProps) {
   const savedTime = useSavedTime(savedAt)
   const icon = state === 'saving'
     ? faCircleNotch
@@ -50,7 +50,7 @@ export function AutosaveStatus({ state, savedAt, onRetry, rejection = null }: Au
     <span className={styles.autosave} data-testid="autosave-status" data-state={state}>
       <FontAwesomeIcon icon={icon} aria-hidden="true" />
       <span>{autosaveText(state, savedTime)}</span>
-      {state === 'rejected' && rejection !== null ? <span>{`\u2014 ${rejection}`}</span> : null}
+      {note !== null && (state === 'rejected' || state === 'error') ? <span>{`\u2014 ${note}`}</span> : null}
       {state === 'error' || state === 'rejected'
         ? (
           <button type="button" className={styles.retry} onClick={onRetry}>

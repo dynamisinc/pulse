@@ -10,6 +10,7 @@ import {
   headlineOnlyNote,
   isMeaningful,
   monogramOf,
+  NO_CONTACT,
   toWriteRequest,
 } from './draftModel'
 
@@ -76,6 +77,19 @@ describe('draftModel', () => {
       MOCK_HARBOR_ORG,
     )
     expect(changed).toEqual(['headline', 'body'])
+  })
+
+  it('S-1: an explicit "no contact" survives a reload instead of coming back as the org default', () => {
+    const cleared = { ...blankFields(MOCK_KESTREL_ORG), headline: 'H', contactOverride: NO_CONTACT }
+    expect(toWriteRequest(cleared, MOCK_KESTREL_ORG, 0).contact).toBeNull()
+    const saved = {
+      ...MOCK_RETURNED_RELEASE_AUTHOR,
+      orgPersonaId: MOCK_KESTREL_ORG.personaId,
+      payload: { ...MOCK_RETURNED_RELEASE_AUTHOR.payload, contact: null },
+    }
+    expect(fieldsFromRelease(saved, MOCK_KESTREL_ORG).contactOverride).toBe(NO_CONTACT)
+    // An org with no default: null contact is simply "follow the org" (nothing to follow).
+    expect(fieldsFromRelease(saved, MOCK_HARBOR_ORG).contactOverride).toBeNull()
   })
 
   it('small formatters', () => {

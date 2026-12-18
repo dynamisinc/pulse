@@ -28,14 +28,17 @@
  * World: participant. No UI.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { scenarioNow } from '@/core/clock'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import {
   fetchRelease,
   isSaveRejection,
   ReleaseConflictError,
+  PressApiError,
+  saveOnPageHide,
   saveRejectionText,
+  transientSaveText,
   useSaveRelease,
 } from '../../data'
 import {
@@ -77,14 +80,18 @@ export interface UseReleaseAutosaveResult {
    * save.
    */
   readonly release: ReleaseAuthorDto | null
-  /** Set while `state` is `rejected`: why the server refused the save, in readable words. */
-  readonly rejection: string | null
+  /** True while the sheet holds text the server does not (a failed save, even mid-retry). */
+  readonly unsaved: boolean
+  /** Why a save was refused (`rejected`) or is being retried (`error`), in readable words. */
+  readonly note: string | null
   /** Set while `state` is `conflict`: the server's current copy. */
   readonly conflict: ReleaseAuthorDto | null
   markDirty(fields: DraftFields): void
   flush(): Promise<FlushResult>
   retry(): Promise<FlushResult>
   keepMine(): Promise<FlushResult>
+  /** After a 409 whose copy could not be read: fetches the server's copy again. */
+  reloadConflict(): Promise<void>
   /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
   takeTheirs(): ReleaseAuthorDto | null
   adoptRelease(release: ReleaseAuthorDto): void
@@ -100,8 +107,12 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   )
   const [release, setRelease] = useState<ReleaseAuthorDto | null>(initialRelease)
   const [conflict, setConflict] = useState<ReleaseAuthorDto | null>(null)
-  const [rejection, setRejection] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  // True from a failed / refused / conflicting save until a save lands: the text on the sheet is
+  // NOT on the server, even while a retry is in flight (state `saving`). Drives the leave guard.
+  const [unsaved, setUnsaved] = useState(false)
   const mountedRef = useRef(true)
+  const retriedAfterRef = useRef(false)
 
   const stateRef = useRef<AutosaveState>('idle')
   const idRef = useRef<string | null>(initialRelease?.id ?? null)
@@ -112,6 +123,9 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const chainRef = useRef<Promise<FlushResult> | null>(null)
   const optionsRef = useRef({ orgs, onCreated })
+  const flushRef = useRef<() => Promise<FlushResult>>(
+    () => Promise.resolve({ ok: true, release: null, heldImageCount: 0 }),
+  )
 
   useEffect(() => {
     optionsRef.current = { orgs, onCreated }
@@ -161,7 +175,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
         break
       }
       dirtyRef.current = false
-      setRejection(null)
+      setNote(null)
       setState('saving')
       const creating = idRef.current === null
       try {
@@ -174,6 +188,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
             attachedAltOf(releaseRef.current),
           ),
         })
+        retriedAfterRef.current = false
+        setUnsaved(false)
         idRef.current = saved.id
         versionRef.current = saved.version
         releaseRef.current = saved
@@ -188,32 +204,48 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
       } catch (failure) {
         // The text stays on the sheet and stays dirty: retry (or the next edit) saves it again.
         dirtyRef.current = true
+        setUnsaved(true)
         if (failure instanceof ReleaseConflictError) {
           let current = failure.current
           if (current === null && idRef.current !== null) {
             current = await fetchRelease(idRef.current).catch(() => null)
           }
-          if (current !== null) {
-            setConflict(current)
-            setState('conflict')
-            return result(false)
-          }
+          // Even with no copy to show the version is stale: pause in `conflict` (the prompt offers
+          // to load it again) rather than PUT the same stale version on every retry.
+          setConflict(current)
+          setState('conflict')
+          return result(false)
         }
         if (isSaveRejection(failure)) {
-          setRejection(saveRejectionText(failure.status))
+          setNote(saveRejectionText(failure.status))
           setState('rejected')
           return result(false)
         }
+        const status = failure instanceof PressApiError ? failure.status : null
+        setNote(transientSaveText(status))
         setState('error')
+        // One timed retry when the server said when (Retry-After); after that, the next edit or
+        // an explicit Retry sends again.
+        const wait = failure instanceof PressApiError ? failure.retryAfterMs : null
+        if (wait !== null && !retriedAfterRef.current) {
+          retriedAfterRef.current = true
+          clearTimer()
+          timerRef.current = setTimeout(() => {
+            timerRef.current = null
+            void flushRef.current()
+          }, wait)
+        }
         return result(false)
       }
     }
     return result(isClean())
-  }, [isClean, isOpenForEdit, mutateAsync, result, setState])
+  }, [clearTimer, isClean, isOpenForEdit, mutateAsync, result, setState])
 
   const flush = useCallback(async (): Promise<FlushResult> => {
     clearTimer()
-    if (chainRef.current !== null) await chainRef.current
+    // Re-check after every await: another caller may have started the next save meanwhile, and
+    // returning before it lands would hand story 08 a release with a stale version.
+    while (chainRef.current !== null) await chainRef.current
     if (!dirtyRef.current || stateRef.current === 'conflict') {
       return result(isClean())
     }
@@ -254,11 +286,18 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     return flush()
   }, [conflict, flush, result, setState])
 
+  const reloadConflict = useCallback(async (): Promise<void> => {
+    if (idRef.current === null) return
+    const current = await fetchRelease(idRef.current).catch(() => null)
+    if (current !== null) setConflict(current)
+  }, [])
+
   const takeTheirs = useCallback((): ReleaseAuthorDto | null => {
     const current = conflict
     clearTimer()
     dirtyRef.current = false
     setConflict(null)
+    setUnsaved(false)
     if (current === null) return null
     versionRef.current = current.version
     releaseRef.current = current
@@ -278,7 +317,6 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
 
   // Best effort on the way out (a route change, a swap of draft): save what is pending. The save
   // still happens after unmount, but `mountedRef` keeps it from navigating the person back.
-  const flushRef = useRef(flush)
   useEffect(() => {
     flushRef.current = flush
   })
@@ -298,8 +336,18 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
       event.preventDefault()
       event.returnValue = ''
     }
+    // An XHR is cancelled by an unload, so the last save goes out as a keepalive fetch (best
+    // effort; the unload warning above is the net). Not while a save is already in flight.
     const onPageHide = () => {
-      if (dirtyRef.current) void flushRef.current()
+      const snapshot = fieldsRef.current
+      if (!dirtyRef.current || snapshot === null || chainRef.current !== null) return
+      if (!isOpenForEdit() || stateRef.current === 'conflict') return
+      const org = optionsRef.current.orgs.find(o => o.personaId === snapshot.orgPersonaId)
+      if (org === undefined || (idRef.current === null && !isMeaningful(snapshot))) return
+      saveOnPageHide(
+        idRef.current,
+        toWriteRequest(snapshot, org, versionRef.current, attachedAltOf(releaseRef.current)),
+      )
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     window.addEventListener('pagehide', onPageHide)
@@ -307,19 +355,24 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
       window.removeEventListener('beforeunload', onBeforeUnload)
       window.removeEventListener('pagehide', onPageHide)
     }
-  }, [isClean])
+  }, [isClean, isOpenForEdit])
 
-  return {
+  return useMemo(() => ({
     state,
     savedAt,
     release,
-    rejection,
+    unsaved,
+    note,
     conflict,
     markDirty,
     flush,
     retry: flush,
     keepMine,
+    reloadConflict,
     takeTheirs,
     adoptRelease,
-  }
+  }), [
+    state, savedAt, release, unsaved, note, conflict, markDirty, flush, keepMine, reloadConflict,
+    takeTheirs, adoptRelease,
+  ])
 }

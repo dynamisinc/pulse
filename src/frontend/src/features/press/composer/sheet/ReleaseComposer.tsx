@@ -36,7 +36,8 @@
  * World: participant. Skin scope + CSS Module, no COBRA, no MUI components.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { UNSAFE_DataRouterContext } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { OutletSkinScope } from '@/features/channels/skin'
@@ -46,6 +47,7 @@ import { autosaveText, useSavedTime } from './autosaveText'
 import { ReleasingAsChip } from './ReleasingAsChip'
 import { ReleaseSheet } from './ReleaseSheet'
 import { ScheduledChip } from './ScheduledChip'
+import { UnsavedGuard } from './UnsavedGuard'
 import {
   CHANGED_FIELD_LABEL,
   blankFields,
@@ -154,6 +156,8 @@ export function ReleaseComposer({
     onCreated,
     ...(debounceMs === undefined ? {} : { debounceMs }),
   })
+  const { markDirty, flush } = autosave
+  const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const release = autosave.release
   const locked = release !== null && !isEditableState(release.state)
   const savedTime = useSavedTime(autosave.savedAt)
@@ -180,24 +184,24 @@ export function ReleaseComposer({
       announcedFirstSave.current = true
       announceSave(autosaveText('saved', savedTime))
     } else if (autosave.state === 'error') {
-      announceSave('Not saved. Your text is still on the sheet. Choose Retry.')
+      announceSave(`Not saved. ${autosave.note ?? 'Your text is still on the sheet.'} Choose Retry.`)
     } else if (autosave.state === 'rejected') {
-      announceSave(`Not saved. ${autosave.rejection ?? ''}`.trim())
+      announceSave(`Not saved. ${autosave.note ?? ''}`.trim())
     } else if (autosave.state === 'conflict') {
       announceSave('This release was changed elsewhere. Choose to load their version or keep yours.')
     }
-  }, [autosave.state, autosave.rejection, savedTime, announceSave])
+  }, [autosave.state, autosave.note, savedTime, announceSave])
 
   const update = useCallback((patch: Partial<DraftFields>) => {
     const next = { ...fieldsRef.current, ...patch }
     fieldsRef.current = next
     setFields(next)
-    autosave.markDirty(next)
-  }, [autosave])
+    markDirty(next)
+  }, [markDirty])
 
   const blur = useCallback(() => {
-    void autosave.flush()
-  }, [autosave])
+    void flush()
+  }, [flush])
 
   const replaceFields = (next: DraftFields) => {
     fieldsRef.current = next
@@ -207,6 +211,7 @@ export function ReleaseComposer({
 
   if (org === undefined) return null
 
+  const held = heldImageCount(fields, release)
   const reason = blockedReason(fields)
   const note = headlineOnlyNote(fields)
   const slotContext: ComposerSlotContext = {
@@ -216,7 +221,7 @@ export function ReleaseComposer({
     blockedReason: reason,
     headlineOnlyNote: note,
     locked,
-    heldImageCount: heldImageCount(fields, release),
+    heldImageCount: held,
     autosaveState: autosave.state,
     flush: autosave.flush,
     adoptRelease: autosave.adoptRelease,
@@ -224,6 +229,11 @@ export function ReleaseComposer({
   const panel = resolve(publishPanel, slotContext)
   const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
   const theirs = autosave.conflict
+  const stuck = autosave.unsaved || autosave.state === 'conflict'
+  const guardActive = stuck || held > 0
+  const guardMessage = stuck
+    ? 'Your latest changes have not been saved. If you leave, they will be lost.'
+    : 'An image has no description yet, so it has not been saved. If you leave, it will be lost.'
   const changed = theirs === null ? [] : describeChanges(fields, theirs, org)
   const theirsLocked = theirs !== null && !isEditableState(theirs.state)
 
@@ -239,6 +249,10 @@ export function ReleaseComposer({
               {saveAnnouncement}
             </div>
 
+            {hasDataRouter
+              ? <UnsavedGuard active={guardActive} message={guardMessage} />
+              : null}
+
             <div className={styles.topRow}>
               <ReleasingAsChip
                 orgs={orgs}
@@ -250,7 +264,7 @@ export function ReleaseComposer({
               {locked ? null : <AutosaveStatus
                 state={autosave.state}
                 savedAt={autosave.savedAt}
-                rejection={autosave.rejection}
+                note={autosave.note}
                 onRetry={() => void autosave.retry()}
               />}
             </div>
@@ -268,7 +282,7 @@ export function ReleaseComposer({
               )
               : null}
 
-            {theirs !== null
+            {autosave.state === 'conflict'
               ? (
                 <section className={styles.conflict} aria-labelledby="conflict-title" data-testid="conflict-prompt">
                   <h2 id="conflict-title" className={styles.conflictTitle}>
@@ -277,7 +291,11 @@ export function ReleaseComposer({
                   </h2>
                   <p className={styles.conflictLead}>
                     Your text is still on the sheet and nothing has been lost.
-                    {changed.length > 0 ? ' These differ from the saved copy:' : ' The saved copy has the same content.'}
+                    {theirs === null
+                      ? ' The latest saved copy could not be loaded just now.'
+                      : changed.length > 0
+                        ? ' These differ from the saved copy:'
+                        : ' The saved copy has the same content.'}
                   </p>
                   {changed.length > 0
                     ? (
@@ -286,7 +304,7 @@ export function ReleaseComposer({
                       </ul>
                     )
                     : null}
-                  {theirsLocked
+                  {theirs !== null && theirsLocked
                     ? (
                       <p className={styles.conflictTheirs} data-testid="conflict-locked">
                         {LOCKED_TEXT[theirs.state] ?? 'That copy cannot be edited here.'}
@@ -294,7 +312,7 @@ export function ReleaseComposer({
                       </p>
                     )
                     : null}
-                  {theirs.headline !== '' || theirs.bodyHtml !== ''
+                  {theirs !== null && (theirs.headline !== '' || theirs.bodyHtml !== '')
                     ? (
                       <p className={styles.conflictTheirs}>
                         {`Their version: \u201c${theirs.headline}\u201d ${bodyPreview(theirs.bodyHtml, 140)}`}
@@ -302,17 +320,25 @@ export function ReleaseComposer({
                     )
                     : null}
                   <div className={styles.conflictActions}>
-                    <button
-                      type="button"
-                      className={styles.pill}
-                      onClick={() => {
-                        const taken = autosave.takeTheirs()
-                        if (taken !== null) replaceFields(fieldsFromRelease(taken, org))
-                      }}
-                    >
-                      Load their version
-                    </button>
-                    {theirsLocked
+                    {theirs === null
+                      ? (
+                        <button type="button" className={styles.pill} onClick={() => void autosave.reloadConflict()}>
+                          Try loading their version again
+                        </button>
+                      )
+                      : (
+                        <button
+                          type="button"
+                          className={styles.pill}
+                          onClick={() => {
+                            const taken = autosave.takeTheirs()
+                            if (taken !== null) replaceFields(fieldsFromRelease(taken, org))
+                          }}
+                        >
+                          Load their version
+                        </button>
+                      )}
+                    {theirs === null || theirsLocked
                       ? null
                       : (
                         <button type="button" className={styles.pill} onClick={() => void autosave.keepMine()}>

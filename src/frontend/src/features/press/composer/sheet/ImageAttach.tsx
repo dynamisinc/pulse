@@ -90,7 +90,7 @@ export function ImageAttach({ images, onChange, onAnnounce, disabled = false }: 
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
-    if (disabled) return
+    if (disabled || busy) return
     const files = Array.from(event.dataTransfer.files)
     if (files.length > 0) void pickAll(files)
   }
@@ -146,6 +146,7 @@ export function ImageAttach({ images, onChange, onAnnounce, disabled = false }: 
                       id={fieldId}
                       className={styles.altInput}
                       data-image-alt={baseId}
+                      aria-describedby={described ? undefined : `${fieldId}-prompt`}
                       placeholder="Describe this image for people who cannot see it"
                       maxLength={ALT_MAX_LENGTH}
                       disabled={disabled}

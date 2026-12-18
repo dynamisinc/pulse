@@ -169,7 +169,8 @@
 
 .headline::placeholder {
   color: var(--pulse-skin-text, #22303c);
-  opacity: 0.55;
+  /* Large bold text needs 3:1; 0.65 is about 4.4:1. */
+  opacity: 0.65;
 }
 
 .headline:focus-visible {
@@ -205,7 +206,8 @@
 
 .plainInput::placeholder {
   font-weight: 400;
-  opacity: 0.6;
+  /* 0.75 of the skin text colour on the white sheet is about 6:1 (AA needs 4.5:1). */
+  opacity: 0.75;
 }
 
 .plainInput:focus-visible {
@@ -740,6 +742,14 @@ button.releasingAs {
 }
 
 @media (pointer: coarse) {
+  /* Under 16px, iOS Safari zooms the page when an input takes focus. */
+  .plainInput,
+  .altInput,
+  .contactField,
+  .linkInput {
+    font-size: max(16px, 0.875rem);
+  }
+
   .tool,
   .pill,
   .linkButton,

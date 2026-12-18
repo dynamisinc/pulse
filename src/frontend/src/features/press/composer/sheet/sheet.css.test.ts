@@ -42,6 +42,14 @@ describe('sheet.module.css', () => {
     expect(coarse).toMatch(/min-width:\s*44px/)
   })
 
+  it('W-6: inputs are 16px or more on touch screens so iOS does not zoom on focus', () => {
+    const coarse = css.slice(css.indexOf('\n@media (pointer: coarse)'), css.indexOf('\n@media (min-width: 640px)'))
+    expect(coarse).toMatch(/font-size:\s*max\(16px,/)
+    for (const selector of ['.plainInput', '.altInput', '.contactField', '.linkInput']) {
+      expect(coarse).toContain(selector)
+    }
+  })
+
   it('draws every colour from the skin variables (no hard-coded brand colours beyond fallbacks)', () => {
     const declarations = css.split('\n').filter(line => /^\s+(color|background|border[\w-]*):/.test(line))
     const hardCoded = declarations.filter(

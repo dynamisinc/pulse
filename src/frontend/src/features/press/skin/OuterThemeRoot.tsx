@@ -17,10 +17,12 @@
  * World: participant.
  */
 
-import { useMemo, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 
+/** One bare theme for the life of the page (never rebuilt per render). */
+const OUTER_THEME = createTheme()
+
 export function OuterThemeRoot({ children }: { readonly children: ReactNode }) {
-  const theme = useMemo(() => createTheme(), [])
-  return <ThemeProvider theme={theme}>{children}</ThemeProvider>
+  return <ThemeProvider theme={OUTER_THEME}>{children}</ThemeProvider>
 }

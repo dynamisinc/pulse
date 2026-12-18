@@ -30,6 +30,13 @@ export interface SheetImage {
   readonly alt: string
 }
 
+/**
+ * `contactOverride` value for an EXPLICIT "no media contact" (the PIO cleared the org's default).
+ * It survives a reload: a saved release with no contact under an org that has a default contact
+ * reads back as this, not as "follow the org".
+ */
+export const NO_CONTACT = 'none' as const
+
 /** Everything the PIO can edit on the sheet. */
 export interface DraftFields {
   readonly orgPersonaId: string
@@ -38,7 +45,7 @@ export interface DraftFields {
   readonly bodyHtml: string
   readonly dateline: string
   /** `null` = follow the org's default contact (swaps with the org). */
-  readonly contactOverride: ReleaseContactDto | null
+  readonly contactOverride: ReleaseContactDto | typeof NO_CONTACT | null
   readonly document: ReleaseDocumentDto | null
   readonly images: readonly SheetImage[]
 }
@@ -63,6 +70,15 @@ function sameContact(a: ReleaseContactDto | null, b: ReleaseContactDto | null): 
   return a.name === b.name && a.title === b.title && a.phone === b.phone && a.email === b.email
 }
 
+function contactOverrideOf(
+  contact: ReleaseContactDto | null,
+  org: ReleaseOrgDto | undefined,
+): ReleaseContactDto | typeof NO_CONTACT | null {
+  const fallback = org?.letterhead.defaultContact ?? null
+  if (sameContact(contact, fallback)) return null
+  return contact === null ? NO_CONTACT : contact
+}
+
 /** The sheet's fields for a release read from the server. */
 export function fieldsFromRelease(
   release: ReleaseAuthorDto,
@@ -75,7 +91,7 @@ export function fieldsFromRelease(
     bodyHtml: release.bodyHtml,
     dateline: release.payload.dateline ?? '',
     // A contact equal to the org default is "following the org".
-    contactOverride: sameContact(contact, org?.letterhead.defaultContact ?? null) ? null : contact,
+    contactOverride: contactOverrideOf(contact, org),
     document: release.payload.document,
     images: release.media.filter(m => m.kind === 'image').map(imageOf),
   }
@@ -105,6 +121,7 @@ export function effectiveContact(
   fields: DraftFields,
   org: ReleaseOrgDto,
 ): ReleaseContactDto | null {
+  if (fields.contactOverride === NO_CONTACT) return null
   return fields.contactOverride ?? org.letterhead.defaultContact
 }
 
@@ -228,6 +245,7 @@ export function describeChanges(
 }
 
 function effectiveContactOrNull(fields: DraftFields, org: ReleaseOrgDto | undefined) {
+  if (fields.contactOverride === NO_CONTACT) return null
   return fields.contactOverride ?? org?.letterhead.defaultContact ?? null
 }
 

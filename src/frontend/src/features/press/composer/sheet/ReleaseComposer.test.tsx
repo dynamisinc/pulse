@@ -5,7 +5,10 @@
  * hooks and press mock adapter run; only the transport failures are injected on the axios client.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Link, RouterProvider, createMemoryRouter } from 'react-router-dom'
+import { AxiosError } from 'axios'
 import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
@@ -384,5 +387,167 @@ describe('accessibility', () => {
     const status = screen.getByTestId('autosave-status')
     expect(status.textContent?.length).toBeGreaterThan(0)
     expect(status.closest('[aria-live]')).toBeNull()
+  })
+})
+
+function newClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+}
+
+function withRouter(client: QueryClient, router: ReturnType<typeof createMemoryRouter>) {
+  return (
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+}
+
+function reply(data: unknown) {
+  return { data, status: 200, statusText: 'OK', headers: {}, config: {} as never }
+}
+
+describe('cold-review folds', () => {
+  const headline = () => screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement
+  const status = () => screen.getByTestId('autosave-status')
+
+  it('W-1: a 409 whose copy cannot be read pauses in conflict and offers to reload, never an endless retry', async () => {
+    const put = vi.spyOn(api, 'put').mockRejectedValue(axiosError(409, { title: 'Conflict' }))
+    vi.spyOn(api, 'get').mockRejectedValue(axiosError(500))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(headline(), '!')
+    const prompt = await screen.findByTestId('conflict-prompt')
+    expect(prompt.textContent).toMatch(/could not be loaded/)
+    expect(within(prompt).queryByRole('button', { name: 'Keep mine' })).toBeNull()
+    const calls = put.mock.calls.length
+    await userEvent.type(headline(), 'abc')
+    await new Promise(resolve => setTimeout(resolve, 60))
+    expect(put.mock.calls.length).toBe(calls)
+    // Reload works once the server answers.
+    vi.spyOn(api, 'get').mockResolvedValue(reply({ ...MOCK_RETURNED_RELEASE_AUTHOR, headline: 'Theirs', version: 8 }))
+    await userEvent.click(within(prompt).getByRole('button', { name: 'Try loading their version again' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Load their version' }))
+    expect(headline().value).toBe('Theirs')
+  })
+
+  it('W-2: a 429 is transient: it keeps saving, says so, and retries once after Retry-After', async () => {
+    const limited = new AxiosError('limited', '429', undefined, undefined, {
+      status: 429, data: null, statusText: 'Too Many Requests', headers: { 'retry-after': '0' }, config: {} as never,
+    })
+    const put = vi.spyOn(api, 'put').mockRejectedValueOnce(limited)
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(headline(), '!')
+    await waitFor(() => expect(put.mock.calls.length).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+    expect(status().querySelector('button')).toBeNull()
+  })
+
+  it('W-2: a 503 is an error with accurate copy, not a permanent refusal; the next edit saves', async () => {
+    vi.spyOn(api, 'put').mockRejectedValueOnce(axiosError(503))
+    mount({ initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await userEvent.type(headline(), '!')
+    await waitFor(() => expect(status().textContent).toMatch(/Saving is paused right now/))
+    expect(status().textContent).not.toMatch(/could not accept/)
+    await userEvent.type(headline(), '?')
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+  })
+
+  it('W-5: two overlapping flushes both return the latest saved release', async () => {
+    let context: ComposerSlotContext | null = null
+    const gates: Array<() => void> = []
+    let version = MOCK_RETURNED_RELEASE_AUTHOR.version
+    const put = vi.spyOn(api, 'put').mockImplementation((_url, body) => new Promise(resolve => {
+      gates.push(() => {
+        version += 1
+        const { headline: sent } = body as { headline: string }
+        resolve(reply({ ...MOCK_RETURNED_RELEASE_AUTHOR, headline: sent, version }))
+      })
+    }))
+    mount({
+      initialRelease: MOCK_RETURNED_RELEASE_AUTHOR,
+      publishPanel: c => { context = c; return <p>p</p> },
+    })
+    await userEvent.type(headline(), '1')
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    await userEvent.type(headline(), '2')
+    const a = (context as unknown as ComposerSlotContext).flush()
+    const b = (context as unknown as ComposerSlotContext).flush()
+    await act(async () => { gates[0]?.() })
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+    await act(async () => { gates[1]?.() })
+    const [ra, rb] = await Promise.all([a, b])
+    expect(ra.release?.version).toBe(version)
+    expect(rb.release?.version).toBe(version)
+    expect(put).toHaveBeenCalledTimes(2)
+  })
+
+  it('W-3 / W-7: leaving in-app with unsaved text asks first; Stay keeps the sheet, Leave goes', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(axiosError(500))
+    const client = newClient()
+    const router = createMemoryRouter([
+      {
+        path: '/press/compose',
+        element: (
+          <>
+            <Link to="/social">go</Link>
+            <ReleaseComposer orgs={BOTH} initialRelease={null} debounceMs={15} />
+          </>
+        ),
+      },
+      { path: '/social', element: <p>social page</p> },
+    ], { initialEntries: ['/press/compose'] })
+    render(withRouter(client, router))
+    // Saved or pristine: free to leave is covered by the next test; here a save has failed.
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(status().textContent).toMatch(/Not saved/))
+    await userEvent.click(screen.getByRole('link', { name: 'go' }))
+    const guard = await screen.findByTestId('unsaved-guard')
+    expect(router.state.location.pathname).toBe('/press/compose')
+    await userEvent.click(within(guard).getByRole('button', { name: 'Stay on the sheet' }))
+    expect(screen.queryByTestId('unsaved-guard')).toBeNull()
+    expect(headline().value).toBe('x')
+    await userEvent.click(screen.getByRole('link', { name: 'go' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave anyway' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/social'))
+  })
+
+  it('W-3: a saved sheet leaves freely', async () => {
+    const client = newClient()
+    const router = createMemoryRouter([
+      {
+        path: '/press/compose/*',
+        element: (
+          <>
+            <Link to="/social">go</Link>
+            <ReleaseComposer orgs={BOTH} initialRelease={null} debounceMs={15} />
+          </>
+        ),
+      },
+      { path: '/social', element: <p>social page</p> },
+    ], { initialEntries: ['/press/compose'] })
+    render(withRouter(client, router))
+    await userEvent.type(headline(), 'x')
+    await waitFor(() => expect(status().textContent).toMatch(/^Saved at/))
+    await userEvent.click(screen.getByRole('link', { name: 'go' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/social'))
+  })
+
+  it('W-7: the alt prompt is described by, and linked to, its input', async () => {
+    vi.spyOn(api, 'get')
+    const withImage = {
+      ...MOCK_RETURNED_RELEASE_AUTHOR,
+      media: [{
+        id: 'img-1', kind: 'image' as const, role: 'inline' as const, url: '/mock-media/x.jpg',
+        posterUrl: null, contentType: 'image/jpeg', width: 10, height: 10, durationSec: null,
+        alt: '', caption: null,
+      }],
+    }
+    mount({ initialRelease: withImage })
+    const field = screen.getByRole('textbox', { name: 'Description of image 1' })
+    const prompt = screen.getByTestId('alt-prompt')
+    expect(field.getAttribute('aria-describedby')).toBe(prompt.id)
+    await userEvent.type(field, 'A road')
+    expect(field.getAttribute('aria-describedby')).toBeNull()
   })
 })

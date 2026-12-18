@@ -40,7 +40,7 @@ import { PRESS_LIMITS } from '../../contract'
 import { ImageAttach } from './ImageAttach'
 import { PdfAttachment } from './PdfAttachment'
 import { RichBody } from './RichBody'
-import { effectiveContact, monogramOf, type DraftFields, type SheetImage } from './draftModel'
+import { NO_CONTACT, effectiveContact, monogramOf, type DraftFields, type SheetImage } from './draftModel'
 import styles from './sheet.module.css'
 
 export interface ReleaseSheetProps {
@@ -57,7 +57,7 @@ export interface ReleaseSheetProps {
   readonly onHeadline: (headline: string) => void
   readonly onDateline: (dateline: string) => void
   readonly onBody: (bodyHtml: string) => void
-  readonly onContact: (contact: ReleaseContactDto | null) => void
+  readonly onContact: (contact: ReleaseContactDto | typeof NO_CONTACT | null) => void
   readonly onDocument: (document: ReleaseDocumentDto | null) => void
   readonly onImages: (images: readonly SheetImage[]) => void
   /** Focus left an input: the composer flushes the autosave. */
@@ -99,7 +99,9 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
   const setContactField = (key: keyof ReleaseContactDto, value: string) => {
     const base: ReleaseContactDto = contact ?? { name: '', title: null, phone: null, email: null }
     const next = key === 'name' ? { ...base, name: value } : { ...base, [key]: value === '' ? null : value }
-    onContact(next)
+    const empty = next.name.trim() === '' && !next.title && !next.phone && !next.email
+    // Cleared completely: an explicit "no contact" (or follow the org when it has none).
+    onContact(empty ? (org.letterhead.defaultContact === null ? null : NO_CONTACT) : next)
   }
 
   return (
