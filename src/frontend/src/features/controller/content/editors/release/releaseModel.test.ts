@@ -1,0 +1,84 @@
+/**
+ * Pure tests for the release editor's model (press-room story 13): payload round trip, the keys it
+ * must keep, the input path, readiness and the newsroom lookup.
+ */
+import { describe, expect, it } from 'vitest'
+import { blankDraft } from '../../draftModel'
+import type { StaffOutletDto } from '../../types'
+import {
+  MESSAGES,
+  deriveInputPath,
+  formatBytes,
+  readPayload,
+  releaseReadiness,
+  writePayload,
+} from './releaseModel'
+import { newsroomFor } from './releaseOutlets'
+
+const empty = readPayload({})
+
+describe('releaseModel', () => {
+  it('reads an unreadable payload as empty', () => {
+    expect(empty.orgPersonaId).toBe('')
+    expect(empty.document).toBeNull()
+    expect(readPayload({ contact: 'x', document: [] }).contact.name).toBe('')
+  })
+
+  it('writes a contact only once it has a name, and keeps keys it does not own', () => {
+    const base = { boilerplate: 'About us', crossPost: { text: 'hi' }, approval: { required: true } }
+    const held = writePayload(base, { ...empty, orgPersonaId: 'p1', contact: { ...empty.contact, phone: '555' } }, '')
+    expect(held.contact).toBeNull()
+    expect(held.boilerplate).toBe('About us')
+    expect(held.crossPost).toEqual({ text: 'hi' })
+    expect(held.approval).toEqual({ required: true })
+    const named = writePayload(base, { ...empty, orgPersonaId: 'p1', contact: { ...empty.contact, name: 'Pat', phone: '555' } }, '')
+    expect(named.contact).toEqual({ name: 'Pat', phone: '555' })
+  })
+
+  it('writes the dateline as null when blank and round-trips a document', () => {
+    const doc = { mediaId: 'm1', fileName: 'a.pdf', sizeBytes: 10 }
+    const written = writePayload({}, { ...empty, orgPersonaId: 'p1', dateline: '  ', document: doc }, '<p>x</p>')
+    expect(written.dateline).toBeNull()
+    expect(readPayload(written).document).toEqual(doc)
+    expect(written.inputPath).toBe('both')
+  })
+
+  it('derives the input path from the PDF and the body', () => {
+    expect(deriveInputPath(false, '<p>text</p>')).toBe('rich')
+    expect(deriveInputPath(true, '')).toBe('attachment')
+    expect(deriveInputPath(true, '<p>text</p>')).toBe('both')
+  })
+
+  it('is ready with a headline and an org filed under an outlet (headline only is allowed)', () => {
+    const draft = { ...blankDraft('release', 'o1'), headline: 'Boil water notice', payload: { orgPersonaId: 'p1' } }
+    expect(releaseReadiness(draft)).toEqual({ ready: true })
+    expect(releaseReadiness({ ...draft, headline: ' ' }).message).toContain(MESSAGES.headline)
+    expect(releaseReadiness({ ...draft, payload: {} }).message).toContain(MESSAGES.org)
+    expect(releaseReadiness({ ...draft, outletId: '' }).message).toContain(MESSAGES.newsroom)
+  })
+
+  it('formats sizes', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(2048)).toBe('2.0 KB')
+    expect(formatBytes(3 * 1024 * 1024)).toBe('3.0 MB')
+  })
+})
+
+describe('newsroomFor', () => {
+  const outlet = (over: Partial<StaffOutletDto>): StaffOutletDto => ({
+    id: 'x', channelId: 'press', slug: 's', name: 'n', tagline: null, parentOutletId: null,
+    pairedPersonaId: null, logo: null, categories: [], skinKey: 'k', skinOverrides: null, homeRoute: '/',
+    logoMediaId: null, enabled: true, sortOrder: 0, version: 1, ...over,
+  })
+  const wire = outlet({ id: 'wire', slug: 'wire-room' })
+
+  it('finds the enabled child of The Wire Room paired with the org, never The Wire Room itself', () => {
+    const room = outlet({ id: 'nr', parentOutletId: 'wire', pairedPersonaId: 'org1' })
+    expect(newsroomFor([wire, room], 'org1')?.id).toBe('nr')
+    expect(newsroomFor([wire], 'org1')).toBeUndefined()
+    expect(newsroomFor([wire, { ...room, enabled: false }], 'org1')).toBeUndefined()
+    expect(newsroomFor([wire, outlet({ id: 'other', parentOutletId: 'elsewhere', pairedPersonaId: 'org1' })], 'org1'))
+      .toBeUndefined()
+    expect(newsroomFor([wire, room], '')).toBeUndefined()
+  })
+})

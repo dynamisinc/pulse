@@ -114,6 +114,12 @@ export interface ContentKindEditorProps {
   readonly readOnly: boolean
   /** Whether this kind registered `ownsDeliveryOptions` (it manages its own `delivery` payload). */
   readonly ownsDeliveryOptions: boolean
+  /**
+   * Sets the draft's outlet (the shell owns `outletId`, so `onChange` cannot). Present for every
+   * editor; only a kind that registered `ownsOutlet` (the release: its outlet follows the org)
+   * should call it. Marks the draft dirty and schedules the autosave like `onChange`.
+   */
+  readonly onOutletChange?: (outletId: string) => void
 }
 
 export type ContentKindEditorComponent = ComponentType<ContentKindEditorProps>
@@ -124,6 +130,13 @@ export interface RegisterContentKindEditorOptions {
    * The shell then hides the generic delivery block and sends no `PublishOptions`.
    */
   readonly ownsDeliveryOptions?: boolean
+  /**
+   * The kind chooses the item's outlet itself (the release: filed under the chosen org's newsroom,
+   * press-room story 13). The shell then shows the outlet as text instead of its own select, starts
+   * a new draft with NO outlet (so nothing is created until the editor has set one), and passes the
+   * editor `onOutletChange`.
+   */
+  readonly ownsOutlet?: boolean
   /**
    * The kind's `DefaultAlertMapping` as a SUGGESTION for the publish dialog's "Raise alert" block
    * (D4-010 / FC-7a). The funnel never raises an alert from it; the dialog only pre-fills from it,
@@ -149,6 +162,7 @@ export interface RegisteredContentKindEditor {
   readonly kind: ContentKind
   readonly component: ContentKindEditorComponent
   readonly ownsDeliveryOptions: boolean
+  readonly ownsOutlet: boolean
   readonly suggestAlert: RegisterContentKindEditorOptions['suggestAlert']
   readonly isReadyToPublish: RegisterContentKindEditorOptions['isReadyToPublish']
 }
@@ -180,6 +194,7 @@ export function registerContentKindEditor(
     kind,
     component,
     ownsDeliveryOptions: options.ownsDeliveryOptions === true,
+    ownsOutlet: options.ownsOutlet === true,
     suggestAlert: options.suggestAlert,
     isReadyToPublish: options.isReadyToPublish,
   })
