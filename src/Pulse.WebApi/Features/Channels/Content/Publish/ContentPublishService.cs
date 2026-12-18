@@ -326,18 +326,21 @@ public sealed partial class ContentPublishService : IContentPublishService
             return await ConflictAsync(item, ScheduledClaimLostMessage);
         }
 
-        // Story 05: EVERY publish (publish-now, the scheduler, inject fire, a participant composer) re-checks the item as
-        // it goes live — its outlet still exists and its stored payload still validates for `published` — since both were
-        // only checked when it was written. Fail closed: a refused scheduled publish goes back to draft via the runner.
-        if (await WhyNotPublishableAsync(item, descriptor, exerciseId, cancellationToken) is { Count: > 0 } unpublishable)
-        {
-            return Invalid([.. unpublishable]);
-        }
-
+        // The kind's publish gates run FIRST, so a condition a gate owns (weather 05's IBW, weather 13's live zones) is
+        // always refused by that gate, with its readable 409 `held` reason, whoever publishes — never by the payload
+        // re-check below with a validator path instead.
         var gate = await EvaluateGatesAsync(item, PublishContext.Publish, caller, cancellationToken);
         if (gate.Held is { } held)
         {
             return held;
+        }
+
+        // Story 05: EVERY publish (publish-now, the scheduler, inject fire, a participant composer) then re-checks the item
+        // as it goes live — its outlet still exists and its stored payload still validates for `published` — since both
+        // were only checked when it was written. Fail closed: a refused scheduled publish goes back to draft via the runner.
+        if (await WhyNotPublishableAsync(item, descriptor, exerciseId, cancellationToken) is { Count: > 0 } unpublishable)
+        {
+            return Invalid([.. unpublishable]);
         }
 
         // FC-7a: decided BEFORE the state change, from the item as it stands (the runner and inject fire pass null). The

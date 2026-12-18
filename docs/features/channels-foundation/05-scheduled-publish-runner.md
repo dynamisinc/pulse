@@ -38,6 +38,49 @@ Decisions where the AC was silent:
   `Invalid` or `Held` → draft + `lastError` (on the staff DTO, staff-only; it keeps the due time) + one
   `content_schedule_failed`.
 
+### Merge with main (2026-12-18, PR #817 revived)
+The PR sat from 2026-11-06 while the funnel grew (weather 04's F04 additions, `IContentPublishGate`s incl. weather 05's
+IBW gate and weather 13's zone gate, `IContentRestoreGate`, F18's paired poster and lifecycle observer, weather 04's
+planner and converger). What changed in the merge:
+- **Gates run before the payload re-check** (behaviour change vs the PR as reviewed). The PR re-validated the stored
+  payload before the gates, so a deleted zone or a missing IBW was refused by the validator path (`Invalid`,
+  `payload.zoneSlugs[0]: unknown_zone …`) instead of the gate that owns it (`Held`, readable reason): that broke two
+  weather tests on main and would have put validator text in a scheduled item's `lastError`. Now the claim check, then
+  every publish gate, then the outlet + payload re-check; the first refusal wins, so no condition is refused twice with
+  different messages. The re-check also passes `Headline` (F04's `PayloadValidationContext.Headline`) so the weather
+  200-code-point headline bound is re-checked too. Restore is unchanged (no payload re-check; weather 13's restore gate).
+- **Constructor.** `scheduleSignal` is the funnel's last optional parameter, after main's `notes` and `restoreGates`.
+  The schedule wake-up fires after commit and before main's "owned options ignored" warning return, so both schedule
+  paths wake the runner.
+- **Re-checked decisions, unchanged:** the lifecycle gate (`ScenarioContentFires`, unchanged on main), the publish
+  stamp clamp, "who scheduled it" from the latest `content_scheduled` event (`ContentItem` still has no column for it;
+  only an `ExerciseId` index on `TelemetryEvents`), no migration, no `Program.cs` edit.
+- **Frontend.** Main's staff content mock (`controller/content/contentMock.ts`, story 07) builds staff DTOs, so it gains
+  `lastError: null`.
+
+Tests added in the merge — `WeatherScheduledPublishTests` (the runner as registered by `AddChannels()` + `AddWeather()`,
+real funnel, alert source, weather kinds, planner, converger and observers):
+- a fired scheduled warning raises its emergency alert and posts as `@WeatherDesk` (F18 real poster), once —
+  `AScheduledWarning_ThatFires_RaisesItsEmergencyAlert_AndPostsAsWeatherDesk_LikePublishNow` (AC publishes-when-due);
+  post option off → alert, no post — `AScheduledWarning_WithItsPostOptionOff_RaisesItsAlert_ButMakesNoPost`;
+- every gate and observer (incl. the after-side-effects hook) runs, as the scheduler —
+  `AScheduledPublish_RunsEveryPublishGate_AndEveryObserver_AsTheScheduler`;
+- zone gate / IBW gate own their refusals and the item goes to draft with that reason, no retry —
+  `AScheduledProduct_WhoseZoneWasDeleted_IsHeldByTheZoneGate_GoesBackToDraftWithThatReason_AndIsNotRetried`,
+  `AScheduledWarning_WhoseImpactStatementWasStripped_IsHeldByTheIbwGate_NotThePayloadReCheck` (AC failure-is-visible);
+- the same telemetry as publish-now, attributed to the scheduler —
+  `AScheduledPublish_EmitsTheSameTelemetryAsPublishNow_ActingAsTheHumanWhoScheduledIt`;
+- a scheduled upgrade supersedes the watch on the site and moves the alert to the warning —
+  `AScheduledUpgrade_WhenItFires_ShowsTheWatchSupersededOnTheSite_AndMovesTheAlertToTheWarning`;
+- a jump past a forecast, a watch and a warning publishes them in scheduled order at their own times —
+  `AJumpPastSeveralScheduledWeatherItems_PublishesThemInScheduledOrder_EachAtItsOwnScheduledTime` (AC time jumps).
+
+**Known gap for weather 15 (not this story's).** Weather 01's payload rule lets a product supersede only a PUBLISHED
+product, so a warning that supersedes a watch that is itself still `scheduled` (the sample storm's +2h watch / +3h
+upgrade) cannot be drafted through the funnel today, and the site's supersession reads the `supersedesPermalink` the
+validator stamps at write time. The runner fires such items in scheduled order (watch first), but authoring them needs a
+weather-side rule change.
+
 ## Out of Scope
 Cancelling an embargo's notification fan-out to approvers (PRS-021, E5); the weather timeline engine (WX-002 — E6 builds it on this runner or its own, using the same clock-jump rule); recurring/periodic publishes.
 

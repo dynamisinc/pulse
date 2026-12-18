@@ -82,6 +82,7 @@ public sealed partial class ContentPublishService
                 Services = _services,
                 ContentItemId = item.Id,
                 TargetStatus = ChannelVocabulary.StatusPublished,
+                Headline = item.Headline,
             },
             cancellationToken);
         errors.AddRange(validation.Errors);

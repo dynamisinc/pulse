@@ -112,6 +112,7 @@ function draftItem(
     origin: 'controller',
     actingHumanId: MOCK_ME,
     scheduledScenarioTime: null,
+    lastError: null,
     publishedWallClock: null,
     background: false,
     featuredRank: null,
