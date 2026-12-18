@@ -2,7 +2,7 @@
  * Pure tests for the release editor's model (press-room story 13): payload round trip, the keys it
  * must keep, the input path, readiness and the newsroom lookup.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { blankDraft } from '../../draftModel'
 import type { StaffOutletDto } from '../../types'
 import {
@@ -13,7 +13,13 @@ import {
   releaseReadiness,
   writePayload,
 } from './releaseModel'
-import { newsroomFor, setKnownOutlets } from './releaseOutlets'
+import {
+  existingNewsroom,
+  guidSqlSortKey,
+  hasDisabledNewsroom,
+  newsroomFor,
+  setKnownOutlets,
+} from './releaseOutlets'
 
 const empty = readPayload({})
 const WIRE = {
@@ -25,6 +31,8 @@ const NEWSROOM = {
 } as unknown as StaffOutletDto
 
 describe('releaseModel', () => {
+  afterEach(() => setKnownOutlets(null))
+
   it('reads an unreadable payload as empty', () => {
     expect(empty.orgPersonaId).toBe('')
     expect(empty.document).toBeNull()
@@ -90,5 +98,28 @@ describe('newsroomFor', () => {
     expect(newsroomFor([wire, outlet({ id: 'other', parentOutletId: 'elsewhere', pairedPersonaId: 'org1' })], 'org1'))
       .toBeUndefined()
     expect(newsroomFor([wire, room], '')).toBeUndefined()
+  })
+})
+
+describe('newsroom choice', () => {
+  const room = (id: string, sortOrder: number, enabled = true) => ({
+    ...NEWSROOM, id, sortOrder, enabled,
+  }) as unknown as StaffOutletDto
+
+  it('breaks a SortOrder tie in SQL Server\'s Guid order, not text order (S-2)', () => {
+    const low = '00000000-0000-0000-0000-000000000002'
+    const high = '99999999-0000-0000-0000-000000000001'
+    // Text order would pick `low`; SQL orders by the LAST group first, so `high` (...0001) wins.
+    expect(guidSqlSortKey(high) < guidSqlSortKey(low)).toBe(true)
+    expect(newsroomFor([WIRE, room(low, 1), room(high, 1)], 'p1')?.id).toBe(high)
+    expect(newsroomFor([WIRE, room(low, 0), room(high, 1)], 'p1')?.id).toBe(low)
+  })
+
+  it('knows a switched-off newsroom, and finds an existing one of any state', () => {
+    const off = [WIRE, room('x', 0, false)]
+    expect(newsroomFor(off, 'p1')).toBeUndefined()
+    expect(hasDisabledNewsroom(off, 'p1')).toBe(true)
+    expect(existingNewsroom(off, 'p1')?.id).toBe('x')
+    expect(hasDisabledNewsroom([WIRE, room('x', 0), room('y', 1, false)], 'p1')).toBe(false)
   })
 })

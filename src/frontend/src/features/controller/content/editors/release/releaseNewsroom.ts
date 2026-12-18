@@ -20,7 +20,7 @@ import { isOutletDto } from '@/features/channels/contract'
 import { WIRE_ROOM_SLUG } from '@/features/press/contract'
 import type { StaffOutletDto } from '../../types'
 import { mockCreateOutlet } from '../../contentMock'
-import { newsroomSlug } from './releaseOutlets'
+import { existingNewsroom, newsroomSlug } from './releaseOutlets'
 
 export interface NewsroomOrg {
   readonly id: string
@@ -30,7 +30,8 @@ export interface NewsroomOrg {
 
 export const NEWSROOM_ERRORS = {
   noWireRoom: 'The Wire Room outlet is missing, so a newsroom cannot be created.',
-  failed: 'The newsroom could not be created. Check your role and try again.',
+  failed: 'The newsroom could not be created. Try again, or ask an administrator.',
+  forbidden: 'Your role cannot create a newsroom.',
 } as const
 
 const MAX_SLUG_ATTEMPTS = 5
@@ -40,6 +41,20 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
+/** The staff outlet list as the server has it now (empty when it cannot be read). */
+async function freshOutlets(): Promise<StaffOutletDto[]> {
+  try {
+    const response = await api.get<unknown>('/outlets/staff')
+    const data = response.data
+    if (!Array.isArray(data)) return []
+    return data
+      .filter(isOutletDto)
+      .map(row => ({ logoMediaId: null, enabled: true, sortOrder: 0, version: 1, ...row }))
+  } catch {
+    return []
+  }
+}
+
 export async function createNewsroom(
   org: NewsroomOrg,
   outlets: readonly StaffOutletDto[],
@@ -47,7 +62,8 @@ export async function createNewsroom(
   const wire = outlets.find(outlet => outlet.channelId === 'press'
     && outlet.slug === WIRE_ROOM_SLUG && outlet.parentOutletId === null)
   if (wire === undefined) throw new Error(NEWSROOM_ERRORS.noWireRoom)
-  const taken = new Set(outlets.filter(outlet => outlet.channelId === 'press').map(o => o.slug))
+  // `staff` is reserved by the outlet API (a literal route).
+  const taken = new Set(['staff', ...outlets.filter(o => o.channelId === 'press').map(o => o.slug)])
   // The server counts soft-deleted slugs too, which the list never shows: on a 409 slug
   // conflict take the next -N suffix and try again.
   for (let attempt = 1; attempt <= MAX_SLUG_ATTEMPTS; attempt += 1) {
@@ -70,11 +86,21 @@ export async function createNewsroom(
       // The server's own values are kept; only a field its response omits gets a default.
       return { logoMediaId: null, enabled: true, sortOrder: 0, version: 1, ...data }
     } catch (error) {
-      if (statusOf(error) === 409 && attempt < MAX_SLUG_ATTEMPTS) {
-        taken.add(fields.slug)
-        continue
+      const status = statusOf(error)
+      if (status === 409) {
+        // A timed-out-but-created first attempt, another controller or the provisioner may have
+        // made this org's newsroom already: look before creating a second one.
+        const found = existingNewsroom(await freshOutlets(), org.id)
+        if (found !== undefined) return found
+        if (attempt < MAX_SLUG_ATTEMPTS) {
+          taken.add(fields.slug)
+          continue
+        }
       }
-      throw new Error(NEWSROOM_ERRORS.failed, { cause: error })
+      const message = status === 401 || status === 403
+        ? NEWSROOM_ERRORS.forbidden
+        : NEWSROOM_ERRORS.failed
+      throw new Error(message, { cause: error })
     }
   }
   throw new Error(NEWSROOM_ERRORS.failed)

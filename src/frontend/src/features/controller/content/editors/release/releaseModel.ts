@@ -143,7 +143,7 @@ export function writePayload(
 export const MESSAGES = {
   headline: 'Add a headline.',
   org: 'Choose the organization this release is issued as.',
-  newsroom: 'That organization has no newsroom outlet yet. Create one in the Issued as box, '
+  newsroom: 'That organization has no newsroom outlet. Use "Create a newsroom" under Issued as, '
     + 'or ask an administrator to give it one.',
   loading: 'Loading outlets. Try again in a moment.',
   wrongOutlet: 'This release is filed under a different organization\'s newsroom.',

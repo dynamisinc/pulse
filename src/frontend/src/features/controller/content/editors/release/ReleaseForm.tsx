@@ -44,6 +44,7 @@ import {
   faFilePdf,
   faPaperclip,
   faPlus,
+  faRotateRight,
   faTrash,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraTextField } from '@/theme/styledComponents'
@@ -52,7 +53,8 @@ import { useStaffPersonas } from '@/features/personas'
 import type { ContentKindEditorProps } from '../../kindEditors'
 import { ContentButton } from '../../ContentButton'
 import { contentKeys, useContentOutlets } from '../../useContentData'
-import { BodyEditor } from '../../article/BodyEditor'
+import { BodyEditor, type BodyProfile } from '../../article/BodyEditor'
+import { releaseExtensions } from './releaseBodySchema'
 import { PLAIN_TEXT_HINT } from '../../article/articleModel'
 import {
   CONTACT_LIMITS,
@@ -65,20 +67,37 @@ import {
   type ReleaseContactParts,
   type ReleasePayloadParts,
 } from './releaseModel'
-import { newsroomFit, newsroomFor, setKnownOutlets } from './releaseOutlets'
+import {
+  hasDisabledNewsroom,
+  newsroomFit,
+  newsroomFor,
+  setKnownOutlets,
+} from './releaseOutlets'
 import { createNewsroom } from './releaseNewsroom'
 import { DocumentUploadError, fetchReleaseDocument, uploadReleaseDocument } from './releaseDocument'
 
 const ORG_NOTE_ID = 'release-org-note'
+
+/** The release body: the server's `rich-tables` allowlist (see `releaseBodySchema.ts`). */
+const RELEASE_BODY: BodyProfile = {
+  extensions: releaseExtensions,
+  toolbarLabel: 'Release body formatting',
+  tools: [
+    'bold', 'italic', 'h2', 'h3', 'h4', 'bulletList', 'orderedList', 'blockquote', 'link', 'table',
+    'addRow', 'addColumn', 'deleteRow', 'deleteColumn', 'deleteTable', 'undo', 'redo',
+  ],
+}
 
 function ReleaseForm(props: ContentKindEditorProps) {
   const { draft, mode, item, onChange, onPayloadChange, onOutletChange } = props
   const { readOnly, validation } = props
   const parts = readPayload(draft.payload)
   const { exerciseId } = useExerciseContext()
-  const { data: outletData } = useContentOutlets()
+  const outletsQuery = useContentOutlets()
+  const outletData = outletsQuery.data
   const outlets = useMemo(() => outletData ?? [], [outletData])
   const outletsLoaded = outletData !== undefined
+  const outletsFailed = outletsQuery.isError && !outletsLoaded
   const queryClient = useQueryClient()
   // Archived too: a chosen org that was archived later must still resolve and show.
   const { personas } = useStaffPersonas(true)
@@ -92,6 +111,15 @@ function ReleaseForm(props: ContentKindEditorProps) {
   // The latest contact, for callbacks that outlive a render (an upload, a newsroom create): an
   // edit made while they run must not be overwritten by the value they closed over.
   const contactRef = useRef(contact)
+  // Whether this form is still the one on screen and still editable, for code that runs after an
+  // await. The shell swaps the form (a new `draftEpoch`) when a publish is adopted, and a late
+  // upload or newsroom create must not write a pre-publish payload into the new one.
+  const mountedRef = useRef(true)
+  const editableRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   const [initialBody] = useState(draft.bodyHtml)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -146,12 +174,15 @@ function ReleaseForm(props: ContentKindEditorProps) {
     try {
       const room = await createNewsroom(org, outlets)
       await queryClient.invalidateQueries({ queryKey: contentKeys.outlets(exerciseId) })
+      // The newsroom exists either way; only the form's own write is skipped when it is gone.
+      if (!mountedRef.current || !editableRef.current) return
       setOrgToCreate('')
       chooseOrg(org.id, room.id)
     } catch (error) {
+      if (!mountedRef.current) return
       setCreateError(error instanceof Error ? error.message : 'The newsroom could not be created.')
     } finally {
-      setCreating(false)
+      if (mountedRef.current) setCreating(false)
     }
   }
 
@@ -170,13 +201,17 @@ function ReleaseForm(props: ContentKindEditorProps) {
     setUploading(true)
     try {
       const asset = await uploadReleaseDocument(file)
+      if (!mountedRef.current || !editableRef.current) return
       commit({
         document: { mediaId: asset.mediaId, fileName: asset.fileName, sizeBytes: asset.sizeBytes },
       })
     } catch (error) {
-      setUploadError(error instanceof DocumentUploadError ? error.message : 'The PDF could not be uploaded. Try again.')
+      if (!mountedRef.current) return
+      setUploadError(error instanceof DocumentUploadError
+        ? error.message
+        : 'The PDF could not be uploaded. Try again.')
     } finally {
-      setUploading(false)
+      if (mountedRef.current) setUploading(false)
     }
   }
 
@@ -195,6 +230,8 @@ function ReleaseForm(props: ContentKindEditorProps) {
   const editable = !readOnly && mode !== 'revise'
     && (item === null || item.status === 'draft' || item.status === 'scheduled')
 
+  useEffect(() => { editableRef.current = editable }, [editable])
+
   // Readiness (`isReadyToPublish`) only gets the draft, so it reads the outlets from here.
   useEffect(() => {
     setKnownOutlets(outletsLoaded ? outlets : null)
@@ -202,13 +239,20 @@ function ReleaseForm(props: ContentKindEditorProps) {
   }, [outlets, outletsLoaded])
 
   // A reopened item whose outlet is not its org's newsroom is re-filed once outlets load.
-  const refile = newsroomFor(outlets, parts.orgPersonaId)?.id
+  const refile = newsroomFor(outlets, parts.orgPersonaId)
+  const [refiledTo, setRefiledTo] = useState<string | null>(null)
   useEffect(() => {
-    if (fit === 'wrong-outlet' && editable && refile !== undefined) onOutletChange?.(refile)
+    if (fit === 'wrong-outlet' && editable && refile !== undefined) {
+      onOutletChange?.(refile.id)
+      setRefiledTo(refile.name)
+    }
   }, [fit, editable, refile, onOutletChange])
 
-  const noNewsroom = orgs.filter(org => org.id !== parts.orgPersonaId
-    && newsroomFor(outlets, org.id) === undefined)
+  // Orgs that can be given a newsroom: none yet. One that is switched off is not offered (a second
+  // one would sit beside it); an administrator has to enable it.
+  const noNewsroom = orgs.filter(org => newsroomFor(outlets, org.id) === undefined
+    && !hasDisabledNewsroom(outlets, org.id))
+  const roomDisabled = parts.orgPersonaId !== '' && hasDisabledNewsroom(outlets, parts.orgPersonaId)
   const published = mode === 'revise' || item?.status === 'published'
   const readOnlyInput = { readOnly }
   const contactWithoutName = contact.name.trim() === ''
@@ -264,13 +308,31 @@ function ReleaseForm(props: ContentKindEditorProps) {
               || newsroomFor(outlets, org.id) !== undefined
             return (
               <option key={org.id} value={org.id} disabled={!hasRoom}>
-                {`${org.displayName} (@${org.handle})${hasRoom ? '' : ' (no newsroom)'}`}
+                {`${org.displayName} (@${org.handle})${hasRoom
+                  ? ''
+                  : hasDisabledNewsroom(outlets, org.id) ? ' (newsroom disabled)' : ' (no newsroom)'}`}
               </option>
             )
           })}
         </CobraTextField>
         <Box id={ORG_NOTE_ID} data-testid="release-org-note" sx={{ fontSize: 13, color: 'text.secondary' }}>
-          {!outletsLoaded ? (
+          {outletsFailed ? (
+            <Box
+              component="span"
+              role="alert"
+              data-testid="release-outlets-error"
+              sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap', color: 'error.main' }}
+            >
+              <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+              The organizations could not be loaded.
+              <ContentButton
+                label="Retry"
+                icon={faRotateRight}
+                testId="release-outlets-retry"
+                onClick={() => void outletsQuery.refetch()}
+              />
+            </Box>
+          ) : !outletsLoaded ? (
             'Loading organizations…'
           ) : parts.orgPersonaId === '' ? (
             'Every organization in this exercise is listed. The release is filed under its newsroom.'
@@ -282,8 +344,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
               sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', color: 'error.main' }}
             >
               <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
-              This organization has no newsroom outlet, so a release cannot be filed for it. Create
-              one below, or ask an administrator to give it one.
+              {roomDisabled
+                ? 'This organization\'s newsroom is switched off, so a release cannot be filed for it. Ask an administrator to enable it.'
+                : 'This organization has no newsroom outlet, so a release cannot be filed for it. Use "Create a newsroom" under Issued as, or ask an administrator to give it one.'}
             </Box>
           ) : fit === 'wrong-outlet' ? (
             <Box
@@ -299,6 +362,9 @@ function ReleaseForm(props: ContentKindEditorProps) {
           ) : (
             <>Filed under <strong>{filedUnder?.name ?? newsroom?.name}</strong>.</>
           )}
+          <Box role="status" data-testid="release-refiled">
+            {refiledTo !== null ? `Re-filed under ${refiledTo}, this organization's newsroom.` : ''}
+          </Box>
           {mode === 'revise' ? (
             <Box data-testid="release-org-locked">
               The issuing organization is fixed with the release&apos;s permalink and cannot be
@@ -409,6 +475,7 @@ function ReleaseForm(props: ContentKindEditorProps) {
       </Box>
 
       <BodyEditor
+        profile={RELEASE_BODY}
         html={initialBody}
         readOnly={readOnly}
         onHtmlChange={onBodyChange}

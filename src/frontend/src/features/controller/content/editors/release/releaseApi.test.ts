@@ -88,6 +88,23 @@ describe('createNewsroom (live)', () => {
     expect(http.post.mock.calls[1]?.[1]).toMatchObject({ slug: 'fairhaven-power-2' })
   })
 
+  it('returns the org\'s existing newsroom on a 409 instead of creating a second (W-2)', async () => {
+    const existing = { ...WIRE, id: 'there', slug: 'fairhaven-power', parentOutletId: WIRE.id,
+      pairedPersonaId: ORG.id }
+    http.post.mockRejectedValueOnce(failure(409))
+    http.get.mockResolvedValueOnce({ data: [WIRE, existing] })
+    const room = await createNewsroom(ORG, [WIRE])
+    expect(room.id).toBe('there')
+    expect(http.post).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not take the reserved slug, and maps a role refusal', async () => {
+    http.post.mockRejectedValueOnce(failure(403))
+    await expect(createNewsroom({ ...ORG, handle: '@staff', displayName: 'Staff' }, [WIRE]))
+      .rejects.toThrow(NEWSROOM_ERRORS.forbidden)
+    expect(http.post.mock.calls[0]?.[1]).toMatchObject({ slug: 'staff-2' })
+  })
+
   it('gives up after repeated conflicts, and rejects a response that is not an outlet', async () => {
     http.post.mockRejectedValue(failure(409))
     await expect(createNewsroom(ORG, [WIRE])).rejects.toThrow(NEWSROOM_ERRORS.failed)

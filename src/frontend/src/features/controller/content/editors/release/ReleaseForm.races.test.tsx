@@ -15,6 +15,7 @@ import { installProseMirrorPolyfills } from '../../article/articleTestSetup'
 import { AUTOSAVE_DELAY_MS } from '../../useDraftEditor'
 import { releaseReadiness } from './releaseModel'
 import { newsroomFor, setKnownOutlets } from './releaseOutlets'
+import type { StaffOutletDto } from '../../types'
 
 installProseMirrorPolyfills()
 
@@ -52,14 +53,15 @@ beforeEach(() => {
 async function setup() {
   const outlets = await contentMock.outlets()
   const a = ORGS.find(org => newsroomFor(outlets, org.id) !== undefined)
+  const b = ORGS.find(org => org !== a && newsroomFor(outlets, org.id) !== undefined)
   const bare = ORGS.find(org => newsroomFor(outlets, org.id) === undefined)
-  if (!a || !bare) throw new Error('fixtures')
+  if (!a || !b || !bare) throw new Error('fixtures')
   const item = await contentMock.create({
     ...blankDraft('release', newsroomFor(outlets, a.id)?.id ?? ''),
     headline: 'Boil notice',
     payload: { orgPersonaId: a.id },
   })
-  return { outlets, a, bare, item }
+  return { outlets, a, b, bare, item }
 }
 
 const orgSelect = () => screen.getByTestId('release-org') as HTMLSelectElement
@@ -110,16 +112,92 @@ describe('edits during an await', () => {
   }, 10_000)
 })
 
-describe('outlets not loaded (W-3, W-4)', () => {
-  it('waits for outlets before the org can be chosen', async () => {
+describe('a form that is gone before the await ends (W-1)', () => {
+  it('writes nothing from a newsroom create that finishes after unmount', async () => {
+    const { outlets, a, bare, item } = await setup()
+    const create = deferred<unknown>()
+    gate.create = () => create.promise
+    const { unmount } = await renderEditorView({ item, outlets })
+    await screen.findByTestId('release-editor')
+    await waitFor(() => expect(within(orgSelect()).getAllByRole('option').length).toBeGreaterThan(1))
+    fireEvent.change(screen.getByTestId('release-newsroom-org'), { target: { value: bare.id } })
+    fireEvent.click(screen.getByTestId('release-newsroom-button'))
+    unmount()
+    const room = mockCreateOutlet({
+      slug: 'late-room', name: bare.displayName,
+      parentOutletId: outlets.find(o => o.channelId === 'press' && o.parentOutletId === null)?.id ?? null,
+      pairedPersonaId: bare.id, skinKey: 'wire-room',
+    })
+    await act(async () => { create.resolve(room) })
+    await new Promise(done => setTimeout(done, AUTOSAVE_DELAY_MS + 500))
+    expect(await savedPayload(item.id)).toMatchObject({ orgPersonaId: a.id })
+  }, 10_000)
+
+  it('writes nothing from a PDF upload that finishes after unmount', async () => {
     const { outlets, item } = await setup()
+    const upload = deferred<unknown>()
+    gate.upload = () => upload.promise
+    const { unmount } = await renderEditorView({ item, outlets })
+    await screen.findByTestId('release-editor')
+    fireEvent.change(screen.getByTestId('release-pdf-input'), {
+      target: { files: [new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })] },
+    })
+    unmount()
+    await act(async () => { upload.resolve({ mediaId: 'm9', fileName: 'plan.pdf', sizeBytes: 4, url: '' }) })
+    await new Promise(done => setTimeout(done, AUTOSAVE_DELAY_MS + 500))
+    expect((await savedPayload(item.id))?.document ?? null).toBeNull()
+  }, 10_000)
+})
+
+describe('a reopened org without a newsroom (W-3) and the re-file notice (S-1)', () => {
+  it('offers to create a newsroom for the CURRENT org', async () => {
+    const { outlets, a, bare } = await setup()
+    const item = await contentMock.create({
+      ...blankDraft('release', newsroomFor(outlets, a.id)?.id ?? ''),
+      headline: 'Bare org',
+      payload: { orgPersonaId: bare.id },
+    })
+    await renderEditorView({ item, outlets })
+    await waitFor(() => expect(screen.getByTestId('release-org-problem')).toBeTruthy())
+    const options = within(screen.getByTestId('release-newsroom-org')).getAllByRole('option')
+    expect(options.some(option => (option as HTMLOptionElement).value === bare.id)).toBe(true)
+    expect(screen.getByTestId('release-org-problem').textContent).toMatch(/Create a newsroom/)
+  })
+
+  it('tells the controller when it re-files a mismatched item on open', async () => {
+    const { outlets, a, b } = await setup()
+    const item = await contentMock.create({
+      ...blankDraft('release', newsroomFor(outlets, a.id)?.id ?? ''),
+      headline: 'Wrong room',
+      payload: { orgPersonaId: b.id },
+    })
+    await renderEditorView({ item, outlets })
+    await waitFor(() => expect(screen.getByTestId('release-refiled').textContent).toMatch(/Re-filed under/))
+  })
+})
+
+describe('outlets not loaded (W-3, W-4)', () => {
+  it('waits for outlets before the org can be chosen (W-3)', async () => {
+    const { outlets, item } = await setup()
+    const pending = deferred<StaffOutletDto[]>()
+    vi.spyOn(contentMock, 'outlets').mockReturnValueOnce(pending.promise)
     await renderEditorView({ item, outlets })
     await screen.findByTestId('release-editor')
-    if (orgSelect().disabled) {
-      expect(screen.getByTestId('release-org-note').textContent).toMatch(/Loading organizations/)
-    }
+    expect(orgSelect().disabled).toBe(true)
+    expect(screen.getByTestId('release-org-note').textContent).toMatch(/Loading organizations/)
+    await act(async () => { pending.resolve(outlets) })
     await waitFor(() => expect(orgSelect().disabled).toBe(false))
   })
+
+  it('shows an error with Retry when the outlets cannot be loaded (S-3)', async () => {
+    const { outlets, item } = await setup()
+    vi.spyOn(contentMock, 'outlets').mockRejectedValueOnce(new Error('offline'))
+    await renderEditorView({ item, outlets })
+    expect(await screen.findByTestId('release-outlets-error', {}, { timeout: 5000 })).toBeTruthy()
+    fireEvent.click(screen.getByTestId('release-outlets-retry'))
+    await waitFor(() => expect(orgSelect().disabled).toBe(false))
+    expect(screen.queryByTestId('release-outlets-error')).toBeNull()
+  }, 10_000)
 
   it('is not ready while the outlets are unknown', async () => {
     const { outlets, a } = await setup()
@@ -136,7 +214,7 @@ describe('outlets not loaded (W-3, W-4)', () => {
     expect(releaseReadiness(draft).ready).toBe(true)
   })
 
-  it('the shell\'s Publish gate refuses a release filed under another org\'s newsroom', async () => {
+  it('the shell\'s Publish gate refuses a release whose org has no newsroom', async () => {
     const { outlets, a, bare } = await setup()
     // The bare org has no newsroom, so the form cannot re-file it: the gate must stop it.
     const item = await contentMock.create({

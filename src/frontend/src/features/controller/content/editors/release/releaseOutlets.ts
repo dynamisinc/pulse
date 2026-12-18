@@ -12,22 +12,69 @@
 import { WIRE_ROOM_SLUG } from '@/features/press/contract'
 import type { StaffOutletDto } from '../../types'
 
-/** The org's newsroom outlet, or `undefined` when it has none (or outlets have not loaded). */
+/**
+ * A Guid's SQL Server sort key. `uniqueidentifier` does NOT sort like its text: the last group is
+ * the most significant, then the fourth, third, second and first. The server's tie-break
+ * (`OrderBy(SortOrder).ThenBy(Id)` in `ReleaseKindDescriptor`) runs in SQL, so the client picks the
+ * same newsroom only by using this key. A non-Guid id (the mock's) falls back to its text.
+ */
+export function guidSqlSortKey(id: string): string {
+  const parts = id.toLowerCase().split('-')
+  if (parts.length !== 5) return id.toLowerCase()
+  const [g1, g2, g3, g4, g5] = parts
+  return `${g5}${g4}${g3}${g2}${g1}`
+}
+
+function wireRoomOf(outlets: readonly StaffOutletDto[]): StaffOutletDto | undefined {
+  return outlets.find(
+    outlet => outlet.channelId === 'press' && outlet.slug === WIRE_ROOM_SLUG && outlet.parentOutletId === null,
+  )
+}
+
+function pressChildrenOf(
+  outlets: readonly StaffOutletDto[],
+  orgPersonaId: string,
+): StaffOutletDto[] {
+  const wire = wireRoomOf(outlets)
+  if (wire === undefined || orgPersonaId === '') return []
+  return outlets.filter(outlet => outlet.channelId === 'press'
+    && outlet.parentOutletId === wire.id
+    && outlet.pairedPersonaId === orgPersonaId)
+}
+
+/**
+ * The org's newsroom outlet (an enabled press child of The Wire Room paired with the org), or
+ * `undefined` when it has none (or outlets have not loaded). Several: the server's rule, lowest
+ * `SortOrder` then `Id` in SQL Server's Guid order.
+ */
 export function newsroomFor(
   outlets: readonly StaffOutletDto[],
   orgPersonaId: string,
 ): StaffOutletDto | undefined {
-  if (orgPersonaId === '') return undefined
-  const wire = outlets.find(
-    outlet => outlet.channelId === 'press' && outlet.slug === WIRE_ROOM_SLUG && outlet.parentOutletId === null,
-  )
-  if (wire === undefined) return undefined
-  return outlets
-    .filter(outlet => outlet.channelId === 'press'
-      && outlet.enabled
-      && outlet.parentOutletId === wire.id
-      && outlet.pairedPersonaId === orgPersonaId)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))[0]
+  return pressChildrenOf(outlets, orgPersonaId)
+    .filter(outlet => outlet.enabled)
+    .sort((a, b) => a.sortOrder - b.sortOrder
+      || guidSqlSortKey(a.id).localeCompare(guidSqlSortKey(b.id)))[0]
+}
+
+/**
+ * The org has a newsroom that is switched off. It cannot be filed under, and a second one must not
+ * be created next to it: an administrator has to enable it.
+ */
+export function hasDisabledNewsroom(
+  outlets: readonly StaffOutletDto[],
+  orgPersonaId: string,
+): boolean {
+  const children = pressChildrenOf(outlets, orgPersonaId)
+  return children.length > 0 && !children.some(outlet => outlet.enabled)
+}
+
+/** An existing press child of The Wire Room paired with the org (enabled or not), if any. */
+export function existingNewsroom(
+  outlets: readonly StaffOutletDto[],
+  orgPersonaId: string,
+): StaffOutletDto | undefined {
+  return pressChildrenOf(outlets, orgPersonaId)[0]
 }
 
 /** How a draft's outlet relates to its org's newsroom. */
