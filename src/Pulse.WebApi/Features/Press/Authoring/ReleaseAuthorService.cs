@@ -577,6 +577,12 @@ public sealed partial class ReleaseAuthorService
     /// <c>boilerplate</c> / <c>crossPost</c> are carried forward. Shared by the autosave (<see cref="UpdateAsync"/>) and
     /// story 05's revise, so both write a release the same way. Never writes.
     /// </summary>
+    /// <remarks>
+    /// The carried fields are read from the row loaded TRACKED on the scoped context the funnel shares (story 05 cold review
+    /// W-1). The funnel's own tracked load then resolves to that same instance, so its version check and the <c>Version</c>
+    /// concurrency token both compare against the version these fields were read at: a commit by anyone else after this read
+    /// is a 409, never an overwrite of their fields with older values.
+    /// </remarks>
     /// <param name="humanId">The session's acting human.</param>
     /// <param name="release">The release, as <see cref="ResolveReleaseAsync"/> resolved it for this human.</param>
     /// <param name="request">The untrusted write (PUT-replace of the composer's fields; its <c>version</c> is kept).</param>
@@ -588,9 +594,15 @@ public sealed partial class ReleaseAuthorService
         ArgumentNullException.ThrowIfNull(release);
         ArgumentNullException.ThrowIfNull(request);
 
-        var stored = ReleasePayloadReader.Read(
-            ReleasePayloadReader.TryParseObject(release.Item.PayloadJson) ?? [], fromStore: true, []);
-        if (stored is null)
+        // Tracked (and the explicit exercise predicate restates the central filter): see the remarks.
+        var item = await _dbContext.ContentItems
+            .Where(AuthorVisible)
+            .FirstOrDefaultAsync(
+                candidate => candidate.Id == release.Item.Id && candidate.ExerciseId == release.Item.ExerciseId, cancellationToken);
+        var stored = item is null
+            ? null
+            : ReleasePayloadReader.Read(ReleasePayloadReader.TryParseObject(item.PayloadJson) ?? [], fromStore: true, []);
+        if (item is null || stored is null)
         {
             return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
         }
@@ -605,7 +617,6 @@ public sealed partial class ReleaseAuthorService
                     : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
         }
 
-        var item = release.Item;
         var attachedImages = await AttachedImagesAsync(item.Id, cancellationToken);
         var images = await ResolveImagesAsync(humanId, request, attachedImages, cancellationToken);
         if (images.Refusal is { } imageRefusal)
