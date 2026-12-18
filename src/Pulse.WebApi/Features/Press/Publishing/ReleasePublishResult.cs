@@ -25,6 +25,12 @@ public enum ReleasePublishOutcome
 
     /// <summary>500, detail-free: a seam answered something unusable (an approval gate with no decision); nothing changed.</summary>
     Failed,
+
+    /// <summary>
+    /// 500, detail-free: the change may have committed but cannot be shown (no projection, or a funnel outcome this service
+    /// does not know). Logged with the release id; never a 404, which would tell the client the release is gone.
+    /// </summary>
+    ServerError,
 }
 
 /// <summary>The result of a <see cref="ReleasePublishService"/> call.</summary>

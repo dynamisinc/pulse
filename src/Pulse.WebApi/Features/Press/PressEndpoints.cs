@@ -268,7 +268,8 @@ public static class PressEndpoints
         ReleasePublishOutcome.Invalid => PublishProblem(result, StatusCodes.Status400BadRequest),
         ReleasePublishOutcome.Conflict => PublishProblem(result, StatusCodes.Status409Conflict),
 
-        // Failed (a seam fault) and anything unknown: a detail-free 500, never a 200.
+        // A seam fault (nothing changed) or a committed-but-unshown change: logged by the service, a detail-free 500.
+        ReleasePublishOutcome.Failed or ReleasePublishOutcome.ServerError => Results.StatusCode(StatusCodes.Status500InternalServerError),
         _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
     };
 
