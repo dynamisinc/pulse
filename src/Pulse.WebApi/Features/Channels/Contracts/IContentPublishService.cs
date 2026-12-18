@@ -126,6 +126,20 @@ public interface IContentPublishService
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The outcome.</returns>
     Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="SoftDeleteAsync(Guid, ContentCaller, CancellationToken)"/> with opt-in preconditions (press-room story 04): a
+    /// required status and/or an expected version, re-checked on the loaded item. A failed precondition is
+    /// <see cref="ContentPublishOutcome.Conflict"/> with the item as it is, and nothing is written. Null options behave
+    /// exactly like the overload without them.
+    /// </summary>
+    /// <param name="id">The content item id.</param>
+    /// <param name="caller">The authenticated caller.</param>
+    /// <param name="options">The preconditions, or null for none.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The outcome.</returns>
+    Task<ContentPublishResult> SoftDeleteAsync(
+        Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A funnel call's outcome. Server-internal (the endpoint maps it to a status code), never on the wire.</summary>
