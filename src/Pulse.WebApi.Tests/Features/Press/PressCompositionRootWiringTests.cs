@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Media.Documents;
 using Pulse.WebApi.Features.Press;
 using Pulse.WebApi.Features.Press.Authoring;
@@ -114,6 +115,8 @@ public sealed class PressCompositionRootWiringTests
 
         // Both policies are registered by name (AddPolicy<TKey, TPolicy> keeps them in the options' unactivated map until
         // the middleware activates them); a missing one would throw on the first request instead.
+        // This reads ASP.NET Core internals on purpose (there is no public registry); if they are renamed, nothing is found
+        // and the assertion fails, never passes vacuously.
         var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>>().Value;
         var registered = new[] { "PolicyMap", "UnactivatedPolicyMap" }
             .Select(name => typeof(Microsoft.AspNetCore.RateLimiting.RateLimiterOptions)
@@ -128,9 +131,16 @@ public sealed class PressCompositionRootWiringTests
     public void PressConfirmRateLimiterPolicy_AdmitsASmallBurstPerAccount_ThenRefuses()
     {
         var policy = new PressConfirmRateLimiterPolicy();
-        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        var author = Context("participant", Guid.NewGuid().ToString());
+        var sameAccountNewSession = Context("participant", SessionPrincipal.Read(author.User)!.PrincipalId);
+        var orgMate = Context("participant", Guid.NewGuid().ToString());
 
-        using var limiter = policy.GetPartition(context).Factory(policy.GetPartition(context).PartitionKey);
+        // One bucket per account: a second session of the same account shares it, another account has its own.
+        policy.GetPartition(sameAccountNewSession).PartitionKey.Should().Be(policy.GetPartition(author).PartitionKey);
+        policy.GetPartition(orgMate).PartitionKey.Should().NotBe(policy.GetPartition(author).PartitionKey);
+
+        var partition = policy.GetPartition(author);
+        using var limiter = partition.Factory(partition.PartitionKey);
         var leases = Enumerable.Range(0, PressConfirmRateLimiterPolicy.TokenLimit).Select(_ => limiter.AttemptAcquire()).ToList();
 
         leases.Should().OnlyContain(lease => lease.IsAcquired, "a human confirming a few releases back to back is admitted");
@@ -138,6 +148,18 @@ public sealed class PressCompositionRootWiringTests
         policy.OnRejected.Should().NotBeNull("a rejection is the press 429 with Retry-After");
         leases.ForEach(lease => lease.Dispose());
     }
+
+    private static Microsoft.AspNetCore.Http.DefaultHttpContext Context(string kind, string principalId) => new()
+    {
+        User = SessionPrincipal.Create(new AuthenticatedSession
+        {
+            SessionId = Guid.NewGuid(),
+            ExerciseId = Guid.NewGuid(),
+            Kind = kind,
+            PrincipalId = principalId,
+            ActingHumanId = $"human-{Guid.NewGuid():N}",
+        }),
+    };
 
     [Fact]
     public void ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit()
