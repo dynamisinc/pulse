@@ -93,6 +93,60 @@ internal sealed class PressHarness : IDisposable
         return persona.Id;
     }
 
+    /// <summary>
+    /// Story 04: seeds a participant account for <paramref name="humanId"/> in <paramref name="exerciseId"/>, linked to a
+    /// fresh enrollment of <paramref name="role"/> playing <paramref name="personaId"/> (the grant chain the resolver reads).
+    /// </summary>
+    public async Task<Guid> AddAuthorAsync(
+        Guid exerciseId,
+        Guid? personaId,
+        string? humanId,
+        string displayName = "Jordan Alvarez",
+        string role = EnrollmentRoles.Pio,
+        bool disabled = false,
+        bool enrollmentDeleted = false)
+    {
+        using var scope = In(exerciseId);
+        var enrollment = new Enrollment
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            Role = role,
+            PersonaId = personaId,
+            CreatedAt = FunnelHarness.WallStart,
+            DeletedAt = enrollmentDeleted ? FunnelHarness.WallStart : null,
+        };
+        var account = new Account
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = exerciseId,
+            Username = "user-" + Guid.NewGuid().ToString("N")[..8],
+            DisplayName = displayName,
+            EnrollmentId = enrollment.Id,
+            ActingHumanId = humanId,
+            CreatedAt = FunnelHarness.WallStart,
+            DisabledAt = disabled ? FunnelHarness.WallStart : null,
+        };
+        scope.Db.Enrollments.Add(enrollment);
+        scope.Db.Accounts.Add(account);
+        await scope.Db.SaveChangesAsync();
+        return account.Id;
+    }
+
+    /// <summary>Seeds a media asset of <paramref name="kind"/> uploaded by <paramref name="uploadedBy"/>.</summary>
+    public async Task<Guid> AddUploadAsync(Guid exerciseId, string kind, string uploadedBy, string fileName = "statement.pdf")
+    {
+        using var scope = In(exerciseId);
+        var asset = ChannelRows.MediaAsset(exerciseId);
+        asset.Kind = kind;
+        asset.ContentType = kind == MediaKinds.Document ? "application/pdf" : "image/jpeg";
+        asset.OriginalFileName = fileName;
+        asset.UploadedByHumanId = uploadedBy;
+        scope.Db.MediaAssets.Add(asset);
+        await scope.Db.SaveChangesAsync();
+        return asset.Id;
+    }
+
     /// <summary>Seeds a media asset of <paramref name="kind"/> in <paramref name="exerciseId"/>.</summary>
     public async Task<Guid> AddMediaAsync(Guid exerciseId, string kind, string fileName = "statement.pdf", long bytes = 48_213)
     {

@@ -313,8 +313,10 @@ public sealed partial class PressContractParityTests
             ["ReleaseWriteRequest"] = new ReleaseWriteRequest
             {
                 OrgPersonaId = "p-1", Headline = "Shelters open", BodyHtml = "<p>b</p>", Contact = contact, Dateline = "ATLANTA —",
-                DocumentMediaId = "m-2", ImageMediaIds = ["m-1"], Version = 3,
+                DocumentMediaId = "m-2", ImageMediaIds = ["m-1"],
+                Images = [new ReleaseImageWriteDto { MediaId = "m-3", Alt = "Shelter entrance" }], Version = 3,
             },
+            ["ReleaseImageWriteDto"] = new ReleaseImageWriteDto { MediaId = "m-3", Alt = "Shelter entrance" },
         };
     }
 
@@ -343,6 +345,7 @@ public sealed partial class PressContractParityTests
                 Payload = authorPayload, Version = 1,
             },
             ["ReleaseWriteRequest"] = new ReleaseWriteRequest(),
+            ["ReleaseImageWriteDto"] = new ReleaseImageWriteDto(),
         };
     }
 

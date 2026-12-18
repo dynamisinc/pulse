@@ -567,6 +567,7 @@ app.MapInjects();             // #452 /api/injects* (staff gate; mutations contr
 app.MapPortalResources();     // exercise-portal 04: /api/portal/resources*
 app.MapChannels();             // channels-foundation 03+ (/api/outlets*, 10: /api/alerts*; later stories add routes inside MapChannels)
 app.MapWeather();              // weather-source 02+ (/api/weather/zones*; later weather stories add routes inside MapWeather)
+app.MapPress();                // press-room 04 (/api/press/orgs, /api/press/releases*, /api/press/documents)
 
 // Demo feedback cut (#496), seam S-2. Each slice carries its own gates inside its Map extension (staff filter, plus
 // the controller-role filter on every mutation). MapPostPins() stays at TOP LEVEL on purpose: a view-only session
