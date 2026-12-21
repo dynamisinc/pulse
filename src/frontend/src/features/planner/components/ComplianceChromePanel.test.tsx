@@ -34,10 +34,10 @@ import {
   getChromeSettings,
   updateChromeSettings,
   type ChromeSettings,
-} from '../services/chromeSettingsService'
+} from '@/features/staffShell/chromeSettings/chromeSettingsService'
 
-vi.mock('../services/chromeSettingsService', async importOriginal => {
-  const actual = await importOriginal<typeof import('../services/chromeSettingsService')>()
+vi.mock('@/features/staffShell/chromeSettings/chromeSettingsService', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/staffShell/chromeSettings/chromeSettingsService')>()
   return { ...actual, getChromeSettings: vi.fn(), updateChromeSettings: vi.fn() }
 })
 
