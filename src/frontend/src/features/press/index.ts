@@ -17,6 +17,11 @@
 import { createElement } from 'react'
 import { registerChannel } from '@/features/channels/routing'
 import { PressChannel, PressThemeScope } from './PressChannel'
+import { installPressPublicMock } from './mocks'
+import './skin'
+
+// Dev / test only (a no-op on a live build): press reads answer from the press fixtures.
+installPressPublicMock()
 
 registerChannel({
   id: 'press',

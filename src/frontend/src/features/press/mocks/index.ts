@@ -5,6 +5,8 @@
  */
 
 export * from './fixtures'
+export * from './publicFixtures'
+export { installPressPublicMock } from './pressPublicMock'
 export {
   MOCK_DOCUMENT_MAX_BYTES,
   USE_MOCK_PRESS,
