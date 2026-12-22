@@ -53,7 +53,15 @@ RTL per page and state (live add, retract, embargoed-author, tombstone); axe swe
 
 **Open items.**
 - Not looked at in a browser: the 360px layout, 44px targets and contrast are pinned from the stylesheet and token values (axe in jsdom has no contrast or layout). Screen-reader behaviour is untested.
-- An org newsroom slugged `compose` would be shadowed by the composer route. The server should reserve it.
+- The server should reserve the newsroom slug `compose` in story 01's `OrgNewsroomProvisioner` (the composer route shadows it). The client now drops such a newsroom from the filter and nav, but its release permalinks would still open the composer.
+- **Product call for Tom:** times render 12-hour ("2:32 PM") from the foundation formatter; the AC's example reads "14:32". Unchanged.
 - An embargo cancelled by an org-mate sends no push, so another member's open wire keeps the SCHEDULED row until it is re-read (remount or window focus).
 - The embargo preview's letterhead uses `ReleaseOrgDto.letterhead`; the public page uses the outlet's logo and `ext.press.letterheadAddress`. The two come from the same outlet on the server.
 
+
+## Gate 1 fold (12/22)
+
+- **W-1** The "Show N new releases" pill is `position: fixed` (bottom centre, as news), so it never moves the list.
+- **W-2** The scheduled list is re-read only for a publish or retraction of a listed release, and on reconnect.
+- **W-3** Mock scenario `harborOnly` (the server over-returns another org's embargo) pins the client-side org filter.
+- **S-1** A newsroom slugged `compose` is not listed. **S-3** The PDF link says it opens in a new tab; an unsafe URL is never a link. **S-4** An embargo lifting under the preview goes to the published page through the loading state. **S-6** "Older releases" announces a failure and offers a retry; the mock honours `cursor` / `limit` (20 per page).
