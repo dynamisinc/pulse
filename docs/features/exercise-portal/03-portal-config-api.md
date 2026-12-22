@@ -44,6 +44,10 @@ participants and `GET|PUT /api/portal/config` to staff. Per-exercise branding is
   the whole config, empty `modules` is `400`.
 - Lifecycle follow-up for the orchestrator (not this story): a config edit after EndEx still succeeds and emits
   `portal_config_changed` into the ended exercise's telemetry, because staff are exempt from the lifecycle gate.
+- `skinOverrides` that F03's validator or serializer cannot handle (a duplicate key throws `ArgumentException`, a lone
+  surrogate `InvalidOperationException`) are now a `400` ("skinOverrides is not valid JSON."), caught in
+  `PortalConfigWriteValidator`. The shared F03 validator is unchanged. Follow-up: `OutletWriteValidator` probably has
+  the same flaw (a `500` on those bodies).
 - Lifecycle gate (orchestrator decision, cold review): `/api/portal` is now in `ExerciseLifecycleGatedRoutes.Paths`,
   next to `/api/press`. It covers `GET /api/portal`, `/api/portal/config` and 04's `/api/portal/resources*`. A
   participant gets `403` in `build` and `archived`; in `completed` reads are served and writes are `403`. Staff stay

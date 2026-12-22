@@ -282,6 +282,15 @@ public sealed class PortalConfigEndpointsTests
                 HttpStatusCode.BadRequest, "an admitted caller with an unreadable body is a 400 ({0})", json);
         }
 
+        // skinOverrides F03's validator or serializer cannot handle (duplicate keys, a lone surrogate): a 400, never a 500.
+        foreach (var row in PortalConfigWriteValidatorTests.UnreadableOverrides())
+        {
+            var json = (string)row[0];
+            var unreadable = await host.PutRawConfigAsync(json);
+            unreadable.StatusCode.Should().Be(HttpStatusCode.BadRequest, json);
+            (await unreadable.Content.ReadAsStringAsync()).Should().Contain("skinOverrides is not valid JSON");
+        }
+
         var modulesProblem = await host.PutConfigAsync(PortalConfigTestHost.Body(modules: oversizedModules));
         (await modulesProblem.Content.ReadAsStringAsync()).Should().Contain("4 KB");
         (await host.ConfigRowsAsync(seeded.ExerciseId)).Should().BeEmpty();

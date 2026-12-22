@@ -34,6 +34,9 @@ internal static class PortalConfigWriteValidator
     /// <summary>The ONE message for an unusable logo: unknown, another exercise's, or not an image (no existence leak).</summary>
     public const string LogoNotUsableMessage = "logoMediaId does not name an image in this exercise.";
 
+    /// <summary>The refusal for overrides that cannot be read or re-serialized (a duplicate key, a lone surrogate).</summary>
+    public const string SkinOverridesNotValidJsonMessage = "skinOverrides is not valid JSON.";
+
     /// <summary>Validates a write body.</summary>
     /// <param name="request">The untrusted body (null when it did not bind).</param>
     /// <param name="skinValidator">F03's public FC-3b validator.</param>
@@ -80,9 +83,19 @@ internal static class PortalConfigWriteValidator
         {
             // F03's one serialization (compact, relaxed escaping): its 4 KB cap and the PortalLimits byte count below
             // measure the same string, which is also what is stored (as the outlet registry stores it).
-            skinOverridesJson = SkinOverridesValidator.Serialize(overrides);
-            var skin = skinValidator.Validate(PortalSkinKey, overrides);
-            errors.AddRange(skin.Errors);
+            try
+            {
+                skinOverridesJson = SkinOverridesValidator.Serialize(overrides);
+                var skin = skinValidator.Validate(PortalSkinKey, overrides);
+                errors.AddRange(skin.Errors);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                // A duplicate key (the lazily built JsonObject throws ArgumentException) or a lone surrogate (the writer
+                // throws InvalidOperationException) is a malformed body, so a 400, never a 500.
+                skinOverridesJson = null;
+                errors.Add(SkinOverridesNotValidJsonMessage);
+            }
         }
 
         // PC-1 limits (story 01): the masthead name in code points, both JSON columns in UTF-8 bytes. Reported alongside
