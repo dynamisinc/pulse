@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Telemetry;
 using System.Collections.Frozen;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>
 /// The telemetry <c>eventType</c> values only the SERVER may write: the ones a server slice or the shared
@@ -21,8 +22,9 @@ using Pulse.WebApi.Features.Channels.Contracts;
 /// <para>
 /// <b>What is in it.</b> Every type <see cref="ChannelTelemetryEventTypes"/> marks <c>Server</c>, plus the two
 /// funnel types declared on <see cref="ContentTelemetry"/> (<c>content_scheduled</c>, and <c>press_release</c>,
-/// the Phase-1 name a participant release publishes instead of <c>content_published</c>). That includes all seven
-/// PC-5 press types. No browser code emits any of them: in <c>src/frontend</c> they appear only in the registered
+/// the Phase-1 name a participant release publishes instead of <c>content_published</c>), plus the press-owned
+/// <c>press_crosspost_outcome</c> (<see cref="PressTelemetry.CrossPostOutcomeEventType"/>). That covers every PC-5 press
+/// type. No browser code emits any of them: in <c>src/frontend</c> they appear only in the registered
 /// vocabulary lists (<c>KNOWN_TELEMETRY_EVENT_TYPES</c>, the wire-contract JSON, and the press and portal contract
 /// shape tables, which mark each one <c>emitter: 'server'</c> or <c>'funnel'</c>).
 /// </para>
@@ -59,6 +61,7 @@ public static class ServerOwnedTelemetryEventTypes
         ChannelTelemetryEventTypes.PressApprovalRequested,
         ChannelTelemetryEventTypes.PressApprovalApproved,
         ChannelTelemetryEventTypes.PressApprovalReturned,
+        PressTelemetry.CrossPostOutcomeEventType,
 
         // E6 weather and E3 portal.
         ChannelTelemetryEventTypes.WeatherZoneChanged,

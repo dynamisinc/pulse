@@ -42,9 +42,16 @@ public sealed class PressTelemetryTests
     {
         PressTelemetry.All.Select(s => s.EventType).Should().Equal(
             "press_release", "press_draft_created", "press_embargo_set", "press_embargo_cancelled",
-            "press_approval_requested", "press_approval_approved", "press_approval_returned");
-        PressTelemetry.All.Where(s => s.Emitter == PressTelemetry.EmitterServer).Select(s => s.EventType)
-            .Should().BeSubsetOf(ChannelTelemetryEventTypes.All, "FC-6b registers the strings; E5 adds none");
+            "press_approval_requested", "press_approval_approved", "press_approval_returned", "press_crosspost_outcome");
+
+        // FC-6b registers every original PC-5 string. Story 12's press_crosspost_outcome (#748, Tom 12/22) is the one
+        // press-owned addition: declared by PressTelemetry, mirrored in KNOWN_TELEMETRY_EVENT_TYPES and pressWireContract.json,
+        // and refused over HTTP. Folding it into FC-6b is an orchestrator follow-up (as for the funnel's content_scheduled).
+        PressTelemetry.All.Where(s => s.Emitter == PressTelemetry.EmitterServer)
+            .Select(s => s.EventType)
+            .Where(type => type != PressTelemetry.CrossPostOutcomeEventType)
+            .Should().BeSubsetOf(ChannelTelemetryEventTypes.All, "FC-6b registers the strings; E5 adds only press_crosspost_outcome");
+        ChannelTelemetryEventTypes.All.Should().NotContain(PressTelemetry.CrossPostOutcomeEventType);
         PressTelemetry.Release.EventType.Should().Be(ContentTelemetry.PressRelease);
     }
 
@@ -134,5 +141,6 @@ public sealed class PressTelemetryTests
             "press_approval_approved", Release, new PressApprovalFacts(Guid.NewGuid(), 30, "human-approver"), Pio, Time),
         PressTelemetry.ForApproval(
             "press_approval_returned", Release, new PressApprovalFacts(Guid.NewGuid(), 60, "human-approver", 12), Pio, Time),
+        PressTelemetry.ForCrossPostOutcome(Release, "failed", "The paired Social post could not be made.", null, Pio, Time),
     ];
 }
