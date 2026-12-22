@@ -206,13 +206,13 @@ public sealed class ReleaseEvaluationService
             .Select(e => new PublishEvent(e.EventType, e.Target!.EntityId!, e.Actor.ActingHumanId, e.Payload, e.WallClockTime))
             .ToListAsync(cancellationToken);
 
-        var views = await _dbContext.TelemetryEvents
+        // Counted in memory: one short id per view, and no GROUP BY over the owned Target columns to depend on.
+        var viewTargets = await _dbContext.TelemetryEvents
             .AsNoTracking()
             .Where(e => e.EventType == ArticleViewEventType
                 && e.Channel == PressTelemetry.Channel
                 && idStrings.Contains(e.Target!.EntityId!))
-            .GroupBy(e => e.Target!.EntityId)
-            .Select(g => new { EntityId = g.Key, Count = g.Count() })
+            .Select(e => e.Target!.EntityId!)
             .ToListAsync(cancellationToken);
 
         var audit = await _audit.ReadAsync(ids, cancellationToken);
@@ -242,9 +242,10 @@ public sealed class ReleaseEvaluationService
                 .Where(e => Guid.TryParse(e.EntityId, out _))
                 .GroupBy(e => Guid.Parse(e.EntityId))
                 .ToDictionary(g => g.Key, g => g.OrderBy(e => e.WallClockTime).ToList()),
-            views
-                .Where(v => Guid.TryParse(v.EntityId, out _))
-                .ToDictionary(v => Guid.Parse(v.EntityId!), v => v.Count),
+            viewTargets
+                .Where(target => Guid.TryParse(target, out _))
+                .GroupBy(target => Guid.Parse(target))
+                .ToDictionary(g => g.Key, g => g.Count()),
             audit,
             names);
     }
