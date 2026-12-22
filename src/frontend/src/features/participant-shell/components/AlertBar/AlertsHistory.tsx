@@ -14,9 +14,9 @@
  * complete message verbatim (WX-011), the scenario time it was issued (COR-053
  * — never wall-clock), and "Details →" to its source item when it has one.
  *
- * Ownership: the shell owns the CONTENT (alert data + severity vocabulary);
- * the mounted channel owns the ROUTE and its frame (back header) — see
- * `features/social/layout/routes/AlertsRoute.tsx`.
+ * Ownership: the shell owns the content AND the `/alerts` route, so it works with
+ * any set of channels enabled; its page frame (Back) is
+ * `participant-shell/channelRouter/AlertsPage.tsx`.
  *
  * World: participant. No COBRA, no MUI — plain React + inline style,
  * FontAwesome icons only (via `SeverityChip`).

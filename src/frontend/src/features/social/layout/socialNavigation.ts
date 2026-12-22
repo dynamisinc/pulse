@@ -147,6 +147,7 @@ export const SOCIAL_ROUTE_PATTERNS = {
   home: HOME_PATH,
   explore: EXPLORE_PATH,
   notifications: NOTIFICATIONS_PATH,
+  // The shell's route, not one of SocialRoutes' (ChannelRouter resolves it first).
   alerts: ALERTS_PATH,
   hashtag: '/hashtag/:tag',
   thread: '/:handle/status/:id',

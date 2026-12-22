@@ -10,6 +10,7 @@
  */
 
 import { findChannelForPath, type ChannelRegistration } from '@/features/channels/routing'
+import { ALERTS_PATH } from '../components/AlertBar/alertsRoute'
 
 /**
  * First segments reserved for routes that live OUTSIDE the session shell. The
@@ -23,6 +24,7 @@ export const OUTSIDE_SHELL_SEGMENTS: readonly string[] = ['display']
 /** What a participant path resolves to. Pure, so the nav and the tests share it. */
 export type ChannelPathResolution =
   | { readonly kind: 'landing' }
+  | { readonly kind: 'alerts' }
   | { readonly kind: 'channel'; readonly channel: ChannelRegistration }
   | { readonly kind: 'not-found' }
 
@@ -34,6 +36,8 @@ export function resolveChannelPath(
   const segment = (pathname.split('/')[1] ?? '').toLowerCase()
   if (OUTSIDE_SHELL_SEGMENTS.includes(segment)) return { kind: 'not-found' }
   if (pathname === '/' || pathname === '') return { kind: 'landing' }
+  // The alerts history is the SHELL's, whatever channels are registered or enabled (PRT-012).
+  if (pathname.replace(/\/$/, '').toLowerCase() === ALERTS_PATH) return { kind: 'alerts' }
   const channel = findChannelForPath(pathname, registered)
   if (channel === undefined) return { kind: 'not-found' }
   if (channel.pathPrefix === '/' && channel.claimsPath && !channel.claimsPath(pathname)) {
