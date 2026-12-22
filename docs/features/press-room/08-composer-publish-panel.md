@@ -100,4 +100,12 @@ is not changed.
 - No answer, a timeout or a 502/504 never reads "nothing was sent"; a release found out after a lost answer shows
   "Social post: not confirmed. Check Social." when a post was asked for.
 - A problem message clears on the next edit or state change. The primary button reads "Saving..." while the sheet saves.
-- A conflict opened by a refused publish only counts as unsaved when there are edits the server does not hold.
+- A conflict opened by a refused publish counts as unsaved when there are unsent edits OR the sheet differs from their
+  copy (their write replaced text that was saved). Only a sheet that IS their copy asks nothing on the way out.
+
+## Second review fold (12/22)
+
+- A late upload is dropped by a synchronous lock check (`isOpenForEdit`), not only the rendered `disabled`.
+- A schedule found landed after a lost answer says the post goes out when the embargo lifts, not "Check Social".
+- "May or may not have gone out" stays through edits and saves. The next Publish / Schedule reads the release first:
+  unreadable keeps the message; a moved release is shown (locked, or the conflict prompt) and nothing is sent.
