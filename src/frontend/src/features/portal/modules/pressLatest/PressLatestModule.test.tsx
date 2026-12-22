@@ -389,7 +389,9 @@ describe('Press latest: live', () => {
     for (const n of [...alsoGone, lost]) {
       await emit('ContentRetracted', retractedFrame(release(n)))
     }
-    expect(document.activeElement).toHaveTextContent(target)
+    // The element itself: `body` would satisfy a text match.
+    const role = target === 'Press Releases' ? 'heading' : 'link'
+    expect(screen.getByRole(role, { name: target })).toHaveFocus()
   })
 
   it('keeps holding for a keyboard reader moved to a neighbour', async () => {
