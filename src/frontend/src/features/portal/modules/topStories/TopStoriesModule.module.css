@@ -1,0 +1,126 @@
+/* features/portal/modules/topStories/TopStoriesModule.module.css
+ * Portal skin variables with neutral fallbacks. Mobile first: one column, the lead above the
+ * cards; the card grid adds columns only when they fit (no fixed widths, 320 px safe).
+ * No text-transform on authored text: kicker, headline and dek render as written. */
+
+.lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pulse-skin-space, 8px);
+  min-width: 0;
+  margin-top: var(--pulse-skin-space, 8px);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: calc(var(--pulse-skin-space, 8px) * 2);
+  margin: calc(var(--pulse-skin-space, 8px) * 2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pulse-skin-space, 8px) / 2);
+  min-width: 0;
+  padding-top: var(--pulse-skin-space, 8px);
+  border-top: 1px solid var(--pulse-skin-rule, #c8c8c8);
+}
+
+.kicker,
+.leadHeadline,
+.cardHeadline,
+.dek,
+.source,
+.meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kicker {
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.leadHeadline,
+.cardHeadline {
+  font-family: var(--pulse-skin-font-hed, Georgia, serif);
+  line-height: 1.2;
+}
+
+.leadHeadline {
+  font-size: clamp(1.5rem, 1.1rem + 2vw, 2.25rem);
+}
+
+.cardHeadline {
+  font-size: 1.0625rem;
+}
+
+.leadHeadline:focus {
+  outline: 3px solid var(--pulse-skin-link, #0b57b0);
+  outline-offset: 4px;
+}
+
+.link {
+  color: var(--pulse-skin-text, #1a1a1a);
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--pulse-skin-link, #0b57b0);
+  text-decoration: underline;
+}
+
+.dek {
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: 1.0625rem;
+  line-height: 1.45;
+}
+
+/* The source chip: the outlet's name as text (the portal curates, it does not author). */
+.source {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--pulse-skin-rule, #c8c8c8);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-surface, #f3f5f9);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.meta {
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.875rem;
+}
+
+/* Out of flow, so showing it never moves the stories under the reader. */
+.newStories {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 10;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-accent, #0b3d91);
+  color: var(--pulse-skin-on-accent, #ffffff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.newStories:focus-visible {
+  outline: 3px solid var(--pulse-skin-text, #1a1a1a);
+  outline-offset: 3px;
+}

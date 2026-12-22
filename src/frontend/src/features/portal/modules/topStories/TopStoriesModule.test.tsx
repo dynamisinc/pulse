@@ -1,0 +1,311 @@
+/**
+ * Story 09 (#773): the Top Stories module against its ACs, over the real content
+ * hooks, the real layout (subset harness) and a fake hub connection.
+ */
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import type { AxiosResponse } from 'axios'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { HubConnectionState } from '@/core/realtime/connection'
+import { api } from '@/core/services/api'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import type { ChannelContentSummaryDto, ContentMediaDto } from '@/features/channels'
+import {
+  FakeConnection,
+  manualFrames,
+  retractedFrame,
+  revisedFrame,
+  summary,
+} from '@/features/channels/data/dataTestUtils'
+import { renderPortalSubset } from '../../layout/testing'
+import type { PortalModuleProps } from '../../layout'
+import { topStoriesRegistration } from './register'
+import { TopStoriesModule } from './TopStoriesModule'
+
+vi.mock('@/core/exerciseContext', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
+  return { ...actual, useExerciseContext: vi.fn() }
+})
+
+const connection = new FakeConnection()
+const frames = manualFrames()
+const stream = { connection, scheduleFrame: frames.scheduleFrame }
+
+function Injected(props: PortalModuleProps) {
+  return <TopStoriesModule {...props} stream={stream} />
+}
+
+/** What the fake server's featured list currently answers. */
+let server: ChannelContentSummaryDto[] = []
+let get: Mock
+
+function story(n: number, overrides: Partial<ChannelContentSummaryDto> = {}) {
+  return summary({ id: `s${n}`, headline: `Story ${n}`, ...overrides })
+}
+
+const image: ContentMediaDto = {
+  id: 'm1', kind: 'image', role: 'hero', url: '/media/a.jpg', posterUrl: null,
+  contentType: 'image/jpeg', width: 800, height: 800, durationSec: null,
+  alt: 'Flooded street', caption: 'A caption',
+}
+
+const render = () => renderPortalSubset(['topStories'], {
+  registrations: [{ ...topStoriesRegistration, Component: Injected }],
+})
+
+const scrollTo = (y: number) => act(() => {
+  Object.defineProperty(window, 'scrollY', { value: y, configurable: true })
+  window.dispatchEvent(new Event('scroll'))
+})
+
+const headlines = () => screen.queryAllByRole('heading', { level: 3 }).map(h => h.textContent)
+
+async function emit(event: string, payload: unknown) {
+  act(() => connection.emit(event, payload))
+  await act(async () => frames.tick())
+}
+
+async function publish(item: ChannelContentSummaryDto) {
+  server = [item, ...server].slice(0, 7)
+  const reads = get.mock.calls.length
+  await emit('ContentPublished', item)
+  // A featured list is revalidated (throttled), never merged by hand.
+  await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
+  await act(async () => {})
+}
+
+beforeEach(() => {
+  ;(useExerciseContext as Mock).mockReturnValue({ exerciseId: 'ex-1', timeZone: 'America/Chicago' })
+  server = [1, 2, 3].map(n => story(n))
+  get = vi.spyOn(api, 'get').mockImplementation(
+    async () => ({ data: { items: server, nextCursor: null } }) as AxiosResponse,
+  ) as unknown as Mock
+  window.scrollTo = vi.fn()
+  Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+async function ready() {
+  await screen.findByTestId('top-stories-lead')
+}
+
+describe('Top Stories: composition, fallback, links', () => {
+  it('asks the news channel for seven featured items and names no exercise', async () => {
+    render()
+    await ready()
+    const [url, config] = get.mock.calls[0] as [string, { params?: Record<string, unknown> }]
+    expect(url).toBe('/channels/news/content')
+    expect(config.params).toMatchObject({ featured: true, limit: 7 })
+    expect(JSON.stringify([url, config.params])).not.toMatch(/exercise|ex-1/i)
+  })
+
+  it('draws the first item as lead and the next six as cards, in the server order', async () => {
+    // Deliberately not in recency order: the client never re-sorts.
+    server = [5, 2, 9, 1, 7, 3, 4, 8].map(n => story(n, {
+      dek: `Dek ${n}`,
+      kicker: n === 5 ? 'Road closures' : null,
+      publishedScenarioTime: `2026-12-02T1${n % 10}:00:00Z`,
+    }))
+    render()
+    await ready()
+
+    const lead = screen.getByTestId('top-stories-lead')
+    expect(within(lead).getByRole('heading', { level: 3 })).toHaveTextContent('Story 5')
+    expect(within(lead).getByText('Dek 5')).toBeInTheDocument()
+    expect(within(lead).getByText('Road closures')).toBeInTheDocument()
+    const cards = screen.getAllByTestId('top-stories-card')
+    expect(cards).toHaveLength(6)
+    expect(headlines()).toEqual([5, 2, 9, 1, 7, 3, 4].map(n => `Story ${n}`))
+    for (const card of cards) {
+      expect(within(card).getByText('Newsline 7')).toBeInTheDocument()
+      expect(within(card).getByTestId('scenario-dateline')).toBeInTheDocument()
+      expect(within(card).queryByText(/^Dek/)).not.toBeInTheDocument()
+    }
+  })
+
+  it('links each story to its permalink and reports the click with the content id', async () => {
+    const view = render()
+    await ready()
+    const link = screen.getByRole('link', { name: 'Story 2' })
+    expect(link).toHaveAttribute('href', server[1]?.permalink)
+    fireEvent.click(link)
+    expect(view.clicks).toEqual([{ moduleId: 'topStories', target: { contentId: 's2' } }])
+  })
+
+  it('never renders an off-host link: such a list is refused and the module hides', async () => {
+    server = [story(1, { permalink: 'https://elsewhere.example/x' })]
+    render()
+    await waitFor(() => expect(screen.queryByText('Top Stories')).not.toBeInTheDocument())
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('adds no label of its own and shows authored text untouched', async () => {
+    server = [story(1, { featured: true, kicker: 'County update', dek: 'Plain dek' }), story(2)]
+    const { container } = render()
+    await ready()
+    expect(screen.getByText('County update')).toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/breaking|emergency|featured|sponsored/i)
+  })
+})
+
+describe('Top Stories: media, watermark, scenario time', () => {
+  it('reserves the EXERCISE chip on the lead only, keeps authored alt, crops 16:9', async () => {
+    server = [story(1, { hero: image }), story(2, { hero: { ...image, id: 'm2' } })]
+    render()
+    await ready()
+    const lead = screen.getByTestId('top-stories-lead')
+    expect(within(lead).getByTestId('watermark-slot')).toBeInTheDocument()
+    const img = within(lead).getByRole('img', { name: 'Flooded street' })
+    expect(Number(img.parentElement?.style.aspectRatio.split('/')[0])).toBeCloseTo(16 / 9, 2)
+    expect(screen.queryByText('A caption')).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('top-stories-card')).queryByTestId('watermark-slot'))
+      .not.toBeInTheDocument()
+  })
+
+  it('shows a video hero as its poster picture, never a player', async () => {
+    server = [story(1, {
+      hero: { ...image, kind: 'video', url: '/media/a.mp4', posterUrl: '/media/p.jpg' },
+    })]
+    const { container } = render()
+    await ready()
+    expect(screen.getByRole('img', { name: 'Flooded street' })).toHaveAttribute('src', '/media/p.jpg')
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  it('draws every time as a scenario-time <time> element', async () => {
+    const { container } = render()
+    await ready()
+    const times = [...container.querySelectorAll('time')]
+    expect(times.map(t => t.getAttribute('dateTime'))).toEqual(server.map(s => s.publishedScenarioTime))
+  })
+})
+
+describe('Top Stories: live updates', () => {
+  it('applies a new story at once while the reader is at the top', async () => {
+    render()
+    await ready()
+    await publish(story(10))
+    await waitFor(() => expect(headlines()[0]).toBe('Story 10'))
+    expect(screen.queryByTestId('top-stories-new')).not.toBeInTheDocument()
+  })
+
+  it('holds new stories from a scrolled reader, then applies them on activation', async () => {
+    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+    const view = render()
+    await ready()
+    scrollTo(600)
+    await publish(story(10))
+
+    const button = await screen.findByTestId('top-stories-new')
+    expect(button).toHaveTextContent('1 new story')
+    // The lead has not moved, and the row the server pushed out of its seven is still there.
+    expect(headlines()).toEqual([1, 2, 3, 4, 5, 6, 7].map(n => `Story ${n}`))
+    await waitFor(() => expect(screen.getByTestId('live-region-announcer'))
+      .toHaveTextContent('1 new story'))
+    expect(screen.getByTestId('live-region-announcer')).toHaveAttribute('aria-live', 'polite')
+
+    fireEvent.click(button)
+    expect(headlines()).toEqual([10, 1, 2, 3, 4, 5, 6].map(n => `Story ${n}`))
+    expect(screen.queryByTestId('top-stories-new')).not.toBeInTheDocument()
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0 })
+    expect(screen.getByRole('heading', { name: 'Story 10' })).toHaveFocus()
+    expect(view.clicks).toEqual([{ moduleId: 'topStories', target: undefined }])
+  })
+
+  it('applies held stories when the reader scrolls back to the top', async () => {
+    render()
+    await ready()
+    scrollTo(600)
+    await publish(story(10))
+    expect(headlines()[0]).toBe('Story 1')
+    scrollTo(0)
+    expect(headlines()[0]).toBe('Story 10')
+  })
+
+  it('removes a retracted story at once, held or pushed out', async () => {
+    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+    render()
+    await ready()
+    scrollTo(600)
+    const second = server[1] as ChannelContentSummaryDto
+    const last = server[6] as ChannelContentSummaryDto
+    await publish(story(10)) // pushes Story 7 out of the server list
+
+    server = server.filter(s => s.id !== second.id)
+    await emit('ContentRetracted', retractedFrame(second))
+    await emit('ContentRetracted', retractedFrame(last))
+    expect(headlines()).toEqual([1, 3, 4, 5, 6].map(n => `Story ${n}`))
+  })
+
+  it('does not keep a pushed-out row across a stream gap', async () => {
+    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+    render()
+    await ready()
+    scrollTo(600)
+    await publish(story(10))
+    expect(headlines()).toContain('Story 7')
+
+    act(() => connection.setState(HubConnectionState.Reconnecting))
+    act(() => connection.setState(HubConnectionState.Connected))
+    await waitFor(() => expect(headlines()).not.toContain('Story 7'))
+    expect(headlines()[0]).toBe('Story 1')
+  })
+
+  it('revises a held story in place, including one pushed out', async () => {
+    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+    render()
+    await ready()
+    scrollTo(600)
+    const lead = server[0] as ChannelContentSummaryDto
+    const last = server[6] as ChannelContentSummaryDto
+    await publish(story(10))
+    await emit('ContentRevised', revisedFrame(last, { headline: 'Seven, revised' }))
+    server = server.map(s => s.id === lead.id ? { ...s, headline: 'One, revised' } : s)
+    await emit('ContentRevised', revisedFrame(lead, { headline: 'One, revised' }))
+    expect(headlines()[0]).toBe('One, revised')
+    expect(headlines()[6]).toBe('Seven, revised')
+  })
+})
+
+describe('Top Stories: states and accessibility', () => {
+  it('shows the frame skeleton while loading', () => {
+    get.mockImplementation(() => new Promise(() => {}))
+    render()
+    expect(screen.getByTestId('module-loading')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['there are no stories', async () => ({ data: { items: [], nextCursor: null } }) as AxiosResponse],
+    ['the read fails', async (): Promise<AxiosResponse> => { throw new Error('down') }],
+  ])('hides entirely when %s', async (_name, impl) => {
+    get.mockImplementation(impl)
+    render()
+    await waitFor(() => expect(screen.queryByText('Top Stories')).not.toBeInTheDocument())
+  })
+
+  it('hides when the last story is retracted', async () => {
+    server = [story(1)]
+    render()
+    await ready()
+    const only = server[0] as ChannelContentSummaryDto
+    server = []
+    await emit('ContentRetracted', retractedFrame(only))
+    expect(screen.queryByText('Top Stories')).not.toBeInTheDocument()
+  })
+
+  it('has real headings and is axe clean, with the new-stories button showing', async () => {
+    server = [story(1, { hero: image, dek: 'Dek' }), story(2, { hero: { ...image, id: 'm2' } })]
+    const { container } = render()
+    await ready()
+    scrollTo(600)
+    await publish(story(10))
+    await screen.findByTestId('top-stories-new')
+    expect(screen.getByRole('heading', { level: 2, name: 'Top Stories' })).toBeInTheDocument()
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+})
