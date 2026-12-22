@@ -14,6 +14,8 @@
          PUT  /api/staff/noise { level: off }
          POST /api/steering/pause-tier { tier: engine }
          POST /api/staff/exercise-lifecycle/transition { to: completed } (from live or paused), then { to: archived }.
+       Archiving is the planner's transition, so that one call signs in as -PlannerUsername (PULSE_PLANNER_SECRET or a
+       hidden prompt). Without it the exercise stays completed and the script reports NOT CLEAN.
        Story 22's archive route is not built; the existing lifecycle route allows completed → archived, so that is
        used. Each step that fails is reported and the rest still run.
     4. Signs out; deletes the join-URL file(s): -JoinUrlFile, or every scripts/uat/out/loadtest-join-urls-*.csv.
@@ -33,7 +35,10 @@
     The UAT API host (bound to the demo exercise): read only, to refuse the demo exercise.
 
 .PARAMETER StaffUsername
-    A controller assigned to the load-test exercise (its creator). Default controller1.
+    A controller assigned to the load-test exercise. Default controller1.
+
+.PARAMETER PlannerUsername
+    Its planner (New-LoadTestExercise.ps1 -PlannerUsername), who archives it. Default planner1.
 
 .PARAMETER WhatIf
     Checks and prints the plan. Signs in to nothing, changes nothing, deletes nothing.
@@ -48,6 +53,7 @@ param(
     [string[]] $JoinUrlFile,
     [ValidateNotNullOrEmpty()] [string] $ApiHost = 'app-pulse-api-uat-dynamis.azurewebsites.net',
     [ValidateNotNullOrEmpty()] [string] $StaffUsername = 'controller1',
+    [ValidateNotNullOrEmpty()] [string] $PlannerUsername = 'planner1',
     [string] $ResourceGroup = 'rg-pulse-uat-centralus',
     [string] $WebAppName = 'app-pulse-api-uat-dynamis',
     [switch] $WhatIf
@@ -86,7 +92,7 @@ function Invoke-RemoveLoadTestExercise {
     [CmdletBinding()]
     param(
         [AllowEmptyString()] [string] $ExerciseHost, [string[]] $JoinUrlFile,
-        [Parameter(Mandatory)] [string] $ApiHost, [Parameter(Mandatory)] [string] $StaffUsername,
+        [Parameter(Mandatory)] [string] $ApiHost, [Parameter(Mandatory)] [string] $StaffUsername, [string] $PlannerUsername = 'planner1',
         [string] $ResourceGroup, [string] $WebAppName, [switch] $WhatIf
     )
     $ProgressPreference = 'SilentlyContinue'
@@ -117,7 +123,9 @@ function Invoke-RemoveLoadTestExercise {
 
     # ── 3. Teardown ───────────────────────────────────────────────────────────────────────────────────────────────
     $failures = 0
+    $script:RemoveFailures = 0
     $token = $null
+    $plannerToken = $null
     $state = $null
     try {
         $secret = Read-StaffSecret -StaffUsername $StaffUsername
@@ -136,7 +144,6 @@ function Invoke-RemoveLoadTestExercise {
             $script:RemoveFailures++
             return $null
         }
-        $script:RemoveFailures = 0
 
         & $step PUT '/api/staff/noise' ([ordered]@{ level = 'off' }) 'White noise off.' | Out-Null
         & $step POST '/api/steering/pause-tier' ([ordered]@{ tier = 'engine'; actingHumanId = $session.ActingHumanId }) 'Pause tier Engine paused.' | Out-Null
@@ -150,12 +157,23 @@ function Invoke-RemoveLoadTestExercise {
             if ($state -eq 'staged') { if (& $step POST '/api/staff/exercise-lifecycle/transition' ([ordered]@{ to = 'live' }) 'Lifecycle → live (on the way to completed).') { $state = 'live' } }
         }
         if ($state -in 'live', 'paused') { if (& $step POST '/api/staff/exercise-lifecycle/transition' ([ordered]@{ to = 'completed' }) 'Lifecycle → completed.') { $state = 'completed' } }
-        if ($state -eq 'completed') { if (& $step POST '/api/staff/exercise-lifecycle/transition' ([ordered]@{ to = 'archived' }) 'Lifecycle → archived.') { $state = 'archived' } }
+        if ($state -eq 'completed') {
+            # LifecycleTransitionRoles: completed → archived is the planner's. $step sends $token, so swap sessions here.
+            $plannerSecret = Read-StaffSecret -StaffUsername $PlannerUsername -Variable 'PULSE_PLANNER_SECRET'
+            try { $plannerToken = (Connect-StaffSession -BaseUrl $load.BaseUrl -StaffUsername $PlannerUsername -Secret $plannerSecret -ExerciseId $target.Id).Token }
+            finally { $plannerSecret = $null }
+            $controllerToken = $token
+            $token = $plannerToken
+            if (& $step POST '/api/staff/exercise-lifecycle/transition' ([ordered]@{ to = 'archived' }) 'Lifecycle → archived.') { $state = 'archived' }
+            $token = $controllerToken
+        }
         elseif ($state -eq 'archived') { Write-LoadLine PASS 'Lifecycle already archived.' }
         $failures = $script:RemoveFailures
     }
-    catch { Write-LoadLine FAIL $_.Exception.Message; $failures++ }
+    catch { Write-LoadLine FAIL $_.Exception.Message; $failures = $script:RemoveFailures + 1 }
     finally {
+        if ($plannerToken) { Disconnect-StaffSession -BaseUrl $load.BaseUrl -Token $plannerToken }
+        $plannerToken = $null
         if ($token) { Disconnect-StaffSession -BaseUrl $load.BaseUrl -Token $token }
         $token = $null
     }
@@ -184,7 +202,7 @@ function Invoke-RemoveLoadTestExercise {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $runArguments = @{
-    ExerciseHost = $ExerciseHost; JoinUrlFile = $JoinUrlFile; ApiHost = $ApiHost; StaffUsername = $StaffUsername
+    ExerciseHost = $ExerciseHost; JoinUrlFile = $JoinUrlFile; ApiHost = $ApiHost; StaffUsername = $StaffUsername; PlannerUsername = $PlannerUsername
     ResourceGroup = $ResourceGroup; WebAppName = $WebAppName; WhatIf = $WhatIf
 }
 $exitCode = Invoke-RemoveLoadTestExercise @runArguments | Select-Object -Last 1

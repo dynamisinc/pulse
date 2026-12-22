@@ -15,6 +15,7 @@ internal sealed record RunSummary(
     string? StopReason,
     bool Interrupted,
     long UntrackedFrames,
+    System.Text.Json.Nodes.JsonNode? EngineUsage,
     ConfigEcho Config,
     IReadOnlyList<StepSummary> Steps);
 
@@ -26,7 +27,8 @@ internal sealed record ConfigEcho(
     ActivityMix Activity,
     BurstSettings Burst,
     StopRuleSettings StopRules,
-    FanOutSettings FanOut);
+    FanOutSettings FanOut,
+    bool EngineOn);
 
 /// <summary>One step's numbers.</summary>
 internal sealed record StepSummary(
@@ -41,6 +43,8 @@ internal sealed record StepSummary(
     bool NoiseHigh,
     bool BurstItemFired,
     int PacedPostsSent,
+    int EngineDraftsApproved,
+    int EnginePostsApproved,
     IReadOnlyDictionary<string, SeriesSummary> Series,
     FanOutSummary FanOut,
     long Reconnects,

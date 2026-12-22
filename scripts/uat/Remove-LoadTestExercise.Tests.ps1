@@ -19,6 +19,8 @@ BeforeAll {
 
     $script:Secret = 'Sekr1t-' + [guid]::NewGuid().ToString('N')
     $script:SavedSecret = $env:PULSE_STAFF_SECRET
+    $script:PlannerSecret = 'Pl4n-' + [guid]::NewGuid().ToString('N')
+    $script:SavedPlanner = $env:PULSE_PLANNER_SECRET
 
     function New-TeardownFake {
         param([string] $Name = 'Load test 2026-10-17 0830', [string] $State = 'live')
@@ -43,11 +45,17 @@ BeforeAll {
         $u = [Uri] [string] $Uri
         $m = if ($Method) { ([string] $Method).ToUpperInvariant() } else { 'GET' }
         $text = if ($Body -is [byte[]]) { [Text.Encoding]::UTF8.GetString($Body) } elseif ($Body) { [string] $Body } else { '' }
-        $fake.Calls.Add([pscustomobject]@{ Method = $m; Host = $u.Host; Path = $u.AbsolutePath; Body = $text })
+        $auth = if ($Headers) { [string] $Headers['Authorization'] } else { '' }
+        $fake.Calls.Add([pscustomobject]@{ Method = $m; Host = $u.Host; Path = $u.AbsolutePath; Body = $text; Auth = $auth })
         $key = "$($u.Host) $m $($u.AbsolutePath)"
         $reply = { param($Status, $Object) [pscustomobject]@{ StatusCode = $Status; Content = $(if ($null -eq $Object) { '' } else { ConvertTo-Json -InputObject $Object -Depth 8 -Compress }); Headers = @{} } }
         if ($fake.Fail.ContainsKey($key)) { return & $reply $fake.Fail[$key] ([ordered]@{ detail = 'nope' }) }
         switch ($key) {
+            'load.fake.test POST /api/auth/staff/login' {
+                # As the server: each login has its own session, and the token says whose it is.
+                $who = ($text | ConvertFrom-Json).username
+                return & $reply 200 ([ordered]@{ token = "$($fake.Token)-$who"; session = [ordered]@{ actingHumanId = 'human-1'; exerciseId = $fake.LoadId } })
+            }
             'load.fake.test POST /api/auth/logout' { return & $reply 204 $null }
             'load.fake.test PUT /api/staff/noise' { return & $reply 200 ([ordered]@{ level = 'off' }) }
             'load.fake.test POST /api/steering/pause-tier' { return & $reply 200 ([ordered]@{ tier = 'engine' }) }
@@ -56,6 +64,9 @@ BeforeAll {
                 $to = ($text | ConvertFrom-Json).to
                 $allowed = @{ build = @('staged'); staged = @('live'); live = @('paused', 'completed'); paused = @('live', 'completed'); completed = @('archived'); archived = @() }
                 if ($allowed[$fake.State] -notcontains $to) { return & $reply 409 ([ordered]@{ detail = "not allowed from $($fake.State)" }) }
+                # LifecycleTransitionRoles: archived is the planner's, live/completed the controller's.
+                $needs = if ($to -eq 'archived') { 'planner1' } else { 'controller1' }
+                if ($to -in 'archived', 'live', 'completed' -and -not $auth.EndsWith("-$needs")) { return & $reply 403 $null }
                 $fake.State = $to
                 return & $reply 200 ([ordered]@{ state = $to })
             }
@@ -77,12 +88,14 @@ BeforeAll {
 
 AfterAll {
     $env:PULSE_STAFF_SECRET = $script:SavedSecret
+    $env:PULSE_PLANNER_SECRET = $script:SavedPlanner
     Remove-Variable -Name TeardownFake -Scope Global -ErrorAction SilentlyContinue
 }
 
 Describe 'Remove-LoadTestExercise.ps1' {
     BeforeEach {
         $env:PULSE_STAFF_SECRET = $script:Secret
+        $env:PULSE_PLANNER_SECRET = $script:PlannerSecret
         $global:TeardownFake = New-TeardownFake
         Mock Invoke-WebRequest { Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body }
         Mock Read-Host { throw 'The secret prompt must not appear when PULSE_STAFF_SECRET is set.' }
@@ -94,7 +107,8 @@ Describe 'Remove-LoadTestExercise.ps1' {
         $run = Invoke-Teardown -Extra @{ JoinUrlFile = @($script:JoinFile) }
         $run.Code | Should -Be 0
         Get-Writes | Should -Be @('POST /api/auth/staff/login', 'PUT /api/staff/noise', 'POST /api/steering/pause-tier',
-            'POST /api/staff/exercise-lifecycle/transition', 'POST /api/staff/exercise-lifecycle/transition', 'POST /api/auth/logout')
+            'POST /api/staff/exercise-lifecycle/transition', 'POST /api/auth/staff/login', 'POST /api/staff/exercise-lifecycle/transition',
+            'POST /api/auth/logout', 'POST /api/auth/logout')
         $global:TeardownFake.State | Should -Be 'archived'
         (($global:TeardownFake.Calls | Where-Object Path -eq '/api/staff/noise').Body | ConvertFrom-Json).level | Should -Be 'off'
         $tier = ($global:TeardownFake.Calls | Where-Object Path -eq '/api/steering/pause-tier').Body | ConvertFrom-Json
@@ -114,7 +128,20 @@ Describe 'Remove-LoadTestExercise.ps1' {
     It 'signs in to the load-test exercise only; never writes to the demo host' {
         Invoke-Teardown | Out-Null
         @($global:TeardownFake.Calls | Where-Object { $_.Host -eq 'api.fake.test' -and $_.Method -ne 'GET' }).Count | Should -Be 0
-        (($global:TeardownFake.Calls | Where-Object Path -eq '/api/auth/staff/login').Body | ConvertFrom-Json).exerciseId | Should -Be $global:TeardownFake.LoadId
+        $logins = @($global:TeardownFake.Calls | Where-Object Path -eq '/api/auth/staff/login' | ForEach-Object { $_.Body | ConvertFrom-Json })
+        $logins.exerciseId | Should -Be @($global:TeardownFake.LoadId, $global:TeardownFake.LoadId)
+        $logins.username | Should -Be @('controller1', 'planner1')
+        $logins[1].secret | Should -Be $script:PlannerSecret
+    }
+
+    It 'leaves the exercise completed and says NOT CLEAN when the planner cannot sign in' {
+        $env:PULSE_PLANNER_SECRET = $null
+        Mock Read-Host { [securestring]::new() } -ParameterFilter { $AsSecureString }
+        $run = Invoke-Teardown
+        $run.Code | Should -Be 1
+        $run.Text | Should -Match 'PULSE_PLANNER_SECRET'
+        $run.Text | Should -Match 'NOT CLEAN'
+        $global:TeardownFake.State | Should -Be 'completed'
     }
 
     It 'takes a staged exercise through live to completed and archived' {
@@ -175,6 +202,7 @@ Describe 'Remove-LoadTestExercise.ps1' {
     It 'never prints the secret or the token' {
         $run = Invoke-Teardown
         $run.Text | Should -Not -Match ([regex]::Escape($script:Secret))
+        $run.Text | Should -Not -Match ([regex]::Escape($script:PlannerSecret))
         $run.Text | Should -Not -Match ([regex]::Escape($global:TeardownFake.Token))
     }
 }

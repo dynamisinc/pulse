@@ -7,8 +7,8 @@
     Invoke-RosterImport.
 
 .DESCRIPTION
-    Covers: the happy path (create on the demo host with the load-test hostname, sign-in to the NEW exercise, watermark,
-    lifecycle staged → live, Freeze → Engine to start the clock, the generated roster through Import-Roster.ps1, a 200-entry
+    Covers: the happy path (ops bootstrap on the load-test host with a controller and a planner, sign-in to the NEW exercise,
+    watermark, Freeze → Engine to start the clock, the generated roster through Import-Roster.ps1, a 200-entry
     pool over NPC personas, valid 20-post burst items at 57 s); -WhatIf writes nothing; refusals (same host, a host already
     bound to an exercise, an unreachable host, a name not starting "Load test"); the demo exercise is never written to;
     the secret never reaches any output.
@@ -22,6 +22,8 @@ BeforeAll {
 
     $script:Secret = 'Sekr1t-' + [guid]::NewGuid().ToString('N')
     $script:SavedSecret = $env:PULSE_STAFF_SECRET
+    $script:Bootstrap = 'B00t-' + [guid]::NewGuid().ToString('N')
+    $script:SavedBootstrap = $env:PULSE_BOOTSTRAP_SECRET
 
     function New-SetupFake {
         $fake = @{
@@ -35,14 +37,12 @@ BeforeAll {
         $npc = 1..3 | ForEach-Object { [ordered]@{ id = "aaaaaaaa-0000-4000-8000-00000000000$_"; handle = "ltnpc0$_"; displayName = "Load NPC 0$_"; kind = 'human' } }
         $people = @([ordered]@{ id = 'bbbbbbbb-0000-4000-8000-000000000001'; handle = 'ltp001'; displayName = 'Load participant 001'; kind = 'human' })
         $fake.Routes['api.fake.test GET /api/exercise-context'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.DemoId; exerciseName = 'Kestrel Demo'; status = 'live'; timeZone = 'America/Chicago' } }
-        $fake.Routes['api.fake.test POST /api/auth/staff/login'] = @{ Status = 200; Body = [ordered]@{ token = $fake.Token; session = [ordered]@{ actingHumanId = 'human-1'; exerciseId = $fake.DemoId } } }
-        $fake.Routes['api.fake.test POST /api/auth/logout'] = @{ Status = 204; Body = $null }
-        $fake.Routes['api.fake.test POST /api/org/exercises'] = @{ Status = 201; Body = [ordered]@{ exercise = [ordered]@{ exerciseId = $fake.NewId; name = 'Load test x'; status = 'build'; hostname = 'load.fake.test' }; assignedRole = 'controller' } }
+        $fake.Routes['load.fake.test POST /api/ops/bootstrap-exercise'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.NewId; hostname = 'load.fake.test'; exerciseCreated = $true; warnings = @() } }
+        $fake.Routes['load.fake.test POST /api/ops/seed-engine-content'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.NewId; storylineTitle = 'Water main contamination fears' } }
         $fake.Routes['load.fake.test GET /health'] = @{ Status = 200; Body = 'Healthy'; Raw = $true }
         $fake.Routes['load.fake.test POST /api/auth/staff/login'] = @{ Status = 200; Body = [ordered]@{ token = $fake.Token; session = [ordered]@{ actingHumanId = 'human-1'; exerciseId = $fake.NewId } } }
         $fake.Routes['load.fake.test POST /api/auth/logout'] = @{ Status = 204; Body = $null }
         $fake.Routes['load.fake.test PUT /api/staff/chrome-settings'] = @{ Status = 200; Body = [ordered]@{ watermarkEnabled = $true } }
-        $fake.Routes['load.fake.test POST /api/staff/exercise-lifecycle/transition'] = @{ Status = 200; Body = [ordered]@{ state = 'live' } }
         $fake.Routes['load.fake.test POST /api/steering/pause-tier'] = @{ Status = 200; Body = [ordered]@{ tier = 'engine' } }
         $fake.Routes['load.fake.test GET /api/personas'] = @{ Status = 200; Body = @($npc + $people) }
         $fake.Routes['load.fake.test PUT /api/staff/noise/pool'] = @{ Status = 200; Body = [ordered]@{ poolSize = 200; rejected = @() } }
@@ -66,7 +66,11 @@ BeforeAll {
             $content = ConvertTo-Json -Compress -InputObject ([ordered]@{ exerciseId = $fake.NewId; exerciseName = 'Load test 2026-10-17 0830'; status = 'build'; timeZone = 'UTC' })
             return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{} }
         }
-        if ($key -eq 'api.fake.test POST /api/org/exercises') { $fake.Created = $true }
+        if ($key -eq 'load.fake.test POST /api/ops/bootstrap-exercise') {
+            # As the server: the first call creates, a repeat for the same host reuses.
+            $first = -not $fake.Created
+            if ($fake.Routes[$key].Status -eq 200) { $fake.Routes[$key].Body['exerciseCreated'] = $first; $fake.Created = $true }
+        }
         $route = $fake.Routes[$key]
         if (-not $route) { return [pscustomobject]@{ StatusCode = 404; Content = ''; Headers = @{} } }
         $content = if ($route.Raw) { [string] $route.Body } elseif ($null -eq $route.Body) { '' } else { ConvertTo-Json -InputObject $route.Body -Depth 10 -Compress }
@@ -88,12 +92,14 @@ BeforeAll {
 
 AfterAll {
     $env:PULSE_STAFF_SECRET = $script:SavedSecret
+    $env:PULSE_BOOTSTRAP_SECRET = $script:SavedBootstrap
     Remove-Variable -Name SetupFake, RosterCsv -Scope Global -ErrorAction SilentlyContinue
 }
 
 Describe 'New-LoadTestExercise.ps1' {
     BeforeEach {
         $env:PULSE_STAFF_SECRET = $script:Secret
+        $env:PULSE_BOOTSTRAP_SECRET = $script:Bootstrap
         $global:SetupFake = New-SetupFake
         $global:RosterCsv = $null
         Mock Invoke-WebRequest { Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body }
@@ -102,21 +108,37 @@ Describe 'New-LoadTestExercise.ps1' {
     }
 
     Describe 'The happy path' {
-        It 'creates the exercise on the demo host with the load-test hostname and a "Load test" name, and returns 0' {
+        It 'bootstraps the exercise on the load-test host with a "Load test" name, a controller and a planner, and returns 0' {
             $run = Invoke-Setup
             $run.Code | Should -Be 0
-            $create = Get-Calls 'api.fake.test' POST '/api/org/exercises'
-            $create.Count | Should -Be 1
-            $body = $create[0].Body | ConvertFrom-Json
-            $body.hostname | Should -Be 'load.fake.test'
-            $body.name | Should -Match '^Load test \d{4}-\d{2}-\d{2} \d{4}$'
+            $create = Get-Calls 'load.fake.test' POST '/api/ops/bootstrap-exercise'
+            $create.Count | Should -Be 2
+            $bodies = @($create | ForEach-Object { $_.Body | ConvertFrom-Json })
+            $bodies.hostname | Should -Be @('load.fake.test', 'load.fake.test')
+            $bodies[0].exerciseName | Should -Match '^Load test \d{4}-\d{2}-\d{2} \d{4}$'
+            $bodies.staff.username | Should -Be @('controller1', 'planner1')
+            $bodies.staff.role | Should -Be @('controller', 'planner')
+            $create[0].Headers['X-Bootstrap-Secret'] | Should -Be $script:Bootstrap
             $run.Text | Should -Match 'READY'
         }
 
-        It 'writes nothing to the demo exercise: on the demo host only sign-in, the create call and sign-out' {
-            Invoke-Setup | Out-Null
-            $writes = @($global:SetupFake.Calls | Where-Object { $_.Host -eq 'api.fake.test' -and $_.Method -ne 'GET' } | ForEach-Object { "$($_.Method) $($_.Path)" })
-            $writes | Should -Be @('POST /api/auth/staff/login', 'POST /api/org/exercises', 'POST /api/auth/logout')
+        It 'sends the demo host nothing but reads' {
+            Invoke-Setup -Extra @{ SeedEngine = $true } | Out-Null
+            @($global:SetupFake.Calls | Where-Object { $_.Host -eq 'api.fake.test' -and $_.Method -ne 'GET' }).Count | Should -Be 0
+        }
+
+        It 'seeds the AI engine only with -SeedEngine, for the load-test host, and leaves the tier at Engine paused' {
+            (Invoke-Setup).Text | Should -Not -Match '--engine-on'
+            @(Get-Calls 'load.fake.test' POST '/api/ops/seed-engine-content').Count | Should -Be 0
+            $global:SetupFake = New-SetupFake
+            $run = Invoke-Setup -Extra @{ SeedEngine = $true }
+            $run.Code | Should -Be 0
+            $seed = @(Get-Calls 'load.fake.test' POST '/api/ops/seed-engine-content')
+            $seed.Count | Should -Be 1
+            ($seed[0].Body | ConvertFrom-Json).hostname | Should -Be 'load.fake.test'
+            ($seed[0].Body | ConvertFrom-Json).responseWindowMinutes | Should -Be 1
+            @(Get-Calls 'load.fake.test' POST '/api/steering/pause-tier' | ForEach-Object { ($_.Body | ConvertFrom-Json).tier })[-1] | Should -Be 'engine'
+            $run.Text | Should -Match '--engine-on --dry-run'
         }
 
         It 'signs in to the NEW exercise on the load-test host for everything else' {
@@ -125,10 +147,9 @@ Describe 'New-LoadTestExercise.ps1' {
             $global:SetupFake.Calls[-1].Path | Should -Be '/api/auth/logout'
         }
 
-        It 'turns the watermark on, goes staged then live, and starts the clock with Freeze then Engine paused' {
+        It 'turns the watermark on and starts the clock with Freeze then Engine paused' {
             Invoke-Setup | Out-Null
             ((Get-Calls 'load.fake.test' PUT '/api/staff/chrome-settings')[0].Body | ConvertFrom-Json).watermarkEnabled | Should -BeTrue
-            @(Get-Calls 'load.fake.test' POST '/api/staff/exercise-lifecycle/transition' | ForEach-Object { ($_.Body | ConvertFrom-Json).to }) | Should -Be @('staged', 'live')
             $tiers = @(Get-Calls 'load.fake.test' POST '/api/steering/pause-tier' | ForEach-Object { $_.Body | ConvertFrom-Json })
             $tiers.tier | Should -Be @('freeze', 'engine')
             $tiers[0].actingHumanId | Should -Be 'human-1'
@@ -176,6 +197,7 @@ Describe 'New-LoadTestExercise.ps1' {
         It 'never prints the secret or the token' {
             $run = Invoke-Setup
             $run.Text | Should -Not -Match ([regex]::Escape($script:Secret))
+            $run.Text | Should -Not -Match ([regex]::Escape($script:Bootstrap))
             $run.Text | Should -Not -Match ([regex]::Escape($global:SetupFake.Token))
         }
 
@@ -253,11 +275,13 @@ Describe 'New-LoadTestExercise.ps1' {
             @(Get-Calls 'load.fake.test' PUT '/api/staff/noise/pool').Count | Should -Be 0
         }
 
-        It 'a 409 from the create call names the taken host name' {
-            $global:SetupFake.Routes['api.fake.test POST /api/org/exercises'] = @{ Status = 409; Body = 'hostname taken' }
+        It 'a 404 from the bootstrap call says the secret was rejected, and nothing else is sent' {
+            $global:SetupFake.Routes['load.fake.test POST /api/ops/bootstrap-exercise'] = @{ Status = 404; Body = $null }
             $run = Invoke-Setup
             $run.Code | Should -Be 1
-            $run.Text | Should -Match '409'
+            $run.Text | Should -Match 'bootstrap secret was rejected'
+            $run.Text | Should -Not -Match 'Left behind'
+            @(Get-Calls 'load.fake.test' POST '/api/auth/staff/login').Count | Should -Be 0
         }
     }
 }

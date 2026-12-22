@@ -9,7 +9,7 @@
     Pulse resolves a participant's exercise from the HOST NAME the request arrives on (GET /api/exercise-context;
     participant sessions and SignalR groups are host-bound), and the UAT API host is bound to the demo exercise. So the
     load-test exercise needs its OWN host name bound to the same App Service (-ExerciseHost): see
-    tools/Pulse.LoadTest/README.md, "Before Saturday". This script refuses to run without one.
+    tools/Pulse.LoadTest/README.md, "Before the run". This script refuses to run without one.
 
       1. Local checks (nothing is sent when one fails): -ExerciseHost and -ApiHost are https host names and differ;
          the counts are in range; the join-URL file's folder can be written.
@@ -17,12 +17,13 @@
          /api/exercise-context there answers 404 (no exercise owns that host yet). GET /api/exercise-context on -ApiHost
          names the demo exercise, which is only ever signed in to, never changed.
          -WhatIf stops here and prints the plan: nothing is signed in, created or written.
-      3. Signs in (PULSE_STAFF_SECRET or a hidden prompt) on -ApiHost to the demo exercise, only to call
-         POST /api/org/exercises { name: "Load test <yyyy-MM-dd HHmm>", hostname: <ExerciseHost> } (the creator gets
-         the controller assignment on the new exercise), then signs out.
+      3. POST /api/ops/bootstrap-exercise on -ExerciseHost with the ops bootstrap secret (PULSE_BOOTSTRAP_SECRET or a
+         hidden prompt): creates "Load test <yyyy-MM-dd HHmm>", LIVE, on -ExerciseHost, with -StaffUsername as controller
+         and -PlannerUsername as planner (teardown archives it, which only a planner may). The org route
+         (POST /api/org/exercises) is org-admin only since identity-auth-roles/17, so controller1 cannot use it.
+         The demo exercise is never signed in to.
       4. Signs in to the NEW exercise and checks /api/exercise-context on -ExerciseHost now names it (otherwise stops).
-      5. Media marking on (PUT /api/staff/chrome-settings { watermarkEnabled: true }); lifecycle build → staged → live
-         (POST /api/staff/exercise-lifecycle/transition); pause tier Freeze then Engine paused (POST
+      5. Media marking on (PUT /api/staff/chrome-settings { watermarkEnabled: true }); pause tier Freeze then Engine paused (POST
          /api/steering/pause-tier) — entering Freeze starts the in-memory scenario clock and leaving it unfreezes it,
          which white noise needs (WhiteNoiseService.IsStopped: no noise while the clock is not running).
       6. A generated roster of -Participants participants ("Load participant 001", sign-in ltp001, …) plus -NpcCount
@@ -33,7 +34,9 @@
          the harness turns it to High per step.
       8. -BurstItems run-sheet items (default 3, one per step), each a valid 20-post burst (InjectItemValidator
          MaxBurstPosts) at the minimum 57 s window (3 s between posts): POST /api/injects.
-      9. Signs out and prints the harness command line.
+      9. With -SeedEngine: POST /api/ops/seed-engine-content (the starter storyline, 1-minute response window), so the
+         harness can run with --engine-on. The tier stays Engine paused, so no model is called until the harness runs.
+     10. Signs out and prints the harness command line.
 
     Exit code 0 on success, 1 on any failure (with what was left behind). Re-running needs a FRESH -ExerciseHost: an
     exercise keeps its host name, and teardown cannot release it (there is no route to change it).
@@ -60,10 +63,16 @@
     The join-URL file. Default scripts/uat/out/loadtest-join-urls-<yyyyMMdd-HHmmss>.csv (git-ignored).
 
 .PARAMETER ApiHost
-    The UAT API host (bound to the demo exercise). Used only to sign in for the create call.
+    The UAT API host (bound to the demo exercise). Read only, to tell the demo exercise apart.
 
 .PARAMETER StaffUsername
-    A controller (or planner) assigned to the demo exercise. Default controller1.
+    The allowlisted staff login that becomes the new exercise's controller. Default controller1.
+
+.PARAMETER PlannerUsername
+    The allowlisted staff login that becomes its planner (needed to archive it afterwards). Default planner1.
+
+.PARAMETER SeedEngine
+    Register the AI engine for the exercise, for a harness run with --engine-on.
 
 .PARAMETER WhatIf
     Runs the local and read-only checks and prints the plan. Signs in to nothing and writes nothing.
@@ -86,6 +95,8 @@ param(
     [string] $OutFile,
     [ValidateNotNullOrEmpty()] [string] $ApiHost = 'app-pulse-api-uat-dynamis.azurewebsites.net',
     [ValidateNotNullOrEmpty()] [string] $StaffUsername = 'controller1',
+    [ValidateNotNullOrEmpty()] [string] $PlannerUsername = 'planner1',
+    [switch] $SeedEngine,
     [switch] $WhatIf
 )
 
@@ -171,8 +182,8 @@ function Invoke-NewLoadTestExercise {
         [AllowEmptyString()] [string] $ExerciseHost,
         [int] $Participants = 100, [int] $NpcCount = 20, [int] $NoisePoolSize = 200, [int] $BurstItems = 3,
         [string] $Name, [string] $OutFile,
-        [Parameter(Mandatory)] [string] $ApiHost, [Parameter(Mandatory)] [string] $StaffUsername,
-        [switch] $WhatIf
+        [Parameter(Mandatory)] [string] $ApiHost, [Parameter(Mandatory)] [string] $StaffUsername, [string] $PlannerUsername = 'planner1',
+        [switch] $SeedEngine, [switch] $WhatIf
     )
     $ProgressPreference = 'SilentlyContinue'
     Write-Host 'Pulse load-test exercise setup (post-demo-feedback/01)' -ForegroundColor Cyan
@@ -198,40 +209,47 @@ function Invoke-NewLoadTestExercise {
         if ($existing.HttpStatus -ne 404) { throw "GET $($load.BaseUrl)/api/exercise-context -> $($existing.HttpStatus) (expected 404: no exercise yet). Nothing was changed." }
         Write-LoadLine PASS "$($load.Host) is not bound to any exercise yet."
         $demo = Get-ExerciseContext -BaseUrl $api.BaseUrl
-        if (-not $demo.Id) { throw "GET $($api.BaseUrl)/api/exercise-context -> $($demo.HttpStatus): cannot find the exercise to sign in to. Nothing was changed." }
-        Write-LoadLine INFO "Demo exercise '$(Get-PrintableText $demo.Name -Max 80)' ($($demo.Id)) on $($api.Host): used only to sign in, never changed."
+        if (-not $demo.Id) { throw "GET $($api.BaseUrl)/api/exercise-context -> $($demo.HttpStatus): cannot tell the demo exercise apart. Nothing was changed." }
+        Write-LoadLine INFO "Demo exercise '$(Get-PrintableText $demo.Name -Max 80)' ($($demo.Id)) on $($api.Host): never signed in to, never changed."
     }
     catch { Write-LoadLine FAIL $_.Exception.Message; return 1 }
 
     $plan = @(
-        "create exercise '$Name' bound to $($load.Host)", 'watermark on; lifecycle build → staged → live; pause tier Freeze → Engine paused (starts the clock)',
+        "create live exercise '$Name' bound to $($load.Host) (controller $StaffUsername, planner $PlannerUsername)", 'watermark on; pause tier Freeze → Engine paused (starts the clock)',
         "roster: $Participants participants + $NpcCount NPC authors (Import-Roster.ps1); join URLs → $joinFile",
-        "white-noise pool: $NoisePoolSize entries over the NPC personas (noise stays off)", "$BurstItems burst item(s) of $($script:BurstPosts) posts at a $($script:BurstWindowSeconds) s window")
+        "white-noise pool: $NoisePoolSize entries over the NPC personas (noise stays off)", "$BurstItems burst item(s) of $($script:BurstPosts) posts at a $($script:BurstWindowSeconds) s window",
+        $(if ($SeedEngine) { 'seed the AI engine (Engine paused until the harness runs with --engine-on)' } else { 'leave the AI engine unseeded' }))
     if ($WhatIf) {
         foreach ($line in $plan) { Write-LoadLine SKIP "WhatIf: would $line" }
         Write-Host 'WhatIf: nothing was signed in to, created or written.' -ForegroundColor Cyan
         return 0
     }
 
-    # ── 3. Create (signed in to the demo exercise only for this call) ─────────────────────────────────────────────
+    # ── 3. Create (ops bootstrap; idempotent by host name) ────────────────────────────────────────────────────────
     $secret = $null
+    $bootstrapSecret = $null
     $exerciseId = $null
     $token = $null
     $done = [System.Collections.Generic.List[string]]::new()
     $tempCsv = $null
     try {
         $secret = Read-StaffSecret -StaffUsername $StaffUsername
-        $creator = Connect-StaffSession -BaseUrl $api.BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $demo.Id
-        try {
-            $created = Invoke-PulseApi -BaseUrl $api.BaseUrl -Method POST -Path '/api/org/exercises' -Token $creator.Token -Body ([ordered]@{ name = $Name; hostname = $load.Host })
+        $bootstrapSecret = Read-BootstrapSecret
+        foreach ($staff in @{ username = $StaffUsername; role = 'controller' }, @{ username = $PlannerUsername; role = 'planner' }) {
+            $created = Invoke-PulseApi -BaseUrl $load.BaseUrl -Method POST -Path '/api/ops/bootstrap-exercise' -BootstrapSecret $bootstrapSecret `
+                -Body ([ordered]@{ hostname = $load.Host; exerciseName = $Name; staff = $staff })
+            if ($created.Status -ne 200 -or $created.Json -isnot [System.Collections.IDictionary]) {
+                throw "Bootstrapping ($($staff.role)) failed: POST /api/ops/bootstrap-exercise -> $($created.Status) $(Get-ApiErrorText $created) (404: the bootstrap secret was rejected)."
+            }
+            $id = [string] $created.Json['exerciseId']
+            if (-not $exerciseId) {
+                if (-not $created.Json['exerciseCreated'] -or $id -eq $demo.Id) { throw "$($load.Host) already had an exercise ($id). Stopping: this script never reuses one." }
+                $exerciseId = $id
+                $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
+            }
+            elseif ($id -ne $exerciseId) { throw "The planner enrollment landed on another exercise ($id). Stopping." }
         }
-        finally { Disconnect-StaffSession -BaseUrl $api.BaseUrl -Token $creator.Token }
-        if ($created.Status -ne 201 -or $created.Json -isnot [System.Collections.IDictionary]) {
-            throw "Creating the exercise failed: POST /api/org/exercises -> $($created.Status) $(Get-ApiErrorText $created) (409: the host name is taken)."
-        }
-        $exerciseId = [string] $created.Json['exercise']['exerciseId']
-        $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
-        Write-LoadLine PASS "Created '$Name' ($exerciseId), role $([string] $created.Json['assignedRole'])."
+        Write-LoadLine PASS "Created '$Name' ($exerciseId), live; controller $StaffUsername, planner $PlannerUsername."
 
         # ── 4. Sign in to the NEW exercise; prove the host resolves to it ───────────────────────────────────────
         $session = Connect-StaffSession -BaseUrl $load.BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $exerciseId
@@ -241,14 +259,9 @@ function Invoke-NewLoadTestExercise {
         if ($refusal -or $resolved.Id -ne $exerciseId) { throw "$($load.Host) does not resolve to the new exercise ($refusal). Stopping before anything else is written." }
         Write-LoadLine PASS "$($load.Host) resolves to the new exercise."
 
-        # ── 5. Watermark, lifecycle, clock ──────────────────────────────────────────────────────────────────────
+        # ── 5. Watermark, clock ──────────────────────────────────────────────────────────────────────
         Invoke-Step $load.BaseUrl PUT '/api/staff/chrome-settings' $token ([ordered]@{ watermarkEnabled = $true }) 'Media marking' | Out-Null
         Write-LoadLine PASS 'Media marking (watermark) on.'
-        foreach ($to in 'staged', 'live') {
-            Invoke-Step $load.BaseUrl POST '/api/staff/exercise-lifecycle/transition' $token ([ordered]@{ to = $to }) "Lifecycle → $to" | Out-Null
-        }
-        $done.Add('lifecycle live')
-        Write-LoadLine PASS 'Lifecycle staged → live.'
         foreach ($tier in 'freeze', 'engine') {
             Invoke-Step $load.BaseUrl POST '/api/steering/pause-tier' $token ([ordered]@{ tier = $tier; actingHumanId = $session.ActingHumanId }) "Pause tier $tier" | Out-Null
         }
@@ -276,6 +289,15 @@ function Invoke-NewLoadTestExercise {
             Invoke-Step $load.BaseUrl POST '/api/injects' $token (New-BurstItemBody -PersonaIds $npcIds -Number $n) "Burst item $n" | Out-Null
         }
         Write-LoadLine PASS "$BurstItems burst item(s): $($script:BurstPosts) posts each, $($script:BurstWindowSeconds) s window."
+
+        # ── 9. AI engine ────────────────────────────────────────────────────────────────────────────────────────
+        if ($SeedEngine) {
+            $seed = Invoke-PulseApi -BaseUrl $load.BaseUrl -Method POST -Path '/api/ops/seed-engine-content' -BootstrapSecret $bootstrapSecret `
+                -Body ([ordered]@{ hostname = $load.Host; responseWindowMinutes = 1 })
+            if ($seed.Status -ne 200 -or $seed.Json -isnot [System.Collections.IDictionary]) { throw "Seeding the AI engine failed: POST /api/ops/seed-engine-content -> $($seed.Status) $(Get-ApiErrorText $seed)." }
+            if ([string] $seed.Json['exerciseId'] -ne $exerciseId) { throw 'The AI engine seed answered for another exercise. Stopping.' }
+            Write-LoadLine PASS "AI engine seeded: storyline '$(Get-PrintableText $seed.Json['storylineTitle'] -Max 80)'; still Engine paused."
+        }
     }
     catch {
         Write-LoadLine FAIL $_.Exception.Message
@@ -288,13 +310,14 @@ function Invoke-NewLoadTestExercise {
         if ($token) { Disconnect-StaffSession -BaseUrl $load.BaseUrl -Token $token }
         $token = $null
         $secret = $null
+        $bootstrapSecret = $null
         if ($tempCsv -and (Test-Path -LiteralPath $tempCsv)) { Remove-Item -LiteralPath $tempCsv -Force }
     }
 
     Write-Host ''
     Write-Host "READY — '$Name' ($exerciseId) on $($load.Host)." -ForegroundColor Green
     Write-Host '  Next (tools/Pulse.LoadTest/README.md):'
-    Write-Host "    dotnet run --project tools/Pulse.LoadTest -c Release -- --api-host $($load.Host) --join-urls `"$joinFile`" --demo-exercise-id $($demo.Id) --dry-run"
+    Write-Host "    dotnet run --project tools/Pulse.LoadTest -c Release -- --api-host $($load.Host) --join-urls `"$joinFile`" --demo-exercise-id $($demo.Id)$(if ($SeedEngine) { ' --engine-on' }) --dry-run"
     return 0
 }
 
@@ -303,7 +326,8 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 $runArguments = @{
     ExerciseHost = $ExerciseHost; Participants = $Participants; NpcCount = $NpcCount; NoisePoolSize = $NoisePoolSize; BurstItems = $BurstItems
-    Name = $Name; OutFile = $OutFile; ApiHost = $ApiHost; StaffUsername = $StaffUsername; WhatIf = $WhatIf
+    Name = $Name; OutFile = $OutFile; ApiHost = $ApiHost; StaffUsername = $StaffUsername
+    PlannerUsername = $PlannerUsername; SeedEngine = $SeedEngine; WhatIf = $WhatIf
 }
 $exitCode = Invoke-NewLoadTestExercise @runArguments | Select-Object -Last 1
 exit ([int] $exitCode)

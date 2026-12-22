@@ -26,6 +26,7 @@ internal sealed class LoadTestRunner : IDisposable
     private readonly CancellationTokenSource _activityCts = new();
     private readonly List<StepResult> _steps = [];
     private FanOutTracker _tracker = null!;
+    private JsonNode? _engineUsage;
 
     public LoadTestRunner(LoadTestConfig config, Func<string?> readSecret, TextWriter output)
     {
@@ -143,6 +144,18 @@ internal sealed class LoadTestRunner : IDisposable
             }
 
             Info($"PASS {entries.Count} participant links, {npcPersonas.Count} NPC personas for the controller writes.");
+            if (_config.EngineOn)
+            {
+                var settings = await api.GetEngineSettingsAsync(staff, cancel);
+                if (EngineNotReady(settings) is { } notReady)
+                {
+                    Fail("--engine-on: " + notReady);
+                    return 1;
+                }
+
+                Info($"PASS AI engine seeded; provider {TargetGuard.Printable((string?)settings.Json!["effectiveProvider"])}. Drafts are approved every {_config.EngineApproveSeconds:0} s.");
+            }
+
             if (_config.DryRun)
             {
                 Info("DRY RUN: preflight passed. No load was sent.");
@@ -269,7 +282,7 @@ internal sealed class LoadTestRunner : IDisposable
 
             if (result.Status == 429)
             {
-                Warn("Join answered 429 (the global join bucket is full; someone else may be signing in). Waiting a minute.");
+                Warn("Join answered 429 (the join limit for this address is reached; someone else here may be signing in). Waiting a minute.");
                 queue.Enqueue(entry);
                 for (var waited = 0; waited < 60; waited += 5)
                 {
@@ -330,13 +343,59 @@ internal sealed class LoadTestRunner : IDisposable
             ? null
             : $"undersized population: {joined} of {wanted} users joined (join links or attempts ran out); the step was not run";
 
+    /// <summary>The pause tier the steps run at: <c>running</c> with the AI engine on, else <c>engine</c> (engine paused).</summary>
+    internal static string StepTier(bool engineOn) => engineOn ? "running" : "engine";
+
     /// <summary>
-    /// Step start (M3): re-applies pause tier <c>engine</c> (idempotent) and checks for a UAT restart since the last step:
+    /// Why the AI engine cannot run in this exercise, or <c>null</c> when it can. <c>voiceablePersonaIds</c> is null when no
+    /// reaction loop is registered: the engine was never seeded, or a restart dropped it.
+    /// </summary>
+    internal static string? EngineNotReady(ApiResult settings) =>
+        !settings.Success || settings.Json is null
+            ? $"GET /api/engine/settings answered {settings.Status}."
+            : settings.Json["ambientPolicy"]?["voiceablePersonaIds"] is not JsonArray
+                ? "no engine loop is registered for this exercise. Run New-LoadTestExercise.ps1 with -SeedEngine (a restart also drops the loop)."
+                : (string?)settings.Json["effectiveProvider"] is not { Length: > 0 } provider || provider.Equals("Fake", StringComparison.OrdinalIgnoreCase)
+                    ? "the generation provider is Fake, so no model would be called."
+                    : null;
+
+    /// <summary>The ids and post count of the drafts waiting in a review-queue answer.</summary>
+    internal static (IReadOnlyList<string> Ids, int Posts) WaitingDrafts(JsonNode? queue)
+    {
+        var drafts = (queue as JsonArray ?? []).Where(d => (string?)d?["draftId"] is { Length: > 0 }).ToArray();
+        return (drafts.Select(d => (string)d!["draftId"]!).ToArray(), drafts.Sum(d => (d!["posts"] as JsonArray)?.Count ?? 0));
+    }
+
+    /// <summary>With the engine on: approves every waiting AI draft on a fixed beat, as a controller at the console would.</summary>
+    private async Task ApproveDraftsAsync(PulseApi api, PulseSession staff, string timeZone, StepResult step, CancellationToken ct)
+    {
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(_config.EngineApproveSeconds), ct);
+            var (ids, posts) = WaitingDrafts((await api.GetReviewQueueAsync(staff, ct)).Json);
+            if (ids.Count == 0)
+            {
+                continue;
+            }
+
+            var approved = await api.ApproveDraftsAsync(staff, ids, timeZone, ct);
+            var published = (approved.Json as JsonArray ?? []).Count(o => (string?)o?["outcome"] == "published");
+            step.EngineDraftsApproved += published;
+            step.EnginePostsApproved += published == ids.Count ? posts : 0;
+            if (published != ids.Count)
+            {
+                step.Event($"Approving {ids.Count} AI draft(s) answered {approved.Status}; {published} published.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Step start (M3): re-applies the step's pause tier (idempotent; <c>engine</c> unless the AI engine is on) and checks for a UAT restart since the last step:
     /// the tier reading back as <c>running</c> (the in-memory default after a restart, until Wave 4 persists it), or white
     /// noise not running after High (the scenario clock is not running). A stopped clock is restarted with Freeze →
     /// Engine paused, as New-LoadTestExercise.ps1 does. Everything found goes into the step's events.
     /// </summary>
-    private static async Task CheckTierAndClockAsync(PulseApi api, PulseSession staff, StepResult step, CancellationToken ct)
+    private async Task CheckTierAndClockAsync(PulseApi api, PulseSession staff, StepResult step, CancellationToken ct)
     {
         var before = await api.GetPauseTierAsync(staff, ct);
         var tier = (string?)before.Json?["tier"];
@@ -345,32 +404,39 @@ internal sealed class LoadTestRunner : IDisposable
         {
             step.Event($"GET /api/steering/pause-tier answered {before.Status}.");
         }
-        else if (tier != "engine")
+        else if (tier != "engine" && !(_config.EngineOn && tier == "running"))
         {
             step.Event($"RESTART SUSPECTED: pause tier read back as '{tier}' (setup left 'engine'; persisted: {persisted}).");
         }
 
-        var set = await api.SetPauseTierAsync(staff, "engine", ct);
+        if (_config.EngineOn && EngineNotReady(await api.GetEngineSettingsAsync(staff, ct)) is { } notReady)
+        {
+            step.Event($"RESTART SUSPECTED: AI engine not ready: {notReady}");
+        }
+
+        var wanted = StepTier(_config.EngineOn);
+        var set = await api.SetPauseTierAsync(staff, wanted, ct);
         if (!set.Success)
         {
-            step.Event($"Re-applying pause tier 'engine' answered {set.Status}.");
+            step.Event($"Applying pause tier '{wanted}' answered {set.Status}.");
         }
     }
 
-    private static async Task EnsureNoiseRunningAsync(PulseApi api, PulseSession staff, ApiResult noise, StepResult step, CancellationToken ct)
+    private async Task EnsureNoiseRunningAsync(PulseApi api, PulseSession staff, ApiResult noise, StepResult step, CancellationToken ct)
     {
         if (!noise.Success || (bool?)noise.Json?["running"] != false)
         {
             return;
         }
 
-        step.Event("RESTART SUSPECTED: white noise is High but not running (scenario clock stopped). Restarting the clock with Freeze → Engine paused.");
+        var wanted = StepTier(_config.EngineOn);
+        step.Event($"RESTART SUSPECTED: white noise is High but not running (scenario clock stopped). Restarting the clock with Freeze → {wanted}.");
         var freeze = await api.SetPauseTierAsync(staff, "freeze", ct);
-        var resume = await api.SetPauseTierAsync(staff, "engine", ct);
+        var resume = await api.SetPauseTierAsync(staff, wanted, ct);
         var after = await api.GetNoiseAsync(staff, ct);
         step.Event((bool?)after.Json?["running"] == true
             ? "Clock restarted: white noise running."
-            : $"Clock NOT restarted (freeze {freeze.Status}, engine {resume.Status}, noise running={(bool?)after.Json?["running"]}): this step runs without white noise.");
+            : $"Clock NOT restarted (freeze {freeze.Status}, {wanted} {resume.Status}, noise running={(bool?)after.Json?["running"]}): this step runs without white noise.");
     }
 
     /// <summary>L5: a connection SignalR gave up on (closed after its automatic reconnects) is rebuilt at a step start.</summary>
@@ -421,6 +487,7 @@ internal sealed class LoadTestRunner : IDisposable
             ? FireBurstItemAtAsync(api, staff, npcPersonas, start + TimeSpan.FromMinutes(burst.BurstItemAtMinute), step, stepCts.Token)
             : Task.CompletedTask;
         var pacedTask = PacedWritesAsync(api, staff, npcPersonas, timeZone, start + TimeSpan.FromMinutes(burst.PacedStartMinute), step, stepCts.Token);
+        var approveTask = _config.EngineOn ? ApproveDraftsAsync(api, staff, timeZone, step, stepCts.Token) : Task.CompletedTask;
 
         string? reason = null;
         var nextProgress = start + ProgressEvery;
@@ -450,7 +517,8 @@ internal sealed class LoadTestRunner : IDisposable
         finally
         {
             await stepCts.CancelAsync();
-            await Task.WhenAll(burstItemTask.ContinueWith(_ => { }, TaskScheduler.Default), pacedTask.ContinueWith(_ => { }, TaskScheduler.Default));
+            await Task.WhenAll(burstItemTask.ContinueWith(_ => { }, TaskScheduler.Default), pacedTask.ContinueWith(_ => { }, TaskScheduler.Default),
+                approveTask.ContinueWith(_ => { }, TaskScheduler.Default));
         }
 
         return reason;
@@ -575,6 +643,10 @@ internal sealed class LoadTestRunner : IDisposable
             try
             {
                 await SetNoiseAsync(api, staff, "off", grace.Token);
+                if (_config.EngineOn)
+                {
+                    await StopEngineAsync(api, staff, grace.Token);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -602,6 +674,27 @@ internal sealed class LoadTestRunner : IDisposable
         });
         await api.LogoutAsync(staff, CancellationToken.None);
         Info($"Closed {_participants.Count} connections and signed out.");
+    }
+
+    /// <summary>Engine back to paused (no more model calls), then its usage over the run, for the summary.</summary>
+    private async Task StopEngineAsync(PulseApi api, PulseSession staff, CancellationToken ct)
+    {
+        var paused = await api.SetPauseTierAsync(staff, "engine", ct);
+        if (paused.Success)
+        {
+            Info("  AI engine paused.");
+        }
+        else
+        {
+            Warn($"Pausing the AI engine answered {paused.Status}: run Remove-LoadTestExercise.ps1, which pauses it.");
+        }
+
+        var usage = await api.GetEngineUsageAsync(staff, 60, ct);
+        _engineUsage = usage.Success ? usage.Json : null;
+        if (!usage.Success)
+        {
+            Warn($"GET /api/engine/usage answered {usage.Status}: the summary has no AI usage.");
+        }
     }
 
     /// <summary>
@@ -644,6 +737,8 @@ internal sealed class LoadTestRunner : IDisposable
                 step.NoiseHigh,
                 step.BurstItemFired,
                 step.PacedPostsSent,
+                step.EngineDraftsApproved,
+                step.EnginePostsApproved,
                 series,
                 _tracker.Summary(step.Index),
                 _counters.Reconnects(step.Index),
@@ -662,7 +757,8 @@ internal sealed class LoadTestRunner : IDisposable
             stopReason,
             interrupted,
             _tracker.UntrackedFrames,
-            new ConfigEcho(_config.Steps, _config.StepMinutes, _config.JoinsPerMinute, _config.Activity, _config.Burst, _config.StopRules, _config.FanOut),
+            _engineUsage,
+            new ConfigEcho(_config.Steps, _config.StepMinutes, _config.JoinsPerMinute, _config.Activity, _config.Burst, _config.StopRules, _config.FanOut, _config.EngineOn),
             steps);
     }
 
@@ -732,6 +828,10 @@ internal sealed class LoadTestRunner : IDisposable
         public bool BurstItemFired { get; set; }
 
         public int PacedPostsSent;
+
+        public int EngineDraftsApproved { get; set; }
+
+        public int EnginePostsApproved { get; set; }
 
         public List<string> Events { get; } = [];
 
