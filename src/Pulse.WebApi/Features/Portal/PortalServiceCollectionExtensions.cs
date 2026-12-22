@@ -6,8 +6,9 @@ using Pulse.WebApi.Features.Portal.Contracts;
 
 /// <summary>
 /// The exercise portal's one DI entry point (E3), called once from the orchestrator-owned <c>Program.cs</c> as
-/// <c>builder.Services.AddPortal()</c>. Later portal backend stories (04 resources, 21 filler) add their registrations
-/// HERE, each guarded by the portal composition-root wiring test; none of them edits <c>Program.cs</c>.
+/// <c>builder.Services.AddPortal()</c>. Story 04 (resources) shipped first with its own
+/// <c>AddPortalResources()</c> line, which stays separate; later portal backend stories (21 filler) add their
+/// registrations HERE, each guarded by the portal composition-root wiring test.
 /// </summary>
 /// <remarks>
 /// Story 03 (config) needs what <c>AddChannels()</c> already registers: <c>IChannelEnablement</c> (F08), the public

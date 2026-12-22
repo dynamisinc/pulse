@@ -24,7 +24,8 @@ using Xunit;
 /// Composition-root guard for the exercise portal (E3; plain <see cref="FactAttribute"/>s, no Docker): boots the REAL
 /// <c>Program</c> host and proves the <c>AddPortal()</c> / <c>MapPortal()</c> seams are wired: story 03's routes are
 /// mapped exactly once, refuse an anonymous caller (never a 404, which is what an unwired slice looks like), and its
-/// service resolves. Later portal backend stories (04, 21) extend this file.
+/// service resolves. Story 04's resources routes have their own guard (<c>PortalResourcesCompositionRootWiringTests</c>);
+/// the last test here proves the two seams never overlap. Later portal backend stories (21) extend this file.
 /// </summary>
 public sealed class PortalCompositionRootWiringTests
 {
@@ -75,6 +76,26 @@ public sealed class PortalCompositionRootWiringTests
                     && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(method) ?? false))
                 .Should().Be(1, "{0} {1} must be wired into Program.cs exactly once (MapPortal -> MapPortalConfig)", method, pattern);
         }
+    }
+
+    [Fact]
+    public void ProgramCs_MapsNoPortalRouteTwice_AndAddPortalLeavesTheResourcesSeamAlone()
+    {
+        using var factory = new WiringProbeFactory();
+
+        var duplicates = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("/api/portal", StringComparison.OrdinalIgnoreCase) ?? false)
+            .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [])
+                .Select(method => $"{method} {endpoint.RoutePattern.RawText}"))
+            .GroupBy(key => key, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key);
+
+        duplicates.Should().BeEmpty("MapPortal (03) and MapPortalResources (04) each map their own routes, once");
+        new ServiceCollection().AddPortal().Should().NotContain(
+            d => d.ServiceType == typeof(IPortalResourceService),
+            "story 04's service is registered by AddPortalResources alone");
     }
 
     [Theory]
