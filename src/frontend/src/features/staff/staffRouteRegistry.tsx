@@ -182,16 +182,19 @@ const REGISTRY_TABLE = [
     description: 'Who can sign in: the roster, personal links, today\'s word and printable cards.',
   },
   {
-    // SURFACE #6 (demo-feedback 29, #550): the printable exercise report, opened in a NEW TAB by
-    // the console's "Exercise report" button. Same guard as the console (`controller`), the role
-    // that sees the button. A printed document: the page mounts its own COBRA toolbar and a
-    // neutral sheet in a portal, so there is no StaffShellFrame here. Nobody's home page.
+    // SURFACE #6 (demo-feedback 29, #550): the printable exercise report, opened in the SAME tab
+    // by the console's "Exercise report" button (a new tab would have no staff session, CR-001).
+    // `allowedRoles` matches the console's exactly: every role that can open the console sees
+    // the button, so a role missing here would get "Not allowed" from a control it was shown
+    // (#937, planners). The server's report gate already admits any staff role assigned to the
+    // exercise. A printed document: the page mounts its own COBRA toolbar and a neutral sheet
+    // in a portal, so there is no StaffShellFrame here. Nobody's home page.
     id: 'exercise-report',
     path: '/staff/console/report',
     label: 'Exercise Report',
     icon: faFilePdf,
     element: <ExerciseReportPage />,
-    allowedRoles: ['controller', 'evaluator'],
+    allowedRoles: ['controller', 'evaluator', 'planner'],
     group: 'conduct',
     description: 'A printable record of the posts, metrics and charts, to save as a PDF.',
   },
