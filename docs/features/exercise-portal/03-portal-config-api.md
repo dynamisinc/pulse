@@ -32,6 +32,9 @@ participants and `GET|PUT /api/portal/config` to staff. Per-exercise branding is
 - Folded story 04's body convention: `PUT /api/portal/config` reads its body inside the handler, after the staff and
   role filters. A participant or evaluator sending a malformed body (or one missing a `required` member) now gets
   `401`/`403`, not a binding `400`. A missing or malformed body from an admitted caller is still `400`.
+- Main's participant-write sweep (`ParticipantWriteRouteCoverageTests`, #661) flagged `PUT /api/portal/config` as an
+  unguarded participant write. It is a staff write, so `/api/portal/config` joins `NotParticipantWritePrefixes` beside
+  story 04's `/api/portal/resources`. It is not `/api/portal`, so a future participant portal write is still swept.
 - Re-checked against main: `IChannelEnablement`/`RequireChannelEnabled`, `ISkinOverridesValidator`,
   `EngineCockpitStaffAuthorizationFilter`, `ExerciseRoleFilter`, `PortalLimits` and the Portal `Contracts`/`Data` are
   unchanged or source-compatible. Main's org-scope route sweep (#602) covers the three routes with no allowlist entry:
