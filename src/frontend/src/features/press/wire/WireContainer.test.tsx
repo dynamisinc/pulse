@@ -3,7 +3,7 @@
  * "Author-visible embargo" (wire row), live add / retract, staged empty, isolation, a11y.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within, renderHook } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
@@ -15,6 +15,7 @@ import {
 } from '../mocks'
 import { MOCK_PRESS_PAGE_SIZE, registerMockPublicReleases } from '../mocks/pressPublicMock'
 import { MOCK_HARBOR_RELEASE_CONTENT, MOCK_PRESS_OUTLETS } from '../mocks/publicFixtures'
+import { useListArrivals } from './useHeldArrivals'
 import { newsroomsOf } from '../shared/outlets'
 import { installReadHarness, mountPress, setScroll, summaryFrame } from '../testing/readHarness'
 
@@ -358,5 +359,35 @@ describe('focus keys on the arrival, not the path (story 07 S-4)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'go compose' }))
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/press/compose'))
     await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'))
+  })
+})
+
+describe('useListArrivals', () => {
+  const row = (id: string, hour: number) =>
+    ({ id, publishedScenarioTime: `2026-12-02T${hour}:00:00-06:00` })
+
+  function arrivals(first: ReturnType<typeof row>[]) {
+    return renderHook(({ items }) => useListArrivals(items, true), {
+      initialProps: { items: first },
+    })
+  }
+
+  it('does not count older pages after every listed row was retracted', () => {
+    const view = arrivals([row('b', 14), row('a', 13)])
+    view.rerender({ items: [] })
+    view.rerender({ items: [row('older-2', 11), row('older-1', 10)] })
+    expect(view.result.current).toBe(0)
+  })
+
+  it('counts a release that replaces the only row in the same batch', () => {
+    const view = arrivals([row('a', 13)])
+    view.rerender({ items: [row('b', 14)] })
+    expect(view.result.current).toBe(1)
+  })
+
+  it('counts the first release of an empty list', () => {
+    const view = arrivals([])
+    view.rerender({ items: [row('a', 13)] })
+    expect(view.result.current).toBe(1)
   })
 })

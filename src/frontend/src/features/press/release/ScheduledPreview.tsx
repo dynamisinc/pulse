@@ -95,8 +95,9 @@ export function ScheduledPreview(props: ScheduledPreviewProps) {
     )
   }
   if (left && !gone) return <PressLoading />
-  // A member's list may be a cached copy that does not hold it yet: wait for the read in flight.
-  if (release === undefined && !previewed && scheduled.status === 'ready' && scheduled.isFetching) {
+  // A member's list may be a cached copy that does not hold it yet: wait for the FIRST read only.
+  // A later background re-read must not remount the not-found (screen readers would repeat it).
+  if (release === undefined && !previewed && !scheduled.isFetchedAfterMount) {
     return <PressLoading />
   }
   const org = scheduled.orgs.find(o => o.personaId === release?.orgPersonaId)

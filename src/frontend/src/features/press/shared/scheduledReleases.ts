@@ -10,14 +10,16 @@
  *
  * A publish or retraction OF A LISTED RELEASE (matched by id or permalink), and any reconnect,
  * re-reads the list: otherwise a release that left `scheduled` and was then retracted would come
- * back as "Scheduled" from the cache. Other releases' frames cost nothing, however fast.
+ * back as "Scheduled" from the cache. While nothing is being read, other releases' frames cost
+ * nothing, however fast.
  * A frame that lands DURING a read (whose answer may predate it) queues one follow-up after it
- * settles, through the foundation's throttled `createRefetchScheduler`.
+ * settles, through the foundation's throttled `createRefetchScheduler`; that includes a frame
+ * about any other release, so those cost one throttled follow-up while a read is in flight.
  *
  * World: participant (data only).
  */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createRefetchScheduler,
@@ -51,7 +53,8 @@ export interface ScheduledReleases {
   readonly releases: readonly ReleaseAuthorDto[]
   readonly orgs: ReturnType<typeof useReleaseOrgs>['orgs']
   readonly refetch: () => Promise<unknown>
-  readonly isFetching: boolean
+  /** False until the first read since this consumer mounted has settled. */
+  readonly isFetchedAfterMount: boolean
 }
 
 export function useScheduledReleases(
@@ -61,7 +64,10 @@ export function useScheduledReleases(
   const membership = useReleaseOrgs()
   const member = membership.status === 'ready'
   const queryClient = useQueryClient()
-  const queryKey = [...pressRootKey(exerciseId), 'scheduled'] as const
+  const queryKey = useMemo(
+    () => [...pressRootKey(exerciseId), 'scheduled'] as const,
+    [exerciseId],
+  )
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchScheduledReleases(signal),
@@ -70,13 +76,13 @@ export function useScheduledReleases(
   })
   const schedulerRef = useRef<RefetchScheduler | null>(null)
   useEffect(() => {
-    const scheduler = createRefetchScheduler(queryClient, ['press', exerciseId, 'scheduled'])
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
     schedulerRef.current = scheduler
     return () => {
       scheduler.dispose()
       schedulerRef.current = null
     }
-  }, [queryClient, exerciseId])
+  }, [queryClient, queryKey])
   /** `frame` null: always re-read (reconnect). */
   const reread = (frame: { readonly id: string; readonly permalink: string } | null) => {
     if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
@@ -114,6 +120,6 @@ export function useScheduledReleases(
     releases,
     orgs: membership.orgs,
     refetch: query.refetch,
-    isFetching: query.isFetching,
+    isFetchedAfterMount: query.isFetchedAfterMount,
   }
 }

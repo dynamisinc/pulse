@@ -49,35 +49,33 @@ function useAtTop(): boolean {
 /**
  * How many releases have arrived IN THIS LIST since it was first ready. `useContentList` counts
  * any other-outlet publish as a possible child, so an org's list would announce other orgs'
- * releases; this counts only new ids that actually appear. Older pages (below the last row
- * already listed) and a wholesale window roll are not arrivals.
+ * releases; this counts only ids never listed before that are newer than the oldest release ever
+ * listed here. So older pages are not arrivals, even once every listed row has been retracted.
  */
 export function useListArrivals(
-  items: readonly { readonly id: string }[],
+  items: readonly { readonly id: string; readonly publishedScenarioTime: string }[],
   ready: boolean,
 ): number {
   const seen = useRef<Set<string> | null>(null)
-  const previous = useRef<ReadonlySet<string>>(new Set())
+  const oldest = useRef(Number.POSITIVE_INFINITY)
   const [count, setCount] = useState(0)
   useEffect(() => {
     if (!ready) return
-    const ids = items.map(i => i.id)
-    if (seen.current === null) {
-      seen.current = new Set(ids)
-    } else {
-      const known = seen.current
-      const before = previous.current
-      let lastListed = -1
-      ids.forEach((id, index) => {
-        if (before.has(id)) lastListed = index
-      })
-      const rolled = before.size > 0 && ids.length > 0 && lastListed === -1
-      const fresh = ids.filter((id, index) =>
-        !known.has(id) && !(lastListed >= 0 && index > lastListed))
-      for (const id of ids) known.add(id)
-      if (!rolled && fresh.length > 0) setCount(value => value + fresh.length)
+    const baseline = seen.current === null
+    const known = seen.current ?? new Set<string>()
+    seen.current = known
+    // A list that has never held a row has no oldest one: everything it gains is an arrival.
+    const floor = oldest.current === Number.POSITIVE_INFINITY
+      ? Number.NEGATIVE_INFINITY
+      : oldest.current
+    const fresh = baseline
+      ? []
+      : items.filter(i => !known.has(i.id) && Date.parse(i.publishedScenarioTime) > floor)
+    for (const item of items) {
+      known.add(item.id)
+      oldest.current = Math.min(oldest.current, Date.parse(item.publishedScenarioTime))
     }
-    previous.current = new Set(ids)
+    if (fresh.length > 0) setCount(value => value + fresh.length)
   }, [items, ready])
   return count
 }

@@ -74,3 +74,5 @@ RTL per page and state (live add, retract, embargoed-author, tombstone); axe swe
 - **S-3** A frame during an in-flight scheduled read queues one follow-up read.
 - **S-4** The public mock is out of the live bundle (checked with a `VITE_USE_MOCK_DATA=false` build). `pressMock` and its `fixtures.ts` (stories 07 and 08) are still imported statically and still ship; left alone because story 08 shares them.
 - The pill sits above the shell's bottom banner (`--pulse-chrome-bottom`). Pinned from the stylesheet, not looked at in a browser.
+- **Second fold.** The S-2 wait is for the first scheduled read after mount only, so a reconnect re-read leaves the not-found in place. Arrivals are counted against every id the list has ever held and its oldest release, so older pages and a same-batch retract plus publish are read correctly; a resync that brings newer releases is announced.
+

@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { HubConnectionState } from '@microsoft/signalr'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { api } from '@/core/services/api'
 import { getEmittedTelemetryEvents } from '@/core/telemetry'
@@ -175,6 +176,19 @@ describe('an embargoed permalink', () => {
     expect(screen.queryByTestId('channel-not-found')).toBeNull()
     release()
     expect(await screen.findByTestId('scheduled-banner')).toBeTruthy()
+  })
+
+  it('keeps the same not-found node through a reconnect re-read', async () => {
+    const get = vi.spyOn(api, 'get')
+    const { setHubState } = mountPress('/press/kestrel-county-em/no-such-release')
+    const notFound = await screen.findByTestId('channel-not-found')
+    const reads = () => get.mock.calls.filter(c => c[0] === '/press/releases').length
+    const before = reads()
+    setHubState(HubConnectionState.Reconnecting)
+    setHubState(HubConnectionState.Connected)
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    expect(screen.queryByTestId('press-loading')).toBeNull()
+    expect(screen.getByTestId('channel-not-found')).toBe(notFound)
   })
 
   it('S-1: a failed re-read at embargo lift offers a retry, not a not-found', async () => {

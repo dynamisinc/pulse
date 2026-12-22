@@ -77,7 +77,13 @@ export function mountPress(path: string, options: { readonly goTo?: string } = {
       frames.tick()
     })
   }
-  return { ...result, push }
+  const setHubState = (state: Parameters<FakeConnection['setState']>[0]) => {
+    act(() => {
+      connection.setState(state)
+      frames.tick()
+    })
+  }
+  return { ...result, push, setHubState }
 }
 
 export function summaryFrame(
