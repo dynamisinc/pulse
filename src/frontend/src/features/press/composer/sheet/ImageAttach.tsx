@@ -157,7 +157,8 @@ export function ImageAttach({ images, onChange, onAnnounce, disabled = false }: 
                       aria-describedby={described ? undefined : `${fieldId}-prompt`}
                       placeholder="Describe this image for people who cannot see it"
                       maxLength={ALT_MAX_LENGTH}
-                      disabled={disabled}
+                      // Read-only, not disabled: the text stays focusable, selectable and copyable.
+                      readOnly={disabled}
                       value={image.alt}
                       onChange={event => setAlt(image.mediaId, event.target.value)}
                     />

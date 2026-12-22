@@ -361,7 +361,10 @@ describe('re-review 3: reload states keep what they must and lock what they must
     await waitFor(() => expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy())
     expect(headline().readOnly).toBe(true)
     expect(screen.queryByRole('button', { name: /Releasing as/ })).toBeNull()
-    expect(screen.getByTestId('release-body-editable').getAttribute('contenteditable')).toBe('false')
+    const body = screen.getByTestId('release-body-editable')
+    expect(body.getAttribute('contenteditable')).toBe('false')
+    expect(body.getAttribute('tabindex')).toBe('0')
+    expect(body.getAttribute('aria-labelledby')).toBeTruthy()
     expect((context as unknown as ComposerSlotContext).locked).toBe(true)
     expect(screen.queryByTestId('image-input')).toBeNull()
     const pdf = screen.queryByTestId('pdf-input') as HTMLInputElement | null
@@ -566,6 +569,32 @@ describe('W-7: a new image without a description is held and counted', () => {
     await expect(
       api.put(`/press/releases/${MOCK_RETURNED_RELEASE_AUTHOR.id}`, body, withPressMock()),
     ).rejects.toMatchObject({ response: { status: 400 } })
+  })
+})
+
+describe('S-3: copyable in reload', () => {
+  it('an image description is read-only (not disabled) and the body has a tab stop', async () => {
+    const withImage = {
+      ...MOCK_RETURNED_RELEASE_AUTHOR,
+      media: [{
+        id: 'img-1', kind: 'image' as const, role: 'inline' as const, url: '/mock-media/x.jpg',
+        posterUrl: null, contentType: 'image/jpeg', width: 10, height: 10, durationSec: null,
+        alt: 'A road', caption: null,
+      }],
+    }
+    vi.spyOn(api, 'put').mockRejectedValue(failure(500, { id: '../x' }))
+    mount({ initialRelease: withImage })
+    const field = screen.getByRole('textbox', { name: 'Description of image 1' }) as HTMLInputElement
+    expect(field.readOnly).toBe(false)
+    markers.page = 'a'
+    markers.session = 'b'
+    await userEvent.type(headline(), '!')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy())
+    expect(field.readOnly).toBe(true)
+    expect(field.disabled).toBe(false)
+    field.focus()
+    expect(document.activeElement).toBe(field)
+    expect(screen.getByTestId('release-body-editable').getAttribute('tabindex')).toBe('0')
   })
 })
 

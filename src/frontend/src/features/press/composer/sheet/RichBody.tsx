@@ -152,6 +152,9 @@ export function RichBody({ initialHtml, editable, onChange, onBlur }: RichBodyPr
     if (editor.isDestroyed) return
     editor.setEditable(editable, false)
     editor.view.dom.setAttribute('aria-readonly', String(!editable))
+    // A read-only body keeps a tab stop so a keyboard user can still select and copy it.
+    if (editable) editor.view.dom.removeAttribute('tabindex')
+    else editor.view.dom.setAttribute('tabindex', '0')
     if (editable) editor.view.dom.setAttribute('aria-describedby', hintId)
     else editor.view.dom.removeAttribute('aria-describedby')
   }, [editor, editable, hintId])
