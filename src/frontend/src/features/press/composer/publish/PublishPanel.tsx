@@ -79,6 +79,7 @@ import {
   refusalText,
   type ActionKind,
 } from './publishText'
+import { describeChanges } from '../sheet/draftModel'
 import { instantToLocal, localToInstant, minutesAhead, toOffsetIso } from './zonedScenarioTime'
 import styles from './publish.module.css'
 
@@ -106,6 +107,25 @@ type PostOutcome = PairedPostStatus | 'unconfirmed' | 'unconfirmed_scheduled' | 
 interface Outcome {
   readonly pairedPost: PostOutcome
   readonly handle: string | null
+}
+
+/**
+ * Whether the server's copy shows that `action` happened. Every write bumps the version exactly
+ * once, so anything further on is someone else's later write, and not reported as ours. A hold
+ * may or may not bump it; nothing can be edited while held, so either is read as held.
+ */
+function hasLanded(action: Pending, current: ReleaseAuthorDto) {
+  const bumped = current.version === action.version + 1
+  const held = action.kind !== 'unschedule' && current.state === 'pending_approval'
+    && (bumped || current.version === action.version)
+  const target = action.kind === 'unschedule' ? 'draft'
+    : action.kind === 'schedule' ? 'scheduled' : 'published'
+  return { held, landed: held || (bumped && current.state === target) }
+}
+
+/** The post line for a verb found to have landed: asked for, but never confirmed. */
+function unheardPost(action: Pending): 'unconfirmed' | 'unconfirmed_scheduled' {
+  return action.kind === 'schedule' ? 'unconfirmed_scheduled' : 'unconfirmed'
 }
 
 export interface PublishPanelProps {
@@ -142,13 +162,14 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     { readonly text: string, readonly seen: readonly unknown[] | null } | null
   >(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  // The last request whose answer never arrived, and whether the warning about it is showing.
+  const [lost, setLost] = useState<Pending | null>(null)
+  const [doubt, setDoubt] = useState<{ readonly seen: readonly unknown[] | null } | null>(null)
   const [heldVersion, setHeldVersion] = useState<number | null>(null)
   const [coolingDown, setCoolingDown] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [trigger, setTrigger] = useState<HTMLElement | null>(null)
   const busyRef = useRef(false)
-  // The last request whose outcome nobody heard.
-  const lostRef = useRef<Pending | null>(null)
   const cooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const primaryRef = useRef<HTMLButtonElement>(null)
@@ -167,17 +188,36 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const approval = org.approvalRequired
   const submitted = heldVersion !== null && release?.version === heldVersion
 
-  // A problem is about what was on screen: the next edit or state change clears it. "May or may
-  // not have gone out" is about the wire, so edits and saves keep it: only the release changing
-  // state (or locking) clears it. (Adjusting state during render is React's pattern for this.)
+  // A problem is about what was on screen: the next edit or state change clears it.
+  // (Adjusting state during render is React's pattern for this.)
   if (failure !== null) {
-    const watched = failure.text === UNCONFIRMED_PROBLEM
-      ? [release?.state, locked]
-      : [fields, autosaveState, release, timing, local, crossPost, postText]
+    const watched = [fields, autosaveState, release, timing, local, crossPost, postText]
     if (failure.seen === null) setFailure({ text: failure.text, seen: watched })
     else if (failure.seen.some((value, at) => !Object.is(value, watched[at]))) setFailure(null)
   }
-  const problem = failure?.text ?? null
+  // "May or may not have gone out" is about the wire, so edits, saves and a cancelled confirm
+  // keep it: only the release changing state (or locking), or sending again, clears it.
+  if (doubt !== null) {
+    const watched = [release?.state, locked]
+    if (doubt.seen === null) setDoubt({ seen: watched })
+    else if (doubt.seen.some((value, at) => !Object.is(value, watched[at]))) setDoubt(null)
+  }
+  const problems = [doubt === null ? null : UNCONFIRMED_PROBLEM, failure?.text ?? null]
+    .filter(text => text !== null)
+
+  // The release may turn out to have gone later (a conflict loaded it): say what that means
+  // for the post that was asked for.
+  const found = lost !== null && release !== null && release.id === lost.releaseId
+    ? hasLanded(lost, release)
+    : null
+  const lostPost = found !== null && found.landed && !found.held && lost !== null
+    && lost.post !== null
+    ? { status: unheardPost(lost), handle: lost.post.handle }
+    : null
+  const lostLine = lostPost === null ? null : pairedPostText(lostPost.status, lostPost.handle)
+  useEffect(() => {
+    if (lostLine !== null) announce(lostLine)
+  }, [lostLine, announce])
 
   // The sheet's release line follows the picker (D4-003); a scheduled release shows its own.
   useEffect(() => {
@@ -306,7 +346,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     extra: { held: boolean, pairedPost: PostOutcome },
   ) => {
     focusResult.current = true
-    lostRef.current = null
+    setLost(null)
+    setDoubt(null)
     setFailure(null)
     adopt(next)
     setOutcome({
@@ -325,31 +366,30 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       announce('Submitted for approval. Pending approval. It is not public yet.')
     } else if (action.kind === 'schedule') {
       const unsure = extra.pairedPost === 'unconfirmed_scheduled' ? ` ${post ?? ''}` : ''
-      announce(`Scheduled. Embargoed until ${describe(action.embargoIso ?? '')}.${unsure}`)
+      const due = next.scheduledScenarioTime ?? action.embargoIso ?? ''
+      announce(`Scheduled. Embargoed until ${describe(due)}.${unsure}`)
     } else {
       announce(`Released to the wire. ${post ?? ''}`.trim())
     }
   }
 
-  const hasLanded = (action: Pending, current: ReleaseAuthorDto) => {
-    const held = action.kind !== 'unschedule' && current.state === 'pending_approval'
-    const landed = held || current.version !== action.version && (
-      action.kind === 'unschedule' ? current.state === 'draft'
-        : action.kind === 'schedule' ? current.state === 'scheduled' : current.state === 'published'
-    )
-    return { held, landed }
-  }
-
   /** The verb landed, but the answer that said so never arrived. */
   const succeedUnheard = (action: Pending, current: ReleaseAuthorDto, held: boolean) => {
+    // A cancelled embargo hands back an editable draft: adopting one that is not what is on the
+    // sheet would let the next keystroke save this text over theirs.
+    if (action.kind === 'unschedule' && describeChanges(fields, current, org).length > 0) {
+      reportConflict(current)
+      return
+    }
     const asked = !held && action.post !== null
-    const unsure = action.kind === 'schedule' ? 'unconfirmed_scheduled' : 'unconfirmed'
-    succeed(action, current, { held, pairedPost: asked ? unsure : null })
+    succeed(action, current, { held, pairedPost: asked ? unheardPost(action) : null })
   }
 
   const unconfirmed = (action: Pending) => {
-    lostRef.current = action
-    fail(UNCONFIRMED_PROBLEM)
+    setLost(action)
+    setDoubt({ seen: null })
+    setFailure(null)
+    announce(UNCONFIRMED_PROBLEM)
   }
 
   /**
@@ -378,12 +418,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     }
     if (status === 409 && error.current !== null && error.current.version !== action.version) {
       // The same request again after a lost answer, refused because the first one had landed.
-      const lost = lostRef.current
-      if (lost !== null && lost.kind === action.kind && lost.releaseId === action.releaseId
-        && lost.version === action.version) {
+      if (lost !== null && lost.kind === action.kind && lost.releaseId === action.releaseId) {
         const { held, landed } = hasLanded(lost, error.current)
         if (landed) {
-          succeedUnheard(lost, error.current, held)
+          // Either request asking for a post is reason to say it is not confirmed.
+          succeedUnheard({ ...lost, post: lost.post ?? action.post }, error.current, held)
           return
         }
       }
@@ -418,6 +457,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
         fail(`${PAST_TIME_REASON} Nothing was sent.`)
         return
       }
+      // Only a request actually going out replaces the doubt about the last one.
+      setDoubt(null)
       try {
         const answer = await call(action)
         succeed(action, answer.release, {
@@ -456,9 +497,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     </h2>
   )
 
-  const postOutcome = outcome?.pairedPost
-    ? pairedPostText(outcome.pairedPost, outcome.handle)
-    : null
+  const postOutcome = lostLine
+    ?? (outcome?.pairedPost ? pairedPostText(outcome.pairedPost, outcome.handle) : null)
 
   let content
   if (submitted || state === 'pending_approval') {
@@ -620,13 +660,17 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   return (
     <div className={styles.panel} data-testid="publish-panel">
       {content}
-      {problem === null
+      {problems.length === 0
         ? null
         : (
-          <p className={styles.problem} data-testid="publish-problem">
-            <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
-            <span>{problem}</span>
-          </p>
+          <div data-testid="publish-problem">
+            {problems.map(text => (
+              <p key={text} className={styles.problem}>
+                <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+                <span>{text}</span>
+              </p>
+            ))}
+          </div>
         )}
       {pending === null
         ? null

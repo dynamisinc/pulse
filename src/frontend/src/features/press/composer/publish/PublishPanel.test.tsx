@@ -636,12 +636,30 @@ describe('refusals keep the sheet intact', () => {
     expect(problem()).toMatch(/may or may not have gone out/)
   })
 
-  /** The request lands late: the immediate re-read still shows the draft. */
-  async function loseThenLand(crossPost: boolean) {
+  const CONFIRM = { publish: 'Publish now', schedule: 'Schedule release' } as const
+
+  async function send(verb: keyof typeof CONFIRM) {
+    if (verb === 'publish') await openConfirm()
+    else await openConfirm('Schedule release')
+    await userEvent.click(within(dialog()).getByRole('button', { name: CONFIRM[verb] }))
+  }
+
+  async function chooseEmbargo() {
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    fireEvent.change(panel().getByLabelText(/Embargo lifts/), {
+      target: { value: '2027-12-02T10:00' },
+    })
+  }
+
+  /**
+   * The first `verb` request gets no answer and the immediate re-read still shows the draft.
+   * `land()` then delivers that request to the server, as if it arrived late.
+   */
+  async function lose(verb: keyof typeof CONFIRM, crossPost: boolean) {
     const real = api.post.bind(api)
     const sent: { url: string, body: unknown }[] = []
     vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
-      if (url.endsWith('/publish') && sent.length === 0) {
+      if (url.endsWith(`/${verb}`) && sent.length === 0) {
         sent.push({ url, body })
         throw new AxiosError('Network Error')
       }
@@ -650,12 +668,178 @@ describe('refusals keep the sheet intact', () => {
     mount()
     await typeHeadline()
     if (crossPost) await userEvent.click(panel().getByRole('checkbox'))
-    await openConfirm()
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    if (verb === 'schedule') await chooseEmbargo()
+    await send(verb)
     await screen.findByTestId('publish-problem')
     expect(problem()).toMatch(/may or may not have gone out/)
-    await real(sent[0]?.url ?? '', sent[0]?.body, { adapter: pressMockAdapter })
+    const url = (sent[0]?.url ?? '').replace(/\/(publish|schedule)$/, '')
+    return {
+      url,
+      land: () => real(sent[0]?.url ?? '', sent[0]?.body, { adapter: pressMockAdapter }),
+      /** An org-mate (or a second tab) saves over whatever the server holds. */
+      mateSaves: async () => {
+        const config = { adapter: pressMockAdapter }
+        const { data } = await api.get<{ version: number }>(url, config)
+        await api.put(url, { version: data.version, headline: 'Theirs' }, config)
+      },
+    }
   }
+
+  async function loseThenLand(crossPost: boolean) {
+    const lost = await lose('publish', crossPost)
+    await lost.land()
+  }
+
+  const released = () => screen.queryByRole('heading', { name: 'Released to the wire' })
+  const postLine = () => screen.getByTestId('post-outcome').textContent
+
+  it('a lost publish, then an org-mate save: the retry opens the conflict, never "Released"', async () => {
+    const lost = await lose('publish', false)
+    await lost.mateSaves()
+    await send('publish')
+    await screen.findByTestId('conflict-prompt')
+    expect(released()).toBeNull()
+  })
+
+  it('an org-mate who edited and published it is not reported as this request landing', async () => {
+    const lost = await lose('publish', false)
+    await lost.mateSaves()
+    const config = { adapter: pressMockAdapter }
+    const { data } = await api.get<{ version: number }>(lost.url, config)
+    await api.post(`${lost.url}/publish`, { confirmed: true, version: data.version }, config)
+    await send('publish')
+    await screen.findByTestId('conflict-prompt')
+    expect(screen.getByTestId('composer-live').textContent).not.toContain('Released to the wire')
+    await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+    expect((headline() as HTMLTextAreaElement).value).toBe('Theirs')
+  })
+
+  it('a lost publish landed, then Schedule instead: the conflict shows it locked', async () => {
+    const lost = await lose('publish', true)
+    await lost.land()
+    await chooseEmbargo()
+    await send('schedule')
+    await screen.findByTestId('conflict-prompt')
+    expect(released()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+    // Found to have gone after all: the post the lost request asked for is not confirmed.
+    await waitFor(() => expect(postLine()).toBe('Social post: not confirmed. Check Social.'))
+    expect(screen.getByTestId('composer-live').textContent)
+      .toContain('Social post: not confirmed. Check Social.')
+  })
+
+  it('a lost schedule landed, then Schedule again: Embargoed, at the server\'s time', async () => {
+    const lost = await lose('schedule', true)
+    await lost.land()
+    // The server's time is the one announced, even if it is not the one that was typed.
+    const post = vi.mocked(api.post).getMockImplementation()
+    vi.mocked(api.post).mockImplementation(async (url, body, config) => {
+      try {
+        return await (post as typeof api.post)(url, body, config)
+      } catch (error) {
+        const item = (error as { response?: { data?: { item?: object } } }).response?.data?.item
+        if (item !== undefined) {
+          Object.assign(item, { scheduledScenarioTime: '2027-12-02T15:30:00Z' })
+        }
+        throw error
+      }
+    })
+    await send('schedule')
+    await screen.findByRole('heading', { name: 'Embargoed' })
+    expect(postLine())
+      .toBe('Social post: not confirmed. If it was kept, it goes out when the embargo lifts.')
+    expect(screen.getByTestId('composer-live').textContent)
+      .toContain('Embargoed until Dec 2, 2027, 10:30 AM EST')
+  })
+
+  it('a retry that asks for a post the lost request did not reads as not confirmed', async () => {
+    const lost = await lose('publish', false)
+    await lost.land()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await send('publish')
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(postLine()).toBe('Social post: not confirmed. Check Social.')
+  })
+
+  it('a retry that does go out replaces the doubt with the server\'s own answer', async () => {
+    await lose('publish', true)
+    await send('publish')
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(postLine()).toBe('Social post: posted from @KestrelCountyEM.')
+    expect(screen.queryByTestId('publish-problem')).toBeNull()
+  })
+
+  it('cancelling the confirm sheet keeps "may or may not"', async () => {
+    await lose('publish', false)
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Cancel|Keep/ }))
+    expect(problem()).toMatch(/may or may not have gone out/)
+  })
+
+  /** A scheduled release whose "Cancel embargo" lands on the server but is never answered. */
+  async function loseCancelEmbargo() {
+    mount()
+    await typeHeadline()
+    await chooseEmbargo()
+    await send('schedule')
+    await screen.findByRole('heading', { name: 'Embargoed' })
+    const real = api.post.bind(api)
+    const sent: { url: string, body: unknown }[] = []
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/unschedule') && sent.length === 0) {
+        sent.push({ url, body })
+        throw new AxiosError('Network Error')
+      }
+      return real(url, body, config)
+    })
+    const cancel = async () => {
+      await openConfirm('Cancel embargo')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Cancel embargo' }))
+    }
+    return {
+      sent,
+      cancel,
+      land: () => real(sent[0]?.url ?? '', sent[0]?.body, { adapter: pressMockAdapter }),
+    }
+  }
+
+  it('a lost Cancel embargo, then an org-mate edit: the retry never adopts theirs silently', async () => {
+    const lost = await loseCancelEmbargo()
+    await lost.cancel()
+    await screen.findByTestId('publish-problem')
+    await lost.land()
+    const url = (lost.sent[0]?.url ?? '').replace(/\/unschedule$/, '')
+    const config = { adapter: pressMockAdapter }
+    const { data } = await api.get<{ version: number }>(url, config)
+    await api.put(url, { version: data.version, headline: 'Theirs' }, config)
+    const put = vi.spyOn(api, 'put')
+    await lost.cancel()
+    await screen.findByTestId('conflict-prompt')
+    expect(screen.getByTestId('composer-live').textContent).not.toContain('Embargo cancelled')
+    fireEvent.change(headline(), { target: { value: 'Typed after' } })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 60)) })
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('a cancelled draft that is not what is on the sheet opens the conflict, not success', async () => {
+    const lost = await loseCancelEmbargo()
+    const get = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const response = await get<object>(url, config)
+      return { ...response, data: { ...response.data, headline: 'Theirs' } }
+    })
+    // Deliver the request, then lose the answer.
+    const post = vi.mocked(api.post).getMockImplementation() as typeof api.post
+    vi.mocked(api.post).mockImplementation(async (url, body, config) => {
+      await post(url, body, config)
+      throw new AxiosError('Network Error')
+    })
+    lost.sent.push({ url: '', body: null })
+    await lost.cancel()
+    await screen.findByTestId('conflict-prompt')
+    expect(screen.getByTestId('composer-live').textContent).not.toContain('Embargo cancelled')
+  })
 
   it('a retry refused because the lost publish landed shows it released', async () => {
     await loseThenLand(true)

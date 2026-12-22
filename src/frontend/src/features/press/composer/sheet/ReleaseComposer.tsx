@@ -285,6 +285,8 @@ export function ReleaseComposer({
     adoptRelease: autosave.adoptRelease,
     announce,
     setEmbargoTime,
+    // The rendered `fields` are only a fallback: the hook compares its own LIVE copy of anything
+    // typed since (reading `fieldsRef` here would be a ref read during render, which lint bars).
     reportConflict: current => autosave.reportConflict(current, fields, org),
   }
   // A scheduled release says its own embargo; a draft says the one being chosen (D4-003).
