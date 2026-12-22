@@ -44,7 +44,7 @@ describe('press mock adapter', () => {
     expect(isReleaseAuthorDto(one.data)).toBe(true)
     await expect(api.get('/press/releases/nope', mock)).rejects.toSatisfy(e => statusOf(e) === 404)
     await expect(api.get('/press/other', mock)).rejects.toSatisfy(e => statusOf(e) === 404)
-    await expect(api.post('/press/releases', {}, mock)).rejects.toSatisfy(e => statusOf(e) === 404)
+    await expect(api.post('/press/other', {}, mock)).rejects.toSatisfy(e => statusOf(e) === 404)
   })
 
   it('serves the selected scenario', async () => {

@@ -218,7 +218,8 @@ export function ContentEditorView({
   const editor = useDraftEditor({
     kind,
     initialItem,
-    defaultOutletId: channelOutlets[0]?.id ?? '',
+    // A kind that owns its outlet (release) starts with none: the editor sets it from the org.
+    defaultOutletId: getContentKindEditor(kind)?.ownsOutlet === true ? '' : channelOutlets[0]?.id ?? '',
     hold: publishing,
     onFlushFailed: messages => onNotice(`Not saved: ${messages.join(' ')}`),
   })
@@ -249,6 +250,7 @@ export function ContentEditorView({
   const registered = getContentKindEditor(kind)
   const Editor = registered?.component
   const ownsDelivery = registered?.ownsDeliveryOptions === true
+  const ownsOutlet = registered?.ownsOutlet === true
 
   const status = item?.status ?? 'draft'
   const allowed = actionsFor(status)
@@ -564,7 +566,7 @@ export function ContentEditorView({
             data-testid="shell-fields"
             sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}
           >
-            {canEditFields && (item === null || allowed.canEdit) ? (
+            {canEditFields && !ownsOutlet && (item === null || allowed.canEdit) ? (
               <CobraTextField
                 select
                 size="small"
@@ -681,6 +683,7 @@ export function ContentEditorView({
                 draftEpoch={editor.draftEpoch}
                 onChange={patch}
                 onPayloadChange={(payload: JsonObject) => patch({ payload })}
+                onOutletChange={(outletId: string) => editor.change({ outletId })}
                 onSave={async () => { await editor.save() }}
                 saveState={saveState}
                 validation={validation}

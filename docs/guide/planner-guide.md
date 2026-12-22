@@ -487,6 +487,37 @@ changes state while the dialog is open, Pulse refuses with "Casts can be seeded 
 or staged. Once it is live, add personas one at a time with New persona." and creates nothing. An archived cast
 is refused too: "This cast is archived. Restore it before seeding."
 
+### To give a persona a history before the exercise
+
+A persona's profile can already have a past when participants arrive: posts dated days or weeks **before** the
+exercise. Select **History** on the persona's row in **Exercise Settings > Personas** (or in the **Edit persona**
+dialog). It opens a window with three parts.
+
+- **Existing history.** The persona's backdated posts, newest first, each with its scenario date and time. **Delete**
+  removes one. Planners and controllers assigned to the exercise can do this, in Build or Staged. It removes only
+  history posts of this persona.
+- **Add a post.** Write the text, choose the **Posted at** date and time, and select **Add post**. The time is read in
+  the exercise's time zone, and it must be **before the exercise clock started** (or before now, if it has not
+  started). You can set a starting **engagement** (likes, reposts, replies) from the collapsed section, as in the
+  post composer. If a time is too late Pulse says, for example, "Item 1: the time must be before 2033-09-04 11:00
+  (scenario time)." and posts nothing.
+- **Generate with AI.** Choose **How many** (1 to 20), the window (**From days ago** and **To days ago**, up to 730
+  days back) and, if you like, a short **Brief** (up to 500 characters). Select **Generate drafts**. The AI writes
+  drafts from the persona's voice notes, bio and backstory, spread across the window. **Nothing is posted yet.**
+  Review each draft: change its text or time, clear **Include** to leave it out, or **Remove** it. Then select
+  **Add selected**, which adds all the included drafts at once. If any one is refused, none are added and the drafts
+  stay for you to fix.
+
+History is available only while the exercise is in **Build** or **Staged**, and not for an **archived** persona
+(Pulse says why: "Backdated history can be added while the exercise is in build or staged." / "This persona is
+archived. Restore it before adding history."). If the environment has no AI set up, **Generate** says "AI generation
+isn't set up for this environment." and you can still add posts by hand. If the AI fails, it says "AI generation
+failed. Try again in a minute."
+
+History posts are marked as **setup content**. They are not pushed live to people already signed in; participants
+see them on the persona's profile, in time order, with older ones under a full date; they appear in the
+feed by their date too.
+
 ### To save a persona to the library
 
 Select **Save to library** on a persona's row to keep a copy for future exercises. Pulse creates a new template

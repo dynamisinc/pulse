@@ -91,6 +91,8 @@ _Screenshots to follow (Android banner and iOS sheet via mock overrides)._
 - **Follow** accounts, and use **Home**, **Explore**, **Notifications** and **Profile** to find your
   way around (see *On a phone or tablet* below for where they are). A number on **Notifications**
   shows how many you have not read yet.
+- **Read an account's earlier posts.** A profile lists the account's posts newest first. Older posts show a full date
+  instead of "2d ago". Select **Load older posts** under the list to go further back.
 
 ![A post opened as a conversation, with replies below it.](img/participant-thread.png)
 

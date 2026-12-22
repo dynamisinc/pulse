@@ -44,6 +44,88 @@ public static class PersonaEndpoints
         return services;
     }
 
+    /// <summary>The persona timeline route (persona-management 04).</summary>
+    public const string PersonaPostsRoute = "/api/personas/{personaId:guid}/posts";
+
+    /// <summary>The 400 for a <c>before</c> that is not an ISO-8601 instant.</summary>
+    public const string TimelineBeforeInvalid = "before must be an ISO-8601 instant.";
+
+    /// <summary>The 400 for a <c>beforeId</c> that is not a GUID, or one sent without <c>before</c>.</summary>
+    public const string TimelineBeforeIdInvalid = "beforeId must be a post id (a GUID) and needs before.";
+
+    /// <summary>The 400 for a <c>take</c> outside 1..50.</summary>
+    public const string TimelineTakeInvalid = "take must be a whole number from 1 to 50.";
+
+    /// <summary>
+    /// <c>GET /api/personas/{personaId}/posts?before={iso}&amp;beforeId={guid}&amp;take={n≤50}</c> (persona-management 04,
+    /// #56): the persona's top-level, non-deleted posts in the caller's exercise, newest scenario time first (Id
+    /// tie-break), keyset-paged by the last post's <c>(scenarioTime, id)</c>, each the same participant post DTO as the
+    /// feed (XC-002: no staff fields). 401 on an unresolved scope (fail closed), 400 for a bad <c>before</c>,
+    /// <c>beforeId</c> (malformed, or without <c>before</c>) or <c>take</c> (default 20), bare 404 for an unknown or
+    /// another exercise's persona. See <see cref="PostReadService.GetPersonaTimelineAsync"/>.
+    /// </summary>
+    /// <param name="personaId">The persona (route).</param>
+    /// <param name="before">The cursor's scenario instant (ISO-8601, exclusive), or none for the newest page.</param>
+    /// <param name="beforeId">The cursor's post id (optional; only with <paramref name="before"/>).</param>
+    /// <param name="take">The page size (1..50), or none for 20.</param>
+    /// <param name="exerciseContext">The resolved scope.</param>
+    /// <param name="readService">The post read.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>200, 400, 401 or 404.</returns>
+    internal static async Task<IResult> GetPersonaPostsAsync(
+        Guid personaId,
+        string? before,
+        string? beforeId,
+        string? take,
+        IExerciseContext exerciseContext,
+        PostReadService readService,
+        CancellationToken cancellationToken)
+    {
+        if (exerciseContext.CurrentExerciseId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        DateTimeOffset? cursor = null;
+        if (before is not null)
+        {
+            if (!DateTimeOffset.TryParse(
+                    before,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal,
+                    out var parsedBefore))
+            {
+                return Results.BadRequest(TimelineBeforeInvalid);
+            }
+
+            cursor = parsedBefore;
+        }
+
+        Guid? cursorId = null;
+        if (beforeId is not null)
+        {
+            if (cursor is null || !Guid.TryParse(beforeId, out var parsedId))
+            {
+                return Results.BadRequest(TimelineBeforeIdInvalid);
+            }
+
+            cursorId = parsedId;
+        }
+
+        var pageSize = PostReadService.TimelineDefaultTake;
+        if (take is not null)
+        {
+            if (!int.TryParse(take, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out pageSize)
+                || pageSize is < 1 or > PostReadService.TimelineMaxTake)
+            {
+                return Results.BadRequest(TimelineTakeInvalid);
+            }
+        }
+
+        var result = await readService.GetPersonaTimelineAsync(personaId, cursor, cursorId, pageSize, cancellationToken);
+        return result.Outcome == PersonaTimelineOutcome.Ok ? Results.Ok(result.Posts) : Results.NotFound();
+    }
+
     /// <summary>
     /// Maps <c>GET /api/personas</c> — the exercise-scoped persona-instance read. Scope comes ONLY from the
     /// injected <see cref="IExerciseContext"/> (COR-001); a client can never supply/override the exerciseId.
@@ -107,6 +189,9 @@ public static class PersonaEndpoints
             // projection above never filters them (an archived persona's posts and profile keep rendering).
             return Results.Ok(await personaReadService.GetStaffPersonasAsync(includeArchived == true, cancellationToken));
         });
+
+        // persona-management 04 (#56): one persona's timeline, keyset-paged (the profile's "Load older posts").
+        endpoints.MapGet(PersonaPostsRoute, GetPersonaPostsAsync);
 
         // profiles-social-graph/07: POST/DELETE /api/personas/{id}/follow and the two directed reads. Mapped
         // from here because they are routes ON the persona resource and this Map* is already reached from the

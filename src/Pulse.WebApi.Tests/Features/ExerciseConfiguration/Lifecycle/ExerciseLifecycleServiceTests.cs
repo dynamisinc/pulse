@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
@@ -389,6 +390,69 @@ public sealed class ExerciseLifecycleServiceTests
         (await CountTransitionEventsAsync(target)).Should().Be(0);
     }
 
+    /// <summary>#941 AC 1: End on an exercise whose End is turned off is refused with its own sentence; nothing changes.</summary>
+    [RequiresDockerTheory]
+    [InlineData("live")]
+    [InlineData("paused")]
+    public async Task TransitionAsync_End_OnAnEndLockedExercise_IsRefusedWithItsReasonAndChangesNothing(string from)
+    {
+        var exerciseId = await SeedAsync(from);
+
+        var result = await TransitionAsync(exerciseId, "completed", endLock: LockOf(exerciseId));
+
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.TransitionNotAllowed);
+        result.Error.Should().Be("End is turned off for this exercise.");
+        (await ReadStatusAsync(exerciseId)).Should().Be(from, "a refused End leaves the exercise running");
+        (await CountTransitionEventsAsync(exerciseId)).Should().Be(0);
+    }
+
+    /// <summary>#941 AC 2: an exercise that is not on the list still ends, even while another exercise is locked.</summary>
+    [RequiresDockerFact]
+    public async Task TransitionAsync_End_OnAnExerciseNotOnTheList_StillEnds()
+    {
+        var exerciseId = await SeedAsync("live");
+
+        var result = await TransitionAsync(exerciseId, "completed", endLock: LockOf(Guid.NewGuid()));
+
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        result.Snapshot!.EndLocked.Should().BeFalse();
+        (await ReadStatusAsync(exerciseId)).Should().Be("completed");
+    }
+
+    /// <summary>#941: the lock removes only End — a locked exercise still pauses, and its snapshot says it is locked.</summary>
+    [RequiresDockerFact]
+    public async Task TransitionAsync_Pause_OnAnEndLockedExercise_IsApplied_AndTheSnapshotStaysLocked()
+    {
+        var exerciseId = await SeedAsync("live");
+
+        var result = await TransitionAsync(exerciseId, "paused", endLock: LockOf(exerciseId));
+
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        result.Snapshot!.EndLocked.Should().BeTrue();
+        result.Snapshot.AllowedTransitions.Should().Equal(["live"], "resume stays; End is not offered");
+    }
+
+    /// <summary>#941: the read tells the console End is locked and does not offer it.</summary>
+    [RequiresDockerFact]
+    public async Task GetAsync_ForAnEndLockedLiveExercise_OffersPauseButNotEnd_AndSaysItIsLocked()
+    {
+        var exerciseId = await SeedAsync("live");
+        var exerciseContext = new ExerciseContext { CurrentExerciseId = exerciseId };
+        await using var context = _fixture.CreateContext(exerciseContext);
+        var service = NewService(context, exerciseContext, new StubCurrentStaffSessionAccessor(null), LockOf(exerciseId));
+
+        var result = await service.GetAsync();
+
+        result.Outcome.Should().Be(ExerciseLifecycleOutcome.Ok);
+        result.Snapshot!.EndLocked.Should().BeTrue();
+        result.Snapshot.AllowedTransitions.Should().Equal(["paused"]);
+    }
+
+    private static ExerciseEndLock LockOf(Guid exerciseId) =>
+        new(
+            Options.Create(new ExerciseEndLockOptions { EndLockedExerciseIds = exerciseId.ToString() }),
+            NullLogger<ExerciseEndLock>.Instance);
+
     private async Task<Guid> SeedAsync(string status, bool stageReady = false)
     {
         var exerciseId = Guid.NewGuid();
@@ -408,20 +472,23 @@ public sealed class ExerciseLifecycleServiceTests
     private static ExerciseLifecycleService NewService(
         PulseDbContext context,
         ExerciseContext exerciseContext,
-        ICurrentStaffSessionAccessor staff) =>
+        ICurrentStaffSessionAccessor staff,
+        ExerciseEndLock? endLock = null) =>
         new(
             context,
             exerciseContext,
             staff,
             new NoOpExerciseLifecycleTransitionObserver(),
             NullLogger<ExerciseLifecycleService>.Instance,
-            new ExerciseReadinessService(context, exerciseContext));
+            new ExerciseReadinessService(context, exerciseContext),
+            endLock);
 
     private async Task<ExerciseLifecycleResult> TransitionAsync(
         Guid exerciseId,
         string to,
         Guid? staffUserId = null,
-        Guid? sessionId = null)
+        Guid? sessionId = null,
+        ExerciseEndLock? endLock = null)
     {
         var staff = staffUserId is null
             ? new StubCurrentStaffSessionAccessor(null)
@@ -434,7 +501,7 @@ public sealed class ExerciseLifecycleServiceTests
         var exerciseContext = new ExerciseContext { CurrentExerciseId = exerciseId };
 
         await using var context = _fixture.CreateContext(exerciseContext);
-        var service = NewService(context, exerciseContext, staff);
+        var service = NewService(context, exerciseContext, staff, endLock);
 
         return await service.TransitionAsync(new ExerciseLifecycleTransitionRequest { To = to });
     }
