@@ -30,8 +30,11 @@ public static class PressEvaluationEndpoints
     /// <summary>One release with its edit timeline.</summary>
     public const string ReleaseRoute = "/api/press/evaluation/releases/{id:guid}";
 
-    /// <summary>One revision's full before/after snapshots.</summary>
-    public const string RevisionRoute = "/api/press/evaluation/releases/{id:guid}/revisions/{number:int}";
+    /// <summary>
+    /// One revision's full before/after snapshots. <c>{number}</c> carries no route constraint, so a non-number still reaches
+    /// the role gate first (and is then the bare 404) rather than falling out of routing.
+    /// </summary>
+    public const string RevisionRoute = "/api/press/evaluation/releases/{id:guid}/revisions/{number}";
 
     /// <summary>The composer's capture disclosure (NFR-007).</summary>
     public const string DisclosureRoute = "/api/press/disclosure";
@@ -86,8 +89,10 @@ public static class PressEvaluationEndpoints
         ToResult(await service.GetAsync(id, cancellationToken));
 
     private static async Task<IResult> GetRevisionAsync(
-        Guid id, int number, [FromServices] ReleaseEvaluationService service, CancellationToken cancellationToken) =>
-        ToResult(await service.GetRevisionAsync(id, number, cancellationToken));
+        Guid id, string number, [FromServices] ReleaseEvaluationService service, CancellationToken cancellationToken) =>
+        int.TryParse(number, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var revision)
+            ? ToResult(await service.GetRevisionAsync(id, revision, cancellationToken))
+            : Results.NotFound();
 
     private static async Task<IResult> GetDisclosureAsync(
         [FromServices] IPressDisclosureSource source, CancellationToken cancellationToken) =>

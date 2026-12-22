@@ -1,6 +1,6 @@
 # Story: Release telemetry, evaluator signals and the reaction hook
 
-**Feature:** Press Room  ·  **Epic:** E5  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Press Room  ·  **Epic:** E5  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
 **Requirements:** PRS-022, PRS-004 (NFR-007 disclosure), EVL-010 (approval-gate and release latency inputs), XC-004  ·  **Design decisions:** D4-002, D4-007  ·  **Issue:** #748
 **Stack:** backend  ·  **World:** staff/data (+ one participant-facing disclosure string)  ·  **Wave:** 5  ·  **Effort:** M
 
@@ -9,15 +9,15 @@ The Press Room is a major evaluation source: *what did the PIO publish, when, wa
 this story completes the loop: the world-reaction event (PRS-022) for E8, an evaluator-facing read model of the signals E10 needs, a completeness guard so no signal silently goes missing, and the NFR-007 capture disclosure.
 
 ## Acceptance Criteria
-- [ ] **Reaction hook (PRS-022).** Given a release publishes (now, scheduled, approved), then `PressReleaseObserver` (an `IContentPublishedObserver`, F04) raises `ReleasePublishedEvent { contentId, orgPersonaId, scenarioTime, headline, documentPresent, crossPosted }` to every `IReleaseReactionHook`; E8/E10 consumers attach there; a failing hook never fails the publish; a no-op default exists so E8 is not a prerequisite.
-- [ ] **Evaluator read model.** Given `GET /api/press/evaluation/releases` (staff evaluator/controller roles), then each release returns: first draft scenario time, first attachment time (when one exists), publish time, the draft→publish duration (and attach→publish when an attachment exists), revision count with each `edit`/`update` timestamp and acting human, input path (`rich` / `attachment` / `both`), embargo set/cancel events, approval requested/decided/returned with latencies, cross-post decision, and per-human attribution behind the org handle; wall and scenario time both present (staff DTO only).
-- [ ] **Edit timeline (PRS-004).** Given a release's `ContentItemRevision` `edit` rows, then the read model exposes a timeline with a "what changed" summary between drafts (text-length delta and changed fields; full snapshot diff on demand), sufficient to show "the hedge was added in revision 3".
-- [ ] **Latency joins (EVL-010).** Given a release linked to a storyline/inject with an expected response (E10's join), then the model exposes the keys E10 needs (release id, org, scenario publish time, approval latency separately); E5 computes no EVL metric itself.
-- [ ] **Completeness guard.** Given the PC-5 vocabulary, then a test fails when an E5 action (create draft, set/cancel embargo, publish, revise, request/approve/return) completes without its declared event, or emits a type not declared, or emits `content_published` for a participant release (FC-6: `press_release` only).
-- [ ] **Actor shape (XC-004, COR-018).** Every E5 event carries wall + scenario time, `actor.actingHumanId` (the human behind the shared org account), `actor.orgPersonaId`, `channel: 'press'`; none carries absolute URLs (FC-9.3).
-- [ ] **Capture disclosure (NFR-007).** Given the composer, then `GET /api/press/disclosure` (or the org DTO) serves the standing disclosure text ("Your drafting activity, including drafts and edit timing, is recorded for the exercise evaluation") for story 07's header; it is exercise-configurable text with a default.
-- [ ] **Session-level labelling.** Reader-side view metrics for releases are labelled session-level, not person-level, in the read model (NWS-030/EVL-012 convention).
-- [ ] **Isolation and role (XC-001).** The route is staff-only and exercise-scoped; participants get 403/404; cross-exercise ids 404.
+- [x] **Reaction hook (PRS-022).** Given a release publishes (now, scheduled, approved), then `PressReleaseObserver` (an `IContentPublishedObserver`, F04) raises `ReleasePublishedEvent { contentId, orgPersonaId, scenarioTime, headline, documentPresent, crossPosted }` to every `IReleaseReactionHook`; E8/E10 consumers attach there; a failing hook never fails the publish; a no-op default exists so E8 is not a prerequisite.
+- [x] **Evaluator read model.** Given `GET /api/press/evaluation/releases` (staff evaluator/controller roles), then each release returns: first draft scenario time, first attachment time (when one exists), publish time, the draft→publish duration (and attach→publish when an attachment exists), revision count with each `edit`/`update` timestamp and acting human, input path (`rich` / `attachment` / `both`), embargo set/cancel events, approval requested/decided/returned with latencies, cross-post decision, and per-human attribution behind the org handle; wall and scenario time both present (staff DTO only).
+- [x] **Edit timeline (PRS-004).** Given a release's `ContentItemRevision` `edit` rows, then the read model exposes a timeline with a "what changed" summary between drafts (text-length delta and changed fields; full snapshot diff on demand), sufficient to show "the hedge was added in revision 3".
+- [x] **Latency joins (EVL-010).** Given a release linked to a storyline/inject with an expected response (E10's join), then the model exposes the keys E10 needs (release id, org, scenario publish time, approval latency separately); E5 computes no EVL metric itself.
+- [x] **Completeness guard.** Given the PC-5 vocabulary, then a test fails when an E5 action (create draft, set/cancel embargo, publish, revise, request/approve/return) completes without its declared event, or emits a type not declared, or emits `content_published` for a participant release (FC-6: `press_release` only).
+- [x] **Actor shape (XC-004, COR-018).** Every E5 event carries wall + scenario time, `actor.actingHumanId` (the human behind the shared org account), `actor.orgPersonaId`, `channel: 'press'`; none carries absolute URLs (FC-9.3).
+- [x] **Capture disclosure (NFR-007).** Given the composer, then `GET /api/press/disclosure` (or the org DTO) serves the standing disclosure text ("Your drafting activity, including drafts and edit timing, is recorded for the exercise evaluation") for story 07's header; it is exercise-configurable text with a default.
+- [x] **Session-level labelling.** Reader-side view metrics for releases are labelled session-level, not person-level, in the read model (NWS-030/EVL-012 convention).
+- [x] **Isolation and role (XC-001).** The route is staff-only and exercise-scoped; participants get 403/404; cross-exercise ids 404.
 
 ## Out of Scope
 E8 reaction logic, E10 dashboards/metrics/AAR export (EVL-010..015, EVL-030), client view telemetry (F15), approval UI (10).
@@ -30,3 +30,126 @@ Stories 04, 05, 06; foundation F04. Can run with 08, 09, 10, 11, 13, 14.
 
 ## Tests
 Observer test with a throwing hook; completeness test; read-model tests over a seeded draft→approve→publish→revise timeline; authz and isolation tests.
+
+In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/Pulse.WebApi.Tests/Features/Press/Evaluation/`:
+
+`PressReleaseObserverTests`
+- `APublishNow_RaisesOneEvent_ToEveryHook_WithTheAcShape` (AC-1: shape, every hook, the publishing human)
+- `AThrowingHook_NeverFailsThePublish_AndTheOtherHooksStillRun` (AC-1)
+- `TheEmbargoRunnersPublish_RaisesTheEvent_AsTheSchedulingHuman` (AC-1: scheduled)
+- `AStaffPublishOfARelease_RaisesTheEvent_AndARestoreRaisesNothing` (AC-1)
+- `TheDefaultHook_IsTheNoOp_AndAPublishSucceedsWithIt` (AC-1: no-op default)
+- `OutOfScope_OrNotARelease_RaisesNothing` (AC-1, AC-9: fails closed)
+
+`ReleaseEvaluationServiceTests` (seeded draft → edits → first attach → embargo set/cancel → publish with cross-post → update)
+- `TheReadModel_CarriesEveryAcField_InBothClocks` (AC-2, AC-4)
+- `TheEditTimeline_SaysWhatChanged_AndTheHedgeWasAddedInRevision3` (AC-3, incl. the diff on demand)
+- `Views_AreLabelledSessionLevel_AndCountOnlyThisReleasesViews` (AC-8)
+- `Approvals_FromTheAuditSeam_CarryLatencies_AndTheJoinKeysKeepApprovalLatencySeparate` (AC-2 approvals, AC-4; a fake `IReleaseAuditReader` stands in for story 06)
+- `ThePayloads_CarryNoAbsoluteUrl` (AC-6, FC-9.3)
+- `AnotherExercise_SeesNoneOfThisExercisesReleases_AndItsIdsAreTheBare404` (AC-9: A sees only A, IDOR 404, `IgnoreQueryFilters` proves the rows exist)
+- `AnUnresolvedScope_FailsClosed_AndANonReleaseOrMissingRevisionIs404` (AC-9: null / `Guid.Empty` scope)
+- `TheDefaultAuditReader_ReadsOnlyItsOwnExercisesEmbargoEvents` (AC-9, the seam's default)
+
+`PressTelemetryCompletenessTests`
+- `EveryDeclaredAction_IsDrivenHere_OrSkippedForStory06_AndEveryPc5TypeBelongsToAnAction` (AC-5)
+- `CreateDraft_EmitsExactlyPressDraftCreated_WithTheActorShape` (AC-5, AC-6)
+- `Autosave_EmitsNothing_TheTimelineIsTheRevisionRows` (AC-5)
+- `SetAndCancelEmbargo_EmitExactlyTheirDeclaredEvents_WithTheActorShape` (AC-5, AC-6)
+- `PublishNow_EmitsExactlyPressRelease_NeverContentPublished_WithTheActorShape` (AC-5, AC-6)
+- `TheEmbargoReleasingIt_IsAPublishToo_ExactlyPressRelease` (AC-5, AC-6)
+- `Revise_EmitsExactlyContentRevised` (AC-5, AC-6)
+- `TheGuard_FailsOnAMissingEvent_AnUndeclaredType_OrAContentPublishedRelease` (AC-5: the guard bites)
+- **Skipped until story 06:** `RequestApproval_EmitsExactlyPressApprovalRequested`,
+  `Approve_EmitsPressApprovalApproved_AndTheFunnelsPressRelease`, `Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote` (AC-5)
+
+`ReleaseEditDiffAndDisclosureTests`
+- `Summarize_ReportsTheTextDelta_AndTheChangedFields_TopLevelAndPayload`, `Summarize_OfIdenticalStates_ChangesNothing_AndTextLengthIgnoresMarkupAndEntities`,
+  `HasDocument_And_Parse_AreDefensive`, `CurrentSnapshot_HasF04sSnapshotShape` (AC-3)
+- `TheDisclosure_IsTheDefault_UntilTheExerciseConfiguresOne_AndIsScopedToItsExercise`,
+  `AConfiguredDisclosure_IsCleanedToPlainText_AndAnUnusableOneFallsBackToTheDefault` (AC-7)
+
+Real `Program` + real SQL (`[RequiresDockerFact]`), `PressEvaluationEndpointsSqlTests`
+- `TheEvaluationRoutes_AdmitEvaluatorsAndControllers_AndRefuseEveryoneElse` (AC-9: evaluator/controller 200; planner, other-exercise
+  evaluator, PIO, read-only 403; anonymous 401)
+- `TheList_IsTheStaffReadModel_InBothClocks_ForThisExerciseOnly` (AC-2, AC-8, AC-9)
+- `AnotherExercisesReleaseId_IsTheBare404_OnEveryEvaluationRoute` (AC-9)
+- `TheDisclosure_IsServedToTheComposersParticipantSession_WithTheDefaultText` (AC-7)
+
+Wiring on the real `Program`, `PressCompositionRootWiringTests`
+- `ProgramCs_MapsThePressRoutes_Once` (the four new routes), `ProgramCs_WiresStory12_TheObserverTheAuditSeamTheDisclosureAndTheReadModel`,
+  `AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate` (story 12 registrations once, Scoped)
+
+## Implementation notes (build, 12/22)
+
+**Files.** All new code is in `Features/Press/Evaluation/**`. Shared files touched additively: `Contracts/PressSeams.cs`
+(`ReleasePublishedEvent` gains init-only `Headline`, `DocumentPresent`, `CrossPosted`; the positional members are unchanged),
+`PressServiceCollectionExtensions.cs` (one commented `AddPressEvaluation()` block) and `PressEndpoints.cs` (one commented
+`MapPressEvaluation()` call at the end of `MapPress()`). **`Program.cs` needs no change**: everything rides the existing
+`AddPress()` / `MapPress()` lines. No funnel file (`Channels/Content/Publish/**`, `Channels/Contracts/**`) is changed. No
+schema change.
+
+**Reaction hook (AC-1).** `PressReleaseObserver` acts in `OnPublishSideEffectsCompletedAsync` (publish-now, the F05 runner and
+an approve all go through the funnel's publish; a restore does not call it, so a restore raises nothing). It runs only when the
+ambient scope is the item's exercise, raises to every registered `IReleaseReactionHook` (each in its own try/catch), and also
+catches its own faults, on top of the funnel's per-observer catch. `CrossPosted` = the paired post exists after the side
+effects; `ActingHumanId` = the actor of the publish event the funnel just committed (`press_release`, or `content_published` for
+a staff publish), falling back to the item's drafter. Any release-kind publish raises, including a controller publishing as the
+org (PRS-020). Hooks run inline on the publish request after commit: a slow hook delays the response, never the commit.
+
+**Evaluator read model (AC-2..AC-4, AC-8).** Three staff routes (`PressEvaluatorRoleFilter`: evaluator or controller enrolled
+on the resolved exercise):
+- `GET /api/press/evaluation/releases`: every release (`channel press`, `kind release`, not deleted), oldest draft first, plus
+  `approvalsAvailable`.
+- `GET /api/press/evaluation/releases/{id}`: `{ release, approvalsAvailable, timeline }`. Each timeline entry is a revision with
+  `change { textLengthBefore, textLengthAfter, textLengthDelta, changedFields }`. Revision *n* changed `snapshot(n)` into
+  `snapshot(n + 1)`, and the last one changed into the release as it is now (rebuilt in F04's snapshot shape). Server-derived
+  `slug` and `payload.org` are never reported.
+- `GET /api/press/evaluation/releases/{id}/revisions/{number}`: the full before/after snapshots (the "diff on demand"). The
+  `{number}` segment has no route constraint, so a non-number reaches the role gate first and then gets the bare 404. With an
+  `:int` constraint it would fall out of routing as an unauthenticated 404, which the org-scope route sweep would reject.
+
+Every instant is `{ scenarioTime, wallClock }` and every duration is `{ scenarioSec, wallSec }`. First attachment = the
+creation when the release was created with a PDF; otherwise the first revision whose resulting state has one (story 04 makes
+the first attach its own `edit`, FU-9). The cross-post decision is `{ requested (press_release.crossPost; null for a staff
+publish), posted (paired post exists) }`. Attribution lists each acting human (with the exercise account's display name when
+there is one) and their actions (`drafted / edited / embargoed / approval / published / revised`). Views are `article_view`
+counts labelled `level: "session"` with a standing label. `joinKeys` is `{ releaseId, orgPersonaId, publishedScenarioTime,
+approvalLatencySec }`, where `approvalLatencySec` is the last `approved` entry's latency. No EVL metric is computed.
+
+**The audit seam (`IReleaseAuditReader`, in `Features/Press/Evaluation/`).** The read model reads the embargo and approval
+trail only through `ReadAsync(releaseIds)` plus `ApprovalsAvailable`. It takes no exercise id. The default,
+`TelemetryReleaseAuditReader`, reads the `press_embargo_set` / `press_embargo_cancelled` rows story 05 commits to the telemetry
+store (actor, both clocks, `scheduledScenarioTime`, `approversNotified`). It returns **no approval events** and
+`ApprovalsAvailable = false`, so the DTO says "unknown" rather than "none".
+
+**Completeness guard (AC-5).** `PressActionEvents.Declared` is the action → events table. Approve declares
+`press_approval_approved` plus the funnel's `press_release`, because an approve publishes. Revise declares the funnel's
+`content_revised`. Schedule and unschedule declare the funnel's `content_scheduled` next to the PC-5 event. Autosave declares
+nothing. A test fails if any declared action is neither driven nor skipped.
+
+**Actor shape (AC-6).** Asserted on every PC-5 event the branch emits. `press_release` is built by the funnel from the caller,
+so its org is `payload.orgPersonaId` (the story 05 W-5 decision), not `actor.personaId`. The funnel's `content_scheduled` /
+`content_revised` carry the human and `channel: press` but no org. That is F04's envelope, and is not changed here.
+
+**Disclosure (AC-7).** `GET /api/press/disclosure` returns `{ text }` behind the press participant-session filter and the
+channel gate: staff get 403, and press off gets the bare 404. `IPressDisclosureSource` defaults to the exercise's Wire Room
+`SkinOverridesJson.ext.press.disclosure`, cleaned to plain text and capped at 400 characters. Otherwise it returns the
+standing default. Today that key is set through the F03 outlet admin. F03 validates `ext` strings as CSS-safe values, so text
+containing `; ! @ < > { } \` or `word(` is refused there; the default and ordinary sentences pass.
+
+**Role answers.** A participant, PIO or read-only session on the evaluation routes gets **403**. This mirrors the press
+participant filter's 403 for staff. It differs from the role matrix's `ExerciseRoleFilter`, which answers a non-staff session
+401. A planner gets 403 (the AC names evaluator and controller). An org-scope staff session gets 401 (no scope).
+
+## Follow-ups
+- **Story 06 / orchestrator: wire the `PressReleaseEvent`-backed `IReleaseAuditReader`.** Register it before `AddPress()` (or
+  `services.Replace(...)`), returning embargo set/cancel and approval requested/approved/returned entries (latency, approver,
+  note length) with `ApprovalsAvailable = true`. No read-model change is needed. Then un-skip the three approval cases in
+  `PressTelemetryCompletenessTests` and drive 06's verbs. Also extend `PressCompositionRootWiringTests` (the reader type).
+- **Story 07 client switch.** The composer header hardcodes the disclosure string; 07 is in an open PR. Once it merges, fetch
+  `GET /api/press/disclosure` (mock fixture first) so an exercise-configured text reaches the header.
+- **F03 text rules for `ext.press.*`** (already raised by story 01 for the letterhead). The disclosure key needs the same
+  plain-text rule, so punctuation such as `;` is accepted.
+- **Story 14 (optional).** A console field for the disclosure text, if the PO wants it beside the approval settings rather
+  than in the outlet admin.

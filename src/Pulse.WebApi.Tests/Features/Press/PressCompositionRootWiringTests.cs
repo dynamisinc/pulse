@@ -84,7 +84,7 @@ public sealed class PressCompositionRootWiringTests
                 "POST /api/press/releases/{id:guid}/crosspost-preview",
                 "GET /api/press/evaluation/releases",
                 "GET /api/press/evaluation/releases/{id:guid}",
-                "GET /api/press/evaluation/releases/{id:guid}/revisions/{number:int}",
+                "GET /api/press/evaluation/releases/{id:guid}/revisions/{number}",
                 "GET /api/press/disclosure",
             ],
             "stories 04, 05 and 12's routes are mapped exactly once, and there is no participant retract route (Q6)");
