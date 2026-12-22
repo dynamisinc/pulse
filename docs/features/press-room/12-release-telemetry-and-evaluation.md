@@ -26,6 +26,8 @@ this story completes the loop: the world-reaction event (PRS-022) for E8, an eva
 - [x] **Capture disclosure (NFR-007).** Given the composer, then `GET /api/press/disclosure` (or the org DTO) serves the standing disclosure text ("Your drafting activity, including drafts and edit timing, is recorded for the exercise evaluation") for story 07's header; it is exercise-configurable text with a default.
 - [x] **Session-level labelling.** Reader-side view metrics for releases are labelled session-level, not person-level, in the read model (NWS-030/EVL-012 convention).
 - [x] **Isolation and role (XC-001).** The route is staff-only and exercise-scoped; participants get 403/404; cross-exercise ids 404.
+- [x] **Cross-post outcome on both paths (added 12/22, PO).** Given a release publishes with a cross-post asked for, either now or when its embargo comes due (F05 runner, nobody watching), then the server records the paired post's outcome (`posted` / `skipped` / `failed`, with the funnel's staff-only reason) and the evaluation read model shows it the same way on both paths: an embargoed release whose paired post fails reads exactly like publish-now's `pairedPost.status: failed`. Nothing reaches a participant DTO.
+- [x] **Refused runner publishes (added 12/22, PO).** Given the embargo comes due and the runner's publish is refused (the release goes back to draft; no `press_*` event), then the read model reads the funnel's `content_schedule_failed` and shows it as an embargo outcome, `refused`, with the staff-only reason; the completeness guard includes it as the funnel's event.
 
 ## Out of Scope
 E8 reaction logic, E10 dashboards/metrics/AAR export (EVL-010..015, EVL-030), client view telemetry (F15), approval UI (10).
@@ -69,6 +71,8 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `SetAndCancelEmbargo_EmitExactlyTheirDeclaredEvents_WithTheActorShape` (AC-5, AC-6)
 - `PublishNow_EmitsExactlyPressRelease_NeverContentPublished_WithTheActorShape` (AC-5, AC-6)
 - `TheEmbargoReleasingIt_IsAPublishToo_ExactlyPressRelease` (AC-5, AC-6)
+- `ACrossPostPublish_EmitsPressReleaseAndTheCrossPostOutcome_NowAndOnEmbargo` (AC-5, AC-6, AC-10; one real runner tick)
+- `ARefusedRunnerPublish_EmitsExactlyTheFunnelsContentScheduleFailed_AndNoPressEvent` (AC-5, AC-11; one real runner tick)
 - `Revise_EmitsExactlyContentRevised` (AC-5, AC-6)
 - `TheGuard_FailsOnAMissingEvent_AnUndeclaredType_OrAContentPublishedRelease` (AC-5: the guard bites)
 - **Skipped until story 06:** `RequestApproval_EmitsExactlyPressApprovalRequested`,
@@ -86,6 +90,13 @@ Real `Program` + real SQL (`[RequiresDockerFact]`), `PressEvaluationEndpointsSql
 - `TheList_IsTheStaffReadModel_InBothClocks_ForThisExerciseOnly` (AC-2, AC-8, AC-9)
 - `AnotherExercisesReleaseId_IsTheBare404_OnEveryEvaluationRoute` (AC-9)
 - `TheDisclosure_IsServedToTheComposersParticipantSession_WithTheDefaultText` (AC-7)
+
+`ReleaseCrossPostAndRefusalTests` (added 12/22; real funnel, real `AddPress()`, one real `ContentScheduleRunner` tick)
+- `PublishNow_AFailedPairedPost_IsRecordedAsFailed_WithTheResponsesOwnReason` (AC-10)
+- `OnEmbargo_AFailedPairedPost_IsRecordedTheSameWayAsPublishNow_ByOneRealRunnerTick` (AC-10, XC-002: nothing on the author view)
+- `OnEmbargo_APostedCrossPost_IsRecordedAsPosted_WithThePairedPostId`, `NoPairedPoster_IsRecordedAsSkipped_WithTheResponsesOwnReason`,
+  `APublishWithNoCrossPost_RecordsNoOutcome`, `Classify_PostedWins_ARequestWithNoPostIsFailedPendingTheSkipChecks_AndNothingElseIsRecorded` (AC-10)
+- `ARefusedRunnerPublish_ReadsAsARefusedEmbargo_WithTheStaffOnlyReason_AndNoPressEvent` (AC-11, XC-002)
 
 `PressEvaluatorRoleFilterTests` (Gate 1 S-4)
 - `AParticipantOrReadOnlySession_IsTheForbiddenKind`, `AStaffPrincipal_IsNeverTheForbiddenKind_SoAnUnresolvedStaffSessionFallsThroughTo401`,
@@ -108,7 +119,10 @@ Wiring on the real `Program`, `PressCompositionRootWiringTests`
 `PressServiceCollectionExtensions.cs` (one commented `AddPressEvaluation()` block) and `PressEndpoints.cs` (one commented
 `MapPressEvaluation()` call at the end of `MapPress()`). **`Program.cs` needs no change**: everything rides the existing
 `AddPress()` / `MapPress()` lines. No funnel file (`Channels/Content/Publish/**`, `Channels/Contracts/**`) is changed. No
-schema change.
+schema change. Later additions: the shared telemetry ingest (`Telemetry/TelemetryEnvelopeAuthority.cs`, the new
+`Telemetry/ServerOwnedTelemetryEventTypes.cs`, a doc line in `TelemetryController.cs`; Gate 1 W-1, its own commit), and the
+additive PC-5 declaration of `press_crosspost_outcome` (`Contracts/PressTelemetry.cs`, `pressWireContract.json`,
+`features/press/contract/telemetry.ts`, `core/telemetry/schema.ts` + its count test; AC-10).
 
 **Reaction hook (AC-1).** `PressReleaseObserver` acts in `OnPublishSideEffectsCompletedAsync` (publish-now, the F05 runner and
 an approve all go through the funnel's publish; a restore does not call it, so a restore raises nothing). It runs only when the
@@ -155,6 +169,31 @@ trail only through `ReadAsync(releaseIds)` plus `ApprovalsAvailable`. It takes n
 store (actor, both clocks, `scheduledScenarioTime`, `approversNotified`). It returns **no approval events** and
 `ApprovalsAvailable = false`, so the DTO says "unknown" rather than "none".
 
+**Cross-post outcome (AC-10, added 12/22).** The funnel's `PublishSideEffectsOutcome` carries no side-effect result, so
+`PressReleaseObserver` records it from the facts the funnel leaves in the same unit of work, right after its side effects ran:
+`posted` when the item now carries a `PairedPostId`; otherwise, when `press_release.payload.crossPost` is true, `skipped` when
+no `IPairedSocialPoster` is registered or the outlet has no paired persona in the exercise (the poster's documented null
+case), else `failed`. The reasons are the funnel's own warning constants, so they match story 05's `pairedPost.message` word
+for word. It writes one new PC-5 server event, `press_crosspost_outcome` (`payload { outcome, reason?, pairedPostId?,
+orgPersonaId }`, actor = the publishing human with the org handle, scenario time = the publish instant), before the hooks
+run, in its own try/catch (EventIds 7485/7486), and never commits a write it did not make (it skips if the unit of work
+has pending changes). Nothing is recorded for a publish that asked for no cross-post, or for a staff publish that made
+none (its `content_published` does not say whether one was asked for). The read model's `crossPost` gains `outcome` and
+`reason`. No funnel file is changed. The event type is press-owned: declared in `PressTelemetry` (the C# twin) and, additively,
+in `pressWireContract.json`, `features/press/contract/telemetry.ts` and `KNOWN_TELEMETRY_EVENT_TYPES` (`schema.ts`, with its
+count test 40 → 41); it is not in FC-6b's `ChannelTelemetryEventTypes` (a funnel-signoff path), and `POST /api/telemetry`
+refuses it. Known edge: if the funnel's id-recording save fails after a post was made, the item has no `PairedPostId` and
+the outcome reads `failed` where publish-now's response says `posted` (a rare race the funnel already reports as
+`SideEffectIdsNotRecordedMessage`).
+
+**Refused runner publishes (AC-11, added 12/22).** The read model reads the funnel's `content_schedule_failed` (channel
+`press`) itself, not through `IReleaseAuditReader`, so it survives story 06 replacing the reader. Each one is an embargo
+entry `{ kind: "refused", scheduledScenarioTime (the last embargo set before it), at (both clocks), actingHumanId, reason }`,
+where `reason` is the funnel's staff-only `lastError` text. The release is back in `draft` and has no `published`. A
+refusal is not attributed to anyone as a publish. `PressActionEvents` gains `publish_with_cross_post` (`press_release` +
+`press_crosspost_outcome`) and `embargo_refused` (the funnel's `content_schedule_failed` only), both driven by the guard
+through one real `ContentScheduleRunner` tick.
+
 **Completeness guard (AC-5).** `PressActionEvents.Declared` is the action → events table. Approve declares
 `press_approval_approved` plus the funnel's `press_release`, because an approve publishes. Revise declares the funnel's
 `content_revised`. Schedule and unschedule declare the funnel's `content_scheduled` next to the PC-5 event. Autosave declares
@@ -177,6 +216,12 @@ principal whose staff session does not resolve gets 401, not 403 (Gate 1 S-4): t
 user id and a non-staff session kind.
 
 ## Follow-ups
+- **Orchestrator: fold `press_crosspost_outcome` into FC-6b** (`ChannelTelemetryEventTypes` + `wireContract.json`, a
+  funnel-signoff path), as for the funnel's `content_scheduled`. Until then it is press-owned (`PressTelemetry`), and
+  `PressTelemetryTests` names it as the one exception to "FC-6b registers every PC-5 string".
+- **Optional F04 change (needs Tom's sign-off): carry the side-effect warnings on `PublishSideEffectsOutcome`.** The observer
+  would then read the funnel's actual cross-post result instead of re-checking the poster's documented null case, which
+  also closes the id-recording-save edge above.
 - **Story 06 / orchestrator: wire the `PressReleaseEvent`-backed `IReleaseAuditReader`.** Register it before `AddPress()` (or
   `services.Replace(...)`), returning embargo set/cancel and approval requested/approved/returned entries (latency, approver,
   note length) with `ApprovalsAvailable = true`. No read-model change is needed. Then un-skip the three approval cases in
