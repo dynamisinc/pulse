@@ -1,6 +1,6 @@
 # Story: Resources shelf
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
 **Requirements:** PRT-022, PRT-021, NFR-001, NFR-004, XC-001, XC-004  ·  **Design decisions:** D2-007  ·  **Issue:** #779
 **Stack:** frontend  ·  **World:** participant (the sanctioned out-of-fiction shelf)  ·  **Wave:** 3  ·  **Effort:** M
 
@@ -9,13 +9,21 @@ PRT-022: an optional area for exercise-supplied non-fiction materials (quick-sta
 
 ## Acceptance Criteria
 - [ ] **Entry points.** Given `hasResources: true`, then the portal shows a quiet hairline link and a footer link to `/portal/resources`; given `false` (no visible resources) or the portal disabled, then neither link renders and the route is `ChannelNotFound`.
+  - *Evidence:* Component level: `resources/resources.test.tsx` "entry points" (link with/without resources, empty shelf and bare 404 are `ChannelNotFound`). Placing both links on the portal is story 17 (end-to-end in 23), so this stays open until then.
 - [ ] **Separate look (D2-007).** Given the shelf page, then it renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge, **outside** the portal skin scope (no masthead, no module styling), so it can never be mistaken for in-fiction content; it imports no COBRA and no default MUI look.
-- [ ] **Content.** Given `GET /api/portal/resources`, then it lists resources in order with title and summary; a resource opens in place (or a sub-route) with its sanitized body through `SanitizedBody` and an optional image with authored `alt`; a hidden or unknown id shows participant-world not-found.
-- [ ] **No platform time (COR-053 boundary, C-4).** Given the page, then the platform renders no date or time of its own; any real-world times are only inside the planner's authored body text.
-- [ ] **Content security (NFR-004).** Given a body that contained script or an external link at write time, then nothing executes or links out here (defense in depth with 04); no `dangerouslySetInnerHTML` outside `SanitizedBody`.
-- [ ] **Telemetry.** Given a resource is opened, then one `resource_view` is emitted (PC-6) per session per resource.
+  - *Evidence:* `resources/resources.test.tsx` "separate look" (badge, no banner, import/static scan, system-ui). Rendering outside the portal skin depends on the story 17 mount; the box stays open until then.
+- [x] **Content.** Given `GET /api/portal/resources`, then it lists resources in order with title and summary; a resource opens in place (or a sub-route) with its sanitized body through `SanitizedBody` and an optional image with authored `alt`; a hidden or unknown id shows participant-world not-found.
+  - *Evidence:* `resources/resources.test.tsx` "content" (order, title/summary, sub-route, `SanitizedBody`, image alt, hidden/unknown/malformed not-found, fail-closed guards, no cached copy before a fresh read).
+- [x] **No platform time (COR-053 boundary, C-4).** Given the page, then the platform renders no date or time of its own; any real-world times are only inside the planner's authored body text.
+  - *Evidence:* `resources/resources.test.tsx` "no platform time".
+- [x] **Content security (NFR-004).** Given a body that contained script or an external link at write time, then nothing executes or links out here (defense in depth with 04); no `dangerouslySetInnerHTML` outside `SanitizedBody`.
+  - *Evidence:* `resources/resources.test.tsx` "content security" (script, event handlers, iframe, https / protocol-relative / mailto / tel / javascript links).
+- [x] **Telemetry.** Given a resource is opened, then one `resource_view` is emitted (PC-6) per session per resource.
+  - *Evidence:* `resources/resources.test.tsx` "telemetry: resource_view" (once per session + resource; list views emit nothing; shared view-only is session-level).
 - [ ] **Compliance chrome and nav.** Given the shelf, then the shell's compliance chrome and alert bar still frame it (PRT-021) and the shelf is **not** a channel in the nav (it is reached from the portal only).
+  - *Evidence:* Partly: the folder registers no channel and renders no chrome of its own (static scan). That the shell chrome and alert bar frame the route is end-to-end only (story 23), after the story 17 mount.
 - [ ] **Mobile and a11y.** Given 320 px, then one column, 16 px minimum body, targets ≥ 44 px, correct heading order, axe clean; the badge is text, not color.
+  - *Evidence:* `resources/resources.test.tsx` "mobile and accessibility" (axe, h1 focus, one heading level; 16 px / 44 px / one column pinned from the stylesheet). Real 320 px layout is end-to-end only (story 23); jsdom does no layout.
 
 ## Out of Scope
 Authoring (16), the API (04), PDF viewing (until press 02), external links, kiosk display of resources (the kiosk never shows non-fiction).
@@ -25,3 +33,15 @@ Files: `features/portal/resources/**`. Reuse `SanitizedBody` (F14), `ChannelNotF
 
 ## Dependencies
 02, 04 (route; fixtures until live), F14. Can run with 09-14, 16.
+
+## Build notes
+- `features/portal/resources/`: `ResourcesPage` (mount at `resources/*`; index + `:resourceId`), `ResourcesLink` (`placement="hairline" | "footer"`), `useResources` / `useResource`. Mount steps are in its README.
+- A resource opens on a sub-route (`/portal/resources/{id}`), not in place.
+- The shelf unwraps every non-in-sim link before `SanitizedBody`, which by itself keeps https / mailto / tel.
+- A staff session gets hidden rows from the same routes (story 04); the shelf drops them.
+- Every mount re-reads; a cached resource is not shown until that read answers. There is no live push, so a resource hidden while open stays on screen until the next navigation.
+
+## Deviations
+- **Image alt is not authored.** `PortalResource` has no alt column; the server sends the resource title as `media.alt` (story 04).
+- **PDF (cut-order item 4):** the DTO has no separate document field. A PDF would arrive as `media.kind: 'document'` and renders as a download-only link through `ContentMedia`. The server rejects PDF attachments unless `Portal:Resources:DocumentAttachmentsEnabled` is on (off by default), and one `media` slot means a resource has an image or a PDF, not both.
+- **D2-007 copy** ("the schedule is the only page with real wall-clock time") is not rendered: the platform cannot know a planner's text holds a schedule. Open for Tom.

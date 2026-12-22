@@ -1,0 +1,153 @@
+/*
+ * features/portal/resources/resources.module.css
+ * The out-of-fiction shelf (D2-007): system fonts and a fixed exercise green,
+ * deliberately NOT the portal skin. The `--pulse-skin-*` variables are pinned
+ * here so the foundation's body and media primitives take the shelf's look.
+ * Mobile first, one column.
+ */
+
+.shelf {
+  --pulse-skin-font-body: system-ui, sans-serif;
+  --pulse-skin-font-hed: system-ui, sans-serif;
+  --pulse-skin-body-size: 1rem;
+  --pulse-skin-text: #16241c;
+  --pulse-skin-link: #155e3b;
+  --pulse-skin-rule: #b7cfc0;
+  --pulse-skin-surface: #ffffff;
+  --pulse-skin-radius: 4px;
+
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 16px;
+  border-top: 6px solid #1f6b45;
+  background: #f2f8f4;
+  color: #16241c;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.column {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 4px 10px;
+  border: 2px solid #1f6b45;
+  border-radius: 4px;
+  color: #155e3b;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.title {
+  margin: 8px 0 12px;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.intro {
+  margin: 0 0 16px;
+}
+
+.back,
+.itemLink,
+.entryLink,
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.back {
+  display: flex;
+  width: fit-content;
+  color: #155e3b;
+  text-decoration: underline;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: 8px 0 12px;
+  border-top: 1px solid #b7cfc0;
+}
+
+.itemTitle {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.itemLink {
+  display: flex;
+  justify-content: space-between;
+  color: #155e3b;
+  text-decoration: underline;
+}
+
+.summary {
+  margin: 0;
+}
+
+.media {
+  margin: 0 0 16px;
+}
+
+.media figcaption {
+  font-size: 1rem;
+}
+
+.media a {
+  min-height: 44px;
+}
+
+.button {
+  padding: 0 16px;
+  border: 2px solid #1f6b45;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #155e3b;
+  font: inherit;
+  cursor: pointer;
+}
+
+.entryHairline,
+.entryFooter {
+  padding: 4px 16px;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
+}
+
+.entryHairline {
+  margin-top: 24px;
+  border-top: 1px solid #b7cfc0;
+}
+
+.entryFooter {
+  text-align: center;
+}
+
+.entryLink {
+  color: #155e3b;
+  text-decoration: underline;
+}
+
+.back:focus-visible,
+.itemLink:focus-visible,
+.entryLink:focus-visible,
+.button:focus-visible,
+.title:focus-visible {
+  outline: 3px solid #155e3b;
+  outline-offset: 2px;
+}
