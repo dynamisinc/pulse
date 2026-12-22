@@ -515,6 +515,12 @@ public sealed class PortalConfigEndpointsTests
 
         masthead.GetProperty("logo").ValueKind.Should().Be(JsonValueKind.Null, "a storage fault degrades, never fails the read");
         masthead.GetProperty("name").GetString().Should().Be("Fairhaven Today");
+
+        // The staff read still names the stored logo, so a console echoing it on the full-replace PUT keeps it.
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        var staff = await (await host.GetAsync("/api/portal/config")).Content.ReadFromJsonAsync<JsonElement>();
+        staff.GetProperty("logo").ValueKind.Should().Be(JsonValueKind.Null, "the signer is still down");
+        staff.GetProperty("logoMediaId").GetString().Should().Be(logo.ToString(), "the stored id survives a signing fault");
     }
 
     [RequiresDockerFact]

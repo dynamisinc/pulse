@@ -52,6 +52,8 @@ staff: `features/controller/portalSetup/`, `features/controller/topStoriesBoard/
 ```
 *(Deferred, with the two blocks above.)* The `link` in `DisplayStaffDto` is **staff-only** and necessarily absolute (the easy-login `joinUrl` precedent, EL-6); it is built by the same builder and is exempt from F19's participant-DTO tripwire. It is never in a participant or display DTO.
 
+**Additive (story 03, #769, cold review):** the staff `PortalConfigStaffDto` (`GET|PUT /api/portal/config`) also carries `logoMediaId` (string GUID or `null`): the STORED logo id, set whether or not `logo` could be signed, so the console's full-replace `PUT` never erases a logo whose signing failed. Optional in the TS type and guard so older payloads and fixtures pass. Staff-only; `PortalDto` is unchanged.
+
 ### PC-4 Routes
 **Participant API** (live session, resolved exercise scope, **no `exerciseId` in any URL or body**): `GET /api/portal` (behind `RequireChannelEnabled('portal')`), `GET /api/portal/resources`, `GET /api/portal/resources/{id}`.
 **Display API — Deferred (post-December, Q-35):** `POST /api/auth/display { token }`, `GET /api/display/state`. December's kiosk-lite uses the existing `POST /api/auth/shared` (view-only code) and the ordinary participant routes.

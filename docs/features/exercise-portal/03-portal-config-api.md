@@ -48,6 +48,10 @@ participants and `GET|PUT /api/portal/config` to staff. Per-exercise branding is
   surrogate `InvalidOperationException`) are now a `400` ("skinOverrides is not valid JSON."), caught in
   `PortalConfigWriteValidator`. The shared F03 validator is unchanged. Follow-up: `OutletWriteValidator` probably has
   the same flaw (a `500` on those bodies).
+- Staff `GET|PUT /api/portal/config` now also returns `logoMediaId`, the stored logo id. It is set even when the logo
+  cannot be signed (the `logo` object is then `null`), so the console's full-replace `PUT` cannot erase the logo after
+  a signing fault. It is an additive field, optional in the TS guard, and noted in PC-3.
+- `PUT /api/portal/config` caps the body at 32 KiB (`413` above it). A body with an unsupported `charset` is a `400`.
 - Lifecycle gate (orchestrator decision, cold review): `/api/portal` is now in `ExerciseLifecycleGatedRoutes.Paths`,
   next to `/api/press`. It covers `GET /api/portal`, `/api/portal/config` and 04's `/api/portal/resources*`. A
   participant gets `403` in `build` and `archived`; in `completed` reads are served and writes are `403`. Staff stay

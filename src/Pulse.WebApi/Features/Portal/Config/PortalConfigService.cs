@@ -287,6 +287,7 @@ public sealed partial class PortalConfigService : IPortalConfigService
             CityName = row?.CityName,
             Tagline = row?.Tagline,
             Logo = await SignLogoAsync(row?.LogoMediaId, name, cancellationToken),
+            LogoMediaId = row?.LogoMediaId?.ToString(),
             LayoutKey = ReadLayoutKey(row),
             Modules = PortalModuleSettings.Complete(PortalModuleSettings.Read(row?.ModulesJson)),
             SkinOverrides = ReadSkinOverrides(row?.SkinOverridesJson),
