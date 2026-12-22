@@ -44,13 +44,30 @@ import {
   faQuoteLeft,
   faRotateLeft,
   faRotateRight,
+  faTable,
 } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { EditorContent, useEditor, useEditorState, type Editor, type Extensions } from '@tiptap/react'
 import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
 import { articleExtensions, emitBodyHtml, isAllowedHref } from './bodySchema'
 
+/**
+ * Which schema and toolbar a body editor uses. ABSENT = the article's (`article-rich`), exactly as
+ * before. The release body (press-room story 13) passes its own: the server's `rich-tables`
+ * allowlist has tables and h4 and no cite / pull quote. Pass a CONSTANT object (it is read once per
+ * mounted editor).
+ */
+export interface BodyProfile {
+  /** A fresh extension list (the schema: what the editor can hold and emit). */
+  readonly extensions: () => Extensions
+  /** The toolbar item ids to show, in order (see `ITEMS`). */
+  readonly tools: readonly string[]
+  /** The toolbar's accessible name. */
+  readonly toolbarLabel: string
+}
+
 export interface BodyEditorProps {
+  readonly profile?: BodyProfile
   /** The body HTML the document starts from (read once, at mount). */
   readonly html: string
   readonly readOnly: boolean
@@ -70,6 +87,8 @@ interface ToolbarItem {
   readonly text?: string
   readonly shortcut?: string
   readonly toggle: boolean
+  /** Shown only while the cursor is inside a table. */
+  readonly inTable?: boolean
 }
 
 const ITEMS: readonly ToolbarItem[] = [
@@ -77,13 +96,27 @@ const ITEMS: readonly ToolbarItem[] = [
   { id: 'italic', label: 'Italic', icon: faItalic, shortcut: 'Ctrl+I', toggle: true },
   { id: 'h2', label: 'H2 Heading', text: 'H2', toggle: true },
   { id: 'h3', label: 'H3 Subheading', text: 'H3', toggle: true },
+  { id: 'h4', label: 'H4 Heading', text: 'H4', toggle: true },
   { id: 'bulletList', label: 'Bulleted list', icon: faListUl, toggle: true },
   { id: 'orderedList', label: 'Numbered list', icon: faListOl, toggle: true },
+  { id: 'blockquote', label: 'Quote', icon: faQuoteLeft, toggle: true },
   { id: 'pullQuote', label: 'Pull quote', icon: faQuoteLeft, toggle: true },
   { id: 'attribution', label: 'Cite: add quote attribution', text: 'Cite', toggle: false },
   { id: 'link', label: 'Link', icon: faLink, shortcut: 'Ctrl+K', toggle: true },
+  { id: 'table', label: 'Insert table', icon: faTable, toggle: false },
+  { id: 'addRow', label: 'Add row below', text: '+Row', toggle: false, inTable: true },
+  { id: 'addColumn', label: 'Add column after', text: '+Col', toggle: false, inTable: true },
+  { id: 'deleteRow', label: 'Delete row', text: '-Row', toggle: false, inTable: true },
+  { id: 'deleteColumn', label: 'Delete column', text: '-Col', toggle: false, inTable: true },
+  { id: 'deleteTable', label: 'Delete table', text: '-Table', toggle: false, inTable: true },
   { id: 'undo', label: 'Undo', icon: faRotateLeft, shortcut: 'Ctrl+Z', toggle: false },
   { id: 'redo', label: 'Redo', icon: faRotateRight, shortcut: 'Ctrl+Shift+Z', toggle: false },
+]
+
+/** The article toolbar (the default profile): every item but the release-only ones. */
+const ARTICLE_TOOLS: readonly string[] = [
+  'bold', 'italic', 'h2', 'h3', 'bulletList', 'orderedList', 'pullQuote', 'attribution', 'link',
+  'undo', 'redo',
 ]
 
 /** Adds an (empty) attribution to the blockquote the cursor is in, when it has none. */
@@ -105,13 +138,17 @@ function addAttribution(editor: Editor): boolean {
   return false
 }
 
-export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: BodyEditorProps) {
+export function BodyEditor(
+  { profile, html, readOnly, onHtmlChange, onEditorReady }: BodyEditorProps,
+) {
   const labelId = useId()
   const linkFieldId = useId()
   const hintId = useId()
   const changeRef = useRef(onHtmlChange)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
-  const [activeIndex, setActiveIndex] = useState(0)
+  // The roving tab stop is the tool's id, not its position: the shown tools change (table tools
+  // come and go), and an id that is no longer shown falls back to the first one.
+  const [activeTool, setActiveTool] = useState('')
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkValue, setLinkValue] = useState('')
   const [linkError, setLinkError] = useState(false)
@@ -119,7 +156,7 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
   useEffect(() => { changeRef.current = onHtmlChange }, [onHtmlChange])
 
   // Stable across renders (one set per mounted editor; a new epoch remounts this component).
-  const extensions = useMemo(() => articleExtensions(), [])
+  const extensions = useMemo(() => profile?.extensions() ?? articleExtensions(), [profile])
   const editorProps = useMemo(() => ({
     attributes: {
       role: 'textbox',
@@ -191,9 +228,12 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
       italic: live.isActive('italic'),
       h2: live.isActive('heading', { level: 2 }),
       h3: live.isActive('heading', { level: 3 }),
+      h4: live.isActive('heading', { level: 4 }),
+      table: live.isActive('table'),
       bulletList: live.isActive('bulletList'),
       orderedList: live.isActive('orderedList'),
       pullQuote: live.isActive('blockquote'),
+      blockquote: live.isActive('blockquote'),
       link: live.isActive('link'),
     }),
   })
@@ -226,6 +266,15 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
     closeLink()
   }
 
+  const toolIds = profile?.tools ?? ARTICLE_TOOLS
+  const shown = ITEMS.filter(
+    item => toolIds.includes(item.id) && (item.inTable !== true || active.table),
+  )
+
+  // The toolbar's one tab stop. `shown` shrinks when the cursor leaves a table, so a stored tool
+  // that is gone falls back to the first: some button always has the tab stop.
+  const stopId = shown.some(item => item.id === activeTool) ? activeTool : shown[0]?.id
+
   const run = (id: string) => {
     // No `.focus()`: the selection survives in the editor, and focus stays on the toolbar so a
     // keyboard user can keep moving along it (the mouse path never leaves the editor, see
@@ -236,8 +285,18 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
       case 'italic': chain.toggleItalic().run(); break
       case 'h2': chain.toggleHeading({ level: 2 }).run(); break
       case 'h3': chain.toggleHeading({ level: 3 }).run(); break
+      case 'h4': chain.toggleHeading({ level: 4 }).run(); break
+      case 'table': chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break
+      case 'addRow': chain.addRowAfter().run(); break
+      case 'addColumn': chain.addColumnAfter().run(); break
+      // Deleting the whole table removes the button just pressed (the table tools only show inside
+      // a table), so focus goes back to the editor. A row or column delete keeps its buttons.
+      case 'deleteRow': chain.deleteRow().run(); break
+      case 'deleteColumn': chain.deleteColumn().run(); break
+      case 'deleteTable': chain.deleteTable().focus().run(); break
       case 'bulletList': chain.toggleBulletList().run(); break
       case 'orderedList': chain.toggleOrderedList().run(); break
+      case 'blockquote': chain.toggleBlockquote().run(); break
       case 'pullQuote': {
         const wasQuote = editor.isActive('blockquote')
         chain.toggleBlockquote().run()
@@ -263,7 +322,7 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
     else if (event.key === 'End') next = buttons.length - 1
     if (next < 0) return
     event.preventDefault()
-    setActiveIndex(next)
+    setActiveTool(shown[next]?.id ?? '')
     buttons[next]?.focus()
   }
 
@@ -284,13 +343,13 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
         <Box
           ref={toolbarRef}
           role="toolbar"
-          aria-label="Article body formatting"
+          aria-label={profile?.toolbarLabel ?? 'Article body formatting'}
           aria-orientation="horizontal"
           onKeyDown={onToolbarKeyDown}
           data-testid="article-body-toolbar"
           sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}
         >
-          {ITEMS.map((item, index) => {
+          {shown.map(item => {
             const pressed = item.toggle ? active[item.id as keyof typeof active] : undefined
             return (
               <CobraSecondaryButton
@@ -301,9 +360,9 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
                 aria-pressed={pressed}
                 aria-keyshortcuts={item.shortcut}
                 title={item.shortcut ? `${item.label} (${item.shortcut})` : item.label}
-                tabIndex={index === activeIndex ? 0 : -1}
+                tabIndex={item.id === stopId ? 0 : -1}
                 data-testid={`body-tool-${item.id}`}
-                onFocus={() => setActiveIndex(index)}
+                onFocus={() => setActiveTool(item.id)}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => run(item.id)}
                 sx={{
@@ -383,6 +442,12 @@ export function BodyEditor({ html, readOnly, onHtmlChange, onEditorReady }: Body
           '& .ProseMirror': { minHeight: 220, padding: '10px 12px', outline: 'none', fontSize: 15, lineHeight: 1.55 },
           '& .ProseMirror:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
           '& .ProseMirror h2': { fontSize: 20, margin: '12px 0 6px' },
+          '& .ProseMirror h4': { fontSize: 15, margin: '8px 0 4px' },
+          '& .ProseMirror table': { borderCollapse: 'collapse', margin: '8px 0' },
+          '& .ProseMirror th, & .ProseMirror td': { border: '1px solid', borderColor: 'divider', padding: '4px 8px', verticalAlign: 'top' },
+          '& .ProseMirror th': { fontWeight: 700, textAlign: 'left' },
+          '& .ProseMirror td p, & .ProseMirror th p': { margin: 0 },
+          '& .ProseMirror .selectedCell': { backgroundColor: 'action.selected' },
           '& .ProseMirror h3': { fontSize: 17, margin: '10px 0 4px' },
           '& .ProseMirror p': { margin: '0 0 8px' },
           '& .ProseMirror a': { textDecoration: 'underline' },
