@@ -35,9 +35,10 @@ internal sealed class ReleaseAuthorWorld : IDisposable
 
     public Guid ExerciseId => Press.ExerciseId;
 
-    public static async Task<ReleaseAuthorWorld> CreateAsync(bool realPairedPoster = false)
+    public static async Task<ReleaseAuthorWorld> CreateAsync(
+        bool realPairedPoster = false, Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? configure = null)
     {
-        var press = new PressHarness(realPairedPoster);
+        var press = new PressHarness(realPairedPoster, configure);
         var world = new ReleaseAuthorWorld(press, Guid.Empty);
         await world.SetExerciseAsync("live", "social,press");
         var org = await press.AddOrgAsync(press.ExerciseId, OrgName, "fultonem", pio: false);
