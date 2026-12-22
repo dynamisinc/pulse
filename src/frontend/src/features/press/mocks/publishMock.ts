@@ -127,7 +127,8 @@ export function routePublishMock(
     })
   }
   if (org?.approvalRequired) {
-    return answer(202, { ...next, state: 'pending_approval' }, { approvalId: crypto.randomUUID() })
+    // A hold is not a write: the server's gate returns before it bumps the version.
+    return answer(202, { ...release, state: 'pending_approval' }, { approvalId: crypto.randomUUID() })
   }
   const asked = typeof body.crossPost === 'object' && body.crossPost !== null
   if (verb === 'schedule') {

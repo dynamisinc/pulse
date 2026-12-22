@@ -46,7 +46,7 @@ import { createScenarioTimeFormatter } from '@/features/channels/primitives/date
 import type { ReleaseAuthorDto } from '../../contract'
 import { fetchRelease, pressReleaseKey } from '../../data'
 import type { ComposerSlotContext } from '../sheet'
-import { isEditableState } from '../sheet/draftModel'
+import { describeChanges, isEditableState } from '../sheet/draftModel'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
 import { ConfirmReleaseSheet, type ConfirmRow } from './ConfirmReleaseSheet'
 import { CrossPostSection } from './CrossPostSection'
@@ -79,7 +79,6 @@ import {
   refusalText,
   type ActionKind,
 } from './publishText'
-import { describeChanges } from '../sheet/draftModel'
 import { instantToLocal, localToInstant, minutesAhead, toOffsetIso } from './zonedScenarioTime'
 import styles from './publish.module.css'
 
@@ -101,8 +100,11 @@ interface Pending {
   readonly headlineOnly: boolean
 }
 
-/** `unconfirmed*`: the verb landed, but the wire never said what happened to the post. */
-type PostOutcome = PairedPostStatus | 'unconfirmed' | 'unconfirmed_scheduled' | null
+/**
+ * `unconfirmed*`: the verb landed, but the wire never said what happened to the post.
+ * `not_made`: the request that landed asked for none (the retry that did never ran).
+ */
+type PostOutcome = PairedPostStatus | 'unconfirmed' | 'unconfirmed_scheduled' | 'not_made' | null
 
 interface Outcome {
   readonly pairedPost: PostOutcome
@@ -111,13 +113,14 @@ interface Outcome {
 
 /**
  * Whether the server's copy shows that `action` happened. Every write bumps the version exactly
- * once, so anything further on is someone else's later write, and not reported as ours. A hold
- * may or may not bump it; nothing can be edited while held, so either is read as held.
+ * once, so anything further on is someone else's later write, and not reported as ours. A hold is
+ * not a write (the server's gate returns first; `pending_approval` is derived from a draft), so a
+ * held release is still at the version that was sent.
  */
 function hasLanded(action: Pending, current: ReleaseAuthorDto) {
   const bumped = current.version === action.version + 1
   const held = action.kind !== 'unschedule' && current.state === 'pending_approval'
-    && (bumped || current.version === action.version)
+    && current.version === action.version
   const target = action.kind === 'unschedule' ? 'draft'
     : action.kind === 'schedule' ? 'scheduled' : 'published'
   return { held, landed: held || (bumped && current.state === target) }
@@ -196,11 +199,22 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     else if (failure.seen.some((value, at) => !Object.is(value, watched[at]))) setFailure(null)
   }
   // "May or may not have gone out" is about the wire, so edits, saves and a cancelled confirm
-  // keep it: only the release changing state (or locking), or sending again, clears it.
+  // keep it: only an answer that settles the lost request clears it (`succeed`, or a 409 that
+  // opens the conflict prompt), or the release itself changing state (or locking).
   if (doubt !== null) {
     const watched = [release?.state, locked]
     if (doubt.seen === null) setDoubt({ seen: watched })
     else if (doubt.seen.some((value, at) => !Object.is(value, watched[at]))) setDoubt(null)
+  }
+  // Out of its embargo by any route (cancelled, or a conflict resolved onto the draft): the
+  // picker must not go on holding the old time.
+  const [shownState, setShownState] = useState(state)
+  if (shownState !== state) {
+    setShownState(state)
+    if (shownState === 'scheduled' && state === 'draft') {
+      setTiming('now')
+      setLocal('')
+    }
   }
   const problems = [doubt === null ? null : UNCONFIRMED_PROBLEM, failure?.text ?? null]
     .filter(text => text !== null)
@@ -356,8 +370,6 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     })
     const post = pairedPostText(extra.pairedPost ?? 'none', action.post?.handle ?? null)
     if (action.kind === 'unschedule') {
-      setTiming('now')
-      setLocal('')
       announce('Embargo cancelled. This release is a draft again.')
     } else if (extra.held) {
       setHeldVersion(next.version)
@@ -365,7 +377,9 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       setTiming('now')
       announce('Submitted for approval. Pending approval. It is not public yet.')
     } else if (action.kind === 'schedule') {
-      const unsure = extra.pairedPost === 'unconfirmed_scheduled' ? ` ${post ?? ''}` : ''
+      const unsure = extra.pairedPost === 'unconfirmed_scheduled' || extra.pairedPost === 'not_made'
+        ? ` ${post ?? ''}`
+        : ''
       const due = next.scheduledScenarioTime ?? action.embargoIso ?? ''
       announce(`Scheduled. Embargoed until ${describe(due)}.${unsure}`)
     } else {
@@ -373,17 +387,38 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     }
   }
 
-  /** The verb landed, but the answer that said so never arrived. */
-  const succeedUnheard = (action: Pending, current: ReleaseAuthorDto, held: boolean) => {
-    // A cancelled embargo hands back an editable draft: adopting one that is not what is on the
-    // sheet would let the next keystroke save this text over theirs.
-    if (action.kind === 'unschedule' && describeChanges(fields, current, org).length > 0) {
+  /**
+   * The verb landed, but the answer that said so never arrived. `notMade`: the retry asked for a
+   * post, and the request that actually landed did not.
+   */
+  const succeedUnheard = (
+    action: Pending,
+    current: ReleaseAuthorDto,
+    held: boolean,
+    notMade = false,
+  ) => {
+    // Never adopt a copy that is not what is on the sheet: on an editable one the next keystroke
+    // would save this text over theirs, and a locked one would pass theirs off as released.
+    if (describeChanges(fields, current, org).length > 0) {
+      setLost(action)
+      setDoubt(null)
       reportConflict(current)
       return
     }
-    const asked = !held && action.post !== null
-    succeed(action, current, { held, pairedPost: asked ? unheardPost(action) : null })
+    const post = held
+      ? null
+      : notMade ? 'not_made' : action.post !== null ? unheardPost(action) : null
+    succeed(action, current, { held, pairedPost: post })
   }
+
+  /** The lost request, if `action` is a retry of it. */
+  const lostBefore = (action: Pending): Pending | null => (
+    lost !== null && lost.kind === action.kind && lost.releaseId === action.releaseId
+      // Invariant: a retry is built from the release as it is now, never older than what was lost.
+      && lost.version <= action.version
+      ? lost
+      : null
+  )
 
   const unconfirmed = (action: Pending) => {
     setLost(action)
@@ -397,7 +432,10 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
    * request may still be running (no answer, a timeout, a gateway), so an unchanged release
    * does not prove nothing was sent.
    */
-  const reconcile = async (action: Pending, inFlight: boolean) => {
+  const reconcile = async (sent: Pending, inFlight: boolean) => {
+    // On a retry, either request may be what landed: a post either one asked for is reported.
+    const earlier = lostBefore(sent)
+    const action = earlier === null ? sent : { ...sent, post: earlier.post ?? sent.post }
     const current = await fetchRelease(action.releaseId).catch(() => null)
     if (current === null) {
       unconfirmed(action)
@@ -416,17 +454,23 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       await reconcile(action, status === null || status === 408 || status === 502 || status === 504)
       return
     }
-    if (status === 409 && error.current !== null && error.current.version !== action.version) {
-      // The same request again after a lost answer, refused because the first one had landed.
-      if (lost !== null && lost.kind === action.kind && lost.releaseId === action.releaseId) {
-        const { held, landed } = hasLanded(lost, error.current)
+    if (status === 409 && error.current !== null) {
+      // A 409 means THIS request never ran. If it repeats a lost one that had landed, that is
+      // what the server's copy shows (a held release has not even moved a version).
+      const earlier = lostBefore(action)
+      if (earlier !== null) {
+        const { held, landed } = hasLanded(earlier, error.current)
         if (landed) {
-          // Either request asking for a post is reason to say it is not confirmed.
-          succeedUnheard({ ...lost, post: lost.post ?? action.post }, error.current, held)
+          const notMade = earlier.post === null && action.post !== null
+          succeedUnheard(earlier, error.current, held, notMade)
           return
         }
       }
-      reportConflict(error.current)
+      if (error.current.version !== action.version) {
+        // The server's copy settles what became of the lost request.
+        setDoubt(null)
+        reportConflict(error.current)
+      }
     }
     if (status === 429) {
       setCoolingDown(true)
@@ -457,8 +501,6 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
         fail(`${PAST_TIME_REASON} Nothing was sent.`)
         return
       }
-      // Only a request actually going out replaces the doubt about the last one.
-      setDoubt(null)
       try {
         const answer = await call(action)
         succeed(action, answer.release, {

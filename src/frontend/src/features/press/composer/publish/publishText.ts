@@ -35,6 +35,7 @@ export const UPLOADING_REASON = 'An attachment is still uploading. Wait for it t
 export const UNCONFIRMED_POST = 'Social post: not confirmed. Check Social.'
 export const UNCONFIRMED_SCHEDULED_POST
   = 'Social post: not confirmed. If it was kept, it goes out when the embargo lifts.'
+export const NO_POST_MADE = 'No social post was made.'
 export const NOT_SENT_PROBLEM = 'The wire did not answer. Nothing was sent. Try again.'
 
 export const NO_SOCIAL_ACCOUNT_WARNING =
@@ -87,12 +88,13 @@ export function refusalText(
 
 /** What happened to the social post, or null when none was asked for. */
 export function pairedPostText(
-  status: PairedPostStatus | 'unconfirmed' | 'unconfirmed_scheduled',
+  status: PairedPostStatus | 'unconfirmed' | 'unconfirmed_scheduled' | 'not_made',
   handle: string | null,
 ): string | null {
   const from = handle ?? 'your social account'
   switch (status) {
     case 'unconfirmed': return UNCONFIRMED_POST
+    case 'not_made': return NO_POST_MADE
     case 'unconfirmed_scheduled': return UNCONFIRMED_SCHEDULED_POST
     case 'posted': return `Social post: posted from ${from}.`
     case 'skipped': return 'Social post: skipped. It was not posted. The release is not affected.'

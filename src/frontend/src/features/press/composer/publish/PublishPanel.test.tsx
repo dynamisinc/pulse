@@ -25,7 +25,11 @@ import {
   pressMockAdapter,
   setPublishMockRateLimit,
 } from '../../mocks'
-import { ReleaseComposer, type ReleaseComposerProps } from '../sheet/ReleaseComposer'
+import {
+  ReleaseComposer,
+  type ComposerSlotContext,
+  type ReleaseComposerProps,
+} from '../sheet/ReleaseComposer'
 import {
   installComposerHarness,
   renderWithProviders,
@@ -753,13 +757,174 @@ describe('refusals keep the sheet intact', () => {
       .toContain('Embargoed until Dec 2, 2027, 10:30 AM EST')
   })
 
-  it('a retry that asks for a post the lost request did not reads as not confirmed', async () => {
+  it('a retry asking for a post the landed request did not: says none was made', async () => {
     const lost = await lose('publish', false)
     await lost.land()
     await userEvent.click(panel().getByRole('checkbox'))
     await send('publish')
     await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(postLine()).toBe('No social post was made.')
+    expect(screen.getByTestId('composer-live').textContent).toContain('No social post was made.')
+  })
+
+  it('a retry that also loses its answer still reports the post the first one asked for', async () => {
+    const lost = await lose('publish', true)
+    await userEvent.click(panel().getByRole('checkbox'))
+    const post = vi.mocked(api.post).getMockImplementation() as typeof api.post
+    vi.mocked(api.post).mockImplementation(async (url, body, config) => {
+      if (!url.endsWith('/publish')) return post(url, body, config)
+      await lost.land()
+      throw new AxiosError('Network Error')
+    })
+    await send('publish')
+    await screen.findByRole('heading', { name: 'Released to the wire' })
     expect(postLine()).toBe('Social post: not confirmed. Check Social.')
+  })
+
+  it.each([
+    ['paused', 503],
+    ['rate limited', 429],
+    ['refused', 403],
+    ['failing with nothing changed', 500],
+  ])('keeps the doubt, beside its own refusal, when a retry is %s', async (_name, status) => {
+    await lose('publish', false)
+    const post = vi.mocked(api.post).getMockImplementation() as typeof api.post
+    vi.mocked(api.post).mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish')) throw axiosError(status)
+      return post(url, body, config)
+    })
+    await send('publish')
+    await waitFor(() => expect(problem()).toMatch(/Nothing was sent/))
+    expect(problem()).toMatch(/may or may not have gone out/)
+  })
+
+  it('a lost publish found landed with other words opens the conflict, not success', async () => {
+    const get = api.get.bind(api)
+    const real = api.post.bind(api)
+    mount()
+    await typeHeadline()
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real(url, body, config)
+      if (url.endsWith('/publish')) throw new AxiosError('Network Error')
+      return response
+    })
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const response = await get<object>(url, config)
+      return { ...response, data: { ...response.data, headline: 'Theirs' } }
+    })
+    await send('publish')
+    await screen.findByTestId('conflict-prompt')
+    expect(released()).toBeNull()
+  })
+
+  it('a lost submit that lands late: the retry finds it held, at the same version', async () => {
+    const real = api.post.bind(api)
+    const sent: { url: string, body: unknown }[] = []
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish') && sent.length === 0) {
+        sent.push({ url, body })
+        throw new AxiosError('Network Error')
+      }
+      return real(url, body, config)
+    })
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    const submit = async () => {
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    }
+    await submit()
+    await screen.findByTestId('publish-problem')
+    await real(sent[0]?.url ?? '', sent[0]?.body, { adapter: pressMockAdapter })
+    await submit()
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.getByTestId('composer-live').textContent).toContain('Submitted for approval')
+    expect(screen.queryByTestId('publish-problem')).toBeNull()
+  })
+
+  it.each([
+    ['other words', { headline: 'Theirs' }],
+    ['the same words', {}],
+  ])('a hold found a version on, after an org-mate saved %s, opens the conflict', async (
+    _name, change,
+  ) => {
+    const real = api.post.bind(api)
+    let calls = 0
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish') && ++calls === 1) throw new AxiosError('Network Error')
+      return real(url, body, config)
+    })
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    const submit = async () => {
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    }
+    await submit()
+    await screen.findByTestId('publish-problem')
+    // They save, then submit it themselves.
+    const id = String(vi.mocked(api.post).mock.calls.find(c => c[0].endsWith('/publish'))?.[0])
+      .split('/')[3] ?? ''
+    const url = `/press/releases/${id}`
+    const config = { adapter: pressMockAdapter }
+    const { data } = await api.get<{ version: number }>(url, config)
+    await api.put(url, { version: data.version, ...change }, config)
+    await real(`${url}/publish`, { confirmed: true, version: data.version + 1 }, config)
+    await submit()
+    await screen.findByTestId('conflict-prompt')
+    expect(screen.queryByRole('heading', { name: 'Pending approval' })).toBeNull()
+  })
+
+  it('a held release says nothing about a post, then or once it is published', async () => {
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real(url, body, config)
+      if (url.endsWith('/publish')) throw new AxiosError('Network Error')
+      return response
+    })
+    let context: ComposerSlotContext | undefined
+    mount({
+      orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }],
+      publishPanel: next => {
+        context = next
+        return <PublishPanel context={next} previewDebounceMs={20} />
+      },
+    })
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    act(() => context?.adoptRelease({
+      ...MOCK_PUBLISHED_RELEASE_AUTHOR,
+      id: context?.release?.id ?? '',
+      version: (context?.release?.version ?? 0) + 1,
+    }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(screen.queryByTestId('post-outcome')).toBeNull()
+  })
+
+  it('leaving the embargo through a conflict resets the timing and the time', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await typeHeadline()
+    await chooseEmbargo()
+    await send('schedule')
+    await screen.findByRole('heading', { name: 'Embargoed' })
+    const url = (verbCalls(post)[0]?.url ?? '').replace(/\/schedule$/, '')
+    await openConfirm('Cancel embargo')
+    // An org-mate cancels it first.
+    const config = { adapter: pressMockAdapter }
+    const { data } = await api.get<{ version: number }>(url, config)
+    await api.post(`${url}/unschedule`, { confirmed: true, version: data.version }, config)
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Cancel embargo' }))
+    await screen.findByTestId('conflict-prompt')
+    await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+    await screen.findByRole('button', { name: 'Publish to the wire' })
+    expect(panel().getByRole<HTMLInputElement>('radio', { name: 'Release now' }).checked).toBe(true)
+    expect(releaseLine()).toBe('For immediate release')
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    expect(panel().getByLabelText<HTMLInputElement>(/Embargo lifts/).value).toBe('2026-12-02T11:20')
   })
 
   it('a retry that does go out replaces the doubt with the server\'s own answer', async () => {

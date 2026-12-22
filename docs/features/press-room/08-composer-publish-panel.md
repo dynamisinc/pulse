@@ -107,15 +107,21 @@ is not changed.
 
 - A late upload is dropped by a synchronous lock check (`isOpenForEdit`), not only the rendered `disabled`.
 - A schedule found landed after a lost answer says the post goes out when the embargo lifts, not "Check Social".
-- "May or may not have gone out" (after Publish, Schedule or Cancel embargo) stays through edits, background saves
-  and a cancelled confirm sheet. It clears when the release changes state or locks, or when a request is actually sent.
-- A request counts as having landed only if the server's copy is exactly one version on, in the expected state
-  (a hold may keep the version). Anything further on includes someone else's write and opens the conflict prompt.
+- "May or may not have gone out" (after Publish, Schedule or Cancel embargo) stays through edits, background saves,
+  a cancelled confirm sheet and a retry refused before it ran (paused, rate limited, 400, 403, a 500 that changed
+  nothing), alongside that refusal. It clears when an answer settles the lost request (success, or a 409 that opens the
+  conflict prompt) or the release changes state or locks.
+- A request counts as having landed only if the server's copy is exactly one version on, in the expected state. A hold
+  is not a write: a held release is at the same version that was sent.
+- A landed request is adopted without its answer only if the server's copy matches the sheet; otherwise the conflict
+  prompt opens. This is safe but can be a false conflict: when the sheet holds images with no description (never
+  saved) or the server's sanitizer rewrote the HTML, a lost request (a Cancel embargo, say) that did land still shows
+  "changed elsewhere". The PIO should read their version before choosing.
 - There is no separate read before trying again; the existing version checks cover it:
   - with an edit to save, the save is refused (409) and the conflict prompt shows the server's copy;
-  - with nothing to save, the request carries the old version and is refused (409). If it is the same action as the
-    one whose answer was lost and it landed, the panel shows that outcome. Otherwise the conflict prompt opens.
-- A cancelled embargo returns an editable draft, so it is also only adopted when it matches the sheet.
+  - with nothing to save, the request is refused (409). If it repeats the lost one and that had landed, the panel shows
+    that outcome; the retry never ran, so if the lost one asked for no social post it says none was made.
+- Leaving the embargo by any route (cancel, or a conflict resolved onto the draft) sets the timing back to "now".
 - When the release is later found to have gone out or been scheduled (for example "Load their version"), a
   requested social post shows as not confirmed. The announced embargo time is the server's.
 - A conflict uses the sheet as it is when the refusal arrives, not as it was when the request was made.
