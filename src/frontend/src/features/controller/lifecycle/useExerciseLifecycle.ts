@@ -129,6 +129,12 @@ export interface UseExerciseLifecycleResult {
   readonly canStart: boolean
   /** `completed` is reachable from here: the control offers **End exercise**. */
   readonly canEnd: boolean
+  /**
+   * #941: End is turned off for this exercise (server setting) and the exercise is live or
+   * paused -- exactly when End would otherwise be offered. The control then shows End locked, with
+   * its reason, instead of offering it. Never true together with `canEnd`.
+   */
+  readonly endLocked: boolean
   /** The transition in flight, if any. */
   readonly pending: LifecycleTarget | undefined
   /** Plain-text reason the last transition was refused or failed; cleared by the next attempt. */
@@ -299,7 +305,11 @@ export function useExerciseLifecycle(): UseExerciseLifecycleResult {
     loadPhase,
     loadError,
     canStart: lifecycle?.state === 'staged' && allowedTransitions.includes('live'),
-    canEnd: allowedTransitions.includes('completed'),
+    // The server never offers `completed` for a locked exercise; the check here only keeps the two
+    // flags exclusive should an answer ever say both.
+    canEnd: allowedTransitions.includes('completed') && lifecycle?.endLocked !== true,
+    endLocked: lifecycle?.endLocked === true
+      && (lifecycle.state === 'live' || lifecycle.state === 'paused'),
     pending,
     transitionError: appliedElsewhere
       ? APPLIED_ELSEWHERE_MESSAGE

@@ -12,6 +12,11 @@
  *     exercise also reaches `live`, but that is a resume -- the world-steering tier control's
  *     job -- so it is not offered here as a second "Start exercise";
  *   - **End exercise** while `completed` is a legal next state (a live or paused exercise);
+ *   - **End exercise, locked** instead, when the server says End is turned off for this exercise
+ *     (#941, a protected showcase exercise): a disabled button with a lock icon and the reason
+ *     beside it as text ("End is turned off for this exercise."), so a controller is told why
+ *     rather than left looking for a missing control. The server refuses that End regardless;
+ *     this only decides how it is shown.
  *   - nothing to press otherwise (build, completed, archived): the control then shows only the
  *     last result and any error, or renders nothing at all if there is neither.
  * While Start is offered it also shows a one-line, INFORMATIONAL readiness summary
@@ -78,11 +83,12 @@
  * `lifecycleSlot` prop (`ControllerConsoleRoute.tsx`); see `./README.md`.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faCircleCheck,
   faCircleExclamation,
+  faLock,
   faPlay,
   faStop,
   faTriangleExclamation,
@@ -172,6 +178,7 @@ function ExerciseLifecycleControlBody() {
   const {
     canStart,
     canEnd,
+    endLocked,
     pending,
     transitionError,
     lastTransition,
@@ -184,6 +191,8 @@ function ExerciseLifecycleControlBody() {
   } = lifecycle
 
   const [confirmingEnd, setConfirmingEnd] = useState(false)
+  // Unique per mount: the console can mount this control in more than one frame.
+  const endLockedReasonId = useId()
   const groupRef = useRef<HTMLDivElement>(null)
   // Bumped on every success, so the focus effect runs once per success and never on mount.
   const [settledCount, setSettledCount] = useState(0)
@@ -233,7 +242,8 @@ function ExerciseLifecycleControlBody() {
   // its group (it holds focus and the live region); and an open End dialog is NEVER torn down
   // because the buttons behind it went away (the exercise moved on while the controller typed).
   const nothingToShow =
-    !canStart && !canEnd && loadPhase !== 'error' && settledCount === 0 && inlineError === undefined
+    !canStart && !canEnd && !endLocked && loadPhase !== 'error' && settledCount === 0
+    && inlineError === undefined
   if (nothingToShow && !confirmingEnd) return null
 
   const statusText = lastTransition === undefined || statusClearedFor === settledCount
@@ -278,6 +288,32 @@ function ExerciseLifecycleControlBody() {
           >
             End exercise
           </CobraSecondaryButton>
+        )}
+
+        {endLocked && (
+          <>
+            {/* Disabled, not aria-disabled: there is nothing to press, ever, for this exercise.
+                The reason is visible text beside it (never colour or a tooltip alone, NFR-001)
+                and is also the button's description for assistive technology. */}
+            <CobraSecondaryButton
+              size="small"
+              startIcon={<FontAwesomeIcon icon={faLock} aria-hidden="true" />}
+              disabled
+              aria-describedby={endLockedReasonId}
+              sx={touchSx}
+              data-testid="lifecycle-end-locked"
+            >
+              End exercise
+            </CobraSecondaryButton>
+            <Typography
+              id={endLockedReasonId}
+              component="span"
+              data-testid="lifecycle-end-locked-reason"
+              sx={{ fontSize: 12 }}
+            >
+              End is turned off for this exercise.
+            </Typography>
+          </>
         )}
 
         {loadPhase === 'error' && (

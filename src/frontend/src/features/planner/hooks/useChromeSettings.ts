@@ -44,14 +44,16 @@ import {
   type ChromeSettings,
   type ChromeSettingsError,
   type ChromeSettingsUpdate,
-} from '../services/chromeSettingsService'
+} from '@/features/staffShell/chromeSettings/chromeSettingsService'
+import { CHROME_SETTINGS_QUERY_KEY } from '@/features/staffShell/chromeSettings/chromeSettingsQuery'
 import { READINESS_QUERY_KEY } from './useReadiness'
 
 /**
- * The query key the chrome read uses. Exported so any staff surface can target
- * or invalidate exactly this data.
+ * The query key the chrome read uses, shared with the staff header's classification marking
+ * (#940): a save written into it updates that header at once. Declared in the staff shell
+ * (see `chromeSettingsQuery.ts`); re-exported here so any staff surface can keep importing it.
  */
-export const CHROME_SETTINGS_QUERY_KEY = ['staff', 'chrome-settings'] as const
+export { CHROME_SETTINGS_QUERY_KEY }
 
 /**
  * Loads the resolved exercise's compliance-chrome config. Exposes the standard

@@ -70,6 +70,12 @@ host or an https URL; both scripts reduce it to the bare host before any request
 (localhost included) and an explicit port are refused: the UAT scripts use https on 443 only. A demo pack that
 cannot be loaded fails the pre-flight, with the pins, run-sheet, anchor and edits checks.
 
+**End locked (#941).** Check 11 also reports `End locked`: it FAILS unless the API says End is turned off for the
+exercise. An ended exercise cannot be reopened, so the demo exercise's id must be in the API setting
+`Lifecycle__EndLockedExerciseIds` (`endLockedExerciseIds` in `infrastructure/parameters/uat.bicepparam`, comma-separated).
+Changing that setting restarts the API, which drops every exercise's in-memory engine state: change it at a quiet time,
+then run the reset.
+
 **Check 4 and the live AI.** By default check 4 expects the Fake provider (DF-38) and FAILS on a live one. When the
 demo runs the live AI on purpose (as on 10/20, AzureOpenAI), pass `-AllowLiveProvider` to `Test-DemoReady.ps1`, or to
 `Invoke-DemoReset.ps1`, which hands it to its step 6. Check 4 then PASSES on a live provider (AzureOpenAI or ClaudeFoundry), and WARNS if a live
@@ -94,9 +100,10 @@ Pulse demo pre-flight (read-only) — https://app-pulse-api-uat-dynamis.azureweb
   [PASS] 10. Route /api/feed/pinned — expected an answer, not 404; got 200
   [PASS] 10. Route /api/posts/{id}/edits — expected an answer, not 404; got 200 for seeded post p10
   [PASS] 11. Exercise lifecycle — expected live; got live
+  [PASS] 11. End locked — expected End turned off; it is
 Signed out.
 
-READY — 17 checks, 0 warning(s), 1 skipped.
+READY — 18 checks, 0 warning(s), 1 skipped.
 ```
 
 What the API cannot show, and how the pre-flight copes (its help has the detail):
