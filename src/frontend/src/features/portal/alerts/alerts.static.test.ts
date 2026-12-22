@@ -18,6 +18,13 @@ const CONTENT = sources(import.meta.glob(
   { query: '?raw', import: 'default', eager: true },
 ))
 
+// Vitest stubs CSS imports to nothing, so only the paths come from the glob.
+const CONTENT_CSS: [string, string][] = Object.keys(
+  import.meta.glob('../{layout,masthead,modules}/**/*.css'),
+).map(path => [path, readSrcFile(`features/portal/${path.replace('../', '')}`)])
+
+const ALERT_KEYED = /usePortalWorldState|useAlerts|useActiveAlerts|world-?state|portal-world/i
+
 /** Strips comments so prose and CSS notes are ignored. */
 const code = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
@@ -34,11 +41,18 @@ describe('portal alerts: two worlds and scenario time', () => {
     expect(code(source)).not.toMatch(/Date\.now|new Date\(|toLocale/)
   })
 
-  it('no layout, masthead or module source is keyed to the alert state (D2-004)', () => {
+  it('no layout, masthead or module source or stylesheet is keyed to the alert state', () => {
     expect(CONTENT.length).toBeGreaterThan(0)
-    for (const [path, source] of CONTENT) {
-      expect(code(source), path).not.toMatch(/usePortalWorldState|useAlerts|world-?state/i)
+    expect(CONTENT_CSS.length).toBeGreaterThan(0)
+    for (const [path, source] of [...CONTENT, ...CONTENT_CSS]) {
+      expect(source.length, path).toBeGreaterThan(0)
+      expect(code(source), path).not.toMatch(ALERT_KEYED)
     }
+  })
+
+  it('the stylesheet rule is not vacuous (D2-004)', () => {
+    expect('[data-world-state="emergency"] .card {}').toMatch(ALERT_KEYED)
+    expect('.card { color: var(--pulse-portal-world-rule) }').toMatch(ALERT_KEYED)
   })
 })
 
@@ -47,16 +61,18 @@ describe('worldState.module.css (story 13)', () => {
     expect(mood).not.toMatch(/animation|@keyframes/)
     const [, declared = ''] = /transition:\s*([^;]+);/.exec(mood) ?? []
     for (const part of declared.split(',')) {
-      expect(part.trim()).toMatch(/^(background-color|border-bottom-color) 240ms ease$/)
+      expect(part.trim()).toBe('background-color 240ms ease')
     }
   })
 
   it('turns the transition off under reduced motion, for every transitioned selector', () => {
     const reduced = mood.slice(mood.indexOf('@media (prefers-reduced-motion: reduce)'))
-    for (const selector of ['.frame,', '.frame > header', '.frame > main']) {
-      expect(reduced).toContain(selector)
-    }
+    expect(reduced).toMatch(/\.frame,\s*\.frame > \*\s*\{/)
     expect(reduced).toMatch(/transition:\s*none/)
+  })
+
+  it('keys nothing on a tag position', () => {
+    expect(mood).not.toMatch(/>\s*(header|main)\b/)
   })
 
   it('draws no generated text, and reaches nothing outside the frame (chrome untouched)', () => {
@@ -64,7 +80,7 @@ describe('worldState.module.css (story 13)', () => {
     const selectors = [...mood.matchAll(/(?:^|[{}])\s*([^{}@]+?)\s*\{/g)]
       .flatMap(match => (match[1] ?? '').split(','))
     expect(selectors.length).toBeGreaterThan(0)
-    for (const selector of selectors) expect(selector.trim()).toMatch(/^\.frame\b/)
+    for (const selector of selectors) expect(selector.trim()).toMatch(/^\.(frame|rule)\b/)
   })
 })
 

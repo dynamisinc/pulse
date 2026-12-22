@@ -34,6 +34,10 @@
  * NO hub connection is opened (the social feed's rule), so the shell and its
  * tests need no backend.
  *
+ * ONE SUBSCRIBER. The alert bar (always mounted by `ShellLayout`) calls this. Any
+ * other reader of the active set uses `useActiveAlerts()`, which has no effect of
+ * its own, so one reconnect stays one read.
+ *
  * Signature unchanged from story 02: `useAlerts(): readonly Alert[]`.
  *
  * World: participant. No COBRA, no UI — a pure data hook.
@@ -58,10 +62,10 @@ import { sortAlertsBySeverityThenRecency } from './sortAlerts'
 export const ALERTS_CHANGED_EVENT = 'AlertsChanged'
 
 /** Shared empty result, so an empty bar never sees a fresh array per render. */
-const NO_ALERTS: readonly Alert[] = []
+export const NO_ALERTS: readonly Alert[] = []
 
 /** Module-level so React Query memoizes the sorted result per cached array. */
-function selectSorted(alerts: readonly Alert[]): readonly Alert[] {
+export function selectSortedAlerts(alerts: readonly Alert[]): readonly Alert[] {
   return alerts.length === 0 ? NO_ALERTS : sortAlertsBySeverityThenRecency(alerts)
 }
 
@@ -75,8 +79,8 @@ export function useAlerts(): readonly Alert[] {
 
   const { data } = useQuery({
     queryKey,
-    queryFn: fetchAlerts,
-    select: selectSorted,
+    queryFn: ({ signal }) => fetchAlerts(signal),
+    select: selectSortedAlerts,
   })
 
   useEffect(() => {

@@ -82,7 +82,7 @@ describe('useAlerts — live read (GET /alerts)', () => {
     const { result } = renderHook(() => useAlerts(), { wrapper: makeWrapper(client) })
 
     await waitFor(() => expect(result.current).toEqual([alert]))
-    expect(mockGet).toHaveBeenCalledWith('/alerts', undefined)
+    expect(mockGet).toHaveBeenCalledWith('/alerts', { signal: expect.any(AbortSignal) })
   })
 
   it('returns the set severity-then-recency, whatever order the server used', async () => {

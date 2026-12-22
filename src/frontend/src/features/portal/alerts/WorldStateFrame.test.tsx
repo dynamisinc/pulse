@@ -1,5 +1,5 @@
 /**
- * Story 13: `WorldStateFrame` / `usePortalWorldState`. The shell's `useAlerts` is stubbed
+ * Story 13: `WorldStateFrame` / `usePortalWorldState`. The shell's `useActiveAlerts` is stubbed
  * here (its live push path is covered end to end in `alertsAbsorption.test.tsx`).
  */
 import { render, renderHook, screen } from '@testing-library/react'
@@ -25,8 +25,8 @@ import { PORTAL_WORLD_STATES, WORLD_RULE_VAR, type PortalWorldState } from './wo
 
 const active = vi.hoisted(() => ({ alerts: [] as Alert[] }))
 
-vi.mock('@/features/participant-shell/components/AlertBar/useAlerts', () => ({
-  useAlerts: () => active.alerts,
+vi.mock('@/features/participant-shell/components/AlertBar/useActiveAlerts', () => ({
+  useActiveAlerts: () => active.alerts,
 }))
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', exerciseName: 'X', timeZone: 'UTC' }),
@@ -65,11 +65,14 @@ function Page() {
     <ShellContextProvider value={{ variant: 'full', scenarioNow: new Date(NOW) }}>
       <MemoryRouter>
         <PortalSkinScope>
-          <WorldStateFrame>
-            <PortalMasthead
-              masthead={{ name: 'Atlanta Today', tagline: null, logo: null }}
-              hero={<div>hero</div>}
-            />
+          <WorldStateFrame
+            masthead={(
+              <PortalMasthead
+                masthead={{ name: 'Atlanta Today', tagline: null, logo: null }}
+                hero={<div>hero</div>}
+              />
+            )}
+          >
             <PortalFrameEnvironmentProvider
               value={{ channelsKnown: true, isChannelEnabled: () => true, trackClick: vi.fn() }}
             >
@@ -123,15 +126,18 @@ describe('WorldStateFrame', () => {
     expect(markup[0]).not.toMatch(/emergency|advisory|breaking|live updates|watch live/i)
   })
 
-  it('adds no bar, banner, live region or hidden subtree of its own', () => {
+  it('adds no bar, banner or live region: only its own hidden, empty rule', () => {
     set('emergency')
     render(
       <PortalSkinScope>
-        <WorldStateFrame><p>content</p></WorldStateFrame>
+        <WorldStateFrame masthead={<p>masthead </p>}><p>content</p></WorldStateFrame>
       </PortalSkinScope>,
     )
-    expect(frame().textContent).toBe('content')
-    expect(frame().children).toHaveLength(1)
+    expect(frame().textContent).toBe('masthead content')
+    expect(frame().children).toHaveLength(3)
+    const rule = screen.getByTestId('portal-world-rule')
+    expect(rule).toHaveAttribute('aria-hidden', 'true')
+    expect(rule).toBeEmptyDOMElement()
     for (const attribute of ['role', 'aria-live', 'aria-hidden', 'aria-label']) {
       expect(frame()).not.toHaveAttribute(attribute)
     }
@@ -139,10 +145,17 @@ describe('WorldStateFrame', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('holds the masthead header and the main as direct children (what the CSS targets)', () => {
-    render(<Page />)
-    const tags = Array.from(frame().children, child => child.tagName)
-    expect(tags).toEqual(['HEADER', 'MAIN'])
+  it('draws the rule between the masthead and the content, wherever they are wrapped', () => {
+    render(
+      <PortalSkinScope>
+        <WorldStateFrame masthead={<div><div>masthead</div></div>}>
+          <section><div>content</div></section>
+        </WorldStateFrame>
+      </PortalSkinScope>,
+    )
+    const rule = screen.getByTestId('portal-world-rule')
+    expect(rule.previousElementSibling).toHaveTextContent('masthead')
+    expect(rule.nextElementSibling).toHaveTextContent('content')
   })
 
   it('keeps the EXERCISE watermark slot on the hero in the emergency state (NFR-008)', () => {
@@ -155,7 +168,7 @@ describe('WorldStateFrame', () => {
   it('needs the portal skin scope (fails closed, no implied default)', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
     const bare = (children: ReactNode) => () => render(<>{children}</>)
-    expect(bare(<WorldStateFrame>x</WorldStateFrame>)).toThrow(/SkinScope/)
+    expect(bare(<WorldStateFrame masthead={null}>x</WorldStateFrame>)).toThrow(/SkinScope/)
     quiet.mockRestore()
   })
 })

@@ -10,8 +10,8 @@ Master §2 absorbs the Looking Glass **RIP Alerts** role into the Portal and Soc
 ## Acceptance Criteria
 - [x] **Entry.** Given the masthead `alertsEntry` slot (06), then `AlertsEntry` renders a bell icon, the visible text "Alerts" and the count of active alerts as **text** (e.g. "Alerts (2)"), right-aligned, linking to the shell's `/alerts` history; it is a real link, keyboard-operable, ≥ 44 px on coarse pointers, and the count is never conveyed by color or the icon alone.
   - `alertsAbsorption.test.tsx` "is a real link to /alerts in the masthead slot"; keyboard Enter in "a late joiner ..."; 44 px and focus ring in `alerts.static.test.ts`. Right alignment is 06's slot; story 17 passes the entry into it.
-- [ ] **Late joiner.** Given a participant who logs in after an alert was raised, when they open the portal, then the bar shows the active alerts (F11) and the entry shows the right count, and `/alerts` lists history reverse-chron with severity icon + text + scenario time (the page is F11's; this story verifies the path from the portal).
-  - **Partly.** `alertsAbsorption.test.tsx` "a late joiner sees the bar, the count and the history path" (real `AlertBar` and `AlertsHistory`, mocked API). The real `/alerts` route lives in Social's routes: see the open question below; the composed app is 17 / 23.
+- [x] **Late joiner.** Given a participant who logs in after an alert was raised, when they open the portal, then the bar shows the active alerts (F11) and the entry shows the right count, and `/alerts` lists history reverse-chron with severity icon + text + scenario time (the page is F11's; this story verifies the path from the portal).
+  - `alertsAbsorption.test.tsx` "a late joiner sees the bar, the count and the history path"; `ChannelRouter.alerts.test.tsx` (real shell, bar and router, Social disabled and enabled). The mounted portal channel is 17's.
 - [x] **Count follows push.** Given `AlertsChanged`, then the count updates within one render and is announced only by the shell's live region (the entry has no live region of its own, to avoid double announcement).
   - `alertsAbsorption.test.tsx` "follows each push with the bar, without a live region of its own".
 - [ ] **One alert, two renderings (SOC-072).** Given an alert raised through `IAlertRaiser`, then the participant sees the bar on the portal **and** the platform notification in the Social notifications list with the **same headline string**, and the entry's count matches the bar; a Playwright path in 23 proves it across portal, news and social.
@@ -25,14 +25,17 @@ Master §2 absorbs the Looking Glass **RIP Alerts** role into the Portal and Soc
 Raising or clearing alerts (E7), the bar's styling, the history page, notification rendering, a standalone alerts product (decided: not a channel).
 
 ## Technical Notes
-Files: `features/portal/alerts/AlertsEntry*`. Reuse the shell's `useAlerts`, `alertsRoute` helpers. FontAwesome bell. No telemetry of its own beyond `portal_module_click` through 17's masthead wiring.
+Files: `features/portal/alerts/AlertsEntry*`. Reads the shell's `useActiveAlerts()` and the `alertsRoute` helpers. FontAwesome bell. One activation emits one `portal_module_click` with the non-module target `{ entityType: 'portal_link', entityId: 'alerts' }` (PC-6, Tom 12/22), through `usePortalLinkClickTelemetry()` in `layout/`.
+
+**The shell owns `/alerts`** (Tom, 12/22): `resolveChannelPath` resolves it before any channel and `ChannelRouter` renders `channelRouter/AlertsPage` (Back + `AlertsHistory`) under the exercise brand, whatever channels are enabled. Social's route for it is gone.
 
 ## Dependencies
 02, F10, F11. Can run with 09-13, 15, 16.
 
 ## Build notes
-- Files (`features/portal/alerts/`): `AlertsEntry.tsx`, `AlertsEntry.module.css`, exported from `alerts/index.ts`. Story 17: `<PortalMasthead alertsEntry={<AlertsEntry />} />`.
-- No telemetry is emitted. PC-6 `portal_module_click` targets a `PortalModuleId` and there is none for this entry, so story 17 needs a decision before wiring any.
+- Files (`features/portal/alerts/`): `AlertsEntry.tsx`, `AlertsEntry.module.css`, exported from `alerts/index.ts`. Story 17: pass `<AlertsEntry />` to the masthead's `alertsEntry`. It needs the session provider.
+- Shell: `ChannelRouter.alerts.test.tsx` covers the route with Social disabled (portal link, bar "Details", cold load) and enabled (Social's link, bar, Back).
+- Leaving Social for `/alerts` now unmounts Social, as any channel switch does: an unsent draft and the kept-mounted Home feed are not preserved across the visit (they were when Social owned the route).
 
-## Open question
-- `/alerts` is registered only by Social's routes. From reading `ChannelRouter`, an exercise with `social` disabled would render `ChannelNotFound` there, so the entry (and the bar's "Details") would lead nowhere. Not run; needs a shell / F11 decision before 23's subset matrix.
+## Verification left to story 23
+- SOC-072: one headline on the bar and in Social notifications, across portal, news and social.
