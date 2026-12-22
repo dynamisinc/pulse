@@ -98,15 +98,25 @@ function NewStoriesPill({ count, onActivate, onFocusLost }: {
 
 export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesModuleProps) {
   const leadHeadingRef = useRef<HTMLHeadingElement>(null)
-  // Set when focus must go to the lead; honoured once the new lead has rendered.
-  const focusLead = useRef(false)
+  // Why focus must move to the lead; honoured once the new lead has rendered.
+  const focusLead = useRef<'activated' | 'lost' | null>(null)
   const { status, stories, lead, cards, pendingCount, canShowNewStories, showNewStories } =
     useTopStories({ stream })
   useLayoutEffect(() => {
-    if (!focusLead.current || canShowNewStories) return
-    focusLead.current = false
-    leadHeadingRef.current?.focus({ preventScroll: true })
-  }, [stories, canShowNewStories])
+    const reason = focusLead.current
+    if (reason === null || canShowNewStories) return
+    focusLead.current = null
+    if (leadHeadingRef.current) {
+      // After activation the page is already at the top. A pill that went on its own leaves
+      // the reader wherever they were, so let focus bring the heading into view.
+      leadHeadingRef.current.focus({ preventScroll: reason === 'activated' })
+      return
+    }
+    // No lead (the list is being read again): the module's heading, which the frame owns.
+    const heading = document.querySelector<HTMLElement>(`[data-portal-module="${moduleId}"] h2`)
+    heading?.setAttribute('tabindex', '-1')
+    heading?.focus()
+  }, [moduleId, status, stories, canShowNewStories])
   const leadStill = lead ? storyStill(lead.hero) : null
 
   return (
@@ -121,10 +131,10 @@ export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesMod
           count={pendingCount}
           onActivate={() => {
             trackClick()
-            focusLead.current = true
+            focusLead.current = 'activated'
             showNewStories()
           }}
-          onFocusLost={() => { focusLead.current = true }}
+          onFocusLost={() => { focusLead.current ??= 'lost' }}
         />
       )}
 

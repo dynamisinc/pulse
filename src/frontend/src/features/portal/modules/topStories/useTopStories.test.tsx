@@ -41,7 +41,7 @@ beforeEach(() => {
 const ids = (rows: readonly ChannelContentSummaryDto[]) => rows.map(row => row.id)
 
 describe('useTopStories', () => {
-  it('clears the held rows on an exercise switch', () => {
+  it('invariant: an exercise switch leaves no held row', () => {
     const mine = [1, 2, 3, 4, 5, 6, 7].map(n => summary({ id: `a${n}` }))
     list = ready(mine)
     const { result, rerender } = renderHook(() => useTopStories({ stream }))
