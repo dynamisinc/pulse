@@ -81,8 +81,9 @@ run sets them, and the next infra run would overwrite any manual value anyway. T
 | `Authentication__EasyLogin__JoinPermitPerMinute` | not set; stays at the default of 30 |
 | Staff login | not set; stays at the default of 10 (smoke check 5 relies on this) |
 
-> These values are **demo-sized** (one room, a few dozen players). A 100-person StartEx on one venue's NAT needs the
-> larger set, which Session A can supply. Raise them before that exercise, not for this go-live.
+> These values were **demo-sized** (one room, a few dozen players) for this go-live. **Superseded by #934:**
+> `webapp.bicep` now sets the 100-person values, including the join limit. The current numbers are in
+> [`docs/OPERATE.md`](../../OPERATE.md) (trusted proxy); a later what-if shows those, not the ones above.
 
 ## 2. Deploy Infrastructure: for real
 
