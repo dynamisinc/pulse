@@ -14,4 +14,6 @@ export const WEATHER_WIDGET_TEST_IDS = {
   /** The verbatim headline; the permalink link itself when `standard`. */
   headline: 'weather-widget-headline',
   count: 'weather-widget-alert-count',
+  /** "PENDING" with its clock icon (a pending `top` only). */
+  pending: 'weather-widget-pending',
 } as const

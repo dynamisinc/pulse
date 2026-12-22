@@ -52,6 +52,14 @@
   margin: var(--pulse-skin-space, 8px) 0 0;
 }
 
+.state {
+  display: flex;
+  align-items: center;
+  gap: var(--pulse-skin-space, 8px);
+  margin: var(--pulse-skin-space, 8px) 0 0;
+  font-weight: 700;
+}
+
 .headline {
   margin: var(--pulse-skin-space, 8px) 0 0;
   font-family: var(--pulse-skin-font-hed, system-ui, sans-serif);
@@ -103,6 +111,12 @@
   margin-top: 32px;
   font-size: 4.5rem;
   line-height: 1.15;
+}
+
+.display .state {
+  gap: 16px;
+  margin-top: 32px;
+  font-size: 2.5rem;
 }
 
 .display .line {

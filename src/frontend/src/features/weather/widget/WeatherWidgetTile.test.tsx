@@ -3,7 +3,7 @@
  * plays the server, so "what is in force" is whatever the server last answered.
  */
 
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -27,15 +27,19 @@ import {
   WEATHER_SITE_NOW,
   WEATHER_SITE_WARNING_PRODUCT,
   WEATHER_SUMMARY_FIXTURE,
+  WEATHER_SUMMARY_PENDING_FIXTURE,
   WEATHER_SUMMARY_QUIET_FIXTURE,
+  type WeatherSiteProductDto,
   type WeatherSummaryDto,
 } from '../contract'
 import { groupAlerts } from '../components/site/alertsModel'
 import { fetchWeatherSite, fetchWeatherSummary } from '../services'
 import {
+  useWeatherSummary,
   WeatherWidgetTile,
   WEATHER_SUMMARY_REVALIDATE_MS,
   WEATHER_WIDGET_TEST_IDS as IDS,
+  type WeatherWidgetTileProps,
 } from '../index'
 
 vi.mock('@/core/exerciseContext', () => ({
@@ -76,7 +80,9 @@ afterEach(() => {
   resetExerciseClock()
 })
 
-function mount(props: { zone?: string; size?: 'standard' | 'display' } = {}, client?: QueryClient) {
+type MountProps = Pick<WeatherWidgetTileProps, 'zone' | 'size' | 'onStatus'>
+
+function mount(props: MountProps = {}, client?: QueryClient) {
   const connection = new FakeConnection()
   const frames = manualFrames()
   const stream = { connection, scheduleFrame: frames.scheduleFrame }
@@ -96,7 +102,7 @@ function mount(props: { zone?: string; size?: 'standard' | 'display' } = {}, cli
     connection.emit(event, payload)
     frames.tick()
   })
-  return { ...view, emit, queryClient }
+  return { ...view, emit, queryClient, connection }
 }
 
 const weatherItem = contentSummary({ channelId: 'weather', kind: 'weather_product' })
@@ -104,7 +110,7 @@ const retraction = retractedFrame({ id: 'x', channelId: 'weather', permalink: PE
 const headline = () => screen.queryByTestId(IDS.headline)
 
 describe('AC forecast tile (no active alert)', () => {
-  it('shows zone, temperature, condition icon and text, "No active alerts" and /weather', async () => {
+  it('shows zone, temperature, condition, "No active alerts for {zone}" and /weather', async () => {
     answer = CALM
     mount()
     const tile = await screen.findByTestId(IDS.forecast)
@@ -113,7 +119,8 @@ describe('AC forecast tile (no active alert)', () => {
     const condition = within(tile).getByTestId('weather-condition')
     expect(condition).toHaveTextContent('Partly Cloudy')
     expect(condition.querySelector('svg')).not.toBeNull()
-    expect(within(tile).getByTestId(IDS.noAlerts)).toHaveTextContent('No active alerts')
+    expect(within(tile).getByTestId(IDS.noAlerts))
+      .toHaveTextContent('No active alerts for Northern Kestrel County')
     expect(within(tile).getByRole('link')).toHaveAttribute('href', '/weather')
     expect(screen.queryByTestId(IDS.warning)).toBeNull()
   })
@@ -139,7 +146,9 @@ describe('AC warning tile (D4-010)', () => {
     expect(headline()?.textContent).toBe(raw)
     expect(headline()).toHaveAttribute('href', PERMALINK)
     expect(tile.querySelector('b')).toBeNull()
-    expect(screen.getByTestId(IDS.count)).toHaveTextContent('3 active alerts')
+    expect(screen.getByTestId(IDS.count))
+      .toHaveTextContent(/^4 alerts in effect or pending$/)
+    expect(screen.queryByTestId(IDS.pending)).toBeNull()
     expect(screen.queryByTestId(IDS.forecast)).toBeNull()
   })
 
@@ -152,8 +161,23 @@ describe('AC warning tile (D4-010)', () => {
     }
     mount()
     expect(await screen.findByTestId('weather-severity-chip')).toHaveTextContent('WATCH')
-    expect(screen.getByTestId(IDS.count)).toHaveTextContent(/^1 active alert$/)
+    expect(screen.getByTestId(IDS.count)).toHaveTextContent(/^1 alert in effect or pending$/)
   })
+
+  it.each<['standard' | 'display']>([['standard'], ['display']])(
+    'a pending top shows the warning face with PENDING and a clock, no countdown (%s)',
+    async size => {
+      answer = WEATHER_SUMMARY_PENDING_FIXTURE
+      mount({ size })
+      const tile = await screen.findByTestId(IDS.warning)
+      const pending = within(tile).getByTestId(IDS.pending)
+      expect(pending).toHaveTextContent(/^PENDING$/)
+      expect(pending.querySelector('svg[data-icon="clock"]')).not.toBeNull()
+      expect(tile).not.toHaveTextContent(/active|EFFECTIVE IN/i)
+      expect(headline()?.textContent).toBe(WEATHER_SUMMARY_PENDING_FIXTURE.top?.headline)
+      expect(screen.queryByTestId(IDS.forecast)).toBeNull()
+    },
+  )
 })
 
 describe('AC live refetch', () => {
@@ -260,6 +284,47 @@ describe('AC fail closed', () => {
   })
 })
 
+describe('host status and cleanup', () => {
+  it('onStatus reports each change once, so a host can hide its frame', async () => {
+    const onStatus = vi.fn()
+    const view = mount({ onStatus })
+    await screen.findByTestId(IDS.warning)
+    answer = 'error'
+    view.emit('ContentPublished', weatherItem)
+    await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('error'))
+    const reported = onStatus.mock.calls.map(call => call[0] as string)
+    // StrictMode re-runs the mount effect; after that, changes only.
+    expect(reported.filter((status, i) => status !== reported[i - 1]))
+      .toEqual(['loading', 'ready', 'error'])
+    expect(reported.filter(status => status !== 'loading')).toEqual(['ready', 'error'])
+  })
+
+  it('an inconsistent body is an error with an Error', async () => {
+    answer = { ...CALM, activeAlertCount: 2 }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result } = renderHook(() => useWeatherSummary(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    })
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current.error?.message).toMatch(/disagree/)
+    expect(result.current.summary).toBeUndefined()
+  })
+
+  it('unmounted, neither the timer nor AlertsChanged reads again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const view = mount()
+    await screen.findByTestId(IDS.warning)
+    view.unmount()
+    const before = calls.length
+    await act(() => vi.advanceTimersByTimeAsync(WEATHER_SUMMARY_REVALIDATE_MS * 2))
+    view.emit('AlertsChanged', { alerts: [] })
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(calls.length).toBe(before)
+  })
+})
+
 describe('AC display size (kiosk) and accessibility', () => {
   it('standard is the default and is a polite live region', async () => {
     mount()
@@ -305,15 +370,45 @@ describe('AC display size (kiosk) and accessibility', () => {
 })
 
 describe('agreement with the site (same fixtures, both reads)', () => {
-  it('the summary counts and top are the site\'s ACTIVE current alerts', async () => {
+  it('the summary counts and top are the site\'s current group (in effect or pending)', async () => {
     vi.restoreAllMocks() // the real mock adapter for both routes
     const site = await fetchWeatherSite()
     const widget = await fetchWeatherSummary()
     if (site.status !== 'found' || widget.status !== 'found') throw new Error('no fixtures')
-    const active = groupAlerts(WEATHER_SITE_FIXTURE.products, new Date(WEATHER_SITE_NOW))
-      .current.filter(entry => entry.displayState === 'active')
-    expect(widget.data.activeAlertCount).toBe(active.length)
-    expect(widget.data.top?.headline).toBe(active[0]?.source.summary.headline)
-    expect(widget.data.top?.permalink).toBe(active[0]?.source.summary.permalink)
+    const { current } = groupAlerts(WEATHER_SITE_FIXTURE.products, new Date(WEATHER_SITE_NOW))
+    expect(current.map(entry => entry.displayState)).toContain('pending')
+    expect(widget.data.activeAlertCount).toBe(current.length)
+    expect(widget.data.activeWarningCount)
+      .toBe(current.filter(e => e.source.summary.payload.productType === 'warning').length)
+    expect(widget.data.top?.headline).toBe(current[0]?.source.summary.headline)
+    expect(widget.data.top?.permalink).toBe(current[0]?.source.summary.permalink)
+  })
+
+  it('a pending warning the site lists as current is on the tile', async () => {
+    const top = WEATHER_SUMMARY_PENDING_FIXTURE.top
+    const warning = WEATHER_SITE_WARNING_PRODUCT
+    const pending: WeatherSiteProductDto = {
+      ...warning,
+      state: 'pending',
+      summary: {
+        ...warning.summary,
+        headline: top?.headline ?? '',
+        permalink: top?.permalink ?? '',
+        payload: {
+          ...warning.summary.payload,
+          effectiveScenarioTime: '2026-12-02T16:00:00Z',
+          expiresScenarioTime: '2026-12-02T17:00:00Z',
+        },
+      },
+    }
+    const { current } = groupAlerts([pending], new Date(WEATHER_SITE_NOW))
+    expect(current.map(entry => entry.displayState)).toEqual(['pending'])
+
+    answer = WEATHER_SUMMARY_PENDING_FIXTURE
+    mount()
+    await screen.findByTestId(IDS.warning)
+    expect(headline()?.textContent).toBe(current[0]?.source.summary.headline)
+    expect(screen.getByTestId(IDS.pending)).toHaveTextContent('PENDING')
+    expect(screen.queryByTestId(IDS.noAlerts)).toBeNull()
   })
 })

@@ -45,4 +45,14 @@ Files: `src/frontend/src/features/weather/{widget/WeatherWidgetTile.tsx, hooks/u
 - `useWeatherSummary` now always confirms its own read, so the `refetchOnMount` option is gone (`onRead` stays).
 - A body whose `top` and `activeAlertCount` disagree is treated as malformed.
 - The forecast face links to `/weather` even when `zone` is set, as the AC says.
-- Pending warnings: the server now counts in-force pending products and ranks active above pending in `top`, which carries `state` (story 03 D-03-12, Tom sign-off 2026-12-22). Open: the tile's pending wording (see `implementation.md`, "Pending products").
+- Pending warnings: the server now counts in-force pending products and ranks active above pending in `top`, which carries `state` (story 03 D-03-12, Tom sign-off 2026-12-22). The tile shows them on the warning face.
+
+## Gate-1 folds (Gate 1 clean)
+- **Tom's decision, 2026-12-22, option (a):** the summary's counts and `top` include pending products, active ranking before pending at equal severity (story 03 D-03-12).
+- **Pending wording:** a pending `top` shows the site panel's "PENDING" with the clock icon, no countdown, in both sizes. The count reads "N alert(s) in effect or pending", never "active alerts", because it can include pending products even when `top` is active. This replaces the "active-alert count" wording of the warning tile AC.
+- **W-1 (no code change):** the tile and the site can disagree on onset and expiry for up to about 30 s. Follow-up: a server frame at state transitions.
+- **W-2:** the forecast face reads "No active alerts for {zone}".
+- **W-3:** `useWeatherSiteLive` builds its scheduler in the effect (separate commit, `useWeatherSiteLive.strict.test.tsx`). `useWeatherProductStatus` has the same pattern and is not changed here.
+- **W-4:** unmount cleanup is tested (`host status and cleanup`).
+- **S-1, S-2, S-5:** an inconsistent body carries an `Error`; `onStatus` added; `useWeatherSummaryKey` removed.
+- Tests: `AC warning tile (D4-010)` (pending, both sizes), `agreement with the site` (current group, pending warning).

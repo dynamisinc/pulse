@@ -11,8 +11,11 @@
  *                                                no live region (the shell alert bar announces)
  *
  * TWO FACES. `top === null`: zone, current temperature, condition (icon AND text) and "No active
- * alerts". Otherwise the warning tile: `SeverityChip` (icon, word, hue), the headline VERBATIM and
- * the active alert count in words.
+ * alerts for {zone}" (never read as covering another zone the bar may be lit for). Otherwise the
+ * warning tile: `SeverityChip` (icon, word, hue), the headline VERBATIM and the alert count in
+ * words. The count includes pending products (story 03 D-03-12), so it says "in effect or
+ * pending", never "active". A pending `top` also shows the site panel's "PENDING" with its clock
+ * icon; there is no countdown (`top` carries no effective time).
  *
  * FAIL CLOSED. Nothing renders unless the summary is confirmed and well formed (see the hook): no
  * spinner, no error box. `standard` only: once shown, an empty live region stays while the tile
@@ -22,12 +25,18 @@
  * any participant skin scope. No COBRA, no MUI, FontAwesome only. World: participant.
  */
 
-import { useState } from 'react'
+import { faClock } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SeverityChip } from '../components/product'
 import { ConditionIcon } from '../components/site/ConditionIcon'
 import type { WeatherSummaryDto } from '../contract'
-import { useWeatherSummary, type UseWeatherSummaryOptions } from '../hooks/useWeatherSummary'
+import {
+  useWeatherSummary,
+  type UseWeatherSummaryOptions,
+  type UseWeatherSummaryResult,
+} from '../hooks/useWeatherSummary'
 import { WEATHER_SITE_PATH } from '../routes/paths'
 import { WEATHER_WIDGET_TEST_IDS as IDS } from './testIds'
 import styles from './WeatherWidgetTile.module.css'
@@ -39,12 +48,17 @@ export interface WeatherWidgetTileProps {
   readonly zone?: string
   /** `standard` (default) in the portal; `display` on the kiosk board. */
   readonly size?: WeatherWidgetTileSize
+  /**
+   * Told the summary status on mount and on each change, so a host can hide its frame without a
+   * second hook instance. Keep the tile mounted while hiding: unmounted, it reports nothing.
+   */
+  readonly onStatus?: (status: UseWeatherSummaryResult['status']) => void
   /** Stream controls for tests. */
   readonly stream?: UseWeatherSummaryOptions['stream']
 }
 
 function alertCountText(count: number): string {
-  return count === 1 ? '1 active alert' : `${count} active alerts`
+  return `${count} ${count === 1 ? 'alert' : 'alerts'} in effect or pending`
 }
 
 function ForecastFace({ summary, linked }: { summary: WeatherSummaryDto; linked: boolean }) {
@@ -66,7 +80,7 @@ function ForecastFace({ summary, linked }: { summary: WeatherSummaryDto; linked:
           />
         </div>
       )}
-      <p className={styles.line} data-testid={IDS.noAlerts}>No active alerts</p>
+      <p className={styles.line} data-testid={IDS.noAlerts}>No active alerts for {zone.name}</p>
       {linked && (
         <Link to={WEATHER_SITE_PATH} className={styles.link} data-testid={IDS.link}>
           Weather for {zone.name}
@@ -94,13 +108,32 @@ function WarningFace({ summary, linked }: {
           <span data-testid={IDS.headline}>{top.headline}</span>
         )}
       </p>
+      {top.state === 'pending' && (
+        <p className={styles.state} data-testid={IDS.pending}>
+          <FontAwesomeIcon icon={faClock} aria-hidden="true" />
+          <span>PENDING</span>
+        </p>
+      )}
       <p className={styles.line} data-testid={IDS.count}>{alertCountText(activeAlertCount)}</p>
     </div>
   )
 }
 
-export function WeatherWidgetTile({ zone, size = 'standard', stream }: WeatherWidgetTileProps) {
+export function WeatherWidgetTile({
+  zone,
+  size = 'standard',
+  onStatus,
+  stream,
+}: WeatherWidgetTileProps) {
   const { status, summary } = useWeatherSummary(zone, { stream })
+  // Held in a ref so an inline callback is told of CHANGES only, not of every render.
+  const onStatusRef = useRef(onStatus)
+  useEffect(() => {
+    onStatusRef.current = onStatus
+  })
+  useEffect(() => {
+    onStatusRef.current?.(status)
+  }, [status])
   const standard = size === 'standard'
   const [shown, setShown] = useState(false)
   if (status === 'ready' && !shown) setShown(true)

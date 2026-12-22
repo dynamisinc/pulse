@@ -78,6 +78,9 @@ export interface UseWeatherSummaryResult {
   readonly refetch: () => Promise<unknown>
 }
 
+/** The `error` of a well-formed body that contradicts itself. */
+const INCONSISTENT_SUMMARY = new Error('weather summary: top and activeAlertCount disagree')
+
 /** `top` and the alert count come from one server list, so one without the other is malformed. */
 function isConsistent(summary: WeatherSummaryDto): boolean {
   return (summary.top === null) === (summary.activeAlertCount === 0)
@@ -159,7 +162,8 @@ export function useWeatherSummary(
   })
 
   // ---- outcome -------------------------------------------------------------------------------
-  const { data, isError, isFetching, error, refetch } = query
+  const { data, isError, isFetching, refetch } = query
+  let { error } = query
   let status: ChannelReadStatus = 'loading'
   let summary: WeatherSummaryDto | undefined
   if (confirmation.failed || (confirmation.confirmed && isError)) {
@@ -173,6 +177,7 @@ export function useWeatherSummary(
       summary = data.data
     } else {
       status = 'error'
+      error = INCONSISTENT_SUMMARY
     }
   }
 
