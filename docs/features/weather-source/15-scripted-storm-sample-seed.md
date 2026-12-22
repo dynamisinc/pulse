@@ -95,7 +95,7 @@ The seed adds no event of its own. When the items fire, the usual `content_publi
 follow, as story 04 describes.
 
 **The runner fires it (F05, merged in #817).** Channels-foundation story 05's scheduled-publish runner is on main (merged
-into this branch at `4bced25c`), so the seeded items go out on the exercise clock with no change here and no publishing by
+into this branch at `3cecc867`, main's #817 merge being `4bced25c`), so the seeded items go out on the exercise clock with no change here and no publishing by
 hand. `WeatherSampleSeedRunnerTests` proves it end to end with the REAL runner (`ContentScheduleRunner.RunTickAsync`):
 - the forecast publishes at StartEx, the watch at +2h (advisory alert and one `@WeatherDesk` post), and the upgrade at
   +3h. The alert moves from the watch to the emergency warning, never stacked, and the site shows the watch superseded

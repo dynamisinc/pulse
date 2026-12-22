@@ -28,9 +28,9 @@ using Xunit;
 /// <summary>
 /// Weather story 15 (#766), the scripted-storm sample seed end to end over story 04's <see cref="WeatherDeliveryHarness"/>
 /// (no Docker): the REAL funnel, the REAL weather kinds, gates, planner and observer (<c>AddWeather()</c>), the REAL zone
-/// service and alert source, and (where it matters) F18's REAL paired poster. The scheduled-publish runner (F05) is not on
-/// main, so nothing here waits for items to fire on their own: the seeded rows are checked as scheduled, and the "when it
-/// fires" tests publish them through the funnel exactly as the runner will (no options, in scenario-time order). Each test
+/// service and alert source, and (where it matters) F18's REAL paired poster. These tests do not run the scheduled-publish
+/// runner (F05): the seeded rows are checked as scheduled, and the "when it fires" tests publish them through the funnel
+/// as the runner does (no options, in scenario-time order). <c>WeatherSampleSeedRunnerTests</c> runs the real runner. Each test
 /// names the acceptance criterion it pins.
 /// </summary>
 public sealed class WeatherSampleSeedServiceTests
@@ -720,7 +720,7 @@ public sealed class WeatherSampleSeedServiceTests
         await SeedAsync(harness, startScenarioTime: null); // StartEx = scenario now
         var (forecast, watch, warning) = await ItemsAsync(harness);
 
-        // What the F05 runner will do: publish each due item, with no options, in scenario-time order.
+        // What the F05 runner does: publish each due item, with no options, in scenario-time order.
         (await harness.PublishAsync(forecast.Id)).Outcome.Should().Be(ContentPublishOutcome.Ok);
         harness.Jump(TimeSpan.FromHours(2));
         (await harness.PublishAsync(watch.Id)).Outcome.Should().Be(ContentPublishOutcome.Ok);

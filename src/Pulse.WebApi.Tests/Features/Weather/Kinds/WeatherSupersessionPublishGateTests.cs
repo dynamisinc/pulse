@@ -49,6 +49,8 @@ public sealed class WeatherSupersessionPublishGateTests
 
         result.Outcome.Should().Be(ContentPublishOutcome.Invalid);
         result.Errors.Should().Contain("payload.supersedesContentId: must name a published weather product in this exercise");
+        (await harness.ItemAsync(upgrade)).Status.Should().Be(ChannelVocabulary.StatusDraft, "a refused publish changes nothing");
+        (await harness.ActiveAlertsForAsync(upgrade)).Should().BeEmpty("the refused upgrade raises no alert");
     }
 
     [Fact]
