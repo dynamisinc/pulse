@@ -3,6 +3,7 @@
  * topics or with Social disabled (conflict C-3), and calm under burst.
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { renderPortalSubset } from '@/features/portal/layout/testing'
@@ -17,6 +18,7 @@ vi.mock('@/features/social', async importOriginal => ({
 }))
 
 const { TrendingModule } = await import('./TrendingModule')
+const { pauseStore } = await import('./pauseStore')
 const { socialStreamRegistration, trendingRegistration } = await import('./register')
 
 const topic = (tag: string) => ({
@@ -31,7 +33,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   fakes.trending.mockImplementation(() => answer)
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  pauseStore.resetForTests()
+  vi.useRealTimers()
+})
 
 const clicks: Click[] = []
 function ui() {
@@ -54,7 +59,7 @@ describe('Trending', () => {
     clicks.length = 0
     give(['Water', 'Zone2', 'BoilNotice', 'Fairhaven', 'Millbrook'])
     await mount()
-    expect(fakes.trending).toHaveBeenCalledWith(5)
+    expect(fakes.trending).toHaveBeenCalledWith(10)
     expect(chips()).toEqual(['#Water', '#Zone2', '#BoilNotice', '#Fairhaven', '#Millbrook'])
     const first = screen.getByRole('link', { name: '#Water' })
     expect(first).toHaveAttribute('href', '/hashtag/water')
@@ -86,6 +91,68 @@ describe('Trending', () => {
     view.rerender(ui())
     act(() => { vi.advanceTimersByTime(20_000) })
     expect(chips()).toEqual(['#B', '#A'])
+  })
+
+  it('shows five of the ten it reads', async () => {
+    give(['A', 'B', 'C', 'D', 'E', 'F', 'G'])
+    await mount()
+    expect(chips()).toEqual(['#A', '#B', '#C', '#D', '#E'])
+  })
+
+  it('mounted alone, pauses and resumes from the keyboard (WCAG 2.2.2)', async () => {
+    give(['A', 'B'])
+    const view = await mount()
+    // Let the first window finish on the fake timers before userEvent needs real ones.
+    act(() => { vi.advanceTimersByTime(5_000) })
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    await user.tab()
+    // "See all", then the button.
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pause updates' }))
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+
+    vi.useFakeTimers()
+    give(['B', 'A'])
+    view.rerender(ui())
+    act(() => { vi.advanceTimersByTime(20_000) })
+    expect(chips()).toEqual(['#A', '#B'])
+
+    vi.useRealTimers()
+    screen.getByRole('button', { name: 'Resume' }).focus()
+    await user.keyboard(' ')
+    expect(chips()).toEqual(['#B', '#A'])
+    expect(screen.getByRole('button', { name: 'Pause updates' })).toBeInTheDocument()
+  })
+
+  it('blanks a topic gone from the deeper read at once, even paused, keeping its row', async () => {
+    give(['A', 'B', 'C'])
+    const view = await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    const focused = screen.getByRole('link', { name: '#B' })
+    act(() => focused.focus())
+    give(['A', 'C'])
+    view.rerender(ui())
+    expect(chips()).toEqual(['#A', '#C'])
+    expect(screen.getByRole('list').querySelectorAll('li')).toHaveLength(3)
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Trending topics' }))
+  })
+
+  it('does not blank a topic that only dropped in rank', async () => {
+    give(['A', 'B', 'C', 'D', 'E'])
+    const view = await mount()
+    give(['F', 'A', 'B', 'C', 'D', 'E'])
+    view.rerender(ui())
+    expect(chips()).toEqual(['#A', '#B', '#C', '#D', '#E'])
+  })
+
+  it('is axe clean while paused', async () => {
+    give(['Water'])
+    const { container } = await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    vi.useRealTimers()
+    expect(await seriousAxeViolations(container)).toEqual([])
   })
 
   it('is axe clean', async () => {

@@ -10,6 +10,7 @@
  *    so nothing moves under someone reading or about to activate it;
  *  - the one exception: an item the source says is GONE (taken down) is blanked in
  *    place at once. Its slot stays, so nothing else moves;
+ *  - pause freezes what is shown; a list with nothing yet still takes its first content;
  *  - an arrival count for the polite announcement, raised at most every
  *    `announceMs` (30 s) and only as part of a visual update (one commit per update).
  *
@@ -50,6 +51,8 @@ export interface Coalescer<T> {
   readonly setHeld: (source: HoldSource, held: boolean) => void
   /** Clears the timers. The store stays usable (StrictMode re-runs effects). */
   readonly dispose: () => void
+  /** How many item ids are remembered for arrival counting (bounded; for tests). */
+  readonly trackedCount: () => number
 }
 
 export interface CoalescerOptions<T> {
@@ -74,7 +77,8 @@ export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
   const held = new Set<HoldSource>()
   let cooldown: ReturnType<typeof setTimeout> | undefined
   let announceWait: ReturnType<typeof setTimeout> | undefined
-  const seen = new Set<string>()
+  /** Id to time, only for items still inside the source window. */
+  const seen = new Map<string, number>()
   let newest = Number.NEGATIVE_INFINITY
   let baselined = false
   let unannounced = 0
@@ -102,7 +106,8 @@ export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
     })
 
   const apply = () => {
-    if (snapshot.paused || held.size > 0 || cooldown !== undefined) return
+    if (held.size > 0 || cooldown !== undefined) return
+    if (snapshot.paused && snapshot.slots.length > 0) return
     const next = latest.slice(0, size)
     if (!changed(next)) return
     cooldown = setTimeout(() => {
@@ -118,13 +123,18 @@ export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
     for (const item of items) {
       const id = key(item)
       if (seen.has(id)) continue
-      seen.add(id)
       const at = time(item)
+      seen.set(id, at)
       // An older post sliding back into the window (after a removal) is not an arrival.
       if (baselined && !snapshot.paused && at >= floor) unannounced += 1
       if (at > newest) newest = at
     }
     baselined = true
+    // Forget what has left the window: anything that old can never count as an arrival again.
+    const oldest = Math.min(...items.map(time))
+    for (const [id, at] of seen) {
+      if (at < oldest) seen.delete(id)
+    }
   }
 
   return {
@@ -135,6 +145,7 @@ export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
       }
     },
     getSnapshot: () => snapshot,
+    trackedCount: () => seen.size,
     push: ({ items, settled, failed, isGone }) => {
       if (settled !== snapshot.settled || failed !== snapshot.failed) publish({ settled, failed })
       if (!settled) return

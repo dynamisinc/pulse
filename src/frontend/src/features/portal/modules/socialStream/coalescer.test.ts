@@ -93,6 +93,34 @@ describe('coalescer: pause and hold', () => {
   })
 })
 
+describe('coalescer: first content while paused', () => {
+  it('takes the first content, then freezes', () => {
+    const t = make()
+    t.store.setPaused(true)
+    t.push(5)
+    expect(t.ids()[0]).toBe('i5')
+    vi.advanceTimersByTime(10_000)
+    t.push(9)
+    expect(t.ids()[0]).toBe('i5')
+  })
+})
+
+describe('coalescer: bounded memory', () => {
+  it('forgets ids that have left the source window', () => {
+    const t = make()
+    for (let n = 1; n <= 500; n += 1) t.push(n)
+    expect(t.store.trackedCount()).toBeLessThanOrEqual(20)
+    // Still counts a genuine arrival after forgetting, and only once.
+    vi.advanceTimersByTime(40_000)
+    t.push(501)
+    vi.advanceTimersByTime(40_000)
+    const counted = t.store.getSnapshot().arrivals
+    t.push(501)
+    vi.advanceTimersByTime(40_000)
+    expect(t.store.getSnapshot().arrivals).toBe(counted)
+  })
+})
+
 describe('coalescer: polite arrival count', () => {
   it('rises at most every 30 s, counting every arrival seen between', () => {
     const t = make()

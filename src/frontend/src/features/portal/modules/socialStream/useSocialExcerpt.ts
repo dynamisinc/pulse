@@ -12,6 +12,10 @@
  * excerpt state is rebuilt when the session's exercise changes, so a paused list
  * never carries posts across exercises.
  *
+ * TAKEDOWN. Social's `useRemovedPostIds` (every `PostRemoved` push) blanks a shown post
+ * at once, however long ago it left the source window. The window heuristic below is
+ * a second line for a post that vanishes from the read with no push.
+ *
  * `useSocialExcerptStore` / `useSocialExcerptFeed` are the two halves the module keeps
  * in separate components, so the visible list commits only when it actually changes,
  * not on every source batch.
@@ -22,8 +26,14 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { usePersonas } from '@/features/personas'
-import { toPostView, useRecentPublicPosts, type PostView } from '@/features/social'
+import {
+  toPostView,
+  useRecentPublicPosts,
+  useRemovedPostIds,
+  type PostView,
+} from '@/features/social'
 import { createCoalescer, type Coalescer, type CoalescerSnapshot, type HoldSource } from './coalescer'
+import { useSharedPause } from './pauseStore'
 
 export const EXCERPT_SIZE = 5
 /** Read deeper than five so arrivals are counted and a removal is told from a push-down. */
@@ -32,7 +42,9 @@ const SOURCE_LIMIT = 20
 export type ExcerptStatus = 'loading' | 'ready' | 'empty' | 'error'
 
 export function excerptStatus<T>(snapshot: CoalescerSnapshot<T>): ExcerptStatus {
+  // Paused with every slot blanked stays up, so Resume is still there.
   if (snapshot.slots.some(item => item !== null)) return 'ready'
+  if (snapshot.paused && snapshot.slots.length > 0) return 'ready'
   if (!snapshot.settled) return 'loading'
   return snapshot.failed ? 'error' : 'empty'
 }
@@ -56,6 +68,7 @@ export function useSocialExcerptStore(): Coalescer<PostView> {
 export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
   const { posts, loading, failed } = useRecentPublicPosts({ limit: SOURCE_LIMIT })
   const { personas, loading: personasLoading, error } = usePersonas()
+  const removed = useRemovedPostIds()
 
   useEffect(() => {
     const byId = new Map(personas.map(persona => [persona.id, persona]))
@@ -63,7 +76,7 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
     for (const post of posts) {
       const author = byId.get(post.authorPersonaId)
       // An author outside the cast is skipped, as Social's own feed does.
-      if (author !== undefined) items.push(toPostView(post, author))
+      if (author !== undefined && !removed.has(post.id)) items.push(toPostView(post, author))
     }
     const present = new Set(posts.map(post => post.id))
     const times = posts.map(post => Date.parse(post.scenarioTime))
@@ -72,13 +85,15 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
       items,
       settled: !loading && !personasLoading,
       failed: failed || (error !== undefined && personas.length === 0),
-      // Gone = missing although the window still reaches further back than it.
+      // Gone = taken down, or missing although the window still reaches further back.
       isGone: post =>
-        !present.has(post.id) &&
-        !(failed && posts.length === 0) &&
-        (posts.length < SOURCE_LIMIT || oldest < Date.parse(post.scenarioTime)),
+        removed.has(post.id) || (
+          !present.has(post.id) &&
+          !(failed && posts.length === 0) &&
+          (posts.length < SOURCE_LIMIT || oldest < Date.parse(post.scenarioTime))
+        ),
     })
-  }, [store, posts, loading, failed, personas, personasLoading, error])
+  }, [store, posts, loading, failed, personas, personasLoading, error, removed])
 }
 
 export interface SocialExcerpt {
@@ -97,8 +112,8 @@ export interface SocialExcerpt {
 export function useSocialExcerpt(): SocialExcerpt {
   const store = useSocialExcerptStore()
   useSocialExcerptFeed(store)
+  const setPaused = useSharedPause(store)
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-  const setPaused = useCallback((paused: boolean) => store.setPaused(paused), [store])
   const setHeld = useCallback(
     (source: HoldSource, held: boolean) => store.setHeld(source, held),
     [store],

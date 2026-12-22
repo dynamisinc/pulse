@@ -11,7 +11,8 @@
  * text is clamped. Opening a post goes to `socialPostPath`, an author to
  * `socialProfilePath`; both report through `trackClick`.
  *
- * BURST + A11Y. See `coalescer.ts`. A visible Pause/Resume button (WCAG 2.2.2); the
+ * BURST + A11Y. See `coalescer.ts`. A visible Pause/Resume button (WCAG 2.2.2), shared
+ * with Trending (`pauseStore.ts`); the
  * list is `aria-live="off"`, and the frame's polite region gets one summary at most
  * every 30 s. Every time shown is the card's own scenario time (COR-053).
  *
@@ -26,14 +27,7 @@
 import { memo, useCallback, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import {
-  faHeartPulse,
-  faImage,
-  faLink,
-  faPause,
-  faPlay,
-  faVideo,
-} from '@fortawesome/free-solid-svg-icons'
+import { faHeartPulse, faImage, faLink, faVideo } from '@fortawesome/free-solid-svg-icons'
 import {
   PostCard,
   SocialBrandScope,
@@ -43,6 +37,8 @@ import {
 } from '@/features/social'
 import { ModuleFrame, type PortalModuleProps } from '@/features/portal/layout'
 import type { Coalescer } from './coalescer'
+import { PauseButton } from './PauseButton'
+import { useSharedPause } from './pauseStore'
 import { useHoldHandlers } from './useHoldHandlers'
 import {
   EXCERPT_SIZE,
@@ -117,6 +113,7 @@ export const SocialStreamView = memo(function SocialStreamView(props: SocialStre
   const { moduleId, trackClick, store } = props
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const hold = useHoldHandlers(store, snapshot.slots)
+  const setPaused = useSharedPause(store)
   const navigate = useNavigate()
 
   const openPost = useCallback((post: PostView) => {
@@ -124,7 +121,7 @@ export const SocialStreamView = memo(function SocialStreamView(props: SocialStre
     void navigate(socialPostPath(post.id, post.author.handle))
   }, [navigate, trackClick])
   const openAuthor = useCallback((post: PostView) => {
-    trackClick()
+    trackClick({ contentId: post.author.id })
     void navigate(socialProfilePath(post.author.handle))
   }, [navigate, trackClick])
 
@@ -144,16 +141,17 @@ export const SocialStreamView = memo(function SocialStreamView(props: SocialStre
               <FontAwesomeIcon icon={faHeartPulse} aria-hidden="true" className={styles.mark} />
               Pulse
             </span>
-            <button
-              type="button"
-              className={styles.pause}
-              onClick={() => store.setPaused(!snapshot.paused)}
-            >
-              <FontAwesomeIcon icon={snapshot.paused ? faPlay : faPause} aria-hidden="true" />
-              {snapshot.paused ? 'Resume' : 'Pause updates'}
-            </button>
+            <PauseButton paused={snapshot.paused} onToggle={setPaused} />
           </div>
-          <div {...hold} aria-live="off" data-testid="social-excerpt">
+          <div
+            {...hold}
+            className={styles.region}
+            role="group"
+            aria-label="Latest posts"
+            tabIndex={-1}
+            aria-live="off"
+            data-testid="social-excerpt"
+          >
             <ul className={styles.list} role="list">
               {positions.map((post, index) => (
                 <li

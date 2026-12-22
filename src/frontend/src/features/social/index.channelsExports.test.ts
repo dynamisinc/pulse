@@ -19,6 +19,7 @@ import { usePostById } from './hooks/usePostById'
 import { useComposeWithLink } from './hooks/useComposeWithLink'
 import { PostCard } from './components/post/PostCard'
 import { toPostView } from './services/feedService'
+import { useRemovedPostIds } from './hooks/useRemovedPostIds'
 
 describe('social barrel: channels-foundation 21 exports', () => {
   it('exports each addition as the same binding as its deep-path original', () => {
@@ -34,6 +35,8 @@ describe('social barrel: channels-foundation 21 exports', () => {
     expect(barrel.PostCard).toBe(PostCard)
     // news-network 06: the embed maps its post with the feed's own mapping.
     expect(barrel.toPostView).toBe(toPostView)
+    // exercise-portal 10: the read-only takedown signal.
+    expect(barrel.useRemovedPostIds).toBe(useRemovedPostIds)
   })
 
   it('the route helpers build the existing in-channel paths, host-relative', () => {

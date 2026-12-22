@@ -129,6 +129,8 @@ for orgs, and the D1 cast (@FulcoEM, @FairhavenWater, @mvega_fh, @tbrandt41, @Ne
 Pulse module header carries the crimson heartbeat mark. Compliance chrome: same 22px green
 banners as D1. Advisory content = Zones 2–4, Millbrook plant, 6 PM lab results (D1 timeline).
 
+Amendment 2026-12-22 (portal 10): the Pulse mark uses the brand accent `--pulse-ac` (FontAwesome heart-pulse), not fixed crimson or PulseLogo.
+
 ### D2-007 — Resources shelf drops the news costume (PRT-022)
 Resources renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge —
 deliberately not news-styled. Copy states the schedule is the only page with real wall-clock

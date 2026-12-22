@@ -8,7 +8,12 @@
  * Its own module id on the `social` channel, so a disabled Social drops it (conflict
  * C-3), and it hides when there are no topics. A burst re-ranks several times a
  * second, so the chips go through the same coalescer as the stream: at most one
- * re-order per 4 s, never while the pointer or focus is on them.
+ * re-order per 4 s, never while the pointer or focus is on them, and not at all while
+ * paused (its own Pause/Resume, shared with the stream: WCAG 2.2.2).
+ *
+ * TAKEDOWN. It reads ten topics and shows five. A shown tag that is no longer among the
+ * ten is taken as removed and blanked at once; churn within the ten waits its turn.
+ * Chips stack one per row, so blanking one moves nothing.
  *
  * Participant world: CSS Module, no COBRA, no MUI.
  */
@@ -23,17 +28,27 @@ import {
 } from '@/features/social'
 import { ModuleFrame, ModuleLink, type PortalModuleProps } from '@/features/portal/layout'
 import { createCoalescer, type Coalescer } from './coalescer'
+import { PauseButton } from './PauseButton'
+import { useSharedPause } from './pauseStore'
 import { useHoldHandlers } from './useHoldHandlers'
 import { excerptStatus } from './useSocialExcerpt'
 import styles from './SocialStream.module.css'
 
 export const TRENDING_TITLE = 'Trending'
 const TRENDING_SIZE = 5
+/** Read deeper than shown, to tell a removal from a change of rank. */
+const TRENDING_DEPTH = 10
 
 function TrendingFeed({ store }: { readonly store: Coalescer<TrendingTopic> }) {
-  const { topics, loading, failed } = useTrending(TRENDING_SIZE)
+  const { topics, loading, failed } = useTrending(TRENDING_DEPTH)
   useEffect(() => {
-    store.push({ items: topics, settled: !loading, failed })
+    const present = new Set(topics.map(topic => topic.tag))
+    store.push({
+      items: topics.slice(0, TRENDING_SIZE),
+      settled: !loading,
+      failed,
+      isGone: topic => !present.has(topic.tag) && !(failed && topics.length === 0),
+    })
   }, [store, topics, loading, failed])
   return null
 }
@@ -42,24 +57,43 @@ function TrendingView(props: PortalModuleProps & { readonly store: Coalescer<Tre
   const { moduleId, store } = props
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const hold = useHoldHandlers(store, snapshot.slots)
+  const setPaused = useSharedPause(store)
 
   return (
     <ModuleFrame moduleId={moduleId} title={TRENDING_TITLE} status={excerptStatus(snapshot)}>
       <SocialBrandScope>
-        <div {...hold} className={styles.panel} aria-live="off">
-          <ol className={styles.chips} role="list">
-            {snapshot.slots.map(topic => topic && (
-              <li key={topic.tag} className={styles.chipItem}>
-                <ModuleLink
-                  moduleId={moduleId}
-                  to={socialPaths.hashtag(topic.tag)}
-                  className={styles.chip}
+        <div className={styles.panel}>
+          <div className={styles.toolbar}>
+            <PauseButton paused={snapshot.paused} onToggle={setPaused} />
+          </div>
+          <div
+            {...hold}
+            className={styles.region}
+            role="group"
+            aria-label="Trending topics"
+            tabIndex={-1}
+            aria-live="off"
+          >
+            <ol className={styles.chips} role="list">
+              {snapshot.slots.map((topic, index) => (
+                <li
+                  key={topic ? topic.tag : `empty-${index}`}
+                  className={styles.chipItem}
+                  aria-hidden={topic ? undefined : true}
                 >
-                  {topic.display}
-                </ModuleLink>
-              </li>
-            ))}
-          </ol>
+                  {topic && (
+                    <ModuleLink
+                      moduleId={moduleId}
+                      to={socialPaths.hashtag(topic.tag)}
+                      className={styles.chip}
+                    >
+                      {topic.display}
+                    </ModuleLink>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
       </SocialBrandScope>
     </ModuleFrame>

@@ -46,6 +46,8 @@ const { removedPosts } = await import('@/features/social/services/removedPosts')
 const { SocialStreamModule, SocialStreamFeed, SocialStreamView } =
   await import('./SocialStreamModule')
 const { useSocialExcerpt, useSocialExcerptStore } = await import('./useSocialExcerpt')
+const { TrendingModule } = await import('./TrendingModule')
+const { pauseStore } = await import('./pauseStore')
 
 const BASELINE = [
   post('p1', 1),
@@ -67,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   exploreFeedStore.reset()
   removedPosts.resetForTests()
+  pauseStore.resetForTests()
   vi.useRealTimers()
 })
 
@@ -182,7 +185,9 @@ describe('deep links (PRT-005)', () => {
     if (!author) throw new Error('no author')
     fireEvent.click(author)
     expect(screen.getByTestId('where').textContent).toBe('/FairhavenWater')
-    expect(clicksOf).toEqual([{ moduleId: 'socialStream', contentId: undefined }])
+    expect(clicksOf).toEqual([
+      { moduleId: 'socialStream', contentId: 'persona-fairhavenwater' },
+    ])
   })
 })
 
@@ -236,10 +241,17 @@ describe('burst-safe (NFR-002) bench: 120 posts/min', () => {
     for (let i = 1; i < updates.length; i += 1) {
       expect((updates[i] ?? 0) - (updates[i - 1] ?? 0)).toBeGreaterThanOrEqual(4_000)
     }
-    // The view commits only at those ticks (the announcer's own text set shares one),
-    // although Social publishes a batch every second.
-    const instants = [...new Set(commits)]
-    expect(instants.length).toBeLessThanOrEqual(updates.length)
+    // Commits grouped by the instant they happened: none outside an update tick (Social
+    // publishes a batch every second), and at most TWO at a tick. The second is Social's
+    // card, not another update: each newly mounted `PostCard`'s header and body set their
+    // post id from a callback ref (`useEnclosingPostId`), which React flushes before paint.
+    // The live region's text (when a tick announces) lands in the same pair.
+    const perInstant = new Map<number, number>()
+    for (const instant of commits) perInstant.set(instant, (perInstant.get(instant) ?? 0) + 1)
+    for (const [instant, count] of perInstant) {
+      expect(updates).toContain(instant)
+      expect(count).toBeLessThanOrEqual(2)
+    }
     // Five slots at every update: the footprint never changes.
     expect([...slotCounts]).toEqual([5])
   })
@@ -283,7 +295,7 @@ describe('pause (WCAG 2.2.2), hold and announcements', () => {
     expect(shownIds()[0]).toBe('new')
   })
 
-  it('blanks a taken-down post in place at once, and resumes if it had focus', async () => {
+  it('blanks a focused post in place and moves focus to the list, not the page', async () => {
     await mount()
     const open = screen.getAllByTestId('post-open-target')[0]
     if (!open) throw new Error('no card')
@@ -292,26 +304,113 @@ describe('pause (WCAG 2.2.2), hold and announcements', () => {
     await tick(0)
     expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
     expect(list().querySelectorAll('li')).toHaveLength(5)
+    expect(document.activeElement).toBe(list())
+    // Focus is still in the list, so it stays held; leaving it resumes.
     await tick(4_000)
+    expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
+    act(() => list().blur())
     expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2', 'p1'])
   })
 
   it('announces one polite summary, not each post, at most every 30 s', async () => {
     await mount()
     const announcer = screen.getByTestId('live-region-announcer')
-    const messages: string[] = []
+    const messages: { text: string, at: number }[] = []
     const observer = new MutationObserver(() => {
-      if (announcer.textContent) messages.push(announcer.textContent.trim())
+      const text = announcer.textContent ?? ''
+      if (text && text !== messages[messages.length - 1]?.text) {
+        messages.push({ text, at: fakeNow() })
+      }
     })
     observer.observe(announcer, { childList: true, subtree: true, characterData: true })
-    for (let second = 1; second <= 29; second += 1) {
+    // A post a second for 75 s.
+    for (let second = 1; second <= 75; second += 1) {
       await emit([`n${second}`, 60 + second])
       await tick(700)
     }
     observer.disconnect()
     expect(announcer).toHaveAttribute('aria-live', 'polite')
-    expect(messages).toHaveLength(1)
-    expect(messages[0]).toMatch(/^\d+ new posts?$/)
+    expect(messages.length).toBeGreaterThanOrEqual(2)
+    expect(messages.length).toBeLessThanOrEqual(3)
+    for (let i = 1; i < messages.length; i += 1) {
+      expect((messages[i]?.at ?? 0) - (messages[i - 1]?.at ?? 0)).toBeGreaterThanOrEqual(30_000)
+    }
+    for (const { text } of messages) expect(text.trim()).toMatch(/^\d+ new posts?$/)
+  })
+})
+
+describe('takedown after the post has left the source window (paused or held)', () => {
+  /** 25 newer posts, so every shown post is far outside the 20-post read. */
+  const flood = () =>
+    emit(...Array.from({ length: 25 }, (_, i): [string, number] => [`f${i}`, 30 + i]))
+
+  it('blanks it while paused', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    await flood()
+    await tick(10_000)
+    expect(shownIds()).toEqual(['p6', 'p5', 'p4', 'p3', 'p2'])
+    act(() => removedPosts.add('p4'))
+    await tick(300)
+    expect(shownIds()).toEqual(['p6', 'p5', 'p3', 'p2'])
+    expect(list().querySelectorAll('li')).toHaveLength(5)
+  })
+
+  it('blanks it while the pointer is over the list', async () => {
+    await mount()
+    await tick(4_000)
+    fireEvent.pointerEnter(list())
+    await flood()
+    await tick(10_000)
+    act(() => removedPosts.add('p6'))
+    await tick(300)
+    expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
+  })
+
+  it('blanks it in useSocialExcerpt alone (the kiosk board)', async () => {
+    const { result } = renderHook(() => useSocialExcerpt(), { wrapper: Providers })
+    await tick(500)
+    act(() => result.current.setPaused(true))
+    await flood()
+    act(() => removedPosts.add('p5'))
+    await tick(300)
+    expect(result.current.slots.map(slot => slot?.id ?? null))
+      .toEqual(['p6', null, 'p4', 'p3', 'p2'])
+  })
+
+  it('keeps Resume on screen when every shown post is taken down while paused', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    act(() => ['p6', 'p5', 'p4', 'p3', 'p2'].forEach(id => removedPosts.add(id)))
+    await tick(300)
+    expect(shownIds()).toEqual([])
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
+  })
+})
+
+describe('one pause for both modules (WCAG 2.2.2)', () => {
+  it('either button pauses and resumes both, and both show the same state', async () => {
+    render(
+      <Providers>
+        <SocialStreamModule moduleId="socialStream" region="rail" trackClick={() => {}} />
+        <TrendingModule moduleId="trending" region="rail" trackClick={() => {}} />
+      </Providers>,
+    )
+    await tick(500)
+    const buttons = () => screen.getAllByRole('button', { name: /pause updates|resume/i })
+    expect(buttons().map(b => b.textContent)).toEqual(['Pause updates', 'Pause updates'])
+    const trendingPause = buttons()[1]
+    if (!trendingPause) throw new Error('no trending button')
+    fireEvent.click(trendingPause)
+    expect(buttons().map(b => b.textContent)).toEqual(['Resume', 'Resume'])
+    await emit(['new', 30])
+    await tick(10_000)
+    expect(shownIds()[0]).toBe('p6')
+    const streamResume = buttons()[0]
+    if (!streamResume) throw new Error('no stream button')
+    fireEvent.click(streamResume)
+    expect(buttons().map(b => b.textContent)).toEqual(['Pause updates', 'Pause updates'])
+    expect(shownIds()[0]).toBe('new')
   })
 })
 
