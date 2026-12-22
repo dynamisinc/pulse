@@ -76,11 +76,20 @@ public sealed record PressPendingBypass(Guid ApprovalId, string ActingHumanId);
 /// </remarks>
 public sealed partial class ReleaseApprovalPublishGate : IContentPublishGate
 {
-    /// <summary>The hold reason while a release waits for an approver.</summary>
-    public const string PendingReason = "This release is waiting for approval.";
+    /// <summary>
+    /// The hold reason while a release waits for an approver. Worded for the funnel's 409 and the F05 runner's staff-only
+    /// <c>lastError</c>, where staff read it.
+    /// </summary>
+    public const string PendingReason =
+        "Not published: this release is waiting for approval. A staff publish bypasses the approval and is audited.";
 
-    /// <summary>The hold reason when an org requires approval and the release has none that stands.</summary>
-    public const string ApprovalRequiredReason = "This release needs approval before it can be published.";
+    /// <summary>
+    /// The hold reason when the org requires approval and no approval covers the release as it is now (none was given, the
+    /// content changed after it, or the embargo it carried was cancelled). Worded for the 409 and the runner's <c>lastError</c>.
+    /// </summary>
+    public const string ApprovalRequiredReason =
+        "Not published: approval is required for this organization's releases and no approval covers this content. " +
+        "The author must submit it for approval again.";
 
     private readonly PulseDbContext _db;
     private readonly PressReleaseTrail _trail;
