@@ -20,7 +20,8 @@ using Pulse.WebApi.Features.Portal.Contracts;
 /// <remarks>
 /// <para>
 /// <b>Participant.</b> <c>GET /api/portal</c> sits behind <c>RequireChannelEnabled('portal')</c> (F08): with the channel
-/// disabled a participant gets the same bare 404 as an unknown route. An unresolved scope is <c>401</c>.
+/// disabled a participant gets the same bare 404 as an unknown route. The gate also answers an unresolved scope with that
+/// 404 before the handler runs; the handler's own <c>401</c> on an unresolved scope is defence in depth.
 /// </para>
 /// <para>
 /// <b>Staff.</b> On empty-prefix groups, as <c>InjectEndpoints</c>: both routes behind the shipped

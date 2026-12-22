@@ -31,7 +31,10 @@ public sealed class PortalConfigEndpointsTests
 {
     private static readonly string[] ParticipantKeys = ["masthead", "layoutKey", "modules", "skinOverrides", "hasResources"];
 
-    /// <summary>Bodies a bound parameter would reject with a 400 BEFORE the gates ran: missing required members, malformed.</summary>
+    /// <summary>
+    /// Unreadable bodies (a missing required member, malformed JSON): refused callers get 401/403 for them, an admitted
+    /// caller gets 400.
+    /// </summary>
     private static readonly string[] RefusedBodies = ["{}", "{not json"];
 
     private readonly MsSqlContainerFixture _fixture;
@@ -236,6 +239,14 @@ public sealed class PortalConfigEndpointsTests
         {
             var response = await host.PutConfigAsync(body);
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest, why);
+        }
+
+        // An ADMITTED caller (controller) whose body is missing a required member or is not JSON: the handler reads it
+        // after the gates and answers 400, never a 500 or a write.
+        foreach (var json in RefusedBodies)
+        {
+            (await host.PutRawConfigAsync(json)).StatusCode.Should().Be(
+                HttpStatusCode.BadRequest, "an admitted caller with an unreadable body is a 400 ({0})", json);
         }
 
         var modulesProblem = await host.PutConfigAsync(PortalConfigTestHost.Body(modules: oversizedModules));
