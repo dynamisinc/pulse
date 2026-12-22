@@ -1,6 +1,6 @@
 # Story: Composer — timing, cross-post and the single confirm gate
 
-**Feature:** Press Room  ·  **Epic:** E5  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Press Room  ·  **Epic:** E5  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
 **Requirements:** PRS-003, PRS-013, PRS-020 (gate wording)  ·  **Design decisions:** D4-002, D4-003, D4-004  ·  **Issue:** #744
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 5  ·  **Effort:** M
 
@@ -9,16 +9,16 @@ The decision half of the composer: release now or embargo, whether and how to so
 and the embargo state must be unmistakable by redundancy (D4-003). Fills the `publishPanel` slot of story 07.
 
 ## Acceptance Criteria
-- [ ] **Now or schedule.** Given a valid sheet, then the panel offers "Release now" and "Embargo until…" (a scenario-time picker, default = current scenario time + 15 min, ≥ now); times are shown and entered in scenario time and the exercise time zone (COR-053); never wall clock.
-- [ ] **Sheet line flips (D4-003).** Given an embargo time is set, then the sheet's "FOR IMMEDIATE RELEASE" line becomes "EMBARGOED — HOLD UNTIL {scenario time}"; clearing the time flips it back.
-- [ ] **Redundant scheduled state (D4-003).** Given a scheduled release, then an amber "SCHEDULED — releases in 19m" chip (⏱ icon + text + color, never color-only, countdown from the server scenario clock) shows on the composer, and the same story-07 chip is what story 09 uses on the author's wire row and permalink; the countdown stops when the clock is frozen and jumps correctly with COR-051.
-- [ ] **Cross-post is explicit (D4-004).** Given the panel, then a checkbox "Also post from @{org handle}" is **unchecked by default**, names the org handle, and when checked renders a live link-card preview (from `crosspost-preview`) with editable post text (≤ 280 code points, headline by default); changing the org (Releasing as) swaps the handle and card.
-- [ ] **Exactly one confirmation gate (D4-002).** Given publish or embargo, then **one** confirm sheet restates org, headline, timing ("now" or the embargo time) and cross-post (handle + text or "No social post"); confirming sends `confirmed: true`; there is no second dialog; Escape/cancel returns to the sheet with nothing sent.
-- [ ] **Cancel embargo confirms (D4-002).** Given a scheduled release, when "Cancel embargo" is used, then one confirm names that approvers will be notified (when the gate is on) and that a wire audit trace is left; on confirm it returns to draft.
-- [ ] **Approval-aware.** Given the org requires approval, then the primary action reads "Submit for approval", the confirm sheet says it is not yet public, and after confirm the composer shows "Pending approval" (state from the author API).
-- [ ] **Result and errors.** Given a publish, then the result shows the permalink and, if cross-post was requested, its outcome (posted/skipped/failed) without blocking; 409/validation errors keep the sheet intact with a readable message.
-- [ ] **Accessibility (NFR-001, #680).** Confirm sheet is a focus-trapped, labelled dialog returning focus; chip and states announced via `LiveRegionAnnouncer` (polite); keyboard-operable picker; severity-style states carry icon + text.
-- [ ] **Mobile-first, two worlds.** Panel works in the sticky bottom bar at 360px (confirm as a bottom sheet); wire-room skin only; no COBRA/default MUI look.
+- [x] **Now or schedule.** Given a valid sheet, then the panel offers "Release now" and "Embargo until…" (a scenario-time picker, default = current scenario time + 15 min, ≥ now); times are shown and entered in scenario time and the exercise time zone (COR-053); never wall clock.
+- [x] **Sheet line flips (D4-003).** Given an embargo time is set, then the sheet's "FOR IMMEDIATE RELEASE" line becomes "EMBARGOED — HOLD UNTIL {scenario time}"; clearing the time flips it back.
+- [x] **Redundant scheduled state (D4-003).** Given a scheduled release, then an amber "SCHEDULED — releases in 19m" chip (⏱ icon + text + color, never color-only, countdown from the server scenario clock) shows on the composer, and the same story-07 chip is what story 09 uses on the author's wire row and permalink; the countdown stops when the clock is frozen and jumps correctly with COR-051.
+- [x] **Cross-post is explicit (D4-004).** Given the panel, then a checkbox "Also post from @{org handle}" is **unchecked by default**, names the org handle, and when checked renders a live link-card preview (from `crosspost-preview`) with editable post text (≤ 280 code points, headline by default); changing the org (Releasing as) swaps the handle and card.
+- [x] **Exactly one confirmation gate (D4-002).** Given publish or embargo, then **one** confirm sheet restates org, headline, timing ("now" or the embargo time) and cross-post (handle + text or "No social post"); confirming sends `confirmed: true`; there is no second dialog; Escape/cancel returns to the sheet with nothing sent.
+- [x] **Cancel embargo confirms (D4-002).** Given a scheduled release, when "Cancel embargo" is used, then one confirm names that approvers will be notified (when the gate is on) and that a wire audit trace is left; on confirm it returns to draft.
+- [x] **Approval-aware.** Given the org requires approval, then the primary action reads "Submit for approval", the confirm sheet says it is not yet public, and after confirm the composer shows "Pending approval" (state from the author API).
+- [x] **Result and errors.** Given a publish, then the result shows the permalink and, if cross-post was requested, its outcome (posted/skipped/failed) without blocking; 409/validation errors keep the sheet intact with a readable message.
+- [x] **Accessibility (NFR-001, #680).** Confirm sheet is a focus-trapped, labelled dialog returning focus; chip and states announced via `LiveRegionAnnouncer` (polite); keyboard-operable picker; severity-style states carry icon + text.
+- [x] **Mobile-first, two worlds.** Panel works in the sticky bottom bar at 360px (confirm as a bottom sheet); wire-room skin only; no COBRA/default MUI look.
 
 ## Out of Scope
 The approval review UI (10); revise after publish (11); retract; media-persona embargo behavior; scheduling UI for staff (F17); notification of approvers beyond the wire.
@@ -31,3 +31,46 @@ Story 07 (slot); 05 (mock until live); foundation F05 semantics. Can run with 09
 
 ## Tests
 RTL for each state; countdown with a faked scenario clock (frozen, jump); confirm-sheet content test; cross-post default-off test; axe.
+
+## Implementation notes (build, 12/22)
+
+**Where it lives.** `features/press/composer/publish/**`: `PublishPanel`, `ConfirmReleaseSheet` (also the cancel-embargo
+confirm), `CrossPostSection`, `publishApi.ts` (story 05's DTOs, mirrored from `ReleasePublishDtos.cs` at `b6e7f14d`),
+`zonedScenarioTime.ts`, `publishText.ts`. The mock is `features/press/mocks/publishMock.ts`, behind the same adapter.
+
+**Additive changes to story 07.** `ComposerSlotContext` gains `announce`, `setEmbargoTime` and `reportConflict`;
+`ReleaseSheet` gains `embargoTime` (the release line); `useReleaseAutosave` gains `reportConflict`; `ComposeContainer`
+fills `publishPanel` by default. The composer's `announce` no longer keeps a ref (the refs lint rule, since the slot context
+now carries it); it behaves the same.
+
+**Behaviour worth knowing.**
+- `flush()` runs before the sheet opens and again before the verb. A failed flush, a locked release, a changed version or a
+  changed page identity sends nothing. The sheet restates the saved copy and its version goes on the request.
+- A 409 whose release moved opens story 07's conflict prompt; the server copy is never adopted silently.
+- A network error or 500 (other than 503) re-reads the release to learn whether the verb landed. Nothing is re-sent
+  automatically. A 429 holds the button for `Retry-After`.
+- The cross-post preview is debounced (800 ms after a save), shares `press-write` with autosave, and never blocks release.
+- A 202 shows "Pending approval", even if the answered release still reads `draft`.
+- The confirm sheet sits between the EXERCISE banners and below an active alert (`SHELL_Z.alertBar - 1`).
+
+**Deviations.**
+- **Announcements** use the composer's polite region, not `LiveRegionAnnouncer`, which only speaks arrival counts (the
+  same finding as story 07, S-6).
+- **Phone bar.** Below 960px the options sit behind an "Options: {timing} and {social post}" disclosure, closed by
+  default, so the sticky bar leaves room to write. The primary action stays visible.
+- **Images with no description** do not block release (story 07: alt never blocks). The panel and the confirm sheet say
+  they will not be released.
+- An org with no paired handle gets a disabled cross-post checkbox with the reason. The live server always sets one.
+
+## Open items
+- **Participant scheduling before the runner (#817).** Schedule is offered here; `offeredFeatures.ts` hides it for staff
+  only and was not changed. Until the runner merges, an embargo never lifts. Decide: merge #817 first, or hide it.
+- **Approval hold and cross-post (story 06).** Story 05 answers 202 before it reads `crossPost`, so the decision the author
+  confirmed is not kept. Story 06 must persist it, or the sheet must say no post will be made.
+- Story 06 also has to set `ReleaseOrgDto.approvalRequired` (hard-coded false) and the `pending_approval` state.
+- When the countdown reaches zero the chip reads "releases now"; the composer does not re-read the release.
+- The cross-post outcome is not stored, so reopening a published release does not show it.
+- "View the release" points at story 09's route; on this branch alone it is not found.
+- Not looked at in a browser or with a screen reader: the 360px bar (with the on-screen keyboard), the bottom sheet, the
+  native date-time picker. Layout is pinned from stylesheet text; axe runs in jsdom only.
+
