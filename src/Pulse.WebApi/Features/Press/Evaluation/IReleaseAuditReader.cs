@@ -79,6 +79,13 @@ public static class ReleaseAuditKinds
     /// <summary>An embargo was cancelled.</summary>
     public const string EmbargoCancelled = "cancelled";
 
+    /// <summary>
+    /// The embargo came due and the runner's publish was refused; the release went back to draft. Read by the evaluation
+    /// service itself from the funnel's <c>content_schedule_failed</c>, never by an <see cref="IReleaseAuditReader"/>, so it
+    /// survives story 06 replacing the reader.
+    /// </summary>
+    public const string EmbargoRefused = "refused";
+
     /// <summary>Approval was requested.</summary>
     public const string ApprovalRequested = "requested";
 

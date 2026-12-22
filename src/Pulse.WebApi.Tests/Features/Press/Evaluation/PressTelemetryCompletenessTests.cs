@@ -36,7 +36,7 @@ public sealed class PressTelemetryCompletenessTests
     private static readonly string[] Driven =
     [
         PressActionEvents.CreateDraft, PressActionEvents.Autosave, PressActionEvents.SetEmbargo, PressActionEvents.CancelEmbargo,
-        PressActionEvents.Publish, PressActionEvents.Revise,
+        PressActionEvents.Publish, PressActionEvents.Revise, PressActionEvents.PublishWithCrossPost, PressActionEvents.EmbargoRefused,
     ];
 
     private static readonly string[] SkippedForStory06 =
@@ -162,6 +162,45 @@ public sealed class PressTelemetryCompletenessTests
         revised.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", revised.Errors));
         AssertDeclared(PressActionEvents.Revise, events);
         AssertActorShape(events, world, OrgMate, draft.Id);
+    }
+
+    [Fact]
+    public async Task ACrossPostPublish_EmitsPressReleaseAndTheCrossPostOutcome_NowAndOnEmbargo()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var now = await world.CreateAsync();
+
+        var (published, nowEvents) = await CapturingAsync(world, () => WithPublisher(world, p => p.PublishAsync(
+            OrgMate, Guid.Parse(now.Id), new ReleasePublishRequest { Confirmed = true, Version = now.Version, CrossPost = new() })));
+        published.Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        AssertDeclared(PressActionEvents.PublishWithCrossPost, nowEvents);
+        AssertActorShape(nowEvents, world, OrgMate, now.Id);
+
+        // The same action released by ONE real F05 runner tick.
+        var embargoed = await world.CreateAsync();
+        await ReleaseCrossPostAndRefusalTests.ScheduleAsync(world, embargoed, FunnelHarness.ScenarioStart.AddMinutes(10), crossPost: true);
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 20);
+        var (_, runnerEvents) = await CapturingAsync(world, () => ReleaseCrossPostAndRefusalTests.Runner(world).RunTickAsync());
+        AssertDeclared(PressActionEvents.PublishWithCrossPost, runnerEvents);
+        AssertActorShape(runnerEvents, world, Author, embargoed.Id);
+    }
+
+    [Fact]
+    public async Task ARefusedRunnerPublish_EmitsExactlyTheFunnelsContentScheduleFailed_AndNoPressEvent()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.CreateAsync();
+        await ReleaseCrossPostAndRefusalTests.ScheduleAsync(world, draft, FunnelHarness.ScenarioStart.AddMinutes(10), crossPost: true);
+        world.Press.Funnel.Gates.Add(new TestGate(ContentPublishGateDecision.Hold("Awaiting approval.")));
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 20);
+
+        var (_, events) = await CapturingAsync(world, () => ReleaseCrossPostAndRefusalTests.Runner(world).RunTickAsync());
+        world.Press.Funnel.Gates.Clear();
+
+        AssertDeclared(PressActionEvents.EmbargoRefused, events);
+        AssertActorShape(events, world, Author, draft.Id);
     }
 
     [Fact(Skip = Story06Skip)]

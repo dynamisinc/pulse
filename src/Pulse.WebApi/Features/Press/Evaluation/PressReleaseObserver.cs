@@ -11,7 +11,8 @@ using Pulse.WebApi.Features.Press.Kind;
 
 /// <summary>
 /// The world-reaction event (press-room story 12, #748; PRS-022): an F04 <see cref="IContentPublishedObserver"/> that, once a
-/// release has published (now, by the embargo runner, or on approval) and its side effects have run, raises one
+/// release has published (now, by the embargo runner, or on approval) and its side effects have run, records the paired
+/// post's outcome (<c>press_crosspost_outcome</c>, when a cross-post was asked for or made) and raises one
 /// <see cref="ReleasePublishedEvent"/> to every registered <see cref="IReleaseReactionHook"/>. E8 and E10 attach there; the
 /// default hook is the no-op story 01 ships, so E8 is not a prerequisite.
 /// </summary>
@@ -26,8 +27,9 @@ using Pulse.WebApi.Features.Press.Kind;
 /// </para>
 /// <para>
 /// <b>Isolation (XC-001).</b> It acts only when the ambient, server-resolved scope is the item's exercise (fail closed
-/// otherwise); its one read (the publish event, for the acting human) goes through the request's scoped context and the
-/// central exercise filter. That read is limited to the press channel and to the funnel's two publish types, which
+/// otherwise); its reads (the publish event, for the acting human and the cross-post request; the outlet's paired persona)
+/// and its one write (the outcome event, stamped with the item's exercise) go through the request's scoped context, the
+/// central exercise filter and the write guard. That read is limited to the press channel and to the funnel's two publish types, which
 /// <c>POST /api/telemetry</c> refuses from every client (<c>ServerOwnedTelemetryEventTypes</c>), so the human it finds was
 /// written by the funnel. The item is the funnel's tracked instance: it is only read.
 /// </para>
@@ -42,6 +44,8 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
     private readonly IExerciseContext _exerciseContext;
     private readonly PulseDbContext _dbContext;
     private readonly ILogger<PressReleaseObserver> _logger;
+    private readonly IPairedSocialPoster? _pairedPoster;
+    private readonly TimeProvider _time;
 
     /// <summary>How long one hook may run before the observer stops waiting for it.</summary>
     public static readonly TimeSpan DefaultHookTimeout = TimeSpan.FromSeconds(5);
@@ -51,11 +55,18 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
     /// <param name="exerciseContext">The ambient, server-resolved exercise scope.</param>
     /// <param name="dbContext">The request's exercise-scoped unit of work (read only here).</param>
     /// <param name="logger">Diagnostics (ids only, never content).</param>
+    /// <param name="pairedPoster">
+    /// The funnel's paired poster, if one is registered (the funnel takes it the same optional way). Only its presence is
+    /// read: none registered is the funnel's "no paired poster" skip.
+    /// </param>
+    /// <param name="timeProvider">The server clock for the cross-post outcome event's wall time.</param>
     public PressReleaseObserver(
         IEnumerable<IReleaseReactionHook> hooks,
         IExerciseContext exerciseContext,
         PulseDbContext dbContext,
-        ILogger<PressReleaseObserver> logger)
+        ILogger<PressReleaseObserver> logger,
+        IPairedSocialPoster? pairedPoster = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(hooks);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -65,6 +76,8 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         _exerciseContext = exerciseContext;
         _dbContext = dbContext;
         _logger = logger;
+        _pairedPoster = pairedPoster;
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>The per-hook timeout in effect; tests shorten it.</summary>
@@ -91,6 +104,7 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         }
 
         ReleasePublishedEvent published;
+        PublishFacts? facts;
         try
         {
             if (_exerciseContext.CurrentExerciseId is not { } ambient || ambient == Guid.Empty || ambient != item.ExerciseId)
@@ -99,7 +113,8 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
                 return;
             }
 
-            if (await BuildAsync(item) is not { } built)
+            (var built, facts) = await BuildAsync(item);
+            if (built is null)
             {
                 LogUnreadable(item.Id);
                 return;
@@ -115,11 +130,115 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         }
 #pragma warning restore CA1031
 
+        await RecordCrossPostOutcomeAsync(item, published, facts);
+
         foreach (var hook in _hooks)
         {
             await RunHookAsync(hook, published);
         }
     }
+
+    /// <summary>
+    /// Story 12 (Tom, 12/22): records what became of the paired Social post as one <c>press_crosspost_outcome</c>, so the
+    /// evaluator read model shows the same signal whether the release published now (where story 05's response says
+    /// <c>pairedPost.status</c>) or on embargo (where nobody is watching and the runner only logs it). Best effort: a fault is
+    /// logged and never reaches the publish or the hooks.
+    /// </summary>
+    /// <remarks>
+    /// The funnel's <see cref="PublishSideEffectsOutcome"/> carries no side-effect result, so the outcome is read from the
+    /// facts the funnel leaves, right after its side effects ran, in the same unit of work: <c>posted</c> when the item now
+    /// carries a <see cref="ContentItem.PairedPostId"/>; otherwise, when the publish asked for one (<c>press_release</c>
+    /// <c>payload.crossPost</c>), <c>skipped</c> when no poster is registered or the outlet has no usable paired persona (the
+    /// poster's documented null case), and <c>failed</c> when the poster was there to post and did not. The reasons are the
+    /// funnel's own warning strings, so they match story 05's response word for word. Nothing is recorded when no cross-post
+    /// was asked for, or when it is unknown and none was made (a staff publish's <c>content_published</c> does not say).
+    /// </remarks>
+    private async Task RecordCrossPostOutcomeAsync(ContentItem item, ReleasePublishedEvent published, PublishFacts? facts)
+    {
+        try
+        {
+            if (Classify(item.PairedPostId, facts?.CrossPostRequested) is not { } decided)
+            {
+                return;
+            }
+
+            var (outcome, reason) = decided;
+            if (outcome != ReleaseCrossPostOutcomes.Posted)
+            {
+                if (_pairedPoster is null)
+                {
+                    reason = ContentPublishService.NoPairedPosterMessage;
+                    outcome = ReleaseCrossPostOutcomes.Skipped;
+                }
+                else if (!await HasUsablePairedPersonaAsync(item))
+                {
+                    reason = ContentPublishService.NoPairedPersonaMessage;
+                    outcome = ReleaseCrossPostOutcomes.Skipped;
+                }
+            }
+
+            // Never flush someone else's pending write: the funnel's side effects saved or discarded theirs, so anything still
+            // pending here is not ours to commit.
+            if (_dbContext.ChangeTracker.HasChanges())
+            {
+                LogCrossPostNotRecorded(item.Id);
+                return;
+            }
+
+            var caller = new ContentCaller
+            {
+                Origin = facts?.Origin ?? ChannelVocabulary.OriginController,
+                ActingHumanId = published.ActingHumanId,
+                InjectId = facts?.InjectId,
+            };
+            var time = new ContentEventTime(_time.GetUtcNow(), published.PublishedScenarioTime, facts?.TimeZone ?? "UTC");
+            var row = PressTelemetry.ForCrossPostOutcome(
+                new PressEventTarget(item.ExerciseId, item.Id, published.OrgPersonaId), outcome, reason, item.PairedPostId, caller, time);
+            _dbContext.TelemetryEvents.Add(row);
+            try
+            {
+                await _dbContext.SaveChangesAsync(CancellationToken.None);
+            }
+            catch
+            {
+                _dbContext.Entry(row).State = EntityState.Detached;
+                throw;
+            }
+        }
+#pragma warning disable CA1031 // The publish has committed; recording its cross-post outcome is best effort.
+        catch (Exception ex)
+        {
+            LogCrossPostFailed(ex, item.Id);
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>
+    /// The outcome before the skip checks: <c>posted</c> when a paired post exists; <c>failed</c> (pending the skip checks)
+    /// when one was asked for and none exists; null when there is nothing to record.
+    /// </summary>
+    /// <param name="pairedPostId">The item's paired post after the side effects ran.</param>
+    /// <param name="requested">Whether the publish asked for a cross-post, or null when unknown.</param>
+    /// <returns>The provisional outcome and reason, or null.</returns>
+    internal static (string Outcome, string? Reason)? Classify(Guid? pairedPostId, bool? requested) =>
+        pairedPostId is not null ? (ReleaseCrossPostOutcomes.Posted, null)
+        : requested == true ? (ReleaseCrossPostOutcomes.Failed, ContentPublishService.PairedPostFailedMessage)
+        : null;
+
+    /// <summary>
+    /// Whether the item's outlet has a paired persona in the item's exercise: the paired poster's own condition for making a
+    /// post at all (it returns null, the funnel's "no paired Social account" skip, otherwise).
+    /// </summary>
+    private Task<bool> HasUsablePairedPersonaAsync(ContentItem item) =>
+        _dbContext.Outlets
+            .AsNoTracking()
+            .Where(outlet => outlet.Id == item.OutletId && outlet.ExerciseId == item.ExerciseId && outlet.PairedPersonaId != null)
+            .Join(
+                _dbContext.Personas.Where(persona => persona.ExerciseId == item.ExerciseId),
+                outlet => outlet.PairedPersonaId!.Value,
+                persona => persona.Id,
+                (outlet, persona) => persona.Id)
+            .AnyAsync(CancellationToken.None);
 
     /// <summary>
     /// Runs one hook under <see cref="HookTimeout"/>. The hook's token is cancelled at the timeout, and the wait is abandoned
@@ -164,14 +283,17 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
 #pragma warning restore CA1031
     }
 
-    /// <summary>The event for <paramref name="item"/>, or null when its payload no longer reads as a release.</summary>
-    private async Task<ReleasePublishedEvent?> BuildAsync(ContentItem item)
+    /// <summary>
+    /// The event for <paramref name="item"/> (null when its payload no longer reads as a release) and the facts of the
+    /// funnel's publish event (null when it cannot be read).
+    /// </summary>
+    private async Task<(ReleasePublishedEvent? Event, PublishFacts? Facts)> BuildAsync(ContentItem item)
     {
         var stored = ReleasePayloadReader.TryParseObject(item.PayloadJson);
         var release = stored is null ? null : ReleasePayloadReader.Read(stored, fromStore: true, []);
         if (release is null || item.PublishedScenarioTime is not { } publishedAt)
         {
-            return null;
+            return (null, null);
         }
 
         // The human behind THIS publish: the funnel's publish event (press_release for a participant, content_published for
@@ -185,21 +307,36 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
                 && e.Target!.EntityId == itemId
                 && (e.EventType == ContentTelemetry.PressRelease || e.EventType == ChannelTelemetryEventTypes.ContentPublished))
             .OrderByDescending(e => e.WallClockTime)
-            .Select(e => e.Actor.ActingHumanId)
+            .Select(e => new { e.Actor.ActingHumanId, e.Origin, e.InjectId, e.TimeZone, e.Payload })
             .FirstOrDefaultAsync(CancellationToken.None);
 
-        return new ReleasePublishedEvent(
+        var facts = publisher is null
+            ? null
+            : new PublishFacts(
+                ContentOriginOf(publisher.Origin),
+                Guid.TryParse(publisher.InjectId, out var injectId) ? injectId : null,
+                publisher.TimeZone,
+                TelemetryReleaseAuditReader.ReadBool(TelemetryReleaseAuditReader.TryParse(publisher.Payload), "crossPost"));
+
+        var published = new ReleasePublishedEvent(
             item.Id,
             release.OrgPersonaId,
             item.OutletId,
             publishedAt,
-            string.IsNullOrEmpty(publisher) ? item.ActingHumanId : publisher)
+            string.IsNullOrEmpty(publisher?.ActingHumanId) ? item.ActingHumanId : publisher.ActingHumanId)
         {
             Headline = item.Headline,
             DocumentPresent = release.DocumentMediaId is not null,
             CrossPosted = item.PairedPostId is not null,
         };
+        return (published, facts);
     }
+
+    /// <summary>The content origin behind a publish event's v0 <c>origin</c> (the inverse of the funnel's mapping: null is a controller).</summary>
+    private static string ContentOriginOf(string? telemetryOrigin) =>
+        telemetryOrigin is ChannelVocabulary.OriginParticipant or ChannelVocabulary.OriginEngine or ChannelVocabulary.OriginInject
+            ? telemetryOrigin
+            : ChannelVocabulary.OriginController;
 
     [LoggerMessage(
         EventId = 7480,
@@ -230,4 +367,32 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         Level = LogLevel.Error,
         Message = "Release reaction hook {Hook} timed out for item {ItemId} after {Seconds} s; the publish itself was committed.")]
     private partial void LogHookTimedOut(string hook, Guid itemId, double seconds);
+
+    [LoggerMessage(
+        EventId = 7485,
+        Level = LogLevel.Error,
+        Message = "The cross-post outcome for release {ItemId} could not be recorded; the publish itself was committed.")]
+    private partial void LogCrossPostFailed(Exception exception, Guid itemId);
+
+    [LoggerMessage(
+        EventId = 7486,
+        Level = LogLevel.Warning,
+        Message = "The cross-post outcome for release {ItemId} was not recorded: the unit of work had pending changes that are not the observer's.")]
+    private partial void LogCrossPostNotRecorded(Guid itemId);
+
+    /// <summary>What the funnel's publish event says about the call behind it.</summary>
+    private sealed record PublishFacts(string Origin, Guid? InjectId, string TimeZone, bool? CrossPostRequested);
+}
+
+/// <summary>The <c>press_crosspost_outcome</c> <c>payload.outcome</c> literals (story 12; staff-only).</summary>
+public static class ReleaseCrossPostOutcomes
+{
+    /// <summary>The paired Social post was made.</summary>
+    public const string Posted = "posted";
+
+    /// <summary>No post was attempted: no paired poster, or the outlet has no usable paired Social account.</summary>
+    public const string Skipped = "skipped";
+
+    /// <summary>The post was attempted and could not be made; the release published without it.</summary>
+    public const string Failed = "failed";
 }

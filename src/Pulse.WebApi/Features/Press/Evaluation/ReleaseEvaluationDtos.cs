@@ -276,7 +276,7 @@ public sealed class ReleaseRevisionDiffDto
 /// <summary>One embargo event.</summary>
 public sealed class ReleaseEmbargoEventDto
 {
-    /// <summary><c>set</c> | <c>cancelled</c>.</summary>
+    /// <summary><c>set</c> | <c>cancelled</c> | <c>refused</c> (the runner's publish at the embargo time was refused).</summary>
     [JsonPropertyName("kind")]
     public required string Kind { get; init; }
 
@@ -295,6 +295,13 @@ public sealed class ReleaseEmbargoEventDto
     /// <summary>How many approvers a cancel notified, when known.</summary>
     [JsonPropertyName("approversNotified")]
     public required int? ApproversNotified { get; init; }
+
+    /// <summary>
+    /// Why the runner's publish was refused (the funnel's staff-only <c>lastError</c> text), for a <c>refused</c> entry;
+    /// otherwise null. Staff-only: never on a participant or author surface (XC-002).
+    /// </summary>
+    [JsonPropertyName("reason")]
+    public required string? Reason { get; init; }
 }
 
 /// <summary>One approval event (story 06).</summary>
@@ -339,6 +346,17 @@ public sealed class ReleaseCrossPostDecisionDto
     /// <summary>Whether a paired Social post exists.</summary>
     [JsonPropertyName("posted")]
     public required bool Posted { get; init; }
+
+    /// <summary>
+    /// What became of the cross-post at publish (<c>press_crosspost_outcome</c>): <c>posted</c> | <c>skipped</c> |
+    /// <c>failed</c>, the same for publish-now and the embargo runner; null when none was asked for, or none is recorded.
+    /// </summary>
+    [JsonPropertyName("outcome")]
+    public required string? Outcome { get; init; }
+
+    /// <summary>The funnel's staff-facing reason for a skip or failure; null when posted or unknown.</summary>
+    [JsonPropertyName("reason")]
+    public required string? Reason { get; init; }
 }
 
 /// <summary>One human behind the org handle and what they did to the release (COR-018).</summary>

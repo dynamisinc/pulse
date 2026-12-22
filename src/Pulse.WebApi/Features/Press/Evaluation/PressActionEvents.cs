@@ -22,8 +22,20 @@ public static class PressActionEvents
     /// <summary>Cancel an embargo (story 05, unschedule).</summary>
     public const string CancelEmbargo = "cancel_embargo";
 
-    /// <summary>Publish now (story 05), or the embargo releasing it (F05 runner).</summary>
+    /// <summary>Publish now (story 05), or the embargo releasing it (F05 runner), with no cross-post asked for.</summary>
     public const string Publish = "publish";
+
+    /// <summary>
+    /// A publish (now, or the embargo releasing it) that asked for a cross-post: the funnel's <c>press_release</c> plus story
+    /// 12's <c>press_crosspost_outcome</c> (posted, skipped or failed), on both paths.
+    /// </summary>
+    public const string PublishWithCrossPost = "publish_with_cross_post";
+
+    /// <summary>
+    /// The embargo came due and the runner's publish was refused (F05): the release goes back to draft. Only the funnel's
+    /// <c>content_schedule_failed</c>; no <c>press_*</c> event.
+    /// </summary>
+    public const string EmbargoRefused = "embargo_refused";
 
     /// <summary>Revise a published release as an update (story 05).</summary>
     public const string Revise = "revise";
@@ -51,6 +63,8 @@ public static class PressActionEvents
             [SetEmbargo] = [ContentTelemetry.ContentScheduled, ChannelTelemetryEventTypes.PressEmbargoSet],
             [CancelEmbargo] = [ContentTelemetry.ContentScheduled, ChannelTelemetryEventTypes.PressEmbargoCancelled],
             [Publish] = [ContentTelemetry.PressRelease],
+            [PublishWithCrossPost] = [ContentTelemetry.PressRelease, PressTelemetry.CrossPostOutcomeEventType],
+            [EmbargoRefused] = [ChannelTelemetryEventTypes.ContentScheduleFailed],
             [Revise] = [ChannelTelemetryEventTypes.ContentRevised],
             [Autosave] = [],
             [RequestApproval] = [ChannelTelemetryEventTypes.PressApprovalRequested],

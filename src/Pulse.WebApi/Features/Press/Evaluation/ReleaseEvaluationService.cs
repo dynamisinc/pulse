@@ -34,6 +34,10 @@ public sealed class ReleaseEvaluationService
     private static readonly string[] PublishEventTypes =
         [ContentTelemetry.PressRelease, ChannelTelemetryEventTypes.ContentPublished];
 
+    /// <summary>The server events read beside the publish: the cross-post outcome, and the funnel's refused runner publish.</summary>
+    private static readonly string[] SignalEventTypes =
+        [PressTelemetry.CrossPostOutcomeEventType, ChannelTelemetryEventTypes.ContentScheduleFailed];
+
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly IReleaseAuditReader _audit;
@@ -206,6 +210,14 @@ public sealed class ReleaseEvaluationService
             .Select(e => new PublishEvent(e.EventType, e.Target!.EntityId!, e.Actor.ActingHumanId, e.Payload, e.WallClockTime))
             .ToListAsync(cancellationToken);
 
+        var signals = await _dbContext.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.Channel == PressTelemetry.Channel
+                && SignalEventTypes.Contains(e.EventType)
+                && idStrings.Contains(e.Target!.EntityId!))
+            .Select(e => new SignalEvent(e.EventType, e.Target!.EntityId!, e.Actor.ActingHumanId, e.Payload, e.ScenarioTime, e.WallClockTime))
+            .ToListAsync(cancellationToken);
+
         // Counted in memory: one short id per view, and no GROUP BY over the owned Target columns to depend on.
         var viewTargets = await _dbContext.TelemetryEvents
             .AsNoTracking()
@@ -221,6 +233,7 @@ public sealed class ReleaseEvaluationService
             .Concat(revisions.Select(r => r.ActingHumanId))
             .Concat(publishEvents.Select(e => e.ActingHumanId))
             .Concat(audit.Values.SelectMany(t => t.Embargo.Select(e => e.ActingHumanId)))
+            .Concat(signals.Select(e => e.ActingHumanId))
             .Concat(audit.Values.SelectMany(t => t.Approvals.SelectMany(a => new[] { a.ActingHumanId, a.ApproverHumanId })))
             .Where(h => !string.IsNullOrWhiteSpace(h))
             .Select(h => h!)
@@ -247,7 +260,11 @@ public sealed class ReleaseEvaluationService
                 .GroupBy(target => Guid.Parse(target))
                 .ToDictionary(g => g.Key, g => g.Count()),
             audit,
-            names);
+            names,
+            signals
+                .Where(e => Guid.TryParse(e.EntityId, out _))
+                .GroupBy(e => Guid.Parse(e.EntityId))
+                .ToDictionary(g => g.Key, g => g.OrderBy(e => e.WallClockTime).ToList()));
     }
 
     private static ReleaseEvaluationDto Project(ContentItem item, ReleaseFacts facts)
@@ -265,15 +282,9 @@ public sealed class ReleaseEvaluationService
         var firstAttachment = FirstAttachment(item, revisions);
         var approvalLatency = trail.Approvals.LastOrDefault(a => a.Kind == ReleaseAuditKinds.ApprovalApproved)?.LatencySec;
         var lastRelease = publishes.LastOrDefault(e => e.EventType == ContentTelemetry.PressRelease);
+        var signals = facts.SignalsOf(item.Id);
 
-        var embargo = trail.Embargo.Select(e => new ReleaseEmbargoEventDto
-        {
-            Kind = e.Kind,
-            ScheduledScenarioTime = e.ScheduledScenarioTime is { } at ? EvaluationInstantDto.Iso(at) : null,
-            At = EvaluationInstantDto.From(e.ScenarioTime, e.WallClock),
-            ActingHumanId = e.ActingHumanId,
-            ApproversNotified = e.ApproversNotified,
-        }).ToList();
+        var embargo = Embargo(trail, signals);
         var approvals = trail.Approvals.Select(a => new ReleaseApprovalEventDto
         {
             Kind = a.Kind,
@@ -304,7 +315,7 @@ public sealed class ReleaseEvaluationService
             Revisions = Entries(revisions),
             Embargo = embargo,
             Approvals = approvals,
-            CrossPost = CrossPost(item, lastRelease),
+            CrossPost = CrossPost(item, lastRelease, signals),
             Attribution = Attribution(item, revisions, publishes, trail, facts.Names),
             Views = new ReleaseViewsDto { SessionViews = facts.Views.GetValueOrDefault(item.Id) },
             JoinKeys = JoinKeys(item, orgPersonaId, published, approvalLatency),
@@ -351,11 +362,54 @@ public sealed class ReleaseEvaluationService
         return null;
     }
 
-    private static ReleaseCrossPostDecisionDto CrossPost(ContentItem item, PublishEvent? lastRelease) => new()
+    private static ReleaseCrossPostDecisionDto CrossPost(ContentItem item, PublishEvent? lastRelease, List<SignalEvent> signals)
     {
-        Requested = TelemetryReleaseAuditReader.ReadBool(TelemetryReleaseAuditReader.TryParse(lastRelease?.Payload), "crossPost"),
-        Posted = item.PairedPostId is not null,
-    };
+        var outcome = TelemetryReleaseAuditReader.TryParse(
+            signals.LastOrDefault(e => e.EventType == PressTelemetry.CrossPostOutcomeEventType)?.Payload);
+        return new()
+        {
+            Requested = TelemetryReleaseAuditReader.ReadBool(TelemetryReleaseAuditReader.TryParse(lastRelease?.Payload), "crossPost"),
+            Posted = item.PairedPostId is not null,
+            Outcome = TelemetryReleaseAuditReader.ReadString(outcome, "outcome"),
+            Reason = TelemetryReleaseAuditReader.ReadString(outcome, "reason"),
+        };
+    }
+
+    /// <summary>
+    /// The embargo trail: the audit seam's set/cancel entries, plus a <c>refused</c> entry for each funnel
+    /// <c>content_schedule_failed</c> (the embargo came due and the runner's publish was refused; no <c>press_*</c> event is
+    /// emitted for it). A refused entry carries the time of the last embargo set before it and the funnel's staff-only reason.
+    /// </summary>
+    private static List<ReleaseEmbargoEventDto> Embargo(ReleaseAuditTrail trail, List<SignalEvent> signals)
+    {
+        var entries = trail.Embargo
+            .Select(e => (e.WallClock, Dto: new ReleaseEmbargoEventDto
+            {
+                Kind = e.Kind,
+                ScheduledScenarioTime = e.ScheduledScenarioTime is { } at ? EvaluationInstantDto.Iso(at) : null,
+                At = EvaluationInstantDto.From(e.ScenarioTime, e.WallClock),
+                ActingHumanId = e.ActingHumanId,
+                ApproversNotified = e.ApproversNotified,
+                Reason = null,
+            }))
+            .ToList();
+
+        foreach (var refused in signals.Where(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed))
+        {
+            var due = trail.Embargo.LastOrDefault(e => e.Kind == ReleaseAuditKinds.EmbargoSet && e.WallClock <= refused.WallClockTime);
+            entries.Add((refused.WallClockTime, new ReleaseEmbargoEventDto
+            {
+                Kind = ReleaseAuditKinds.EmbargoRefused,
+                ScheduledScenarioTime = due?.ScheduledScenarioTime is { } at ? EvaluationInstantDto.Iso(at) : null,
+                At = EvaluationInstantDto.From(refused.ScenarioTime, refused.WallClockTime),
+                ActingHumanId = refused.ActingHumanId,
+                ApproversNotified = null,
+                Reason = TelemetryReleaseAuditReader.ReadString(TelemetryReleaseAuditReader.TryParse(refused.Payload), "error"),
+            }));
+        }
+
+        return entries.OrderBy(e => e.WallClock).Select(e => e.Dto).ToList();
+    }
 
     private static ReleaseJoinKeysDto JoinKeys(
         ContentItem item, string? orgPersonaId, (DateTimeOffset Scenario, DateTimeOffset Wall)? published, double? approvalLatency) => new()
@@ -428,14 +482,21 @@ public sealed class ReleaseEvaluationService
 
     private sealed record PublishEvent(string EventType, string EntityId, string? ActingHumanId, string? Payload, DateTimeOffset WallClockTime);
 
+    private sealed record SignalEvent(
+        string EventType, string EntityId, string? ActingHumanId, string? Payload, DateTimeOffset ScenarioTime, DateTimeOffset WallClockTime);
+
     private sealed record ReleaseFacts(
         Dictionary<Guid, List<ContentItemRevision>> Revisions,
         Dictionary<Guid, List<PublishEvent>> Publishes,
         Dictionary<Guid, int> Views,
         IReadOnlyDictionary<Guid, ReleaseAuditTrail> Audit,
-        IReadOnlyDictionary<string, string?> Names)
+        IReadOnlyDictionary<string, string?> Names,
+        Dictionary<Guid, List<SignalEvent>> Signals)
     {
-        public static ReleaseFacts Empty { get; } = new([], [], [], new Dictionary<Guid, ReleaseAuditTrail>(), new Dictionary<string, string?>());
+        public static ReleaseFacts Empty { get; } =
+            new([], [], [], new Dictionary<Guid, ReleaseAuditTrail>(), new Dictionary<string, string?>(), []);
+
+        public List<SignalEvent> SignalsOf(Guid id) => Signals.TryGetValue(id, out var list) ? list : [];
 
         public List<ContentItemRevision> RevisionsOf(Guid id) => Revisions.TryGetValue(id, out var list) ? list : [];
 
