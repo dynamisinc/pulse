@@ -149,6 +149,13 @@ public sealed record ReleaseAuthorDto
 /// <c>POST /api/press/releases</c> and <c>PUT /api/press/releases/{id}</c> (story 04). No exercise id, no origin, no
 /// acting human: the server takes all three from the session (COR-001, COR-018).
 /// </summary>
+/// <remarks>
+/// <b>A PUT is a full replace of the composer's fields.</b> Send every field every time: a null <c>contact</c> clears the
+/// contact block, a missing <c>documentMediaId</c> detaches the document, and an image not listed in <c>images</c> /
+/// <c>imageMediaIds</c> is removed. Fields the composer does not own are carried forward from the stored release and are
+/// not part of this record: <c>boilerplate</c>, <c>crossPost</c>, the org (<c>orgPersonaId</c> may be omitted on a PUT but
+/// never changes) and the outlet. On a create, a null <c>contact</c> is prefilled from the org's letterhead.
+/// </remarks>
 public sealed record ReleaseWriteRequest
 {
     /// <summary>The organization persona to release as (checked by <see cref="IReleaseOrgResolver.CanReleaseAsync"/>).</summary>
@@ -175,11 +182,34 @@ public sealed record ReleaseWriteRequest
     [JsonPropertyName("documentMediaId")]
     public string? DocumentMediaId { get; init; }
 
-    /// <summary>The attached image media ids, in order.</summary>
+    /// <summary>
+    /// Image media ids ALREADY attached to the release, in order; each keeps its stored alt text. A new image must arrive
+    /// in <see cref="Images"/> with its alt text (NFR-001); an unattached id here is a 400.
+    /// </summary>
     [JsonPropertyName("imageMediaIds")]
     public IReadOnlyList<string> ImageMediaIds { get; init; } = [];
+
+    /// <summary>
+    /// The attached images with their alt text, in order (story 04, additive): the composer's channel for images. Every
+    /// NEW image needs non-empty alt text (else 400); an already-attached image with blank alt keeps its stored alt. Listed
+    /// before any <see cref="ImageMediaIds"/> entry.
+    /// </summary>
+    [JsonPropertyName("images")]
+    public IReadOnlyList<ReleaseImageWriteDto> Images { get; init; } = [];
 
     /// <summary>The version a PUT edits (0 on create).</summary>
     [JsonPropertyName("version")]
     public int Version { get; init; }
+}
+
+/// <summary>One image on a <see cref="ReleaseWriteRequest"/>: an uploaded image's media id and its alt text (NFR-001).</summary>
+public sealed record ReleaseImageWriteDto
+{
+    /// <summary>The image media id (the human's own upload, or an image already on the release).</summary>
+    [JsonPropertyName("mediaId")]
+    public string? MediaId { get; init; }
+
+    /// <summary>The alt text. Required for a new image; plain text, sanitized by the funnel.</summary>
+    [JsonPropertyName("alt")]
+    public string? Alt { get; init; }
 }

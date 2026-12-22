@@ -130,10 +130,12 @@ public class ChannelSeamContractTests
     [Fact]
     public void PublishService_DeclaresTheFrozenFunnelMembers()
     {
+        // UpdateDraftAsync and SoftDeleteAsync have two overloads each: press-room story 04 added the opt-in
+        // DraftUpdateOptions and SoftDeleteOptions ones.
         typeof(IContentPublishService).GetMethods().Select(m => m.Name).Should().BeEquivalentTo(
         [
-            "CreateDraftAsync", "UpdateDraftAsync", "PublishAsync", "ScheduleAsync", "UnscheduleAsync",
-            "RetractAsync", "RestoreAsync", "ReviseAsync", "SoftDeleteAsync",
+            "CreateDraftAsync", "UpdateDraftAsync", "UpdateDraftAsync", "PublishAsync", "ScheduleAsync", "UnscheduleAsync",
+            "RetractAsync", "RestoreAsync", "ReviseAsync", "SoftDeleteAsync", "SoftDeleteAsync",
         ]);
     }
 

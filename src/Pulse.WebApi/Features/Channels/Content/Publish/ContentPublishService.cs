@@ -227,8 +227,17 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
+    public Task<ContentPublishResult> UpdateDraftAsync(
+        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        UpdateDraftAsync(id, request, caller, options: null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<ContentPublishResult> UpdateDraftAsync(
-        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
+        Guid id,
+        ContentWriteRequest request,
+        ContentCaller caller,
+        DraftUpdateOptions? options,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         caller = NormalizeCaller(caller);
@@ -263,14 +272,36 @@ public sealed partial class ContentPublishService : IContentPublishService
             outletId = outlet.Id;
         }
 
-        var prepared = await PrepareAsync(request, descriptor, caller, item, item.Status, exerciseId, cancellationToken);
+        // Press-room story 04 (opt-in): an org-mate may keep media another human already attached.
+        IReadOnlySet<Guid>? attachedMedia = null;
+        if (options?.AcceptAttachedMedia == true)
+        {
+            var attached = await _db.ContentItemMedia
+                .AsNoTracking()
+                .Where(row => row.ContentItemId == item.Id)
+                .Select(row => row.MediaAssetId)
+                .ToListAsync(cancellationToken);
+            attachedMedia = attached.ToHashSet();
+        }
+
+        var prepared = await PrepareAsync(
+            request, descriptor, caller, item, item.Status, exerciseId, cancellationToken, attachedMedia);
         if (prepared.Errors.Count > 0)
         {
             return Invalid([.. prepared.Errors]);
         }
 
+        // Press-room story 04 (opt-in; null options keep the original behaviour): an unchanged save writes nothing.
+        if (options?.SkipUnchanged == true && await IsUnchangedAsync(item, outletId, prepared.Fields!, cancellationToken))
+        {
+            return await OkAsync(item, warnings: null);
+        }
+
         var time = await ClockAsync(exerciseId, cancellationToken);
-        await AddRevisionAsync(item, ChannelVocabulary.RevisionEdit, note: null, visible: false, caller, time, cancellationToken);
+        if (!await CoalescesEditAsync(item, caller, time, options?.EditCoalescingWindow, cancellationToken))
+        {
+            await AddRevisionAsync(item, ChannelVocabulary.RevisionEdit, note: null, visible: false, caller, time, cancellationToken);
+        }
 
         // The permalink is free to move until the item is first published (FC-1: immutable once published).
         if (item.PublishedScenarioTime is null
@@ -636,7 +667,12 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
-    public async Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default)
+    public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        SoftDeleteAsync(id, caller, options: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<ContentPublishResult> SoftDeleteAsync(
+        Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default)
     {
         caller = NormalizeCaller(caller);
 
@@ -647,6 +683,18 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         var item = load.Item!;
+
+        // Press-room story 04 (opt-in): the caller's read may be stale; the precondition is re-checked on the tracked item,
+        // and the save below still fails on the concurrency token if the item changes after this check.
+        if (options?.RequireStatus is { } requiredStatus && !string.Equals(item.Status, requiredStatus, StringComparison.Ordinal))
+        {
+            return await ConflictAsync(item, ContentTransitions.IllegalMessage(DeleteAction, item.Status));
+        }
+
+        if (options?.ExpectedVersion is { } expectedVersion && expectedVersion != item.Version)
+        {
+            return await ConflictAsync(item, StaleVersionMessage);
+        }
         var wasPublished = item.Status == ChannelVocabulary.StatusPublished;
         var time = await ClockAsync(load.ExerciseId, cancellationToken);
 

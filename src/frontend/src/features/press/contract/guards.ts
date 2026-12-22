@@ -15,7 +15,10 @@
  * `isReleaseContentDto` is the participant permalink read: an FC-3
  * `ChannelContentDto` of kind `release` with a participant-safe payload.
  *
- * The write request is produced by the client, so it has no guard.
+ * The write request is produced by the client, so it has no guard; its one
+ * image entry does (`isReleaseImageWriteDto`), so the composer can check an
+ * image carries alt text before it is sent (story 04: a new image without alt
+ * text is a 400).
  *
  * World: both. No React, no MUI.
  */
@@ -35,6 +38,7 @@ import type {
   ReleaseContactDto,
   ReleaseCrossPostDto,
   ReleaseDocumentDto,
+  ReleaseImageWriteDto,
   ReleaseLastEditedByDto,
   ReleaseLetterheadDto,
   ReleaseOrgDto,
@@ -201,6 +205,12 @@ export function isReleaseAuthorDto(value: unknown): value is ReleaseAuthorDto {
     isCount(c.version) &&
     isArrayOf(c.revisions, isContentRevisionDto)
   )
+}
+
+/** One write-request image: a media id and NON-BLANK alt text (NFR-001). */
+export function isReleaseImageWriteDto(value: unknown): value is ReleaseImageWriteDto {
+  const c = asRecord(value)
+  return !!c && isNonEmptyString(c.mediaId) && typeof c.alt === 'string' && c.alt.trim().length > 0
 }
 
 /** `GET /api/press/orgs`: an array of orgs. */
