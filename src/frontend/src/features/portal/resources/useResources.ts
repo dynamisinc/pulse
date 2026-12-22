@@ -5,9 +5,15 @@
  * (exercise-portal story 15). The exercise id keys the cache only (XC-001).
  *
  * A planner can hide a resource at any time and nothing pushes that here, so
- * every mount and every window focus re-reads, and a CACHED copy is never shown before that read
- * answers (`isFetchedAfterMount`): it stays `loading` until then, and a failed
- * re-read is `error`, not the old content.
+ * the shelf re-reads on every mount, when the tab becomes visible again
+ * (React Query's focus signal is `visibilitychange`, so moving between windows
+ * that stay visible does not count) and when the connection returns. All three
+ * are `'always'`: the app's 60 s `staleTime` would otherwise skip them.
+ *
+ * A CACHED copy is never shown before the mount's read answers
+ * (`isFetchedAfterMount`): it is `loading` until then, or `error` if that read
+ * cannot start because the browser is offline (React Query pauses it, and
+ * resumes it on reconnect). A failed re-read is `error`, not the old content.
  *
  * World: participant. No UI.
  */
@@ -34,7 +40,7 @@ export interface UseResourceResult {
 }
 
 function statusOf(query: UseQueryResult<{ readonly status: 'found' | 'not-found' }>): ResourceReadStatus {
-  if (!query.isFetchedAfterMount) return 'loading'
+  if (!query.isFetchedAfterMount) return query.fetchStatus === 'paused' ? 'error' : 'loading'
   if (query.isError || query.data === undefined) return query.isFetching ? 'loading' : 'error'
   return query.data.status === 'found' ? 'ready' : 'not-found'
 }
@@ -45,7 +51,8 @@ export function useResources(): UseResourcesResult {
     queryKey: ['portal', exerciseId, 'resources', 'shelf'],
     queryFn: ({ signal }) => fetchResources(signal),
     refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   })
   const status = statusOf(query)
   return {
@@ -61,7 +68,8 @@ export function useResource(id: string): UseResourceResult {
     queryKey: ['portal', exerciseId, 'resources', 'shelf', id],
     queryFn: ({ signal }) => fetchResource(id, signal),
     refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   })
   const status = statusOf(query)
   return {

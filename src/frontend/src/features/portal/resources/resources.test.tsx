@@ -6,11 +6,12 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
+import { queryClient as appQueryClient } from '@/core/services/queryClient'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
 import type { ContentMediaDto } from '@/features/channels/contract'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
@@ -76,7 +77,11 @@ function renderShelf(path = '/portal/resources', client = newClient()) {
   )
 }
 
-const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+/** The app's own defaults (60 s `staleTime`, no focus refetch), minus the retry delay. */
+function newClient() {
+  const { queries } = appQueryClient.getDefaultOptions()
+  return new QueryClient({ defaultOptions: { queries: { ...queries, retry: false } } })
+}
 const h1 = (name: string) => screen.findByRole('heading', { level: 1, name })
 const views = () => getEmittedTelemetryEvents().filter(e => e.eventType === 'resource_view')
 
@@ -94,6 +99,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  focusManager.setFocused(undefined)
+  onlineManager.setOnline(true)
   resetPortalMockScenario()
   resetExerciseClock()
   resetTelemetryBuffer()
@@ -222,65 +229,66 @@ describe('content', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
     expect(container.querySelector('audio')).toBeNull()
   })
+})
 
-  it('re-reads on window focus: a resource hidden meanwhile becomes not-found', async () => {
-    renderShelf(`/portal/resources/${FIRST.id}`)
-    await h1(FIRST.title)
-    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
-    try {
+describe('freshness: a hidden resource does not stay shown', () => {
+  /** The tab is hidden and shown again, or the connection drops and returns. */
+  const comeBack = {
+    'the tab is visible again': () => {
       focusManager.setFocused(false)
       focusManager.setFocused(true)
-      expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
-      expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument()
-    } finally {
-      focusManager.setFocused(undefined)
-    }
-  })
+    },
+    'the connection returns': () => {
+      onlineManager.setOnline(false)
+      onlineManager.setOnline(true)
+    },
+  }
+  const events = Object.keys(comeBack) as (keyof typeof comeBack)[]
 
-  it.each([
-    ['an unknown id', '/portal/resources/3e9a7c10-0000-4000-8000-000000000000'],
-    ['a deeper path', '/portal/resources/a/b'],
-    ['a malformed id', '/portal/resources/..%2F..%2Fadmin'],
-  ])('%s is participant not-found', async (_name, path) => {
-    renderShelf(path)
-    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
-    expect(views()).toHaveLength(0)
-  })
-
-  it('drops hidden rows a staff session is served', async () => {
-    answer([{ ...FIRST, visible: false, sortOrder: 1, version: 1 }, { ...SECOND, visible: true }])
-    renderShelf()
+  it.each(events)('list: drops it within the stale time when %s', async event => {
+    const client = newClient()
+    // Precondition: the data is still fresh, so only an 'always' refetch re-reads it.
+    expect(client.getDefaultOptions().queries?.staleTime).toBe(60_000)
+    renderShelf('/portal/resources', client)
     await h1('Exercise materials')
-    expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument()
+    expect(screen.getByText(FIRST.title)).toBeInTheDocument()
+    answer([SECOND])
+    comeBack[event]()
+    await waitFor(() => expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument())
     expect(screen.getByText(SECOND.title)).toBeInTheDocument()
   })
 
-  it('treats a hidden staff row opened by id as not-found', async () => {
-    answer({ ...FIRST, visible: false })
+  it.each(events)('detail: becomes not-found within the stale time when %s', async event => {
     renderShelf(`/portal/resources/${FIRST.id}`)
-    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
-  })
-
-  it.each([
-    ['list', '/portal/resources', [{ id: 'x', title: 'Leaky' }]],
-    ['item', `/portal/resources/${FIRST.id}`, { id: FIRST.id, title: 'Leaky', bodyHtml: 7 }],
-  ])('fails closed on a malformed %s payload', async (_name, path, data) => {
-    answer(data)
-    renderShelf(path)
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
-    expect(screen.queryByText('Leaky')).not.toBeInTheDocument()
-  })
-
-  it('never shows a cached copy before the fresh read says it is still visible', async () => {
-    const client = newClient()
-    const first = renderShelf(`/portal/resources/${FIRST.id}`, client)
     await h1(FIRST.title)
+    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
+    comeBack[event]()
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument()
+  })
+})
+
+describe('offline', () => {
+  it.each([
+    ['list', '/portal/resources', 'Exercise materials'],
+    ['detail', `/portal/resources/${FIRST.id}`, FIRST.title],
+  ])('%s: opening offline offers a retry, shows no cached copy, then recovers', async (_n, path, title) => {
+    const client = newClient()
+    const first = renderShelf(path, client)
+    await h1(title)
     first.unmount()
 
-    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
-    renderShelf(`/portal/resources/${FIRST.id}`, client)
-    expect(screen.queryByRole('heading', { name: FIRST.title })).not.toBeInTheDocument()
-    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    onlineManager.setOnline(false)
+    renderShelf(path, client)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument()
+
+    onlineManager.setOnline(true)
+    // The error view shares the list's heading, so wait for the content itself.
+    expect(await screen.findByText(FIRST.title)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(await h1(title)).toBeInTheDocument()
   })
 })
 

@@ -26,5 +26,12 @@ exercise green, an "EXERCISE MATERIALS" badge; not the portal skin, not COBRA, n
    <footer><ResourcesLink hasResources={portal.hasResources} placement="footer" /></footer>
    ```
 
+## Freshness
+
+Nothing pushes a hide to the shelf. It re-reads on every mount, when the tab becomes visible again
+(`visibilitychange`, not every window focus) and when the connection returns. A resource hidden
+while the tab stays visible remains on screen until one of those. Opening the shelf offline shows
+the error state with "Try again", never a cached copy.
+
 A disabled `portal` channel is `ChannelNotFound` from the channel route guard; an empty shelf is
 `ChannelNotFound` from this page.

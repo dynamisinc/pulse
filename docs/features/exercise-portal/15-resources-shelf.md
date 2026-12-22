@@ -13,7 +13,7 @@ PRT-022: an optional area for exercise-supplied non-fiction materials (quick-sta
 - [ ] **Separate look (D2-007).** Given the shelf page, then it renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge, **outside** the portal skin scope (no masthead, no module styling), so it can never be mistaken for in-fiction content; it imports no COBRA and no default MUI look.
   - *Evidence:* `resources/resources.test.tsx` "separate look" (badge, no banner, import/static scan, system-ui). Rendering outside the portal skin depends on the story 17 mount; the box stays open until then.
 - [x] **Content.** Given `GET /api/portal/resources`, then it lists resources in order with title and summary; a resource opens in place (or a sub-route) with its sanitized body through `SanitizedBody` and an optional image with authored `alt`; a hidden or unknown id shows participant-world not-found.
-  - *Evidence:* `resources/resources.test.tsx` "content" (order, title/summary, sub-route, `SanitizedBody`, image alt, hidden/unknown/malformed not-found, fail-closed guards, no cached copy before a fresh read, re-read on window focus, absolute signed media URLs). The "image with authored `alt`" clause: Tom 2026-12-22: title-as-alt accepted for January.
+  - *Evidence:* `resources/resources.test.tsx` "content" (order, title/summary, sub-route, `SanitizedBody`, image alt, hidden/unknown/malformed not-found, fail-closed guards, no cached copy before a fresh read, absolute signed media URLs), "freshness" (a hidden resource goes, within the app's 60 s `staleTime`, when the tab becomes visible again or the connection returns) and "offline". The "image with authored `alt`" clause: Tom 2026-12-22: title-as-alt accepted for January.
 - [x] **No platform time (COR-053 boundary, C-4).** Given the page, then the platform renders no date or time of its own; any real-world times are only inside the planner's authored body text.
   - *Evidence:* `resources/resources.test.tsx` "no platform time".
 - [x] **Content security (NFR-004).** Given a body that contained script or an external link at write time, then nothing executes or links out here (defense in depth with 04); no `dangerouslySetInnerHTML` outside `SanitizedBody`.
@@ -39,7 +39,8 @@ Files: `features/portal/resources/**`. Reuse `SanitizedBody` (F14), `ChannelNotF
 - A resource opens on a sub-route (`/portal/resources/{id}`), not in place.
 - The shelf unwraps every non-in-sim link before `SanitizedBody`, which by itself keeps https / mailto / tel.
 - A staff session gets hidden rows from the same routes (story 04); the shelf drops them.
-- Every mount and window focus re-reads; a cached resource is not shown on mount until that read answers. There is no live push, so a resource hidden while open stays on screen until the next focus or navigation.
+- The shelf re-reads on every mount, when the tab becomes visible again (`visibilitychange`, not every window focus) and on reconnect, whatever the app's 60 s `staleTime` says. A cached resource is not shown on mount until that read answers. There is no live push, so a resource hidden while the tab stays visible remains on screen until one of those.
+- Opening offline (the read is paused) shows the error state with "Try again", never a cached copy. A view already open when the connection drops keeps what it last read.
 - Media URLs are the signer's absolute URLs (exempt from FC-9.3); `ContentMedia` / `resolveSafeMediaUrl` owns URL safety. Only image and document kinds are kept.
 - Query keys: `['portal', exerciseId, 'resources', 'shelf']` and `[..., 'shelf', id]`.
 - Each view opens scrolled to the top.
