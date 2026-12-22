@@ -94,6 +94,12 @@ export interface ExerciseLifecycle {
   readonly state: LifecycleState
   /** The states reachable from `state`, in the server's order. Unknown entries are dropped. */
   readonly allowedTransitions: readonly LifecycleState[]
+  /**
+   * `true` when the server says End is turned off for this exercise (#941: a protected showcase
+   * exercise, by server setting). Present only when `true`: absent means unlocked, so an older
+   * server -- or mock data -- reads exactly as before.
+   */
+  readonly endLocked?: true
 }
 
 /**
@@ -165,7 +171,7 @@ function parseReadinessBlocking(data: unknown): LifecycleError | undefined {
  */
 export function parseLifecycle(data: unknown): ExerciseLifecycle {
   const body = data as
-    | { exerciseId?: unknown; state?: unknown; allowedTransitions?: unknown }
+    | { exerciseId?: unknown; state?: unknown; allowedTransitions?: unknown; endLocked?: unknown }
     | null
     | undefined
   if (!isLifecycleState(body?.state)) {
@@ -177,9 +183,12 @@ export function parseLifecycle(data: unknown): ExerciseLifecycle {
   const exerciseId = typeof body.exerciseId === 'string' && body.exerciseId.length > 0
     ? body.exerciseId
     : undefined
-  return exerciseId === undefined
+  const parsed: ExerciseLifecycle = exerciseId === undefined
     ? { state: body.state, allowedTransitions: allowed }
     : { exerciseId, state: body.state, allowedTransitions: allowed }
+  // #941: only a literal `true` locks End. Anything else (absent, false, a string) is unlocked --
+  // the server still refuses a locked End itself, so this only decides how End is SHOWN.
+  return body.endLocked === true ? { ...parsed, endLocked: true } : parsed
 }
 
 // -----------------------------------------------------------------------------
