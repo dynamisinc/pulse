@@ -20,10 +20,10 @@ believable as these notes (COR-020).
 ## Stories
 | # | Story | Requirement(s) | Status | Issue |
 |---|-------|----------------|--------|-------|
-| 01 | Persona templates (create/edit/clone/archive, voice notes) + persona archive | COR-020 | In Progress | #53 |
+| 01 | Persona templates (create/edit/clone/archive, voice notes) + persona archive | COR-020 | Complete (PR #965) | #53 |
 | 02 | Casts & one-action seeding with derived state | COR-021 | Complete (PR #980) | #54 |
 | 03 | Mid-exercise persona creation (≤60s) (A4; #55 is the surviving owner of COR-022, and #18 was closed as its duplicate; also covers persona-operation/05) | COR-022 | Complete (PR #956) | #55 |
-| 04 | Pre-exercise backdated post history | COR-023 | In Progress | #56 |
+| 04 | Pre-exercise backdated post history | COR-023 | Complete (PR #982) | #56 |
 | 05 | Bundled avatar library + upload | COR-024 | Complete (PR #973) | #57 |
 | 06 | Content pack upload and apply (pulse.demopack.v1) (A4, Tier-2) | COR-020, COR-021, COR-023, COR-024 | Not Started | #582 |
 | 07 | Engine cast toggle ("Include in AI cast"; bound personas leave the cast) | COR-021, XC-002, XC-004 | Complete (PR #978) | #971 |

@@ -1,6 +1,6 @@
 # Story: Pre-exercise backdated post history
 
-**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** In Progress
+**Feature:** Persona management & cast libraries  ·  **Epic:** E1  ·  **Phase:** 1  ·  **Status:** Complete (PR #982)
 **Requirements:** COR-023 (COR-053)  ·  **Design decisions:** none  ·  **Issue:** #56
 
 ## Context
