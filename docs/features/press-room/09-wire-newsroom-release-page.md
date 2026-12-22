@@ -38,12 +38,12 @@ RTL per page and state (live add, retract, embargoed-author, tombstone); axe swe
 
 ## Implementation notes (build, 12/22)
 
-**Where it lives.** `features/press/wire/**` (wire, live list, rows, held arrivals), `newsroom/**`, `release/**` (page, attachment block, revision markers, tombstone, author preview), `skin/**` (final `wire-room` tokens and `ext.press`), `shared/**` (frame, letterhead, states, outlet helpers, the author scheduled-list hook, one stylesheet), `mocks/{publicFixtures,pressPublicMock}.ts`. Shared-file edits are additive: `routeTable.ts`, `routes.tsx`, `index.ts`, `mocks/index.ts`, `PressChannel.tsx`. `App.tsx`, the staff registry and `Program.cs` are untouched.
+**Where it lives.** `features/press/wire/**` (wire, live list, rows, held arrivals), `newsroom/**`, `release/**` (page, attachment block, revision markers, tombstone, author preview), `skin/**` (final `wire-room` tokens and `ext.press`), `shared/**` (frame, letterhead, states, outlet helpers, the author scheduled-list hook, one stylesheet), `mocks/{publicFixtures,pressPublicMock,installPressPublicMock}.ts`. Shared-file edits are additive: `routeTable.ts`, `routes.tsx`, `index.ts`, `mocks/index.ts`, `PressChannel.tsx`. `App.tsx`, the staff registry and `Program.cs` are untouched.
 
 **Data.** The public reads are foundation F06/F15 (`useOutlets('press')`, `useContentList`, `useContentItem`); press adds no public route and sends no exercise id. The author fallback reads story 04's `GET /api/press/releases?state=scheduled`, only for a person `GET /api/press/orgs` says may release, and re-reads it on a press publish, retraction or reconnect. Story 05 (not merged at `b6e7f14d`) is what makes a release `scheduled`; no story 05 route is called here.
 
 **Decisions and deviations.**
-- **Mock.** The channels mock holds no press releases and is foundation-owned, so `pressPublicMock` adds a request interceptor that swaps the adapter for press public GETs only, when `USE_MOCK_PRESS` is on. A live build never installs it.
+- **Mock.** The channels mock holds no press releases and is foundation-owned, so `pressPublicMock` adds a request interceptor that swaps the adapter for press public GETs only, when `USE_MOCK_PRESS` is on. The adapter and its fixtures are a dynamic import, so a live build neither installs nor bundles them.
 - **Registration** stays story 07's side-effect import of `features/press` (the story text names `registerPress()`; there is no such function and none is needed).
 - **Corrections.** A participant `correction` revision shows as "Corrected {time}" beside the AC's "Updated". `silent_rewrite` shows nothing: markers come from `revisions[]` only, and the dateline is never given `updatedScenarioTime`.
 - **Additions not spelled out in an AC:** a "New release" link (wire and newsroom, press officers only), "Open the release sheet" on the author's row and preview, "Older releases" paging, and the org filter kept in `?org=`.
@@ -65,3 +65,12 @@ RTL per page and state (live add, retract, embargoed-author, tombstone); axe swe
 - **W-2** The scheduled list is re-read only for a publish or retraction of a listed release, and on reconnect.
 - **W-3** Mock scenario `harborOnly` (the server over-returns another org's embargo) pins the client-side org filter.
 - **S-1** A newsroom slugged `compose` is not listed. **S-3** The PDF link says it opens in a new tab; an unsafe URL is never a link. **S-4** An embargo lifting under the preview goes to the published page through the loading state. **S-6** "Older releases" announces a failure and offers a retry; the mock honours `cursor` / `limit` (20 per page).
+
+## Review fold (cold review and browser check, 12/22)
+
+- **W-1** The live region counts only releases that entered THIS list (`useListArrivals`), so another org's publish is silent on a newsroom or an `?org=` wire.
+- **W-2** "Show N new releases" moves focus to the first revealed headline, without scrolling.
+- **S-1** A failed re-read at embargo lift shows the error state with "Try again". **S-2** A member sees loading, not the not-found, while the scheduled list is in flight; non-members get the identical not-found.
+- **S-3** A frame during an in-flight scheduled read queues one follow-up read.
+- **S-4** The public mock is out of the live bundle (checked with a `VITE_USE_MOCK_DATA=false` build). `pressMock` and its `fixtures.ts` (stories 07 and 08) are still imported statically and still ship; left alone because story 08 shares them.
+- The pill sits above the shell's bottom banner (`--pulse-chrome-bottom`). Pinned from the stylesheet, not looked at in a browser.
