@@ -146,7 +146,15 @@ export function useWeatherSummary(
     return connection.subscribe(ALERTS_CHANGED, schedule)
   }, [enabled, connection, schedule])
 
+  // Drop at once on the first retraction; the rest of the same flush is covered by that read
+  // (their frames arrived before it was sent), so a batch of N costs one reset, not N.
+  const droppedRef = useRef(false)
   const drop = useCallback(() => {
+    if (droppedRef.current) return
+    droppedRef.current = true
+    queueMicrotask(() => {
+      droppedRef.current = false
+    })
     void queryClient.resetQueries({ queryKey, exact: true })
   }, [queryClient, queryKey])
 

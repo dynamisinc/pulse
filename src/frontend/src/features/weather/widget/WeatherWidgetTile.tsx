@@ -17,9 +17,9 @@
  * pending", never "active". A pending `top` also shows the site panel's "PENDING" with its clock
  * icon; there is no countdown (`top` carries no effective time).
  *
- * FAIL CLOSED. Nothing renders unless the summary is confirmed and well formed (see the hook): no
- * spinner, no error box. `standard` only: once shown, an empty live region stays while the tile
- * re-reads, so the replacement content is announced.
+ * FAIL CLOSED. No content renders unless the summary is confirmed and well formed (see the hook):
+ * no spinner, no error box. `standard` only: once shown, an empty live region stays while the tile
+ * re-reads or after a failed read, so the replacement content is announced.
  *
  * STYLE. Skin custom properties with Weather Desk token values as fallbacks, so it works inside
  * any participant skin scope. No COBRA, no MUI, FontAwesome only. World: participant.
@@ -37,7 +37,7 @@ import {
   type UseWeatherSummaryOptions,
   type UseWeatherSummaryResult,
 } from '../hooks/useWeatherSummary'
-import { WEATHER_SITE_PATH } from '../routes/paths'
+import { weatherZonePath } from '../routes/paths'
 import { WEATHER_WIDGET_TEST_IDS as IDS } from './testIds'
 import styles from './WeatherWidgetTile.module.css'
 
@@ -81,8 +81,9 @@ function ForecastFace({ summary, linked }: { summary: WeatherSummaryDto; linked:
         </div>
       )}
       <p className={styles.line} data-testid={IDS.noAlerts}>No active alerts for {zone.name}</p>
+      {/* The zone's own path: `/weather` opens the remembered zone, which may be another. */}
       {linked && (
-        <Link to={WEATHER_SITE_PATH} className={styles.link} data-testid={IDS.link}>
+        <Link to={weatherZonePath(zone.slug)} className={styles.link} data-testid={IDS.link}>
           Weather for {zone.name}
         </Link>
       )}
@@ -138,7 +139,9 @@ export function WeatherWidgetTile({
   const [shown, setShown] = useState(false)
   if (status === 'ready' && !shown) setShown(true)
 
-  const keepRegion = standard && status === 'loading' && shown
+  // Once content has been shown, a re-read or a failed one leaves the empty region in place, so
+  // what comes back is inserted into an existing live region and announced.
+  const keepRegion = standard && shown && (status === 'loading' || status === 'error')
   if (summary === undefined && !keepRegion) return null
 
   const top = summary?.top

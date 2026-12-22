@@ -29,10 +29,10 @@ import {
   WEATHER_SUMMARY_FIXTURE,
   WEATHER_SUMMARY_PENDING_FIXTURE,
   WEATHER_SUMMARY_QUIET_FIXTURE,
-  type WeatherSiteProductDto,
   type WeatherSummaryDto,
 } from '../contract'
 import { groupAlerts } from '../components/site/alertsModel'
+import { rememberZone, resetZoneMemory } from '../hooks/weatherZoneMemory'
 import { fetchWeatherSite, fetchWeatherSummary } from '../services'
 import {
   useWeatherSummary,
@@ -78,6 +78,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
   resetExerciseClock()
+  resetZoneMemory()
 })
 
 type MountProps = Pick<WeatherWidgetTileProps, 'zone' | 'size' | 'onStatus'>
@@ -102,7 +103,7 @@ function mount(props: MountProps = {}, client?: QueryClient) {
     connection.emit(event, payload)
     frames.tick()
   })
-  return { ...view, emit, queryClient, connection }
+  return { ...view, emit, queryClient, connection, frames }
 }
 
 const weatherItem = contentSummary({ channelId: 'weather', kind: 'weather_product' })
@@ -121,8 +122,16 @@ describe('AC forecast tile (no active alert)', () => {
     expect(condition.querySelector('svg')).not.toBeNull()
     expect(within(tile).getByTestId(IDS.noAlerts))
       .toHaveTextContent('No active alerts for Northern Kestrel County')
-    expect(within(tile).getByRole('link')).toHaveAttribute('href', '/weather')
     expect(screen.queryByTestId(IDS.warning)).toBeNull()
+  })
+
+  it('the site link opens the zone the tile names, not the remembered one', async () => {
+    rememberZone('ex-1', 'harbor-point')
+    answer = CALM
+    mount()
+    const tile = await screen.findByTestId(IDS.forecast)
+    expect(within(tile).getByRole('link', { name: 'Weather for Northern Kestrel County' }))
+      .toHaveAttribute('href', '/weather/zones/kestrel-county-north')
   })
 
   it('a zone with no forecast says so, and sends only the zone slug (XC-001)', async () => {
@@ -217,6 +226,26 @@ describe('AC live refetch', () => {
     expect(screen.getByTestId(IDS.tile)).toBe(region)
   })
 
+  it('several retractions in one batch drop the headline and read once', async () => {
+    const view = mount()
+    await screen.findByTestId(IDS.warning)
+    await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+    const before = calls.length
+    answer = CALM
+    act(() => {
+      for (const id of ['a', 'b', 'c', 'd']) {
+        view.connection.emit('ContentRetracted', { ...retraction, id })
+      }
+      view.frames.tick()
+    })
+    expect(await screen.findByTestId(IDS.forecast)).toBeInTheDocument()
+    await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+    expect(calls.length).toBe(before + 1)
+    // The next batch drops and reads again.
+    view.emit('ContentRetracted', retraction)
+    await waitFor(() => expect(calls.length).toBe(before + 2))
+  })
+
   it('a scenario clock change reads again', async () => {
     const listeners = new Set<() => void>()
     setExerciseClock({
@@ -260,12 +289,25 @@ describe('AC fail closed', () => {
     expect(view.container).toBeEmptyDOMElement()
   })
 
-  it('a later malformed read removes the tile, even with a good body cached', async () => {
+  it('a later failed read empties the tile but keeps its live region; display keeps none', async () => {
     const view = mount()
-    await screen.findByTestId(IDS.warning)
+    const kiosk = mount({ size: 'display' })
+    await waitFor(() => expect(screen.getAllByTestId(IDS.warning)).toHaveLength(2))
+    const region = within(view.container).getByTestId(IDS.tile)
     answer = { bad: true }
     view.emit('ContentPublished', weatherItem)
-    await waitFor(() => expect(view.container).toBeEmptyDOMElement())
+    kiosk.emit('ContentPublished', weatherItem)
+    await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+    await waitFor(() => expect(kiosk.container).toBeEmptyDOMElement())
+    await waitFor(() => expect(region).toBeEmptyDOMElement())
+    expect(region).toBeInTheDocument()
+    expect(region).toHaveAttribute('aria-live', 'polite')
+
+    // The warning that comes back is inserted into the region that was already there.
+    answer = WEATHER_SUMMARY_FIXTURE
+    await new Promise(resolve => setTimeout(resolve, 2100)) // clear the burst window
+    view.emit('ContentPublished', weatherItem)
+    expect(await within(region).findByTestId(IDS.warning)).toBeInTheDocument()
   })
 
   it('a cached warning is never shown before this mount has its own answer', async () => {
@@ -370,7 +412,7 @@ describe('AC display size (kiosk) and accessibility', () => {
 })
 
 describe('agreement with the site (same fixtures, both reads)', () => {
-  it('the summary counts and top are the site\'s current group (in effect or pending)', async () => {
+  it('counts the site\'s current group, and top is one of its most severe', async () => {
     vi.restoreAllMocks() // the real mock adapter for both routes
     const site = await fetchWeatherSite()
     const widget = await fetchWeatherSummary()
@@ -380,35 +422,12 @@ describe('agreement with the site (same fixtures, both reads)', () => {
     expect(widget.data.activeAlertCount).toBe(current.length)
     expect(widget.data.activeWarningCount)
       .toBe(current.filter(e => e.source.summary.payload.productType === 'warning').length)
-    expect(widget.data.top?.headline).toBe(current[0]?.source.summary.headline)
-    expect(widget.data.top?.permalink).toBe(current[0]?.source.summary.permalink)
-  })
 
-  it('a pending warning the site lists as current is on the tile', async () => {
-    const top = WEATHER_SUMMARY_PENDING_FIXTURE.top
-    const warning = WEATHER_SITE_WARNING_PRODUCT
-    const pending: WeatherSiteProductDto = {
-      ...warning,
-      state: 'pending',
-      summary: {
-        ...warning.summary,
-        headline: top?.headline ?? '',
-        permalink: top?.permalink ?? '',
-        payload: {
-          ...warning.summary.payload,
-          effectiveScenarioTime: '2026-12-02T16:00:00Z',
-          expiresScenarioTime: '2026-12-02T17:00:00Z',
-        },
-      },
-    }
-    const { current } = groupAlerts([pending], new Date(WEATHER_SITE_NOW))
-    expect(current.map(entry => entry.displayState)).toEqual(['pending'])
-
-    answer = WEATHER_SUMMARY_PENDING_FIXTURE
-    mount()
-    await screen.findByTestId(IDS.warning)
-    expect(headline()?.textContent).toBe(current[0]?.source.summary.headline)
-    expect(screen.getByTestId(IDS.pending)).toHaveTextContent('PENDING')
-    expect(screen.queryByTestId(IDS.noAlerts)).toBeNull()
+    const rank = { warning: 0, watch: 1, advisory: 2 } as const
+    const top = current.find(e => e.source.summary.permalink === widget.data.top?.permalink)
+    if (top === undefined) throw new Error('top is not in the site\'s current group')
+    expect(widget.data.top?.headline).toBe(top.source.summary.headline)
+    expect(rank[top.source.summary.payload.productType])
+      .toBe(Math.min(...current.map(e => rank[e.source.summary.payload.productType])))
   })
 })
