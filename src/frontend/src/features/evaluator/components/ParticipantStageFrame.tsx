@@ -14,11 +14,15 @@
  * composer, no working like/reply buttons, nothing disabled-but-visible).
  * Trending/like counts are derived snapshots and always carry the amber "≈"
  * mark per D6-006 — no derived number pretends to be replayed exactly.
+ *
+ * The channel strip names only offered channels (#936, `core/config/offeredFeatures`): Portal,
+ * the Press wire and the Weather Desk drop out while their channels are switched out.
  */
 
 import { Box, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleCheck, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 import type { StageContent, WorldChannel } from '../types'
 import { cobraTheme } from '@/theme/cobraTheme'
 
@@ -112,17 +116,19 @@ export function ParticipantStageFrame({ stage, activeChannel, showOrigins, size 
           color: '#5a6a76',
         }}
       >
-        <Box
-          sx={{
-            px: 0.875,
-            py: 0.5,
-            color: activeChannel === 'portal' ? '#101b23' : '#5a6a76',
-            fontWeight: activeChannel === 'portal' ? 800 : 600,
-            boxShadow: activeChannel === 'portal' ? 'inset 0 -2px 0 #101b23' : 'none',
-          }}
-        >
-          Fairhaven Today
-        </Box>
+        {isChannelOffered('portal') ? (
+          <Box
+            sx={{
+              px: 0.875,
+              py: 0.5,
+              color: activeChannel === 'portal' ? '#101b23' : '#5a6a76',
+              fontWeight: activeChannel === 'portal' ? 800 : 600,
+              boxShadow: activeChannel === 'portal' ? 'inset 0 -2px 0 #101b23' : 'none',
+            }}
+          >
+            Fairhaven Today
+          </Box>
+        ) : null}
         <Box
           sx={{
             px: 0.875,
@@ -134,8 +140,8 @@ export function ParticipantStageFrame({ stage, activeChannel, showOrigins, size 
         >
           Pulse
         </Box>
-        <Box sx={{ px: 0.875, py: 0.5 }}>The Wire Room</Box>
-        <Box sx={{ px: 0.875, py: 0.5 }}>Weather Desk</Box>
+        {isChannelOffered('press') ? <Box sx={{ px: 0.875, py: 0.5 }}>The Wire Room</Box> : null}
+        {isChannelOffered('weather') ? <Box sx={{ px: 0.875, py: 0.5 }}>Weather Desk</Box> : null}
         <Box sx={{ ml: 'auto', font: `500 ${lg ? 10 : 9.5}px Figtree,sans-serif`, color: '#8a97a1' }}>
           {stage.dateline}
         </Box>

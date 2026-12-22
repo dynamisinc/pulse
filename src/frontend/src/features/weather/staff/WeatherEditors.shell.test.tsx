@@ -28,6 +28,10 @@ import { forecastReadiness } from './model/forecastModel'
 import { productReadiness } from './model/productModel'
 import { blank, weatherOutlet } from './staffTestKit'
 
+// Every switch ON (#936): these tests cover the full UI whatever `offeredFeatures.ts` says today.
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
+
 const access = vi.hoisted(() => ({ canControl: true }))
 vi.mock('@/features/controller/access/useCanControl', () => ({
   useCanControl: () => access.canControl,

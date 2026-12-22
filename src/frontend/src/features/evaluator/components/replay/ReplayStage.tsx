@@ -11,6 +11,7 @@ import { useEvaluatorState } from '../../contexts/EvaluatorStateContext'
 import { useWorldStage } from '../../hooks/useWorldStage'
 import { ParticipantStageFrame } from '../ParticipantStageFrame'
 import { scenarioClock } from '../../services/scenarioTime'
+import { offeredWorldChannel } from '../../offeredWorldChannels'
 
 export function ReplayStage() {
   const { playhead, replayChannel, replayMode, showScenarioAdvancedToast } = useEvaluatorState()
@@ -54,7 +55,7 @@ export function ReplayStage() {
           ⟫ SCENARIO TIME ADVANCED +4 HR — {scenarioClock(playhead)}
         </Box>
       )}
-      <ParticipantStageFrame stage={stage} activeChannel={replayChannel} showOrigins={showOrigins} size="lg" />
+      <ParticipantStageFrame stage={stage} activeChannel={offeredWorldChannel(replayChannel)} showOrigins={showOrigins} size="lg" />
     </Box>
   )
 }

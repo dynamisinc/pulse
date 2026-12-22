@@ -398,6 +398,14 @@ public sealed class RoleMatrixTests
         Probe("POST /api/personas/{personaId:guid}/follow", ParticipantSim);
         Probe("DELETE /api/personas/{personaId:guid}/follow", ParticipantSim);
 
+        // press-room story 04: the participant release author writes. The press participant-session filter runs FIRST
+        // (staff, org admin, read-only → 401/403), then the channel gate (press is off in this world → the bare 404, an
+        // allowed-by-role answer); an org grant is checked by the handler, which the probe never reaches.
+        Probe("POST /api/press/releases", ParticipantSim);
+        Probe("PUT /api/press/releases/{id:guid}", ParticipantSim);
+        Probe("DELETE /api/press/releases/{id:guid}", ParticipantSim);
+        Probe("POST /api/press/documents", ParticipantSim);
+
         return rows;
     }
 }
