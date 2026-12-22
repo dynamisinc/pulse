@@ -13,12 +13,12 @@ and the embargo state must be unmistakable by redundancy (D4-003). Fills the `pu
 - [x] **Sheet line flips (D4-003).** Given an embargo time is set, then the sheet's "FOR IMMEDIATE RELEASE" line becomes "EMBARGOED — HOLD UNTIL {scenario time}"; clearing the time flips it back.
 - [x] **Redundant scheduled state (D4-003).** Given a scheduled release, then an amber "SCHEDULED — releases in 19m" chip (⏱ icon + text + color, never color-only, countdown from the server scenario clock) shows on the composer, and the same story-07 chip is what story 09 uses on the author's wire row and permalink; the countdown stops when the clock is frozen and jumps correctly with COR-051.
 - [x] **Cross-post is explicit (D4-004).** Given the panel, then a checkbox "Also post from @{org handle}" is **unchecked by default**, names the org handle, and when checked renders a live link-card preview (from `crosspost-preview`) with editable post text (≤ 280 code points, headline by default); changing the org (Releasing as) swaps the handle and card.
-- [x] **Exactly one confirmation gate (D4-002).** Given publish or embargo, then **one** confirm sheet restates org, headline, timing ("now" or the embargo time) and cross-post (handle + text or "No social post"); confirming sends `confirmed: true`; there is no second dialog; Escape/cancel returns to the sheet with nothing sent.
+- [x] **Exactly one confirmation gate (D4-002).** Given publish or embargo, then **one** confirm sheet restates org, headline, timing ("now" or the embargo time) and cross-post (handle + text or "No social post"); confirming sends `confirmed: true`; there is no second dialog; Escape/cancel returns to the sheet with nothing sent. *(While approval is required the sheet lists neither timing nor the social post; it says both are decided on approval, because a hold keeps neither. See Open items.)*
 - [x] **Cancel embargo confirms (D4-002).** Given a scheduled release, when "Cancel embargo" is used, then one confirm names that approvers will be notified (when the gate is on) and that a wire audit trace is left; on confirm it returns to draft.
 - [x] **Approval-aware.** Given the org requires approval, then the primary action reads "Submit for approval", the confirm sheet says it is not yet public, and after confirm the composer shows "Pending approval" (state from the author API).
 - [x] **Result and errors.** Given a publish, then the result shows the permalink and, if cross-post was requested, its outcome (posted/skipped/failed) without blocking; 409/validation errors keep the sheet intact with a readable message.
-- [x] **Accessibility (NFR-001, #680).** Confirm sheet is a focus-trapped, labelled dialog returning focus; chip and states announced via `LiveRegionAnnouncer` (polite); keyboard-operable picker; severity-style states carry icon + text.
-- [x] **Mobile-first, two worlds.** Panel works in the sticky bottom bar at 360px (confirm as a bottom sheet); wire-room skin only; no COBRA/default MUI look.
+- [x] **Accessibility (NFR-001, #680).** Confirm sheet is a focus-trapped, labelled dialog returning focus; chip and states announced via `LiveRegionAnnouncer` (polite); keyboard-operable picker; severity-style states carry icon + text. *(Deviation: announced by the composer's own polite region, not `LiveRegionAnnouncer`, which only speaks arrival counts.)*
+- [x] **Mobile-first, two worlds.** Panel works in the sticky bottom bar at 360px (confirm as a bottom sheet); wire-room skin only; no COBRA/default MUI look. *(360px: pinned from the stylesheet; manual browser check pending.)*
 
 ## Out of Scope
 The approval review UI (10); revise after publish (11); retract; media-persona embargo behavior; scheduling UI for staff (F17); notification of approvers beyond the wire.
@@ -63,10 +63,11 @@ now carries it); it behaves the same.
 - An org with no paired handle gets a disabled cross-post checkbox with the reason. The live server always sets one.
 
 ## Open items
-- **Participant scheduling before the runner (#817).** Schedule is offered here; `offeredFeatures.ts` hides it for staff
-  only and was not changed. Until the runner merges, an embargo never lifts. Decide: merge #817 first, or hide it.
-- **Approval hold and cross-post (story 06).** Story 05 answers 202 before it reads `crossPost`, so the decision the author
-  confirmed is not kept. Story 06 must persist it, or the sheet must say no post will be made.
+- **Approval hold drops timing and the social post (story 06).** Story 05 answers 202 before it reads `scenarioTime` or
+  `crossPost`. Story 06 must persist both on the hold and apply them on approval. Until then the sheet and the panel say
+  both are decided on approval.
+- **The cross-post choice is not kept on the draft.** `ReleaseWriteRequest` has no field for it, so the checkbox starts
+  unchecked and the post text is lost on reload.
 - Story 06 also has to set `ReleaseOrgDto.approvalRequired` (hard-coded false) and the `pending_approval` state.
 - When the countdown reaches zero the chip reads "releases now"; the composer does not re-read the release.
 - The cross-post outcome is not stored, so reopening a published release does not show it.
@@ -74,3 +75,18 @@ now carries it); it behaves the same.
 - Not looked at in a browser or with a screen reader: the 360px bar (with the on-screen keyboard), the bottom sheet, the
   native date-time picker. Layout is pinned from stylesheet text; axe runs in jsdom only.
 
+## Merge order
+
+This panel calls story 05's routes, so story 08 merges after 05, and 05 merges after #817 (the scheduled-publish runner).
+That order settles participant scheduling: an embargo can only be set once something will lift it. `offeredFeatures.ts`
+is not changed.
+
+## Gate 1 fold (12/22)
+
+- The approval confirm sheet no longer lists timing or the social post. A held release resets the timing choice.
+- After "Cancel embargo" focus lands on the draft's primary action.
+- The handle shown and restated is the preview's once it has loaded; a preview with no handle warns that the post will be
+  skipped. The preview has its own query-key root.
+- A repeated (DST) hour takes the earliest pass not already gone when the value was entered.
+- Story 05's known 400 messages are said in the wire's words. The mock refuses cross-post text over 280 code points and can
+  answer 429 (`setPublishMockRateLimit`).
