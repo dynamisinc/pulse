@@ -100,8 +100,8 @@ interface Pending {
   readonly headlineOnly: boolean
 }
 
-/** `unconfirmed`: the release is out, but the wire never said what happened to the post. */
-type PostOutcome = PairedPostStatus | 'unconfirmed' | null
+/** `unconfirmed*`: the verb landed, but the wire never said what happened to the post. */
+type PostOutcome = PairedPostStatus | 'unconfirmed' | 'unconfirmed_scheduled' | null
 
 interface Outcome {
   readonly pairedPost: PostOutcome
@@ -170,7 +170,9 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const onScreen = [fields, autosaveState, release, timing, local, crossPost, postText]
   if (failure !== null) {
     if (failure.seen === null) setFailure({ text: failure.text, seen: onScreen })
-    else if (failure.seen.some((value, at) => !Object.is(value, onScreen[at]))) setFailure(null)
+    // "May or may not have gone out" stays until the release is read again (see `open`).
+    else if (failure.text !== UNCONFIRMED_PROBLEM
+      && failure.seen.some((value, at) => !Object.is(value, onScreen[at]))) setFailure(null)
   }
   const problem = failure?.text ?? null
 
@@ -234,12 +236,31 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     return { release: result.release, held: result.heldImageCount }
   }
 
+  /**
+   * After a lost answer: read the release before anything else is offered. False when it
+   * cannot be read, or has moved on (published, scheduled, or written by someone else).
+   */
+  const stillAsSent = async (): Promise<boolean> => {
+    if (release === null) return true
+    const current = await fetchRelease(release.id).catch(() => null)
+    if (current === null) {
+      fail(UNCONFIRMED_PROBLEM)
+      return false
+    }
+    if (current.version === release.version) return true
+    if (isEditableState(current.state)) reportConflict(current)
+    else adopt(current)
+    fail(CHANGED_PROBLEM)
+    return false
+  }
+
   const open = async (kind: ActionKind, opener: HTMLElement) => {
     if (busyRef.current) return
     busyRef.current = true
-    setFailure(null)
     setOpening(true)
     try {
+      if (problem === UNCONFIRMED_PROBLEM && !await stillAsSent()) return
+      setFailure(null)
       const saved = await savedCopy()
       if (saved === null) return
       const copy = saved.release
@@ -301,6 +322,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     extra: { held: boolean, pairedPost: PostOutcome },
   ) => {
     focusResult.current = true
+    setFailure(null)
     adopt(next)
     setOutcome({
       pairedPost: extra.pairedPost,
@@ -317,7 +339,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       setTiming('now')
       announce('Submitted for approval. Pending approval. It is not public yet.')
     } else if (action.kind === 'schedule') {
-      const unsure = extra.pairedPost === 'unconfirmed' ? ` ${post ?? ''}` : ''
+      const unsure = extra.pairedPost === 'unconfirmed_scheduled' ? ` ${post ?? ''}` : ''
       announce(`Scheduled. Embargoed until ${describe(action.embargoIso ?? '')}.${unsure}`)
     } else {
       announce(`Released to the wire. ${post ?? ''}`.trim())
@@ -342,7 +364,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     )
     if (landed) {
       const asked = !held && action.post !== null
-      succeed(action, current, { held, pairedPost: asked ? 'unconfirmed' : null })
+      const unsure = action.kind === 'schedule' ? 'unconfirmed_scheduled' : 'unconfirmed'
+      succeed(action, current, { held, pairedPost: asked ? unsure : null })
     } else {
       fail(inFlight ? UNCONFIRMED_PROBLEM : NOT_SENT_PROBLEM)
     }

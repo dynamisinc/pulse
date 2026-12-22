@@ -145,6 +145,52 @@ describe('nothing is released while a file is uploading', () => {
     await waitFor(() => expect(primary().getAttribute('aria-disabled')).toBe('false'))
   })
 
+  it('stays blocked between the files of one pick', async () => {
+    mount()
+    await headlineAndSave()
+    const png = (name: string) => new File([new Uint8Array(10)], name, { type: 'image/png' })
+    await userEvent.upload(screen.getByTestId('image-input'), [png('one.png'), png('two.png')])
+    const first = image.finish
+    await act(async () => first())
+    await waitFor(() => expect(image.finish).not.toBe(first))
+    expectBlocked()
+    await act(async () => image.finish())
+    await waitFor(() => expect(primary().getAttribute('aria-disabled')).toBe('false'))
+  })
+
+  it.each(['pdf', 'image'] as const)(
+    'a %s upload settling before the locked sheet re-renders changes nothing',
+    async kind => {
+      const { gate } = holdDocuments()
+      let context: ComposerSlotContext | undefined
+      mount(next => { context = next })
+      await headlineAndSave()
+      gate.holding = true
+      await userEvent.upload(
+        screen.getByTestId(`${kind}-input`),
+        kind === 'pdf'
+          ? pdf('late.pdf')
+          : new File([new Uint8Array(10)], 'late.png', { type: 'image/png' }),
+      )
+      // One act: no commit happens between the publish landing and the upload settling.
+      await act(async () => {
+        context?.adoptRelease({
+          ...MOCK_PUBLISHED_RELEASE_AUTHOR,
+          id: context.release?.id ?? '',
+          headline: 'Shelters open',
+        })
+        if (kind === 'pdf') gate.finish()
+        else image.finish()
+        await new Promise(resolve => setTimeout(resolve, 100))
+      })
+      expect(screen.queryByTestId('attachment-chip')).toBeNull()
+      expect(screen.queryByRole('list', { name: 'Images' })).toBeNull()
+      const leave = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(leave)
+      expect(leave.defaultPrevented).toBe(false)
+    },
+  )
+
   it('refuses at confirm when an upload started after the sheet opened', async () => {
     const { gate, post } = holdDocuments()
     mount()

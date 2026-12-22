@@ -116,8 +116,14 @@ export interface UseReleaseAutosaveResult {
   /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
   takeTheirs(): ReleaseAuthorDto | null
   adoptRelease(release: ReleaseAuthorDto): void
-  /** A publish verb answered 409: pause in `conflict` with the server's copy (story 08). */
-  reportConflict(current: ReleaseAuthorDto, fields: DraftFields): void
+  /**
+   * A publish verb answered 409: pause in `conflict` with the server's copy (story 08).
+   * `differs`: the sheet is not their copy, so it holds text the server does not have, even
+   * when every edit had been saved before they wrote over it.
+   */
+  reportConflict(current: ReleaseAuthorDto, fields: DraftFields, differs: boolean): void
+  /** Read NOW (not at the last render): false once a locked release has been adopted. */
+  isOpenForEdit(): boolean
 }
 
 export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseReleaseAutosaveResult {
@@ -431,11 +437,16 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     setRelease(next)
   }, [])
 
-  const reportConflict = useCallback((current: ReleaseAuthorDto, fields: DraftFields) => {
+  const reportConflict = useCallback((
+    current: ReleaseAuthorDto,
+    fields: DraftFields,
+    differs: boolean,
+  ) => {
     clearTimer()
     fieldsRef.current = fields
+    // Nothing writes during a conflict; `keepMine` / `takeTheirs` settle this.
+    dirtyRef.current = dirtyRef.current || differs
     setConflict(current)
-    // Unsaved only if there are edits the server does not hold (the flush may have saved all).
     setUnsaved(dirtyRef.current)
     setState('conflict')
   }, [clearTimer, setState])
@@ -494,9 +505,10 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     takeTheirs,
     adoptRelease,
     reportConflict,
+    isOpenForEdit,
   }), [
     state, savedAt, release, unsaved, note, conflict, markDirty, flush, retry, creating, lockedOrg,
     keepMine, reloadConflict,
-    takeTheirs, adoptRelease, reportConflict,
+    takeTheirs, adoptRelease, reportConflict, isOpenForEdit,
   ])
 }

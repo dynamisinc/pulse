@@ -72,13 +72,15 @@ export interface ReleaseSheetProps {
   readonly documentsAvailable: boolean
   /** An attach area started or finished uploading. */
   readonly onUploading?: (owner: UploadOwner, busy: boolean) => void
+  /** Asked when an upload settles: has the release locked since the last render? */
+  readonly isLocked?: () => boolean
 }
 
 export function ReleaseSheet(props: ReleaseSheetProps) {
   const {
     org, fields, locked, bodyKey, initialBodyHtml, headlineOnlyNote, blockedReason,
     onHeadline, onDateline, onBody, onContact, onDocument, onImages, onBlurSave, onAnnounce,
-    documentsAvailable, embargoTime = null, onUploading,
+    documentsAvailable, embargoTime = null, onUploading, isLocked,
   } = props
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone)
@@ -213,6 +215,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
             onAnnounce={onAnnounce}
             disabled={locked}
             onBusyChange={busy => onUploading?.('pdf', busy)}
+            isLocked={isLocked}
           />
         )
         : null}
@@ -222,6 +225,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         onAnnounce={onAnnounce}
         disabled={locked}
         onBusyChange={busy => onUploading?.('image', busy)}
+        isLocked={isLocked}
       />
 
       {headlineOnlyNote !== null

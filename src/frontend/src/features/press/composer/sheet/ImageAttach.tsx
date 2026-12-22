@@ -36,12 +36,14 @@ export interface ImageAttachProps {
   readonly disabled?: boolean
   /** True from the first upload of a pick until the last one settles. */
   readonly onBusyChange?: (busy: boolean) => void
+  /** The synchronous lock: `disabled` only catches up with the next commit. */
+  readonly isLocked?: () => boolean
 }
 
 export const ALT_MAX_LENGTH = 500
 
 export function ImageAttach({
-  images, onChange, onAnnounce, disabled = false, onBusyChange,
+  images, onChange, onAnnounce, disabled = false, onBusyChange, isLocked,
 }: ImageAttachProps) {
   const upload = useMediaUpload()
   const narrow = useCssMediaQuery('(max-width: 639px)')
@@ -54,7 +56,9 @@ export function ImageAttach({
   // Read while and after uploads run, which outlives the render that started them.
   const disabledRef = useRef(disabled)
   const busyRef = useRef(onBusyChange)
+  const lockedRef = useRef(isLocked)
   useEffect(() => {
+    lockedRef.current = isLocked
     imagesRef.current = images
     disabledRef.current = disabled
     busyRef.current = onBusyChange
@@ -83,7 +87,7 @@ export function ImageAttach({
       try {
         const asset = await upload.start(file)
         // The sheet locked while this was in flight: it changes nothing.
-        if (disabledRef.current) break
+        if (disabledRef.current || lockedRef.current?.() === true) break
         const next: SheetImage = {
           mediaId: asset.id,
           url: asset.url,

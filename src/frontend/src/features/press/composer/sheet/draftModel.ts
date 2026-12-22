@@ -239,7 +239,8 @@ export function describeChanges(
   if (mine.dateline.trim() !== other.dateline.trim()) changed.push('dateline')
   if (!sameContact(effectiveContactOrNull(mine, org), effectiveContactOrNull(other, org))) changed.push('contact')
   if ((mine.document?.mediaId ?? null) !== (other.document?.mediaId ?? null)) changed.push('attachment')
-  const ids = (f: DraftFields) => f.images.map(i => i.mediaId).join(',')
+  // Alt text is typed work too: a rewritten description is a change.
+  const ids = (f: DraftFields) => JSON.stringify(f.images.map(i => [i.mediaId, i.alt.trim()]))
   if (ids(mine) !== ids(other)) changed.push('images')
   return changed
 }

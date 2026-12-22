@@ -600,21 +600,98 @@ describe('refusals keep the sheet intact', () => {
     await openConfirm('Submit for approval')
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
     await screen.findByTestId('conflict-prompt')
-    // The server holds everything typed here, so leaving loses nothing and asks nothing.
+    // Everything typed here was saved, but they wrote over it: it now exists only on this sheet.
     const leave = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(leave)
-    expect(leave.defaultPrevented).toBe(false)
-    fireEvent.change(headline(), { target: { value: MOCK_RETURNED_RELEASE_AUTHOR.headline + '!' } })
-    const again = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(again)
-    expect(again.defaultPrevented).toBe(true)
-    fireEvent.change(headline(), { target: { value: MOCK_RETURNED_RELEASE_AUTHOR.headline } })
+    expect(leave.defaultPrevented).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
     await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved at/))
     // The problem was about the conflict; resolving it clears the message.
     expect(screen.queryByTestId('publish-problem')).toBeNull()
     const { data } = await api.get<{ headline: string }>(url, { adapter: pressMockAdapter })
     expect(data.headline).toBe(MOCK_RETURNED_RELEASE_AUTHOR.headline)
+  })
+
+  it('409 where their copy IS the sheet: nothing to lose, so no warning', async () => {
+    const id = MOCK_RETURNED_RELEASE_AUTHOR.id
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    // A second tab saves exactly what this sheet holds.
+    await api.put(
+      `/press/releases/${id}`,
+      { version: MOCK_RETURNED_RELEASE_AUTHOR.version },
+      { adapter: pressMockAdapter },
+    )
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByTestId('conflict-prompt')
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(false)
+  })
+
+  it('keeps "may or may not" through edits and saves, until the release is read again', async () => {
+    await publishAndFail(new AxiosError('Network Error'))
+    const get = vi.spyOn(api, 'get')
+    fireEvent.change(headline(), { target: { value: 'Edited after' } })
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved/))
+    expect(problem()).toMatch(/may or may not have gone out/)
+    get.mockRejectedValueOnce(new AxiosError('Network Error'))
+    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(problem()).toMatch(/may or may not have gone out/)
+    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
+    await screen.findByRole('dialog')
+    expect(screen.queryByTestId('publish-problem')).toBeNull()
+  })
+
+  it('a schedule found landed: does not send the PIO to post by hand', async () => {
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real(url, body, config)
+      if (url.endsWith('/schedule')) throw new AxiosError('Network Error')
+      return response
+    })
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    fireEvent.change(panel().getByLabelText(/Embargo lifts/), {
+      target: { value: '2027-12-02T10:00' },
+    })
+    await openConfirm('Schedule release')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Schedule release' }))
+    const text = 'Social post: not confirmed. If it was kept, it goes out when the embargo lifts.'
+    await waitFor(() => expect(screen.getByTestId('post-outcome').textContent).toBe(text))
+    expect(screen.getByTestId('composer-live').textContent).toContain(text)
+    expect(screen.getByTestId('publish-panel').textContent).not.toContain('Check Social')
+  })
+
+  it('checks for an upload that started while the sheet was saving', async () => {
+    const real = api.put.bind(api)
+    let letGo: () => void = () => {}
+    const held = new Promise<void>(resolve => { letGo = resolve })
+    const post = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url === '/press/documents') await new Promise<void>(() => {})
+      return post(url, body, config)
+    })
+    mount()
+    await typeHeadline()
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved/))
+    vi.spyOn(api, 'put').mockImplementation(async (url, body, config) => {
+      await held
+      return real(url, body, config)
+    })
+    fireEvent.change(headline(), { target: { value: 'One more edit' } })
+    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
+    await userEvent.upload(
+      screen.getByTestId('pdf-input'),
+      new File(['%PDF-1.7'], 'slow.pdf', { type: 'application/pdf' }),
+    )
+    letGo()
+    await screen.findByTestId('publish-problem')
+    expect(problem()).toBe('An attachment is still uploading. Wait for it to finish.')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('no answer but the gate holds it: shows Pending approval, not "nothing was sent"', async () => {

@@ -36,10 +36,12 @@ export interface PdfAttachmentProps {
   readonly disabled?: boolean
   /** True from the start of an upload until it settles, is cancelled or the area unmounts. */
   readonly onBusyChange?: (busy: boolean) => void
+  /** The synchronous lock: `disabled` only catches up with the next commit. */
+  readonly isLocked?: () => boolean
 }
 
 export function PdfAttachment(
-  { document, onChange, onAnnounce, disabled = false, onBusyChange }: PdfAttachmentProps,
+  { document, onChange, onAnnounce, disabled = false, onBusyChange, isLocked }: PdfAttachmentProps,
 ) {
   const upload = usePressDocumentUpload()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -50,8 +52,10 @@ export function PdfAttachment(
   // Read when an upload SETTLES, which may be long after the render that started it.
   const disabledRef = useRef(disabled)
   const busyRef = useRef(onBusyChange)
+  const lockedRef = useRef(isLocked)
   useEffect(() => {
     disabledRef.current = disabled
+    lockedRef.current = isLocked
     busyRef.current = onBusyChange
   })
   useEffect(() => () => busyRef.current?.(false), [])
@@ -78,7 +82,7 @@ export function PdfAttachment(
         setUploadingName(null)
         busyRef.current?.(false)
         // The sheet locked (published, scheduled, submitted) while this was in flight.
-        if (disabledRef.current) return
+        if (disabledRef.current || lockedRef.current?.() === true) return
         onChange(attached)
         onAnnounce(`Attached ${attached.fileName}. It will not be released until you release the statement.`)
       },

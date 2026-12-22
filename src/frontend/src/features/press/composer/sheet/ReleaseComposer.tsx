@@ -285,7 +285,11 @@ export function ReleaseComposer({
     adoptRelease: autosave.adoptRelease,
     announce,
     setEmbargoTime,
-    reportConflict: current => autosave.reportConflict(current, fields),
+    reportConflict: current => autosave.reportConflict(
+      current,
+      fields,
+      describeChanges(fields, current, org).length > 0,
+    ),
   }
   // A scheduled release says its own embargo; a draft says the one being chosen (D4-003).
   const embargoTime = release?.state === 'scheduled'
@@ -294,7 +298,7 @@ export function ReleaseComposer({
   const panel = resolve(publishPanel, slotContext)
   const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
   const theirs = autosave.conflict
-  // `unsaved` alone: a conflict opened by a refused publish may have nothing the server lacks.
+  // `unsaved` alone: a conflict where the sheet IS their copy has nothing to lose.
   const stuck = autosave.unsaved
   const guardActive = stuck || held > 0
   const guardMessage = stuck
@@ -447,6 +451,7 @@ export function ReleaseComposer({
               onBlurSave={blur}
               onAnnounce={announce}
               onUploading={uploads.report}
+              isLocked={() => !autosave.isOpenForEdit()}
               documentsAvailable={documentsAvailable}
             />
           </div>
