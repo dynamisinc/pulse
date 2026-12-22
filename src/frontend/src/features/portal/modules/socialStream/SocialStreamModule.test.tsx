@@ -1,0 +1,338 @@
+/**
+ * Story 10 (#774): the Social Stream module over the REAL shared Explore baseline, its
+ * feed read and arrival source stubbed at Social's module seam. One block per AC:
+ * excerpt, deep links, burst-safe (bench), pause, scenario time, isolation, a11y.
+ */
+import { Profiler, useState } from 'react'
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import { arrival, post, Providers, type Click } from './testUtils'
+
+const fakes = vi.hoisted(() => {
+  class FakeSource {
+    readonly handlers = new Set<(view: unknown) => void>()
+    starts = 0
+    readonly mode = 'realtime' as const
+    subscribe(handler: (view: unknown) => void) {
+      this.handlers.add(handler)
+      return () => {
+        this.handlers.delete(handler)
+      }
+    }
+    start() {
+      this.starts += 1
+      return Promise.resolve()
+    }
+    stop() {}
+    emit(view: unknown) {
+      for (const handler of [...this.handlers]) handler(view)
+    }
+  }
+  return { source: new FakeSource(), resolveFeed: vi.fn() }
+})
+
+vi.mock('@/features/social/services/feedStreamSource', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/social/services/feedStreamSource')>()),
+  defaultFeedStreamSource: fakes.source,
+}))
+vi.mock('@/features/social/services/feedService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/social/services/feedService')>()),
+  resolveFeed: fakes.resolveFeed,
+}))
+
+const { exploreFeedStore } = await import('@/features/social/explore/exploreFeedStore')
+const { removedPosts } = await import('@/features/social/services/removedPosts')
+const { SocialStreamModule, SocialStreamFeed, SocialStreamView } =
+  await import('./SocialStreamModule')
+const { useSocialExcerpt, useSocialExcerptStore } = await import('./useSocialExcerpt')
+
+const BASELINE = [
+  post('p1', 1),
+  post('p2', 2),
+  post('reply', 3, { inReplyTo: { postId: 'p1', authorHandle: 'FairhavenWater' } }),
+  post('p3', 4),
+  post('p4', 5),
+  post('p5', 6),
+  post('p6', 7),
+]
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  fakes.resolveFeed.mockReset()
+  fakes.resolveFeed.mockResolvedValue(BASELINE)
+  fakes.source.handlers.clear()
+})
+
+afterEach(() => {
+  exploreFeedStore.reset()
+  removedPosts.resetForTests()
+  vi.useRealTimers()
+})
+
+/** The fake timers' own time: test pacing only, never shown (COR-053). */
+const fakeNow = () => vi.getMockedSystemTime()?.getTime() ?? 0
+
+const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+const clicksOf: Click[] = []
+async function mount() {
+  clicksOf.length = 0
+  const view = render(
+    <Providers clicks={clicksOf}>
+      <SocialStreamModule
+        moduleId="socialStream"
+        region="rail"
+        trackClick={target => {
+          clicksOf.push({ moduleId: 'socialStream', contentId: target?.contentId })
+        }}
+      />
+    </Providers>,
+  )
+  await tick(500)
+  return view
+}
+
+const shownIds = () =>
+  screen.queryAllByTestId('post-card').map(card => card.getAttribute('data-post-id'))
+const list = () => screen.getByTestId('social-excerpt')
+
+/** Emits posts and lets Social's 250 ms batch publish them. */
+async function emit(...ids: [string, number][]) {
+  act(() => {
+    for (const [id, second] of ids) fakes.source.emit(arrival(id, second))
+  })
+  await tick(300)
+}
+
+describe('excerpt', () => {
+  it('shows the five newest top-level posts with no engagement affordance', async () => {
+    await mount()
+    expect(shownIds()).toEqual(['p6', 'p5', 'p4', 'p3', 'p2'])
+    expect(screen.queryByTestId('post-actions')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /reply|repost|like|follow|pin/i })).toBeNull()
+    expect(screen.getByTestId('social-brand-scope')).toContainElement(list())
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Latest from Pulse')
+  })
+
+  it('keeps five slots with fewer posts, and hides with none', async () => {
+    fakes.resolveFeed.mockResolvedValue([post('only', 1)])
+    await mount()
+    expect(list().querySelectorAll('li')).toHaveLength(5)
+    expect(within(list()).getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('renders nothing with no posts, and appears when the first one arrives', async () => {
+    fakes.resolveFeed.mockResolvedValue([])
+    await mount()
+    expect(screen.queryByRole('heading')).toBeNull()
+    await emit(['first', 30])
+    expect(shownIds()).toEqual(['first'])
+  })
+
+  it('replaces media and link cards with a one-line note', async () => {
+    fakes.resolveFeed.mockResolvedValue([
+      post('img', 2, { media: [{ kind: 'image', alt: 'a photo' }] as never }),
+      post('link', 1, {
+        text: 'Read this\n/news/x/story',
+        linkPreview: {
+          title: 'Plant update', domain: 'newsline7.example', imageLabel: 'img',
+          permalink: '/news/x/story',
+        },
+      }),
+    ])
+    await mount()
+    expect(screen.queryByTestId('post-media')).toBeNull()
+    expect(screen.queryByTestId('post-link-preview')).toBeNull()
+    expect(screen.getByText('Photo')).toBeInTheDocument()
+    expect(screen.getByText('Plant update')).toBeInTheDocument()
+    expect(screen.queryByText(/\/news\/x\/story/)).toBeNull()
+  })
+})
+
+describe('useSocialExcerpt (the kiosk board, story 19)', () => {
+  it('returns the coalesced five with their authors, and can pause', async () => {
+    const { result } = renderHook(() => useSocialExcerpt(), { wrapper: Providers })
+    await tick(500)
+    expect(result.current.status).toBe('ready')
+    expect(result.current.slots.map(slot => slot?.id)).toEqual(['p6', 'p5', 'p4', 'p3', 'p2'])
+    expect(result.current.slots[0]?.author.handle).toBe('FairhavenWater')
+    act(() => result.current.setPaused(true))
+    await emit(['new', 30])
+    await tick(10_000)
+    expect(result.current.paused).toBe(true)
+    expect(result.current.slots[0]?.id).toBe('p6')
+  })
+})
+
+describe('deep links (PRT-005)', () => {
+  it('opens the thread and reports the post', async () => {
+    await mount()
+    const open = screen.getAllByTestId('post-open-target')[0]
+    if (!open) throw new Error('no card')
+    fireEvent.click(open)
+    expect(screen.getByTestId('where').textContent).toBe('/FairhavenWater/status/p6')
+    expect(clicksOf).toEqual([{ moduleId: 'socialStream', contentId: 'p6' }])
+  })
+
+  it('opens the author profile and reports the activation', async () => {
+    await mount()
+    const author = screen.getAllByTestId('post-author-target')[0]
+    if (!author) throw new Error('no author')
+    fireEvent.click(author)
+    expect(screen.getByTestId('where').textContent).toBe('/FairhavenWater')
+    expect(clicksOf).toEqual([{ moduleId: 'socialStream', contentId: undefined }])
+  })
+})
+
+describe('burst-safe (NFR-002) bench: 120 posts/min', () => {
+  /** The module's two halves, with a commit recorder on the visible one only. */
+  function Bench({ onCommit }: { readonly onCommit: () => void }) {
+    const store = useSocialExcerptStore()
+    const [trackClick] = useState(() => () => {})
+    return (
+      <>
+        <SocialStreamFeed store={store} />
+        <Profiler id="view" onRender={onCommit}>
+          <SocialStreamView
+            moduleId="socialStream"
+            region="rail"
+            trackClick={trackClick}
+            store={store}
+          />
+        </Profiler>
+      </>
+    )
+  }
+
+  it('updates once per 4 s at most, with five slots throughout', async () => {
+    const commits: number[] = []
+    render(<Providers><Bench onCommit={() => commits.push(fakeNow())} /></Providers>)
+    await tick(500)
+    await tick(4_000)
+    commits.length = 0
+
+    const updates: number[] = []
+    const slotCounts = new Set<number>()
+    const observer = new MutationObserver(() => {
+      updates.push(fakeNow())
+      slotCounts.add(list().querySelectorAll('li').length)
+    })
+    observer.observe(list().querySelector('ul') as HTMLElement, { childList: true })
+
+    for (let second = 1; second <= 60; second += 1) {
+      act(() => {
+        fakes.source.emit(arrival(`b${second}a`, 60 + second * 2))
+        fakes.source.emit(arrival(`b${second}b`, 61 + second * 2))
+      })
+      await tick(1_000)
+    }
+    observer.disconnect()
+
+    // One DOM update per window, never closer than 4 s.
+    expect(updates.length).toBeGreaterThanOrEqual(10)
+    expect(updates.length).toBeLessThanOrEqual(15)
+    for (let i = 1; i < updates.length; i += 1) {
+      expect((updates[i] ?? 0) - (updates[i - 1] ?? 0)).toBeGreaterThanOrEqual(4_000)
+    }
+    // The view commits only at those ticks (the announcer's own text set shares one),
+    // although Social publishes a batch every second.
+    const instants = [...new Set(commits)]
+    expect(instants.length).toBeLessThanOrEqual(updates.length)
+    // Five slots at every update: the footprint never changes.
+    expect([...slotCounts]).toEqual([5])
+  })
+})
+
+describe('pause (WCAG 2.2.2), hold and announcements', () => {
+  it('stops and restarts updates with a button; the list is aria-live off', async () => {
+    await mount()
+    await tick(4_000)
+    expect(list()).toHaveAttribute('aria-live', 'off')
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    await emit(['new', 30])
+    await tick(10_000)
+    expect(shownIds()[0]).toBe('p6')
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(shownIds()[0]).toBe('new')
+  })
+
+  it('never moves a post under the pointer', async () => {
+    await mount()
+    await tick(4_000)
+    fireEvent.pointerEnter(list())
+    await emit(['new', 30])
+    await tick(10_000)
+    expect(shownIds()[0]).toBe('p6')
+    fireEvent.pointerLeave(list())
+    expect(shownIds()[0]).toBe('new')
+  })
+
+  it('never moves a post under focus', async () => {
+    await mount()
+    await tick(4_000)
+    const open = screen.getAllByTestId('post-open-target')[0]
+    if (!open) throw new Error('no card')
+    act(() => open.focus())
+    await emit(['new', 30])
+    await tick(10_000)
+    expect(shownIds()[0]).toBe('p6')
+    expect(document.activeElement).toBe(open)
+    act(() => open.blur())
+    expect(shownIds()[0]).toBe('new')
+  })
+
+  it('blanks a taken-down post in place at once, and resumes if it had focus', async () => {
+    await mount()
+    const open = screen.getAllByTestId('post-open-target')[0]
+    if (!open) throw new Error('no card')
+    act(() => open.focus())
+    act(() => removedPosts.add('p6'))
+    await tick(0)
+    expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
+    expect(list().querySelectorAll('li')).toHaveLength(5)
+    await tick(4_000)
+    expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2', 'p1'])
+  })
+
+  it('announces one polite summary, not each post, at most every 30 s', async () => {
+    await mount()
+    const announcer = screen.getByTestId('live-region-announcer')
+    const messages: string[] = []
+    const observer = new MutationObserver(() => {
+      if (announcer.textContent) messages.push(announcer.textContent.trim())
+    })
+    observer.observe(announcer, { childList: true, subtree: true, characterData: true })
+    for (let second = 1; second <= 29; second += 1) {
+      await emit([`n${second}`, 60 + second])
+      await tick(700)
+    }
+    observer.disconnect()
+    expect(announcer).toHaveAttribute('aria-live', 'polite')
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatch(/^\d+ new posts?$/)
+  })
+})
+
+describe('scenario time, isolation, accessibility', () => {
+  it('shows each post scenario time (COR-053)', async () => {
+    await mount()
+    const times = list().querySelectorAll('time')
+    expect(times).toHaveLength(5)
+    expect(times[0]?.getAttribute('datetime')).toBe('2033-09-04T15:00:07.000Z')
+  })
+
+  it('reads only the session-scoped feed: one read, no exercise id', async () => {
+    await mount()
+    expect(fakes.resolveFeed).toHaveBeenCalledTimes(1)
+    expect(fakes.resolveFeed).toHaveBeenCalledWith()
+    expect(fakes.source.handlers.size).toBe(1)
+  })
+
+  it('is axe clean', async () => {
+    const { container } = await mount()
+    vi.useRealTimers()
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+})

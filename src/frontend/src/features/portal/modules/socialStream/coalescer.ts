@@ -1,0 +1,167 @@
+/**
+ * features/portal/modules/socialStream/coalescer.ts
+ * ---------------------------------------------------------------------------
+ * The burst coalescer behind the portal's Pulse modules (exercise-portal story 10,
+ * #774; NFR-002, SOC-071, WCAG 2.2.2). A small external store between a live source
+ * (which may change four times a second) and what the participant sees:
+ *
+ *  - at most ONE visual update per `intervalMs` (4 s), always the newest `size` items;
+ *  - no update while paused, or while the pointer or focus is in the list (`setHeld`),
+ *    so nothing moves under someone reading or about to activate it;
+ *  - the one exception: an item the source says is GONE (taken down) is blanked in
+ *    place at once. Its slot stays, so nothing else moves;
+ *  - an arrival count for the polite announcement, raised at most every
+ *    `announceMs` (30 s) and only as part of a visual update (one commit per update).
+ *
+ * It reads no clock: the windows are plain timers (COR-053: nothing here is shown as
+ * a time). Participant world: pure TypeScript, no UI.
+ */
+
+export const UPDATE_INTERVAL_MS = 4_000
+export const ANNOUNCE_INTERVAL_MS = 30_000
+
+export type HoldSource = 'pointer' | 'focus'
+
+export interface CoalescerSnapshot<T> {
+  /** What is on screen: newest first, at most `size`. `null` = removed, slot kept. */
+  readonly slots: readonly (T | null)[]
+  readonly paused: boolean
+  /** Running count of announced arrivals. */
+  readonly arrivals: number
+  /** The source has answered at least once. */
+  readonly settled: boolean
+  readonly failed: boolean
+}
+
+export interface CoalescerSource<T> {
+  /** Newest first. */
+  readonly items: readonly T[]
+  readonly settled: boolean
+  readonly failed: boolean
+  /** True for a shown item the source has removed (not merely pushed down). */
+  readonly isGone?: (item: T) => boolean
+}
+
+export interface Coalescer<T> {
+  readonly subscribe: (listener: () => void) => () => void
+  readonly getSnapshot: () => CoalescerSnapshot<T>
+  readonly push: (source: CoalescerSource<T>) => void
+  readonly setPaused: (paused: boolean) => void
+  readonly setHeld: (source: HoldSource, held: boolean) => void
+  /** Clears the timers. The store stays usable (StrictMode re-runs effects). */
+  readonly dispose: () => void
+}
+
+export interface CoalescerOptions<T> {
+  readonly size: number
+  readonly key: (item: T) => string
+  /** Orders items in time; given, unseen items at or after the newest seen are arrivals. */
+  readonly time?: (item: T) => number
+  readonly intervalMs?: number
+  readonly announceMs?: number
+}
+
+export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
+  const { size, key, time } = options
+  const intervalMs = options.intervalMs ?? UPDATE_INTERVAL_MS
+  const announceMs = options.announceMs ?? ANNOUNCE_INTERVAL_MS
+
+  let snapshot: CoalescerSnapshot<T> = {
+    slots: [], paused: false, arrivals: 0, settled: false, failed: false,
+  }
+  let latest: readonly T[] = []
+  const listeners = new Set<() => void>()
+  const held = new Set<HoldSource>()
+  let cooldown: ReturnType<typeof setTimeout> | undefined
+  let announceWait: ReturnType<typeof setTimeout> | undefined
+  const seen = new Set<string>()
+  let newest = Number.NEGATIVE_INFINITY
+  let baselined = false
+  let unannounced = 0
+
+  const publish = (patch: Partial<CoalescerSnapshot<T>>) => {
+    snapshot = { ...snapshot, ...patch }
+    for (const listener of [...listeners]) listener()
+  }
+
+  const takeArrivals = (): number => {
+    if (unannounced === 0 || announceWait !== undefined) return snapshot.arrivals
+    const total = snapshot.arrivals + unannounced
+    unannounced = 0
+    announceWait = setTimeout(() => {
+      announceWait = undefined
+    }, announceMs)
+    return total
+  }
+
+  const changed = (next: readonly T[]): boolean =>
+    next.length !== snapshot.slots.length ||
+    next.some((item, index) => {
+      const shown = snapshot.slots[index]
+      return shown === null || shown === undefined || key(shown) !== key(item)
+    })
+
+  const apply = () => {
+    if (snapshot.paused || held.size > 0 || cooldown !== undefined) return
+    const next = latest.slice(0, size)
+    if (!changed(next)) return
+    cooldown = setTimeout(() => {
+      cooldown = undefined
+      apply()
+    }, intervalMs)
+    publish({ slots: next, arrivals: takeArrivals() })
+  }
+
+  const countArrivals = (items: readonly T[]) => {
+    if (!time) return
+    const floor = newest
+    for (const item of items) {
+      const id = key(item)
+      if (seen.has(id)) continue
+      seen.add(id)
+      const at = time(item)
+      // An older post sliding back into the window (after a removal) is not an arrival.
+      if (baselined && !snapshot.paused && at >= floor) unannounced += 1
+      if (at > newest) newest = at
+    }
+    baselined = true
+  }
+
+  return {
+    subscribe: listener => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    getSnapshot: () => snapshot,
+    push: ({ items, settled, failed, isGone }) => {
+      if (settled !== snapshot.settled || failed !== snapshot.failed) publish({ settled, failed })
+      if (!settled) return
+      latest = items
+      countArrivals(items)
+      if (isGone && snapshot.slots.some(item => item !== null && isGone(item))) {
+        publish({
+          slots: snapshot.slots.map(item => (item !== null && isGone(item) ? null : item)),
+        })
+      }
+      apply()
+    },
+    setPaused: paused => {
+      if (paused === snapshot.paused) return
+      if (paused) unannounced = 0
+      publish({ paused })
+      apply()
+    },
+    setHeld: (source, on) => {
+      if (on) held.add(source)
+      else if (held.delete(source)) apply()
+    },
+    dispose: () => {
+      clearTimeout(cooldown)
+      clearTimeout(announceWait)
+      cooldown = undefined
+      announceWait = undefined
+    },
+  }
+}
