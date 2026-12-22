@@ -104,6 +104,33 @@ public sealed class ReleaseScheduledRunnerTests
         edited.Value!.Headline.Should().Be("Edited after the refusal");
     }
 
+    [Fact]
+    public async Task AReleasePublishedEarly_IsNeverPublishedAgainByTheRunner()
+    {
+        // Cold review W-3's follow-up: publish-now leaves ScheduledScenarioTime and PublishOptionsJson on the published row,
+        // but the runner only picks up scheduled rows, so the embargo passing changes nothing.
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.CreateAsync();
+        await ScheduleAsync(world, draft, FunnelHarness.ScenarioStart.AddMinutes(30), crossPost: true);
+        using (var scope = world.Press.InA())
+        {
+            var version = (await world.Press.Funnel.ItemAsync(draft.Id)).Version;
+            (await scope.Services.GetRequiredService<ReleasePublishService>().PublishAsync(
+                Author, Guid.Parse(draft.Id), new ReleasePublishRequest { Confirmed = true, Version = version }))
+                .Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        }
+
+        var publishedAt = (await world.Press.Funnel.ItemAsync(draft.Id)).PublishedScenarioTime;
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 45);
+        (await Runner(world).RunTickAsync()).Should().Be(0, "the release is published, not scheduled");
+
+        (await world.Press.Funnel.ItemAsync(draft.Id)).PublishedScenarioTime.Should().Be(publishedAt);
+        (await world.Press.Funnel.EventsAsync()).Count(e => e.Target?.EntityId == draft.Id && e.EventType == ContentTelemetry.PressRelease)
+            .Should().Be(1, "one release, one press_release");
+        world.Press.Funnel.PairedPoster?.Posts.Should().BeEmpty("the publish-now sent no crossPost, and the stored one is never replayed");
+    }
+
     private static async Task ScheduleAsync(ReleaseAuthorWorld world, ReleaseAuthorDto draft, DateTimeOffset at, bool crossPost)
     {
         using var scope = world.Press.InA();
