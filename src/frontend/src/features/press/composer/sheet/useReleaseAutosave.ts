@@ -116,6 +116,8 @@ export interface UseReleaseAutosaveResult {
   /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
   takeTheirs(): ReleaseAuthorDto | null
   adoptRelease(release: ReleaseAuthorDto): void
+  /** A publish verb answered 409: pause in `conflict` with the server's copy (story 08). */
+  reportConflict(current: ReleaseAuthorDto, fields: DraftFields): void
 }
 
 export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseReleaseAutosaveResult {
@@ -428,6 +430,14 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     setRelease(next)
   }, [])
 
+  const reportConflict = useCallback((current: ReleaseAuthorDto, fields: DraftFields) => {
+    clearTimer()
+    fieldsRef.current = fields
+    setConflict(current)
+    setUnsaved(true)
+    setState('conflict')
+  }, [clearTimer, setState])
+
   // Best effort on the way out (a route change, a swap of draft): save what is pending. The save
   // still happens after unmount, but `mountedRef` keeps it from navigating the person back.
   useEffect(() => {
@@ -478,9 +488,10 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     reloadConflict,
     takeTheirs,
     adoptRelease,
+    reportConflict,
   }), [
     state, savedAt, release, unsaved, note, conflict, markDirty, flush, retry, creating, lockedOrg,
     keepMine, reloadConflict,
-    takeTheirs, adoptRelease,
+    takeTheirs, adoptRelease, reportConflict,
   ])
 }

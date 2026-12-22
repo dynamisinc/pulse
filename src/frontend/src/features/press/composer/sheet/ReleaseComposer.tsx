@@ -93,6 +93,12 @@ export interface ComposerSlotContext {
   flush(): Promise<FlushResult>
   /** Hands back the DTO a schedule / publish call answered, so the next save has its version. */
   adoptRelease(release: ReleaseAuthorDto): void
+  /** Says `text` once in the composer's polite activity region (NFR-001). */
+  announce(text: string): void
+  /** The embargo being chosen (scenario-time ISO), or null: the sheet's release line follows. */
+  setEmbargoTime(scenarioTime: string | null): void
+  /** A publish was refused as stale: opens the conflict prompt on the server's copy. */
+  reportConflict(current: ReleaseAuthorDto): void
 }
 
 export type ComposerSlot = ReactNode | ((context: ComposerSlotContext) => ReactNode)
@@ -151,7 +157,7 @@ export function ReleaseComposer({
   const [body, setBody] = useState(() => ({ epoch: 0, html: fields.bodyHtml }))
   const [announcement, setAnnouncement] = useState('')
   const [saveAnnouncement, setSaveAnnouncement] = useState('')
-  const alternate = useRef(false)
+  const [chosenEmbargo, setEmbargoTime] = useState<string | null>(null)
   const saveAlternate = useRef(false)
 
   const org = orgs.find(o => o.personaId === fields.orgPersonaId) ?? startOrg
@@ -184,8 +190,8 @@ export function ReleaseComposer({
 
   const announce = useCallback((text: string) => {
     // Screen readers skip a repeat of identical text: alternate a trailing no-break space.
-    alternate.current = !alternate.current
-    setAnnouncement(alternate.current ? text : `${text}\u00a0`)
+    // (No ref: the slot context carries this, and is built during render.)
+    setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
   }, [])
 
   const announceSave = useCallback((text: string) => {
@@ -269,7 +275,14 @@ export function ReleaseComposer({
     autosaveState: autosave.state,
     flush: autosave.flush,
     adoptRelease: autosave.adoptRelease,
+    announce,
+    setEmbargoTime,
+    reportConflict: current => autosave.reportConflict(current, fields),
   }
+  // A scheduled release says its own embargo; a draft says the one being chosen (D4-003).
+  const embargoTime = release?.state === 'scheduled'
+    ? release.scheduledScenarioTime
+    : locked ? null : chosenEmbargo
   const panel = resolve(publishPanel, slotContext)
   const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
   const theirs = autosave.conflict
@@ -410,6 +423,7 @@ export function ReleaseComposer({
             <ReleaseSheet
               org={org}
               fields={fields}
+              embargoTime={embargoTime}
               locked={locked || autosave.state === 'reload'}
               bodyKey={`${body.epoch}`}
               initialBodyHtml={body.html}
