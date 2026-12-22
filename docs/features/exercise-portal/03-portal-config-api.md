@@ -1,6 +1,6 @@
 # Story: Portal config API (masthead and modules)
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review (PR #813)
 **Requirements:** PRT-002, PRT-003, COR-030, COR-066, XC-001, XC-002, XC-004  ·  **Design decisions:** D2-001, D2-005  ·  **Issue:** #769
 **Stack:** backend  ·  **World:** foundation (serves the participant portal; staff write)  ·  **Wave:** 2  ·  **Effort:** M
 
@@ -22,6 +22,23 @@ participants and `GET|PUT /api/portal/config` to staff. Per-exercise branding is
 - `cityName` is capped at 54 characters so `"{CityName} Today"` fits the 60-character masthead limit.
 - The `PUT` replaces the whole config; an empty `modules` list is a 400 (hide every module by sending each with `enabled: false`). A `PUT` that changes nothing writes nothing (no version bump, no event).
 - The staff `GET` lists every module id; one the row does not name is appended as `enabled: false`.
+
+## Build notes (revival, 2026-12-22)
+- Merged `origin/main` (606 commits behind). Only `Program.cs` conflicted. Resolved additively: story 04's
+  `AddPortalResources()` / `MapPortalResources()` lines stay as main has them, and `AddPortal()` / `MapPortal()` are
+  added beside them. `AddPortal`/`MapPortal` do not call into the resources seam, so no route or service is registered
+  twice. `PortalCompositionRootWiringTests` now also checks that no `/api/portal*` route is mapped twice and that
+  `AddPortal()` does not register `IPortalResourceService`.
+- Folded story 04's body convention: `PUT /api/portal/config` reads its body inside the handler, after the staff and
+  role filters. A participant or evaluator sending a malformed body (or one missing a `required` member) now gets
+  `401`/`403`, not a binding `400`. A missing or malformed body from an admitted caller is still `400`.
+- Re-checked against main: `IChannelEnablement`/`RequireChannelEnabled`, `ISkinOverridesValidator`,
+  `EngineCockpitStaffAuthorizationFilter`, `ExerciseRoleFilter`, `PortalLimits` and the Portal `Contracts`/`Data` are
+  unchanged or source-compatible. Main's org-scope route sweep (#602) covers the three routes with no allowlist entry:
+  an org-scope session has no exercise scope, so the channel gate (`GET /api/portal`) answers its bare `404` and the
+  staff filter (`/api/portal/config`) answers `401`. That sweep needs Docker and was not run locally.
+- The deviations above are kept: a participant on the staff routes is `401`, `cityName` caps at 54, `PUT` replaces
+  the whole config, empty `modules` is `400`.
 
 ## Out of Scope
 The console UI (16), the portal skin tokens themselves (06), resources (04), enabling or disabling channels (exercise-configuration).
