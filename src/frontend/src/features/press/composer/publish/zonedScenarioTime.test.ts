@@ -20,6 +20,18 @@ describe('zonedScenarioTime', () => {
     expect(localToInstant('', NY)).toBeNull()
   })
 
+  it('takes the later pass of a repeated hour once the earlier one has gone by', () => {
+    const first = Date.parse('2026-11-01T05:30:00Z')
+    const second = Date.parse('2026-11-01T06:30:00Z')
+    // 01:10 in the second pass (EST): only the later 01:30 is still ahead.
+    expect(localToInstant('2026-11-01T01:30', NY, Date.parse('2026-11-01T06:10:00Z'))).toBe(second)
+    expect(toOffsetIso(second, NY)).toBe('2026-11-01T01:30:00-05:00')
+    // 01:10 in the first pass: the earlier one.
+    expect(localToInstant('2026-11-01T01:30', NY, Date.parse('2026-11-01T05:10:00Z'))).toBe(first)
+    // Both gone: the earlier one, which the panel then refuses as past.
+    expect(localToInstant('2026-11-01T01:30', NY, Date.parse('2026-11-01T08:00:00Z'))).toBe(first)
+  })
+
   it('rounds the default up to a whole minute', () => {
     expect(minutesAhead(Date.parse('2026-12-02T16:05:30Z'), 15))
       .toBe(Date.parse('2026-12-02T16:21:00Z'))

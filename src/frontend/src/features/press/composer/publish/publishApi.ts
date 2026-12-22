@@ -72,14 +72,19 @@ export interface ReleaseActionResponse extends ReleaseActionResultDto {
 export class ReleaseActionError extends PressApiError {
   readonly current: ReleaseAuthorDto | null
 
+  /** The server's ProblemDetails `detail`: only ever MATCHED, never shown (NFR-004). */
+  readonly detail: string | null
+
   constructor(
     status: number | null,
     retryAfterMs: number | null,
     current: ReleaseAuthorDto | null,
+    detail: string | null = null,
   ) {
     super('The release action was refused.', status, retryAfterMs)
     this.name = 'ReleaseActionError'
     this.current = current
+    this.detail = detail
   }
 }
 
@@ -128,6 +133,12 @@ function currentOf(error: unknown): ReleaseAuthorDto | null {
   }
 }
 
+function detailOf(error: unknown): string | null {
+  const data = (error as { response?: { data?: unknown } } | null)?.response?.data
+  const detail = asRecord(data)?.detail
+  return typeof detail === 'string' ? detail : null
+}
+
 const releaseUrl = (id: string, verb: string) =>
   `/press/releases/${encodeURIComponent(id)}/${verb}`
 
@@ -137,7 +148,9 @@ async function send(id: string, verb: string, body: object): Promise<ReleaseActi
     return { ...readActionResult(response.data), held: response.status === 202 }
   } catch (error) {
     if (error instanceof PressApiError) throw error
-    throw new ReleaseActionError(statusOf(error), retryAfterMsOf(error), currentOf(error))
+    throw new ReleaseActionError(
+      statusOf(error), retryAfterMsOf(error), currentOf(error), detailOf(error),
+    )
   }
 }
 

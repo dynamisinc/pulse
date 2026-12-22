@@ -19,6 +19,40 @@ export interface PublishMockStore {
   write(release: ReleaseAuthorDto): void
 }
 
+export type PublishMockVerb = 'publish' | 'schedule' | 'unschedule' | 'crosspost-preview'
+
+/** `[status, body, response headers]`. */
+export type PublishMockReply = [number, unknown, Record<string, string>?]
+
+const CROSS_POST_MAX = 280
+export const MOCK_CROSS_POST_TOO_LONG = 'The cross-post text must be at most 280 characters.'
+export const MOCK_EMBARGO_PAST =
+  'The embargo time cannot be earlier than the current scenario time.'
+
+let limited: { verb: PublishMockVerb, times: number, retryAfterSeconds: number } | null = null
+
+/** TEST / HARNESS: the next `times` calls of `verb` answer 429 with `Retry-After`. */
+export function setPublishMockRateLimit(
+  verb: PublishMockVerb,
+  times = 1,
+  retryAfterSeconds = 2,
+): void {
+  limited = { verb, times, retryAfterSeconds }
+}
+
+/** Clears the 429 knob (the press mock's scenario reset calls it). */
+export function resetPublishMock(): void {
+  limited = null
+}
+
+const refusal = (message: string): PublishMockReply =>
+  [400, { status: 400, detail: message, errors: [message] }]
+
+function crossPostTooLong(value: unknown): boolean {
+  const text = (value as { text?: unknown } | null | undefined)?.text
+  return typeof text === 'string' && Array.from(text.trim()).length > CROSS_POST_MAX
+}
+
 const slug = (text: string): string =>
   text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'release'
 
@@ -35,9 +69,13 @@ export function routePublishMock(
   verb: string,
   body: Record<string, unknown> | null,
   store: PublishMockStore,
-): [number, unknown] {
+): PublishMockReply {
   const release = store.read(id)
   if (method !== 'post' || !release) return [404, null]
+  if (limited !== null && limited.verb === verb && limited.times > 0) {
+    limited.times -= 1
+    return [429, { status: 429 }, { 'retry-after': String(limited.retryAfterSeconds) }]
+  }
   const org = store.orgs.find(o => o.personaId === release.orgPersonaId)
 
   if (verb === 'crosspost-preview') {
@@ -54,8 +92,9 @@ export function routePublishMock(
   if (verb !== 'publish' && verb !== 'schedule' && verb !== 'unschedule') return [404, null]
   if (body === null || body.confirmed !== true || typeof body.version !== 'number') return [400, null]
 
+  if (crossPostTooLong(body.crossPost)) return refusal(MOCK_CROSS_POST_TOO_LONG)
   const embargo = typeof body.scenarioTime === 'string' ? Date.parse(body.scenarioTime) : Number.NaN
-  if (verb === 'schedule' && !(embargo >= scenarioNow().getTime())) return [400, null]
+  if (verb === 'schedule' && !(embargo >= scenarioNow().getTime())) return refusal(MOCK_EMBARGO_PAST)
 
   const legal = verb === 'unschedule'
     ? release.state === 'scheduled'
@@ -72,7 +111,7 @@ export function routePublishMock(
     status: number,
     saved: ReleaseAuthorDto,
     extra: { pairedPost?: string | null, approvalId?: string, approversNotified?: number },
-  ): [number, unknown] => {
+  ): PublishMockReply => {
     store.write(saved)
     return [status, {
       release: saved,

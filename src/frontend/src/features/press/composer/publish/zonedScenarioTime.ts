@@ -9,8 +9,9 @@
  * Pure arithmetic on epoch milliseconds: no wall clock, no `Date` construction, no locale
  * formatting of anything displayed (the `Intl` use below only reads numeric zone parts).
  *
- * DST: an ambiguous reading takes the EARLIER instant; a reading in the skipped hour moves
- * forward by the gap.
+ * DST: a repeated reading takes the earliest instant that is not before `notBefore` (so the
+ * second 01:30 can be entered during the second pass), else the earlier one; a reading in the
+ * skipped hour moves forward by the gap.
  *
  * World: participant. No UI.
  */
@@ -55,7 +56,11 @@ export function instantToLocal(epoch: number, timeZone: string): string {
 }
 
 /** The instant (epoch ms) a zone-local reading denotes, or null when it does not parse. */
-export function localToInstant(local: string, timeZone: string): number | null {
+export function localToInstant(
+  local: string,
+  timeZone: string,
+  notBefore?: number,
+): number | null {
   const match = LOCAL_PATTERN.exec(local)
   if (match === null) return null
   const [, year = 0, month = 1, day = 1, hour = 0, minute = 0] = match.map(Number)
@@ -66,7 +71,8 @@ export function localToInstant(local: string, timeZone: string): number | null {
   const real = [before, after]
     .filter(candidate => instantToLocal(candidate, timeZone) === local)
     .sort((left, right) => left - right)
-  return real[0] ?? before
+  const upcoming = notBefore === undefined ? undefined : real.find(at => at >= notBefore)
+  return upcoming ?? real[0] ?? before
 }
 
 /** `epoch` as ISO-8601 with the zone's offset, e.g. "2026-12-02T11:20:00-05:00". */

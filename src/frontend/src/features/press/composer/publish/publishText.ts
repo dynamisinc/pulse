@@ -33,11 +33,35 @@ export const UNCONFIRMED_PROBLEM =
   'The wire did not answer, so this may or may not have gone out. Check the release before you try again.'
 export const NOT_SENT_PROBLEM = 'The wire did not answer. Nothing was sent. Try again.'
 
+export const NO_SOCIAL_ACCOUNT_WARNING =
+  'There is no social account to post from, so the social post will be skipped.'
+export const DECIDED_ON_APPROVAL_NOTE = 'Timing and the social post are decided on approval.'
+
+/**
+ * Story 05's 400 messages (`ReleasePublishService`) that the author can act on, matched by a
+ * stable phrase and said in the wire's words. Anything else gets the general sentence.
+ */
+const KNOWN_400: readonly (readonly [phrase: string, text: string])[] = [
+  [
+    'at most 280 characters',
+    `The social post is too long. ${TOO_LONG_REASON} Nothing was sent.`,
+  ],
+  ['earlier than the current scenario time', `${PAST_TIME_REASON} Nothing was sent.`],
+  [
+    'scenarioTime must be',
+    'The embargo time could not be read. Choose it again. Nothing was sent.',
+  ],
+]
+
 /** A refusal, by status, in the wire's voice. */
-export function refusalText(status: number | null, retryAfterMs: number | null): string {
+export function refusalText(
+  status: number | null,
+  retryAfterMs: number | null,
+  detail: string | null = null,
+): string {
   switch (status) {
     case 400:
-      return 'The wire could not accept this. Check the headline, the time and the social post. Nothing was sent.'
+      return KNOWN_400.find(([phrase]) => detail?.includes(phrase))?.[1] ?? 'The wire could not accept this. Check the headline, the time and the social post. Nothing was sent.'
     case 401:
     case 403:
     case 404:

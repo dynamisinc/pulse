@@ -2,7 +2,8 @@
  * features/press/composer/publish/CrossPostSection.tsx
  * ---------------------------------------------------------------------------
  * THE CROSS-POST DECISION (press-room story 08; D4-004, PRS-013): a checkbox naming the org
- * handle, UNCHECKED by default; checked, it shows the editable post text (the headline until
+ * handle (the preview's, once it has loaded), UNCHECKED by default; checked, it shows the
+ * editable post text (the headline until
  * the author changes it, at most 280 code points) and the link card exactly as
  * `crosspost-preview` answers it.
  *
@@ -12,66 +13,38 @@
  * World: participant. CSS Module, FontAwesome, no COBRA, no MUI.
  */
 
-import { useEffect, useId, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useId } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
-import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
-import { useExerciseContext } from '@/core/exerciseContext'
 import { ExerciseBands, resolveSafeMediaUrl } from '@/core/media/player'
-import { pressRootKey } from '../../data'
-import { fetchCrossPostPreview } from './publishApi'
-import { CROSS_POST_MAX, codePoints } from './publishText'
+import { CROSS_POST_MAX, NO_SOCIAL_ACCOUNT_WARNING, codePoints } from './publishText'
+import type { CrossPostPreviewState } from './useCrossPostPreview'
 import styles from './publish.module.css'
-
-export const PREVIEW_DEBOUNCE_MS = 800
 
 export interface CrossPostSectionProps {
   /** The org's paired social handle (with `@`), or null when it has none. */
-  readonly handle: string | null
+  readonly pairedHandle: string | null
   readonly checked: boolean
   readonly onCheckedChange: (checked: boolean) => void
   /** What the textarea shows. */
   readonly text: string
   readonly onTextChange: (text: string) => void
-  /** The saved release the card is built from, or null before the first save. */
-  readonly release: { readonly id: string, readonly version: number } | null
-  /** Test seam. */
-  readonly debounceMs?: number
-}
-
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return debounced
+  /** True once the draft is saved (a card can be built). */
+  readonly saved: boolean
+  readonly preview: CrossPostPreviewState
 }
 
 export function CrossPostSection({
-  handle, checked, onCheckedChange, text, onTextChange, release,
-  debounceMs = PREVIEW_DEBOUNCE_MS,
+  pairedHandle, checked, onCheckedChange, text, onTextChange, saved, preview,
 }: CrossPostSectionProps) {
-  const { exerciseId } = useExerciseContext()
   const checkId = useId()
   const textId = useId()
   const countId = useId()
   const reasonId = useId()
-  const on = checked && handle !== null
-  const releaseId = release?.id ?? null
-  const version = useDebounced(release?.version ?? 0, debounceMs)
-
-  const preview = useQuery({
-    queryKey: [...pressRootKey(exerciseId), 'crosspost-preview', releaseId, version],
-    queryFn: ({ signal }) => fetchCrossPostPreview(releaseId ?? '', signal),
-    enabled: on && releaseId !== null && isPageIdentityCurrent(),
-    retry: false,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    placeholderData: previous => previous,
-  })
-  const card = preview.data
+  const on = checked && pairedHandle !== null
+  const { card, failed } = preview
+  // Once the card has loaded, the server's answer is the handle it would post as.
+  const handle = card === undefined ? pairedHandle : card.handle
   const image = card?.image ? resolveSafeMediaUrl(card.image.url) : undefined
   const count = codePoints(text.trim())
   const over = count - CROSS_POST_MAX
@@ -83,13 +56,13 @@ export function CrossPostSection({
           id={checkId}
           type="checkbox"
           checked={on}
-          disabled={handle === null}
-          aria-describedby={handle === null ? reasonId : undefined}
+          disabled={pairedHandle === null}
+          aria-describedby={pairedHandle === null ? reasonId : undefined}
           onChange={event => onCheckedChange(event.target.checked)}
         />
         <span>{handle === null ? 'Also post to social' : `Also post from ${handle}`}</span>
       </label>
-      {handle === null
+      {pairedHandle === null
         ? (
           <p id={reasonId} className={styles.hint}>
             This organization has no social account to post from.
@@ -99,6 +72,14 @@ export function CrossPostSection({
       {on
         ? (
           <div className={styles.crossPost}>
+            {card !== undefined && card.handle === null
+              ? (
+                <p className={styles.warning}>
+                  <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+                  <span>{NO_SOCIAL_ACCOUNT_WARNING}</span>
+                </p>
+              )
+              : null}
             <label className={styles.kicker} htmlFor={textId}>Post text</label>
             <textarea
               id={textId}
@@ -121,9 +102,9 @@ export function CrossPostSection({
             {card === undefined
               ? (
                 <p className={styles.hint} data-testid="crosspost-card-pending">
-                  {releaseId === null
+                  {!saved
                     ? 'The link card appears once your release is saved.'
-                    : preview.isError
+                    : failed
                       ? 'The link card could not be loaded. You can still release.'
                       : 'Loading the link card\u2026'}
                 </p>
@@ -149,7 +130,7 @@ export function CrossPostSection({
                   </figcaption>
                 </figure>
               )}
-            {card !== undefined && preview.isError
+            {card !== undefined && failed
               ? (
                 <p className={styles.hint}>
                   The link card may be out of date. You can still release.

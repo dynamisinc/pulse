@@ -13,13 +13,16 @@ import { setExerciseClock } from '@/core/clock'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import {
+  MOCK_CROSS_POST_TOO_LONG,
   MOCK_EMBARGOED_RELEASE_AUTHOR,
+  MOCK_EMBARGO_PAST,
   MOCK_HARBOR_ORG,
   MOCK_KESTREL_ORG,
   MOCK_PENDING_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_AUTHOR,
   MOCK_RETURNED_RELEASE_AUTHOR,
   pressMockAdapter,
+  setPublishMockRateLimit,
 } from '../../mocks'
 import { ReleaseComposer, type ReleaseComposerProps } from '../sheet/ReleaseComposer'
 import {
@@ -98,6 +101,16 @@ describe('the phone bar', () => {
     expect(toggle.textContent).toContain('Also post from @KestrelCountyEM')
   })
 })
+
+/** Answers every preview with `handle`; everything else reaches the mock. */
+function previewHandle(handle: string | null) {
+  const real = api.post.bind(api)
+  vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+    const response = await real<object>(url, body, config)
+    if (!url.endsWith('/crosspost-preview')) return response
+    return { ...response, data: { ...response.data, handle } }
+  })
+}
 
 describe('timing (PRS-003, COR-053)', () => {
   it('offers now or embargo; the picker defaults to scenario now + 15 min in the exercise zone', async () => {
@@ -224,6 +237,27 @@ describe('cross-post (D4-004)', () => {
     await screen.findByTestId('crosspost-card')
     const previews = post.mock.calls.filter(call => call[0].endsWith('/crosspost-preview'))
     expect(previews.length).toBeLessThanOrEqual(2)
+  })
+
+  it('names the handle the preview answers, not the org\'s paired one', async () => {
+    previewHandle('@KestrelAlerts')
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await panel().findByRole('checkbox', { name: 'Also post from @KestrelAlerts' })
+    await openConfirm()
+    expect(within(dialog()).getByText('@KestrelAlerts: \u201cShelters open tonight\u201d')).toBeTruthy()
+  })
+
+  it('warns that the post will be skipped when the preview has no handle', async () => {
+    previewHandle(null)
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await panel().findByText(/the social post will be skipped/)
+    await openConfirm()
+    expect(within(dialog()).getByText('Will be skipped: \u201cShelters open tonight\u201d')).toBeTruthy()
+    expect(within(dialog()).getByText(/the social post will be skipped/)).toBeTruthy()
   })
 
   it('is unavailable, with the reason, for an org with no social account', () => {
@@ -355,6 +389,9 @@ describe('cancel embargo (D4-002)', () => {
     expect(panel().getByRole('button', { name: 'Publish to the wire' })).toBeTruthy()
     expect(screen.queryByTestId('scheduled-chip')).toBeNull()
     expect(screen.getByTestId('composer-live').textContent).toContain('Embargo cancelled')
+    // The button that opened the sheet is gone: focus lands on the draft's primary action.
+    expect(document.activeElement)
+      .toBe(panel().getByRole('button', { name: 'Publish to the wire' }))
   })
 
   it('names the approvers when the gate is on', async () => {
@@ -377,6 +414,22 @@ describe('approval-aware', () => {
     await screen.findByRole('heading', { name: 'Pending approval' })
     expect(screen.getByTestId('locked-note').textContent).toMatch(/waiting for approval/)
     expect(screen.getByTestId('composer-live').textContent).toContain('Pending approval')
+  })
+
+  it('does not list timing or a social post: both are decided on approval', async () => {
+    mount({ orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }] })
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    await userEvent.click(panel().getByRole('checkbox'))
+    await openConfirm('Submit for approval')
+    const box = within(dialog())
+    expect(box.getByText('Timing and the social post are decided on approval.')).toBeTruthy()
+    for (const label of ['Timing', 'Social post']) expect(box.queryByText(label)).toBeNull()
+    expect(dialog().textContent).not.toContain('Embargoed until')
+    expect(dialog().textContent).not.toContain('@HarborPointFR')
+    await userEvent.click(box.getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(releaseLine()).toBe('For immediate release')
   })
 
   it('still says Pending approval when the 202 release reads as a draft', async () => {
@@ -508,6 +561,89 @@ describe('refusals keep the sheet intact', () => {
     await openConfirm('Submit for approval')
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
     await screen.findByRole('heading', { name: 'Pending approval' })
+  })
+
+  it('400s the author can act on are said in the wire\'s words', async () => {
+    await publishAndFail(axiosError(400, { detail: MOCK_CROSS_POST_TOO_LONG }))
+    expect(problem()).toContain('The social post is too long.')
+    expect(problem()).not.toContain('cross-post')
+  })
+
+  it('400 for an embargo the server calls past', async () => {
+    failVerb('schedule', axiosError(400, { detail: MOCK_EMBARGO_PAST }))
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    await openConfirm('Schedule release')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Schedule release' }))
+    await screen.findByTestId('publish-problem')
+    expect(problem()).toBe('That time has passed. Choose a time later than now. Nothing was sent.')
+  })
+
+  it('a version change between opening the sheet and confirming sends no verb', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await typeHeadline()
+    await openConfirm()
+    // Something lands on the sheet while it is open; the confirm's own flush saves it.
+    fireEvent.change(headline(), { target: { value: 'Changed underneath' } })
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByTestId('publish-problem')
+    expect(problem()).toBe(
+      'This release changed since you reviewed it. Nothing was sent. Check it, then try again.',
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(verbCalls(post)).toEqual([])
+  })
+
+  it('the reload state blocks release and sends nothing', async () => {
+    const identity = vi.spyOn(tokenStore, 'isPageIdentityCurrent').mockReturnValue(false)
+    const post = vi.spyOn(api, 'post')
+    const put = vi.spyOn(api, 'put')
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    fireEvent.change(headline(), { target: { value: 'Edited under another identity' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy())
+    // The page's own identity check passes again: the reload state alone must still block.
+    identity.mockReturnValue(true)
+    const button = panel().getByRole('button', { name: 'Submit for approval' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(panel().getByText(/latest changes are not saved/)).toBeTruthy()
+    await userEvent.click(button)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(post).not.toHaveBeenCalled()
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('a double click or repeated Enter on Publish now sends exactly one verb', async () => {
+    const real = api.post.bind(api)
+    let release: () => void = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    const post = vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish')) await held
+      return real(url, body, config)
+    })
+    mount()
+    await typeHeadline()
+    await openConfirm()
+    const confirmButton = within(dialog()).getByRole('button', { name: 'Publish now' })
+    await userEvent.dblClick(confirmButton)
+    confirmButton.focus()
+    await userEvent.keyboard('{Enter}{Enter}{Enter}')
+    await userEvent.keyboard('{Escape}')
+    expect(dialog()).toBeTruthy()
+    release()
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(verbCalls(post)).toHaveLength(1)
+  })
+
+  it('429 from the mock\'s limiter, with its Retry-After', async () => {
+    mount()
+    await typeHeadline()
+    setPublishMockRateLimit('publish', 1, 3)
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByTestId('publish-problem')
+    expect(problem()).toContain('Wait 3 seconds')
   })
 
   it('429: says how long to wait, holds the button, never re-sends by itself', async () => {

@@ -50,6 +50,7 @@ import { isEditableState } from '../sheet/draftModel'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
 import { ConfirmReleaseSheet, type ConfirmRow } from './ConfirmReleaseSheet'
 import { CrossPostSection } from './CrossPostSection'
+import { useCrossPostPreview } from './useCrossPostPreview'
 import {
   ReleaseActionError,
   publishRelease,
@@ -61,6 +62,8 @@ import {
 import {
   CHANGED_PROBLEM,
   COOLING_REASON,
+  DECIDED_ON_APPROVAL_NOTE,
+  NO_SOCIAL_ACCOUNT_WARNING,
   CROSS_POST_MAX,
   NOT_SAVED_PROBLEM,
   NOT_SENT_PROBLEM,
@@ -89,7 +92,8 @@ interface Pending {
   readonly headline: string
   readonly orgName: string
   readonly embargoIso: string | null
-  readonly post: { readonly handle: string, readonly text: string } | null
+  /** `handle: null` = the server has no account to post from (the post will be skipped). */
+  readonly post: { readonly handle: string | null, readonly text: string } | null
   readonly approval: boolean
   readonly heldImages: number
   readonly headlineOnly: boolean
@@ -121,6 +125,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
 
   const [timing, setTiming] = useState<'now' | 'schedule'>('now')
   const [local, setLocal] = useState('')
+  // When the value was entered: which pass of a repeated (DST) hour it means.
+  const [enteredAt, setEnteredAt] = useState(0)
   const [crossPost, setCrossPost] = useState(false)
   const [postText, setPostText] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -134,15 +140,18 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const busyRef = useRef(false)
   const cooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const focusHeading = useRef(false)
+  const primaryRef = useRef<HTMLButtonElement>(null)
+  const focusResult = useRef(false)
 
   const state = release?.state ?? 'draft'
   const editable = isEditableState(state)
   const scheduling = timing === 'schedule'
-  const embargoMs = scheduling ? localToInstant(local, timeZone) : null
+  const embargoMs = scheduling ? localToInstant(local, timeZone, enteredAt) : null
   const embargoIso = embargoMs === null ? null : toOffsetIso(embargoMs, timeZone)
-  const handle = org.pairedHandle
-  const posting = crossPost && handle !== null
+  const posting = crossPost && org.pairedHandle !== null
+  const preview = useCrossPostPreview(posting && editable, release, previewDebounceMs)
+  // The server's answer wins once the card has loaded.
+  const handle = preview.card === undefined ? org.pairedHandle : preview.card.handle
   const shownText = postText ?? defaultPostText(fields.headline)
   const approval = org.approvalRequired
   const submitted = heldVersion !== null && release?.version === heldVersion
@@ -157,12 +166,13 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     if (cooldownRef.current !== null) clearTimeout(cooldownRef.current)
   }, [])
 
-  // The button that opened the sheet is gone once the state changes: land on the new heading.
+  // The button that opened the sheet is gone once the state changes: land on the new state's
+  // heading, or, back on a draft, on the primary action.
   useEffect(() => {
-    if (focusHeading.current && pending === null && headingRef.current !== null) {
-      focusHeading.current = false
-      headingRef.current.focus()
-    }
+    if (!focusResult.current || pending !== null) return
+    focusResult.current = false
+    const target = headingRef.current ?? primaryRef.current
+    target?.focus()
   })
 
   const describe = (iso: string): string => {
@@ -258,7 +268,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     next: ReleaseAuthorDto,
     extra: { held: boolean, pairedPost: PairedPostStatus | null, approversNotified: number },
   ) => {
-    focusHeading.current = true
+    focusResult.current = true
     adopt(next)
     setOutcome({
       pairedPost: extra.pairedPost,
@@ -271,6 +281,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       announce('Embargo cancelled. This release is a draft again.')
     } else if (extra.held) {
       setHeldVersion(next.version)
+      // Neither is kept on a hold, so the sheet must not go on saying it is embargoed.
+      setTiming('now')
       announce('Submitted for approval. Pending approval. It is not public yet.')
     } else if (action.kind === 'schedule') {
       announce(`Scheduled. Embargoed until ${describe(action.embargoIso ?? '')}.`)
@@ -311,9 +323,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       if (cooldownRef.current !== null) clearTimeout(cooldownRef.current)
       cooldownRef.current = setTimeout(() => setCoolingDown(false), error.retryAfterMs ?? 5000)
     }
-    const passed = status === 400 && action.kind === 'schedule'
-      && Date.parse(action.embargoIso ?? '') <= scenarioNow().getTime()
-    fail(passed ? `${PAST_TIME_REASON} Nothing was sent.` : refusalText(status, error.retryAfterMs))
+    fail(refusalText(status, error.retryAfterMs, error.detail))
   }
 
   const confirm = async (action: Pending) => {
@@ -353,7 +363,9 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
 
   // The phone's closed disclosure still says what was decided.
   const summary = `${scheduling ? 'Embargo' : 'Release now'} \u00b7 ${
-    posting ? `Also post from ${handle}` : 'No social post'
+    posting
+      ? handle === null ? 'Social post will be skipped' : `Also post from ${handle}`
+      : 'No social post'
   }`
 
   const primaryLabel = approval
@@ -442,7 +454,10 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
                 onChange={() => {
                   setTiming('schedule')
                   const at = minutesAhead(scenarioNow().getTime(), DEFAULT_EMBARGO_MINUTES)
-                  setLocal(current => current || instantToLocal(at, timeZone))
+                  if (local === '') {
+                    setEnteredAt(scenarioNow().getTime())
+                    setLocal(instantToLocal(at, timeZone))
+                  }
                 }}
               />
               <span>Embargo until&hellip;</span>
@@ -462,26 +477,30 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
                     value={local}
                     min={instantToLocal(now.getTime(), timeZone)}
                     aria-invalid={embargoMs === null || embargoMs <= now.getTime()}
-                    onChange={event => setLocal(event.target.value)}
+                    onChange={event => {
+                      setEnteredAt(scenarioNow().getTime())
+                      setLocal(event.target.value)
+                    }}
                   />
                 </div>
               )
               : null}
           </fieldset>
           <CrossPostSection
-            handle={handle}
+            pairedHandle={org.pairedHandle}
             checked={crossPost}
             onCheckedChange={setCrossPost}
             text={shownText}
             onTextChange={setPostText}
-            release={release}
-            {...(previewDebounceMs === undefined ? {} : { debounceMs: previewDebounceMs })}
+            saved={release !== null}
+            preview={preview}
           />
           {approval
             ? (
               <p className={styles.hint}>
                 <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />{' '}
                 This organization&apos;s releases need approval before they go public.
+                {` ${DECIDED_ON_APPROVAL_NOTE}`}
               </p>
             )
             : null}
@@ -496,6 +515,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
           : null}
         {reason === null ? null : <p id={ids.reason} className={styles.hint}>{reason}</p>}
         <button
+          ref={primaryRef}
           type="button"
           className={styles.primary}
           aria-disabled={blocked}
@@ -542,6 +562,11 @@ function heldImageWarning(count: number): string {
     : `${count} images have no description, so they are not saved and will not be released.`
 }
 
+function postRow(post: Pending['post']): string {
+  if (post === null) return 'No social post'
+  return `${post.handle ?? 'Will be skipped'}: \u201c${post.text}\u201d`
+}
+
 /** The words of the one confirm sheet. */
 function confirmContent(pending: Pending, describe: (iso: string) => string) {
   const when = pending.embargoIso === null ? null : describe(pending.embargoIso)
@@ -562,16 +587,16 @@ function confirmContent(pending: Pending, describe: (iso: string) => string) {
       cancelLabel: 'Keep it scheduled',
     }
   }
-  rows.push(
-    { label: 'Timing', value: when === null ? 'Now' : `Embargoed until ${when}` },
-    {
-      label: 'Social post',
-      value: pending.post === null
-        ? 'No social post'
-        : `${pending.post.handle}: \u201c${pending.post.text}\u201d`,
-    },
-  )
+  // A hold by the approval gate keeps neither, so neither is promised (story 06 open item).
+  if (!pending.approval) {
+    rows.push(
+      { label: 'Timing', value: when === null ? 'Now' : `Embargoed until ${when}` },
+      { label: 'Social post', value: postRow(pending.post) },
+    )
+  }
+  const skipped = !pending.approval && pending.post !== null && pending.post.handle === null
   const warnings = [
+    ...(skipped ? [NO_SOCIAL_ACCOUNT_WARNING] : []),
     ...(pending.heldImages > 0 ? [heldImageWarning(pending.heldImages)] : []),
     ...(pending.headlineOnly ? ['No body or attachment: it goes out as a headline only.'] : []),
   ]
@@ -580,7 +605,9 @@ function confirmContent(pending: Pending, describe: (iso: string) => string) {
       ? 'Submit for approval?'
       : pending.kind === 'schedule' ? 'Schedule this release?' : 'Publish this release?',
     rows,
-    notes: pending.approval ? ['This is not public yet. An approver has to release it.'] : [],
+    notes: pending.approval
+      ? ['This is not public yet. An approver has to release it.', DECIDED_ON_APPROVAL_NOTE]
+      : [],
     warnings,
     confirmLabel: pending.approval
       ? 'Submit for approval'

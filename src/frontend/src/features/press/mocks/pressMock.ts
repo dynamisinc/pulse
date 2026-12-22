@@ -44,7 +44,7 @@ import type {
   ReleaseOrgDto,
 } from '../contract/types'
 import { PRESS_SCENARIOS, type PressScenarioKey } from './fixtures'
-import { routePublishMock } from './publishMock'
+import { resetPublishMock, routePublishMock } from './publishMock'
 
 /**
  * The SINGLE mock/live flip point for every press request. Mock in dev/test
@@ -75,12 +75,14 @@ let overlay = freshOverlay()
 export function setPressMockScenario(key: PressScenarioKey): void {
   activeScenario = key
   overlay = freshOverlay()
+  resetPublishMock()
 }
 
 /** Restores the default scenario (`activeNewsrooms`); call it in a test's cleanup. */
 export function resetPressMockScenario(): void {
   activeScenario = DEFAULT_SCENARIO
   overlay = freshOverlay()
+  resetPublishMock()
 }
 
 /** The scenario the adapter serves now. */
@@ -93,11 +95,16 @@ function statusText(status: number): string {
   return status === 409 ? 'Conflict' : status === 404 ? 'Not Found' : 'Error'
 }
 
-function respond(config: InternalAxiosRequestConfig, status: number, data: unknown): AxiosResponse {
+function respond(
+  config: InternalAxiosRequestConfig,
+  status: number,
+  data: unknown,
+  headers: Record<string, string> = {},
+): AxiosResponse {
   // A deep copy per response, so a consumer that mutates what it received can
   // never change the shared fixtures (or what the next test reads).
   const body: unknown = data === null ? null : structuredClone(data)
-  return { data: body, status, statusText: statusText(status), headers: {}, config }
+  return { data: body, status, statusText: statusText(status), headers, config }
 }
 
 type Candidate = Record<string, unknown>
@@ -313,7 +320,7 @@ function uploadDocument(config: InternalAxiosRequestConfig): [number, unknown] {
 }
 
 /** Resolves one request against the active scenario and the write overlay: `[status, body]`. */
-function route(config: InternalAxiosRequestConfig): [number, unknown] {
+function route(config: InternalAxiosRequestConfig): [number, unknown, Record<string, string>?] {
   const method = (config.method ?? 'get').toLowerCase()
   // A dummy origin only to parse the path; nothing is fetched.
   const url = new URL(config.url ?? '', 'http://mock.invalid')
@@ -368,8 +375,8 @@ function route(config: InternalAxiosRequestConfig): [number, unknown] {
  * exercise their not-found and conflict paths.
  */
 export const pressMockAdapter: AxiosAdapter = config => {
-  const [status, data] = route(config)
-  const response = respond(config, status, data)
+  const [status, data, headers] = route(config)
+  const response = respond(config, status, data, headers)
   if (status >= 200 && status < 300) return Promise.resolve(response)
   const error = Object.assign(new Error(`Request failed with status code ${status}`), {
     isAxiosError: true,
