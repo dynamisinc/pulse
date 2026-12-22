@@ -136,13 +136,14 @@ import { EngineDraftEditComposer, type ReviewQueueEditSlotProps } from './engine
 import { ControllerConsole, type ConsoleSlotContext } from './components/ControllerConsole'
 import type { CommandPalettePersonaSlot } from './console/CommandPalette'
 import { PERSONAS_TOOL_ID, type PersonaDockSlots } from './console/personaDockHost'
-import { useControllerIdentity } from './identity/controllerIdentity'
+import { operatorLabelOf, useControllerIdentity } from './identity/controllerIdentity'
 import { ActivePersonaProvider, useActivePersona } from './hooks/useActivePersona'
 import { useReplyTarget } from './hooks/useReplyTarget'
 import { LiveWorldColumn, type LiveWorldPost } from './liveWorld'
 import { TakedownAction } from './liveWorld/TakedownAction'
 import { useIsRowRemoved } from './hooks/useRemovedPostIds'
-import { PersonaEditButton } from './personaEdit'
+import { Box, Stack } from '@mui/material'
+import { PersonaCreateButton, PersonaEditButton } from './personaEdit'
 import { PersonaPicker } from './components/PersonaPicker'
 import { PersonaComposer } from './components/PersonaComposer'
 import { PersonaContextPanel } from './components/PersonaContextPanel'
@@ -228,6 +229,7 @@ const LiveWorldSlot = memo(function LiveWorldSlot({
  */
 function ControllerConsoleContent() {
   const identity = useControllerIdentity()
+  const operatorLabel = operatorLabelOf(identity)
   const { exerciseId } = useExerciseContext()
   const { activePersona } = useActivePersona()
   // The command palette's open state IS the "Personas" tool's active state (see
@@ -253,7 +255,15 @@ function ControllerConsoleContent() {
   // then hands the id back to the palette so it closes and the dock opens.
   const renderPersonaResults = useCallback(
     ({ query, onSelectPersona }: CommandPalettePersonaSlot) => (
-      <PersonaPicker query={query} onSelect={persona => onSelectPersona(persona.id)} />
+      <Stack sx={{ gap: 1.25 }}>
+        {/* "+ New persona" (persona-create, #55): first in tab order so it is one Tab from the
+            search; gated inside (planner/controller only). The new persona becomes the active
+            one, so selecting it here closes the palette and opens the dock to post as it. */}
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <PersonaCreateButton label="New persona" onCreated={persona => onSelectPersona(persona.id)} />
+        </Box>
+        <PersonaPicker query={query} onSelect={persona => onSelectPersona(persona.id)} />
+      </Stack>
     ),
     [],
   )
@@ -275,7 +285,7 @@ function ControllerConsoleContent() {
             <PersonaComposer
               activePersona={activePersona}
               actingHumanId={identity.actingHumanId}
-              callSign={identity.callSign}
+              callSign={operatorLabel}
               onPublished={post => postStore.appendPost(post)}
               replyTo={replyTo ?? undefined}
               onClearReply={clearReply}
@@ -286,7 +296,14 @@ function ControllerConsoleContent() {
           ),
         }
         : undefined,
-    [activePersona, identity.actingHumanId, identity.callSign, replyTo, clearReply, requestReply],
+    [
+      activePersona,
+      identity.actingHumanId,
+      operatorLabel,
+      replyTo,
+      clearReply,
+      requestReply,
+    ],
   )
 
   // LIVE WORLD slot (C2 + C5): stable between takedowns - `requestReply` never changes, `ctx`

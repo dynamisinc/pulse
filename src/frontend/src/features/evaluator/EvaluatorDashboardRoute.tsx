@@ -2,7 +2,8 @@
  * features/evaluator/EvaluatorDashboardRoute.tsx
  * ---------------------------------------------------------------------------
  * The Evaluator Dashboard ROUTE composition — the element the staff route
- * registry mounts at `/staff/evaluate`.
+ * registry mounts at `/staff/evaluate` in MOCK/dev builds only (it is absent from non-mock
+ * registries; evaluators land on the read-only console).
  *
  * MOVED HERE FROM `App.tsx` (staff deep-linking change). It used to be defined
  * in the composition root because the role-aware entry took a role→surface map

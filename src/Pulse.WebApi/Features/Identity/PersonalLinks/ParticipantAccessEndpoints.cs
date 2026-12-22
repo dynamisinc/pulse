@@ -5,11 +5,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.Identity.Credentials;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 
 /// <summary>
 /// The four staff routes over one participant's access (easy-login/03, frozen contract):
-/// <c>POST /api/staff/roster/{id}/link/reissue</c>, <c>…/link/revoke</c>, <c>…/disable</c> and <c>…/enable</c>. Mapped by
+/// <c>POST /api/staff/roster/{id}/link/reissue</c>, <c>…/link/revoke</c>, <c>…/disable</c> and <c>…/enable</c>, plus the
+/// two credential routes of identity-auth-roles/21 (#576, decisions 7 and 8), <c>…/password-reset</c> and
+/// <c>…/temporary-password</c> (<see cref="ParticipantCredentialAdminService"/>). Mapped by
 /// <see cref="PersonalLinkExtensions.MapPersonalLinkEndpoints"/>.
 /// </summary>
 /// <remarks>
@@ -29,11 +32,26 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 /// staff only); <c>404</c> ProblemDetails with a readable <c>detail</c>. Every response carries
 /// <c>Cache-Control: no-store</c>.
 /// </para>
+/// <para>
+/// <b>Credential routes (#576).</b> <c>POST …/password-reset</c>: <c>200 {"resetUrl":"…"}</c> once (an account-keyed reset
+/// link, <c>{FrontendBaseUrl}/reset#token=…</c>, also emailed when a mailer is configured and the account has an email);
+/// <c>409 {"error":"account-disabled"}</c>; <c>503 {"error":"reset-link-unavailable"}</c> without a frontend base URL.
+/// <c>POST …/temporary-password</c>: <c>200 {"temporaryPassword":"…","expiresAt":"ISO-8601"}</c> once;
+/// <c>409 {"error":"account-has-email"}</c> or <c>409 {"error":"account-disabled"}</c>. Both answer the BARE <c>404</c> (no
+/// body) for an unknown id or another exercise's — the design doc's bare-404 pattern, unlike the four easy-login routes'
+/// ProblemDetails.
+/// </para>
 /// </remarks>
 public static class ParticipantAccessEndpoints
 {
     /// <summary>The route group prefix: one participant on the roster, by account id.</summary>
     public const string ParticipantRoute = "/api/staff/roster/{id:guid}";
+
+    /// <summary>The participant admin reset route suffix (identity-auth-roles/21, decision 7).</summary>
+    public const string PasswordResetSuffix = "/password-reset";
+
+    /// <summary>The temporary-password route suffix (identity-auth-roles/21, decision 8).</summary>
+    public const string TemporaryPasswordSuffix = "/temporary-password";
 
     /// <summary>The readable 404 detail, identical for an unknown id and another exercise's id.</summary>
     public const string NotFoundDetail = "No participant with that id is on this exercise's roster.";
@@ -56,6 +74,8 @@ public static class ParticipantAccessEndpoints
         participant.MapPost("/link/revoke", RevokeAsync);
         participant.MapPost("/disable", DisableAsync);
         participant.MapPost("/enable", EnableAsync);
+        participant.MapPost(PasswordResetSuffix, PasswordResetAsync);
+        participant.MapPost(TemporaryPasswordSuffix, TemporaryPasswordAsync);
 
         return participant;
     }
@@ -75,6 +95,30 @@ public static class ParticipantAccessEndpoints
     private static async Task<IResult> EnableAsync(
         Guid id, [FromServices] ParticipantAccessService service, CancellationToken cancellationToken) =>
         ToResult(await service.EnableAsync(id, cancellationToken));
+
+    private static async Task<IResult> PasswordResetAsync(
+        Guid id, [FromServices] ParticipantCredentialAdminService service, CancellationToken cancellationToken) =>
+        ToCredentialResult(await service.IssueResetLinkAsync(id, cancellationToken));
+
+    private static async Task<IResult> TemporaryPasswordAsync(
+        Guid id, [FromServices] ParticipantCredentialAdminService service, CancellationToken cancellationToken) =>
+        ToCredentialResult(await service.SetTemporaryPasswordAsync(id, cancellationToken));
+
+    /// <summary>Maps a credential action's result to its status: fail closed, never a default 200.</summary>
+    private static IResult ToCredentialResult(ParticipantCredentialAdminResult result) => result.Outcome switch
+    {
+        ParticipantCredentialAdminOutcome.ResetLink when result.ResetUrl is { } resetUrl =>
+            Results.Ok(new PasswordResetLinkDto { ResetUrl = resetUrl }),
+        ParticipantCredentialAdminOutcome.TemporaryPassword when result.Password is { } password && result.ExpiresAt is { } expiresAt =>
+            Results.Ok(new ParticipantTemporaryPasswordDto { TemporaryPassword = password, ExpiresAt = expiresAt.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture) }),
+        ParticipantCredentialAdminOutcome.Unauthenticated => Results.Unauthorized(),
+        ParticipantCredentialAdminOutcome.NotFound => Results.NotFound(),
+        ParticipantCredentialAdminOutcome.Conflict => Results.Conflict(new CredentialErrorDto { Error = result.Error ?? string.Empty }),
+        ParticipantCredentialAdminOutcome.Unavailable => Results.Json(
+            new CredentialErrorDto { Error = result.Error ?? AdminPasswordResetService.LinkUnavailableError },
+            statusCode: StatusCodes.Status503ServiceUnavailable),
+        _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
+    };
 
     /// <summary>Maps a service result to its status: fail closed, never a default 200.</summary>
     private static IResult ToResult(ParticipantAccessResult result) => result.Outcome switch

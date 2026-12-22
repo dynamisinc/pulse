@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Four diamonds, plum">
+<defs><linearGradient id="bg-businessdiamondquadplum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#714a73"/><stop offset="1" stop-color="#48244a"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-businessdiamondquadplum)"/>
+<polygon points="256,94 322,160 256,226 190,160" fill="#f7ecf6"/><polygon points="160,190 226,256 160,322 94,256" fill="#e5cbe3"/><polygon points="352,190 418,256 352,322 286,256" fill="#e5cbe3"/><polygon points="256,286 322,352 256,418 190,352" fill="#f7ecf6"/>
+</svg>

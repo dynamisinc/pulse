@@ -132,6 +132,17 @@ public class PulseDbContext : DbContext
     /// <summary>The persona authoring library, shared across an ORGANIZATION's runs (XC-005 within the tenant).</summary>
     public DbSet<PersonaTemplate> PersonaTemplates => Set<PersonaTemplate>();
 
+    /// <summary>
+    /// Named sets of an organization's persona templates (persona-management 02, #54). Org-scoped
+    /// (<see cref="IOrganizationScoped"/>), shared across the organization's runs like the templates.
+    /// </summary>
+    public DbSet<PersonaCast> PersonaCasts => Set<PersonaCast>();
+
+    /// <summary>
+    /// The templates of each <see cref="PersonaCast"/>, ordered (#54). Reached only through an org-filtered cast.
+    /// </summary>
+    public DbSet<PersonaCastMember> PersonaCastMembers => Set<PersonaCastMember>();
+
     /// <summary>Personas instantiated within a single exercise run.</summary>
     public DbSet<Persona> Personas => Set<Persona>();
 
@@ -180,11 +191,23 @@ public class PulseDbContext : DbContext
     /// <summary>Organization-tier audit records (ADMIN-IDENTITY-MODEL §7.5). Org-scoped (<see cref="IOrganizationScoped"/>).</summary>
     public DbSet<OrgAuditEvent> OrgAuditEvents => Set<OrgAuditEvent>();
 
+    /// <summary>
+    /// Organization-owned images: persona template avatars (persona-management 05, #57). Org-scoped
+    /// (<see cref="IOrganizationScoped"/>); never read by a participant surface.
+    /// </summary>
+    public DbSet<OrganizationMediaAsset> OrganizationMediaAssets => Set<OrganizationMediaAsset>();
+
     /// <summary>Single-use slugless sign-in org choices (ADMIN-IDENTITY-MODEL §1.2). Unscoped resolution root, looked up by token hash.</summary>
     public DbSet<LoginChoice> LoginChoices => Set<LoginChoice>();
 
     /// <summary>The password-verified candidates of a <see cref="LoginChoice"/>. Unscoped, read only through its choice.</summary>
     public DbSet<LoginChoiceCandidate> LoginChoiceCandidates => Set<LoginChoiceCandidate>();
+
+    /// <summary>
+    /// Single-use invite / reset tokens (identity-auth-roles/21, ADMIN-IDENTITY-MODEL §3.3). <see cref="IOrganizationOwned"/>
+    /// resolution root looked up by token hash — NOT centrally filtered; every other read is <c>InOrganization</c>-bounded.
+    /// </summary>
+    public DbSet<CredentialToken> CredentialTokens => Set<CredentialToken>();
 
     /// <summary>Persisted server-side sessions (COR-012). NOT exercise-scoped — looked up by opaque token pre-scope-resolution.</summary>
     public DbSet<Session> Sessions => Set<Session>();
@@ -318,6 +341,9 @@ public class PulseDbContext : DbContext
             // active-exercise selection), NEVER from a client-supplied id/body/route/query value.
             // ---------------------------------------------------------------------------------------
             entity.Property(e => e.WorldName).HasMaxLength(200);
+
+            // exercise-build-golive/09 (§8.4): the participant-facing name. Nullable, NO fallback to Name.
+            entity.Property(e => e.ParticipantName).HasMaxLength(Exercise.MaxParticipantNameLength);
             entity.Property(e => e.Locale).HasMaxLength(35);           // BCP-47 tags are far shorter in practice.
             entity.Property(e => e.EnabledChannels).HasMaxLength(256); // comma-separated channel-catalog ids.
             entity.Property(e => e.BrandName).HasMaxLength(200);
@@ -345,6 +371,18 @@ public class PulseDbContext : DbContext
             // initializer is also 'off', so EF always writes the value explicitly. No CHECK constraint; story 05 validates.
             entity.Property(e => e.NoiseLevel).IsRequired().HasMaxLength(Exercise.MaxNoiseLevelLength)
                 .HasDefaultValue(Exercise.DefaultNoiseLevel);
+
+            // identity-auth-roles/21 (ADMIN-IDENTITY-MODEL §3.4): the participant sign-in methods bit set, stored as int.
+            // Required-WITH-DEFAULT All (7), so the migration backfills every existing exercise to today's behaviour.
+            // HasSentinel(-1) is LOAD-BEARING (the Persona.Castable lesson): with a store default, EF omits a property
+            // equal to its sentinel from the INSERT. The CLR default (None = 0) as sentinel would let the database turn a
+            // deliberate None into All; -1 is unrepresentable here (the CHECK refuses it), so EF always writes the value.
+            entity.Property(e => e.SignInMethods).IsRequired()
+                .HasDefaultValue(ExerciseSignInMethods.All)
+                .HasSentinel((ExerciseSignInMethods)(-1));
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_Exercises_SignInMethods",
+                "[SignInMethods] >= 0 AND [SignInMethods] <= 7"));
         });
 
         modelBuilder.Entity<PersonaTemplate>(entity =>
@@ -358,6 +396,102 @@ public class PulseDbContext : DbContext
             // automatically; this is story 11's "gap 2" — the latent cross-customer library leak — closed.
             entity.Property(e => e.OrganizationId).IsRequired();
             entity.HasIndex(e => e.OrganizationId);
+
+            // persona-management 01 (#53): the authoring fields. Handle uniqueness is PER ORGANIZATION and
+            // case-insensitive (the model-wide CI collation), archived templates included; the MaxLength narrows the
+            // column from nvarchar(max) so it can be an index key (the Persona.Handle lesson).
+            entity.Property(e => e.Handle).HasMaxLength(256);
+            entity.HasIndex(e => new { e.OrganizationId, e.Handle }).IsUnique();
+
+            // Required-WITH-DEFAULT, the Persona shape: the migration adds these NOT NULL to a table that may hold
+            // rows, so the defaults backfill contract-valid values (citizen / human / nano / "(none yet)"). Every
+            // writer sets them explicitly, and none of them can equal the CLR sentinel (null), so EF always writes them.
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(16).HasDefaultValue(PersonaTemplate.DefaultKind);
+            entity.Property(e => e.PersonaType).IsRequired().HasMaxLength(32).HasDefaultValue(Persona.DefaultPersonaType);
+            entity.Property(e => e.AudienceBand).IsRequired().HasMaxLength(16).HasDefaultValue(Persona.DefaultAudienceBand);
+            entity.Property(e => e.VoiceNotes).IsRequired().HasMaxLength(PersonaTemplate.MaxVoiceNotesLength)
+                .HasDefaultValue(PersonaTemplate.DefaultVoiceNotes);
+            entity.Property(e => e.Bio).HasMaxLength(Persona.MaxBioLength);
+            entity.Property(e => e.Backstory).HasMaxLength(PersonaTemplate.MaxBackstoryLength);
+
+            // The timestamps backfill pre-existing rows with the migration time. Every writer stamps both from the
+            // server clock, so the store default only ever fills the backfill.
+            entity.Property(e => e.CreatedAt).IsRequired().HasDefaultValueSql("SYSUTCDATETIME()");
+            entity.Property(e => e.UpdatedAt).IsRequired().HasDefaultValueSql("SYSUTCDATETIME()");
+
+            // A nullable LOGICAL reference with no foreign key (staff users can be deleted) and no index.
+            entity.Property(e => e.CreatedByStaffUserId);
+
+            // persona-management 05 (#57): the template avatar, from the bundled library (a logical id) OR an
+            // organization upload (a real foreign key, Restrict: no cascade, no delete path, XC-010). Never both.
+            entity.Property(e => e.AvatarLibraryId).HasMaxLength(PersonaTemplate.MaxAvatarLibraryIdLength);
+            entity.HasOne<OrganizationMediaAsset>()
+                .WithMany()
+                .HasForeignKey(e => e.AvatarOrganizationMediaId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_PersonaTemplates_OneAvatarSource",
+                "[AvatarLibraryId] IS NULL OR [AvatarOrganizationMediaId] IS NULL"));
+        });
+
+        modelBuilder.Entity<PersonaCast>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            // persona-management 02 (#54): IOrganizationScoped, like the templates it groups. The org reflection loop
+            // below gives it the central tenant filter; GuardOrganizationScope refuses an empty OrganizationId.
+            entity.Property(e => e.OrganizationId).IsRequired();
+
+            // Names are unique PER ORGANIZATION and case-insensitive (the model-wide CI collation), archived casts
+            // included. The unique index leads with OrganizationId, so it also serves the tenant lookups.
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(PersonaCast.MaxNameLength);
+            entity.HasIndex(e => new { e.OrganizationId, e.Name }).IsUnique();
+            entity.Property(e => e.Description).HasMaxLength(PersonaCast.MaxDescriptionLength);
+            entity.Property(e => e.CreatedAt).IsRequired();
+            entity.Property(e => e.UpdatedAt).IsRequired();
+
+            // A nullable LOGICAL reference with no foreign key (staff users can be deleted) and no index.
+            entity.Property(e => e.CreatedByStaffUserId);
+
+            // Restrict, not Cascade (house rule, XC-010; DemoPolishSchemaModelTests): a cast is only archived, never
+            // deleted, and a membership replace deletes the member rows it drops explicitly.
+            entity.HasMany(e => e.Members)
+                .WithOne()
+                .HasForeignKey(member => member.CastId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PersonaCastMember>(entity =>
+        {
+            // NOT IOrganizationScoped (see the entity remarks): reached only through its org-filtered cast. The composite
+            // key makes "a template belongs to a cast at most once" a schema fact.
+            entity.HasKey(e => new { e.CastId, e.PersonaTemplateId });
+            entity.Property(e => e.Order).IsRequired();
+
+            // Restrict: templates are only archived, never deleted (XC-010).
+            entity.HasOne<PersonaTemplate>()
+                .WithMany()
+                .HasForeignKey(e => e.PersonaTemplateId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OrganizationMediaAsset>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            // IOrganizationScoped (#57): required tenant + lookup index; the org reflection loop below gives it the
+            // central filter, and GuardOrganizationScope refuses an empty OrganizationId.
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.HasIndex(e => e.OrganizationId);
+
+            entity.Property(e => e.Kind).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxKindLength);
+            entity.Property(e => e.ContentType).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxContentTypeLength);
+            entity.Property(e => e.BlobName).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxBlobNameLength);
+            entity.HasIndex(e => e.BlobName).IsUnique();
+            entity.Property(e => e.OriginalFileName).IsRequired().HasMaxLength(OrganizationMediaAsset.MaxOriginalFileNameLength);
+
+            // A LOGICAL reference with no foreign key (staff users can be deleted) and no index.
+            entity.Property(e => e.UploadedByStaffUserId);
         });
 
         modelBuilder.Entity<Persona>(entity =>
@@ -425,6 +559,18 @@ public class PulseDbContext : DbContext
             // reference with no foreign key and no index (read only by the per-exercise report, which loads every
             // persona anyway). The PATCH resolves it through the scoped set, so it can never name another exercise.
             entity.Property(e => e.ImitatesPersonaId);
+
+            // persona-management 03 (#55): the staff user who created the persona mid-exercise. A nullable LOGICAL
+            // reference with no foreign key (staff users can be deleted) and no index (read per persona only). No
+            // backfill: every pre-existing row reads NULL (not staff-created).
+            entity.Property(e => e.CreatedByStaffUserId);
+
+            // persona-management 01 (#53): the persona's own voice notes and backstory (snapshotted from a template,
+            // editable), and the soft archive. All nullable: every pre-existing row reads NULL (no voice notes of its
+            // own, not archived).
+            entity.Property(e => e.VoiceNotes).HasMaxLength(Persona.MaxVoiceNotesLength);
+            entity.Property(e => e.Backstory).HasMaxLength(Persona.MaxBackstoryLength);
+            entity.Property(e => e.ArchivedAt);
         });
 
         modelBuilder.Entity<Post>(entity =>
@@ -461,6 +607,10 @@ public class PulseDbContext : DbContext
             // demo-feedback/17 (DF-29..DF-31): edit tracking. EditCount is required-WITH-DEFAULT so the migration adds it
             // NOT NULL DEFAULT 0 to a table that already holds rows; the two last-edit instants are nullable by type.
             entity.Property(e => e.EditCount).IsRequired().HasDefaultValue(0);
+
+            // exercise-build-golive/09 (A3 migration, ADMIN-IDENTITY-MODEL §5.4): setup vs conduct. Required-WITH-DEFAULT
+            // so the migration adds it NOT NULL DEFAULT 0 to a table that already holds rows (backfilled there).
+            entity.Property(e => e.IsSetupContent).IsRequired().HasDefaultValue(false);
         });
 
         modelBuilder.Entity<Follow>(entity =>
@@ -482,6 +632,9 @@ public class PulseDbContext : DbContext
             // the read the profile surface performs per persona; the unique index above only serves the
             // outbound (follower-leading) direction.
             entity.HasIndex(e => new { e.ExerciseId, e.FolloweePersonaId });
+
+            // exercise-build-golive/09 (A3 migration, ADMIN-IDENTITY-MODEL §5.4): the same setup/conduct flag as Post.
+            entity.Property(e => e.IsSetupContent).IsRequired().HasDefaultValue(false);
         });
 
         // ==========================================================================================
@@ -514,6 +667,13 @@ public class PulseDbContext : DbContext
             entity.HasOne<MediaAsset>()
                 .WithMany()
                 .HasForeignKey(e => e.PosterMediaAssetId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // identity-auth-roles/21 (ADMIN-IDENTITY-MODEL §4.1): the uploading participant account, nullable (staff
+            // uploads and every existing row read NULL). Restrict, no navigation (house style); schema only in A2.
+            entity.HasOne<Account>()
+                .WithMany()
+                .HasForeignKey(e => e.UploadedByAccountId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -716,6 +876,9 @@ public class PulseDbContext : DbContext
             entity.Property(e => e.FailedLoginCount).IsRequired().HasDefaultValue(0);
             entity.Property(e => e.OrgRole).HasMaxLength(Person.MaxOrgRoleLength);
 
+            // identity-auth-roles/21 (ADMIN-IDENTITY-MODEL §4.2): the staff avatar blob (org prefix), nullable, bounded.
+            entity.Property(e => e.AvatarBlobName).HasMaxLength(Person.MaxAvatarBlobNameLength);
+
             // The org-level grant vocabulary: orgAdmin or nothing.
             entity.ToTable(table => table.HasCheckConstraint(
                 "CK_People_OrgRole",
@@ -742,15 +905,18 @@ public class PulseDbContext : DbContext
 
             // One person, ONE role per exercise — enforced by the database itself, so being staff and a participant
             // in one exercise is impossible (ADMIN-IDENTITY-MODEL §1.1). Filtered: one-off participants have no person.
+            // identity-auth-roles/21: LIVE rows only — a revoked (soft-deleted, XC-010) enrollment keeps its row, and the
+            // same person can be enrolled again.
             entity.HasIndex(e => new { e.ExerciseId, e.PersonId })
                 .IsUnique()
-                .HasFilter("[PersonId] IS NOT NULL");
+                .HasFilter("[PersonId] IS NOT NULL AND [DeletedAt] IS NULL");
 
             // At most one lead controller per exercise. A separately-named index on the same column as the plain
-            // scope index above (EF keys index identity on the column set unless the name differs).
+            // scope index above (EF keys index identity on the column set unless the name differs). Live rows only
+            // (identity-auth-roles/21); CK_Enrollments_DeletedAt_NotLead already keeps a revoked row off the lead.
             entity.HasIndex(e => e.ExerciseId, "IX_Enrollments_ExerciseId_Lead")
                 .IsUnique()
-                .HasFilter("[IsLead] = 1");
+                .HasFilter("[IsLead] = 1 AND [DeletedAt] IS NULL");
 
             // The cross-exercise "this person's enrollments" read (switcher, staff sign-in).
             entity.HasIndex(e => e.PersonId);
@@ -776,6 +942,16 @@ public class PulseDbContext : DbContext
                 table.HasCheckConstraint(
                     "CK_Enrollments_IsLead_ControllerOnly",
                     "[IsLead] = 0 OR [Role] = 'controller'");
+
+                // identity-auth-roles/21 (XC-010 soft delete): only a STAFF enrollment is ever revoked by soft delete (a
+                // participant enrollment is the parent of an account, whose navigation reads do not pass through
+                // ActiveEnrollments), and a revoked row is never the lead (revoke releases it first).
+                table.HasCheckConstraint(
+                    "CK_Enrollments_DeletedAt_StaffOnly",
+                    "[DeletedAt] IS NULL OR [Role] IN ('planner', 'controller', 'evaluator')");
+                table.HasCheckConstraint(
+                    "CK_Enrollments_DeletedAt_NotLead",
+                    "[DeletedAt] IS NULL OR [IsLead] = 0");
             });
         });
 
@@ -823,6 +999,53 @@ public class PulseDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.PersonId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ==========================================================================================
+        // identity-auth-roles/21 — ADMIN-IDENTITY-MODEL A2 (the A2CredentialFoundation migration). CredentialToken is an
+        // IOrganizationOwned RESOLUTION ROOT (looked up by token hash before any tenant is known), so it carries no
+        // global filter; the write-guard refuses an empty OrganizationId. Every foreign key is Restrict (XC-010).
+        // ==========================================================================================
+        modelBuilder.Entity<CredentialToken>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(CredentialToken.MaxTokenHashLength);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+
+            entity.Property(e => e.Purpose).IsRequired().HasMaxLength(CredentialToken.MaxPurposeLength);
+
+            entity.Property(e => e.OrganizationId).IsRequired();
+            entity.HasIndex(e => e.OrganizationId);
+
+            // The "outstanding tokens of this identity" reads (voiding on issue, the credential-change invalidation).
+            entity.HasIndex(e => e.PersonId);
+            entity.HasIndex(e => e.AccountId);
+
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Person>()
+                .WithMany()
+                .HasForeignKey(e => e.PersonId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Account>()
+                .WithMany()
+                .HasForeignKey(e => e.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Person>()
+                .WithMany()
+                .HasForeignKey(e => e.IssuedByPersonId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_CredentialTokens_Purpose", "[Purpose] IN ('invite', 'reset')");
+                table.HasCheckConstraint(
+                    "CK_CredentialTokens_OneSubject",
+                    "([PersonId] IS NOT NULL AND [AccountId] IS NULL) OR ([PersonId] IS NULL AND [AccountId] IS NOT NULL)");
+            });
         });
 
         // ==========================================================================================

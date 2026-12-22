@@ -32,6 +32,17 @@ interface WebkitVideoElement extends HTMLVideoElement {
   webkitDisplayingFullscreen?: boolean
 }
 
+/**
+ * Whether this browser can fullscreen an arbitrary element (iPhone Safari cannot: it only
+ * fullscreens a `<video>`). Feature-detected on the prototype; no side effects.
+ */
+export function isElementFullscreenSupported(): boolean {
+  if (typeof HTMLElement === 'undefined') return false
+  const proto = HTMLElement.prototype as Partial<PrefixedElement>
+  return typeof proto.requestFullscreen === 'function'
+    || typeof proto.webkitRequestFullscreen === 'function'
+}
+
 /** Asks the browser to show `element` fullscreen. `true` when it did; `false` otherwise. */
 export async function requestElementFullscreen(element: HTMLElement): Promise<boolean> {
   const target = element as PrefixedElement

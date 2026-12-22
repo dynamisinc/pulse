@@ -219,7 +219,10 @@ describe('ParticipantSignInPage boundary - content security (NFR-004 / NFR-009)'
     // `completeSignIn`, which goes to the role-aware entry '/' or to the remembered
     // pre-sign-in deep link (channels-foundation 12). That link is read from storage by
     // `takeReturnTo()` only, never built from the form, so neither field can reach it.
-    expect(PAGE_CODE).not.toMatch(/\bnavigate\(/)
+    // The ONE exception (#576): a temporary-password sign-in hands the reset token to the reset
+    // page in router STATE, a fixed path, never a URL built from the form.
+    expect(Array.from(PAGE_CODE.matchAll(/\bnavigate\(([^)]*)\)/g), m => m[1]?.trim()))
+      .toEqual(['PARTICIPANT_RESET_PATH, { state: { resetToken: result.resetToken } }'])
     expect(PAGE_CODE).toMatch(/completeSignIn\(/)
     const navigations = Array.from(
       COMPLETE_CODE.matchAll(/\bnavigate\(([^,)]*)/g),

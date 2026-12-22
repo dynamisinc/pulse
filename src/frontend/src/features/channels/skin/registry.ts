@@ -42,6 +42,9 @@ import { NEUTRAL_SKIN_TOKENS } from './tokens/neutral'
 import { WIRE_ROOM_STUB_TOKENS } from './tokens/wire-room'
 import { WEATHER_DESK_STUB_TOKENS } from './tokens/weather-desk'
 
+/** A palette ground a colour key may be checked against. */
+export type SkinExtGround = 'bg' | 'surface'
+
 /** How one `ext.<ns>` key is declared. */
 export type SkinExtKeySpec =
   | { readonly type: 'string'; readonly maxLength?: number }
@@ -51,9 +54,14 @@ export type SkinExtKeySpec =
   | { readonly type: 'enum'; readonly values: readonly string[] }
   /**
    * A colour; it enters the AA contrast check against `against` (default
-   * `bg`): 4.5:1, or 3:1 when `large` (large text, fills, icons).
+   * `bg`): 4.5:1, or 3:1 when `large` (large text, fills, icons). `against` may list several
+   * grounds (`['bg', 'surface']`): the value must clear the minimum on EVERY one.
    */
-  | { readonly type: 'color'; readonly against?: 'bg' | 'surface'; readonly large?: boolean }
+  | {
+    readonly type: 'color'
+    readonly against?: SkinExtGround | readonly [SkinExtGround, ...SkinExtGround[]]
+    readonly large?: boolean
+  }
 
 /** An `ext.<ns>` schema: the allowed keys and how each is checked. */
 export interface SkinExtensionSchema {

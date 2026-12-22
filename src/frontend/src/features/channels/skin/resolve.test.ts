@@ -141,6 +141,28 @@ describe('finalizeSkinTokens', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/ext\.news\.labelColor .* clamped/))
   })
 
+  it('a colour key listing several grounds must clear the minimum on EVERY one', () => {
+    registerSkinExtension('news', {
+      keys: { both: { type: 'color', against: ['bg', 'surface'] } },
+    })
+    const keep = finalizeSkinTokens({ ...BASE, ext: { news: { both: '#595959' } } }, 'newsline7')
+    expect(keep.ext?.news?.both).toBe('#595959')
+    // #767676 is 4.54:1 on a white page but 4.08:1 on a #f0f3f6 surface.
+    const palette = { ...BASE.palette, bg: '#ffffff', surface: '#f0f3f6', text: '#1b2733' }
+    const clamp = finalizeSkinTokens(
+      { ...BASE, palette, ext: { news: { both: '#767676' } } }, 'newsline7',
+    )
+    expect(clamp.ext?.news?.both).toBe('#1b2733')
+  })
+
+  it('an empty list of grounds does not compile (there must be a ground to check against)', () => {
+    registerSkinExtension('news', {
+      // @ts-expect-error an `against` list must name at least one ground
+      keys: { none: { type: 'color', against: [] } },
+    })
+    expect(true).toBe(true)
+  })
+
   it('measures the ext cap in UTF-8 bytes, not characters', () => {
     const keys = Object.fromEntries('abcdefgh'.split('').map(k => [k, { type: 'string' as const }]))
     registerSkinExtension('portal', { keys })

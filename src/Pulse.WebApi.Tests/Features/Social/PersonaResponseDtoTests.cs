@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Social;
 
 using System;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
@@ -142,16 +143,24 @@ public sealed class PersonaResponseDtoTests
     }
 
     [Fact]
-    public void StaffFromPersona_NeverProjectsTheCastableGate()
+    public void StaffFromPersona_ProjectsTheCastableGate_TheParticipantShapeNever()
     {
-        var json = JsonSerializer.Serialize(StaffPersonaResponseDto.FromPersona(AuthoredPersona()));
+        // persona-management 07 (#971): the staff shape carries `castable` for the "Include in AI cast" switch. The
+        // participant shape never does (XC-002): it would single out the lookalike on the wire, the same defect as
+        // leaking personaType to a participant. Pinned by reflection so a future edit cannot add it by accident.
+        var persona = AuthoredPersona();
+        persona.Castable = false;
 
-        using var document = JsonDocument.Parse(json);
-        document.RootElement.TryGetProperty("castable", out _).Should().BeFalse(
-            "the engine-casting gate is server-side authoring state — projecting it would single out the "
-            + "lookalike on the wire, the same defect as leaking personaType to a participant");
-        typeof(StaffPersonaResponseDto).GetProperty("Castable").Should().BeNull();
-        typeof(PersonaResponseDto).GetProperty("Castable").Should().BeNull();
+        using var staff = JsonDocument.Parse(JsonSerializer.Serialize(StaffPersonaResponseDto.FromPersona(persona)));
+        staff.RootElement.GetProperty("castable").GetBoolean().Should().BeFalse();
+        persona.Castable = true;
+        StaffPersonaResponseDto.FromPersona(persona).Castable.Should().BeTrue();
+
+        using var participant = JsonDocument.Parse(JsonSerializer.Serialize(PersonaResponseDto.FromPersona(persona)));
+        participant.RootElement.TryGetProperty("castable", out _).Should().BeFalse();
+        typeof(PersonaResponseDto).GetProperties()
+            .Select(property => property.Name)
+            .Should().NotContain(name => name.Contains("Castable", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -180,6 +189,35 @@ public sealed class PersonaResponseDtoTests
             "naming what an account imitates would be a machine-readable flag on the lookalike (XC-002, SOC-052)");
         typeof(PersonaResponseDto).GetProperty("ImitatesPersonaId").Should().BeNull(
             "the omission is structural: there is no property to populate");
+    }
+
+    [Fact]
+    public void StaffFromPersona_CarriesCreatedByStaff_AsABooleanOnly()
+    {
+        // persona-management 03 (#55): the edit dialog offers the handle field only for a staff-created persona.
+        var created = AuthoredPersona();
+        created.CreatedByStaffUserId = Guid.NewGuid();
+
+        StaffPersonaResponseDto.FromPersona(created).CreatedByStaff.Should().BeTrue();
+        StaffPersonaResponseDto.FromPersona(AuthoredPersona()).CreatedByStaff.Should().BeFalse("a seeded persona was not created by staff");
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(StaffPersonaResponseDto.FromPersona(created)));
+        document.RootElement.GetProperty("createdByStaff").GetBoolean().Should().BeTrue();
+        document.RootElement.TryGetProperty("createdByStaffUserId", out _).Should().BeFalse("never the staff user's id");
+        document.RootElement.GetRawText().Should().NotContain(created.CreatedByStaffUserId.Value.ToString());
+    }
+
+    [Fact]
+    public void FromPersona_StructurallyOmitsCreatedByStaff_AuthoringStateStaysStaffOnly()
+    {
+        var persona = AuthoredPersona();
+        persona.CreatedByStaffUserId = Guid.NewGuid();
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(PersonaResponseDto.FromPersona(persona)));
+        document.RootElement.TryGetProperty("createdByStaff", out _).Should().BeFalse("XC-002: staff authoring state never reaches a participant");
+        document.RootElement.TryGetProperty("createdByStaffUserId", out _).Should().BeFalse();
+        typeof(PersonaResponseDto).GetProperty("CreatedByStaff").Should().BeNull("the omission is structural");
+        typeof(PersonaResponseDto).GetProperty("CreatedByStaffUserId").Should().BeNull();
     }
 
     [Fact]

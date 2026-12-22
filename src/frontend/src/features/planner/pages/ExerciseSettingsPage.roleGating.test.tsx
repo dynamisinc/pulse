@@ -26,11 +26,17 @@ vi.mock('../components/ComplianceChromePanel', () => ({
 vi.mock('../components/PracticeModePanel', () => ({
   PracticeModePanel: () => <div data-testid="stub-practice-panel" />,
 }))
+vi.mock('../components/StaffPanel', () => ({
+  StaffPanel: () => <div data-testid="stub-staff-panel" />,
+}))
 vi.mock('../components/ReadinessPanel', () => ({
   ReadinessPanel: () => <div data-testid="stub-readiness-panel" />,
 }))
 vi.mock('../components/StageExerciseControl', () => ({
   StageExerciseControl: () => <div data-testid="stub-stage-control" />,
+}))
+vi.mock('../components/PersonasPanel', () => ({
+  PersonasPanel: () => <div data-testid="stub-personas-panel" />,
 }))
 vi.mock('../components/AccountImport', () => ({
   AccountImport: () => <div data-testid="stub-account-import" />,
@@ -73,5 +79,37 @@ describe('ExerciseSettingsPage by role', () => {
     setStubSession({ role: undefined })
     renderPage()
     expect(screen.getByTestId('exercise-settings-read-only')).toBeInTheDocument()
+  })
+})
+
+describe('ExerciseSettingsPage Staff section by role (story 20)', () => {
+  it('a planner sees the Staff nav item', () => {
+    setStubSession({ role: 'planner', isLead: false })
+    renderPage()
+    expect(screen.getByTestId('exercise-config-nav-staff')).toHaveTextContent('Staff')
+  })
+
+  // orgAdmin holds assignStaff (rolePermissions), but on this exercise-settings page an org admin acts through
+  // their own planner enrollment, so the org-scope session itself does not get the Staff section here.
+  for (const role of ['controller', 'evaluator', 'orgAdmin'] as const) {
+    it(`${role} does not see the Staff nav item`, () => {
+      setStubSession({ role, isLead: true })
+      renderPage()
+      expect(screen.queryByTestId('exercise-config-nav-staff')).not.toBeInTheDocument()
+    })
+  }
+})
+
+describe('ExerciseSettingsPage Personas section by role (persona create, #55)', () => {
+  it('a planner sees the Personas nav item', () => {
+    setStubSession({ role: 'planner', isLead: false })
+    renderPage()
+    expect(screen.getByTestId('exercise-config-nav-personas')).toHaveTextContent('Personas')
+  })
+
+  it('an evaluator does not see it', () => {
+    setStubSession({ role: 'evaluator', isLead: false })
+    renderPage()
+    expect(screen.queryByTestId('exercise-config-nav-personas')).not.toBeInTheDocument()
   })
 })

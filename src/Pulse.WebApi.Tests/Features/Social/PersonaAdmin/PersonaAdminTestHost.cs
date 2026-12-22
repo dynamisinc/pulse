@@ -160,6 +160,7 @@ public sealed class PersonaAdminSeeder
     /// <param name="handle">The handle, or a fresh unique one.</param>
     /// <param name="verified">The verified mark (default <c>true</c>).</param>
     /// <param name="imitatesPersonaId">The stored imitated persona (story 33), or <c>null</c>.</param>
+    /// <param name="createdByStaffUserId">The creating staff user (persona-management 03), or <c>null</c> for a seeded persona.</param>
     /// <returns>The persona id.</returns>
     public async Task<Guid> SeedPersonaAsync(
         Guid exerciseId,
@@ -167,7 +168,8 @@ public sealed class PersonaAdminSeeder
         Guid? bannerMediaId = null,
         string? handle = null,
         bool verified = true,
-        Guid? imitatesPersonaId = null)
+        Guid? imitatesPersonaId = null,
+        Guid? createdByStaffUserId = null)
     {
         var id = Guid.NewGuid();
         await using var seed = _fixture.CreateContext();
@@ -188,9 +190,42 @@ public sealed class PersonaAdminSeeder
             AvatarMediaId = avatarMediaId,
             BannerMediaId = bannerMediaId,
             ImitatesPersonaId = imitatesPersonaId,
+            CreatedByStaffUserId = createdByStaffUserId,
         });
         await seed.SaveChangesAsync();
         return id;
+    }
+
+    /// <summary>Seeds a post authored by <paramref name="personaId"/> (so the persona counts as used).</summary>
+    /// <param name="exerciseId">The owning exercise.</param>
+    /// <param name="personaId">The author.</param>
+    /// <returns>The post id.</returns>
+    public async Task<Guid> SeedPostAsync(Guid exerciseId, Guid personaId)
+    {
+        var id = Guid.NewGuid();
+        await using var seed = _fixture.CreateContext();
+        seed.Posts.Add(new Post
+        {
+            Id = id,
+            ExerciseId = exerciseId,
+            AuthorPersonaId = personaId,
+            Body = "First post.",
+            CreatedScenarioTime = new DateTimeOffset(2033, 9, 4, 13, 0, 0, TimeSpan.Zero),
+            Origin = "controller",
+            ActingHumanId = "human-persona-admin-test",
+            CreatedWallClock = DateTimeOffset.UtcNow,
+        });
+        await seed.SaveChangesAsync();
+        return id;
+    }
+
+    /// <summary>Reads every physical persona row in <paramref name="exerciseId"/>, ignoring every query filter.</summary>
+    /// <param name="exerciseId">The exercise.</param>
+    /// <returns>The rows, untracked.</returns>
+    public async Task<IReadOnlyList<Persona>> ReadPersonasAsync(Guid exerciseId)
+    {
+        await using var read = _fixture.CreateContext();
+        return await read.Personas.IgnoreQueryFilters().AsNoTracking().Where(p => p.ExerciseId == exerciseId).ToListAsync();
     }
 
     /// <summary>Seeds a media asset in <paramref name="exerciseId"/>.</summary>
@@ -229,27 +264,29 @@ public sealed class PersonaAdminSeeder
     /// <param name="activeExerciseId">The session's active exercise (the resolved scope).</param>
     /// <param name="assignments">The staff user's (exercise, role) assignments.</param>
     /// <param name="configure">Optional tweak to the session row (expire it, make it read-only).</param>
+    /// <param name="staffUserId">The staff user's id, or a fresh one.</param>
     /// <returns>The raw bearer token.</returns>
     public async Task<string> SeedStaffSessionAsync(
         Guid activeExerciseId,
         IReadOnlyList<(Guid ExerciseId, string Role)> assignments,
-        Action<Session>? configure = null)
+        Action<Session>? configure = null,
+        Guid? staffUserId = null)
     {
         var token = $"persona-admin-staff-{Guid.NewGuid():N}";
-        var staffUserId = Guid.NewGuid();
+        var staffUser = staffUserId ?? Guid.NewGuid();
         var session = TestSessions.NewSession(token, activeExerciseId, kind: "staff");
-        session.StaffUserId = staffUserId;
-        session.PrincipalId = staffUserId.ToString();
+        session.StaffUserId = staffUser;
+        session.PrincipalId = staffUser.ToString();
         configure?.Invoke(session);
 
         await using var seed = _fixture.CreateContext();
-        seed.StaffUsers.Add(StaffTenantSeed.StaffUserFor(staffUserId));
+        seed.StaffUsers.Add(StaffTenantSeed.StaffUserFor(staffUser));
         foreach (var (exerciseId, role) in assignments)
         {
             seed.Enrollments.Add(new Enrollment
             {
                 Id = Guid.NewGuid(),
-                PersonId = staffUserId,
+                PersonId = staffUser,
                 ExerciseId = exerciseId,
                 Role = role,
                 CreatedAt = DateTimeOffset.UtcNow,
@@ -384,6 +421,31 @@ public static class PersonaAdminHttp
     /// <returns>The response.</returns>
     public static Task<HttpResponseMessage> PatchAsync(HttpClient client, Guid personaId, object body) =>
         PatchAsync(client, personaId, JsonSerializer.Serialize(body));
+
+    /// <summary>The persona create URI (persona-management 03).</summary>
+    public static Uri PersonasUri { get; } = new("/api/staff/personas", UriKind.Relative);
+
+    /// <summary>Sends <c>POST /api/staff/personas</c> with <paramref name="json"/> as the body.</summary>
+    /// <param name="client">The client.</param>
+    /// <param name="json">The raw body.</param>
+    /// <param name="contentType">The content type (default <c>application/json</c>).</param>
+    /// <returns>The response.</returns>
+    public static Task<HttpResponseMessage> CreateAsync(HttpClient client, string json, string contentType = "application/json")
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        var request = new HttpRequestMessage(HttpMethod.Post, PersonasUri)
+        {
+            Content = new StringContent(json, Encoding.UTF8, contentType),
+        };
+        return client.SendAsync(request);
+    }
+
+    /// <summary>Serializes <paramref name="body"/> and POSTs it to <c>/api/staff/personas</c>.</summary>
+    /// <param name="client">The client.</param>
+    /// <param name="body">The body to serialize.</param>
+    /// <returns>The response.</returns>
+    public static Task<HttpResponseMessage> CreateAsync(HttpClient client, object body) =>
+        CreateAsync(client, JsonSerializer.Serialize(body));
 
     /// <summary>Reads a 400's plain-JSON-string body (implementation.md §1.1).</summary>
     /// <param name="response">The response.</param>

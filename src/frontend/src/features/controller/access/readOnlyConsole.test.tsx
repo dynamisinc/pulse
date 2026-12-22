@@ -552,10 +552,12 @@ describe('a controller sees no change at all', () => {
  * Since then, deliberately: story 23 (DF-36) adds "Mark fired" on pending / held / failed rows.
  *
  * Later addition: the header identity badge is now the exercise-switcher menu button (the dev mock
- * seam returns 2+ assignments), so it appears first. It is not a story-11 gated control.
+ * seam returns 2+ assignments), so it appears first. It is not a story-11 gated control. Its name
+ * is the signed-in session's role (this suite's session is the lead controller), not the mock's
+ * "CONTROLLER SIMCELL-1".
  */
 const CONTROLLER_CONTROLS_BEFORE_STORY_11: readonly string[] = [
-  'button|staff-header-identity-badge|Switch exercise — current: Coastal Surge (Mock Exercise), CONTROLLER SIMCELL-1',
+  'button|staff-header-identity-badge|Switch exercise — current: Coastal Surge (Mock Exercise), LEAD CONTROLLER',
   'button|staff-header-preview-toggle|Preview as participant',
   'button|staff-header-sign-out|Sign out',
   'button|engine-kill-switch|ENGINE · LIVE (SUGGEST) — activate to switch to ENGINE · SUGGEST-ONLY',
@@ -656,6 +658,13 @@ const CONTROLLER_CONTROLS_BEFORE_STORY_11: readonly string[] = [
   'button|live-world-reply-as|Reply as… to Marisol Vega',
   'button|live-world-pin|Pin for everyone: the post by Marisol Vega',
   'button|takedown-trigger|Take down post by Marisol Vega',
+  'button|live-world-reply-as|Reply as… to Fairhaven Water Utility',
+  'button|live-world-pin|Pin for everyone: the post by Fairhaven Water Utility',
+  'button|takedown-trigger|Take down post by Fairhaven Water Utility',
+  // persona-management 04 (#56): two backdated Fairhaven Water history posts in the mock fixtures.
+  'button|live-world-reply-as|Reply as… to Fairhaven Water Utility',
+  'button|live-world-pin|Pin for everyone: the post by Fairhaven Water Utility',
+  'button|takedown-trigger|Take down post by Fairhaven Water Utility',
   'button|live-world-reply-as|Reply as… to Fairhaven Water Utility',
   'button|live-world-pin|Pin for everyone: the post by Fairhaven Water Utility',
   'button|takedown-trigger|Take down post by Fairhaven Water Utility',

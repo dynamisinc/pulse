@@ -450,7 +450,34 @@ describe('Ambient chatter section (live mode)', () => {
     await user.clear(screen.getByTestId('ambient-max-per-minute'))
     await user.type(screen.getByTestId('ambient-max-per-minute'), 'x')
     expect(screen.getByTestId('ambient-save')).toBeDisabled()
-    expect(screen.getByTestId('ambient-caps-invalid')).toBeInTheDocument()
+    // The bad field says so in text (never colour alone); the good one does not.
+    expect(screen.getByTestId('ambient-max-per-minute-error')).toHaveTextContent(
+      'Whole number, 0 or more',
+    )
+    expect(screen.queryByTestId('ambient-max-per-hour-error')).toBeNull()
+    // Screen readers still hear at once why Save is blocked (the field text is read on focus).
+    const announcement = screen.getByTestId('ambient-caps-invalid')
+    expect(announcement).toHaveAttribute('role', 'alert')
+    expect(announcement).toHaveTextContent('Caps must be whole numbers (0 or more).')
+  })
+
+  it('labels each cap with a real label above its input, not in the outline (#639)', async () => {
+    engineSettingsStore.setForTests(EXERCISE_ID, dto())
+    renderPanel()
+
+    await screen.findByTestId('ambient-chatter-section')
+    for (const [name, testId] of [
+      ['Max per minute', 'ambient-max-per-minute'],
+      ['Max per hour', 'ambient-max-per-hour'],
+    ] as const) {
+      // The accessible name comes from a <label for> tied to the input...
+      expect(screen.getByLabelText(name)).toBe(screen.getByTestId(testId))
+      const label = document.getElementById(`${testId}-label`)
+      expect(label?.tagName).toBe('LABEL')
+      // ...and there is no MUI floating label left to sit on the outline.
+      const field = screen.getByTestId(`${testId}-field`)
+      expect(field.querySelector('.MuiInputLabel-root')).toBeNull()
+    }
   })
 })
 

@@ -1,0 +1,70 @@
+/*
+ * ParticipantContentPreview.module.css  (PARTICIPANT world)
+ * Styled ONLY by the outlet skin's custom properties, each with a neutral fallback, so the preview
+ * reads as the outlet and never as the staff frame around it. Fonts, colours and the background are
+ * set explicitly: nothing is inherited from the COBRA staff chrome.
+ */
+
+.stage {
+  box-sizing: border-box;
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  font-size: var(--pulse-skin-body-size, 1rem);
+  line-height: 1.55;
+  color: var(--pulse-skin-text, #1f2933);
+  background: var(--pulse-skin-bg, #ffffff);
+  padding: calc(var(--pulse-skin-space, 8px) * 2);
+  max-width: 44rem;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.masthead {
+  font-family: var(--pulse-skin-font-masthead, system-ui, sans-serif);
+  font-weight: 700;
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #d0d5db);
+  padding-bottom: var(--pulse-skin-space, 8px);
+  margin-bottom: calc(var(--pulse-skin-space, 8px) * 2);
+}
+
+.kicker {
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.8125rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pulse-skin-link, #1d4ed8);
+  margin: 0 0 var(--pulse-skin-space, 8px);
+}
+
+.headline {
+  font-family: var(--pulse-skin-font-hed, Georgia, serif);
+  font-size: 1.75rem;
+  line-height: 1.2;
+  margin: 0 0 var(--pulse-skin-space, 8px);
+  text-transform: var(--pulse-skin-hed-transform, none);
+  font-variant-caps: var(--pulse-skin-hed-caps, normal);
+}
+
+.dek {
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: 1.125rem;
+  margin: 0 0 var(--pulse-skin-space, 8px);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pulse-skin-space, 8px);
+  font-size: 0.875rem;
+  margin-bottom: calc(var(--pulse-skin-space, 8px) * 2);
+}
+
+.body a {
+  color: var(--pulse-skin-link, #1d4ed8);
+}
+
+.tombstone {
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #d0d5db);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-surface, #f5f6f8);
+  padding: calc(var(--pulse-skin-space, 8px) * 2);
+}

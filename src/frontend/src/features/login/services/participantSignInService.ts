@@ -132,6 +132,35 @@ export interface LoginEnvelope {
 }
 
 /**
+ * The OTHER 200 a password sign-in may answer (#576): a one-time TEMPORARY password was used, so
+ * no session is created. The person must choose a new password with `resetToken` (a reset
+ * token, redeemed at `/auth/password/reset`) before signing in. The token is a bearer
+ * credential: it is handed to the reset page in router state, never a URL, and never logged.
+ */
+export interface PasswordChangeRequired {
+  readonly passwordChangeRequired: true
+  readonly resetToken: string
+}
+
+/** What `POST /auth/login` resolves: a session envelope, or the change-required answer. */
+export type PasswordSignInResult = LoginEnvelope | PasswordChangeRequired
+
+/** Narrows a password sign-in result to the temporary-password (no session) answer. */
+export function isPasswordChangeRequired(
+  result: PasswordSignInResult,
+): result is PasswordChangeRequired {
+  return 'passwordChangeRequired' in result && result.passwordChangeRequired === true
+}
+
+function parsePasswordChangeRequired(value: unknown): PasswordChangeRequired | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const body = value as Record<string, unknown>
+  if (body.passwordChangeRequired !== true) return undefined
+  if (typeof body.resetToken !== 'string' || body.resetToken.trim().length === 0) return undefined
+  return { passwordChangeRequired: true, resetToken: body.resetToken.trim() }
+}
+
+/**
  * A transport-agnostic error this seam throws so the page can render clear
  * feedback WITHOUT coupling itself to axios internals. `status` is the HTTP
  * status when the server responded (401/…), or `undefined` when the request
@@ -209,18 +238,23 @@ export function isLoginEnvelope(value: unknown): value is LoginEnvelope {
  * Signs in with a named account: `POST /auth/login`. Throws
  * `ParticipantSignInError` on failure (bad credentials, network failure, or a
  * malformed response) — fail closed, never a default/partial envelope. The error
- * carries the HTTP status only: never the password, a server reason or a cause.
+ * carries the HTTP status only: never the password, a server reason or a cause. A 200 may be
+ * `{ passwordChangeRequired: true, resetToken }` (see `PasswordChangeRequired`).
  */
 export async function signInWithPassword(
   credentials: NamedSignInCredentials,
-): Promise<LoginEnvelope> {
+): Promise<PasswordSignInResult> {
   let data: unknown
   try {
-    const response = await api.post<LoginEnvelope>(LOGIN_ENDPOINT, credentials)
+    const response = await api.post<PasswordSignInResult>(LOGIN_ENDPOINT, credentials)
     data = response.data
   } catch (error) {
     throw toSignInError(error, 'signInWithPassword: the sign-in request failed.')
   }
+
+  // A temporary password was used (#576): no session, a reset token instead.
+  const changeRequired = parsePasswordChangeRequired(data)
+  if (changeRequired !== undefined) return changeRequired
 
   if (!isLoginEnvelope(data)) {
     throw new ParticipantSignInError('signInWithPassword: response was empty or malformed.')

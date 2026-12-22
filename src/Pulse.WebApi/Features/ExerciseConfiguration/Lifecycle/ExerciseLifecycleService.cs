@@ -21,12 +21,17 @@ using Pulse.WebApi.Features.Identity.Staff;
 /// <param name="StoredStatus">The raw <c>Exercise.Status</c> value, so a legacy row stays diagnosable.</param>
 /// <param name="AllowedTransitions">The states reachable from <paramref name="State"/>.</param>
 /// <param name="Behaviour">The per-state behaviour hooks (AC7).</param>
+/// <param name="EndLocked">
+/// Whether End (EndEx) is turned off for this exercise by <see cref="ExerciseEndLock"/> (#941). When it is,
+/// <paramref name="AllowedTransitions"/> never contains <c>completed</c>.
+/// </param>
 public sealed record ExerciseLifecycleSnapshot(
     Guid ExerciseId,
     string State,
     string StoredStatus,
     IReadOnlyList<string> AllowedTransitions,
-    ExerciseLifecycleBehaviour Behaviour);
+    ExerciseLifecycleBehaviour Behaviour,
+    bool EndLocked = false);
 
 /// <summary>The outcome kind of an <see cref="ExerciseLifecycleService"/> call.</summary>
 public enum ExerciseLifecycleOutcome
@@ -181,12 +186,16 @@ public sealed partial class ExerciseLifecycleService
     private const string SystemActorKind = "system";
     private const string SystemChannel = "system";
 
+    /// <summary>The 409 sentence for an End refused by <see cref="ExerciseEndLock"/> (#941).</summary>
+    internal const string EndLockedReason = "End is turned off for this exercise.";
+
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly ICurrentStaffSessionAccessor _currentStaffSession;
     private readonly IExerciseLifecycleTransitionObserver _transitionObserver;
     private readonly ILogger<ExerciseLifecycleService> _logger;
     private readonly ExerciseReadinessService _readiness;
+    private readonly ExerciseEndLock _endLock;
 
     /// <summary>Creates the service over persistence, the resolved scope, the staff-session seam and readiness.</summary>
     /// <param name="dbContext">The persistence context the status is read and written through.</param>
@@ -195,13 +204,18 @@ public sealed partial class ExerciseLifecycleService
     /// <param name="transitionObserver">Notified, best effort, after an applied transition commits (#390).</param>
     /// <param name="logger">Logs a failed post-commit notification.</param>
     /// <param name="readiness">The go-live checklist the stage transition is gated on (exercise-build-golive/04).</param>
+    /// <param name="endLock">
+    /// The exercises whose End is turned off (#941). Optional so a caller with no lock (tests, older composition) gets
+    /// <see cref="ExerciseEndLock.None"/>; <c>AddExerciseLifecycle()</c> always registers the configured one.
+    /// </param>
     public ExerciseLifecycleService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         ICurrentStaffSessionAccessor currentStaffSession,
         IExerciseLifecycleTransitionObserver transitionObserver,
         ILogger<ExerciseLifecycleService> logger,
-        ExerciseReadinessService readiness)
+        ExerciseReadinessService readiness,
+        ExerciseEndLock? endLock = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -216,6 +230,7 @@ public sealed partial class ExerciseLifecycleService
         _transitionObserver = transitionObserver;
         _logger = logger;
         _readiness = readiness;
+        _endLock = endLock ?? ExerciseEndLock.None;
     }
 
     /// <summary>
@@ -239,7 +254,7 @@ public sealed partial class ExerciseLifecycleService
 
         return row is null
             ? ExerciseLifecycleResult.NotFound()
-            : ExerciseLifecycleResult.Ok(Snapshot(exerciseId, row.Status, row.FirstLiveAt));
+            : ExerciseLifecycleResult.Ok(Snapshot(exerciseId, row.Status, row.FirstLiveAt, _endLock.IsLocked(exerciseId)));
     }
 
     /// <summary>
@@ -370,9 +385,17 @@ public sealed partial class ExerciseLifecycleService
                 $"the exercise's stored status '{storedBefore}' is not a known lifecycle state, so no transition is allowed.");
         }
 
-        if (!IsAllowed(from, target, exercise.FirstLiveAt))
+        // #941: an exercise whose End is turned off refuses EndEx with its own sentence (the console shows a short 409
+        // sentence as-is), before the generic edge check would describe it as an ordinary illegal move.
+        var endLocked = _endLock.IsLocked(exerciseId);
+        if (endLocked && string.Equals(target, ExerciseLifecycleStates.Completed, StringComparison.Ordinal))
         {
-            var allowed = AllowedFrom(from, exercise.FirstLiveAt);
+            return ExerciseLifecycleResult.TransitionNotAllowed(EndLockedReason);
+        }
+
+        if (!IsAllowed(from, target, exercise.FirstLiveAt, endLocked))
+        {
+            var allowed = AllowedFrom(from, exercise.FirstLiveAt, endLocked);
             var allowedText = allowed.Count == 0
                 ? $"'{from}' is a terminal state"
                 : $"allowed from '{from}': {string.Join(", ", allowed)}";
@@ -403,6 +426,7 @@ public sealed partial class ExerciseLifecycleService
         actorRole ??= staff is null
             ? null
             : await _dbContext.Enrollments
+                .Active()
                 .AsNoTracking()
                 .Where(EnrollmentRoles.IsStaffEnrollment)
                 .Where(e => e.ExerciseId == exerciseId && e.PersonId == staff.StaffUserId)
@@ -455,7 +479,7 @@ public sealed partial class ExerciseLifecycleService
         // #390: ONLY after a successful commit (every refusal returned above, and a failed save threw). Best effort.
         await NotifyTransitionedAsync(exercise, from);
 
-        return ExerciseLifecycleResult.Ok(Snapshot(exerciseId, target, exercise.FirstLiveAt));
+        return ExerciseLifecycleResult.Ok(Snapshot(exerciseId, target, exercise.FirstLiveAt, endLocked));
     }
 
     /// <summary>
@@ -520,7 +544,11 @@ public sealed partial class ExerciseLifecycleService
     }
 
     /// <summary>Builds the snapshot for a stored status value.</summary>
-    private static ExerciseLifecycleSnapshot Snapshot(Guid exerciseId, string storedStatus, DateTimeOffset? firstLiveAt)
+    private static ExerciseLifecycleSnapshot Snapshot(
+        Guid exerciseId,
+        string storedStatus,
+        DateTimeOffset? firstLiveAt,
+        bool endLocked)
     {
         var canonical = ExerciseLifecycleStates.TryParse(storedStatus, out var parsed) ? parsed : storedStatus;
 
@@ -528,27 +556,36 @@ public sealed partial class ExerciseLifecycleService
             exerciseId,
             canonical,
             storedStatus,
-            AllowedFrom(storedStatus, firstLiveAt),
-            ExerciseLifecycleStates.BehaviourOf(storedStatus));
+            AllowedFrom(storedStatus, firstLiveAt, endLocked),
+            ExerciseLifecycleStates.BehaviourOf(storedStatus),
+            endLocked);
     }
 
     /// <summary>
     /// Whether the edge exists for this exercise: the state machine's edges, plus <c>build → archived</c> once the
     /// exercise has ever gone live (<c>FirstLiveAt</c> set — a reset exercise being retired; ADMIN-IDENTITY-MODEL §5.1,
-    /// identity-auth-roles/17).
+    /// identity-auth-roles/17), minus <c>completed</c> when the exercise's End is turned off (#941).
     /// </summary>
-    internal static bool IsAllowed(string? from, string target, DateTimeOffset? firstLiveAt) =>
-        AllowedFrom(from, firstLiveAt).Contains(target, StringComparer.Ordinal);
+    internal static bool IsAllowed(string? from, string target, DateTimeOffset? firstLiveAt, bool endLocked = false) =>
+        AllowedFrom(from, firstLiveAt, endLocked).Contains(target, StringComparer.Ordinal);
 
-    /// <summary>The states reachable from <paramref name="from"/> for an exercise with this <paramref name="firstLiveAt"/>.</summary>
-    internal static IReadOnlyList<string> AllowedFrom(string? from, DateTimeOffset? firstLiveAt)
+    /// <summary>
+    /// The states reachable from <paramref name="from"/> for an exercise with this <paramref name="firstLiveAt"/>; with
+    /// <paramref name="endLocked"/>, <c>completed</c> (EndEx) is never among them (#941). Every other edge is unchanged.
+    /// </summary>
+    internal static IReadOnlyList<string> AllowedFrom(string? from, DateTimeOffset? firstLiveAt, bool endLocked = false)
     {
-        var allowed = ExerciseLifecycleStates.AllowedTransitionsFrom(from);
-        return firstLiveAt is not null
+        IReadOnlyList<string> allowed = ExerciseLifecycleStates.AllowedTransitionsFrom(from);
+        if (firstLiveAt is not null
             && ExerciseLifecycleStates.TryParse(from, out var canonical)
-            && canonical == ExerciseLifecycleStates.Build
-                ? [.. allowed, ExerciseLifecycleStates.Archived]
-                : allowed;
+            && canonical == ExerciseLifecycleStates.Build)
+        {
+            allowed = [.. allowed, ExerciseLifecycleStates.Archived];
+        }
+
+        return endLocked
+            ? [.. allowed.Where(state => !string.Equals(state, ExerciseLifecycleStates.Completed, StringComparison.Ordinal))]
+            : allowed;
     }
 
     /// <summary>Reads just the status column of the SERVER-RESOLVED exercise, or <c>null</c> when absent.</summary>

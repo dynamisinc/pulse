@@ -22,9 +22,10 @@
  * (`core/clock/`) or the telemetry emitter (`core/telemetry/`).
  */
 
-import type { AxiosAdapter } from 'axios'
+import { AxiosError, type AxiosAdapter } from 'axios'
 import { api } from '../services/api'
 import { USE_MOCK_DATA } from '../config/mockData'
+import { isMockSessionOrgScope } from '../auth/mockSession'
 
 /**
  * Exercise lifecycle status, as surfaced on a single bound scope (no list).
@@ -173,6 +174,15 @@ export function setMockExerciseStatus(status: ExerciseStatus): void {
   mockStatus = status
 }
 
+/**
+ * Mock-only: the status the mock scope currently reports. The mock backends that model a
+ * lifecycle rule (backdated persona history: build / staged only) read it so they refuse exactly
+ * as the server would. Not in the barrel, like {@link setMockExerciseStatus}.
+ */
+export function getMockExerciseStatus(): ExerciseStatus {
+  return mockStatus
+}
+
 /** Restores the canned mock status (`live`). For test isolation between cases. */
 export function resetMockExerciseStatus(): void {
   mockStatus = MOCK_EXERCISE_CONTEXT.status
@@ -184,13 +194,23 @@ export function resetMockExerciseStatus(): void {
  * shared axios client's request pipeline (base URL, headers, interceptors)
  * exactly as a live endpoint call would.
  */
-const mockAdapter: AxiosAdapter = config => Promise.resolve({
-  data: { ...MOCK_EXERCISE_CONTEXT, status: mockStatus },
-  status: 200,
-  statusText: 'OK',
-  headers: {},
-  config,
-})
+const mockAdapter: AxiosAdapter = config => {
+  // Mirrors the server (#967): an ORG-SCOPE session has no exercise, so the endpoint answers 404
+  // rather than the canned exercise. Never show an org session a fake exercise.
+  if (isMockSessionOrgScope()) {
+    const response = { data: null, status: 404, statusText: 'Not Found', headers: {}, config }
+    return Promise.reject(
+      new AxiosError('Request failed with status code 404', AxiosError.ERR_BAD_REQUEST, config, null, response),
+    )
+  }
+  return Promise.resolve({
+    data: { ...MOCK_EXERCISE_CONTEXT, status: mockStatus },
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config,
+  })
+}
 
 /**
  * The SINGLE mock/live flip point. Mock in dev/test; a production build hits the

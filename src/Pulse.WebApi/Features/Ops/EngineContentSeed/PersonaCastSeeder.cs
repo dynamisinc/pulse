@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.Core.Features.Generation.Models;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.Social;
 
 /// <summary>
@@ -45,9 +46,17 @@ using Pulse.WebApi.Features.Social;
 /// ship <c>Castable = false</c>: the ROWS exist (so a participant can browse the lookalike's profile and a
 /// controller can see it in the cast), while <see cref="SeededPersona.Castable"/> keeps them OUT of the
 /// eligible-cast set <c>EngineContentSeedService</c> hands the reaction loop — the engine literally cannot
-/// generate as them until a scenario opts in by flipping the column. A real gate, not a priority ordering.
-/// The flag is server-side only and is never projected onto a participant DTO (it would be another
-/// machine-readable lookalike tell).
+/// generate as them until a staff user switches them into the AI cast (persona-management 07, #971). A real gate, not
+/// a priority ordering. The flag is never projected onto a participant DTO (it would be another machine-readable
+/// lookalike tell); only the staff persona shape carries it, for the switch.
+/// </para>
+/// <para>
+/// <b>The staff choice wins (#971, Tom 2026-12-17).</b> The catalog's <c>Castable</c> value applies only when a row is
+/// CREATED; a reused row keeps whatever the switch last set. A persona a participant is bound to (an active
+/// participant or PIO enrollment) is never cast, nor is an archived one. Every other castable, unarchived, unbound
+/// persona in the exercise that is not in the catalog (a staff-created persona switched on) is cast too, with a dossier
+/// built from its row (<see cref="PersonaRowDossier"/>), and returned in <see cref="PersonaCastSeedResult.AdditionalCast"/>
+/// so the catalog's created/reused counts are unchanged.
 /// </para>
 /// <para>
 /// <b>Isolation (always-Critical, COR-001).</b> Every created/reused row is confined to the caller-resolved
@@ -154,6 +163,32 @@ public sealed class PersonaCastSeeder
             [LargeBand] = 220000,
             [MegaBand] = 1500000,
         };
+
+    /// <summary>
+    /// Whether <paramref name="personaType"/> is one of the CLOSED frontend <c>PersonaType</c> union values (ordinal,
+    /// lower case). The same vocabulary this seeder enforces, exposed so the staff persona-create path
+    /// (persona-management 03) validates against the one list instead of a copy.
+    /// </summary>
+    /// <param name="personaType">The candidate archetype.</param>
+    /// <returns><c>true</c> when it is a known union value.</returns>
+    public static bool IsKnownPersonaType(string personaType) =>
+        personaType is not null && KnownProfileTypes.Contains(personaType);
+
+    /// <summary>
+    /// Whether <paramref name="audienceBand"/> is one of the CLOSED frontend <c>AudienceBand</c> union values
+    /// (ordinal, lower case) — exactly the bands <see cref="DeriveAudienceMagnitude"/> accepts.
+    /// </summary>
+    /// <param name="audienceBand">The candidate band.</param>
+    /// <returns><c>true</c> when it is a known union value.</returns>
+    public static bool IsKnownAudienceBand(string audienceBand) =>
+        audienceBand is not null && AudienceBandFloors.ContainsKey(audienceBand);
+
+    /// <summary>The closed <c>PersonaType</c> union values, in ordinal order (for messages and tests).</summary>
+    public static IReadOnlyList<string> KnownPersonaTypes { get; } = [.. KnownProfileTypes.Order(StringComparer.Ordinal)];
+
+    /// <summary>The closed <c>AudienceBand</c> union values, smallest audience first (for messages and tests).</summary>
+    public static IReadOnlyList<string> KnownAudienceBands { get; } =
+        [.. AudienceBandFloors.OrderBy(pair => pair.Value).Select(pair => pair.Key)];
 
     /// <summary>
     /// The fixed nine-persona starter cast (E8 arch §5), meant to match the frontend org-library mock
@@ -468,6 +503,10 @@ public sealed class PersonaCastSeeder
             .GroupBy(persona => persona.Handle, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
 
+        // #971: a persona a participant posts as is never also voiced by the engine. Active participant / PIO
+        // enrollments only (a revoked one grants nothing), read with the same explicit-exercise discipline as above.
+        var boundPersonaIds = await BoundPersonaIdsAsync(exerciseId, cancellationToken);
+
         var seeded = new List<SeededPersona>(Catalog.Count);
         foreach (var spec in Catalog)
         {
@@ -475,7 +514,7 @@ public sealed class PersonaCastSeeder
             // (NFR-004), so the stored value can never carry an executable payload regardless of its origin.
             var displayName = PostSanitizer.Sanitize(spec.DisplayName);
             var handle = PostSanitizer.Sanitize(spec.Handle);
-            var voiceNotes = PostSanitizer.Sanitize(spec.VoiceNotes);
+            var voiceNotes = FitVoiceNotes(PostSanitizer.Sanitize(spec.VoiceNotes));
             var bio = PostSanitizer.Sanitize(spec.Bio);
 
             var dossier = new PersonaDossier
@@ -494,18 +533,22 @@ public sealed class PersonaCastSeeder
             if (existingByHandle.TryGetValue(spec.Handle, out var row))
             {
                 // Idempotent re-run: reuse the existing row's id, never overwrite an AUTHORED value. The
-                // mutations the seeder IS allowed to make on an existing row (the retired-handle rename above,
-                // the sentinel backfill, the one-way gate closure) are all REPORTED, never silent (Gate-1 S-B) —
-                // the caller surfaces them in the seed response and the XC-004 audit event.
+                // mutations the seeder IS allowed to make on an existing row (the retired-handle rename above and
+                // the sentinel backfill) are both REPORTED, never silent (Gate-1 S-B) — the caller surfaces them in
+                // the seed response and the XC-004 audit event. The castable column is never written here: the
+                // staff "Include in AI cast" choice wins over the catalog (#971).
                 var backfilled = BackfillSentinelPresentationFields(row, spec, bio, magnitude, joinedAt);
-                var castableClosed = ReconcileCastableOneWay(row, spec);
+
+                // persona-management 01 (#53): a row with no voice notes of its own gets the catalog's, so the console
+                // shows real notes; a staff edit (any non-null value) is never overwritten. The engine then voices the
+                // row's own notes when they are non-blank (ResolveVoiceNotes), and an ARCHIVED row is never cast.
+                row.VoiceNotes ??= voiceNotes;
                 seeded.Add(new SeededPersona(
                     row.Id,
-                    dossier,
+                    dossier with { VoiceNotes = ResolveVoiceNotes(row.VoiceNotes, voiceNotes) },
                     Created: false,
-                    Castable: row.Castable,
+                    Castable: row.Castable && row.ArchivedAt is null && !boundPersonaIds.Contains(row.Id),
                     PresentationBackfilled: backfilled,
-                    CastableClosed: castableClosed,
                     Rename: renames.GetValueOrDefault(row.Id)));
                 continue;
             }
@@ -527,6 +570,10 @@ public sealed class PersonaCastSeeder
                 AudienceMagnitude = magnitude,
                 JoinedAt = joinedAt,
                 Castable = spec.Castable,
+
+                // #53: the catalog's voice notes become the persona's own copy (the console shows them; a staff
+                // edit later wins in the engine). The catalog has no backstory.
+                VoiceNotes = voiceNotes,
             };
             _dbContext.Personas.Add(persona);
             seeded.Add(new SeededPersona(
@@ -535,11 +582,13 @@ public sealed class PersonaCastSeeder
                 Created: true,
                 Castable: spec.Castable,
 
-                // A brand-new row is authored correctly from the start: nothing was renamed, backfilled or closed.
+                // A brand-new row is authored correctly from the start: nothing was renamed or backfilled.
                 PresentationBackfilled: false,
-                CastableClosed: false,
                 Rename: null));
         }
+
+        var additionalCast = await AdditionalCastAsync(
+            exerciseId, existing.Select(persona => persona.Id).ToHashSet(), boundPersonaIds, cancellationToken);
 
         // Rows still on a retired handle after the pass (case-insensitive, like the unique index): the
         // replacement already existed, or the casing was not the seeder's own. They are not renamed and the
@@ -551,8 +600,80 @@ public sealed class PersonaCastSeeder
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        return new PersonaCastSeedResult(seeded, retiredHandlesRemaining);
+        return new PersonaCastSeedResult(seeded, retiredHandlesRemaining) { AdditionalCast = additionalCast };
     }
+
+    /// <summary>
+    /// The ids of the personas in <paramref name="exerciseId"/> an ACTIVE participant or PIO enrollment names (#971:
+    /// never cast). The ops seam has no resolved scope, so the read bypasses the central filter and restates the
+    /// exercise (COR-001), like the idempotency read.
+    /// </summary>
+    private async Task<HashSet<Guid>> BoundPersonaIdsAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        // org-scope-exempt(ResolvedScope): exerciseId is the exercise this seed request itself host-resolved; the read is
+        // confined to it, and an exercise belongs to exactly one organization.
+        var ids = await _dbContext.Enrollments
+            .IgnoreQueryFilters()
+            .Active()
+            .Where(enrollment => enrollment.ExerciseId == exerciseId
+                && enrollment.PersonaId != null
+                && (enrollment.Role == EnrollmentRoles.Participant || enrollment.Role == EnrollmentRoles.Pio))
+            .Select(enrollment => enrollment.PersonaId!.Value)
+            .ToListAsync(cancellationToken);
+
+        return [.. ids];
+    }
+
+    /// <summary>
+    /// The castable, unarchived, unbound personas of <paramref name="exerciseId"/> outside the catalog pass (#971: a
+    /// staff-created persona switched into the AI cast), each with a dossier built from its row; a persona whose
+    /// archetype has no engine type is left out. Ordered by handle so the cast is deterministic. The catalog's rows (and
+    /// any row still on a retired handle) are excluded by id: the catalog pass decides those.
+    /// </summary>
+    private async Task<IReadOnlyList<EnginePersona>> AdditionalCastAsync(
+        Guid exerciseId,
+        HashSet<Guid> catalogRowIds,
+        HashSet<Guid> boundPersonaIds,
+        CancellationToken cancellationToken)
+    {
+        var rows = await _dbContext.Personas
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(persona => persona.ExerciseId == exerciseId && persona.Castable && persona.ArchivedAt == null)
+            .ToListAsync(cancellationToken);
+
+        var catalogHandles = Catalog.Select(spec => spec.Handle).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return rows
+            .Where(persona => !catalogRowIds.Contains(persona.Id)
+                && !catalogHandles.Contains(persona.Handle)
+                && !boundPersonaIds.Contains(persona.Id))
+            .OrderBy(persona => persona.Handle, StringComparer.OrdinalIgnoreCase)
+            .Select(persona => PersonaRowDossier.TryBuild(persona) is { } dossier ? new EnginePersona(persona.Id, dossier) : null)
+            .OfType<EnginePersona>()
+            .ToList();
+    }
+
+    /// <summary>
+    /// The voice notes the engine voices a persona with (persona-management 01, #53): the persona's OWN notes when they
+    /// are non-blank, else the seed catalog's. Pure.
+    /// </summary>
+    /// <param name="personaVoiceNotes">The persisted <see cref="Persona.VoiceNotes"/> (already sanitized at ingest).</param>
+    /// <param name="catalogVoiceNotes">The catalog's (sanitized) voice notes.</param>
+    /// <returns>The notes for the dossier.</returns>
+    public static string ResolveVoiceNotes(string? personaVoiceNotes, string catalogVoiceNotes) =>
+        string.IsNullOrWhiteSpace(personaVoiceNotes) ? catalogVoiceNotes : personaVoiceNotes.Trim();
+
+    /// <summary>
+    /// Bounds catalog voice notes to the <see cref="Persona.VoiceNotes"/> column (#53), so a long catalog entry can never
+    /// fail the seed's save. Every entry fits today (a unit test pins that); this is the belt for a future edit.
+    /// </summary>
+    /// <param name="voiceNotes">The sanitized catalog notes.</param>
+    /// <returns>The notes, cut to <see cref="Persona.MaxVoiceNotesLength"/> characters.</returns>
+    internal static string FitVoiceNotes(string voiceNotes) =>
+        voiceNotes.Length <= Persona.MaxVoiceNotesLength ? voiceNotes : voiceNotes[..Persona.MaxVoiceNotesLength];
+
+    /// <summary>The longest sanitized catalog voice notes, in characters (for the column-bound test).</summary>
+    internal static int LongestCatalogVoiceNotes => Catalog.Max(spec => PostSanitizer.Sanitize(spec.VoiceNotes).Length);
 
     /// <summary>
     /// Renames, in place, every row in <paramref name="existing"/> whose handle is EXACTLY a retired handle
@@ -692,54 +813,6 @@ public sealed class PersonaCastSeeder
         row.AudienceBand = spec.Band;
         row.AudienceMagnitude = magnitude;
         row.JoinedAt = joinedAt;
-        return true;
-    }
-
-    /// <summary>
-    /// Reconciles a reused row's <see cref="Persona.Castable"/> gate with the catalog in ONE direction only:
-    /// a row that is castable while the catalog says it must NOT be is closed (<c>true → false</c>). The
-    /// reverse is never done — a <c>false</c> row is left alone whatever the catalog says.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>Why reconcile at all (Gate-1 WR-B).</b> <see cref="Persona.Castable"/> arrived one commit after the
-    /// bad-actor handles did, so a database seeded by that intermediate build holds
-    /// <c>@FairhavenWaterUpd</c>/<c>@TheScoopHQ</c> rows carrying the column DEFAULT (<c>true</c>). Such a row
-    /// is not a sentinel row (its magnitude is a real derived value), so the presentation backfill cannot see
-    /// it, and reuse would otherwise preserve the wrong value forever: the gate would silently not hold and
-    /// the engine could voice the impersonator. Deployed databases are unaffected (they predate both handles,
-    /// so both personas are CREATED with an explicit <c>false</c>), but a dev/CI database is exactly where a
-    /// silently-open safety gate goes unnoticed.
-    /// </para>
-    /// <para>
-    /// <b>Why only one direction.</b> The seeder may only ever TIGHTEN this gate. Closing a wrongly-open gate
-    /// is fail-safe: the worst case is an engine voice withheld, which is visible and recoverable. Opening a
-    /// closed one would hand the engine a voice a human deliberately withheld, which is neither.
-    /// </para>
-    /// <para>
-    /// <b>The cost, stated plainly.</b> This DOES override a scenario that deliberately opted the lookalike
-    /// IN by flipping the column to <c>true</c>: the next re-seed closes it again. That is accepted while the
-    /// opt-in has no authoring surface (there is no UI for it — see <c>engine-content-seed</c>'s standing
-    /// "no scenario toggle" note); when a real opt-in is built it must live somewhere the seeder does not
-    /// own — a scenario-level allowlist consulted here — rather than in this column alone. An opt-OUT of an
-    /// ordinarily-castable persona is preserved, since this method never sets <c>Castable = true</c>.
-    /// </para>
-    /// </remarks>
-    /// <param name="row">The existing row being reused.</param>
-    /// <param name="spec">The catalog spec for this handle.</param>
-    /// <returns>
-    /// <c>true</c> when the gate WAS closed by this call. Reported, never silent (Gate-1 S-B): this mutation
-    /// changes what the ENGINE may do with an existing row, so it must always be visible in the seed
-    /// response and the audit event.
-    /// </returns>
-    private static bool ReconcileCastableOneWay(Persona row, PersonaSeedSpec spec)
-    {
-        if (!row.Castable || spec.Castable)
-        {
-            return false;
-        }
-
-        row.Castable = false;
         return true;
     }
 
@@ -897,13 +970,17 @@ public sealed class PersonaCastSeeder
 /// Whether the ENGINE may voice this persona (<see cref="Persona.Castable"/>). The composing caller MUST
 /// filter on this when it builds the reaction loop's eligible cast: a non-castable persona (the SOC-052
 /// lookalike, the low-credibility outlet) exists as a row and is returned here, but must never be handed to
-/// the engine as a voice until a scenario opts in. Server-side only — never projected onto a
+/// the engine as a voice until a staff user switches it into the AI cast (#971). Never projected onto a
 /// participant-facing DTO.
 /// <para>
-/// On a CREATE this is the catalog's value; on a REUSE it is the persisted row's value AFTER the seeder's
-/// one-way reconciliation (a row that is castable while the catalog says it must not be is closed first — see
-/// <c>PersonaCastSeeder.ReconcileCastableOneWay</c>). So this always reports the value the row actually
-/// carries after the call, and it can only ever be as restrictive as the catalog, never more permissive.
+/// On a CREATE this is the catalog's value. On a REUSE it is the persisted row's value: the staff "Include in AI cast"
+/// choice wins over the catalog (#971), so the seeder never writes the column of an existing row.
+/// </para>
+/// <para>
+/// Two exceptions to "the value the row carries": an ARCHIVED row (persona-management 01, #53) and a row an active
+/// participant or PIO enrollment names (#971: a human-voiced persona is never also voiced by the engine) report
+/// <c>false</c> whatever the column says. The seeder does not write the column for them, so restoring or unbinding the
+/// persona brings back its own castable value at the next seed.
 /// </para>
 /// </param>
 /// <param name="PresentationBackfilled">
@@ -911,11 +988,6 @@ public sealed class PersonaCastSeeder
 /// migration's defaults (the CR-001 sentinel backfill). The composing caller surfaces the count in the seed
 /// response and the XC-004 audit event, so the one mutation the seeder is allowed to make on an existing row
 /// is never silent (Gate-1 S-B) — a re-seed reports "6 reused, 6 backfilled", not just "6 reused".
-/// </param>
-/// <param name="CastableClosed">
-/// <c>true</c> when this call CLOSED an existing row's engine-casting gate (<c>true → false</c>) to match the
-/// catalog. Reported for the same reason, and more sharply: this one changes what the engine may do with an
-/// existing row, so it must never happen unreported.
 /// </param>
 /// <param name="Rename">
 /// What this call did when it renamed an existing row in place from a retired handle (see
@@ -928,7 +1000,6 @@ public sealed record SeededPersona(
     bool Created,
     bool Castable,
     bool PresentationBackfilled,
-    bool CastableClosed,
     PersonaRename? Rename)
 {
     /// <summary>Whether this call renamed the row in place from a retired handle.</summary>
@@ -946,7 +1017,15 @@ public sealed record SeededPersona(
 /// </param>
 public sealed record PersonaCastSeedResult(
     IReadOnlyList<SeededPersona> Personas,
-    IReadOnlyList<string> RetiredHandlesRemaining);
+    IReadOnlyList<string> RetiredHandlesRemaining)
+{
+    /// <summary>
+    /// The castable, unarchived, unbound personas outside the catalog (#971: staff-created personas switched into the
+    /// AI cast), each with a dossier built from its row, ordered by handle. Kept apart from <see cref="Personas"/> so the
+    /// catalog's created/reused counts are unchanged; the caller casts them alongside the castable catalog personas.
+    /// </summary>
+    public IReadOnlyList<EnginePersona> AdditionalCast { get; init; } = [];
+}
 
 /// <summary>
 /// One in-place rename of a retired starter-cast handle, as reported in the seed note, the log and the

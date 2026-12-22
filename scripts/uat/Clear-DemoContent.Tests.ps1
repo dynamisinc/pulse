@@ -24,7 +24,14 @@
       - -RestoreManifest refuses another database, restores the items, warns about a restored firing item, skips
         and reports an item whose Inject # a live item holds (or that is no longer archived by that run), and an
         older manifest still restores posts and drafts;
-      - -ConnectionString never reaches any output stream, the manifest or $Error.
+      - -ConnectionString never reaches any output stream, the manifest or $Error;
+      - news articles (the second Describe): the preview counts them by status; the archive is one pinned UPDATE
+        on ContentItems, scoped to this exercise and the news channel, in the same transaction and with the same
+        stamp as the posts; the manifest records the count; -WhatIf and -KeepNews write nothing to news; a restore
+        un-archives only rows of this exercise, the news channel and that run's stamp, and an older manifest
+        runs no news statement; the restore first counts the live news (a pinned SELECT in the transaction) and
+        refuses the news part when any is live, leaving the rest of the restore as it is, unless
+        -RestoreNewsOverLive.
 
 .EXAMPLE
     Invoke-Pester scripts/uat/Clear-DemoContent.Tests.ps1 -Output Detailed
@@ -74,6 +81,12 @@ BeforeAll {
                 [pscustomobject]@{ Id = $script:ItemA; ExternalRef = 'INJ-001'; Status = 'pending' }
                 [pscustomobject]@{ Id = $script:ItemB; ExternalRef = 'INJ-002'; Status = 'fired' }
             )
+            # News (ContentItems, channel news): the preview's rows by status, and the count created after -Before.
+            # None by default, so the run-sheet tests see exactly the statements they pin.
+            News          = @()
+            NewNews       = 0
+            NewsRestored  = 0        # rows the news restore UPDATE reports
+            LiveNews      = 0        # the restore guard's count: news articles live in the exercise now
             Restore       = @{}      # item id -> the status the restore UPDATE outputs (absent: it changes nothing)
             TakenBy       = @{}      # item id -> the live item holding its Inject #
             Fail          = $null    # a regex: the statement that throws
@@ -128,6 +141,11 @@ BeforeAll {
             }
             '^SELECT TOP 1 live\.Id' { return $fake.TakenBy["$($Parameters['@id'])"] }
             '^UPDATE InjectQueueStates' { return 1 }
+            '^SELECT Status, COUNT\(\*\) AS Items\s+FROM ContentItems' { return $fake.News }
+            '^SELECT COUNT\(\*\) FROM ContentItems .*CreatedWallClock >= @before' { return $fake.NewNews }
+            '^UPDATE ContentItems SET DeletedAt = @stamp' { return [int] (($fake.News | Measure-Object -Property Items -Sum).Sum) }
+            '^UPDATE ContentItems SET DeletedAt = NULL' { return $fake.NewsRestored }
+            '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' { return $fake.LiveNews }
             default { throw "Unexpected SQL: $Sql" }
         }
     }
@@ -142,10 +160,13 @@ BeforeAll {
         foreach ($key in $Arguments.Keys) { $all[$key] = $Arguments[$key] }
         $records = [System.Collections.Generic.List[object]]::new()
         $failure = $null
+        # The script ends without "exit" on its ordinary paths, which leaves $LASTEXITCODE as it was: 0 here.
+        $global:LASTEXITCODE = 0
         try { & $script:ScriptFile @all *>&1 | ForEach-Object { $records.Add($_) } }
         catch { $failure = $_ }
+        $code = $global:LASTEXITCODE
         if ($failure -and -not $AllowError) { throw $failure }
-        [pscustomobject]@{ Records = $records; Text = ($records | ForEach-Object { "$_" }) -join "`n"; Error = $failure }
+        [pscustomobject]@{ Records = $records; Text = ($records | ForEach-Object { "$_" }) -join "`n"; Error = $failure; Code = $code }
     }
 
     function Format-Sql([string] $Sql) { ($Sql -replace '\s+', ' ').Trim() }
@@ -155,7 +176,7 @@ BeforeAll {
     function Get-Manifest { @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'appdata') -Recurse -File -ErrorAction SilentlyContinue) }
 
     function New-RestoreManifest {
-        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake')
+        param([object[]] $Items, [switch] $NoTarget, [string] $Database = 'sqldb-fake', [int] $News = -1)
         $path = Join-Path $TestDrive 'restore-input.json'
         $manifest = [ordered]@{ exerciseId = "$script:ExerciseId" }
         if (-not $NoTarget) { $manifest['target'] = [ordered]@{ server = 'sql-fake'; database = $Database } }
@@ -163,6 +184,7 @@ BeforeAll {
         $manifest['postsArchived'] = 3
         $manifest['vetoedDrafts'] = @([ordered]@{ id = "$script:DraftQueued"; from = 0 })
         if ($null -ne $Items) { $manifest['importedItems'] = $Items }
+        if ($News -ge 0) { $manifest['newsArchived'] = $News }
         $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $path
         return $path
     }
@@ -532,6 +554,319 @@ WHERE i.Id = @id AND i.ExerciseId = @ex AND i.DeletedAt = @stamp AND i.ExternalR
             $everything | Should -Not -Match $marker
             (Get-Error | Out-String) | Should -Not -Match $marker
             Should -Invoke Open-DemoDatabase -Times 4 -Exactly
+        }
+    }
+}
+
+Describe 'Clear-DemoContent.ps1: news articles' {
+    BeforeEach {
+        $global:ClearFake = New-FakeDb
+        $global:ClearFake.News = @(
+            [pscustomobject]@{ Status = 'draft'; Items = 1 }
+            [pscustomobject]@{ Status = 'published'; Items = 7 }
+            [pscustomobject]@{ Status = 'retracted'; Items = 1 }
+        )
+        $global:ClearFake.NewNews = 2
+        Mock Open-DemoDatabase { New-FakeConnection }
+        Mock Invoke-Sql { Invoke-FakeSql -Sql $Sql -Parameters $Parameters -Transaction $Transaction -Scalar ([bool] $Scalar) -NonQuery ([bool] $NonQuery) }
+        $script:SavedLocalAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $TestDrive 'appdata'
+    }
+
+    AfterEach {
+        $env:LOCALAPPDATA = $script:SavedLocalAppData
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    }
+
+    AfterAll {
+        Remove-Variable -Name ClearFake -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    Context 'Clear' {
+        It 'the preview counts the news articles to archive by status, and the ones kept' {
+            $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+            $run.Text | Should -Match 'News articles to archive \(channel news, any status\):\s+9\s+\(kept, created since: 2\)'
+            $run.Text | Should -Match 'by status: draft 1, published 7, retracted 1'
+            $counts = (Get-Call '^SELECT Status, COUNT')[0]
+            $counts.Parameters['@ex'] | Should -Be $script:ExerciseId
+            $counts.Parameters['@channel'] | Should -BeExactly 'news'
+            $counts.Parameters['@before'] | Should -Be $script:Before
+        }
+
+        It '-WhatIf writes nothing: no UPDATE, no transaction, no manifest' {
+            $run = Invoke-Clear -Arguments @{ WhatIf = $true }
+
+            $run.Text | Should -Match 'WhatIf: nothing changed\.'
+            Get-Call '^UPDATE' | Should -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Not -Contain 'begin'
+            Get-Manifest | Should -BeNullOrEmpty
+        }
+
+        It 'archives the news inside the post archive''s transaction, with the same stamp, before the commit' {
+            Invoke-Clear | Out-Null
+
+            $fake = $global:ClearFake
+            $writes = @($fake.Calls | Where-Object Sql -Match '^UPDATE')
+            $writes.Count | Should -Be 5
+            foreach ($write in $writes) { [object]::ReferenceEquals($write.Transaction, $fake.Transaction) | Should -BeTrue -Because $write.Sql }
+            @($fake.Log | Where-Object { $_ -match '^(begin|commit|rollback|close|UPDATE)' }) | Should -Be @(
+                'begin'
+                'UPDATE Posts SET DeletedAt = @stamp WHERE ExerciseId = @ex AND DeletedAt IS NULL AND CreatedWallClock < @before'
+                'UPDATE EngineReviewItems SET Disposition = @vetoed OUTPUT deleted.DraftId, deleted.Disposition WHERE ExerciseId = @ex AND Disposition IN (0,2) AND StorylineId <> @current'
+                'UPDATE i SET DeletedAt = @stamp, UpdatedAt = @stamp, Version = i.Version + 1'
+                'UPDATE InjectQueueStates SET Version = Version + 1 WHERE ExerciseId = @ex'
+                'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
+                'commit'
+                'close'
+            )
+            $news = (Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp')[0]
+            $news.Parameters['@stamp'] | Should -Be (Get-Call '^UPDATE Posts SET DeletedAt = @stamp')[0].Parameters['@stamp']
+            $news.Parameters['@ex'] | Should -Be $script:ExerciseId
+            $news.Parameters['@channel'] | Should -BeExactly 'news'
+            $news.Parameters['@before'] | Should -Be $script:Before
+            $news.NonQuery | Should -BeTrue
+        }
+
+        It 'soft-deletes as the staff page''s Delete does (DeletedAt, Version + 1), whatever the status' {
+            Invoke-Clear | Out-Null
+
+            # The whole statement, pinned. It has NOT been run against a real SQL Server yet (see README-seed.md,
+            # News): the first -WhatIf and the first clear on UAT are that check.
+            $sql = (Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp')[0].Sql
+            Format-Sql $sql | Should -BeExactly 'UPDATE ContentItems SET DeletedAt = @stamp, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL AND CreatedWallClock < @before'
+            $sql | Should -Not -Match 'Status' -Because 'every status is archived: drafts, scheduled, published and retracted'
+        }
+
+        It 'every statement on ContentItems names this exercise and the news channel, and no other content table is touched' {
+            Invoke-Clear | Out-Null
+            $global:ClearFake.NewsRestored = 9
+            Invoke-Clear @{ RestoreManifest = (New-RestoreManifest -News 9) } | Out-Null
+
+            $onContent = @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b')
+            $onContent.Count | Should -Be 5      # counts by status, kept, archive; then the restore's guard read and the restore
+            foreach ($call in $onContent) {
+                $call.Sql | Should -Match 'ExerciseId = @ex AND ChannelId = @channel' -Because $call.Sql
+                $call.Parameters['@ex'] | Should -Be $script:ExerciseId
+                $call.Parameters['@channel'] | Should -BeExactly 'news'
+            }
+            @($global:ClearFake.Calls | Where-Object Sql -Match '\b(Outlets|ContentItemRevisions|ContentItemMedia)\b') | Should -BeNullOrEmpty
+            @($global:ClearFake.Calls | Where-Object Sql -Match '\bDELETE\b') | Should -BeNullOrEmpty -Because 'nothing is ever deleted'
+        }
+
+        It 'the manifest records how many news articles the UPDATE archived, and the summary says so' {
+            $run = Invoke-Clear
+
+            $manifest = Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json
+            $manifest.newsArchived | Should -Be 9
+            $run.Text | Should -Match 'Archived 9 news article\(s\)\. Seed them again with Seed-DemoNews\.ps1\.'
+        }
+
+        It 'news alone is enough to clear' {
+            $global:ClearFake.OldPosts = 0
+            $global:ClearFake.Drafts = @()
+            $global:ClearFake.VetoedDrafts = @()
+            $global:ClearFake.ImportedItems = @()
+            $global:ClearFake.ArchivedItems = @()
+
+            $run = Invoke-Clear
+
+            $run.Text | Should -Not -Match 'Nothing to clear'
+            Get-Call '^UPDATE ContentItems SET DeletedAt = @stamp' | Should -Not -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It 'no news to archive: no UPDATE on ContentItems, and the manifest records 0' {
+            $global:ClearFake.News = @()
+
+            $run = Invoke-Clear
+
+            $run.Text | Should -Match 'News articles to archive \(channel news, any status\):\s+0\s'
+            Get-Call '^UPDATE ContentItems' | Should -BeNullOrEmpty
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).newsArchived | Should -Be 0
+        }
+
+        It '-KeepNews runs no statement on ContentItems at all, and says news was left alone' {
+            $run = Invoke-Clear -Arguments @{ KeepNews = $true }
+
+            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'News articles: left alone \(-KeepNews\)'
+            $run.Text | Should -Not -Match 'Archived \d+ news article'
+            (Get-Content -LiteralPath (Get-Manifest)[0].FullName -Raw | ConvertFrom-Json).newsArchived | Should -Be 0
+            $run.Text | Should -Match 'Archived 3 post\(s\)'
+        }
+
+        It 'a failing news archive rolls the whole clear back and leaves no manifest' {
+            $global:ClearFake.Fail = '^UPDATE ContentItems SET DeletedAt = @stamp'
+
+            $run = Invoke-Clear -AllowError
+
+            $run.Error | Should -Not -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'rollback'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+            Get-Manifest | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Restore' {
+        It 'un-archives the news of this exercise, the news channel and that run''s stamp, inside the restore''s transaction' {
+            $global:ClearFake.NewsRestored = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }
+
+            $restore = (Get-Call '^UPDATE ContentItems SET DeletedAt = NULL')[0]
+            Format-Sql $restore.Sql | Should -BeExactly 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
+            $restore.Parameters['@ex'] | Should -Be $script:ExerciseId
+            $restore.Parameters['@channel'] | Should -BeExactly 'news'
+            $restore.Parameters['@stamp'] | Should -Be ([DateTimeOffset] '2026-10-20T11:30:00.1230000+00:00')
+            [object]::ReferenceEquals($restore.Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+            $restore.NonQuery | Should -BeTrue
+            $run.Text | Should -Match 'Restored 9 of 9 news article\(s\)\.'
+            $global:ClearFake.Log | Should -Contain 'commit'
+        }
+
+        It 'says so when fewer articles come back than the run archived' {
+            $global:ClearFake.NewsRestored = 7
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }
+
+            $run.Text | Should -Match 'Restored 7 of 9 news article\(s\)\.'
+        }
+
+        It 'a manifest without newsArchived (an older one), or with 0, runs no news statement' {
+            Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest) } | Out-Null
+            Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) } | Out-Null
+
+            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+        }
+
+        It '-KeepNews on a restore leaves the news archived and says so' {
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); KeepNews = $true }
+
+            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'left archived \(-KeepNews\)'
+        }
+    }
+
+    Context 'Restore guard: live news' {
+        It 'counts the live news of this exercise and channel first: a pinned SELECT, in the transaction, before the restore' {
+            $global:ClearFake.NewsRestored = 9
+
+            Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) } | Out-Null
+
+            $guard = @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems')
+            $guard.Count | Should -Be 1
+            Format-Sql $guard[0].Sql | Should -BeExactly 'SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL'
+            $guard[0].Parameters.Count | Should -Be 2
+            $guard[0].Parameters['@ex'] | Should -Be $script:ExerciseId
+            $guard[0].Parameters['@channel'] | Should -BeExactly 'news'
+            $guard[0].Scalar | Should -BeTrue
+            [object]::ReferenceEquals($guard[0].Transaction, $global:ClearFake.Transaction) | Should -BeTrue
+            $log = @($global:ClearFake.Log)
+            $log.IndexOf('SELECT COUNT(*) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL') | Should -BeLessThan ($log.IndexOf(($log -like 'UPDATE ContentItems SET DeletedAt = NULL*')[0]))
+            ($log -like 'UPDATE ContentItems SET DeletedAt = NULL*').Count | Should -Be 1 -Because 'no live news: the restore goes ahead'
+        }
+
+        It 'live news in the exercise: the news part is refused (no UPDATE on ContentItems) and the message says why and what to do' {
+            $global:ClearFake.LiveNews = 9
+            $global:ClearFake.NewsRestored = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }
+
+            Get-Call '^UPDATE ContentItems' | Should -BeNullOrEmpty
+            $run.Text | Should -Match 'News: NOT restored\. The manifest archived 9 article\(s\), but 9 news article\(s\) are live in this exercise now \(seeded or written since that clear\)\. Restoring over them would leave two copies of each story live'
+            $run.Text | Should -Match 'delete the live articles in /staff/content \(retract a published one first\), then run this same restore again'
+            $run.Text | Should -Match 'Or pass -RestoreNewsOverLive'
+            $run.Text | Should -Not -Match 'Restored \d+ of 9 news'
+        }
+
+        It 'a refused news restore ends with exit code 2 and says the restore is incomplete, after the commit and with the connection closed' {
+            $global:ClearFake.LiveNews = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }
+
+            $run.Code | Should -Be 2
+            $run.Error | Should -BeNullOrEmpty -Because 'it is an exit code, not a thrown error'
+            $run.Text | Should -Match 'RESTORE INCOMPLETE: the news was not restored \(exit code 2\)\. Everything else above was restored and committed\.'
+            $log = @($global:ClearFake.Log)
+            $log | Should -Contain 'commit'
+            $log | Should -Not -Contain 'rollback'
+            $log[-1] | Should -Be 'close' -Because 'the finally block still closes the connection'
+        }
+
+        It 'every restore that is not refused keeps exit code 0: no live news, -RestoreNewsOverLive, -KeepNews, a manifest with no news' {
+            $global:ClearFake.NewsRestored = 9
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) }).Code | Should -Be 0
+            $global:ClearFake.LiveNews = 9
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); RestoreNewsOverLive = $true }).Code | Should -Be 0
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); KeepNews = $true }).Code | Should -Be 0
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) }).Code | Should -Be 0
+            (Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest) }).Code | Should -Be 0
+        }
+
+        It 'a refused news restore leaves the rest of the restore exactly as it is: posts and run-sheet items restored, committed' {
+            $global:ClearFake.LiveNews = 1
+            $global:ClearFake.Restore = @{ "$script:ItemA" = 'pending' }
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9 -Items @([ordered]@{ id = "$script:ItemA"; externalRef = 'INJ-001'; status = 'pending' })) }
+
+            Get-Call '^UPDATE Posts SET DeletedAt = NULL' | Should -Not -BeNullOrEmpty
+            Get-Call '^UPDATE i SET DeletedAt = NULL' | Should -Not -BeNullOrEmpty
+            $run.Text | Should -Match 'Restored 3 post\(s\), 1 draft\(s\) and 1 imported run-sheet item\(s\)'
+            $global:ClearFake.Log | Should -Contain 'commit'
+            $global:ClearFake.Log | Should -Not -Contain 'rollback'
+            $run.Error | Should -BeNullOrEmpty
+        }
+
+        It '-RestoreNewsOverLive restores the news anyway (the same pinned UPDATE) and warns that a story may be live twice' {
+            $global:ClearFake.LiveNews = 9
+            $global:ClearFake.NewsRestored = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); RestoreNewsOverLive = $true }
+
+            $restore = @(Get-Call '^UPDATE ContentItems SET DeletedAt = NULL')
+            $restore.Count | Should -Be 1
+            Format-Sql $restore[0].Sql | Should -BeExactly 'UPDATE ContentItems SET DeletedAt = NULL, Version = Version + 1 WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt = @stamp'
+            @(Get-Call '^SELECT COUNT\(\*\) FROM ContentItems').Count | Should -Be 1 -Because 'the count is still read, to say how many were live'
+            $run.Text | Should -Match 'Restored 9 of 9 news article\(s\)\.'
+            $run.Text | Should -Match '9 news article\(s\) were already live \(-RestoreNewsOverLive\): a story may now be live twice'
+        }
+
+        It '-RestoreNewsOverLive with no live news is an ordinary restore, with no warning' {
+            $global:ClearFake.NewsRestored = 9
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9); RestoreNewsOverLive = $true }
+
+            $run.Text | Should -Match 'Restored 9 of 9 news article\(s\)\.'
+            $run.Text | Should -Not -Match 'live twice'
+        }
+
+        It 'a manifest with no news runs neither the guard nor the restore, whatever is live' {
+            $global:ClearFake.LiveNews = 5
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 0) }
+
+            @($global:ClearFake.Calls | Where-Object Sql -Match '\bContentItems\b') | Should -BeNullOrEmpty
+            $run.Text | Should -Not -Match 'News:'
+        }
+
+        It 'the guard read failing rolls the whole restore back: nothing is committed' {
+            $global:ClearFake.Fail = '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$'
+
+            $run = Invoke-Clear -Arguments @{ RestoreManifest = (New-RestoreManifest -News 9) } -AllowError
+
+            $run.Error | Should -Not -BeNullOrEmpty
+            $global:ClearFake.Log | Should -Contain 'rollback'
+            $global:ClearFake.Log | Should -Not -Contain 'commit'
+            Get-Call '^UPDATE ContentItems' | Should -BeNullOrEmpty
+        }
+
+        It 'a clear (not a restore) never runs the guard' {
+            $global:ClearFake.News = @([pscustomobject]@{ Status = 'published'; Items = 2 })
+
+            Invoke-Clear | Out-Null
+
+            Get-Call 'DeletedAt IS NULL$' | Where-Object Sql -Match '^SELECT COUNT\(\*\) FROM ContentItems WHERE ExerciseId = @ex AND ChannelId = @channel AND DeletedAt IS NULL$' | Should -BeNullOrEmpty
         }
     }
 }

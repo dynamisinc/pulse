@@ -13,9 +13,10 @@
  *     text-carrying the signal (NFR-001), derived from `persona.personaType`;
  *   - the persona's BIO, straight off the server persona (`persona.bio`);
  *   - voice/personality notes (COR-020), resolved via `personaVoice`'s
- *     `resolveVoiceNotes` — voiceNotes lives on the TEMPLATE, never the
- *     instance directly (see that module's header for the full grounding
- *     correction). A persona with no authored voice notes reads "No voice notes
+ *     `resolveVoiceNotes`: the persona's OWN notes first (#53), then the seed
+ *     template lookup (see that module's header), and the persona's BACKSTORY
+ *     when it has one (a section that is simply absent otherwise).
+ *     A persona with no authored voice notes reads "No voice notes
  *     authored" in a muted style — a normal state in a live exercise, not an
  *     error;
  *   - the audience-magnitude band (SOC-054), read straight off the instance
@@ -58,6 +59,7 @@ import { Box, Chip, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faAddressCard,
+  faBookOpen,
   faClockRotateLeft,
   faIdBadge,
   faQuoteLeft,
@@ -70,7 +72,12 @@ import type { Post } from '@/features/social'
 import { resolveFeed } from '@/features/social/services/feedService'
 import { postStore } from '@/features/social/services/postStore'
 import type { Persona, StaffPersona } from '@/features/personas'
-import { audienceBandLabel, categoryChipLabel, resolveVoiceNotes } from '../services/personaVoice'
+import {
+  audienceBandLabel,
+  categoryChipLabel,
+  resolveBackstory,
+  resolveVoiceNotes,
+} from '../services/personaVoice'
 
 export interface PersonaContextPanelProps {
   /** The active persona to show context for (input, not import — supplied
@@ -233,6 +240,7 @@ export function PersonaContextPanel({
 }: PersonaContextPanelProps) {
   const { timeZone } = useExerciseContext()
   const voiceNotes = resolveVoiceNotes(persona)
+  const backstory = resolveBackstory(persona)
   const bio = persona.bio?.trim()
   const recents = usePersonaRecentPosts(persona, maxRecents)
 
@@ -316,6 +324,21 @@ export function PersonaContextPanel({
           </Typography>
         )}
       </Stack>
+
+      {backstory !== undefined ? (
+        <Stack sx={{ px: 2, py: 1.5, gap: 0.75, borderBottom: '1px solid #eceff2' }}>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
+            <FontAwesomeIcon icon={faBookOpen} style={{ fontSize: 11, color: MUTED_TEXT }} />
+            <Typography sx={SECTION_LABEL_SX}>BACKSTORY</Typography>
+          </Stack>
+          <Typography
+            data-testid="persona-context-backstory"
+            sx={{ fontSize: 12.5, color: '#1a1a1a', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}
+          >
+            {backstory}
+          </Typography>
+        </Stack>
+      ) : null}
 
       <Stack sx={{ px: 2, py: 1.5, gap: 0.75, borderBottom: '1px solid #eceff2' }}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>

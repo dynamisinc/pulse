@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Channels.Content.Read;
 
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
@@ -23,8 +24,9 @@ using Pulse.WebApi.Features.Media;
 /// </para>
 /// <para>
 /// <b>Payload.</b> The stored payload reaches a participant only through the kind's
-/// <see cref="IContentKindDescriptor.ProjectPayload"/>. A kind with no registered descriptor projects to <c>{}</c>:
-/// fail closed, never the raw staff payload.
+/// <see cref="IContentKindDescriptor.ProjectPayload"/> (<see cref="ParticipantPayloadProjection"/>, the rule the publish
+/// frames share), on the permalink read AND every list row. A kind with no registered descriptor projects to <c>{}</c>:
+/// fail closed, never the raw staff payload. The projection is in memory from the loaded item: no query per row.
 /// </para>
 /// <para>
 /// <b>Batched.</b> The list projects a whole page with one media-row read, one asset read and one signer call (list
@@ -36,21 +38,25 @@ public sealed class ParticipantContentProjector
     private readonly PulseDbContext _db;
     private readonly IReadOnlyList<IContentKindDescriptor> _descriptors;
     private readonly IMediaUrlSigner? _signer;
+    private readonly ILogger? _logger;
 
     /// <summary>Creates the projector.</summary>
     /// <param name="db">The scoped context.</param>
     /// <param name="descriptors">The registered content kinds (their <c>ProjectPayload</c>).</param>
     /// <param name="signer">Mints media read URLs; optional (a hand-built test).</param>
+    /// <param name="logger">Reports a payload projection that threw (it fails closed to <c>{}</c>); optional.</param>
     public ParticipantContentProjector(
         PulseDbContext db,
         IEnumerable<IContentKindDescriptor> descriptors,
-        IMediaUrlSigner? signer = null)
+        IMediaUrlSigner? signer = null,
+        ILogger<ParticipantContentProjector>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(descriptors);
         _db = db;
         _descriptors = descriptors.ToList();
         _signer = signer;
+        _logger = logger;
     }
 
     /// <summary>Projects a page of PUBLISHED items to list rows, preserving order.</summary>
@@ -172,7 +178,36 @@ public sealed class ParticipantContentProjector
         };
     }
 
-    private static ChannelContentSummaryDto Summary(ContentItem item, Outlet outlet, ContentMediaDto? hero) => new()
+    /// <summary>
+    /// The in-sim link cards of several PUBLISHED items, in one media load (channels-foundation story 18, Gate-1 M-1: a
+    /// feed page with many paired posts). Each card is exactly <see cref="ToLinkPreviewAsync"/>'s.
+    /// </summary>
+    /// <param name="items">The published items with their (enabled, in-scope) outlets.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The cards, keyed by item id.</returns>
+    public async Task<IReadOnlyDictionary<Guid, LinkPreviewDto>> ToLinkPreviewsAsync(
+        IReadOnlyList<(ContentItem Item, Outlet Outlet)> items, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+        {
+            return new Dictionary<Guid, LinkPreviewDto>();
+        }
+
+        var media = await LoadMediaAsync(items.Select(pair => pair.Item).ToList(), cancellationToken);
+        return items.ToDictionary(
+            pair => pair.Item.Id,
+            pair => new LinkPreviewDto
+            {
+                Title = pair.Item.Headline,
+                Description = pair.Item.Dek,
+                Image = media.Hero(pair.Item),
+                SourceName = pair.Outlet.Name,
+                Permalink = ContentPermalinks.Build(pair.Item.ChannelId, pair.Outlet.Slug, pair.Item.Slug),
+            });
+    }
+
+    private ChannelContentSummaryDto Summary(ContentItem item, Outlet outlet, ContentMediaDto? hero) => new()
     {
         Id = item.Id.ToString(),
         ChannelId = item.ChannelId,
@@ -188,6 +223,7 @@ public sealed class ParticipantContentProjector
         PublishedScenarioTime = PublishedAt(item),
         UpdatedScenarioTime = item.UpdatedScenarioTime is { } updated ? ContentProjector.Iso(updated) : null,
         Featured = item.FeaturedRank is not null,
+        Payload = ProjectPayload(item),
     };
 
     private static OutletRefDto OutletRef(Outlet outlet) => new()
@@ -202,30 +238,7 @@ public sealed class ParticipantContentProjector
     private static string PublishedAt(ContentItem item) => ContentProjector.Iso(item.PublishedScenarioTime
         ?? throw new InvalidOperationException($"Content item {item.Id} is published without a publish instant."));
 
-    private JsonObject ProjectPayload(ContentItem item)
-    {
-        var descriptor = _descriptors.FirstOrDefault(d =>
-            string.Equals(d.Kind, item.Kind, StringComparison.Ordinal)
-            && string.Equals(d.ChannelId, item.ChannelId, StringComparison.Ordinal));
-        if (descriptor is null)
-        {
-            return [];
-        }
-
-        JsonObject stored;
-        try
-        {
-            stored = JsonNode.Parse(item.PayloadJson) as JsonObject ?? [];
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            stored = [];
-        }
-
-        // Deep-clone the projection: a descriptor returning (part of) its input must not tie the DTO to a parsed tree
-        // anything else holds.
-        return descriptor.ProjectPayload(stored).DeepClone() as JsonObject ?? [];
-    }
+    private JsonObject ProjectPayload(ContentItem item) => ParticipantPayloadProjection.Project(_descriptors, item, _logger);
 
     private async Task<MediaSet> LoadMediaAsync(IReadOnlyCollection<ContentItem> items, CancellationToken cancellationToken)
     {

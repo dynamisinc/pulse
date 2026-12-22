@@ -52,12 +52,38 @@ const pressFiles = import.meta.glob('../../press/**/*.{ts,tsx}', {
 const weatherFiles = import.meta.glob('../../weather/**/*.{ts,tsx}', {
   eager: true, query: '?raw', import: 'default',
 })
+// Persona create (#55): the planner's Exercise Settings -> Personas panel is STAFF too and mounts
+// this folder's dialogs; it is held to the same staff rules (it lives in `planner/`, not here).
+const personasPanelFiles = import.meta.glob('../../planner/components/{PersonasPanel,SeedFromCastDialog}.tsx', {
+  eager: true, query: '?raw', import: 'default',
+})
+
+// Persona templates story (#53): the Persona library feature and the archive dialog are STAFF too.
+const libraryFiles = import.meta.glob('../../personaLibrary/**/*.{ts,tsx}', {
+  eager: true, query: '?raw', import: 'default',
+})
+
+// Avatar library (#57): the picker, hook and service the persona dialogs and template editor use.
+const avatarLibraryFiles = import.meta.glob('../avatarLibrary/**/*.{ts,tsx}', {
+  eager: true, query: '?raw', import: 'default',
+})
 
 const isTestFile = (path: string) => /\.test\.|\.testUtils\./.test(path)
 
 /** This folder's production sources (no tests, no test harness). */
 const FEATURE_SOURCES: Record<string, string> = Object.fromEntries(
   Object.entries(ownFiles as Record<string, string>).filter(([path]) => !isTestFile(path)),
+)
+
+/** The persona library's production sources (no tests). */
+const LIBRARY_SOURCES: Record<string, string> = Object.fromEntries(
+  Object.entries(libraryFiles as Record<string, string>).filter(([path]) => !isTestFile(path)),
+)
+
+/** The avatar library's production sources (no tests). */
+const AVATAR_LIBRARY_SOURCES: Record<string, string> = Object.fromEntries(
+  Object.entries(avatarLibraryFiles as Record<string, string>)
+    .filter(([path]) => !isTestFile(path)),
 )
 
 const PARTICIPANT_SOURCES: Record<string, string> = {
@@ -207,6 +233,14 @@ const DIALOG_FILES = [
   'VerifiedConfirmDialog',
   'DiscardChangesDialog',
   'PersonaEditButton',
+  // Persona create (#55)
+  'PersonaCreateDialog',
+  'PersonaCreateButton',
+  // Persona templates story (#53)
+  'ArchiveConfirmDialog',
+  // Backdated history (#56)
+  'PersonaHistoryDialog',
+  'PersonaHistoryButton',
 ]
 
 describe('the persona edit stays in the STAFF world', () => {
@@ -230,7 +264,7 @@ describe('the persona edit stays in the STAFF world', () => {
   it('the dialogs are COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {
     const dialogFiles = Object.entries(FEATURE_SOURCES).filter(([path]) =>
       new RegExp(`(${DIALOG_FILES.join('|')})\\.tsx$`).test(path))
-    expect(dialogFiles).toHaveLength(5)
+    expect(dialogFiles).toHaveLength(10)
 
     const cobraNames = dialogFiles.flatMap(([, source]) =>
       namedImportsFrom(source, '@/theme/styledComponents'))
@@ -251,6 +285,118 @@ describe('the persona edit stays in the STAFF world', () => {
       const code = stripComments(source)
       for (const pattern of [/\.slice\(/, /\.substring\(/, /\.substr\(/, /maxLength/]) {
         if (pattern.test(code)) offenders.push(`${file}: ${pattern}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+})
+
+describe('persona create + the Settings Personas panel stay STAFF (#55)', () => {
+  it('the create dialog and button are COBRA and import nothing participant-styled', () => {
+    const create = Object.entries(FEATURE_SOURCES).filter(([path]) =>
+      /Persona(CreateDialog|CreateButton)\.tsx$/.test(path))
+    expect(create).toHaveLength(2)
+    expect(staffViolations(Object.fromEntries(create))).toEqual([])
+    expect(create.flatMap(([, source]) => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraPrimaryButton', 'CobraTextField', 'CobraSecondaryButton']))
+  })
+
+  it('the planner Personas panel: scanned, COBRA, no participant styling, no bare MUI Button/TextField', () => {
+    const files = personasPanelFiles as Record<string, string>
+    // The panel and the Seed from cast dialog it opens (#54).
+    expect(Object.keys(files)).toHaveLength(2)
+    // `PersonasPanel.tsx` is not in this folder, so its relative paths resolve from `planner/`.
+    for (const [file, source] of Object.entries(files)) {
+      const dir = dirOfGlobKey(file)
+      for (const specifier of specifiersOf(source)) {
+        const resolved = resolveSpecifier(dir, specifier)
+        for (const rule of FORBIDDEN_IN_STAFF) {
+          expect({ specifier, forbidden: rule.test(resolved) ? rule.why : null })
+            .toEqual({ specifier, forbidden: null })
+        }
+      }
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton'].includes(name))
+      expect(bare).toEqual([])
+      expect(namedImportsFrom(source, '@/theme/styledComponents')).toContain('CobraTextField')
+    }
+    expect(Object.values(files).flatMap(source => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraSecondaryButton', 'CobraPrimaryButton']))
+  })
+})
+
+describe('the avatar library stays STAFF (#57)', () => {
+  it('scans real files (cannot pass vacuously)', () => {
+    const paths = Object.keys(AVATAR_LIBRARY_SOURCES)
+    expect(paths.length).toBeGreaterThanOrEqual(5)
+    expect(paths.some(path => path.endsWith('AvatarLibraryPicker.tsx'))).toBe(true)
+    expect(paths.some(path => path.endsWith('useAuthedImageUrl.ts'))).toBe(true)
+  })
+
+  // ONE exemption: the picker's own staff-owned CSS module (like the media-library picker's).
+  const PICKER_CSS = 'features/controller/avatarLibrary/AvatarLibraryPicker.module.css'
+
+  it('imports no participant styling or surface, no icons-material, no bare MUI inputs', () => {
+    const exempt = (violation: string) => violation.includes(`(${PICKER_CSS})`)
+    expect(staffViolations(AVATAR_LIBRARY_SOURCES).filter(violation => !exempt(violation)))
+      .toEqual([])
+    for (const [file, source] of Object.entries(AVATAR_LIBRARY_SOURCES)) {
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton', 'Fab', 'ToggleButton'].includes(name))
+      expect({ file, bare }).toEqual({ file, bare: [] })
+    }
+  })
+})
+
+describe('the persona library + archive flow stay STAFF (#53)', () => {
+  it('scans real files (cannot pass vacuously)', () => {
+    const paths = Object.keys(LIBRARY_SOURCES)
+    expect(paths.length).toBeGreaterThanOrEqual(8)
+    expect(paths.some(path => path.endsWith('PersonaLibraryPage.tsx'))).toBe(true)
+    expect(paths.some(path => path.endsWith('TemplateEditorDialog.tsx'))).toBe(true)
+  })
+
+  // ONE deliberate exemption (#57): the template editor's avatar preview renders the participant
+  // `Avatar` unchanged, so staff see exactly what a persona gets (photo, else the org monogram /
+  // human silhouette). `Avatar` is pure (inline styles, no theme, no CSS module). Only that file.
+  const PREVIEW_AVATAR = 'features/social/components/Avatar'
+  const PREVIEW_AVATAR_FILE = 'TemplateAvatarField.tsx'
+
+  it('imports no participant styling, no icons-material, no participant social module', () => {
+    const exempt = (violation: string) =>
+      violation.startsWith(`../../personaLibrary/components/${PREVIEW_AVATAR_FILE} imports`)
+      && violation.includes(`(${PREVIEW_AVATAR})`)
+    expect(staffViolations(LIBRARY_SOURCES).filter(violation => !exempt(violation))).toEqual([])
+  })
+
+  it('lets only the template avatar preview import the participant Avatar', () => {
+    const importers = Object.entries(LIBRARY_SOURCES).filter(([file, source]) =>
+      specifiersOf(source).some(
+        specifier => resolveSpecifier(dirOfGlobKey(file), specifier) === PREVIEW_AVATAR,
+      ))
+    expect(importers.map(([file]) => file.split('/').pop())).toEqual([PREVIEW_AVATAR_FILE])
+  })
+
+  it('every library component is COBRA: styledComponents buttons + fields, no bare MUI Button/TextField', () => {
+    const components = Object.entries(LIBRARY_SOURCES).filter(([path]) => path.endsWith('.tsx'))
+    expect(components.length).toBeGreaterThanOrEqual(5)
+    expect(components.flatMap(([, source]) => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraPrimaryButton', 'CobraSecondaryButton', 'CobraTextField']))
+    for (const [file, source] of components) {
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton', 'Fab', 'ToggleButton'].includes(name))
+      expect({ file, bare }).toEqual({ file, bare: [] })
+    }
+  })
+
+  it('participant surfaces never import the persona library either', () => {
+    const offenders: string[] = []
+    for (const [file, source] of Object.entries(PARTICIPANT_SOURCES)) {
+      const dir = dirOfGlobKey(file)
+      for (const specifier of specifiersOf(source)) {
+        if (/^features\/personaLibrary(\/|$)/.test(resolveSpecifier(dir, specifier))) {
+          offenders.push(`${file} imports "${specifier}"`)
+        }
       }
     }
     expect(offenders).toEqual([])
@@ -354,5 +500,78 @@ describe('the guard itself (self-tests on synthetic sources)', () => {
       '../../social/a/Four.tsx': "import { fine } from '../../controller/other'",
     })
     expect(offenders).toHaveLength(3)
+  })
+})
+
+// Backdated history (#56): the dialog, button, generate review and hook live in this folder (so the
+// sweeps above already cover them); the service / mock live beside the other controller services,
+// and the participant profile timeline reads its own seam.
+const historyServiceFiles = import.meta.glob('../services/personaHistory*.ts', {
+  eager: true, query: '?raw', import: 'default',
+})
+const timelineFiles = import.meta.glob(
+  ['../../social/pages/Profile.tsx', '../../social/hooks/usePersonaTimeline.ts',
+    '../../social/services/personaPostsService.ts'],
+  { eager: true, query: '?raw', import: 'default' },
+)
+
+describe('persona backdated history keeps the two worlds apart (#56)', () => {
+  it('scans the real history files (cannot pass vacuously)', () => {
+    const own = Object.keys(FEATURE_SOURCES)
+    for (const name of ['PersonaHistoryDialog.tsx', 'PersonaHistoryGenerate.tsx',
+      'PersonaHistoryButton.tsx', 'usePersonaHistory.ts']) {
+      expect(own.some(path => path.endsWith(name))).toBe(true)
+    }
+    expect(Object.keys(timelineFiles)).toHaveLength(3)
+    expect(Object.keys(historyServiceFiles).length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('the History dialog and its generate review are COBRA: no bare MUI Button / TextField', () => {
+    const files = Object.entries(FEATURE_SOURCES).filter(([path]) =>
+      /PersonaHistory(Dialog|Generate|Button)\.tsx$/.test(path))
+    expect(files).toHaveLength(3)
+    expect(files.flatMap(([, source]) => namedImportsFrom(source, '@/theme/styledComponents')))
+      .toEqual(expect.arrayContaining(['CobraPrimaryButton', 'CobraSecondaryButton', 'CobraTextField']))
+    for (const [file, source] of files) {
+      const bare = namedImportsFrom(source, '@mui/material')
+        .filter(name => ['Button', 'TextField', 'IconButton', 'Fab', 'ToggleButton'].includes(name))
+      expect({ file, bare }).toEqual({ file, bare: [] })
+    }
+  })
+
+  it('the history services import no participant styling or icons-material', () => {
+    expect(staffViolations(FEATURE_SOURCES)).toEqual([])
+    for (const [file, source] of Object.entries(historyServiceFiles as Record<string, string>)) {
+      for (const specifier of specifiersOf(source)) {
+        const resolved = resolveSpecifier(dirOfGlobKey(file), specifier)
+        expect({ file, specifier, bad: /^features\/social\/(theme|components|pages)/.test(resolved) })
+          .toEqual({ file, specifier, bad: false })
+        expect(resolved.startsWith('@mui/icons-material')).toBe(false)
+      }
+    }
+  })
+
+  it('the participant profile timeline never imports COBRA, the staff theme or this folder', () => {
+    for (const [file, source] of Object.entries(timelineFiles as Record<string, string>)) {
+      for (const specifier of specifiersOf(source)) {
+        const resolved = resolveSpecifier(dirOfGlobKey(file), specifier)
+        expect({ file, specifier, cobra: /theme\/(styledComponents|cobraTheme|CobraStyles)/.test(resolved) })
+          .toEqual({ file, specifier, cobra: false })
+        expect({ file, specifier, staff: /^features\/controller(\/|$)/.test(resolved) })
+          .toEqual({ file, specifier, staff: false })
+      }
+    }
+  })
+
+  it('no participant surface imports the history seam', () => {
+    const offenders: string[] = []
+    for (const [file, source] of Object.entries(PARTICIPANT_SOURCES)) {
+      for (const specifier of specifiersOf(source)) {
+        if (/personaHistory/i.test(resolveSpecifier(dirOfGlobKey(file), specifier))) {
+          offenders.push(`${file} imports "${specifier}"`)
+        }
+      }
+    }
+    expect(offenders).toEqual([])
   })
 })

@@ -17,6 +17,10 @@ You will get a personal sign-in card or an email from exercise staff.
 Pulse runs in your web browser on a phone, tablet or computer. There is no app to download, but you
 can add it to your phone's home screen (see *On a phone or tablet*).
 
+The exercise may show its name on the sign-in page and, on a tablet or computer, under the logo in the
+social app's side menu. That is the name the exercise team chose for you. If no name is shown, you are
+still in the right place.
+
 **Your link is personal.** Do not share it or post it. Anyone who has it can sign in as you.
 
 ## 2. No link? Sign in with today's word
@@ -27,6 +31,23 @@ can add it to your phone's home screen (see *On a phone or tablet*).
 2. Select **Today's word**.
 3. Type your **Sign-in name** (it is on your card) and **Today's word** (staff will give it to you).
 4. Select **Sign in**.
+
+### Signed up with a handle and password?
+
+Some exercises give players a **handle** and a **password** instead. On the sign-in page, select
+**Password**.
+
+- **Forgot your password?** Select **Forgot password?** under the form and type your email. If that
+  email has a Pulse account, Pulse sends a link to set a new password. Email is not switched on
+  everywhere yet. If nothing arrives, ask your **exercise controller** for a reset link.
+- Open the link, type a **New password** (at least 8 characters) twice, and select **Set password**.
+  Then select **Sign in** and use your new password. A reset link works once and stops working after
+  a while. If it says "This link is invalid or has expired", ask your exercise controller for a new
+  one.
+- **Given a temporary password** (for example printed on your card)? Sign in with your handle and
+  that password. Pulse then says **Choose a new password to finish signing in**. Type a new password
+  twice and select **Set password**, then sign in again with the new one. A temporary password works
+  for **one sign-in only**, so choose your own password straight away.
 
 ## 3. You stay signed in all day
 
@@ -70,6 +91,8 @@ _Screenshots to follow (Android banner and iOS sheet via mock overrides)._
 - **Follow** accounts, and use **Home**, **Explore**, **Notifications** and **Profile** to find your
   way around (see *On a phone or tablet* below for where they are). A number on **Notifications**
   shows how many you have not read yet.
+- **Read an account's earlier posts.** A profile lists the account's posts newest first. Older posts show a full date
+  instead of "2d ago". Select **Load older posts** under the list to go further back.
 
 ![A post opened as a conversation, with replies below it.](img/participant-thread.png)
 
@@ -132,8 +155,15 @@ one was issued. Use the back arrow to return to the feed.
 If the feed is replaced by a holding page, exercise control has paused the exercise. **This is
 normal.** Keep the page open. It usually clears by itself when the exercise resumes; if exercise staff
 say the exercise has resumed and you still see it, reload the page. When exercise staff
-announce the end of the exercise (EndEx), reload the page or close the tab. Reloading shows an
-end-of-exercise page. Until you reload, the feed may stay on screen.
+announce the end of the exercise (EndEx), see the next section.
+
+## After the exercise ends
+
+When exercise staff end the exercise (EndEx), your open page changes by itself; you do not need to reload.
+A banner at the top reads **This exercise has ended. You can still read posts, but nothing new can be posted.**
+You can keep reading the feed, threads, profiles and your notifications, and look at your Following and Pinned
+tabs. You cannot post, reply, like, repost, pin, follow or edit anything. If you were halfway through writing a
+post, your text stays on screen so you can read or copy it, but it cannot be sent.
 
 ## 7. Need help?
 

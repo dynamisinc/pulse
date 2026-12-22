@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Identity.Roster;
 
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The roster as one request sees it, and the ONE place a roster row is judged (<see cref="Apply"/>): the CSV import
@@ -87,6 +88,7 @@ public sealed class RosterWorkspace
     private readonly List<RosterParticipant> _created = [];
     private readonly List<RosterParticipant> _updated = [];
     private readonly HashSet<Guid> _updatedIds = [];
+    private readonly Dictionary<Guid, string> _leavingCast = [];
 
     /// <summary>Builds the workspace from the exercise's current state.</summary>
     /// <param name="participants">Every participant on the roster (participant-world accounts), read under the central filter.</param>
@@ -135,6 +137,12 @@ public sealed class RosterWorkspace
 
     /// <summary>The existing participants rows changed, in the order first changed, in their final state.</summary>
     public IReadOnlyList<RosterParticipant> Updated => _updated;
+
+    /// <summary>
+    /// The castable org personas a created or updated row binds (persona-management 07, #971), by id with their handle.
+    /// A real run switches each out of the AI cast: a persona a participant posts as is never also voiced by the engine.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, string> PersonasLeavingCast => _leavingCast;
 
     /// <summary>
     /// Applies the rows of one CSV file, in order, with the same-file guards on top of <see cref="Apply"/>'s rules:
@@ -241,6 +249,15 @@ public sealed class RosterWorkspace
         if (row.PersonaHandle.Length > 0 && !_orgPersonasByHandle.TryGetValue(HandleKey(row.PersonaHandle), out org))
         {
             return RosterRowOutcome.Failed(RosterRowFailure.Invalid, UnknownPersonaMessage);
+        }
+
+        // persona-management 01 (#53): an archived persona keeps its handle (so it matched) but is never bound to anyone.
+        // Known edge (accepted): a participant already bound to this persona through the archive/bind race (see
+        // PersonaLifecycleService.ArchiveAsync) gets this refusal on a re-upload of an unchanged row, not Unchanged;
+        // restoring the persona, or binding the row to another persona, clears it.
+        if (org is { Archived: true })
+        {
+            return RosterRowOutcome.Failed(RosterRowFailure.Invalid, PersonaAdminMessages.PersonaArchived(org.Handle));
         }
 
         var signInName = row.SignInName;
@@ -370,6 +387,7 @@ public sealed class RosterWorkspace
         }
 
         string? bound = null;
+        string? castWarning = null;
         var personaCreated = false;
         if (org is not null
             && (current.Persona?.Id != org.Id
@@ -380,6 +398,7 @@ public sealed class RosterWorkspace
             current.PersonaAutoCreated = false;
             current.ExerciseRole = RosterRoles.Pio;
             bound = $"persona bound to @{org.Handle}";
+            castWarning = TakeOutOfCast(org);
         }
         else if (org is null && current.Persona is null)
         {
@@ -427,7 +446,9 @@ public sealed class RosterWorkspace
             parts.Add(bound);
         }
 
-        var message = string.Join("; ", parts) + "." + (note is null ? string.Empty : " " + note);
+        var message = string.Join("; ", parts) + "."
+            + (castWarning is null ? string.Empty : " " + castWarning)
+            + (note is null ? string.Empty : " " + note);
         return RosterRowOutcome.Updated(current, message, personaCreated);
     }
 
@@ -471,7 +492,25 @@ public sealed class RosterWorkspace
 
         _working[created.Id] = created;
         _created.Add(created);
-        return RosterRowOutcome.Created(created, personaCreated: autoCreated);
+        return RosterRowOutcome.Created(created, personaCreated: autoCreated, message: org is null ? null : TakeOutOfCast(org));
+    }
+
+    /// <summary>
+    /// Records that a row binds <paramref name="org"/> (#971). A castable persona is switched out of the AI cast by the real
+    /// run; the first row that binds it says so (<see cref="PersonaAdminMessages.CastRemovedByBinding"/>), and the
+    /// persona then reads as out of the cast for any later row.
+    /// </summary>
+    /// <param name="org">The org persona the row binds.</param>
+    /// <returns>The warning for the row, or <c>null</c>.</returns>
+    private string? TakeOutOfCast(RosterPersonaRef org)
+    {
+        if (!org.Castable || !_leavingCast.TryAdd(org.Id, org.Handle))
+        {
+            return null;
+        }
+
+        _orgPersonasByHandle[HandleKey(org.Handle)] = org with { Castable = false };
+        return PersonaAdminMessages.CastRemovedByBinding(org.Handle);
     }
 
     private void Reach(List<RosterParticipant> people, int rowNumber)
@@ -543,7 +582,11 @@ public static class RosterRoles
 /// <param name="Handle">The stored handle.</param>
 /// <param name="DisplayName">The display name.</param>
 /// <param name="Kind"><c>human</c> or <c>org</c>.</param>
-public sealed record RosterPersonaRef(Guid Id, string Handle, string DisplayName, string Kind);
+/// <param name="Archived">Whether the persona is archived (persona-management 01, #53): a roster row never binds one.</param>
+/// <param name="Castable">
+/// Whether the persona is in the AI cast (persona-management 07, #971): a row that binds it takes it out, with a warning.
+/// </param>
+public sealed record RosterPersonaRef(Guid Id, string Handle, string DisplayName, string Kind, bool Archived = false, bool Castable = false);
 
 /// <summary>A participant on the roster, as a workspace holds and changes it. Mirrors the <c>Account</c> columns the roster owns.</summary>
 public sealed class RosterParticipant
@@ -660,9 +703,10 @@ public sealed class RosterRowOutcome
     /// <summary>A row that created a participant.</summary>
     /// <param name="participant">The new participant.</param>
     /// <param name="personaCreated">Whether an auto persona was created.</param>
+    /// <param name="message">A warning about what the row also did (#971: its persona left the AI cast), or <c>null</c>.</param>
     /// <returns>The outcome.</returns>
-    public static RosterRowOutcome Created(RosterParticipant participant, bool personaCreated) =>
-        new(RosterRowStatuses.Created, RosterRowFailure.None, null, participant, personaCreated);
+    public static RosterRowOutcome Created(RosterParticipant participant, bool personaCreated, string? message = null) =>
+        new(RosterRowStatuses.Created, RosterRowFailure.None, message, participant, personaCreated);
 
     /// <summary>A row that changed an existing participant.</summary>
     /// <param name="participant">The participant, changed.</param>

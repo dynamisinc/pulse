@@ -21,8 +21,9 @@
  * - staff (controller/evaluator/planner) → a NESTED staff route tree over
  *   `STAFF_ROUTE_REGISTRY` (`@/features/staff`), mounted inside the COBRA
  *   hand-off next to the cross-exercise `ExerciseSwitcher` (exercise-isolation/05).
- *   Staff surfaces are real deep links (`/staff/plan`, `/staff/console`,
- *   `/staff/evaluate`); an unknown or role-unauthorized staff path redirects to
+ *   Staff surfaces are real deep links (`/staff/plan`, `/staff/console`; the
+ *   evaluator's home is the read-only console); an unknown or
+ *   role-unauthorized staff path redirects to
  *   that role's DEFAULT surface (not to `/login` — a signed-in controller who
  *   mistypes should land on their console). A staff role the registry has
  *   nothing for still fails closed.
@@ -50,13 +51,13 @@
  * staff route compositions used to mount their own as well ("a benign re-resolve
  * of the same host/auth-resolved scope"); they no longer do. Once the scope
  * became re-resolvable at runtime (`useExerciseScopeRefresh`,
- * staff-navigation/04) that nesting was actively harmful: the cross-exercise
- * switcher is a SIBLING of the staff route tree, so it refreshes the HOISTED
- * provider, and because that refresh commits atomically without a remount, an
- * inner provider would go on serving the pre-switch exercise name over
- * post-switch data. The participant surface is likewise passed
- * provider-stripped, so exactly one Session/ExerciseContext resolves on either
- * path.
+ * staff-navigation/04) that nesting was actively harmful: a refresh caller (today the
+ * exercise lifecycle actions; the cross-exercise switcher used to be one, but it now
+ * reloads the page - #856) is a SIBLING of the staff route tree, so it refreshes the
+ * HOISTED provider, and because that refresh commits atomically without a remount, an
+ * inner provider would go on serving the pre-refresh exercise name over fresh data. The
+ * participant surface is likewise passed provider-stripped, so exactly one
+ * Session/ExerciseContext resolves on either path.
  */
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -71,6 +72,8 @@ import { ParticipantLandingGuard } from '@/features/participant-shell'
 import { ChannelRouter } from './features/participant-shell/channelRouter'
 // Each participant channel registers itself with the router (channels-foundation 12).
 import './features/social/registerSocialChannel'
+import './features/news'
+import './features/weather'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff'
 import { createRoleAwareRoutes } from './features/app-shell'
 

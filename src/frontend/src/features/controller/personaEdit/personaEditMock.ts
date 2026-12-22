@@ -24,9 +24,12 @@
  *                         as unknown), or is not verified, or when the edited persona is verified
  *                         after the patch (only an unverified persona can imitate). Checked after
  *                         the 404, so the persona and its exercise are known.
- *   handle, kind, personaType, exerciseId, any unknown field   400 (never ignored)
+ *   handle                (persona create story, #55) a staff-created persona only; 409 for a
+ *                         seeded one
+ *                         ("This handle can no longer change: ...") or a taken handle
+ *   kind, personaType, exerciseId, any unknown field   400 (never ignored)
  *   `{}`                  valid, 200, no change
- *   body > 16384 bytes    400
+ *   body > 65536 bytes    400
  *   unknown persona       404 with an empty body
  *   Content-Type          application/merge-patch+json or application/json, else 415
  *
@@ -77,6 +80,7 @@ import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from '
 import { getMockMediaAsset } from '@/core/media'
 import { SEEDED_PERSONAS, type StaffPersona } from '@/features/personas'
 import { BIO_ALLOWS_LAYOUT_WHITESPACE } from './personaEditForm'
+import { handleProblem, normalizeHandle } from './handleRule'
 import { sanitizeText } from '@/features/social/services/sanitize'
 import {
   hasBidiOverride,
@@ -90,7 +94,7 @@ import {
 export const PERSONA_ADMIN_MESSAGES = {
   bodyNotObject:
     'The request body must be a JSON object naming the fields to change (JSON merge-patch).',
-  bodyTooLarge: 'The request body must be at most 16384 bytes.',
+  bodyTooLarge: 'The request body must be at most 65536 bytes.',
   displayNameNull: 'displayName cannot be null.',
   displayNameNotString: 'displayName must be a string.',
   displayNameLength: 'displayName must be 1 to 100 characters.',
@@ -107,6 +111,18 @@ export const PERSONA_ADMIN_MESSAGES = {
   bioNotString: 'bio must be a string or null.',
   bioTooLong: 'bio must be at most 512 characters.',
   locationNotString: 'location must be a string or null.',
+  // Persona-templates story (#53). ASSUMED wording (the contract names the fields, not the
+  // texts): the console shows whatever sentence the server sends verbatim.
+  voiceNotesNotString: 'voiceNotes must be a string or null.',
+  voiceNotesTooLong: 'voiceNotes must be at most 4000 characters.',
+  voiceNotesControlOrBidi:
+    'voiceNotes must not contain control characters (line breaks and tabs are allowed) or '
+    + 'bidirectional override characters.',
+  backstoryNotString: 'backstory must be a string or null.',
+  backstoryTooLong: 'backstory must be at most 4000 characters.',
+  backstoryControlOrBidi:
+    'backstory must not contain control characters (line breaks and tabs are allowed) or '
+    + 'bidirectional override characters.',
   locationTooLong: 'location must be at most 100 characters.',
   verifiedNull: 'verified cannot be null.',
   verifiedNotBoolean: 'verified must be true or false.',
@@ -121,16 +137,23 @@ export const PERSONA_ADMIN_MESSAGES = {
   bannerNotImage: 'bannerMediaId must name an image in this exercise, or be null to clear it.',
   /** `handle cannot be changed.` / `kind ...` / `personaType ...` / `exerciseId ...`. */
   immutable: (field: string) => `${field} cannot be changed.`,
+  /** Persona create story (#55): the handle patch. */
+  handleInvalid:
+    'handle must be 1 to 30 letters, digits or underscores (A-Z, a-z, 0-9, _), optionally starting with @.',
+  /** 409 — a seeded persona, or a staff-created one that has already been used. */
+  handleLocked: 'This handle can no longer change: the persona has already been used.',
+  handleTaken: (handle: string) => `@${handle} is already used in this exercise.`,
   unknownField: (field: string) =>
     `Unknown field '${field}'. Editable fields: displayName, bio, location, verified, ` +
-    'avatarMediaId, bannerMediaId, imitatesPersonaId.',
+    'avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.',
 } as const
 
-const MAX_BODY_BYTES = 16384
+const MAX_BODY_BYTES = 65536
 /** Raw text longer than this many times a field's bound is refused before sanitizing. */
 const RAW_LENGTH_FACTOR = 4
-const IMMUTABLE_FIELDS: readonly string[] = ['handle', 'kind', 'personaType', 'exerciseId']
+const IMMUTABLE_FIELDS: readonly string[] = ['kind', 'personaType', 'exerciseId']
 const EDITABLE_FIELDS: readonly string[] = [
+  'handle',
   'displayName',
   'bio',
   'location',
@@ -138,6 +161,8 @@ const EDITABLE_FIELDS: readonly string[] = [
   'avatarMediaId',
   'bannerMediaId',
   'imitatesPersonaId',
+  'voiceNotes',
+  'backstory',
 ]
 
 // ---------------------------------------------------------------------------
@@ -163,9 +188,41 @@ function replaceInDirectory(next: StaffPersona): boolean {
   return true
 }
 
-/** Test/dev: restores every edited persona to its seeded state. */
+/** The mock directory (read-only view for the create adapter). */
+export function mockDirectory(): readonly StaffPersona[] {
+  return directory()
+}
+
+/** Replaces a persona in the directory (the archive / restore adapter's write seam). */
+export function updateMockPersona(next: StaffPersona): void {
+  replaceInDirectory(next)
+}
+
+/** Ids of personas ADDED by the create adapter, so the reset can remove exactly those. */
+const addedIds = new Set<string>()
+
+/** Appends a staff-created persona (persona create story, #55). */
+export function addToMockDirectory(persona: StaffPersona): void {
+  directory().push(persona)
+  addedIds.add(persona.id)
+}
+
+/** True when `handle` (any case) is already taken in the mock exercise (the server's rule). */
+export function mockHandleTaken(handle: string, exceptPersonaId?: string): boolean {
+  const lowered = handle.toLowerCase()
+  return directory().some(
+    entry => entry.id !== exceptPersonaId && entry.handle.toLowerCase() === lowered,
+  )
+}
+
+/** Test/dev: restores every edited persona to its seeded state and removes created ones. */
 export function resetMockPersonaEdits(): void {
   const entries = directory()
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (entry !== undefined && addedIds.has(entry.id)) entries.splice(index, 1)
+  }
+  addedIds.clear()
   for (const [id, pristine] of pristineSeeds) {
     const index = entries.findIndex(entry => entry.id === id)
     if (index >= 0) entries[index] = pristine
@@ -181,6 +238,7 @@ type MockPatchFailure = { readonly ok: false; readonly message: string }
 
 /** A validated, sanitized patch: only the members the body actually named. */
 interface ParsedPatch {
+  readonly handle?: string
   readonly displayName?: string
   readonly bio?: string | null
   readonly location?: string | null
@@ -188,6 +246,8 @@ interface ParsedPatch {
   readonly avatarMediaId?: string | null
   readonly bannerMediaId?: string | null
   readonly imitatesPersonaId?: string | null
+  readonly voiceNotes?: string | null
+  readonly backstory?: string | null
 }
 
 function fail(message: string): MockPatchFailure {
@@ -261,6 +321,13 @@ function parseBody(
 
   const patch: { -readonly [K in keyof ParsedPatch]: ParsedPatch[K] } = {}
 
+  if ('handle' in record) {
+    const value = record.handle
+    if (typeof value !== 'string' || handleProblem(value) !== undefined) {
+      return fail(PERSONA_ADMIN_MESSAGES.handleInvalid)
+    }
+    patch.handle = normalizeHandle(value)
+  }
   if ('displayName' in record) {
     const value = record.displayName
     if (value === null) return fail(PERSONA_ADMIN_MESSAGES.displayNameNull)
@@ -309,6 +376,23 @@ function parseBody(
     )
     if (!parsed.ok) return parsed
     patch.location = parsed.value
+  }
+  for (const [field, max, messages] of [
+    ['voiceNotes', 4000, {
+      notString: PERSONA_ADMIN_MESSAGES.voiceNotesNotString,
+      tooLong: PERSONA_ADMIN_MESSAGES.voiceNotesTooLong,
+      controlOrBidi: PERSONA_ADMIN_MESSAGES.voiceNotesControlOrBidi,
+    }],
+    ['backstory', 4000, {
+      notString: PERSONA_ADMIN_MESSAGES.backstoryNotString,
+      tooLong: PERSONA_ADMIN_MESSAGES.backstoryTooLong,
+      controlOrBidi: PERSONA_ADMIN_MESSAGES.backstoryControlOrBidi,
+    }],
+  ] as const) {
+    if (!(field in record)) continue
+    const parsed = parseClearableText(record[field], max, messages, true)
+    if (!parsed.ok) return parsed
+    patch[field] = parsed.value
   }
   if ('verified' in record) {
     const value = record.verified
@@ -404,16 +488,23 @@ function applyPatch(
   patch: ParsedPatch,
   urls: { readonly avatarUrl?: string; readonly bannerUrl?: string },
 ): StaffPersona {
-  const { bio, location, avatarUrl, bannerUrl, imitatesPersonaId, ...rest } = current
+  const {
+    bio, location, avatarUrl, bannerUrl, imitatesPersonaId, voiceNotes, backstory, ...rest
+  } = current
   const nextImitates = patch.imitatesPersonaId === undefined
     ? imitatesPersonaId
     : (patch.imitatesPersonaId ?? undefined)
   const nextBio = patch.bio === undefined ? bio : (patch.bio ?? undefined)
   const nextLocation = patch.location === undefined ? location : (patch.location ?? undefined)
+  const nextVoiceNotes = patch.voiceNotes === undefined
+    ? voiceNotes
+    : (patch.voiceNotes ?? undefined)
+  const nextBackstory = patch.backstory === undefined ? backstory : (patch.backstory ?? undefined)
   const nextAvatarUrl = patch.avatarMediaId === undefined ? avatarUrl : urls.avatarUrl
   const nextBannerUrl = patch.bannerMediaId === undefined ? bannerUrl : urls.bannerUrl
   return {
     ...rest,
+    handle: patch.handle ?? current.handle,
     displayName: patch.displayName ?? current.displayName,
     initials:
       patch.displayName !== undefined
@@ -423,6 +514,8 @@ function applyPatch(
     ...(nextImitates !== undefined ? { imitatesPersonaId: nextImitates } : {}),
     ...(nextBio !== undefined ? { bio: nextBio } : {}),
     ...(nextLocation !== undefined ? { location: nextLocation } : {}),
+    ...(nextVoiceNotes !== undefined ? { voiceNotes: nextVoiceNotes } : {}),
+    ...(nextBackstory !== undefined ? { backstory: nextBackstory } : {}),
     ...(nextAvatarUrl !== undefined ? { avatarUrl: nextAvatarUrl } : {}),
     ...(nextBannerUrl !== undefined ? { bannerUrl: nextBannerUrl } : {}),
   }
@@ -452,6 +545,19 @@ export const personaPatchMockAdapter: AxiosAdapter = async config => {
   const personaId = personaIdOf(config.url)
   const current = directory().find(entry => entry.id === personaId)
   if (current === undefined) return refuse(config, 404, 'Not Found', '')
+
+  // Handle (persona create story, #55): only a staff-created persona may change it (the mock
+  // cannot see "used", so it allows it until the real server says otherwise); a seeded one is
+  // always 409. Its own handle in another case is fine; another persona's is taken.
+  const newHandle = parsed.patch.handle
+  if (newHandle !== undefined) {
+    if (current.createdByStaff !== true) {
+      return refuse(config, 409, 'Conflict', PERSONA_ADMIN_MESSAGES.handleLocked)
+    }
+    if (mockHandleTaken(newHandle, current.id)) {
+      return refuse(config, 409, 'Conflict', PERSONA_ADMIN_MESSAGES.handleTaken(newHandle))
+    }
+  }
 
   // Media: an image asset, or null to clear. Same text for unknown and non-image.
   const urls: { avatarUrl?: string; bannerUrl?: string } = {}

@@ -314,7 +314,7 @@ describe('App route table — the staff route registry handed to createRoleAware
     // a list and leaving that role's staff redirected to /login forever. This is
     // the successor to the old `staffSurfaces.{role}` slot assertions (WR-003).
     expect(resolveDefaultStaffRoute(staffRoutes, 'controller')?.path).toBe('/staff/console')
-    expect(resolveDefaultStaffRoute(staffRoutes, 'evaluator')?.path).toBe('/staff/evaluate')
+    expect(resolveDefaultStaffRoute(staffRoutes, 'evaluator')?.path).toBe('/staff/console')
     expect(resolveDefaultStaffRoute(staffRoutes, 'planner')?.path).toBe('/staff/plan')
     // COR-076 — the org-admin family's home page. Without this entry every
     // org-admin session goes back to the fail-closed login redirect.

@@ -136,6 +136,18 @@ public sealed partial class PostIngestService
     /// </summary>
     private const string ParentNotFoundMessage = "parentPostId does not name a post in this exercise.";
 
+    /// <summary>
+    /// The 400 for a shared content id that does not resolve in the exercise (story 18): unknown and cross-exercise read
+    /// the same (COR-001). Only an in-process caller can reach it; no request field carries a shared content id.
+    /// </summary>
+    public const string SharedContentNotFoundMessage = "The shared content item was not found in this exercise.";
+
+    /// <summary>Null-omitting options for the opaque telemetry payloads (a reply has no share id, a share no parent).</summary>
+    private static readonly JsonSerializerOptions PayloadOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private readonly PulseDbContext _dbContext;
     private readonly IExerciseContext _exerciseContext;
     private readonly IFeedBroadcaster _broadcaster;
@@ -145,6 +157,7 @@ public sealed partial class PostIngestService
     private readonly IParticipantPostProjector? _projector;
     private readonly IPostEngagementReader? _engagementReader;
     private readonly IExerciseClock? _exerciseClock;
+    private readonly IPostLinkPreviewReader? _linkPreviews;
 
     /// <summary>Creates the ingest service with its persistence, scope, and broadcast collaborators.</summary>
     /// <param name="dbContext">The persistence context the post and its telemetry event are written through.</param>
@@ -173,6 +186,10 @@ public sealed partial class PostIngestService
     /// scenario time for every origin (see <see cref="ResolveScenarioTime"/>). Optional: DI always supplies it; a test
     /// that builds the service by hand without one keeps the client-supplied value.
     /// </param>
+    /// <param name="linkPreviews">
+    /// The link card reader (channels-foundation story 18, Gate-1 M-2): a share's live broadcast carries the shared item's
+    /// card. Optional: without it the broadcast carries none.
+    /// </param>
     public PostIngestService(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
@@ -182,7 +199,8 @@ public sealed partial class PostIngestService
         IReplyParentResolver? replyParentResolver = null,
         IParticipantPostProjector? projector = null,
         IPostEngagementReader? engagementReader = null,
-        IExerciseClock? exerciseClock = null)
+        IExerciseClock? exerciseClock = null,
+        IPostLinkPreviewReader? linkPreviews = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -197,6 +215,7 @@ public sealed partial class PostIngestService
         _projector = projector;
         _engagementReader = engagementReader;
         _exerciseClock = exerciseClock;
+        _linkPreviews = linkPreviews;
     }
 
     /// <summary>
@@ -221,10 +240,80 @@ public sealed partial class PostIngestService
     /// <see cref="PostIngestOutcome.Invalid"/> when the request fails validation, or
     /// <see cref="PostIngestOutcome.Created"/> carrying the persisted post.
     /// </returns>
-    public async Task<PostIngestResult> IngestAsync(
+    public Task<PostIngestResult> IngestAsync(
         CreatePostRequest request,
         PostAttribution attribution,
+        CancellationToken cancellationToken = default) =>
+        IngestCoreAsync(request, attribution, share: null, cancellationToken);
+
+    /// <summary>
+    /// Ingests one post that SHARES a published channel content item (channels-foundation story 18): exactly the same
+    /// funnel as <see cref="IngestAsync(CreatePostRequest, PostAttribution, CancellationToken)"/>, plus the share-out
+    /// telemetry FC-6 assigns to the server. The post's own <c>post</c> event carries <c>payload.sharedContentId</c>, and
+    /// ONE <c>content_share</c> event is written in the SAME unit of work as the post and its event.
+    /// </summary>
+    /// <param name="request">The create-post request (read exactly as the other overload reads it).</param>
+    /// <param name="attribution">Who is really posting, stated by the trusted in-process caller (COR-018).</param>
+    /// <param name="share">
+    /// The shared content, stated by a trusted in-process caller (the paired social poster) and NEVER read from a request
+    /// body. It must name a content item in the resolved exercise; another exercise's item, or an unknown one, is a 400
+    /// with nothing written (COR-001).
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The same outcomes as the other overload.</returns>
+    public Task<PostIngestResult> IngestAsync(
+        CreatePostRequest request,
+        PostAttribution attribution,
+        SharedContentReference share,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(share);
+        return IngestCoreAsync(request, attribution, share, cancellationToken);
+    }
+
+    private async Task<PostIngestResult> IngestCoreAsync(
+        CreatePostRequest request,
+        PostAttribution attribution,
+        SharedContentReference? share,
+        CancellationToken cancellationToken)
+    {
+        var prepared = await PrepareAsync(request, attribution, share, setupContent: false, cancellationToken);
+        if (prepared.Failure is { } failure)
+        {
+            return failure;
+        }
+
+        // Add the post, its media items AND its telemetry event, then persist ONCE — one unit of work.
+        Stage(prepared);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        var participantView = await PublishCommittedAsync(prepared);
+
+        // 8. Hand the full post (and its projection) back to the endpoint, which shapes the response by caller role.
+        return PostIngestResult.Created(prepared.Post!, participantView);
+    }
+
+    /// <summary>
+    /// Steps 1 to 5 of the funnel: scope, validation, sanitizing and building the post, its media items and its
+    /// telemetry event(s). Nothing is added to the unit of work here, so a refusal writes nothing; the caller stages
+    /// the result (<see cref="Stage"/>), saves, then publishes (<see cref="PublishCommittedAsync"/>).
+    /// </summary>
+    /// <param name="request">The create-post request.</param>
+    /// <param name="attribution">The server-derived attribution.</param>
+    /// <param name="share">The shared content (story 18), or <c>null</c>.</param>
+    /// <param name="setupContent">
+    /// <c>true</c> for a SETUP post (persona-management 04, pre-exercise history): the client scenario instant is kept
+    /// verbatim (the trusted caller has already checked it against the history limit) and the post is stamped
+    /// <see cref="Post.IsSetupContent"/>. <c>false</c> for every other write.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The prepared rows, or the refusal.</returns>
+    private async Task<PreparedIngest> PrepareAsync(
+        CreatePostRequest request,
+        PostAttribution attribution,
+        SharedContentReference? share,
+        bool setupContent,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(attribution);
@@ -234,7 +323,7 @@ public sealed partial class PostIngestService
         var scope = _exerciseContext.CurrentExerciseId;
         if (scope is null || scope.Value == Guid.Empty)
         {
-            return PostIngestResult.ScopeUnresolved();
+            return PreparedIngest.Fail(PostIngestResult.ScopeUnresolved());
         }
 
         var exerciseId = scope.Value;
@@ -245,7 +334,7 @@ public sealed partial class PostIngestService
         //    engine burst, Phase 4's inject fire) from writing an unattributed or off-union row.
         if (!AllowedOrigins.Contains(attribution.Origin))
         {
-            return PostIngestResult.Invalid("origin must be one of participant, controller-as-persona, engine, inject, noise.");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("origin must be one of participant, controller-as-persona, engine, inject, noise."));
         }
 
         var origin = attribution.Origin;
@@ -253,23 +342,23 @@ public sealed partial class PostIngestService
 
         if (authorPersonaId == Guid.Empty)
         {
-            return PostIngestResult.Invalid("authorPersonaId must be a non-empty GUID.");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("authorPersonaId must be a non-empty GUID."));
         }
 
         if (request.Text is null)
         {
-            return PostIngestResult.Invalid("text is required.");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("text is required."));
         }
 
         // DoS guard: the sanitizer's cost grows with its input, so an oversized raw body is refused before it runs.
         if (request.Text.Length > MaxRawTextLength)
         {
-            return PostIngestResult.Invalid(TextTooLongMessage);
+            return PreparedIngest.Fail(PostIngestResult.Invalid(TextTooLongMessage));
         }
 
         if (string.IsNullOrEmpty(request.TimeZone))
         {
-            return PostIngestResult.Invalid("timeZone is required.");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("timeZone is required."));
         }
 
         if (string.Equals(origin, "controller-as-persona", StringComparison.Ordinal)
@@ -278,13 +367,13 @@ public sealed partial class PostIngestService
             // COR-018: the operating controller behind the shared persona MUST be attributed. Unreachable from
             // HTTP (the resolver stamps the staff user's own id, so it is never empty) — this now guards an
             // in-process caller that states a human-bearing origin without naming the human.
-            return PostIngestResult.Invalid("actingHumanId is required when origin is 'controller-as-persona' (COR-018).");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("actingHumanId is required when origin is 'controller-as-persona' (COR-018)."));
         }
 
         if (string.Equals(origin, "inject", StringComparison.Ordinal)
             && string.IsNullOrEmpty(request.InjectId))
         {
-            return PostIngestResult.Invalid("injectId is required when origin is 'inject'.");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("injectId is required when origin is 'inject'."));
         }
 
         if (!DateTimeOffset.TryParse(
@@ -293,25 +382,28 @@ public sealed partial class PostIngestService
                 DateTimeStyles.AssumeUniversal,
                 out var clientScenarioTime))
         {
-            return PostIngestResult.Invalid("scenarioTime must be an ISO-8601 instant.");
+            return PreparedIngest.Fail(PostIngestResult.Invalid("scenarioTime must be an ISO-8601 instant."));
         }
 
         // fix/noise-new-posts-clock: ONE clock, the server's. The client value is still required and validated above
         // (compatibility), but a started clock overrides it — see ResolveScenarioTime.
-        var scenarioTime = ResolveScenarioTime(exerciseId, origin, clientScenarioTime, request.Backdate);
+        // persona-management 04: a SETUP post keeps its (caller-checked) backdated instant verbatim.
+        var scenarioTime = setupContent
+            ? clientScenarioTime
+            : ResolveScenarioTime(exerciseId, origin, clientScenarioTime, request.Backdate);
 
         // 2b. demo-polish BP: the engagement baseline (staff only), the attachments and the reply parent. All of
         //     them are settled BEFORE anything is added to the unit of work, so a refusal writes nothing.
         var baseline = ValidateBaseline(request.EngagementBaseline, origin);
         if (baseline.Error is { } baselineError)
         {
-            return PostIngestResult.Invalid(baselineError);
+            return PreparedIngest.Fail(PostIngestResult.Invalid(baselineError));
         }
 
         var media = await ResolveMediaAsync(request.Media, exerciseId, origin, attribution.ActingHumanId, cancellationToken);
         if (media.Error is { } mediaError)
         {
-            return PostIngestResult.Invalid(mediaError);
+            return PreparedIngest.Fail(PostIngestResult.Invalid(mediaError));
         }
 
         // The parent's author handle is resolved now, with the parent, so the post-commit fallback projection can
@@ -322,19 +414,28 @@ public sealed partial class PostIngestService
             parent = await ResolveParentAsync(request.ParentPostId, exerciseId, cancellationToken);
             if (parent is null)
             {
-                return PostIngestResult.Invalid(ParentNotFoundMessage);
+                return PreparedIngest.Fail(PostIngestResult.Invalid(ParentNotFoundMessage));
             }
         }
 
         var parentPostId = parent?.Id;
         var inReplyTo = parent?.InReplyTo;
 
+        // 2c. Story 18: a shared content item must exist in THIS exercise. The explicit ExerciseId predicate restates the
+        //     central filter (defense in depth): another exercise's item reads exactly like an unknown id.
+        if (share is not null
+            && !await _dbContext.ContentItems.AsNoTracking().AnyAsync(
+                item => item.Id == share.ContentItemId && item.ExerciseId == exerciseId, cancellationToken))
+        {
+            return PreparedIngest.Fail(PostIngestResult.Invalid(SharedContentNotFoundMessage));
+        }
+
         // 3. Sanitize server-side (NFR-004) — strip, never encode — then bound what would be stored (L-3). Nothing has
         //    been added to the unit of work yet, so a refusal writes nothing.
         var body = PostSanitizer.Sanitize(request.Text);
         if (body.Length > TextLengthCeiling)
         {
-            return PostIngestResult.Invalid(TextTooLongMessage);
+            return PreparedIngest.Fail(PostIngestResult.Invalid(TextTooLongMessage));
         }
 
         // ONE source of truth for the acting human: the server-derived attribution. The persisted column and the
@@ -372,6 +473,7 @@ public sealed partial class PostIngestService
             BaselineLikeCount = baseline.Like,
             BaselineRepostCount = baseline.Repost,
             BaselineReplyCount = baseline.Reply,
+            IsSetupContent = setupContent,
         };
 
         // 4b. One PostMediaItem per attachment, in request order, stamped with the SAME scope as the post (DP-2).
@@ -421,16 +523,77 @@ public sealed partial class PostIngestService
         if (parentPostId is { } parentId)
         {
             telemetryEvent.EventType = "reply";
-            telemetryEvent.Payload = JsonSerializer.Serialize(new ReplyTelemetryPayload(parentId.ToString()));
         }
 
-        // Add the post, its media items AND its telemetry event, then persist ONCE — one unit of work. The
-        // write-guard validates ExerciseId != Guid.Empty on every scoped row (COR-001), so exactly one telemetry
-        // row lands per post, and the items land with it or not at all.
-        _dbContext.Posts.Add(post);
-        _dbContext.PostMediaItems.AddRange(mediaItems);
-        _dbContext.TelemetryEvents.Add(telemetryEvent);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        // The opaque payload: a reply names its parent, a share names the shared content (story 18); a plain post has none.
+        if (parentPostId is not null || share is not null)
+        {
+            telemetryEvent.Payload = JsonSerializer.Serialize(
+                new PostTelemetryPayload(parentPostId?.ToString(), share?.ContentItemId.ToString()), PayloadOptions);
+        }
+
+        // Story 18 (FC-6): ONE content_share for the share, attributed exactly like the post (a fresh owned actor: an owned
+        // instance cannot be shared between two rows), in the same unit of work as the post and its event.
+        var shareEvent = share is null
+            ? null
+            : new TelemetryEvent
+            {
+                EventId = Guid.NewGuid().ToString(),
+                SchemaVersion = "v0",
+                ExerciseId = exerciseId,
+                EventType = SharedContentReference.ShareEventType,
+                Channel = share.ChannelId,
+                Actor = new TelemetryActor
+                {
+                    Kind = "persona",
+                    PersonaId = authorPersonaId.ToString(),
+                    ActingHumanId = telemetryActingHumanId,
+                },
+                Origin = origin,
+                InjectId = injectId,
+                WallClockTime = now,
+                ScenarioTime = scenarioTime,
+                TimeZone = request.TimeZone,
+                Target = new TelemetryTarget
+                {
+                    EntityType = SharedContentReference.ShareTargetEntityType,
+                    EntityId = share.ContentItemId.ToString(),
+                },
+                Payload = JsonSerializer.Serialize(new ShareTelemetryPayload(post.Id.ToString())),
+                EmittedAt = now,
+            };
+
+        return new PreparedIngest(null, exerciseId, post, mediaItems, telemetryEvent, shareEvent, inReplyTo, share);
+    }
+
+    /// <summary>
+    /// Adds a prepared post, its media items AND its telemetry event(s) to the unit of work (nothing is saved here).
+    /// The write-guard validates ExerciseId != Guid.Empty on every scoped row (COR-001) at the caller's single
+    /// <c>SaveChangesAsync</c>, so exactly one telemetry row lands per post, and the items land with it or not at all.
+    /// </summary>
+    /// <param name="prepared">A successful <see cref="PrepareAsync"/> result.</param>
+    private void Stage(PreparedIngest prepared)
+    {
+        _dbContext.Posts.Add(prepared.Post!);
+        _dbContext.PostMediaItems.AddRange(prepared.MediaItems);
+        _dbContext.TelemetryEvents.Add(prepared.PostEvent!);
+        if (prepared.ShareEvent is not null)
+        {
+            _dbContext.TelemetryEvents.Add(prepared.ShareEvent);
+        }
+    }
+
+    /// <summary>
+    /// Steps 6 and 7 for a post that HAS COMMITTED: observers, the participant projection and the broadcast(s).
+    /// Never throws for a projection or broadcast fault (the post is committed).
+    /// </summary>
+    /// <param name="prepared">The committed post's prepared rows.</param>
+    /// <returns>The participant projection that was broadcast.</returns>
+    private async Task<ParticipantPostDto> PublishCommittedAsync(PreparedIngest prepared)
+    {
+        var exerciseId = prepared.ExerciseId;
+        var post = prepared.Post!;
+        var share = prepared.Share;
 
         // 6. Tell in-process observers (the engine's response-reaction inbox, engine-runtime/06) the moment the
         //    post is committed: never before, so nothing reacts to a post that failed to persist, and before the
@@ -445,7 +608,13 @@ public sealed partial class PostIngestService
         //    the push (Wave 1b Gate-2 L-1). A broadcast failure is logged, never surfaced (as B6's takedown does):
         //    the post has committed, so a throw here would answer 500 (whose retry duplicates the post) and abort an
         //    engine burst mid-loop. Connected participants pick the post up on their next feed read.
-        var participantView = await ProjectCommittedPostAsync(post, mediaItems.Count > 0, inReplyTo, CancellationToken.None);
+        var participantView = await ProjectCommittedPostAsync(
+            post, prepared.MediaItems.Count > 0, prepared.InReplyTo, CancellationToken.None);
+        if (share is not null)
+        {
+            participantView = await WithShareCardAsync(participantView, share, post.Id);
+        }
+
         try
         {
             await _broadcaster.BroadcastPostAsync(exerciseId, participantView, CancellationToken.None);
@@ -460,13 +629,12 @@ public sealed partial class PostIngestService
         // 7b. DF-17: a reply moved its parent's reply count, so push the parent's new shown counts (after the reply's
         //     own PostReceived, so a client sees the reply before the count that includes it). Same rules as above: no
         //     request token, and a failure is logged, never surfaced.
-        if (parentPostId is { } committedParentId)
+        if (post.ParentPostId is { } committedParentId)
         {
             await BroadcastParentEngagementAsync(exerciseId, committedParentId);
         }
 
-        // 8. Hand the full post (and its projection) back to the endpoint, which shapes the response by caller role.
-        return PostIngestResult.Created(post, participantView);
+        return participantView;
     }
 
     /// <summary>
@@ -577,6 +745,33 @@ public sealed partial class PostIngestService
         {
             LogProjectionFailed(ex, post.Id);
             return BaselineView(post, inReplyTo);
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>
+    /// The share's live view with the shared item's link card (story 18, Gate-1 M-2). The reader applies the card rules
+    /// (same exercise, published, enabled channel, participant permalink only). No reader, no card, or a failure leaves the
+    /// view as it is: the post has committed, so a card never fails it. The request's token is not used (the post has
+    /// committed; see step 7).
+    /// </summary>
+    private async Task<ParticipantPostDto> WithShareCardAsync(ParticipantPostDto view, SharedContentReference share, Guid postId)
+    {
+        if (_linkPreviews is null || view.LinkPreview is not null)
+        {
+            return view;
+        }
+
+        try
+        {
+            var card = await _linkPreviews.GetForContentAsync(share.ContentItemId, CancellationToken.None);
+            return card is null ? view : view.WithLinkPreview(card);
+        }
+#pragma warning disable CA1031 // A link card must never fail a post that has already committed.
+        catch (Exception ex)
+        {
+            LogShareCardFailed(ex, postId);
+            return view;
         }
 #pragma warning restore CA1031
     }
@@ -852,6 +1047,12 @@ public sealed partial class PostIngestService
         Message = "PostEngagementChanged push failed for reply parent {PostId} in exercise {ExerciseId}. The reply is committed; connected participants see the new count on their next read.")]
     private partial void LogParentEngagementBroadcastFailed(Exception exception, Guid exerciseId, Guid postId);
 
+    [LoggerMessage(
+        EventId = 7,
+        Level = LogLevel.Warning,
+        Message = "Reading the link card for shared post {PostId} failed; it is broadcast without a card. Participants see the card on their next read.")]
+    private partial void LogShareCardFailed(Exception exception, Guid postId);
+
     /// <summary>One validated attachment: the asset, its optional poster override, and the sanitized alt text.</summary>
     private sealed record RequestedMedia(Guid AssetId, Guid? PosterId, string Alt);
 
@@ -869,11 +1070,35 @@ public sealed partial class PostIngestService
         public static BaselineResolution Zero { get; } = new(0, 0, 0, null);
     }
 
+    /// <summary>
+    /// The outcome of <see cref="PrepareAsync"/>: either a <see cref="Failure"/> (nothing built) or the rows to stage.
+    /// </summary>
+    private sealed record PreparedIngest(
+        PostIngestResult? Failure,
+        Guid ExerciseId,
+        Post? Post,
+        IReadOnlyList<PostMediaItem> MediaItems,
+        TelemetryEvent? PostEvent,
+        TelemetryEvent? ShareEvent,
+        PostInReplyToDto? InReplyTo,
+        SharedContentReference? Share)
+    {
+        public static PreparedIngest Fail(PostIngestResult failure) => new(failure, Guid.Empty, null, [], null, null, null, null);
+    }
+
     /// <summary>A resolved, in-scope reply parent and the <c>inReplyTo</c> a reply to it carries.</summary>
     private sealed record ResolvedParent(Guid Id, PostInReplyToDto InReplyTo);
 
-    /// <summary>The opaque XC-004 payload of a <c>reply</c> event.</summary>
-    private sealed record ReplyTelemetryPayload([property: JsonPropertyName("parentPostId")] string ParentPostId);
+    /// <summary>
+    /// The opaque XC-004 payload of a <c>post</c>/<c>reply</c> event: a reply's <c>parentPostId</c> and a share's
+    /// <c>sharedContentId</c> (story 18), each omitted when absent.
+    /// </summary>
+    private sealed record PostTelemetryPayload(
+        [property: JsonPropertyName("parentPostId")] string? ParentPostId,
+        [property: JsonPropertyName("sharedContentId")] string? SharedContentId);
+
+    /// <summary>The opaque XC-004 payload of a <c>content_share</c> event: the post that made the share.</summary>
+    private sealed record ShareTelemetryPayload([property: JsonPropertyName("postId")] string PostId);
 }
 
 /// <summary>The outcome kind of a <see cref="PostIngestService.IngestAsync"/> call.</summary>

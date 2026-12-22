@@ -38,13 +38,26 @@ using Microsoft.AspNetCore.Routing;
 ///   way, and is not a write path.</description></item>
 ///   <item><description><c>/health</c>, <c>/health/ready</c> — platform liveness/readiness probes, which
 ///   present no credential by construction.</description></item>
-///   <item><description>The three <c>/api/ops/*</c> endpoints — secret-gated by <c>X-Bootstrap-Secret</c>
+///   <item><description>The <c>/api/ops/*</c> endpoints (including #575b's <c>/api/ops/organizations</c> and #847's
+///   <c>/api/ops/organizations/{slug}/admin-invite</c>, the first-admin invite re-issue) — secret-gated by <c>X-Bootstrap-Secret</c>
 ///   (404 when unconfigured). That secret IS their credential, exactly as the refresh token is
 ///   <c>/api/auth/refresh</c>'s. They MUST be allowlisted rather than left to the fallback policy:
 ///   <c>AuthorizationMiddleware</c> runs BEFORE the handler's secret check, and bootstrap by definition runs
 ///   against an empty database with no session to present — so default-deny would 401 a legitimate,
 ///   secret-bearing call and break the UAT go-live runbook. (The 2026-07-25 endpoint audit classified these
 ///   "correctly gated" and omitted them from its 8-route allowlist; this is that list's one correction.)
+///   </description></item>
+///   <item><description><c>/api/auth/password/reset</c> (identity-auth-roles/21, #576) — sets a password from a
+///   single-use invite/reset link, so the person has no session to present: the 256-bit token in the body IS the
+///   credential (like the refresh token). Uniform <c>400 invalid-token</c> for every bad token, the staff-login per-IP
+///   limiter, the 16 KiB login body limit, no-store.
+///   </description></item>
+///   <item><description><c>/api/auth/password/forgot</c> and <c>/api/auth/participant/password/forgot</c>
+///   (identity-auth-roles/21, #576 decisions 6 and 9) — "I forgot my password" is asked by someone who by definition has
+///   no session. Each ALWAYS answers 202 with an empty body after a wall-clock floor (anti-enumeration), has its own per-IP
+///   limiter, the 16 KiB login body limit, an in-memory per-email limit and no-store; it never returns a token or a link
+///   (a link goes only to the address itself, and only when a mailer is configured). The participant route takes the
+///   exercise only from the Host-resolved scope.
 ///   </description></item>
 ///   <item><description><c>/api/build</c> (#617) — the running build's commit, polled credential-less by the
 ///   Deploy Backend smoke to prove the NEW build is serving. Returns only <c>{"commit":"…"}</c>, no-store.
@@ -66,7 +79,7 @@ public static class PreAuthAllowlist
 
     /// <summary>
     /// The allowlist, as <c>"{METHOD} {routePattern}"</c> keys matching
-    /// <see cref="RoutePattern.RawText"/>. Exactly fifteen routes.
+    /// <see cref="RoutePattern.RawText"/>. Exactly twenty routes.
     /// </summary>
     public static IReadOnlySet<string> Routes { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -74,6 +87,9 @@ public static class PreAuthAllowlist
         "POST /api/auth/login",
         "POST /api/auth/staff/login",
         "POST /api/auth/staff/login/choose",
+        "POST /api/auth/password/reset",
+        "POST /api/auth/password/forgot",
+        "POST /api/auth/participant/password/forgot",
         "POST /api/auth/shared",
         "POST /api/auth/join",
         "POST /api/auth/word",
@@ -82,6 +98,8 @@ public static class PreAuthAllowlist
         $"{AnyMethod} /health",
         $"{AnyMethod} /health/ready",
         "POST /api/ops/bootstrap-exercise",
+        "POST /api/ops/organizations",
+        "POST /api/ops/organizations/{slug}/admin-invite",
         "POST /api/ops/seed-engine-content",
         "POST /api/ops/bind-participant-persona",
         "GET /api/build",

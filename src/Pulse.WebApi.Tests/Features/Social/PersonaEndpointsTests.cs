@@ -306,8 +306,10 @@ public class PersonaEndpointsTests
                 "bad-actor",
                 "the controller console's persona picker and POSTING AS chip read the archetype (COR-020) — "
                 + "staff reads its own world's authoring data");
-            staffItem.TryGetProperty("castable", out _).Should().BeFalse(
-                "the engine-casting gate is never projected, not even for staff");
+            staffItem.GetProperty("castable").GetBoolean().Should().Be(
+                lookalike.Castable,
+                "persona-management 07 (#971): the staff shape carries the engine-casting gate for the switch; the "
+                + "participant shape never does");
         }
     }
 

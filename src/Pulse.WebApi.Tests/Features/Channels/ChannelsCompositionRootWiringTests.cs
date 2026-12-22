@@ -29,8 +29,10 @@ using Pulse.WebApi.Features.Channels.Content.Staff;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Channels.Outlets;
+using Pulse.WebApi.Features.Channels.Social;
 using Pulse.WebApi.Features.ExerciseConfiguration;
 using Pulse.WebApi.Features.ExerciseResolution;
+using Pulse.WebApi.Features.Social;
 using Xunit;
 
 /// <summary>
@@ -94,6 +96,56 @@ public sealed class ChannelsCompositionRootWiringTests
         twice.Count(d => d.ServiceType == typeof(IPlatformAlertNotifier)).Should().Be(1);
         twice.Count(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(AlertExpirySweeper))
             .Should().Be(1, "story 10's expiry sweep runs once per host");
+
+        // Story 18: the real paired poster and its funnel call register once, scoped (the publish's unit of work).
+        twice.Should().ContainSingle(d => d.ServiceType == typeof(IPairedSocialPoster))
+            .Which.Should().Match<ServiceDescriptor>(d => d.ImplementationType == typeof(PairedSocialPoster) && d.Lifetime == ServiceLifetime.Scoped);
+        twice.Should().ContainSingle(d => d.ServiceType == typeof(IPairedPostPublisher))
+            .Which.ImplementationType.Should().Be<FunnelPairedPostPublisher>();
+        twice.Count(d => d.ServiceType == typeof(PostIngestService)).Should().Be(1);
+
+        // Story 18 Gate-1: the paired post's lifecycle observer, its takedown and the link card reader register once.
+        twice.Count(d => d.ServiceType == typeof(IContentPublishedObserver) && d.ImplementationType == typeof(PairedPostLifecycleObserver))
+            .Should().Be(1, "a retract must hide the paired post once, not once per AddChannels() call");
+        twice.Should().ContainSingle(d => d.ServiceType == typeof(IPairedPostTakedown))
+            .Which.ImplementationType.Should().Be<ModerationPairedPostTakedown>();
+        twice.Count(d => d.ServiceType == typeof(Pulse.WebApi.Features.Social.Moderation.PostTakedownService)).Should().Be(1);
+        twice.Should().ContainSingle(d => d.ServiceType == typeof(IPostLinkPreviewReader))
+            .Which.ImplementationType.Should().Be<PairedPostLinkPreviewReader>();
+    }
+
+    [Fact]
+    public void AHostThatRegisteredItsOwnPairedPoster_KeepsIt()
+    {
+        // TryAdd: a test seam (or a host) registered before AddChannels() wins, so the weather/funnel harness fakes survive.
+        var services = new ServiceCollection();
+        services.AddScoped<IPairedSocialPoster, Publish.FakePairedPoster>();
+        services.AddChannels();
+
+        services.Should().ContainSingle(d => d.ServiceType == typeof(IPairedSocialPoster))
+            .Which.ImplementationType.Should().Be<Publish.FakePairedPoster>();
+    }
+
+    [Fact]
+    public void ProgramCs_ResolvesTheRealPairedPoster_OverThePostIngestFunnel()
+    {
+        // Story 18: the funnel's paired-post seam is no longer empty in the REAL host. The poster resolves, its funnel call
+        // is the production publisher (never a substitute), and it posts through the SAME PostIngestService the
+        // POST /api/posts route uses (AddSocialPostWrite); no Program.cs edit.
+        using var factory = new WiringProbeFactory();
+        using var scope = factory.Services.CreateScope();
+        ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = Guid.NewGuid();
+
+        scope.ServiceProvider.GetRequiredService<IPairedSocialPoster>().Should().BeOfType<PairedSocialPoster>();
+        scope.ServiceProvider.GetRequiredService<IPairedPostPublisher>().Should().BeOfType<FunnelPairedPostPublisher>();
+        scope.ServiceProvider.GetRequiredService<PostIngestService>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IContentPublishService>().Should().BeOfType<ContentPublishService>();
+
+        // Gate-1: the retract/delete hide goes through Social's real takedown, and Social's reads get the real card reader.
+        scope.ServiceProvider.GetRequiredService<IPairedPostTakedown>().Should().BeOfType<ModerationPairedPostTakedown>();
+        scope.ServiceProvider.GetServices<IContentPublishedObserver>().OfType<PairedPostLifecycleObserver>().Should().ContainSingle();
+        scope.ServiceProvider.GetRequiredService<IPostLinkPreviewReader>().Should().BeOfType<PairedPostLinkPreviewReader>();
+        scope.ServiceProvider.GetRequiredService<IParticipantPostProjector>().Should().BeOfType<ParticipantPostProjector>();
     }
 
     [Fact]
@@ -119,11 +171,12 @@ public sealed class ChannelsCompositionRootWiringTests
     public void AKindNamingAnUnregisteredProfile_FailsHostStart()
     {
         using var factory = new WiringProbeFactory(services =>
-            services.AddScoped<IContentKindDescriptor>(_ => new Publish.TestKindDescriptor("article", "news", "article-rich")));
+            services.AddScoped<IContentKindDescriptor>(_ => new Publish.TestKindDescriptor("probe_kind", "news", "no-such-profile")));
 
         var start = () => factory.Services;
 
-        start.Should().Throw<InvalidOperationException>().WithMessage("*article-rich*not registered*");
+        // news 01 now ships `article` + `article-rich`, so the probe uses a kind and profile no channel registers.
+        start.Should().Throw<InvalidOperationException>().WithMessage("*no-such-profile*not registered*");
     }
 
     [Theory]

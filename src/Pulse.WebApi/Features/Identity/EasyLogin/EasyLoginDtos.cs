@@ -213,6 +213,15 @@ public sealed class RosterEntryDto
     /// <summary><c>Account.CreatedAt</c> (ISO-8601).</summary>
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
+
+    /// <summary>
+    /// Plain-words warnings about what adding the participant also did, e.g. that their org persona was taken out of the
+    /// AI cast (persona-management 07, #971). Only on the <c>POST /api/staff/roster</c> response, and omitted when there
+    /// is nothing to say; the roster list never carries it.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Warnings { get; init; }
 }
 
 /// <summary>The roster's feature switches (<c>RosterListDto.capabilities</c>).</summary>
@@ -414,9 +423,15 @@ public sealed class RosterCardSkipDto
 /// <summary>The <c>POST /api/staff/roster/cards</c> response body (<c>RosterCardsDto</c>; request shape EL-20).</summary>
 public sealed class RosterCardsDto
 {
-    /// <summary>The exercise name for the sheet header.</summary>
+    /// <summary>
+    /// The participant-facing exercise name for the sheet header (exercise-build-golive/09, §8.4), or <c>null</c> when
+    /// unset (the sheet then omits the line). Never the internal name. Unlike the file's other optional members this one
+    /// is WRITTEN as <c>null</c>, never omitted: the frozen TypeScript is <c>exerciseName: string | null</c> (key always
+    /// present), and the client's guard rejects a body without it.
+    /// </summary>
     [JsonPropertyName("exerciseName")]
-    public required string ExerciseName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ExerciseName { get; init; }
 
     /// <summary>The cards, ordered by name.</summary>
     [JsonPropertyName("cards")]

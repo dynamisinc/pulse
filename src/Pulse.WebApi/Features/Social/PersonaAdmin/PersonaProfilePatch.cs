@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.Social.PersonaAdmin;
 
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Ops.EngineContentSeed;
 
 /// <summary>
 /// One field of a JSON merge-patch (RFC 7396): whether the body NAMED the field, and the value it carries.
@@ -20,9 +21,11 @@ public readonly record struct PatchField<T>(bool IsPresent, T Value);
 /// against the scoped <c>MediaAssets</c> set.
 /// </summary>
 /// <remarks>
-/// <b>What it can express.</b> Only the seven editable fields. <c>handle</c>, <c>kind</c>, <c>personaType</c> and
+/// <b>What it can express.</b> Only the ten editable fields. <c>kind</c>, <c>personaType</c> and
 /// <c>exerciseId</c> have no member here at all, so a patch that would change them cannot even be represented;
-/// the parser refuses such a body with a 400 instead of ignoring the field.
+/// the parser refuses such a body with a 400 instead of ignoring the field. <see cref="Handle"/> is representable
+/// (persona-management 03), but <see cref="PersonaProfileEditService"/> applies it only to a staff-created, unused
+/// persona whose new handle is free in the exercise.
 /// </remarks>
 public sealed class PersonaProfilePatch
 {
@@ -34,6 +37,12 @@ public sealed class PersonaProfilePatch
 
     /// <summary>The upper bound of <see cref="Location"/> after sanitization — the schema bound (DP-4).</summary>
     public const int MaxLocationLength = Persona.MaxLocationLength;
+
+    /// <summary>The upper bound of <see cref="VoiceNotes"/> after sanitization (#53).</summary>
+    public const int MaxVoiceNotesLength = Persona.MaxVoiceNotesLength;
+
+    /// <summary>The upper bound of <see cref="Backstory"/> after sanitization (#53).</summary>
+    public const int MaxBackstoryLength = Persona.MaxBackstoryLength;
 
     /// <summary>The new display name (never null when present; 1..100 characters).</summary>
     public PatchField<string> DisplayName { get; init; }
@@ -61,6 +70,20 @@ public sealed class PersonaProfilePatch
     public PatchField<Guid?> ImitatesPersonaId { get; init; }
 
     /// <summary>
+    /// The new handle (persona-management 03, decision 4), already normalized by <see cref="PersonaHandleRule"/>
+    /// (no leading <c>@</c>; never null when present). Whether it may be applied is decided by
+    /// <see cref="PersonaProfileEditService"/>: only for a staff-created, unused persona, and only when no other
+    /// persona in the exercise holds it (case-insensitively).
+    /// </summary>
+    public PatchField<string> Handle { get; init; }
+
+    /// <summary>The persona's own voice notes (#53; at most 4000 characters), or a present <c>null</c> to clear them.</summary>
+    public PatchField<string?> VoiceNotes { get; init; }
+
+    /// <summary>The persona's backstory (#53; at most 4000 characters), or a present <c>null</c> to clear it.</summary>
+    public PatchField<string?> Backstory { get; init; }
+
+    /// <summary>
     /// The wire names of the fields this patch sets, in a fixed order. Used for the operational log line only
     /// (names, never values).
     /// </summary>
@@ -68,7 +91,7 @@ public sealed class PersonaProfilePatch
     {
         get
         {
-            var names = new List<string>(7);
+            var names = new List<string>(10);
             AddIfPresent(names, DisplayName.IsPresent, PersonaProfilePatchParser.DisplayNameField);
             AddIfPresent(names, Bio.IsPresent, PersonaProfilePatchParser.BioField);
             AddIfPresent(names, Location.IsPresent, PersonaProfilePatchParser.LocationField);
@@ -76,6 +99,9 @@ public sealed class PersonaProfilePatch
             AddIfPresent(names, AvatarMediaId.IsPresent, PersonaProfilePatchParser.AvatarMediaIdField);
             AddIfPresent(names, BannerMediaId.IsPresent, PersonaProfilePatchParser.BannerMediaIdField);
             AddIfPresent(names, ImitatesPersonaId.IsPresent, PersonaProfilePatchParser.ImitatesPersonaIdField);
+            AddIfPresent(names, Handle.IsPresent, PersonaProfilePatchParser.HandleField);
+            AddIfPresent(names, VoiceNotes.IsPresent, PersonaProfilePatchParser.VoiceNotesField);
+            AddIfPresent(names, Backstory.IsPresent, PersonaProfilePatchParser.BackstoryField);
             return names;
         }
     }
@@ -83,7 +109,10 @@ public sealed class PersonaProfilePatch
     /// <summary>
     /// Applies every present field to <paramref name="persona"/>. Absent fields are left exactly as they are
     /// (RFC 7396). The caller must already have verified that any media id names an in-scope image and that any
-    /// <see cref="ImitatesPersonaId"/> names an in-scope verified persona.
+    /// <see cref="ImitatesPersonaId"/> names an in-scope verified persona, and that a present <see cref="Handle"/> may
+    /// be applied (staff-created, unused, free). A handle change re-derives
+    /// <see cref="Persona.AudienceMagnitude"/> from the persona's band and the new handle (SOC-054), exactly as the
+    /// create path derives it.
     /// </summary>
     /// <param name="persona">The tracked, in-scope persona to update.</param>
     public void ApplyTo(Persona persona)
@@ -123,6 +152,22 @@ public sealed class PersonaProfilePatch
         if (ImitatesPersonaId.IsPresent)
         {
             persona.ImitatesPersonaId = ImitatesPersonaId.Value;
+        }
+
+        if (VoiceNotes.IsPresent)
+        {
+            persona.VoiceNotes = VoiceNotes.Value;
+        }
+
+        if (Backstory.IsPresent)
+        {
+            persona.Backstory = Backstory.Value;
+        }
+
+        if (Handle.IsPresent && !string.Equals(persona.Handle, Handle.Value, StringComparison.Ordinal))
+        {
+            persona.Handle = Handle.Value;
+            persona.AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude(persona.AudienceBand, Handle.Value);
         }
     }
 

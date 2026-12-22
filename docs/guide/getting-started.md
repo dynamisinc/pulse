@@ -17,7 +17,7 @@ and **COBRA**. You can load a Cadence MSEL into Pulse. See
 A Pulse exercise has two kinds of content:
 
 - **Scripted content.** These are posts you plan in advance, called *injects*. A controller fires
-  them at planned times.
+  each one by hand. Nothing fires automatically at its planned time.
 - **Live content.** This covers what players post, what controllers post as fictional accounts
   (*personas*), background chatter (*white noise*), and posts drafted by Pulse's AI engine that a
   controller reviews.
@@ -51,10 +51,10 @@ controller in another.
 
 | Role | What they can do |
 |---|---|
-| **Planner** (exercise admin) | Open **Exercise Settings** to configure the exercise: identity, schedule, channels, theming, compliance chrome, practice mode and account import. Open **Participants** to manage the roster, personal links, cards and today's word. Open **Exercise Management** to create exercises and see the organization's exercises. |
-| **Org admin** | Open **Exercise Management** to create exercises and see every exercise the organization owns. Org admins do not run or configure an individual exercise. |
-| **Controller** | Open the **Controller Console** to run the exercise: start and end it, fire injects, post as personas, review AI drafts, pause or freeze the world, take down posts, export posts and open the **Exercise Report**. Controllers can also open **Participants** and **Exercise Management**. |
-| **Evaluator** | Read everything and change nothing. Evaluators see a read-only Controller Console and can open the **Exercise Report**. They also have an **Evaluator Dashboard**, which is *not yet on live data*. |
+| **Planner** (exercise admin) | Open **Exercise Settings** to configure the exercise: identity, schedule, channels, theming, compliance chrome, practice mode and account import. Open **Participants** to manage the roster, personal links, cards and today's word. Open **Exercise Management** to see the organization's exercises, and to rename or archive the ones they plan. Planners cannot create an exercise: an org admin does that. Planners also add the exercise's staff, choose the lead controller, and stage the exercise when it is ready. A planner can open the **Controller Console** to edit the run sheet and personas, but cannot run the exercise from it. |
+| **Org admin** | Open **Exercise Management** to create exercises and see every exercise the organization owns. Open **People** to invite staff to the organization and give them a sign-in. Org admins do not run or configure an individual exercise. |
+| **Controller** | Open the **Controller Console** to run the exercise: start and end it, fire injects, post as personas, review AI drafts, pause or freeze the world, take down posts, export posts and open the **Exercise Report**. Controllers can also open **Participants** to manage the roster, links, today's word and the view-only code, and **Exercise Management** to see the organization's exercises. They cannot create, rename or archive an exercise. |
+| **Evaluator** | Read everything and change nothing. Evaluators land on a read-only **Controller Console**, marked with a **View only** chip, and can open the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
 | **Participant** | Use the exercise's social network: read, post, reply, like, repost and pin. Participants can never reach a staff screen. |
 
 Some participant accounts have the **PIO** role. For now a PIO uses the social network exactly as a
@@ -72,25 +72,36 @@ Every exercise moves through these states, in this order. The state appears as a
 |---|---|---|
 | **Build** | You are preparing content. Every new exercise starts here. | Nothing. Players cannot get in. |
 | **Staged** | Ready to go. Players can sign in and the background world can run, but the scenario has not started. | The exercise's social network. |
-| **Live** | **StartEx** has happened. The scenario clock runs and scripted content fires. | The live exercise. |
-| **Paused** | The world is on hold. | A holding page. |
-| **Completed** | **EndEx** has happened. The exercise is over. | An end-of-exercise page once they reload; an already-open tab is not updated by itself. Nobody can sign in. |
+| **Live** | **StartEx** has happened: a controller has selected **Start exercise**. Controllers fire the scripted content by hand. | The live exercise. |
+| **Completed** | **EndEx** has happened. The exercise is over, and this cannot be undone. | A read-only view with a banner saying the exercise has ended. They can still sign in and read, but nothing new can be posted. |
 | **Archived** | Closed out and read-only for staff. This state is final. | Nothing. |
 
-An exercise only moves forward. The one exception is that a paused exercise can go back to Live. A
-controller starts and ends the exercise from the Controller Console with **Start exercise** and
-**End exercise**. Pausing and freezing are separate controls in the Controller Console. See the
-[Controller guide](controller-guide.md).
+An exercise only moves forward. No step can be undone: a staged exercise cannot go back to Build, and
+an ended exercise cannot be reopened.
 
-> **Not yet on a screen:** moving a new exercise from **Build** to **Staged**. Ask Dynamis support to
-> stage the exercise once your content is ready.
+Pausing is not one of these states. A controller pauses or freezes a **Live** exercise with the pause
+control in the Controller Console, and the exercise stays **Live** throughout. The pill in the staff
+header then reads INJECTS PAUSED, ENGINE PAUSED or WORLD FROZEN. During a Freeze, players see a
+holding page.
+
+- **A planner stages the exercise** on **Exercise Settings**, under **Readiness**, with **Stage
+  exercise**. Pulse refuses while any blocking readiness item is still open. See
+  [Staging the exercise](planner-guide.md#staging-the-exercise).
+- **A controller starts and ends the exercise** from the Controller Console with **Start exercise**
+  and **End exercise**. Pausing and freezing are separate controls in the Controller Console. See the
+  [Controller guide](controller-guide.md).
+
+> **Important:** **End exercise** is final. Never select it in a shared demo exercise: resetting the
+> demo does not bring an ended exercise back. See
+> [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 
 ## Scenario time
 
 Pulse keeps two clocks:
 
-- **Scenario time** is the time inside the exercise story. The scenario clock starts at **StartEx**,
-  stops while the world is frozen, and is shown in the exercise's time zone.
+- **Scenario time** is the time inside the exercise story. The scenario clock stops while the world is
+  frozen, and is shown in the exercise's time zone. Selecting **Start exercise** does not start the
+  clock: see [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 - **Real time** (wall-clock time) is the actual time of day.
 
 **Players only ever see scenario time.** Every timestamp on a post, reply or notification is scenario
@@ -102,13 +113,27 @@ the zone named, because staff need real times for troubleshooting.
 
 ## Signing in as staff
 
-![The Staff sign-in page, with Username and Secret fields and a Sign in button.](img/staff-sign-in.png)
+![The Staff sign-in page. On an exercise's address it opens on Username and Secret; on an organization's address or the platform address it opens on Email and Password.](img/staff-sign-in.png)
 
-1. Open the exercise's web address followed by `/staff/login`. Your planner or Dynamis support gives
-   you the address. You can also follow **Sign in here** under "Staff or controller?" at the bottom
-   of the player sign-in page.
-2. Enter your **Username** and **Secret**.
-3. Select **Sign in**.
+1. Open the Staff sign-in page. Your planner or Dynamis support gives you the address. You can also
+   follow **Sign in here** under "Staff or controller?" at the bottom of the player sign-in page.
+2. What you see first depends on the address:
+   - On **an exercise's address** (`<exercise address>/staff/login`), the page opens on **Username**
+     and **Secret** for that exercise. If you sign in with an email and password instead, select
+     **Sign in with email instead**.
+   - On your **organization's address** (`<address>/o/<your organization>`) or on the platform's own
+     address, the page opens on **Email** and **Password**. If you were given a username and a secret
+     for one exercise, select **Use a username and secret instead**.
+3. Enter your details and select **Sign in**. (Accounts without an email, such as a shared break-glass
+   login, type their username in the **Email** field.) If your email belongs to you in more than one
+   organization, Pulse asks you to choose one first. See
+   [Signing in to your organization](#signing-in-to-your-organization).
+
+> **Org admins:** sign in with your email and password. Signing in with a username and secret on an
+> exercise's address gives you that exercise only, not **Exercise Management** with the create form.
+>
+> If you are an org admin and the address you were given is a shared exercise address, the page opens on
+> Username and Secret. Select **Sign in with email instead** and sign in with your email and password.
 
 Pulse opens your home screen:
 
@@ -116,33 +141,74 @@ Pulse opens your home screen:
 |---|---|
 | Planner | Exercise Settings |
 | Controller | Controller Console |
-| Evaluator | Evaluator Dashboard |
+| Evaluator | Controller Console (read-only) |
 | Org admin | Exercise Management |
 
 ### Signing in to your organization
 
-Staff will soon sign in to their **organization** rather than to one exercise, with their email and
-password:
+Staff sign in to their **organization** rather than to one exercise, with their email and password, on
+the Staff sign-in page:
 
-- **With your organization's address** (`console.<platform address>/o/<your organization>`), Pulse
-  signs you straight in to that organization. Bookmark it.
-- **Without it**, you enter your email and password first. If the same email belongs to you in more than
-  one organization, Pulse lists only the organizations where that password is correct, and you choose
-  one. The choice lasts two minutes.
+![The Staff sign-in page on an organization's address: "Signing in to harbor-county" above the Email and Password fields.](img/org-sign-in.png)
+
+- **With your organization's address** (`<address>/o/<your organization>`), Pulse signs you straight
+  in to that organization. Bookmark it. (The shared `console.<platform address>` host is not live
+  yet; use the address your administrator gives you.)
+- **On an exercise's address**, the email sign-in is for that exercise's organization, so you are not
+  asked to choose one. If you have a role on that exercise you land on it.
+- **On the platform's own address**, you enter your email and password first. If the same email belongs
+  to you in more than one organization, Pulse lists only the organizations where that password is
+  correct, and you choose one. The choice lasts two minutes.
 - **Org admins** land on **Exercise Management** for the whole organization, even before it has any
-  exercises. Everyone else lands on the exercise they used most recently, and switches with the exercise
-  switcher. Changing organization means signing in again.
+  exercises. Everyone else lands on the exercise they used most recently (or the exercise whose address
+  they used), and switches with the exercise badge in the header. Changing organization means signing
+  in again.
+- **Signing out** takes you back to your organization's address if you signed in there, otherwise to
+  the Staff sign-in page.
 - After five wrong passwords your account is locked for 15 minutes, and the lock grows with further
   failures, up to 4 hours. Every failed sign-in shows the same message, whatever the reason.
 
-> **Not yet on a screen:** the organization sign-in page. Until it arrives, sign in on the exercise's
-> address as described above.
+#### Your first sign-in: the invite link
+
+New staff are invited by an **organization admin**, from **People** > **Invite person**. Pulse does not
+send email yet, so the admin copies the one-time invite link and gives it to you directly.
+
+1. Open the invite link. It works **once**, for **7 days**. If it has expired or was already used, ask
+   your org admin for a new invite.
+2. On **Set up your Pulse account**, enter a **New password** and **Confirm new password**, then select
+   **Set password**. The password rules are below.
+3. If you already have a role, Pulse signs you straight in. If you do not, you see **Your account is
+   ready**: "An administrator will add you to an exercise. You can sign in once you have been
+   assigned." Ask your planner to add you to the exercise (or your org admin to make you an org admin),
+   then sign in with your email and password.
+
+#### Setting or resetting your password
+
+If you forget your password, select **Forgot password?** on the Staff sign-in page (on your
+organization's address, it knows which organization you mean), type your email and select **Send reset
+link**. Pulse always shows the same message, whether or not the email has an account: "If that email
+has a Pulse account, we've sent a reset link."
+
+**Email is not switched on everywhere yet.** If nothing arrives, ask your **organization admin** for a
+reset link. The admin copies the link and gives it to you directly. If you see "Too many requests
+from here", wait a minute and try again. Open the link and choose a new password:
+
+- Use at least **12 characters**. There are no rules about numbers or symbols, so a long phrase works
+  well. Pulse refuses very common passwords and ones that contain your name, your email or your
+  organization's name.
+- The link works **once**, for **60 minutes**. If it has expired or was already used, ask for a new one.
+- Setting a new password **signs you out everywhere** and cancels any older links.
+
+An org admin cannot get a reset link for another org admin.
+
+The org admin makes the link on **People**, with **Reset link** on your row. See the
+[Planner guide](planner-guide.md#people-directory).
 
 ### Moving between screens
 
 The top-left corner of every staff screen shows the name of the screen you are on. Select it to open
-the screen menu. The menu is grouped into **Plan**, **Conduct**, **Evaluate** and **Administer**, and
-it lists only the screens your role can open. The screen you are on is marked **Current**.
+the screen menu. The menu is grouped under headings such as **Plan**, **Conduct** and **Administer**,
+and it lists only the screens your role can open. The screen you are on is marked **Current**.
 
 ![The Controller Console with the staff header across the top.](img/console-overview.png)
 
@@ -152,13 +218,22 @@ The staff header also shows:
 - the **exercise state** pill, for example STAGED, LIVE, WORLD FROZEN or ENDEX;
 - **Preview as participant**, which shows the real player feed read-only inside your staff screen
   (select **Exit preview** to return);
+- your **name**, on the account button: select it, then **Edit my name** to correct your display name
+  (see [Changing your own name](planner-guide.md#changing-your-own-name));
 - **Sign out**.
 
 ### Working on more than one exercise
 
-If you are assigned to two or more exercises, an exercise switcher appears above the staff screen.
-Use it to choose which exercise you are working on. With only one assignment the switcher does not
-appear.
+The exercise badge at the left of the staff header shows the exercise you are working on and your
+role. If you are assigned to two or more exercises, the badge has a down arrow: select it to open
+**Your exercises** and choose another one. The current one is marked **Active**. Pulse reloads the
+staff screen in the exercise you chose. With only one assignment the badge is not a menu.
+
+**Org admins** sign in to the organization, not to an exercise, so the badge says **Organization**.
+To work inside one of your exercises (for example one you just created), select the badge and choose
+the exercise. You work there in your exercise role, for example planner. To get back to **Exercise
+Management** and **People**, select the badge and choose **Back to organization**. You do not need to
+sign out.
 
 ### Good habits for staff sign-in
 
@@ -175,11 +250,13 @@ If sign-in fails, see [Troubleshooting](troubleshooting.md#staff-cannot-sign-in)
 
 This is the usual sequence. Each step links to the detailed instructions.
 
-1. **Create the exercise** on **Exercise Management**. It starts in Build.
+1. **Create the exercise** on **Exercise Management**. Only an org admin can do this. It starts in
+   Build, with the org admin as its first planner.
    [How to](planner-guide.md#creating-an-exercise)
 2. **Configure it** on **Exercise Settings**: names, time zone, schedule, channels, look and
-   compliance markings. If this is a rehearsal, turn on practice mode.
-   [How to](planner-guide.md#exercise-settings)
+   compliance markings. If this is a rehearsal, turn on practice mode. Add the exercise's staff and
+   choose the lead controller under **Staff**.
+   [How to](planner-guide.md#exercise-settings) · [Staff](planner-guide.md#staff-assignment)
 3. **Build the cast and the script.** Set up personas, then load your Cadence MSEL into the run sheet
    or author injects in the Controller Console.
    [Import an MSEL](planner-guide.md#importing-a-cadence-msel-run-sheet) ·
@@ -191,9 +268,11 @@ This is the usual sequence. Each step links to the detailed instructions.
    [How to](planner-guide.md#getting-players-signed-in)
 6. **Check everything** with the [pre-exercise checklist](planner-guide.md#pre-exercise-checklist),
    including **Preview as participant**.
-7. **Run the exercise.** The exercise is staged, players sign in, and a controller selects **Start
-   exercise**. Controllers drive the world from the console and close out at EndEx: stop
-   white noise and the engine, select **End exercise**, then ask players to reload or close their
-   tabs. [Controller guide](controller-guide.md#ending-the-exercise-endex)
+7. **Run the exercise.** A planner stages the exercise
+   ([how to](planner-guide.md#staging-the-exercise)), players sign in, and a controller selects
+   **Start exercise**. Controllers drive the world from the console and close out at EndEx: stop
+   white noise and the engine, then select **End exercise**. Players' open pages switch to a read-only
+   view by themselves. EndEx cannot be undone.
+   [Controller guide](controller-guide.md#ending-the-exercise-endex)
 8. **Close out.** Print the exercise report, export posts, and archive the exercise.
    [How to](planner-guide.md#after-the-exercise)

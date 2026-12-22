@@ -21,6 +21,15 @@ public sealed record PublishOptions
     /// <summary>Raise an alert pointing at the item (<see cref="IAlertRaiser"/>), or null.</summary>
     [JsonPropertyName("alert")]
     public PublishAlertOptions? Alert { get; init; }
+
+    /// <summary>
+    /// Side effects the resolver deliberately did NOT request, as readable notes the funnel reports verbatim in
+    /// <see cref="ContentPublishResult.SideEffectWarnings"/> (weather story 04: a product already expired when it publishes
+    /// raises no alert and makes no post, and says so). Additive and server-internal: never stored in
+    /// <c>PublishOptionsJson</c> and never read from a request body (<see cref="JsonIgnoreAttribute"/>).
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<string>? SkippedSideEffects { get; init; }
 }
 
 /// <summary>The paired-post half of <see cref="PublishOptions"/>.</summary>
@@ -33,7 +42,8 @@ public sealed record PairedPostOptions
 
 /// <summary>
 /// The alert half of <see cref="PublishOptions"/>, and the shape of a descriptor's
-/// <see cref="IContentKindDescriptor.DefaultAlertMapping"/> suggestion. The funnel fills the rest of the
+/// <see cref="IContentKindDescriptor.DefaultAlertMapping"/> / <see cref="IContentKindDescriptor.SuggestAlert"/> suggestion
+/// (a publish dialog asks <c>SuggestAlert(item)</c>, which may depend on the item). The funnel fills the rest of the
 /// <see cref="AlertRaise"/> (href = the permalink, source channel and content id = the item's).
 /// </summary>
 public sealed record PublishAlertOptions
@@ -75,6 +85,51 @@ public sealed record ReviseOptions
     /// <c>revisions[]</c> entry is added. Defaults to <c>true</c>; there is no fully-invisible option beyond this.
     /// </summary>
     public bool TouchUpdatedStamp { get; init; } = true;
+}
+
+/// <summary>
+/// Opt-in behaviour for <see cref="IContentPublishService.UpdateDraftAsync(Guid, ContentWriteRequest, ContentCaller, DraftUpdateOptions?, CancellationToken)"/>
+/// (press-room story 04, the participant autosave). Null, or the default instance, is the original behaviour: every
+/// update writes an <c>edit</c> revision and bumps the version, exactly as the staff editors rely on.
+/// </summary>
+public sealed record DraftUpdateOptions
+{
+    /// <summary>
+    /// When set (and positive), an update does NOT write a new <c>edit</c> revision if the item's latest revision is an
+    /// <c>edit</c> by the SAME acting human whose wall-clock time is less than this long ago: the change is still saved and
+    /// the version still bumps, so the edit timeline keeps at most one revision per window per human (PRS-004). Null
+    /// writes a revision on every update.
+    /// </summary>
+    public TimeSpan? EditCoalescingWindow { get; init; }
+
+    /// <summary>
+    /// When true, an update whose validated, sanitized fields equal the stored ones writes NOTHING (no revision, no
+    /// version bump) and answers <see cref="ContentPublishOutcome.Ok"/> with the item as it is. A stale version is still a
+    /// conflict. False (the default) saves every update.
+    /// </summary>
+    public bool SkipUnchanged { get; init; }
+
+    /// <summary>
+    /// When true, a PARTICIPANT caller may keep (re-send) media already attached to the item even when another human
+    /// uploaded it: an org-mate autosaving a shared draft (press COR-018). A media id NOT already attached must still be
+    /// the caller's own upload. False (the default) applies the own-uploads rule to every id.
+    /// </summary>
+    public bool AcceptAttachedMedia { get; init; }
+}
+
+/// <summary>
+/// Opt-in preconditions for <see cref="IContentPublishService.SoftDeleteAsync(Guid, ContentCaller, SoftDeleteOptions?, System.Threading.CancellationToken)"/>
+/// (press-room story 04). Re-checked on the TRACKED item the funnel loads, and the save still runs on the concurrency
+/// token, so a status change between a caller's read and the delete is a <see cref="ContentPublishOutcome.Conflict"/> and
+/// nothing is deleted. Null options (and the overload without them) keep today's behaviour.
+/// </summary>
+public sealed record SoftDeleteOptions
+{
+    /// <summary>When set, the item must currently have this status (e.g. <c>draft</c>), else a conflict.</summary>
+    public string? RequireStatus { get; init; }
+
+    /// <summary>When set, the item must currently be at this version, else a conflict.</summary>
+    public int? ExpectedVersion { get; init; }
 }
 
 /// <summary>

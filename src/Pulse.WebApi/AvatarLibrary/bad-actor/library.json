@@ -1,0 +1,26 @@
+[
+  {
+    "file": "bad-actor-short-brown-grey.png",
+    "label": "Short brown hair, grey sweater"
+  },
+  {
+    "file": "bad-actor-beard-hoodie-green.png",
+    "label": "Beard, green hoodie"
+  },
+  {
+    "file": "bad-actor-bob-glasses-navy.png",
+    "label": "Bob haircut, glasses, navy top"
+  },
+  {
+    "file": "bad-actor-cap-stubble-red.png",
+    "label": "Red cap, stubble, work shirt"
+  },
+  {
+    "file": "bad-actor-long-black-denim.png",
+    "label": "Long dark hair, denim shirt"
+  },
+  {
+    "file": "bad-actor-bun-grey-teal.png",
+    "label": "Grey bun, glasses, teal cardigan"
+  }
+]

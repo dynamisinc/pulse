@@ -1,0 +1,114 @@
+/*
+ * features/news/home/StoryRow.module.css
+ * News story 15. Every colour, font and space is a skin custom property (F13) with a neutral
+ * fallback; no skin key appears here. Headlines are links (underline on hover, focus ring),
+ * never colour-only. Targets reach 44px on a coarse pointer.
+ */
+
+.row {
+  list-style: none;
+  margin: 0;
+  padding: calc(var(--pulse-skin-space, 8px) * 1.5) 0;
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.article {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kicker {
+  margin: 0 0 2px;
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--pulse-skin-font-hed, Georgia, serif);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: var(--pulse-skin-hed-transform, none);
+  font-variant-caps: var(--pulse-skin-hed-caps, normal);
+  overflow-wrap: anywhere;
+}
+
+.link {
+  display: inline-block;
+  padding: 2px 0;
+  color: var(--pulse-skin-text, #1c1c1c);
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--pulse-skin-link, #0b57d0);
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.dek {
+  margin: 4px 0 0;
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--pulse-skin-text, #1c1c1c);
+}
+
+.meta {
+  margin: 4px 0 0;
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.8125rem;
+  color: var(--pulse-skin-ext-news-meta-color, var(--pulse-skin-text, #1c1c1c));
+}
+
+.thumb {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--pulse-skin-radius, 2px);
+  background: var(--pulse-skin-surface, #f5f6f7);
+}
+
+.row[data-variant='headline'] {
+  padding: var(--pulse-skin-space, 8px) 0;
+}
+
+.row[data-variant='headline'] .headline {
+  font-size: 1rem;
+}
+
+@media (min-width: 640px) {
+  .thumb {
+    width: 144px;
+    height: 96px;
+  }
+}
+
+@media (pointer: coarse) {
+  .link {
+    min-height: 44px;
+    padding: 10px 0;
+    box-sizing: border-box;
+  }
+}

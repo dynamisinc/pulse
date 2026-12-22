@@ -40,6 +40,7 @@ import { faCircleExclamation, faFloppyDisk, faPlus, faXmark } from '@fortawesome
 import type { StaffPersona } from '@/features/personas'
 import { useMediaLibrary } from '@/core/media'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetButton, RunSheetIconButton } from './RunSheetButtons'
 import { RunSheetField } from './RunSheetField'
 import { RunSheetStatusChip } from './RunSheetStatusChip'
@@ -314,6 +315,7 @@ export function InjectItemEditor({
         border: `1px solid ${chrome.line}`,
         borderRadius: '8px',
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
       }}
     >

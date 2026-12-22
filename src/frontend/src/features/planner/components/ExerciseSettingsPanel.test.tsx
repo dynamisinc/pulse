@@ -39,7 +39,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from '@mui/material/styles'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { cobraTheme } from '@/theme/cobraTheme'
 import {
   EXERCISE_SETTINGS_SECTION_META,
@@ -53,6 +53,11 @@ import {
   updateExerciseSettings,
   type ExerciseSettings,
 } from '../services/exerciseSettingsService'
+import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
+
+// Every switch ON (#936): these tests cover the full UI whatever `offeredFeatures.ts` says today.
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
 
 vi.mock('../services/exerciseSettingsService', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/exerciseSettingsService')>()
@@ -72,6 +77,7 @@ const SETTINGS: ExerciseSettings = {
   exerciseId: '6f0a1c52-9d4b-4f3a-8a01-2c7d9e5b1a44',
   name: 'Atlanta CIE 2026',
   worldName: 'Metro Atlanta',
+  participantName: 'Atlanta Coastal Exercise',
   locale: null,
   timeZone: 'America/New_York',
   scheduledStartAt: '2026-03-01T13:00:00.0000000+00:00',
@@ -95,6 +101,7 @@ const SETTINGS: ExerciseSettings = {
 const UNTOUCHED_BODY = {
   name: 'Atlanta CIE 2026',
   worldName: 'Metro Atlanta',
+  participantName: 'Atlanta Coastal Exercise',
   locale: null,
   timeZone: 'America/New_York',
   scheduledStartAt: '2026-03-01T13:00:00.000Z',
@@ -788,5 +795,150 @@ describe('ExerciseSettingsPanel — accessibility (NFR-001)', () => {
 
     expect(describedByText(end)).toMatch(/must not come before the start/i)
     expect(mockUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('ExerciseSettingsPanel — participant-facing name (story 09)', () => {
+  it('shows the field with helper text saying participants never see the internal name', async () => {
+    await renderLoadedPanel({ section: 'identity' })
+
+    const field = screen.getByLabelText('Participant-facing name')
+    expect(field).toHaveValue('Atlanta Coastal Exercise')
+    expect(field).toHaveAttribute('maxlength', '80')
+    expect(describedByText(field)).toMatch(/never see the internal exercise name/i)
+  })
+
+  it('round-trips an edit through the PUT body, keeping every other field', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    const field = screen.getByLabelText('Participant-facing name')
+    await user.clear(field)
+    await user.type(field, '  Coastal Surge  ')
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody()).toEqual({ ...UNTOUCHED_BODY, participantName: 'Coastal Surge' })
+  })
+
+  it('ALWAYS sends participantName, as null when emptied', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    await user.clear(screen.getByLabelText('Participant-facing name'))
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody()).toHaveProperty('participantName', null)
+  })
+
+  it('sends it even when the planner saves from another section', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'theming' })
+
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().participantName).toBe('Atlanta Coastal Exercise')
+  })
+
+  it('blocks a name over 80 characters on the field and sends nothing', async () => {
+    const user = userEvent.setup()
+    await renderLoadedPanel({ section: 'identity' })
+
+    const field = screen.getByLabelText('Participant-facing name')
+    // `fireEvent` bypasses the input's maxLength, as a programmatic value would.
+    fireEvent.change(field, { target: { value: 'x'.repeat(81) } })
+    await user.click(saveButton())
+
+    expect(describedByText(field)).toMatch(/80 characters or fewer/i)
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('ExerciseSettingsPanel — channels switched out of the UI (#936)', () => {
+  const HIDDEN = ['portal', 'press', 'weather'] as const
+
+  /** The fixture with some hidden channels already switched on / named in storage. */
+  function settingsWith(
+    enabled: readonly string[],
+    outletNames: Record<string, string> = SETTINGS.outletNames,
+  ): ExerciseSettings {
+    return {
+      ...SETTINGS,
+      channels: SETTINGS.channels.map(channel => ({
+        ...channel,
+        enabled: enabled.includes(channel.id),
+      })),
+      outletNames,
+    }
+  }
+
+  beforeEach(() => {
+    hideChannels(...HIDDEN)
+  })
+
+  afterEach(() => {
+    resetOfferedFeatures()
+  })
+
+  it('offers no checkbox and no outlet name for a hidden channel that is off', async () => {
+    const { show } = await renderLoadedPanel({ section: 'channels' })
+
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+    expect(screen.getByRole('checkbox', { name: 'Social' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'News' })).toBeInTheDocument()
+    for (const label of ['Portal', 'Press Room', 'Weather']) {
+      expect(screen.queryByRole('checkbox', { name: label })).not.toBeInTheDocument()
+    }
+
+    show('theming')
+    expect(screen.getByLabelText('Social outlet name')).toBeInTheDocument()
+    expect(screen.getByLabelText('News outlet name')).toBeInTheDocument()
+    for (const label of ['Portal', 'Press Room', 'Weather']) {
+      expect(screen.queryByLabelText(`${label} outlet name`)).not.toBeInTheDocument()
+    }
+  })
+
+  it('still shows a hidden channel the saved settings have on, until it is saved off', async () => {
+    const user = userEvent.setup()
+    mockGet.mockResolvedValue(settingsWith(['social', 'weather'], { weather: 'Storm Desk' }))
+    mockUpdate.mockResolvedValue(settingsWith(['social'], { weather: 'Storm Desk' }))
+    const { show } = await renderLoadedPanel({ section: 'theming' })
+
+    expect(screen.getByLabelText('Weather outlet name')).toHaveValue('Storm Desk')
+
+    show('channels')
+    const weather = screen.getByRole('checkbox', { name: 'Weather' })
+    expect(weather).toBeChecked()
+
+    // Unticking does not make it vanish mid-edit: the rule reads the SAVED state.
+    await user.click(weather)
+    expect(screen.getByRole('checkbox', { name: 'Weather' })).not.toBeChecked()
+
+    await user.click(saveButton())
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody().enabledChannels).toEqual(['social'])
+
+    // Once the server confirms it is off, the switched-out channel disappears.
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Weather' })).not.toBeInTheDocument())
+  })
+
+  it('saves hidden channels exactly as stored: their enabled state and outlet names round-trip', async () => {
+    const user = userEvent.setup()
+    mockGet.mockResolvedValue(
+      settingsWith(['social', 'portal'], { news: 'WXYZ 9 News', press: 'City Wire' }),
+    )
+    await renderLoadedPanel({ section: 'identity' })
+
+    await user.click(saveButton())
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1))
+    expect(submittedBody()).toEqual({
+      ...UNTOUCHED_BODY,
+      enabledChannels: ['social', 'portal'],
+      outletNames: { news: 'WXYZ 9 News', press: 'City Wire' },
+    })
   })
 })

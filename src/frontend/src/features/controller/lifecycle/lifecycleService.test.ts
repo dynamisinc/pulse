@@ -77,6 +77,15 @@ describe('parseLifecycle', () => {
     expect(parseLifecycle({ state: 'archived' })).toEqual({ state: 'archived', allowedTransitions: [] })
   })
 
+  it('#941: carries endLocked only when the server sends a literal true', () => {
+    expect(parseLifecycle({ state: 'live', allowedTransitions: ['paused'], endLocked: true }))
+      .toEqual({ state: 'live', allowedTransitions: ['paused'], endLocked: true })
+    for (const endLocked of [false, 'true', 1, null, undefined]) {
+      expect(parseLifecycle({ state: 'live', allowedTransitions: ['paused'], endLocked }))
+        .not.toHaveProperty('endLocked')
+    }
+  })
+
   it.each([undefined, null, {}, { state: 'active' }, { state: 7 }])(
     'FAILS CLOSED on %j: a state it cannot name is never guessed',
     body => {

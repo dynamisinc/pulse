@@ -153,7 +153,7 @@ import { useRegisterSurfaceTool, useToolstrip } from '@/features/staffShell/tool
 import { ConsoleShortcutStrip } from '../shortcutHints'
 import { usePersonasTooltip } from '../usePersonasTooltip'
 import { staffShellTokens } from '@/features/staffShell/staffShellTokens'
-import { useControllerIdentity } from '../identity/controllerIdentity'
+import { operatorLabelOf, useControllerIdentity } from '../identity/controllerIdentity'
 import { useCanControl, useCanEditContent, ViewOnlyChip } from '../access'
 import { ReadOnlyRefresh } from '../access/ReadOnlyRefresh'
 import { CommandPalette, type CommandPalettePersonaSlot } from '../console/CommandPalette'
@@ -663,7 +663,7 @@ export function ControllerConsole(
             runSheet={runSheet}
             reviewQueue={<ReviewQueue editSlot={reviewEditSlot} />}
             badges={paneBadges.counts}
-            callSign={identity.callSign}
+            callSign={operatorLabelOf(identity)}
             lifecycleSlot={lifecycleSlot}
             shortcutStrip={shortcutStrip}
             flyouts={flyouts}
@@ -719,7 +719,7 @@ export function ControllerConsole(
                         color: staffShellTokens.accent.secondaryText,
                       }}
                     >
-                      {identity.callSign}
+                      {operatorLabelOf(identity)}
                     </Typography>
                   </Stack>
 

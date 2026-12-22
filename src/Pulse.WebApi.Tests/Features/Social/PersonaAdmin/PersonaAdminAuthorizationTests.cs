@@ -125,7 +125,7 @@ public sealed class PersonaAdminAuthorizationTests
 
     [RequiresDockerTheory]
     [InlineData("not json")]
-    [InlineData("""{ "handle": "x" }""")]
+    [InlineData("""{ "kind": "x" }""")]
     [InlineData("""{ "avatarMediaId": "not-a-guid" }""")]
     public async Task RefusedCaller_WithAnInvalidBody_GetsTheAuthStatus_NotA400(string body)
     {

@@ -75,9 +75,9 @@ public sealed class EngineContentSeedResponseDto
     public required int PersonasBackfilled { get; init; }
 
     /// <summary>
-    /// How many of the REUSED rows had their engine-casting gate CLOSED to match the catalog (also a subset
-    /// of <see cref="PersonasReused"/>). Non-zero means the seeder changed what the ENGINE may do with an
-    /// existing persona — never a silent change.
+    /// Always 0 since persona-management 07 (#971): the seeder no longer closes an existing row's engine-casting gate,
+    /// because the staff "Include in AI cast" choice wins over the catalog. Kept on the wire because
+    /// <c>scripts/uat/Reset-DemoState.ps1</c> reads it.
     /// </summary>
     [JsonPropertyName("personasCastableClosed")]
     public required int PersonasCastableClosed { get; init; }
@@ -166,7 +166,7 @@ public sealed class EngineContentSeedResponseDto
     private static string MutationNote(EngineContentSeedResult result)
     {
         var note = string.Empty;
-        if (result.PersonasBackfilled > 0 || result.PersonasCastableClosed > 0 || result.PersonasRenamed > 0)
+        if (result.PersonasBackfilled > 0 || result.PersonasRenamed > 0)
         {
             note += " THIS RUN ALSO MODIFIED EXISTING ROWS:";
         }
@@ -176,12 +176,6 @@ public sealed class EngineContentSeedResponseDto
             note += $" {result.PersonasBackfilled} persona(s) carried only the schema defaults for the "
                 + "presentation columns (bio / archetype / audience band / magnitude / join instant) and were "
                 + "backfilled with their authored values — rows with authored data were left untouched.";
-        }
-
-        if (result.PersonasCastableClosed > 0)
-        {
-            note += $" {result.PersonasCastableClosed} persona(s) had their engine-casting gate CLOSED to "
-                + "match the catalog, so the engine can no longer voice them.";
         }
 
         if (result.PersonasRenamed > 0)

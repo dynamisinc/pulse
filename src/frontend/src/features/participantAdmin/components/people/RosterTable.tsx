@@ -259,7 +259,7 @@ const RosterRow = memo(function RosterRow(
       <Box component="td" sx={{ ...CELL_SX, textAlign: 'right' }}>{entry.liveSessions}</Box>
       <Box component="td" sx={CELL_SX}><AccessBadge access={entry.access} /></Box>
       <Box component="td" sx={CELL_SX}>
-        <RosterRowActions entry={entry} onReport={onReport} />
+        <RosterRowActions entry={entry} onReport={onReport} timeZone={timeZone} />
       </Box>
     </Box>
   )

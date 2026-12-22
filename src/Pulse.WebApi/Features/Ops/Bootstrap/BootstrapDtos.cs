@@ -161,6 +161,14 @@ public sealed class BootstrapExerciseResponseDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BootstrapParticipantAccountResponseDto? ParticipantAccount { get; init; }
 
+    /// <summary>
+    /// Plain-words warnings about what the bootstrap also did, e.g. that the participant account's persona was taken
+    /// out of the AI cast because a participant now posts as it (persona-management 07, #971). Always present; empty
+    /// when there is nothing to say.
+    /// </summary>
+    [JsonPropertyName("warnings")]
+    public required IReadOnlyList<string> Warnings { get; init; }
+
     /// <summary>Builds the response from the service result (must be a provisioned outcome).</summary>
     /// <param name="result">The bootstrap result.</param>
     /// <returns>The response DTO.</returns>
@@ -201,6 +209,7 @@ public sealed class BootstrapExerciseResponseDto
                     PersonaBound = account.PersonaBound,
                 }
                 : null,
+            Warnings = result.Warnings,
         };
     }
 }

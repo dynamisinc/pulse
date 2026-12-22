@@ -40,6 +40,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { usePauseState } from '../hooks/usePauseState'
 import { formatNoiseCounts, formatNoiseRate, noiseStatusLine } from './noiseStatus'
 import { NOISE_LEVEL_LABELS, NOISE_LEVELS, type NoiseLevel } from './noiseTypes'
@@ -125,6 +126,7 @@ export function NoiseControl({ onLevelChange }: NoiseControlProps = {}) {
         gap: 0.75,
         p: 1,
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         border: `1px solid ${chrome.line}`,
         borderRadius: '8px',
         fontFamily: FONT,
@@ -192,8 +194,12 @@ export function NoiseControl({ onLevelChange }: NoiseControlProps = {}) {
                   borderLeft: level === NOISE_LEVELS[0] ? 'none' : `1px solid ${chrome.line}`,
                   cursor: 'pointer',
                   '&:hover': { color: chrome.ink },
+                  // The ring sits INSIDE the segment, so it must contrast with the segment's
+                  // own fill: amber on the dark panel (8.8:1), but amber on the checked blue
+                  // fill is 1.6:1, so the checked segment takes the console's darkest ink
+                  // instead (6.1:1; #932).
                   '&:focus-visible': {
-                    outline: `2px solid ${chrome.amber}`,
+                    outline: `2px solid ${checked ? chrome.bg : chrome.amber}`,
                     outlineOffset: '-2px',
                   },
                   [CONSOLE_COARSE_MEDIA]: {

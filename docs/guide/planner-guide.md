@@ -8,7 +8,7 @@ into it, and closing it out. Many of these tasks are also open to other roles:
 | **Exercise Management** | Planners, org admins and controllers |
 | **Exercise Settings** | Planners |
 | **Participants** | Planners and controllers |
-| **Controller Console** (where the run sheet and MSEL import are) | Controllers. Evaluators get a read-only view. |
+| **Controller Console** (where the run sheet and MSEL import are) | Controllers. Planners get a content-only view: they can edit the run sheet and personas but cannot run the exercise. Evaluators get a read-only view. |
 
 ### Who can do what
 
@@ -18,18 +18,21 @@ refuses it and nothing changes.
 | Task | Org admin | Planner | Controller | Evaluator |
 |---|---|---|---|---|
 | Create an exercise | Yes | No | No | No |
+| Invite people to the organization | Yes | No | No | No |
 | Rename or archive an exercise | Yes | Yes, for exercises you plan | No | No |
 | Change settings, chrome or practice mode | Only through a planner enrollment | Yes | No | No |
 | Stage the exercise | Only through a planner enrollment | Yes | No | No |
 | Set the lead controller | Only through a planner enrollment | Yes | No | No |
 | Start, pause, resume or end the exercise, and the pause tiers | Only through a controller enrollment | No | Yes | No |
 | Roster, links, day word, view-only code | Only through an enrollment | Yes | Yes | No |
-| Edit personas and the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
+| Create and edit personas, and edit the run sheet (including MSEL import) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona or pin, while the exercise is in **build** (setup) | Only through an enrollment | Yes | Yes | No |
 | Post as a persona, pin, fire injects, take down posts, steer the engine (**staged** or **live**) | Only through a controller enrollment | No | Yes | No |
 | Turn Swamped mode on, raise engine autonomy, restore after the engine switch | No | No | Lead controller only | No |
 | Turn Swamped mode off, lower autonomy, use the engine switch | No | No | Yes | No |
-| Read the console, feeds and report | Only through an enrollment | Yes | Yes | Yes |
+| Read the console and feeds | Only through an enrollment | Yes | Yes | Yes |
+| Open the **Exercise Report** screen | Only through a controller or evaluator enrollment | No | Yes | Yes |
+| Change your own display name ([how](#changing-your-own-name)) | Yes | Yes | Yes | Yes |
 
 Pulse hides the controls your role cannot use, or shows them disabled with the reason in words. For
 example, a controller who is not the lead sees a raise control greyed out with "Only the lead controller can
@@ -44,9 +47,11 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 
 **On this page**
 
+- [Changing your own name](#changing-your-own-name)
 - [Exercise Management](#exercise-management)
 - [Exercise settings](#exercise-settings)
 - [Practice mode](#practice-mode)
+- [Personas](#personas), including [the persona library](#the-persona-library)
 - [Staff assignment](#staff-assignment)
 - [Adding players to the roster](#adding-players-to-the-roster)
 - [Getting players signed in](#getting-players-signed-in)
@@ -57,10 +62,32 @@ signed in before, start with [Getting started](getting-started.md#signing-in-as-
 
 ---
 
+## Changing your own name
+
+Every staff member (planner, controller, evaluator or org admin) can correct their own display name. The
+name is what other staff see in the console header, in **People** and in exercise reports.
+
+1. In the staff header, select the account button with your name on it (next to **Sign out**). On a
+   narrow portrait screen it shows only a person icon.
+2. Select **Edit my name**.
+3. Type your name (required, up to 200 characters) and select **Save**.
+
+The header shows the new name straight away; you stay signed in. If Pulse cannot save it, the dialog
+says why in words, for example when the name is blank.
+
+If you sign in through a Dynamis account, the dialog also says that your next Dynamis sign-in may
+replace the name in exercise reports with the name on your Dynamis account. Your name in Pulse stays
+as you set it.
+
+You cannot change your own email or password here. Ask an org admin to correct your email (see
+[Correcting a person's name or email](#correcting-a-persons-name-or-email)).
+
+---
+
 ## Exercise Management
 
-**Exercise Management** lists every exercise your organization owns and is where you create new
-ones. You only ever see your own organization's exercises.
+**Exercise Management** lists every exercise your organization owns and is where an organization
+administrator creates new ones. You only ever see your own organization's exercises.
 
 ![Exercise Management, with the create form above a table of the organization's exercises.](img/exercise-management.png)
 
@@ -72,19 +99,24 @@ state](getting-started.md#exercise-states)), **Hostname** and **Created** date.
 Only an organization administrator sees the create form. Planners and controllers do not see it, because Pulse
 would refuse the request. Ask your organization administrator to create the exercise for you.
 
-1. Open **Exercise Management**.
+1. Sign in on the Staff sign-in page with your email and password (on your organization's address, or
+   select **Sign in with email instead** on an exercise's address). An organization administrator
+   lands on **Exercise Management** straight away, even before the organization has any exercises.
+   (See [Signing in to your organization](getting-started.md#signing-in-to-your-organization).)
+   If you are an org admin on a shared exercise address, the page opens on Username and Secret: choose
+   **Sign in with email instead**.
 2. In **Exercise name**, enter the name your team will use, for example "Harbor Freeze Tabletop".
-   **Players can see this name**: it appears on the player sign-in page, on printed sign-in cards and
-   in link emails. Use a name that is safe for players to read, with no internal codes or notes. The
-   *world name*, which you set later, does not hide it.
+   This is an internal name: **players never see it**. What players see is the *participant-facing
+   name*, which you set later in **Exercise Settings > Identity & schedule**.
 3. Leave **Hostname (optional)** blank unless Dynamis support has given you a specific web address
    for this exercise. When it is blank, Pulse allocates a hostname for you. A hostname must be
    unique across the whole platform. If yours is taken, Pulse says so under the field and keeps
    everything you typed.
 4. Select **Create exercise**.
 
-The new exercise starts in **Build**, and Pulse assigns it to you straight away. To work on it,
-choose it in the exercise switcher above the staff screen. See
+The new exercise starts in **Build**, and Pulse assigns it to you straight away (as its planner). To
+work on it, select the **Organization** badge at the left of the staff header and choose the exercise.
+When you are done, choose **Back to organization** from the same badge. See
 [Working on more than one exercise](getting-started.md#working-on-more-than-one-exercise).
 
 ### Renaming an exercise
@@ -111,6 +143,143 @@ reopened. It stays in the list, labelled **Archived**, below the others.
 
 > **Not yet available:** duplicating an exercise, and deleting an exercise.
 
+## People directory
+
+Org admins open **People** (under Administer) to see everyone in the organization. Only org admins
+can open it.
+
+- Search by name or email, and page through the list (25 a page).
+- Each row shows the person's status as an icon plus a word: **Org admin**, **Disabled**,
+  **Locked out**. It also lists their exercises with their role; a star and "(lead)" marks a lead
+  controller.
+- **Make admin / Remove admin**, **Disable / Enable** and **Reset link** each ask you to confirm first.
+  Removing the last enabled admin, or disabling yourself, is refused with a message. So is making
+  someone an admin before they have set a password (see below).
+- **Reset link** makes a one-time link that works once, for 60 minutes, and replaces any earlier
+  link. You cannot make a link for another org admin.
+  - **Where Pulse sends email** (UAT, from December 2026), the link is emailed to the person's address
+    and is **not shown to you**: Pulse says "The reset link was emailed to …". If it says the email
+    could not be confirmed, select **Try again**. A person with no email on file cannot be reset
+    this way: add their email with **Edit details** first.
+  - **Where Pulse does not send email**, the link is shown once, with a Copy button. Give it to the
+    person directly.
+
+### Inviting a new person
+
+To add someone who is not in Pulse yet, select **Invite person**, enter their **Email** and **Display
+name**, and select **Create invite link**.
+
+1. Pulse adds them to the directory and shows a one-time **invite link**, with a Copy button. Where
+   Pulse sends email, it also emails the invite to them (from a `DoNotReply` address, naming your
+   organization). Otherwise send the link to the person yourself. The link works once, for 7 days.
+2. The person opens the link and chooses a password (at least 12 characters).
+3. If they already have a role, Pulse signs them straight in. If not, they see **Your account is
+   ready**: assign them to an exercise (see [Staff assignment](#staff-assignment)) or make them an
+   org admin, and they can then sign in with their email and password.
+
+Inviting the same email again, before the person has set a password, makes a new link and the old
+link stops working. Someone who already has a password needs a **Reset link** instead. You cannot
+invite a disabled person or another org admin.
+
+A link is only as good as the admin who made it. If the org admin who made an invite link or a
+**Reset link** is removed as admin or disabled before the person uses it, the link stops working and
+says it is invalid. Another org admin must make a new one.
+
+> **Adding another org admin:** invite them first and select **Make admin** after they have set their
+> password. Until they have, Pulse refuses **Make admin** with "This person has not set a password yet"
+> and changes nothing, so their invite link keeps working. Once they have opened the link and chosen a
+> password, select **Make admin** again.
+
+### Inviting someone already in the directory
+
+Some people are in the directory with **No email**, for example staff who were added before invites
+existed. For a person with no email and no password, the row shows an **Invite** button. It does not
+appear for a disabled person or an org admin.
+
+1. Select **Invite** on their row.
+2. Enter their email and select **Create invite link**. Check the address carefully: it becomes the
+   person's sign-in email. Pulse saves the email on that person and either emails the invite to that
+   address (where Pulse sends email; you see "The invite was emailed") or shows you a one-time invite
+   link, with a Copy button. The link works once, for 7 days.
+3. The person opens the link and chooses a password. From then on they sign in with that email and
+   password.
+
+They keep their exercises and roles; Pulse does not add a second person. Pulse refuses the invite if
+another person in your organization already has that email.
+
+Use **Invite** for these people, not **Invite person**. **Invite person** looks people up by email,
+so for someone with no email on file it would add a second, empty person.
+
+> **If that already happened:** if an earlier **Invite person** created a second person with the
+> same address, **Invite** on the original person is refused because the address is taken. There is
+> no fix for this in the directory yet; contact Dynamis support.
+
+**Send invite.** Someone with an email on file who has not set a Pulse password gets a **Send invite**
+button on their row. That covers a person whose invite link was lost or has expired, and a staff
+member who signs in another way and was never invited. It makes a new invite for the email on file,
+and any earlier link stops working.
+
+> **Where Pulse sends email** (UAT, from December 2026), the link goes straight to the person's
+> address and is **not shown to you** for **Invite**, **Send invite**, and **Invite person** when that
+> person is already in the directory. **Invite person** for someone new still shows you the link, and
+> also emails it. If Pulse says the email could not be sent, try again later: no link was shown, and
+> the person needs a new invite. On UAT the sender allows about 5 emails a minute and 10 an hour, shared
+> with participant **Email links**, so avoid inviting people straight after a roster email batch. The email comes from a `DoNotReply@…azurecomm.net` address, so ask
+> the person to check their junk folder if it does not arrive.
+>
+> **Where Pulse does not send email**, the invite link is shown to you, the admin who made it.
+> Anyone holding that link can set the person's password, including you. This is accepted while email
+> is off: give the link only to the person, over a private channel.
+>
+> **The address you enter is trusted.** For someone with no email on file, you choose the address
+> that **Invite** saves and sends to. An org admin can therefore set a person's email to an address
+> they control and receive the link, even once Pulse emails invites. This is accepted: org admins
+> already manage everyone in their organization. Check the address carefully.
+
+### Correcting a person's name or email
+
+Select **Edit details** on a person's row to correct their **Display name** or **Email**, then select
+**Save**.
+
+- **Display name.** Required, up to 200 characters. The new name shows everywhere Pulse names them,
+  including exercise reports. Nobody is signed out. (Staff who sign in through a Dynamis account,
+  not a Pulse password, may have the name in exercise reports reset by Dynamis at their next sign-in.)
+- **Email.** The email is the person's sign-in name, so changing it:
+  - signs them out everywhere, at once;
+  - cancels any unused invite or reset link they hold (send a new one if they still need it);
+  - keeps their password. They sign in with the new email and the same password.
+
+  Pulse does not check the new address with the person first, so type it carefully. It refuses an
+  email that another person in your organization already has, and it cannot be left blank.
+- **Another org admin.** You can correct their display name but not their email: only they can
+  change their own. Their row explains why the email field is unavailable.
+- **Your own email.** You can change it. You are signed out straight away; sign back in with the new
+  email and your usual password.
+
+- **Someone with no email.** You can add one here, but **Invite** is usually better: it saves the email
+  and gives you their invite link in one step. After you add an email here, the row shows **Send invite**.
+
+Staff can also change their own display name: see [Changing your own name](#changing-your-own-name).
+
+### Deleting a person
+
+Select **Delete** on a person's row, read the confirmation, and select **Delete** *name* (the button names the
+person). Deleting someone:
+
+- signs them out everywhere, at once, and they can no longer sign in;
+- cancels any unused invite or reset link they hold;
+- removes them from every exercise they are on (a lead controller's lead is released);
+- keeps their name in past exercise records, reports and history.
+
+They disappear from the directory. Pulse cannot undo a delete. If they come back, **Invite person** with
+their email: that creates a new person, with none of the old one's exercises.
+
+Pulse refuses a delete, and changes nothing, when:
+
+- **it is you.** Another org admin must first select **Remove admin** on your row, then **Delete**;
+- **they are another org admin.** Select **Remove admin** first, then **Delete**. Their row says so;
+- **they are the only planner of an exercise.** Assign another planner to that exercise first.
+
 ---
 
 ## Exercise settings
@@ -120,7 +289,7 @@ It changes only the exercise you are signed in to. To change another exercise, s
 
 ![Exercise configuration, with the section list on the left and the Identity & schedule section open.](img/exercise-settings.png)
 
-The section list on the left has seven sections. **Readiness** is listed first, but the page still
+The section list on the left has eight sections, plus **Staff** for those who can assign staff. **Readiness** is listed first, but the page still
 opens on **Identity & schedule**.
 
 | Section | What it controls |
@@ -132,6 +301,7 @@ opens on **Identity & schedule**.
 | **Compliance chrome** | Exercise banners and the EXERCISE watermark |
 | **Practice / sandbox** | Whether this exercise is a rehearsal |
 | **Import participant accounts** | The older account import (see [below](#importing-participant-accounts-older-method)) |
+| **Personas** | The exercise's simulated accounts: list, create and edit (see [below](#personas)) |
 
 ### Identity & schedule, Channels, and Theming & outlets
 
@@ -140,8 +310,13 @@ button. You can move between the three sections before you save and nothing is l
 the form with unsaved changes, the section list shows a notice.
 
 1. Select **Identity & schedule** and fill in:
-   - **Exercise name**: what your planning team calls the exercise. **Players can see it** (sign-in
-     page, cards and emails), and the world name does not replace it. Keep it player-safe.
+   - **Exercise name**: what your planning team calls the exercise. It is internal. **Players never
+     see it**, so internal codes and notes are fine here.
+   - **Participant-facing name**: the name players see for this exercise, on the sign-in page, on
+     printed sign-in cards, in link emails and next to the brand in the exercise. Up to 80
+     characters. Keep it player-safe. It is **required before you can stage**: the Readiness
+     section shows a blocking item, with a link here, until it is set. If you leave it blank, players
+     see no exercise name at all. Pulse never shows them the internal name instead.
    - **World name**: the place players think they are in, for example "Metro Atlanta".
    - **Locale**: how dates and numbers are written for players, for example `en-US`.
    - **Time zone**: one zone for the whole exercise, written like `America/New_York`. Every date and
@@ -206,13 +381,250 @@ Players never see whether an exercise is in practice mode.
 
 ---
 
+## Personas
+
+**Exercise Settings > Personas** lists every simulated account in the exercise: its avatar, display name,
+@handle, type, whether it is verified (shown in words), and whether it is **Built in** (part of the exercise's starting cast) or
+**Created by staff**. Use **Filter personas** to find one by name, handle or type.
+
+### To create a persona
+
+Create the agencies, outlets and people that your MSEL names, so that its handles match.
+
+1. Select **Personas**, then **New persona**.
+2. Type the **Display name** and the **Handle**. The **@** is already shown. The handle is 1 to 30 letters,
+   numbers or underscores, with no spaces, and must be unique in the exercise. Capital letters do not make it
+   different: `KestrelWater` and `kestrelwater` are the same handle.
+3. Choose the **Persona type**. **Audience size** fills in from the type; change it only if you need to.
+4. Optional: tick **Verified** and add an avatar: **Avatar library** (ready-made portraits and organization marks,
+   with your persona's type shown first), **Choose from library** (the exercise's media) or **Upload image**. A
+   library avatar is copied into the exercise's media, so it behaves like any uploaded image.
+5. Optional: add a **Bio**, **Voice notes** (how the account sounds) and a **Backstory**.
+6. Select **Create persona**.
+
+To save typing, start from a template instead: use **Start from a template** at the top of the dialog, search
+your organization's [persona library](#the-persona-library), and choose one. Pulse fills in every field,
+including the voice notes. Change anything you like, then select **Create persona**. The persona is a **copy**:
+editing the template later never changes a persona that already exists.
+
+The persona appears in the list and in the console's persona search straight away. It is never voiced by the
+AI; a controller posts as it.
+
+### To edit a persona
+
+Select **Edit** on its row. You can change the display name, bio, voice notes, backstory, location, verified
+seal and images. The
+handle is read-only for seeded personas. For a persona that **staff created**, it is editable, but only until
+the persona is first used. After that, Pulse says "This handle can no longer change: the persona has already
+been used." and keeps the handle as it is, so check handles before the exercise starts.
+
+### To archive or restore a persona
+
+Archiving hides a persona without deleting it. On the persona's row, select **Archive**. Pulse asks first and
+says what will happen:
+
+- the persona no longer appears in persona search, and the MSEL import refuses it ("persona '@x' is archived."),
+  and the AI will not use it;
+- its existing posts stay, and participants still see its profile;
+- it keeps its handle, so nobody can reuse it.
+
+To bring it back, turn on **Show archived** (the list hides archived personas by default), then select
+**Restore** on its row. Archived personas are marked **Archived** in words.
+
+Run-sheet items already scheduled for an archived persona still fire, and archived personas still show on the
+run sheet (marked **Archived** where you choose a persona), so nothing on the sheet goes blank.
+
+**Running engine:** restoring a persona, and any edit to its voice notes or backstory, reach an engine that is
+already running at the **next engine seed**, not instantly. Restore before you start the exercise if you can.
+
+Pulse refuses to archive a persona that a participant is signed in as: "This persona is a participant's account
+and cannot be archived." Change or remove the participant's enrollment first.
+
+### To include a persona in the AI cast
+
+Each persona has an **Include in AI cast** switch that decides whether the AI engine posts as it. It is on the
+persona's row in **Exercise Settings > Personas**, beside **Archive**, and in the **Edit persona** dialog. The
+switch reads **In AI cast** or **Not in AI cast** in words. (If you do not see the switch, the server is an
+older version that does not report it.)
+
+- **On:** the AI posts as the persona in storyline bursts, and in ambient chatter when the persona is a
+  resident or helper on the ambient allow-list, from the **next engine tick**.
+  The change applies at once; it is not part of **Save** in the edit dialog. It works for personas staff created
+  too, which start **off**.
+- **Off:** the AI stops posting as the persona. Engine posts already **drafted or queued** for it are kept (you
+  can still skip them); only new engine posts stop.
+- **A participant's account cannot be in the AI cast.** Pulse refuses to switch it on: "This persona is a
+  participant's account, so the AI cannot also post as it." Binding a participant to a persona that is in the
+  cast takes it **out** of the cast and warns you: "@{handle} was taken out of the AI cast because a participant
+  now posts as it."
+- **Archived personas** cannot be switched on; the switch is unavailable until you **Restore** the persona.
+  Archived: "This persona is archived. Restore it before adding it to the AI cast."
+- Re-seeding the engine keeps your choice; the built-in default only applies to a persona the first time it is
+  created.
+
+### To seed the exercise from a cast
+
+A **cast** is a named, ordered set of your organization's persona templates, kept in the persona library (see
+below). Seeding creates a persona for every template in the cast in one action, so you do not add them one at a
+time.
+
+1. In **Exercise Settings > Personas**, select **Seed from cast**.
+2. Choose a cast. Archived casts are not offered. Pulse lists what will happen before you commit: each template
+   reads **will create**, or **will skip** with the reason in words, either **already in this exercise** (a
+   persona with that handle is already here, archived ones included) or **template archived**.
+3. Decide whether to tick **Include these personas in the AI cast**. It is off by default. When it is on, the AI
+   engine may post as the personas this seed creates, exactly as if you had switched each one on (see **To
+   include a persona in the AI cast**). A participant's account or an archived persona never joins.
+4. Select **Seed personas**. Pulse lists what it **created** and what it **skipped**, in words, and the persona
+   list refreshes.
+
+Seeding only **adds what is missing**. A persona that already exists is left exactly as it is, so your edits are
+never overwritten, and seeding the same cast again is safe: everything that is already here is skipped.
+
+Seeding is available while the exercise is in **build** or **staged**. In any other state the button is disabled
+and Pulse says so; once the exercise is live, add personas one at a time with **New persona**. If the exercise
+changes state while the dialog is open, Pulse refuses with "Casts can be seeded while the exercise is in build
+or staged. Once it is live, add personas one at a time with New persona." and creates nothing. An archived cast
+is refused too: "This cast is archived. Restore it before seeding."
+
+### To give a persona a history before the exercise
+
+A persona's profile can already have a past when participants arrive: posts dated days or weeks **before** the
+exercise. Select **History** on the persona's row in **Exercise Settings > Personas** (or in the **Edit persona**
+dialog). It opens a window with three parts.
+
+- **Existing history.** The persona's backdated posts, newest first, each with its scenario date and time. **Delete**
+  removes one. Planners and controllers assigned to the exercise can do this, in Build or Staged. It removes only
+  history posts of this persona.
+- **Add a post.** Write the text, choose the **Posted at** date and time, and select **Add post**. The time is read in
+  the exercise's time zone, and it must be **before the exercise clock started** (or before now, if it has not
+  started). You can set a starting **engagement** (likes, reposts, replies) from the collapsed section, as in the
+  post composer. If a time is too late Pulse says, for example, "Item 1: the time must be before 2033-09-04 11:00
+  (scenario time)." and posts nothing.
+- **Generate with AI.** Choose **How many** (1 to 20), the window (**From days ago** and **To days ago**, up to 730
+  days back) and, if you like, a short **Brief** (up to 500 characters). Select **Generate drafts**. The AI writes
+  drafts from the persona's voice notes, bio and backstory, spread across the window. **Nothing is posted yet.**
+  Review each draft: change its text or time, clear **Include** to leave it out, or **Remove** it. Then select
+  **Add selected**, which adds all the included drafts at once. If any one is refused, none are added and the drafts
+  stay for you to fix.
+
+History is available only while the exercise is in **Build** or **Staged**, and not for an **archived** persona
+(Pulse says why: "Backdated history can be added while the exercise is in build or staged." / "This persona is
+archived. Restore it before adding history."). If the environment has no AI set up, **Generate** says "AI generation
+isn't set up for this environment." and you can still add posts by hand. If the AI fails, it says "AI generation
+failed. Try again in a minute."
+
+History posts are marked as **setup content**. They are not pushed live to people already signed in; participants
+see them on the persona's profile, in time order, with older ones under a full date; they appear in the
+feed by their date too.
+
+### To save a persona to the library
+
+Select **Save to library** on a persona's row to keep a copy for future exercises. Pulse creates a new template
+from the persona's name, handle, type, audience size, verified seal, bio, voice notes and backstory. If the
+library already uses that handle, Pulse says "@handle is already used in this organization's library." Saving to
+the library needs the same permission as editing the library (see below). Later changes to the persona do not
+change the template, and the reverse.
+
+### The persona library
+
+**Settings > Personas > Open the persona library** (or **Persona Library** in the surface launcher) opens your
+organization's reusable persona templates. Organization admins and planners can create, edit, clone, archive and
+restore templates. Everyone else on staff can read the library but sees no buttons.
+
+The table shows each template's name, @handle, type, verified seal (in words), audience size and the start of
+its voice notes. Use **Filter templates** to search, and **Show archived** to include archived ones.
+
+- **New template**: give it a display name, a handle (unique in your organization's library, not just one
+  exercise), a type, an audience size and a **Bio**. **Voice notes are required**: describe how the account
+  sounds (tone, vocabulary, habits, what it would never say). Controllers and the AI write in this voice.
+  A **Backstory** is optional. An **Avatar** is optional too: **Choose from avatar library** (portraits for people,
+  emblem-style marks for organizations, your template's type first) or **Upload image** (the image belongs to your
+  organization and can be used by any template); **Remove avatar** clears it. Without an avatar, organizations
+  show their monogram and people a silhouette. When you create a persona from a template, its avatar comes
+  with it. Your organization's own licensed photo set can be added to the library without a code change; see
+  [OPERATE.md](../OPERATE.md).
+- **Edit**: change any field.
+- **Clone**: makes a copy with `_copy` added to the handle (then `_copy2`, and so on). Use it as a starting point.
+- **Archive** hides a template from **Start from a template**; personas already made from it are not affected.
+  **Restore** brings it back.
+
+If a handle is taken, Pulse says "@handle is already used in this organization's library." Capital letters do not
+make a handle different, and archived templates still hold their handle.
+
+### Casts
+
+Below the templates, the persona library has a **Casts** section. Organization admins and planners can create,
+edit, archive and restore casts; everyone else on staff can read the list but sees no buttons.
+
+- **New cast**: give it a **Name** (up to 80 characters, unique in your organization, archived casts included)
+  and an optional **Description**. Under **Add templates from the library**, select **Add** on each template you
+  want, then use **Up** and **Down** to set the order (the order personas are created in) and **Remove** to take
+  one out. A cast holds up to 200 templates, each at most once. If the name is taken Pulse says "A cast named
+  '{name}' already exists in this organization."
+- **Edit**: change the name, description, members or order. A template that has since been archived stays in the
+  list, marked **Archived (skipped when seeding)**.
+- **Archive** stops a cast being used to seed; the templates stay in the library and personas already seeded are
+  not affected. **Restore** brings it back.
+
+---
+
 ## Staff assignment
 
-When you create an exercise, Pulse assigns you to it. Your role on the new exercise is the role you
-had when you created it.
+When an org admin creates an exercise, Pulse makes them a **planner** on it. That first planner adds
+everyone else.
 
-> **Not yet available:** adding other staff to an exercise, or changing someone's role, from a
-> screen. Ask Dynamis support to set up staff accounts and assignments.
+Staff must be in your organization before you can add them to an exercise. If someone is not in the
+list, ask an org admin to invite them first (see [Inviting a new person](#inviting-a-new-person)).
+
+| Role | What it gives the person on this exercise |
+|---|---|
+| **Planner** | **Exercise Settings**, including this **Staff** section, staging, and the roster. Also a content-only **Controller Console**, for editing the run sheet and personas. |
+| **Controller** | The **Controller Console**: start and end the exercise, fire injects, post as personas, pause and freeze. |
+| **Evaluator** | A read-only **Controller Console**, which is where evaluators land when they sign in, and the **Exercise Report**. Pulse has nowhere to record evaluator notes, so evaluators keep their notes outside Pulse. |
+
+### Staff
+
+Open **Exercise Settings** and choose **Staff** in the left-hand list. Only planners see it. The
+table shows everyone who has a staff role on this exercise, with their email and role. The lead
+controller is marked with a star and the word **Lead**.
+
+- **Add staff.** Under **Add staff**, choose the **Person** from your organisation, choose the
+  **Role** (**Planner**, **Controller** or **Evaluator**) and select **Add staff**. Only people who
+  do not yet have a role on this exercise are listed. If the list is empty, everyone already has a
+  role.
+- **Change a role.** Use the role menu on the person's row and confirm. The person is signed out
+  of this exercise so they pick up the new role when they sign back in.
+- **Remove someone.** Select **Remove** on their row and confirm. They lose their role on this
+  exercise and are signed out of it. They can be added again later.
+- **Make a controller the lead.** Select **Make lead** on a controller's row and confirm. Only
+  controllers can be the lead, and an exercise has one lead at a time: making a new lead replaces the
+  previous one. **Changing the lead turns swamped mode off.**
+- **Removing or changing the lead.** If you remove the lead controller or change their role, Pulse
+  warns you first: the exercise is left with no lead, and swamped mode turns off. There is no
+  separate button to clear the lead. To change it, make another controller the lead.
+- **Your own row.** If you remove yourself, Pulse warns you first: you will lose your staff role on
+  this exercise and be signed out of it. If you change your own role away from planner, you keep a
+  staff role in the new role, but you lose planner access and are signed out straight away.
+
+**Who can set the lead.** Only a planner on this exercise can use **Make lead**. An org admin cannot
+set the lead from outside the exercise; they need a planner role on it, like anyone else.
+
+**What the lead can do.** The lead controller's only extra right is to *raise* the AI engine
+settings: turn **Swamped mode** on, raise autonomy, and restore the engine or the generation provider
+after it has been turned down. Every controller can still lower them. The lead has no other extra
+rights: any controller can start and end the exercise, fire injects, post as personas, and pause or
+freeze the world. See [The AI engine](controller-guide.md#10-the-ai-engine).
+
+**Last planner rule.** An exercise must keep at least one planner. Pulse refuses to remove the
+only planner or change their role. Add or promote a second planner first.
+
+After each change, Pulse confirms it in a short message under the description, such as "Sam Ortiz
+is now an Evaluator."
+
+If two people edit the staff at once you may see "The lead changed while you were working. Refresh
+and try again." or "That person or role no longer exists here." The list refreshes itself; check
+it and try again.
 
 ---
 
@@ -236,9 +648,9 @@ a permission. Use **Filter participants** to search by name, agency or sign-in n
 - **Most players get a citizen persona.** Leave the persona handle blank and Pulse creates one named
   after them, such as `@jane_smith`. The roster marks it **Auto citizen**.
 - **A player can operate an organization persona.** Enter the handle of an organization persona that
-  already exists in this exercise, such as `FulcoEM`. The roster marks it **Org**. The Controller
-  Console can edit personas but cannot create them, so ask your setup team or Dynamis support to
-  create the organization persona before you assign a player to it.
+  already exists in this exercise, such as `FulcoEM`. The roster marks it **Org**. Create the
+  organization persona first, under **Exercise Settings > Personas** (see [Personas](#personas)), then
+  assign the player to it.
 
 A persona handle is public and a sign-in name is private, so the two are never the same. For example,
 Madonna signs in as `madonna` and posts as `@madonna_2`.
@@ -297,8 +709,8 @@ Players can sign in three ways:
 | **View-only code** | A shared code for observers. They can read the feed but cannot post. | Observers and visitors. |
 
 Once signed in, a player **stays signed in for the rest of the exercise day**, even if they close the
-tab or lock their phone. Their sign-in ends at midnight in the exercise time zone, when staff revoke
-their link or disable them, or at EndEx.
+tab or lock their phone. Their sign-in ends at midnight in the exercise time zone, or when staff revoke
+their link or disable them. After EndEx they can still sign in and read, but nothing new can be posted.
 
 Give every player the [Participant guide](participant-guide.md) with their card or email.
 
@@ -405,6 +817,12 @@ Use the buttons in each row. Pulse asks you to confirm any action that signs som
 | **Revoke link** | Signs the person out everywhere and stops their link working. They can still sign in with today's word unless you also disable them. |
 | **Disable** | Signs the person out everywhere. Their link, today's word and password all stop working until you select **Enable**. |
 | **Enable** | Lets a disabled person sign in again. |
+| **Reset link** | Creates a one-time link for the person to choose a new password (password sign-in). Pulse shows it once with a **Copy link** button. Give it to them directly. Not offered for a disabled person. |
+| **Temporary password** | Only for a person **with no email on file**. Creates a one-time password you give them directly (for example on their card). Pulse shows it once, with a **Copy password** button and when it expires. It works for **one sign-in only**: the person signs in with it, is asked to choose a new password, then signs in again. |
+
+If **Reset link** says "Reset links aren't available right now", this site's address is not set up:
+contact Dynamis support. If **Temporary password** says the person has an email on file, use **Reset
+link** instead.
 
 > **If you see "Personal links are not configured on this server"**, people can still be added and
 > can sign in with today's word, but there are no links to copy or print. Contact Dynamis support.
@@ -423,8 +841,8 @@ a single post on the run sheet.
 
 ### Before you import
 
-- **Make sure the personas exist first.** Pulse cannot create personas from the console, so ask your
-  setup team or Dynamis support to create any that are missing. Pulse matches each row's
+- **Make sure the personas exist first.** Create any that are missing under
+  **Exercise Settings > Personas** (see [Personas](#personas)). Pulse matches each row's
   **From / Source** to a persona in this exercise, by handle (a leading `@` is ignored) or by exact
   display name. A row whose persona is not found fails.
 - **Check the Delivery Method.** Only rows whose **Delivery Method** is "Social Media", "Social",
@@ -454,6 +872,10 @@ Pulse also reads some optional columns of its own that you can add to the file:
 Pulse ignores any other columns. Files can be `.xlsx` or `.csv`, up to 2 MB and 2,000 rows. In a
 workbook, Pulse reads the sheet named `MSEL`, or the first sheet if there is none with that name.
 
+If the header row is missing any of the four required columns, Pulse refuses the whole file and names
+the missing columns. Each **Inject #** must appear once in the file: a second row with the same
+**Inject #** fails as a duplicate.
+
 ### To import
 
 1. Open the **Controller Console**.
@@ -466,9 +888,13 @@ workbook, Pulse reads the sheet named `MSEL`, or the first sheet if there is non
 
 The new items appear on the run sheet within a few seconds, in order of their planned scenario time.
 
-**Importing the same file again is safe.** Rows that have not changed are reported as unchanged. A
-changed row updates its item if the item has not fired yet. An item that has already fired is left
-alone.
+**Imported items do not fire by themselves.** The planned scenario time only sets an item's place on
+the run sheet. Nothing fires automatically when that time comes: a controller fires each item by
+hand. See [The run sheet](controller-guide.md#5-the-run-sheet).
+
+**Importing the same file again is safe.** Pulse matches each row to the item it created before by
+its **Inject #**. Rows that have not changed are reported as unchanged. A changed row updates its
+item if the item has not fired yet. An item that has already fired is left alone.
 
 ---
 
@@ -482,8 +908,8 @@ on colour.
 - **Blocking** items must be done before the exercise can be staged. For example: at least one
   controller is enrolled, participants can get in (an account or the view-only code), every
   participant account has a persona, the time zone and start time are set, and the compliance
-  chrome and watermark are valid. Staging is refused while any blocking item needs attention
-  (see [Staging the exercise](#staging-the-exercise)).
+  chrome and watermark are valid, and the participant-facing name is set. Staging is refused while any blocking
+  item needs attention (see [Staging the exercise](#staging-the-exercise)).
 - **Warnings** are worth a look but never stop you. For example: the run sheet is empty, there is no
   opening feed, the noise pool is empty, some personas have no avatar, no evaluator is enrolled, or
   no lead controller is set. Without a lead controller, swamped mode and autonomy raises are
@@ -495,7 +921,7 @@ Each row shows one of three states:
 |---|---|
 | **Done** | This item is in place. |
 | **Needs attention** | This item is not in place yet. Where there is a screen that fixes it, the row has a link to it. |
-| **Not checked yet** | Pulse cannot check this item yet, so it does not block. The participant-facing exercise name and the participant sign-in methods arrive in a later release. |
+| **Not checked yet** | Pulse cannot check this item yet, so it does not block. The participant sign-in methods arrive in a later release. |
 
 The list updates after you save settings, compliance chrome, practice mode or an account import. It
 also refreshes when you return to the browser tab. Select **Refresh** to check again at any time.
@@ -517,13 +943,16 @@ Directly under the checklist, while the exercise is still being built, you will 
 - After staging, the page reads "Exercise staged." and the button is replaced by "This exercise is staged. A
   controller starts it from the console." Only a controller can start the exercise.
 
-> **Note:** Unstaging arrives later (story 07). Once staged, participants can sign in and see the ambient
-> world, and planners can no longer post as personas (controllers still can), so finish your setup first.
-> A full content lock at go-live is a later change (story 05).
+> **Note:** Staging cannot be undone. No screen moves a staged exercise back to Build. Once staged,
+> participants can sign in and see the ambient world, and planners can no longer post as personas
+> (controllers still can), so finish your setup first. Staging does not lock your content: you can still
+> edit the run sheet and personas afterwards.
 >
-> **Known gap:** today the scenario clock is driven by the engine, not by the lifecycle, so it can already be
-> running while the exercise is staged. Holding the clock until a controller starts the exercise is tracked
-> as an engine-runtime change.
+> **Known gap:** the confirmation's line about the clock is not accurate today. The scenario clock is driven by
+> the AI engine, not by staging or by **Start exercise**. It runs from the moment Dynamis operations set the
+> engine up for the exercise, so it can already be running while the exercise is staged, and a controller's
+> **Start exercise** does not start it. See
+> [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 
 ---
 
@@ -533,8 +962,8 @@ Work through this list the day before the exercise and again on the morning.
 
 **Exercise setup**
 
-- [ ] **Exercise Settings > Identity & schedule**: the world name and time zone are right, and the
-  exercise name is safe for players to see.
+- [ ] **Exercise Settings > Identity & schedule**: the participant-facing name is set and safe for
+  players to read, and the world name and time zone are right.
 - [ ] **Theming & outlets**: the brand name and colours look right to players.
 - [ ] **Compliance chrome**: the banners or the watermark (or both) are on, with the right wording.
 - [ ] **Practice / sandbox** matches the event: on for a rehearsal, off for the real exercise.
@@ -554,8 +983,10 @@ Work through this list the day before the exercise and again on the morning.
 
 **Readiness on the day**
 
-- [ ] The exercise is **Staged**, so that players can sign in before StartEx. (Ask Dynamis support
-      to stage it.)
+- [ ] The exercise is **Staged**, so that players can sign in before StartEx. (A planner stages it
+      under **Exercise Settings > Readiness**. See [Staging the exercise](#staging-the-exercise).)
+- [ ] Every controller and evaluator has been added under **Exercise Settings > Staff**, and one
+      controller is the **Lead**.
 - [ ] Use **Preview as participant** in the staff header to see the feed as players will see it.
 - [ ] Controllers can sign in to the **Controller Console** and see the run sheet.
 - [ ] Controllers have agreed the pause plan: who freezes the world, and whether the holding page is
@@ -567,17 +998,20 @@ Work through this list the day before the exercise and again on the morning.
 ## After the exercise
 
 1. **End the exercise.** A controller selects **End exercise** in the Controller Console. The exercise
-   moves to **Completed** and nobody can sign in. EndEx does not yet stop the AI engine or update
-   tabs players already have open, so the controller stops white noise and the engine first, and
-   staff ask players to reload or close their tabs. A reload shows the end-of-exercise page. See
-   [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
+   moves to **Completed**. **This cannot be undone:** no screen reopens an ended exercise, so never
+   end a shared demo exercise. Players' open pages switch by themselves to a read-only view with a
+   banner saying the exercise has ended; they can still sign in and read, but nothing new can be
+   posted. EndEx does not stop injects or the AI engine, so the controller stops the engine and stops
+   firing first. See [Ending the exercise](controller-guide.md#ending-the-exercise-endex).
 2. **Print the exercise report.** In the Controller Console, select **Exercise report**. The report
-   opens in a new tab and shows the scenario window, an at-a-glance summary, activity charts, how
+   opens in the same tab and shows the scenario window, an at-a-glance summary, activity charts, how
    players responded to injects, any lookalike-account activity, and the full post record. All times
    in it are scenario time. Tick **Include background noise** if you want white-noise posts included.
-   Then select **Print / Save as PDF**. Controllers and evaluators can open the report.
+   Then select **Print / Save as PDF**. Controllers and evaluators can open the report; a planner
+   cannot, so ask a controller or evaluator to print it. (A planner still sees the **Exercise report**
+   button in the console, but it opens a **Not allowed** page.)
 3. **Export the posts.** In the Controller Console, select **Export posts** to download a spreadsheet
-   of every post for your after-action review.
+   of every post for your after-action review. Planners can do this too.
 4. **Archive the exercise.** On **Exercise Management**, select **Archive** for the completed
    exercise. *(Rolling out. See [Archiving an exercise](#archiving-an-exercise).)*
 

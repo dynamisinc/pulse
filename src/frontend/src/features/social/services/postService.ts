@@ -73,6 +73,7 @@ import { EDIT_WINDOW_SECONDS } from '../edit/editLimits'
 import { noteMockPostCreated } from '../edit/mockEdits'
 import { sanitizeText } from './sanitize'
 import { narrowMedia } from './narrowMedia'
+import { narrowLinkPreview } from './narrowLinkPreview'
 import type {
   CreatePostInput,
   CreatePostMedia,
@@ -80,6 +81,7 @@ import type {
   ParticipantPostView,
   Post,
   PostCounts,
+  PostLinkPreview,
   PostMedia,
   PostViewerState,
 } from '../types/post'
@@ -265,7 +267,7 @@ export function toParticipantView(post: Post): ParticipantPostView {
     ...(post.inReplyTo != null
       ? { inReplyTo: { postId: post.inReplyTo.postId, authorHandle: post.inReplyTo.authorHandle } }
       : {}),
-    ...(post.linkPreview != null ? { linkPreview: post.linkPreview } : {}),
+    ...withLinkPreview(post.linkPreview),
     ...(post.viewer != null ? { viewer: narrowViewer(post.viewer) } : {}),
     // DF-7: `true` or absent. Anything else (a `false`/`null` from a lenient backend) is absent.
     ...(post.pinnedForAll === true ? { pinnedForAll: true as const } : {}),
@@ -274,6 +276,12 @@ export function toParticipantView(post: Post): ParticipantPostView {
       ? { edited: { count: post.edited.count, scenarioTime: post.edited.scenarioTime } }
       : {}),
   }
+}
+
+/** `{ linkPreview }` when the wire card is well-formed (story 18, `narrowLinkPreview`). */
+function withLinkPreview(value: unknown): { linkPreview?: PostLinkPreview } {
+  const linkPreview = narrowLinkPreview(value)
+  return linkPreview !== undefined ? { linkPreview } : {}
 }
 
 /**

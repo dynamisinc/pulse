@@ -20,6 +20,12 @@
  * - `metaColor`: muted meta text (byline, dateline, timestamp), body-size AA
  *   on `bg` (skin 11).
  * - `kickerCase`: kicker letter case; `type.hedCase` covers heds only (skin 11).
+ * - `correctionLabel`: the label of a visible correction note ("Correction", "Editor's note");
+ *   absent or blank means the neutral "Correction" (story 08).
+ * - `tombstoneNotice`: the outlet's own sentence on a retracted story's page; absent or blank
+ *   means the neutral "This story has been withdrawn." (story 08).
+ * - `tombstoneLabel`: the word before the retraction time ("Retracted", "Withdrawn"); absent or
+ *   blank means "Retracted" (story 08).
  *
  * Mirror new keys in F03's `ISkinOverridesValidator` when it starts checking
  * `ext.news` per key.
@@ -54,6 +60,9 @@ export const NEWS_SKIN_EXTENSION: SkinExtensionSchema = {
     discussionLabel: { type: 'string', maxLength: 80 },
     metaColor: { type: 'color', against: 'bg' },
     kickerCase: { type: 'enum', values: NEWS_KICKER_CASES },
+    correctionLabel: { type: 'string', maxLength: 40 },
+    tombstoneNotice: { type: 'string', maxLength: 120 },
+    tombstoneLabel: { type: 'string', maxLength: 40 },
   },
 }
 

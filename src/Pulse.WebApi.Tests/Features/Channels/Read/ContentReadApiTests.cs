@@ -36,7 +36,7 @@ public sealed class ContentReadApiTests
     private static readonly string[] SummaryKeys =
     [
         "id", "channelId", "kind", "outlet", "slug", "permalink", "state", "headline", "dek", "kicker", "category", "hero",
-        "publishedScenarioTime", "updatedScenarioTime", "featured",
+        "publishedScenarioTime", "updatedScenarioTime", "featured", "payload",
     ];
 
     private static readonly string[] TombstoneKeys =
@@ -84,6 +84,7 @@ public sealed class ContentReadApiTests
         items[0].GetProperty("publishedScenarioTime").GetString().Should().Be(ProjectorIso(t));
         items[0].GetProperty("permalink").GetString().Should().Be("/news/newsline-7/newest");
         items.Should().AllSatisfy(i => Keys(i).Should().BeEquivalentTo(SummaryKeys));
+        items.Should().AllSatisfy(i => i.GetProperty("payload").ValueKind.Should().Be(JsonValueKind.Object));
         list.RootElement.GetProperty("nextCursor").ValueKind.Should().Be(JsonValueKind.Null);
         AssertNoStaffData(list.RootElement.GetRawText());
     }

@@ -9,6 +9,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.ExerciseResolution;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// The guarded ops service behind <c>POST /api/ops/bind-participant-persona</c> (story identity-auth-roles/10): binds — or
@@ -62,23 +63,28 @@ public sealed class ParticipantPersonaBindingService
     private readonly PulseDbContext _dbContext;
     private readonly BootstrapOptions _options;
     private readonly OpsPersonaResolver _personaResolver;
+    private readonly PersonaCastSwitch _castSwitch;
 
     /// <summary>Creates the binding service over its collaborators.</summary>
     /// <param name="dbContext">The persistence context the binding + its single audit event commit through (one unit of work).</param>
     /// <param name="options">The bound options carrying the REUSED bootstrap secret (the fail-closed gate).</param>
     /// <param name="personaResolver">The shared, exercise-confined persona resolver (COR-001).</param>
+    /// <param name="castSwitch">Takes a newly bound persona out of the AI cast (persona-management 07, #971).</param>
     public ParticipantPersonaBindingService(
         PulseDbContext dbContext,
         IOptions<BootstrapOptions> options,
-        OpsPersonaResolver personaResolver)
+        OpsPersonaResolver personaResolver,
+        PersonaCastSwitch castSwitch)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(personaResolver);
+        ArgumentNullException.ThrowIfNull(castSwitch);
 
         _dbContext = dbContext;
         _options = options.Value ?? new BootstrapOptions();
         _personaResolver = personaResolver;
+        _castSwitch = castSwitch;
     }
 
     /// <summary>
@@ -208,12 +214,25 @@ public sealed class ParticipantPersonaBindingService
         _dbContext.TelemetryEvents.Add(BuildBoundTelemetry(
             exercise, account, resolvedPersonaId, resolution.Handle!, previousPersonaId, changed, now));
 
+        // 9. #971: a persona a participant posts as is never also voiced by the engine. A castable one is switched out
+        //    of the AI cast (with its audit record) in the same unit of work — also on the idempotent no-op, so a
+        //    binding made before the switch existed is brought in line. No staff actor: this is the secret-gated seam.
+        var castWarning = await _castSwitch.SwitchOffForBindingAsync(
+            exerciseId,
+            resolvedPersonaId,
+            new PersonaCastExercise(exercise.OrganizationId, exercise.CurrentScenarioTime),
+            actorPersonId: null,
+            cancellationToken);
+
         // One SaveChanges — the write-guard runs here; every scoped row carries the non-empty exercise id.
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        // After the commit: a running loop stops voicing the bound persona on its next tick.
+        _castSwitch.ExcludeLive(exerciseId, resolvedPersonaId);
+
         return ParticipantPersonaBindingResult.Bound(
             exerciseId, host, account.Id, account.Username, resolvedPersonaId, resolution.Handle!,
-            previousPersonaId, changed);
+            previousPersonaId, changed, castWarning is null ? [] : [castWarning]);
     }
 
     /// <summary>
@@ -310,7 +329,8 @@ public sealed class ParticipantPersonaBindingResult
         Guid? personaId,
         string? personaHandle,
         Guid? previousPersonaId,
-        bool changed)
+        bool changed,
+        IReadOnlyList<string>? warnings = null)
     {
         Outcome = outcome;
         Error = error;
@@ -322,6 +342,7 @@ public sealed class ParticipantPersonaBindingResult
         PersonaHandle = personaHandle;
         PreviousPersonaId = previousPersonaId;
         Changed = changed;
+        Warnings = warnings ?? [];
     }
 
     /// <summary>Which outcome occurred.</summary>
@@ -354,6 +375,12 @@ public sealed class ParticipantPersonaBindingResult
     /// <summary><c>true</c> when the binding actually changed; <c>false</c> on the idempotent no-op.</summary>
     public bool Changed { get; }
 
+    /// <summary>
+    /// Plain-words warnings about what the bind also did (#971: the persona was taken out of the AI cast); empty when
+    /// there is nothing to say.
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; }
+
     /// <summary>A successful bind (or idempotent no-op).</summary>
     /// <param name="exerciseId">The resolved exercise id.</param>
     /// <param name="hostname">The bound host.</param>
@@ -363,6 +390,7 @@ public sealed class ParticipantPersonaBindingResult
     /// <param name="personaHandle">The bound persona's stored handle.</param>
     /// <param name="previousPersonaId">The replaced binding, or <c>null</c>.</param>
     /// <param name="changed">Whether the binding actually changed.</param>
+    /// <param name="warnings">What the bind also did, in words (#971), or <c>null</c> for none.</param>
     /// <returns>A bound result.</returns>
     public static ParticipantPersonaBindingResult Bound(
         Guid exerciseId,
@@ -372,7 +400,8 @@ public sealed class ParticipantPersonaBindingResult
         Guid personaId,
         string personaHandle,
         Guid? previousPersonaId,
-        bool changed)
+        bool changed,
+        IReadOnlyList<string>? warnings = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(hostname);
         ArgumentException.ThrowIfNullOrEmpty(username);
@@ -380,7 +409,7 @@ public sealed class ParticipantPersonaBindingResult
 
         return new ParticipantPersonaBindingResult(
             ParticipantPersonaBindingOutcome.Bound, null, exerciseId, hostname, accountId, username,
-            personaId, personaHandle, previousPersonaId, changed);
+            personaId, personaHandle, previousPersonaId, changed, warnings);
     }
 
     /// <summary>A validation failure.</summary>

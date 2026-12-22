@@ -95,11 +95,10 @@ public sealed class PersonaProfilePatchParserTests
     }
 
     [Theory]
-    [InlineData("handle", "handle")]
     [InlineData("kind", "kind")]
     [InlineData("personaType", "personaType")]
     [InlineData("exerciseId", "exerciseId")]
-    [InlineData("Handle", "handle")]
+    [InlineData("Kind", "kind")]
     [InlineData("EXERCISEID", "exerciseId")]
     public void ImmutableField_IsRefusedLoudly_NeverIgnored(string sent, string canonical)
     {
@@ -110,8 +109,8 @@ public sealed class PersonaProfilePatchParserTests
     [Fact]
     public void ImmutableField_NextToValidFields_IsStillRefused_AndWinsOverValueErrors()
     {
-        ParseInvalid("""{ "displayName": "New name", "handle": "new_handle" }""")
-            .Should().Be(PersonaAdminMessages.CannotBeChanged("handle"), "the whole patch is refused; nothing is half-applied");
+        ParseInvalid("""{ "displayName": "New name", "kind": "human" }""")
+            .Should().Be(PersonaAdminMessages.CannotBeChanged("kind"), "the whole patch is refused; nothing is half-applied");
         ParseInvalid("""{ "displayName": null, "exerciseId": "00000000-0000-0000-0000-000000000001" }""")
             .Should().Be(PersonaAdminMessages.CannotBeChanged("exerciseId"), "field names are checked before any value");
     }
@@ -131,7 +130,7 @@ public sealed class PersonaProfilePatchParserTests
 
         message.Should().Be(PersonaAdminMessages.UnknownField(field));
         message.Should().Be(
-            $"Unknown field '{field}'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId.");
+            $"Unknown field '{field}'. Editable fields: displayName, bio, location, verified, avatarMediaId, bannerMediaId, imitatesPersonaId, handle, voiceNotes, backstory.");
     }
 
     [Fact]

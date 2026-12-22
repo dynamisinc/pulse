@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Civic building with columns, slate">
+<defs><linearGradient id="bg-agencycolumnsslate" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#586373"/><stop offset="1" stop-color="#313b4a"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#bg-agencycolumnsslate)"/>
+<polygon points="256,110 410,194 102,194" fill="#f1ede4"/><rect x="108" y="388" width="296" height="26" rx="4" fill="#f1ede4"/><rect x="136" y="208" width="30" height="168" rx="6" fill="#f1ede4"/><rect x="206" y="208" width="30" height="168" rx="6" fill="#f1ede4"/><rect x="276" y="208" width="30" height="168" rx="6" fill="#f1ede4"/><rect x="346" y="208" width="30" height="168" rx="6" fill="#f1ede4"/>
+</svg>

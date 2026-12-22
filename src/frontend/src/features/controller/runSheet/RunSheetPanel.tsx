@@ -73,6 +73,7 @@ import {
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useStaffPersonas } from '@/features/personas'
 import { consoleChrome as chrome } from '../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { RunSheetButton } from './RunSheetButtons'
 import { COARSE_GAP_SX } from '../consoleTouch'
 import { RunSheetRow } from './RunSheetRow'
@@ -243,7 +244,10 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
     isError: rosterError,
     refetch: refetchRoster,
   } = useInjectAssignees()
-  const { personas, error: personasError } = useStaffPersonas()
+  // INCLUDING archived personas (persona-management 01, #53): this is a LOOKUP (who authored a
+  // row, the editor's current value), so an archived persona must still resolve. The editor's
+  // select hides archived ones from the choices it OFFERS (`InjectPostEditor`).
+  const { personas, error: personasError } = useStaffPersonas(true)
   const [filters, updateFilters] = useRunSheetFilters(exerciseId)
   // WHO AM I is unknown until the roster read lands. If it FAILED, "Mine" cannot be evaluated: a
   // remembered "Mine" would filter out every row and the sheet would claim nothing matches. So
@@ -616,6 +620,7 @@ function RunSheetPanelBody({ exerciseId }: { readonly exerciseId: string }) {
         height: '100%',
         minHeight: 0,
         bgcolor: chrome.panel,
+        ...darkChromeFocusScope,
         color: chrome.ink,
         fontFamily: "'Figtree', system-ui, sans-serif",
       }}

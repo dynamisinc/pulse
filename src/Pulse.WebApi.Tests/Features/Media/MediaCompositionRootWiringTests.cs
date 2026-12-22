@@ -58,9 +58,12 @@ public sealed class MediaCompositionRootWiringTests
             "/dev-media is never an endpoint (it would have to be allowlisted) — it is a Development-only static mapping");
     }
 
-    /// <summary>press-room story 02: the document routes are mapped once; the upload shares the media-upload rate limit.</summary>
+    /// <summary>
+    /// press-room story 02: the document routes are mapped once; the upload shares the media-upload rate limit. Story 04
+    /// replaces the default-deny gate with press's (only a human who may release as an org may upload).
+    /// </summary>
     [Fact]
-    public void ProgramCs_MapsTheDocumentRoutesExactlyOnce_TheUploadRateLimited_AndTheGateDefaultsToDeny()
+    public void ProgramCs_MapsTheDocumentRoutesExactlyOnce_TheUploadRateLimited_AndPressOwnsTheGate()
     {
         using var factory = new WiringProbe();
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
@@ -77,7 +80,8 @@ public sealed class MediaCompositionRootWiringTests
 
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<Pulse.WebApi.Features.Media.Documents.IDocumentUploadAuthorizer>()
-            .Should().BeOfType<Pulse.WebApi.Features.Media.Documents.DenyAllDocumentUploadAuthorizer>("no feature has opted participants in yet");
+            .Should().BeOfType<Pulse.WebApi.Features.Press.Authoring.PressDocumentUploadAuthorizer>(
+                "press-room story 04 opts PIO participants in; AddPress() replaces story 02's default deny");
         scope.ServiceProvider.GetRequiredService<Pulse.WebApi.Features.Media.Documents.IDocumentScanner>()
             .Should().BeOfType<Pulse.WebApi.Features.Media.Documents.PdfDenyListScanner>();
         scope.ServiceProvider.GetRequiredService<Pulse.WebApi.Features.Media.Documents.DocumentReadService>().Should().NotBeNull();

@@ -18,6 +18,7 @@ using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Ops.Bootstrap;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.Staff;
+using Pulse.WebApi.Features.Social.PersonaAdmin;
 
 /// <summary>
 /// Story login/05 (Tier-2) integration tests for <see cref="BootstrapService"/> against REAL SQL Server
@@ -52,7 +53,8 @@ public sealed class BootstrapServiceTests
             Options.Create(new DynamisIdentityProviderOptions { Accounts = new List<DynamisStaffAccount>(allowlist) }),
             _sharedHasher,
             _participantHasher,
-            new OpsPersonaResolver(context));
+            new OpsPersonaResolver(context),
+            new PersonaCastSwitch(context, TimeProvider.System));
 
     [RequiresDockerFact]
     public async Task Bootstrap_EmptyDatabase_CreatesHostBoundLiveExercise()
@@ -114,7 +116,9 @@ public sealed class BootstrapServiceTests
         var scope = ExerciseScopeDto.FromExercise(exercise!);
 
         scope.ExerciseId.Should().Be(exercise!.Id.ToString());
-        scope.ExerciseName.Should().Be("UAT Pilot");
+        scope.ExerciseName.Should().BeNull(
+            "bootstrap sets only the INTERNAL name; the participant-facing scope never falls back to it "
+            + "(exercise-build-golive/09, §8.4)");
         scope.TimeZone.Should().Be("UTC", "an unspecified time zone normalizes to the UTC default");
         scope.Status.Should().BeOneOf(
             ["build", "staged", "live", "paused", "completed", "archived"],
@@ -307,6 +311,8 @@ public sealed class BootstrapServiceTests
             var loginService = new StaffLoginService(
                 loginContext,
                 new DynamisIdentityProvider(Options.Create(new DynamisIdentityProviderOptions { Accounts = allowlist })),
+                TestPasswordVerifiers.New(),
+                TestSignInTiming.NoFloor,
                 new RecordingSessionIssuer());
 
             var login = await loginService.LoginAsync(new StaffLoginRequest
@@ -325,6 +331,8 @@ public sealed class BootstrapServiceTests
             var loginService = new StaffLoginService(
                 loginContext,
                 new DynamisIdentityProvider(Options.Create(new DynamisIdentityProviderOptions { Accounts = allowlist })),
+                TestPasswordVerifiers.New(),
+                TestSignInTiming.NoFloor,
                 new RecordingSessionIssuer());
 
             var login = await loginService.LoginAsync(new StaffLoginRequest

@@ -5,7 +5,7 @@
     Demo pre-flight: a read-only yes/no on whether Pulse UAT is ready for the show (story 26, #544).
 
 .DESCRIPTION
-    Signs in as a staff controller the way Import-Roster.ps1 does, runs eleven checks, signs out, and prints PASS /
+    Signs in as a staff controller the way Import-Roster.ps1 does, runs twelve checks, signs out, and prints PASS /
     WARN / FAIL (or SKIP, with the reason) per check, each with the value it expected. It exits 1 on any FAIL and 0
     otherwise. It writes nothing to Pulse: every request is a GET, apart from the sign-in and the sign-out.
 
@@ -44,6 +44,29 @@
          404 on the edits route is a WARN until Wave 4 (story 19) is deployed.
      11. Exercise lifecycle (GET /api/staff/exercise-lifecycle, for the signed-in exercise): `live` PASS; `staged`
          WARN (participants see the pre-start page until StartEx; the demo may start staged); anything else FAIL.
+         Also 'End locked' (#941): the same answer's endLocked is true PASS. false FAIL (a stray End would lose the
+         exercise: an ended exercise cannot be reopened); absent FAIL (the API predates #941). The fix for both is the
+         API setting Lifecycle__EndLockedExerciseIds (endLockedExerciseIds in uat.bicepparam).
+     12. News (skipped with -SkipNews), against the news pack (docs/demo/pack/news-pack.json):
+           - the news channel is enabled for participants (GET /api/staff/exercise-settings). FAIL when it is off:
+             a PLANNER turns it on in Exercise Settings, Channels (a controller cannot);
+           - each pack outlet exists and is enabled (GET /api/outlets/staff?channel=news);
+           - every pack article that should be published is in its outlet's participant list (GET
+             /api/channels/news/content?outlet=...&featured=true), matched by outlet and slug as
+             Seed-DemoNews.ps1 does (the headline's slug, or that slug with the server's -2, -3 ... suffix),
+             AND is the seed's own: the staff item with the same id (GET /api/content-items?channel=news)
+             carries the seed's mark for that pack key (externalSource 'pulse-demo-news', externalRef
+             '<key>/...'). An article a person wrote under a pack headline has no mark and does not count;
+           - each outlet's page leads with the pack's one featured article of that outlet. The lead is chosen
+             as the page chooses it (GET /api/channels/news/content?outlet=..., newest first; the first row
+             marked featured, else the first row), so it holds when the seed ran with the scenario clock
+             stopped and every story carries the same time. The lead must carry the seed's mark. A lead with
+             breaking text in the pack must carry that text on its list row (what the page draws the banner
+             from) and on its article read;
+           - the participant article read (GET /api/channels/news/content/{outlet}/{slug}) shows the pack's
+             correction, its update (both with an Updated time) and its breaking text;
+           - the pack's retracted article (found in the staff list by slug and the seed's mark) answers that
+             read with a retraction notice (state retracted).
 
     SECRETS. The staff secret comes from $env:PULSE_STAFF_SECRET if set, otherwise from the API's App Service
     settings through YOUR az login (as Import-Roster.ps1 and Copy-StaffSecret.ps1 do). The secret and the session
@@ -66,6 +89,12 @@
 
 .PARAMETER PackPath
     The demo pack the pins, run sheet and anchor checks compare against. Default: docs/demo/pack/pack.json.
+
+.PARAMETER NewsPackPath
+    The news pack check 12 compares against. Default: docs/demo/pack/news-pack.json.
+
+.PARAMETER SkipNews
+    Skip check 12, for a demo that does not use the news channel.
 
 .PARAMETER Json
     Also write the results as JSON for the run-of-show log: to -JsonPath, or by default to
@@ -100,6 +129,8 @@ param(
     [string] $SiteUrl = 'https://pulse-uat.cobrasoftware.com',
     [ValidateNotNullOrEmpty()] [string] $StaffUsername = 'controller1',
     [string] $PackPath = (Join-Path $PSScriptRoot '../../docs/demo/pack/pack.json'),
+    [string] $NewsPackPath = (Join-Path $PSScriptRoot '../../docs/demo/pack/news-pack.json'),
+    [switch] $SkipNews,
     [switch] $Json,
     [string] $JsonPath,
     [switch] $AllowLiveProvider,
@@ -514,6 +545,12 @@ function Test-ExerciseLifecycle {
         'staged' { Add-ReadyResult 11 'Exercise lifecycle' WARN 'expected live; got staged: participants see the pre-start page until StartEx (fine if the demo starts staged)' }
         default { Add-ReadyResult 11 'Exercise lifecycle' FAIL "expected live (or staged); got $(if ($state) { $state } else { 'no state' }). Participants cannot use the exercise: move it to live in Exercise Management" }
     }
+    # #941: End must be turned off for the demo exercise, or one stray End loses it (completed cannot be reopened).
+    $fix = 'Add the exercise id to the API setting Lifecycle__EndLockedExerciseIds (endLockedExerciseIds in uat.bicepparam); the API restarts, so do it at a quiet time'
+    $endLocked = $r.Json['endLocked']
+    if ($endLocked -is [bool] -and $endLocked) { Add-ReadyResult 11 'End locked' PASS 'expected End turned off; it is' }
+    elseif ($endLocked -is [bool]) { Add-ReadyResult 11 'End locked' FAIL "expected End turned off; it is ON, so a controller could end the demo exercise for good. $fix" }
+    else { Add-ReadyResult 11 'End locked' FAIL "expected End turned off; the API does not report it (it predates #941). Deploy the API, then: $fix" }
 }
 
 function Test-RunSheet {
@@ -645,6 +682,254 @@ function Test-NewRoutes {
     }
 }
 
+function Get-NewsBaseSlug {
+    <#
+    .SYNOPSIS
+        The slug the server derives from a headline (ContentPublishService.BaseSlug), as Seed-DemoNews.ps1 computes
+        it: diacritics folded, ASCII letters and digits lower-cased, every other run one hyphen, at most 80.
+    #>
+    param([AllowNull()] [string] $Headline)
+    $builder = [System.Text.StringBuilder]::new()
+    foreach ($c in ([string] $Headline).Normalize([System.Text.NormalizationForm]::FormD).ToCharArray()) {
+        if ([System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($c) -eq [System.Globalization.UnicodeCategory]::NonSpacingMark) { continue }
+        if ([char]::IsAsciiLetterOrDigit($c)) { [void] $builder.Append([char]::ToLowerInvariant($c)) }
+        elseif ($builder.Length -gt 0 -and $builder[$builder.Length - 1] -ne '-') { [void] $builder.Append('-') }
+        if ($builder.Length -ge 80) { break }
+    }
+    $slug = $builder.ToString().Trim('-')
+    if ($slug.Length -eq 0) { return 'item' }
+    return $slug
+}
+
+function Find-NewsItem {
+    <# The items of -Items (participant summaries or staff items) that are this pack article: same outlet, the headline's slug or that slug with -2, -3 ... #>
+    param([System.Collections.IDictionary] $Article, [AllowEmptyCollection()] [object[]] $Items = @())
+    $pattern = "^$([regex]::Escape((Get-NewsBaseSlug $Article['headline'])))(-\d+)?$"
+    return @($Items | Where-Object {
+            $_ -is [System.Collections.IDictionary] -and $_['outlet'] -is [System.Collections.IDictionary] -and
+            [string] $_['outlet']['slug'] -ceq [string] $Article['outlet'] -and [string] $_['slug'] -cmatch $pattern
+        })
+}
+
+function Test-NewsSeedMark {
+    <#
+    .SYNOPSIS
+        Whether a STAFF item carries Seed-DemoNews.ps1's mark for this pack article: externalSource
+        'pulse-demo-news' and an externalRef that starts with the pack key and a slash. Only the staff reads carry
+        these fields; the staff page never sets them, so an article a person wrote under a pack headline has none.
+    #>
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Article, [AllowNull()] [object] $StaffItem)
+    return ($StaffItem -is [System.Collections.IDictionary] -and [string] $StaffItem['externalSource'] -ceq 'pulse-demo-news' -and
+        ([string] $StaffItem['externalRef']).StartsWith("$($Article['key'])/", [System.StringComparison]::Ordinal))
+}
+
+function Test-NewsChannel {
+    <#
+    .SYNOPSIS
+        Check 12: the news channel is on, the pack's outlets are there, its articles are published AND are the
+        seed's own (the staff read shows the seed's mark, so a person's article under a pack headline does not
+        count), each outlet's page leads with its one featured article (chosen as the page chooses it, so it
+        holds with the scenario clock stopped) and the lead's list row carries its breaking text (what the page
+        draws its banner from), the corrected, updated and breaking articles read as the pack says, and the
+        retracted one answers a retraction notice. Read-only: every request is a GET.
+    #>
+    param([string] $BaseUrl, [string] $Token, [string] $PackPath)
+    $seedHint = 'Run Seed-DemoNews.ps1'
+
+    $settings = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/exercise-settings' -Token $Token
+    $channel = if ($settings.Status -eq 200 -and $settings.Json -is [System.Collections.IDictionary]) {
+        @(Get-JsonList $settings.Json['channels'] | Where-Object { $_ -is [System.Collections.IDictionary] -and [string] $_['id'] -ceq 'news' }) | Select-Object -First 1
+    }
+    if (-not $channel) { Add-ReadyResult 12 'News channel' FAIL "expected news enabled for participants; GET /api/staff/exercise-settings answered $($settings.Status) without a news channel entry" }
+    elseif ($channel['enabled'] -eq $true) { Add-ReadyResult 12 'News channel' PASS 'expected news enabled for participants; got enabled' }
+    else { Add-ReadyResult 12 'News channel' FAIL 'expected news enabled for participants; got DISABLED: participants see no News and every news page answers 404. A PLANNER turns it on: sign in at /staff/login as a planner, Exercise Settings, Channels, tick News, Save (a controller gets 403)' }
+
+    $pack = $null
+    try {
+        if (-not $PackPath -or -not (Test-Path -LiteralPath $PackPath -PathType Leaf)) { throw "no file at '$PackPath'" }
+        try { $pack = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $PackPath -Raw -ErrorAction Stop) -AsHashtable -NoEnumerate -ErrorAction Stop } catch { throw "'$PackPath' is not valid JSON" }
+        if ($pack -isnot [System.Collections.IDictionary]) { throw "'$PackPath' is not a news pack (not a JSON object)" }
+    }
+    catch { Add-ReadyResult 12 'News pack' FAIL "expected a readable news pack; $(Get-PrintableText $_.Exception.Message -Max 200). The outlet and article checks did not run"; return }
+    $packOutlets = @(Get-JsonList $pack['outlets'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+    $articles = @(Get-JsonList $pack['articles'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+
+    # Outlets, as staff (the list holds disabled ones too).
+    $outletRead = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/outlets/staff?channel=news' -Token $Token
+    $expectedOutlets = "expected $($packOutlets.Count) pack outlet(s) present and enabled ($(($packOutlets | ForEach-Object { $_['slug'] }) -join ', '))"
+    if ($outletRead.Status -ne 200) { Add-ReadyResult 12 'News outlets' FAIL "$expectedOutlets; GET /api/outlets/staff answered $($outletRead.Status). The article checks did not run"; return }
+    $liveOutlets = @(Get-JsonList $outletRead.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+    $usable = @()
+    $problems = @()
+    foreach ($outlet in $packOutlets) {
+        $live = $liveOutlets | Where-Object { [string] $_['slug'] -ceq [string] $outlet['slug'] } | Select-Object -First 1
+        if (-not $live) { $problems += "$($outlet['slug']) is missing" }
+        elseif ($live['enabled'] -ne $true) { $problems += "$($outlet['slug']) is disabled" }
+        else { $usable += [string] $outlet['slug'] }
+    }
+    if ($problems.Count) { Add-ReadyResult 12 'News outlets' FAIL "$expectedOutlets; $($problems -join '; '). $seedHint" }
+    else { Add-ReadyResult 12 'News outlets' PASS "$expectedOutlets; got all $($usable.Count)" }
+
+    # The participant lists, one page per outlet, featured first (what the outlet's home page reads).
+    $listed = @{}
+    $more = $false
+    foreach ($slug in $usable) {
+        $list = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content?outlet=$slug&featured=true&limit=50" -Token $Token
+        $listed[$slug] = @()
+        if ($list.Status -eq 200 -and $list.Json -is [System.Collections.IDictionary]) {
+            $listed[$slug] = @(Get-JsonList $list.Json['items'] | Where-Object { $_ -is [System.Collections.IDictionary] })
+            if ($list.Json['nextCursor']) { $more = $true }
+        }
+    }
+    $everything = @($listed.Values | ForEach-Object { $_ })
+    $wanted = @($articles | Where-Object { $_['retract'] -ne $true })
+    $expectedArticles = "expected at least $($wanted.Count) published pack article(s), each the seed's own"
+
+    # The staff list: only it carries the seed's mark (externalSource / externalRef). A participant row is the
+    # seed's article only when the staff item with the same id has the mark for that pack key. The list answers
+    # at most 200 items and has no cursor; past that, an item it did not hold is read by its id.
+    $staffRead = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=news&limit=200' -Token $Token
+    if ($staffRead.Status -ne 200) { Add-ReadyResult 12 'News articles' FAIL "$expectedArticles; GET /api/content-items answered $($staffRead.Status), so the seed's mark could not be read. The lead, detail and retraction checks did not run"; return }
+    $staffById = @{}
+    $staffItems = @(Get-JsonList $staffRead.Json | Where-Object { $_ -is [System.Collections.IDictionary] })
+    foreach ($item in $staffItems) { $staffById[[string] $item['id']] = $item }
+    $staffCapped = $staffItems.Count -ge 200
+    $staffOf = {
+        param([string] $Id)
+        if ($staffById.ContainsKey($Id)) { return $staffById[$Id] }
+        if (-not $staffCapped -or $Id -notmatch '^[0-9a-fA-F-]{36}$') { return $null }
+        $one = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/content-items/$Id" -Token $Token
+        if ($one.Status -eq 200 -and $one.Json -is [System.Collections.IDictionary]) { $staffById[$Id] = $one.Json; return $one.Json }
+        return $null
+    }
+
+    $found = @{}
+    $missing = @()
+    $foreign = @()
+    foreach ($article in $wanted) {
+        $hits = @(Find-NewsItem -Article $article -Items $everything)
+        $own = @($hits | Where-Object { Test-NewsSeedMark -Article $article -StaffItem (& $staffOf ([string] $_['id'])) })
+        if ($own.Count -ge 1) { $found[[string] $article['key']] = $own[0] }
+        elseif ($hits.Count -ge 1) { $foreign += "$($article['key']) ('$(Get-PrintableText $hits[0]['slug'] -Max 80)')" }
+        else { $missing += [string] $article['key'] }
+    }
+    $problems = @()
+    if ($missing.Count) { $problems += "not published: $($missing -join ', ')" }
+    if ($foreign.Count) { $problems += "published under the pack's headline but NOT the seed's own (no seed mark: a person wrote it): $($foreign -join ', ')" }
+    if ($problems.Count -eq 0) { Add-ReadyResult 12 'News articles' PASS "$expectedArticles; got $($found.Count), each with the seed's mark ($($everything.Count) published in all across the pack's outlets)" }
+    elseif ($foreign.Count) { Add-ReadyResult 12 'News articles' FAIL "$expectedArticles; got $($found.Count): $($problems -join '; '). Clear the news (Clear-DemoContent.ps1) and run Seed-DemoNews.ps1, or rename that article in /staff/content and run Seed-DemoNews.ps1" }
+    elseif ($more) { Add-ReadyResult 12 'News articles' WARN "$expectedArticles; found $($found.Count) on the first page of 50, and the outlets hold more than one page, so $($missing -join ', ') may be further down. Clear the news (Clear-DemoContent.ps1) and seed again" }
+    else { Add-ReadyResult 12 'News articles' FAIL "$expectedArticles; got $($found.Count): $($problems -join '; '). $seedHint" }
+
+    # The lead of EACH outlet's page, chosen the way the page chooses it (news/home/homeModel.ts selectHomeContent,
+    # fed by OutletHomeContainer's plain list read): the rows newest first, as GET ...?outlet= answers them (the
+    # server breaks a tie in time by id), and the lead is the first row marked featured, else the first row. The
+    # pack features one article per outlet, so that article must be the lead whether or not the scenario clock
+    # ran during the seed. The lead must be the seed's own (its mark, from the staff read). A lead with breaking
+    # text in the pack must carry that text on this list row, which is what the page draws its banner from
+    # (ChannelContentSummaryDto.payload, the participant projection), and on its article read.
+    $expectedLeads = @()
+    $goodLeads = @()
+    $badLeads = @()
+    $unfixed = @()
+    foreach ($slug in $usable) {
+        $featuredHere = @($articles | Where-Object { [string] $_['outlet'] -ceq $slug -and $null -ne $_['featuredRank'] -and $_['retract'] -ne $true })
+        if ($featuredHere.Count -ne 1) {
+            if (@($articles | Where-Object { [string] $_['outlet'] -ceq $slug -and $_['retract'] -ne $true }).Count) { $unfixed += "$slug ($($featuredHere.Count) featured in the pack)" }
+            continue
+        }
+        $lead = $featuredHere[0]
+        $key = [string] $lead['key']
+        $expectedLeads += "${slug}: $key"
+        $homeRead = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content?outlet=$slug" -Token $Token
+        $rows = if ($homeRead.Status -eq 200 -and $homeRead.Json -is [System.Collections.IDictionary]) { @(Get-JsonList $homeRead.Json['items'] | Where-Object { $_ -is [System.Collections.IDictionary] }) } else { @() }
+        if ($homeRead.Status -ne 200) { $badLeads += "${slug}: the list answered $($homeRead.Status)"; continue }
+        if ($rows.Count -eq 0) { $badLeads += "${slug}: the list is empty"; continue }
+        $shown = @($rows | Where-Object { $_['featured'] -eq $true }) | Select-Object -First 1
+        if (-not $shown) { $shown = $rows[0] }
+        if (@(Find-NewsItem -Article $lead -Items @($shown)).Count -ne 1) {
+            $why = if ($shown['featured'] -eq $true) { 'another featured story is newer, or sorts first at the same time: unfeature it in /staff/content' } else { "no story on the first page is featured: $key is not featured, or not published" }
+            $badLeads += "${slug}: leads with '$(Get-PrintableText $shown['slug'] -Max 80)', not $key ($why)"
+            continue
+        }
+        if (-not (Test-NewsSeedMark -Article $lead -StaffItem (& $staffOf ([string] $shown['id'])))) {
+            $badLeads += "${slug}: leads with '$(Get-PrintableText $shown['slug'] -Max 80)', which is not the seed's $key (no seed mark: a person wrote it under the same headline)"
+            continue
+        }
+        $breaking = if ($lead['payload'] -is [System.Collections.IDictionary] -and $lead['payload']['breaking'] -is [System.Collections.IDictionary]) { [string] $lead['payload']['breaking']['text'] } else { '' }
+        if ($breaking) {
+            $rowPayload = $shown['payload']
+            $rowText = if ($rowPayload -is [System.Collections.IDictionary] -and $rowPayload['breaking'] -is [System.Collections.IDictionary]) { [string] $rowPayload['breaking']['text'] } else { '' }
+            if ($rowText -cne $breaking) { $badLeads += "${slug}: its lead $key has no (or another) breaking text on the list row the page reads, so the page shows no (or another) banner"; continue }
+            $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content/$slug/$([string] $shown['slug'])" -Token $Token
+            $payload = if ($read.Json -is [System.Collections.IDictionary]) { $read.Json['payload'] } else { $null }
+            $text = if ($payload -is [System.Collections.IDictionary] -and $payload['breaking'] -is [System.Collections.IDictionary]) { [string] $payload['breaking']['text'] } else { '' }
+            if ($read.Status -ne 200 -or $text -cne $breaking) { $badLeads += "${slug}: its lead $key has no (or another) breaking text on its article read ($($read.Status))"; continue }
+            $goodLeads += "$slug leads with $key, with its breaking text on the page's row and on the article"
+        }
+        else { $goodLeads += "$slug leads with $key" }
+    }
+    if ($expectedLeads.Count -or $unfixed.Count) {
+        $expectedLead = "expected each outlet's page to lead with its one featured pack article ($($expectedLeads -join '; '))"
+        if ($badLeads.Count) { Add-ReadyResult 12 'News lead' FAIL "$expectedLead; $($badLeads -join '; '). $seedHint" }
+        elseif ($unfixed.Count) { Add-ReadyResult 12 'News lead' WARN "$expectedLead; the pack does not fix the lead of $($unfixed -join ', '): feature exactly one article per outlet, or that page's lead depends on publish time (one instant for every article while the clock is stopped)" }
+        else { Add-ReadyResult 12 'News lead' PASS "$expectedLead; got $($goodLeads -join '; ')" }
+    }
+
+    # The participant article read: the correction, the update and the breaking text.
+    $special = @($wanted | Where-Object { $_['revision'] -is [System.Collections.IDictionary] -and [string] $_['revision']['kind'] -cin 'update', 'correction' -or ($_['payload'] -is [System.Collections.IDictionary] -and $_['payload']['breaking'] -is [System.Collections.IDictionary]) })
+    if ($special.Count) {
+        $good = @()
+        $bad = @()
+        foreach ($article in $special) {
+            $key = [string] $article['key']
+            $item = $found[$key]
+            if (-not $item) { $bad += "$key is not published as the seed's own"; continue }
+            $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content/$([string] $article['outlet'])/$([string] $item['slug'])" -Token $Token
+            if ($read.Status -ne 200 -or $read.Json -isnot [System.Collections.IDictionary]) { $bad += "$key answered $($read.Status)"; continue }
+            if ($article['revision'] -is [System.Collections.IDictionary] -and [string] $article['revision']['kind'] -cin 'update', 'correction') {
+                $kind = [string] $article['revision']['kind']
+                $has = @(Get-JsonList $read.Json['revisions'] | Where-Object { $_ -is [System.Collections.IDictionary] -and [string] $_['kind'] -ceq $kind }).Count -gt 0
+                if (-not $has) { $bad += "$key shows no $kind"; continue }
+                if (-not $read.Json['updatedScenarioTime']) { $bad += "$key has no Updated time"; continue }
+                $good += "$key $kind"
+            }
+            if ($article['payload'] -is [System.Collections.IDictionary] -and $article['payload']['breaking'] -is [System.Collections.IDictionary]) {
+                $payload = $read.Json['payload']
+                $text = if ($payload -is [System.Collections.IDictionary] -and $payload['breaking'] -is [System.Collections.IDictionary]) { [string] $payload['breaking']['text'] } else { '' }
+                if ($text -cne [string] $article['payload']['breaking']['text']) { $bad += "$key has no (or another) breaking text"; continue }
+                $good += "$key breaking"
+            }
+        }
+        $expectedDetail = "expected the pack's correction, update and breaking text on the participant read ($(($special | ForEach-Object { $_['key'] }) -join ', '))"
+        if ($bad.Count) { Add-ReadyResult 12 'News article details' FAIL "$expectedDetail; $($bad -join '; '). $seedHint" }
+        else { Add-ReadyResult 12 'News article details' PASS "$expectedDetail; got $($good -join ', ')" }
+    }
+
+    # The retracted article: its slug comes from the staff list (a participant list never holds it), where it
+    # must carry the seed's mark; the proof is the participant read, which must answer the notice and nothing of
+    # the story.
+    $retracted = @($articles | Where-Object { $_['retract'] -eq $true })
+    if ($retracted.Count) {
+        $staff = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?channel=news&status=retracted&limit=200' -Token $Token
+        $staffItems = if ($staff.Status -eq 200) { @(Get-JsonList $staff.Json | Where-Object { $_ -is [System.Collections.IDictionary] }) } else { @() }
+        $good = @()
+        $bad = @()
+        foreach ($article in $retracted) {
+            $key = [string] $article['key']
+            $item = @(Find-NewsItem -Article $article -Items $staffItems | Where-Object { Test-NewsSeedMark -Article $article -StaffItem $_ }) | Select-Object -First 1
+            if (-not $item) { $bad += "$key is not retracted (or not seeded: no retracted item carries the seed's mark for it)"; continue }
+            $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path "/api/channels/news/content/$([string] $article['outlet'])/$([string] $item['slug'])" -Token $Token
+            $state = if ($read.Json -is [System.Collections.IDictionary]) { [string] $read.Json['state'] } else { '' }
+            if ($read.Status -eq 200 -and $state -ceq 'retracted' -and -not $read.Json.Contains('headline')) { $good += $key }
+            else { $bad += "$key answered $($read.Status) $(Get-PrintableText $state -Max 20)" }
+        }
+        $expectedNotice = "expected a retraction notice, without the story, for $(($retracted | ForEach-Object { $_['key'] }) -join ', ')"
+        if ($bad.Count) { Add-ReadyResult 12 'News retraction' FAIL "$expectedNotice; $($bad -join '; '). $seedHint" }
+        else { Add-ReadyResult 12 'News retraction' PASS "$expectedNotice; got state retracted for $($good -join ', ')" }
+    }
+}
+
 function Invoke-ReadyStep {
     <# Runs one check; a thrown error (no answer from the API) becomes that check's FAIL, and the run goes on. #>
     param([string] $Number, [string] $Name, [scriptblock] $Body)
@@ -710,6 +995,8 @@ function Invoke-DemoReadyCheck {
         [string] $SiteUrl,
         [Parameter(Mandatory)] [string] $StaffUsername,
         [string] $PackPath,
+        [string] $NewsPackPath,
+        [switch] $SkipNews,
         [switch] $Json,
         [string] $JsonPath,
         [switch] $AllowLiveProvider,
@@ -765,6 +1052,8 @@ function Invoke-DemoReadyCheck {
             Invoke-ReadyStep 8 'Media' { Test-Media -BaseUrl $baseUrl -Feed $feed -Pack $pack }
             Invoke-ReadyStep 9 'Scenario clock' { Test-ScenarioWindow -Found $found -TierState $tierState }
             Invoke-ReadyStep 10 'Wave 3/4 routes' { Test-NewRoutes -BaseUrl $baseUrl -Token $token -PinnedStatus ([int] $pinnedStatus) -Found $found }
+            if ($SkipNews) { Add-ReadyResult 12 'News channel' SKIP 'expected news enabled and seeded; not checked (-SkipNews)' }
+            else { Invoke-ReadyStep 12 'News channel' { Test-NewsChannel -BaseUrl $baseUrl -Token $token -PackPath $NewsPackPath } }
         }
     }
     catch { Add-ReadyResult 0 'Sign-in' FAIL $_.Exception.Message }
@@ -792,6 +1081,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 $runArguments = @{
     ExerciseId = $ExerciseId; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; PackPath = $PackPath
+    NewsPackPath = $NewsPackPath; SkipNews = $SkipNews
     Json = $Json; JsonPath = $JsonPath; AllowLiveProvider = $AllowLiveProvider
     Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName
 }

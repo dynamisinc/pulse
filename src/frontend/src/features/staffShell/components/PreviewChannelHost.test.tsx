@@ -17,7 +17,7 @@
  *
  * The REAL channel, end to end, is `PreviewAsParticipant.channel.test.tsx`.
  */
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -89,7 +89,14 @@ vi.mock('@/features/social', () => ({
   SocialChannel: ChannelProbe,
 }))
 
+// Unmount FIRST, reset SECOND. Vitest runs afterEach hooks in reverse registration order, so
+// without the explicit cleanup() this reset ran before Testing Library's own cleanup. A test
+// that ends right after `findBy*` can still have the probe's first-mount passive effect
+// pending (findBy resolves on the DOM commit, not on the effects flush); the reset dropped
+// the mute, and the unmount then flushed that effect UNMUTED, leaking a participant `view`
+// into the next test's buffer. Unmounting while the mute is still held keeps it silenced.
 afterEach(() => {
+  cleanup()
   resetTelemetryBuffer()
 })
 

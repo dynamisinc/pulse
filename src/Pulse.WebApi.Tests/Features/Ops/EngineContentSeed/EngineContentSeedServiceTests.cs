@@ -165,6 +165,75 @@ public sealed class EngineContentSeedServiceTests
     }
 
     [RequiresDockerFact]
+    public async Task Seed_CastsAStaffPersonaSwitchedOn_AndLeavesABoundPersonaOut()
+    {
+        // persona-management 07 (#971): the cast and the starter storyline hold every castable, unarchived, unbound
+        // persona in the exercise — a staff-created agency switched on joins both; the PIO's bound @KestrelCoEM is
+        // left out (a human-voiced persona is never also voiced by the engine). The catalog counts do not move.
+        var hostname = UniqueHostname();
+        var exerciseId = await InsertExerciseAsync(hostname);
+        var registry = new ReactionLoopRegistry();
+        var staffAgency = Guid.NewGuid();
+        var kestrel = Guid.NewGuid();
+
+        await using (var seed = _fixture.CreateContext())
+        {
+            seed.Personas.Add(new Persona
+            {
+                Id = staffAgency,
+                ExerciseId = exerciseId,
+                DisplayName = "Kestrel Water Authority",
+                Handle = "KestrelWater",
+                Kind = "org",
+                Verified = true,
+                PersonaType = "agency",
+                AudienceBand = "large",
+                AudienceMagnitude = 220500,
+                JoinedAt = Persona.DefaultJoinedAt,
+                Castable = true,
+            });
+            seed.Personas.Add(new Persona
+            {
+                Id = kestrel,
+                ExerciseId = exerciseId,
+                DisplayName = "Kestrel County EM",
+                Handle = "KestrelCoEM",
+                Kind = "org",
+                Verified = true,
+                PersonaType = "agency",
+                AudienceBand = "mid",
+                AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude("mid", "KestrelCoEM"),
+                JoinedAt = PersonaCastSeeder.DeriveJoinedAt("agency", "KestrelCoEM"),
+                Castable = true,
+            });
+            seed.Accounts.Add(new Account
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = exerciseId,
+                Username = $"pio-{Guid.NewGuid():N}",
+                DisplayName = "PIO",
+                CreatedAt = DateTimeOffset.UtcNow,
+                Enrollment = new Enrollment { Id = Guid.NewGuid(), ExerciseId = exerciseId, Role = "pio", PersonaId = kestrel },
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = _fixture.CreateContext();
+        var result = await BuildService(db, registry, new EngineAutonomyRegistry())
+            .SeedAsync(new EngineContentSeedRequest { Hostname = hostname }, ConfiguredSecret);
+
+        result.PersonasCreated.Should().Be(8, "the staff persona is not a catalog row");
+        result.PersonasReused.Should().Be(1);
+
+        var registration = registry.Active.Single(r => r.ExerciseId == exerciseId);
+        registration.PersonasByHandle.Should().ContainKey("KestrelWater");
+        registration.PersonasByHandle["KestrelWater"].InstanceId.Should().Be(staffAgency);
+        registration.PersonasByHandle.Keys.Should().NotContain("KestrelCoEM", "the PIO posts as it");
+        registration.Storylines.Single().ParticipatingPersonas.Should().Contain("KestrelWater")
+            .And.NotContain("KestrelCoEM");
+    }
+
+    [RequiresDockerFact]
     public async Task Seed_RegistrationAutonomy_IsTheSharedRegistryInstance_NotADetachedOne()
     {
         var hostname = UniqueHostname();
@@ -314,13 +383,13 @@ public sealed class EngineContentSeedServiceTests
     }
 
     [RequiresDockerFact]
-    public async Task Seed_OverAnUnmigratedLookingCast_ReportsBackfillAndGateClosure_InTheResponseAndTheAuditEvent()
+    public async Task Seed_OverAnUnmigratedLookingCast_ReportsTheBackfill_AndKeepsAStaffOnLookalikeInTheCast()
     {
-        // S-B: the two mutations the seeder may make to EXISTING rows must be visible in the seed's own
-        // output. Before this, a re-seed that rewrote five columns on six rows reported a flat "6 reused" —
-        // which is exactly why CR-001 (the inverted SOC-052 join dates) went unnoticed for a whole review
-        // cycle. Here: one row carrying only the schema defaults (backfill) and one wrongly-castable
-        // impersonator row (gate closure).
+        // S-B: the mutations the seeder may make to EXISTING rows must be visible in the seed's own output.
+        // Before this, a re-seed that rewrote five columns on six rows reported a flat "6 reused" — which is
+        // exactly why CR-001 (the inverted SOC-052 join dates) went unnoticed for a whole review cycle. Here: one
+        // row carrying only the schema defaults (backfill) and the impersonator row a staff user switched INTO the
+        // AI cast (#971: the staff choice wins, so the re-seed keeps it on and casts it; no gate is closed).
         var hostname = UniqueHostname();
         var exerciseId = await InsertExerciseAsync(hostname);
         var registry = new ReactionLoopRegistry();
@@ -352,7 +421,7 @@ public sealed class EngineContentSeedServiceTests
                 AudienceBand = "nano",
                 AudienceMagnitude = PersonaCastSeeder.DeriveAudienceMagnitude("nano", "FairhavenWaterUpd"),
                 JoinedAt = PersonaCastSeeder.DeriveJoinedAt("bad-actor", "FairhavenWaterUpd"),
-                Castable = true, // the intermediate build's column default — a wrongly-open gate
+                Castable = true, // switched on by a staff user (#971)
             });
             await seed.SaveChangesAsync();
         }
@@ -366,12 +435,16 @@ public sealed class EngineContentSeedServiceTests
         result.PersonasBackfilled.Should().Be(
             1, "the row carrying only the schema defaults was rewritten — reported, never silent (S-B)");
         result.PersonasCastableClosed.Should().Be(
-            1, "closing an existing row's engine-casting gate changes what the engine may do; it is reported");
+            0, "the seeder no longer closes an existing row's gate (#971); the count stays on the wire as 0");
+        registry.Active.Single(r => r.ExerciseId == exerciseId).PersonasByHandle.Keys.Should().Contain(
+            "FairhavenWaterUpd", "a staff user's 'on' survives the re-seed and the engine may voice it");
+        registry.Active.Single(r => r.ExerciseId == exerciseId).Storylines.Single().ParticipatingPersonas.Should().Contain(
+            "FairhavenWaterUpd");
 
         // The operator-facing response carries the counts AND says so in plain language.
         var response = EngineContentSeedResponseDto.From(result);
         response.PersonasBackfilled.Should().Be(1);
-        response.PersonasCastableClosed.Should().Be(1);
+        response.PersonasCastableClosed.Should().Be(0);
         response.Note.Should().Contain(
             "MODIFIED EXISTING ROWS", "an operator reading the response should not have to diff counts to notice");
 
@@ -383,9 +456,12 @@ public sealed class EngineContentSeedServiceTests
 
         using var payload = JsonDocument.Parse(evt.Payload!);
         payload.RootElement.GetProperty("personasBackfilled").GetInt32().Should().Be(1);
-        payload.RootElement.GetProperty("personasCastableClosed").GetInt32().Should().Be(1);
+        payload.RootElement.GetProperty("personasCastableClosed").GetInt32().Should().Be(0);
         payload.RootElement.GetProperty("personasReused").GetInt32().Should().Be(
-            2, "the backfilled/closed counts are SUBSETS of reused, not additions to it");
+            2, "the backfilled count is a SUBSET of reused, not an addition to it");
+
+        (await verify.Personas.IgnoreQueryFilters().SingleAsync(p => p.ExerciseId == exerciseId && p.Handle == "FairhavenWaterUpd"))
+            .Castable.Should().BeTrue("the seeder never writes an existing row's castable column");
     }
 
     [RequiresDockerFact]

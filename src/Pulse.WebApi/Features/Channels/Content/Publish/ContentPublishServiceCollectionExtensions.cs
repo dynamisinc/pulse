@@ -29,6 +29,7 @@ public static class ContentPublishServiceCollectionExtensions
         services.TryAddSingleton<ISanitizerProfileRegistry, SanitizerProfileRegistry>();
         services.TryAddSingleton<IContentPermalinks>(ContentPermalinks.Instance);
         services.TryAddScoped<ContentProjector>();
+        services.TryAddScoped<ContentPublishNotes>(); // observer notes surfaced on the change's result (weather 04 M-2)
         services.TryAddScoped<IContentPublishService, ContentPublishService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ContentKindStartupCheck>());
         return services;

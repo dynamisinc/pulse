@@ -32,6 +32,12 @@ using Pulse.WebApi.Features.Social.Engagement;
 /// <b>Batched (no N+1).</b> One query for media items with their assets and posters, one signer call, one
 /// query for reply parents with their authors (skipped when no post is a reply), and one engagement read.
 /// </para>
+/// <para>
+/// <b>Link cards (channels-foundation story 18, Gate-1 M-2).</b> When an <see cref="IPostLinkPreviewReader"/> is
+/// registered, a post that shares a live in-sim content item carries its card. The reader owns the rules (same exercise,
+/// published, enabled channel, participant permalink only). A reader failure is logged and the posts are served without
+/// cards: a card never fails a read.
+/// </para>
 /// </remarks>
 public sealed partial class ParticipantPostProjector : IParticipantPostProjector
 {
@@ -41,6 +47,7 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
     private readonly IMediaUrlSigner _mediaUrlSigner;
     private readonly ILogger<ParticipantPostProjector> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly IPostLinkPreviewReader? _linkPreviews;
 
     /// <summary>Creates the projector over the scoped persistence context and its read seams.</summary>
     /// <param name="dbContext">The request-scoped context whose global filter confines every lookup (COR-001).</param>
@@ -52,13 +59,17 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
     /// The server wall clock for <c>viewer.editableForSeconds</c> (demo-feedback story 19); optional, the system clock
     /// when absent.
     /// </param>
+    /// <param name="linkPreviews">
+    /// The link cards of posts that share in-sim content (story 18); optional, no cards when absent.
+    /// </param>
     public ParticipantPostProjector(
         PulseDbContext dbContext,
         IExerciseContext exerciseContext,
         IPostEngagementReader engagementReader,
         IMediaUrlSigner mediaUrlSigner,
         ILogger<ParticipantPostProjector>? logger = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IPostLinkPreviewReader? linkPreviews = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -71,6 +82,7 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
         _mediaUrlSigner = mediaUrlSigner;
         _logger = logger ?? NullLogger<ParticipantPostProjector>.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _linkPreviews = linkPreviews;
     }
 
     /// <inheritdoc />
@@ -107,13 +119,49 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
         var engagement = await _engagementReader.GetAsync(postIds, viewerPersonaId, cancellationToken);
 
         var mediaByPost = media.ToLookup(row => row.PostId);
+        var linkPreviews = await LoadLinkPreviewsAsync(postIds, cancellationToken);
 
         // One wall-clock read per projection, shared by every post's editableForSeconds (story 19).
         var utcNow = _timeProvider.GetUtcNow();
 
         return posts
-            .Select(post => Project(post, mediaByPost[post.Id], urls, signingFailed, replyParents, engagement, viewerPersonaId, utcNow))
+            .Select(post => WithCard(
+                Project(post, mediaByPost[post.Id], urls, signingFailed, replyParents, engagement, viewerPersonaId, utcNow),
+                linkPreviews.GetValueOrDefault(post.Id)))
             .ToArray();
+    }
+
+    /// <summary>The projected post with its link card, or as it is when it has none.</summary>
+    private static ParticipantPostDto WithCard(ParticipantPostDto projected, ParticipantLinkPreviewDto? card) =>
+        card is null ? projected : projected.WithLinkPreview(card);
+
+    /// <summary>
+    /// The link cards of the posts that share live in-sim content (story 18, Gate-1 M-2), or none when no reader is
+    /// registered or it fails. A failure is logged and swallowed: a card never fails a read.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, ParticipantLinkPreviewDto>> LoadLinkPreviewsAsync(
+        Guid[] postIds, CancellationToken cancellationToken)
+    {
+        if (_linkPreviews is null)
+        {
+            return new Dictionary<Guid, ParticipantLinkPreviewDto>();
+        }
+
+        try
+        {
+            return await _linkPreviews.GetForPostsAsync(postIds, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // A link card must never fail a participant read.
+        catch (Exception ex)
+        {
+            LogLinkPreviewsFailed(ex, postIds.Length);
+            return new Dictionary<Guid, ParticipantLinkPreviewDto>();
+        }
+#pragma warning restore CA1031
     }
 
     /// <summary>
@@ -327,6 +375,12 @@ public sealed partial class ParticipantPostProjector : IParticipantPostProjector
         Level = LogLevel.Warning,
         Message = "Signing {AssetCount} media asset(s) failed; the posts are served without their media.")]
     private partial void LogSigningFailed(Exception exception, int assetCount);
+
+    [LoggerMessage(
+        EventId = 4,
+        Level = LogLevel.Warning,
+        Message = "Reading the link cards of {PostCount} post(s) failed; the posts are served without cards.")]
+    private partial void LogLinkPreviewsFailed(Exception exception, int postCount);
 
     /// <summary>One media item with its asset and effective poster.</summary>
     private sealed record MediaRow(Guid PostId, int Order, string Alt, MediaAsset Asset, MediaAsset? Poster);

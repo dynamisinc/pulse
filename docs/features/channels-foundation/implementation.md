@@ -64,7 +64,9 @@ and the alert `scenarioTime`), rendered with `formatScenarioTime` / `useScenario
 { "id": "guid", "channelId": "news", "kind": "article", "outlet": { /* OutletRefDto */ }, "slug": "emergency-call-delays",
   "permalink": "/news/newsline-7/emergency-call-delays", "state": "published",
   "headline": "…", "dek": "…|null", "kicker": "…|null", "category": "…|null", "hero": { /* ContentMediaDto */ } | null,
-  "publishedScenarioTime": "2026-…", "updatedScenarioTime": "…|null", "featured": false }
+  "publishedScenarioTime": "2026-…", "updatedScenarioTime": "…|null", "featured": false,
+  "payload": { /* the kind's ProjectPayload output; {} when no descriptor; always present, never null */ } }
+// Amended 2026-12-14: `payload` added so list rows (and the ContentPublished frame) can carry a kind's participant-safe payload, e.g. the news breaking banner.
 
 // ChannelContentDto — GET permalink; extends Summary
 { /* …Summary fields… */ "byline": { "name": "Staff", "personaId": "guid|null" } | null, "bodyHtml": "<sanitized>",
@@ -124,7 +126,7 @@ Added as **default-interface no-op methods** on `IFeedBroadcaster` (story 02), i
 | Event | Payload | When |
 |---|---|---|
 | `ContentPublished` | `ChannelContentSummaryDto` | item becomes `published` (publish-now, scheduled runner, restore) |
-| `ContentRevised` | `{ id, channelId, permalink, updatedScenarioTime, revisions[], headline, dek }` (no body; client refetches the item) | `update` / `correction` / `silent_rewrite` |
+| `ContentRevised` | `{ id, channelId, permalink, updatedScenarioTime, revisions[], headline, dek, payload }` (no body; client refetches the item; `payload` is the kind's `ProjectPayload` output after the revise, `{}` when no descriptor, always present, never null. *Amended 2026-12-14: added so the revise frame can carry a kind's participant-safe payload, e.g. the news breaking banner.*) | `update` / `correction` / `silent_rewrite` |
 | `ContentRetracted` | `{ id, channelId, permalink, retractedScenarioTime }` | retract (and soft delete of a published item) |
 | `AlertsChanged` | `{ alerts: AlertDto[] }` (the full active set, so late/reconnecting clients converge) | alert raised, cleared, expired |
 `ScenarioClockChanged` is unchanged and remains the only time source.
@@ -133,12 +135,14 @@ Added as **default-interface no-op methods** on `IFeedBroadcaster` (story 02), i
 | `eventType` | Emitter | `target` | Notes |
 |---|---|---|---|
 | `article_view` | client (story 15) | `{ entityType: 'content_item', entityId }` | existing vocabulary entry; used for **all** content kinds, `payload.kind` distinguishes. Session-level, labeled so in E10 (NWS-030). |
-| `content_dwell` | client | same | best-effort; `payload.seconds` |
+| `content_dwell` | client | same | best-effort; `payload.seconds` = TOTAL visible time, accumulated across every hide/show for the life of the mount, ONE event at unmount or `pagehide` (a bfcache restore starts a fresh accumulation); a hard close loses it (accepted; no `keepalive`). |
 | `content_share` | server (share-out to Pulse, story 18 path) | same | |
 | `content_published` | server (story 04) | same | every publish; `origin` + `injectId` carried; `actor.actingHumanId` is the human. For kind `release` by a participant the event is the existing **`press_release`** instead (never both). |
 | `content_revised` / `content_retracted` | server | same | `payload.revisionKind` |
 | `alert_issued` / `alert_cleared` | server (story 10) | `{ entityType: 'alert', entityId }` | |
 Emitted in the same unit of work as the state change; the client emits nothing for server-side events (no double count).
+
+**Reader attribution (story 15).** A view is session-level evidence, not proof of a person (NWS-030). A personal session sends `actor { kind: 'participant', participantId }`; a read-only (shared credential) session sends NO `participantId` — `actor { kind: 'system', sessionId }`, which the server's `TelemetryEnvelopeAuthority` restamps — and every event on it carries `payload.sessionLevel: true`. There is no other "shared screen" signal today.
 
 **FC-6b Channel vocabulary — registered once, by story 02 (news FU-7, weather FU-7, portal FU-2, press PC-5).** One additive edit to `core/telemetry/schema.ts` (`KNOWN_TELEMETRY_EVENT_TYPES`) and the
 server vocabulary constants covers every channel, so no channel story edits the shared list (the sink still accepts an unknown type, so ordering can never drop data). Names only; each channel's

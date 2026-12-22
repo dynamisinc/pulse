@@ -117,8 +117,8 @@ EXERCISE watermark the NFR-008 mutual guard is evaluated against.
 | File | Role |
 |------|------|
 | `components/ComplianceChromePanel.tsx` | The COBRA chrome editor, **mounted into `ExerciseSettingsPage`**. Self-contained: no props, own query/mutation/states. Three rules it exists to get right — NFR-008 chrome and watermark are never both off (mirrored client-side for the message; the **server** is the enforcement point and returns 400 regardless); `PUT` is a **full replace, not a patch** (`ChromeSettingsUpdate`'s every property is required, so a forgotten field is a compile error, not silent data loss); a `null` banner field means "not configured" and renders EMPTY, never pre-filled with the fallback constant. Banner *presentation* stays frozen in `features/participant-shell/ComplianceChrome.tsx` — this panel edits config only. |
-| `hooks/useChromeSettings.ts` | React Query 5 `useChromeSettings()` (query) + `useSaveChromeSettings()` (mutation, seeds the cache with the server's re-projection). Exports `CHROME_SETTINGS_QUERY_KEY`; the key carries **no exercise id** — scope is server-resolved (COR-001). |
-| `services/chromeSettingsService.ts` | The data seam. Shared axios client, one env-guarded mock flip point, fail-closed response validation, transport-agnostic `ChromeSettingsError`. Owns its client-contract types (`ChromeSettings`, `ChromeSettingsUpdate`) and the field bounds (`MAX_BANNER_TEXT_LENGTH`, `CHROME_HEX_COLOR_PATTERN`, `violatesWatermarkInvariant`) — deliberately **not** in `types.ts`. |
+| `hooks/useChromeSettings.ts` | React Query 5 `useChromeSettings()` (query) + `useSaveChromeSettings()` (mutation, seeds the cache with the server's re-projection). Re-exports `CHROME_SETTINGS_QUERY_KEY` (declared in `staffShell/chromeSettings/chromeSettingsQuery.ts`, which the staff header's marking shares, so a save updates the header at once); the key carries **no exercise id** — scope is server-resolved (COR-001). |
+| `staffShell/chromeSettings/chromeSettingsService.ts` | The data seam, moved to the staff shell in #940 so the staff header's classification marking can read the same setting without importing `planner` (which imports the staff shell). Shared axios client, one env-guarded mock flip point, fail-closed response validation, transport-agnostic `ChromeSettingsError`. Owns its client-contract types (`ChromeSettings`, `ChromeSettingsUpdate`) and the field bounds (`MAX_BANNER_TEXT_LENGTH`, `CHROME_HEX_COLOR_PATTERN`, `violatesWatermarkInvariant`) — deliberately **not** in `types.ts`. |
 
 ### Backend contract consumed
 
@@ -260,3 +260,19 @@ The identity-auth-roles story-02 primary AC names two provisioning paths (bulk i
 CSV import panel** — individual create is a backend endpoint
 (`POST /api/staff/accounts`) and is not built as a frontend form here. A future story
 can add an individual-create form following the same service/hook/panel pattern.
+
+## Story 20 / #575a — Staff section (identity-auth-roles)
+
+A **Staff** section in the page's `SECTIONS` registry: list the exercise's staff (lead marked
+with icon + the word "Lead"), add from `candidates`, change role, remove, make lead. Gated by
+`can('assignStaff')` (`core/auth/rolePermissions.ts`; planner + orgAdmin; the page itself is
+planner-only today). No routing change.
+
+| File | Role |
+|------|------|
+| `components/StaffPanel.tsx` | The section: table, add form, inline `role="alert"` errors, confirm flows (remove, make lead with the swamped-mode warning, self-removal/demotion sign-out warning). |
+| `components/StaffConfirmDialog.tsx` | `alertdialog` with initial focus on Cancel. |
+| `hooks/useStaffAssignment.ts` | `useStaffRoster` + `useStaffMutations`; every success invalidates the list (no optimistic updates). |
+| `services/staffAssignmentService.ts` | Axios calls, fail-closed list validation, `StaffAssignmentError` (status + server code). No mock adapter. |
+| `services/staffErrors.ts` | Maps 409 codes / 404 to the user-facing messages; says when to refetch. |
+| `types/staff.ts` | `StaffRole`, `StaffEnrollment`, `StaffCandidate`, `StaffRoster`. |

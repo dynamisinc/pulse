@@ -57,14 +57,17 @@ public sealed class ContentPublishSqlTests
     }
 
     private static ContentPublishService Funnel(
-        PulseDbContext db, Guid exerciseId, RecordingBroadcaster broadcaster, IContentPublishGate? gate) =>
-        new(
+        PulseDbContext db, Guid exerciseId, RecordingBroadcaster broadcaster, IContentPublishGate? gate)
+    {
+        var article = new TestKindDescriptor("article", "news", ISanitizerProfileRegistry.RichBasic);
+        return new(
             db,
             new ExerciseContext { CurrentExerciseId = exerciseId },
             broadcaster,
             new SanitizerProfileRegistry(),
-            new ContentProjector(db),
+            new ContentProjector(db, [article]),
             new ServiceCollection().BuildServiceProvider(),
-            descriptors: [new TestKindDescriptor("article", "news", ISanitizerProfileRegistry.RichBasic)],
+            descriptors: [article],
             gates: gate is null ? [] : [gate]);
+    }
 }

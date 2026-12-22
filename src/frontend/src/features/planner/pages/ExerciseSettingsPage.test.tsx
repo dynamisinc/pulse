@@ -98,7 +98,7 @@ import {
   updateExerciseSettings,
   type ExerciseSettings,
 } from '../services/exerciseSettingsService'
-import { getChromeSettings } from '../services/chromeSettingsService'
+import { getChromeSettings } from '@/features/staffShell/chromeSettings/chromeSettingsService'
 import { getPracticeMode } from '../services/practiceModeService'
 import { getReadiness } from '../services/readinessService'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
@@ -114,8 +114,8 @@ vi.mock('../services/exerciseSettingsService', async importOriginal => {
   return { ...actual, getExerciseSettings: vi.fn(), updateExerciseSettings: vi.fn() }
 })
 
-vi.mock('../services/chromeSettingsService', async importOriginal => {
-  const actual = await importOriginal<typeof import('../services/chromeSettingsService')>()
+vi.mock('@/features/staffShell/chromeSettings/chromeSettingsService', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/staffShell/chromeSettings/chromeSettingsService')>()
   return { ...actual, getChromeSettings: vi.fn(), updateChromeSettings: vi.fn() }
 })
 
@@ -156,6 +156,7 @@ const SECTIONS = [
   { id: 'chrome', nav: 'Compliance chrome', heading: 'Compliance chrome' },
   { id: 'practice', nav: 'Practice / sandbox', heading: 'Practice / sandbox' },
   { id: 'accounts', nav: 'Import participant accounts', heading: 'Import participant accounts' },
+  { id: 'personas', nav: 'Personas', heading: 'Personas' },
 ] as const
 
 /** A part-configured exercise, for the page-owned tests that need a loaded form. */
@@ -163,6 +164,7 @@ const SETTINGS: ExerciseSettings = {
   exerciseId: '6f0a1c52-9d4b-4f3a-8a01-2c7d9e5b1a44',
   name: 'Atlanta CIE 2026',
   worldName: 'Metro Atlanta',
+  participantName: 'Atlanta Coastal Exercise',
   locale: null,
   timeZone: 'America/New_York',
   scheduledStartAt: '2026-03-01T13:00:00.0000000+00:00',

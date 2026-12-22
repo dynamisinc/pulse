@@ -123,7 +123,7 @@ import {
   type ChromeSettings,
   type ChromeSettingsError,
   type ChromeSettingsUpdate,
-} from '../services/chromeSettingsService'
+} from '@/features/staffShell/chromeSettings/chromeSettingsService'
 
 // ---------------------------------------------------------------------------
 // Form model

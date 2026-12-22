@@ -122,6 +122,7 @@ import {
 } from '../confirm'
 // D5 dark operator-chrome tokens (matches `SwampedModeToggle`). Staff-only.
 import { consoleChrome as chrome } from '../../consoleChrome'
+import { darkChromeFocusScope } from '@/theme/focusRing'
 import { STAFF_TOOLSTRIP_WIDTH_PX } from '@/features/staffShell/staffShellTokens'
 import { useCanControl } from '../../access'
 
@@ -328,6 +329,7 @@ export function PausePill() {
           letterSpacing: '0.04em',
           color: isPaused ? chrome.amber : chrome.ink,
           bgcolor: chrome.card,
+          ...darkChromeFocusScope,
           border: `1px solid ${isPaused ? chrome.amber : chrome.line}`,
           borderRadius: '999px',
         }}
@@ -365,6 +367,8 @@ export function PausePill() {
           letterSpacing: '0.04em',
           color: isPaused ? chrome.amber : chrome.ink,
           bgcolor: chrome.card,
+          // Focus ring: light ground. The pill sits on the light console (steering row, tablet
+          // command band), and its ring draws outside it, so it keeps the cobalt default (#932).
           border: `1px solid ${isPaused ? chrome.amber : chrome.line}`,
           borderRadius: '999px',
           cursor: 'pointer',
@@ -424,6 +428,7 @@ export function PausePill() {
             fontFamily: "'Figtree', system-ui, sans-serif",
             color: chrome.ink,
             bgcolor: chrome.card,
+            ...darkChromeFocusScope,
             border: `1px solid ${chrome.amber}`,
             borderRadius: '6px',
           }}
@@ -471,6 +476,7 @@ export function PausePill() {
               ...(roomBelow === null ? {} : { maxHeight: `${roomBelow}px`, overflowY: 'auto' }),
               width: PAUSE_POPOVER_WIDTH_PX,
               bgcolor: chrome.card,
+              ...darkChromeFocusScope,
               border: `1px solid ${chrome.line}`,
               borderRadius: '10px',
               fontFamily: "'Figtree', system-ui, sans-serif",
