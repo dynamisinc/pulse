@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Pulse.Core.Features.Ambient.Models;
 using Pulse.Core.Features.Ambient.Services;
 using Pulse.Core.Features.EngineEval;
 using Pulse.Core.Features.Generation.Models;
@@ -128,6 +129,83 @@ public sealed class GenerateStage
         return GenerateStageResult.Dropped(lastResult, maxAttempts, lastFailingChecks);
     }
 
+    /// <summary>
+    /// The SETUP entry point (persona-management 04, #56): background-noise drafts for ONE persona's pre-exercise history.
+    /// Ambient-style, so the ambient output filter (no incident vocabulary) runs as well as the content guard and the
+    /// diversity gate. The drafts are generated in chunks of at most <see cref="SetupHistoryChunkSize"/> posts; each chunk
+    /// is one <see cref="GenerateAsync"/> call with its own everyday topic (the ambient vocabulary, rotated from
+    /// <see cref="SetupHistoryRequest.TopicOffset"/>) and the full guard / diversity rules, with at most
+    /// <see cref="SetupHistoryMaxAttempts"/> provider calls (one re-roll). A dropped chunk contributes nothing. Nothing is
+    /// saved or published; a human reviews every draft.
+    /// </summary>
+    /// <remarks>
+    /// <b>No generation-window accounting (deliberate).</b> No <see cref="GenerateStageRequest.BeforeAttempt"/> hook is set,
+    /// so setup drafts are not charged to the engine's per-exercise generation window: they are made in build / staged only
+    /// (the engine is not running), and are bounded by the caller's per-staff-user rate limit and the per-chunk attempt cap.
+    /// A provider fault propagates (the caller maps it to a readable 503).
+    /// </remarks>
+    /// <param name="request">The persona, setting, direction and count.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The accepted draft texts (raw provider text, in generation order) and how many chunks were dropped.</returns>
+    public async Task<SetupHistoryResult> GenerateSetupHistoryAsync(
+        SetupHistoryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.Count, 1);
+
+        var texts = new List<string>(request.Count);
+        var dropped = 0;
+        var chunk = 0;
+        for (var remaining = request.Count; remaining > 0; remaining -= SetupHistoryChunkSize, chunk++)
+        {
+            var size = Math.Min(SetupHistoryChunkSize, remaining);
+            var topics = AmbientTopics.Vocabulary;
+            var topic = topics[(int)((uint)(request.TopicOffset + chunk) % (uint)topics.Count)];
+
+            // One post per listed persona (PromptAssembler): the same persona is listed once per wanted post.
+            var personas = new PersonaDossier[size];
+            Array.Fill(personas, request.Persona);
+
+            var result = await GenerateAsync(
+                new GenerateStageRequest
+                {
+                    ExerciseId = request.ExerciseId,
+                    ExerciseBrief = request.SettingBrief,
+                    Storyline = new StorylineBrief
+                    {
+                        Title = AmbientTopics.SeedPhrase(topic),
+                        Expectation = string.Empty,
+                        Phase = "AMBIENT",
+                        IsAmbient = true,
+                    },
+                    Personas = personas,
+                    Tier = GenerationTier.Ambient,
+                    MaxAttempts = SetupHistoryMaxAttempts,
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            if (result.Disposition != GenerateDisposition.Accepted)
+            {
+                dropped++;
+                continue;
+            }
+
+            foreach (var post in result.Posts)
+            {
+                texts.Add(post.Text);
+            }
+        }
+
+        return new SetupHistoryResult(texts, dropped);
+    }
+
+    /// <summary>The most posts one setup-history provider call asks for.</summary>
+    public const int SetupHistoryChunkSize = 5;
+
+    /// <summary>The most provider calls one setup-history chunk makes (the first attempt and one re-roll).</summary>
+    public const int SetupHistoryMaxAttempts = 2;
+
     /// <summary>Builds the persona-handle → established-style map the conformance check reads.</summary>
     private static Dictionary<string, PersonaStyle> BuildStyleMap(IReadOnlyList<PersonaDossier> personas)
     {
@@ -198,6 +276,33 @@ public sealed record GenerateStageRequest
     /// </summary>
     public Action<int>? BeforeAttempt { get; init; }
 }
+
+/// <summary>The input to <see cref="GenerateStage.GenerateSetupHistoryAsync"/> (persona-management 04).</summary>
+public sealed record SetupHistoryRequest
+{
+    /// <summary>The exercise (COR-001).</summary>
+    public required Guid ExerciseId { get; init; }
+
+    /// <summary>The one persona whose history is drafted.</summary>
+    public required PersonaDossier Persona { get; init; }
+
+    /// <summary>
+    /// The trusted setting text: the place, the persona's own voice material and the planner's direction, already
+    /// reduced to plain single-line text by the caller.
+    /// </summary>
+    public required string SettingBrief { get; init; }
+
+    /// <summary>How many drafts are wanted (at least 1).</summary>
+    public required int Count { get; init; }
+
+    /// <summary>Where the per-chunk topic rotation starts in the ambient vocabulary.</summary>
+    public int TopicOffset { get; init; }
+}
+
+/// <summary>The output of <see cref="GenerateStage.GenerateSetupHistoryAsync"/>.</summary>
+/// <param name="Texts">The accepted draft texts, raw (the caller sanitizes).</param>
+/// <param name="DroppedChunks">How many chunks the guard, diversity or ambient checks dropped.</param>
+public sealed record SetupHistoryResult(IReadOnlyList<string> Texts, int DroppedChunks);
 
 /// <summary>Whether the generate stage produced a surfaceable burst or dropped it after exhausting re-rolls.</summary>
 public enum GenerateDisposition
