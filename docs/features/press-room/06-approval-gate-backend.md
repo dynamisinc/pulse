@@ -34,3 +34,104 @@ Stories 01, 04; foundation F04. Can run with 05, 07, F15, F16, F17, F18, F19. Mi
 
 ## Tests
 Gate matrix (off/on/per-org), return-without-note, self-approval, diff correctness, authz (controller via participant route), migration test, isolation additions, wiring test.
+
+## Contracts (published for stories 10 and 14)
+
+C# records: `src/Pulse.WebApi/Features/Press/Approval/PressApprovalDtos.cs`. All JSON is camelCase with explicit names; all times
+are ISO-8601 with an offset. **Participant shapes carry display names and scenario time only**: no wall clock, no human ids, no
+`actorKind`, no staff field (XC-002, C-1). No exercise id in any URL or body: the scope is the session's (COR-001).
+
+### Participant routes (live participant session, `RequireChannelEnabled('press')`, lifecycle-gated like `/api/press/*`)
+
+| Route | Body | 200 | Errors |
+|---|---|---|---|
+| `GET /api/press/approvals` | none | `PressApprovalInboxDto` | 401 no session/scope · 403 not a participant session · 404 press disabled |
+| `GET /api/press/approvals/{releaseId}` | none | `PressApprovalDetailDto` | 401 · 403 · 404 (bare; unknown, cross-exercise, never requested, or the caller is not routed for it) |
+| `POST /api/press/approvals/{releaseId}/approve` | `{ confirmed: true, version?: int }` | `PressApprovalDecisionDto` | 400 no body / `confirmed` not `true` · 403 own release (self-approval off) · 404 as above · 409 not pending, stale `version`, or the publish was refused |
+| `POST /api/press/approvals/{releaseId}/return` | `{ note: string, version?: int }` | `PressApprovalDecisionDto` | 400 note missing / blank after trim / over 2000 chars · 404 · 409 not pending or stale `version` |
+| `GET /api/press/releases/{id}/audit` | none | `PressReleaseAuditEntryDto[]` (oldest first) | 401 · 403 · 404 (story 04's author visibility: the release's org only) |
+
+Approve and return ride the write group: read-only sessions 403, a paused or frozen world refused (#379), the per-account
+`press-confirm` rate limit (429 with `Retry-After`). Refusals are ProblemDetails with every message in `detail` and in the
+`errors` extension (the story 04/05 shape). A 404 is bare.
+
+```jsonc
+// PressApprovalInboxDto
+{ "pending": [ /* PressApprovalSummaryDto, oldest request first, at most 100 */ ],
+  "notices": [ { "id": "guid", "kind": "embargo_cancelled", "releaseId": "guid", "orgPersonaId": "guid", "orgName": "…",
+                 "headline": "…", "by": { "displayName": "…" } | null, "scenarioTime": "…" } ] }   // newest first, at most 20
+// PressApprovalSummaryDto
+{ "approvalId": "guid", "releaseId": "guid", "orgPersonaId": "guid", "orgName": "Fulton County EM", "headline": "…",
+  "status": "pending|approved|returned|bypassed|closed", "requestedBy": { "displayName": "…" } | null,
+  "requestedScenarioTime": "…", "timing": { "action": "publish|schedule", "scheduledScenarioTime": "…|null" },
+  "crossPost": true, "version": 4, "canApprove": true }
+// PressApprovalDetailDto
+{ "approval": { /* PressApprovalSummaryDto */ },
+  "release": { "id": "guid", "state": "pending_approval", "headline": "…", "bodyHtml": "<sanitized>",
+               "payload": { /* PC-1 participant projection: org, contact, dateline, document */ }, "media": [], "version": 4 },
+  "diff": null | {
+    "baseline": { "approvalId": "guid", "outcome": "approved|returned|bypassed|closed", "scenarioTime": "…" },
+    "headline": { "before": "…", "after": "…" } | null, "dateline": { "before": "…", "after": "…" } | null,
+    "contact": [ { "field": "name|title|phone|email", "before": "…|null", "after": "…|null" } ],
+    "document": { "before": { "mediaId", "fileName", "sizeBytes" } | null, "after": … } | null,
+    "bodyChanged": true, "body": [ { "op": "equal|removed|added", "text": "…" } ] },
+  "audit": [ /* PressReleaseAuditEntryDto */ ] }
+// PressReleaseAuditEntryDto (approvers and the author's org)
+{ "id": "guid", "kind": "approval_requested|approved|returned|embargo_cancelled|bypassed", "by": { "displayName": "…" } | null,
+  "scenarioTime": "…", "note": "…|null" /* returned only */, "timing": { … } | null /* approval_requested only */ }
+// PressApprovalDecisionDto
+{ "approvalId": "guid", "releaseId": "guid", "decision": "approved|returned", "scenarioTime": "…",
+  "releaseState": "published|scheduled|returned", "scheduledScenarioTime": "…|null", "embargoLapsed": false,
+  "pairedPost": { "status": "none|posted|skipped|failed|scheduled", "message": "…|null" } | null }
+```
+
+Rules:
+- **Who is an approver.** The routing snapshot taken when the release was held: a participant-world role (`participant`, `pio`)
+  or a persona (humans whose active participant enrollment plays it). A later settings change does not re-route an open
+  request. A human who is not routed sees an empty inbox and a 404 on the release.
+- **Self-approval.** The human who submitted cannot approve (403, `canApprove: false`) unless `allowSelfApproval` is on AND they
+  are the only routed approver. Return is open to every routed approver, the submitter included.
+- **Diff.** Null on a release's first approval; afterwards, the current release against the content of the most recent earlier
+  approval request (what an approver last saw). The body diff is over plain text (tags stripped, entities decoded), in word
+  runs; a body too large to diff in bounds comes back as one `removed` and one `added` run.
+- **Versions.** A hold does NOT change `version`; neither does a return. Approve publishes (or embargoes) through the funnel,
+  which bumps `version` once. `version` on approve/return is optional; when sent it must equal the release's current version.
+
+### Author-side effects (stories 04/05 routes)
+
+- A release from an org with approval on is held on publish/schedule: **202** with `ReleaseActionResultDto { release, approvalId }`;
+  `release.state` is `pending_approval` and `release.version` is the version the client sent (unchanged). Confirming again while
+  pending is the same 202 with the same `approvalId`, and changes nothing (the first confirm's timing and cross-post stand).
+- `pending_approval`: the release cannot be edited or deleted (409 `This release is waiting for approval…`).
+- `returned`: `release.returnNote = { text, byDisplayName, scenarioTime }`; it is editable like a draft, and the first saved
+  edit clears it (state back to `draft`, `returnNote: null`). Resubmitting holds it again.
+- `ReleaseOrgDto.approvalRequired` is the effective per-org setting.
+
+### Staff routes (staff session assigned to the exercise; not channel-gated)
+
+| Route | Role | Body | 200 | Errors |
+|---|---|---|---|---|
+| `GET /api/press/settings` | controller | none | `PressApprovalSettingsDto` | 401 no session/scope · 403 not staff, not assigned, or not a controller |
+| `PUT /api/press/settings` | controller | `PressApprovalSettingsWriteRequest` | `PressApprovalSettingsDto` | 400 validation · 401 · 403 · 409 stale `version` (current settings in the `item` extension) |
+| `GET /api/press/staff/releases/{id}/audit` | any assigned staff | none | `PressStaffAuditEntryDto[]` | 401 · 403 · 404 unknown / cross-exercise / not a release |
+
+```jsonc
+// PressApprovalSettingsDto (GET before any save: enabled false, no approver, version 0, updatedAt null)
+{ "enabled": false, "defaultApprover": { "role": "pio", "personaId": null } | null, "allowSelfApproval": false,
+  "orgs": [ { "orgPersonaId": "guid", "name": "…", "required": true | false | null, "approver": { … } | null,
+              "effectiveRequired": true, "effectiveApprover": { … } | null } ],
+  "version": 3, "updatedAt": "…|null" }
+// PressApprovalSettingsWriteRequest: a full replace; orgs not listed have no override
+{ "enabled": true, "defaultApprover": { "role": null, "personaId": "guid" }, "allowSelfApproval": false,
+  "orgs": [ { "orgPersonaId": "guid", "required": null, "approver": null } ], "version": 3 }
+// PressStaffAuditEntryDto
+{ "id", "approvalId": "guid|null", "kind", "orgPersonaId", "actingHumanId", "actorDisplayName": "…|null",
+  "actorKind": "participant|controller|staff", "scenarioTime", "wallClock", "requestedScenarioTime": "…|null",
+  "requestedWallClock": "…|null", "requestedByHumanId": "…|null", "releaseVersion": 4, "note": "…|null",
+  "timing": { … } | null, "crossPost": true | null, "routing": { "role", "personaId" } | null }
+```
+
+Settings validation (400): `enabled` and `version` required; an approver route names exactly one of `role` (`participant` or
+`pio`) or `personaId` (a persona in this exercise); an override names a persona in this exercise, at most once, at most 200
+overrides; every org whose effective setting is "required" needs an approver (its own or the default). Each save bumps
+`version` by one.
