@@ -481,6 +481,25 @@ public sealed class PortalConfigEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task AFirstCreateThatLosesTheRaceAtTheSave_Is409_AndEmitsNothing()
+    {
+        var creator = new ConcurrentConfigCreator();
+        await using var host = await PortalConfigTestHost.StartAsync(
+            _fixture.ConnectionString!,
+            services => services.AddSingleton<IInterceptor>(creator));
+        var seeded = await host.SeedExerciseAsync();
+        host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+        creator.Arm(host.ConnectionString);
+
+        var response = await host.PutConfigAsync(PortalConfigTestHost.Body(version: 0, tagline: "Mine"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, "the one-row-per-exercise index refuses the second create");
+        var row = (await host.ConfigRowsAsync(seeded.ExerciseId)).Single();
+        row.Tagline.Should().Be(ConcurrentConfigCreator.OtherTagline, "the other writer's row stands");
+        (await host.ConfigEventsAsync(seeded.ExerciseId)).Should().BeEmpty("the losing create's event rolled back with it");
+    }
+
+    [RequiresDockerFact]
     public async Task ASignerFault_ServesTheMastheadWithoutALogo()
     {
         await using var host = await PortalConfigTestHost.StartAsync(
@@ -563,6 +582,45 @@ internal sealed class ConcurrentConfigBumper : SaveChangesInterceptor
             var row = await other.PortalConfigs.SingleAsync(cancellationToken);
             row.Tagline = OtherTagline;
             row.Version++;
+            await other.SaveChangesAsync(cancellationToken);
+        }
+
+        return await base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Plays a concurrent FIRST create: when a save is about to ADD a <see cref="PortalConfig"/>, it first inserts the
+/// exercise's row through an independent context, so the save meets the unique per-exercise index. Fires once.
+/// </summary>
+internal sealed class ConcurrentConfigCreator : SaveChangesInterceptor
+{
+    public const string OtherTagline = "Created by the other writer";
+
+    private string? _connectionString;
+    private int _fired;
+
+    public void Arm(string connectionString) => _connectionString = connectionString;
+
+    public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        var target = eventData.Context?.ChangeTracker.Entries<PortalConfig>().FirstOrDefault(e => e.State == EntityState.Added);
+        if (target is not null && _connectionString is not null && Interlocked.Exchange(ref _fired, 1) == 0)
+        {
+            var options = new DbContextOptionsBuilder<PulseDbContext>().UseSqlServer(_connectionString).Options;
+            await using var other = new PulseDbContext(options, new ExerciseContext { CurrentExerciseId = target.Entity.ExerciseId });
+            other.PortalConfigs.Add(new PortalConfig
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = target.Entity.ExerciseId,
+                LayoutKey = "anchor",
+                ModulesJson = "[{\"id\":\"weather\",\"enabled\":true}]",
+                Tagline = OtherTagline,
+                Version = 1,
+            });
             await other.SaveChangesAsync(cancellationToken);
         }
 
