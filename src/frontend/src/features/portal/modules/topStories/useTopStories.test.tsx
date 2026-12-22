@@ -42,13 +42,13 @@ const ids = (rows: readonly ChannelContentSummaryDto[]) => rows.map(row => row.i
 
 describe('useTopStories', () => {
   it('clears the held rows on an exercise switch', () => {
-    const mine = [summary({ id: 'a1' }), summary({ id: 'a2' })]
+    const mine = [1, 2, 3, 4, 5, 6, 7].map(n => summary({ id: `a${n}` }))
     list = ready(mine)
     const { result, rerender } = renderHook(() => useTopStories({ stream }))
     scrollTo(600)
-    list = ready(mine.slice(0, 1))
+    list = ready([summary({ id: 'a8' }), ...mine.slice(0, 6)])
     rerender()
-    expect(ids(result.current.stories)).toEqual(['a1', 'a2']) // held
+    expect(ids(result.current.stories)).toEqual(ids(mine)) // held: a7 was displaced
 
     exercise('ex-2')
     list = { status: 'loading', items: [] }

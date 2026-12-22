@@ -16,7 +16,7 @@
  * skin variables; no COBRA, no MUI.
  */
 
-import { useCallback, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import {
   ContentMedia,
   ScenarioDateline,
@@ -65,11 +65,48 @@ function Dateline({ story }: { readonly story: ChannelContentSummaryDto }) {
   )
 }
 
+/** The "N new stories" button. It says when it is removed while holding focus. */
+function NewStoriesPill({ count, onActivate, onFocusLost }: {
+  readonly count: number
+  readonly onActivate: () => void
+  readonly onFocusLost: () => void
+}) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const lost = useRef(onFocusLost)
+  useLayoutEffect(() => {
+    lost.current = onFocusLost
+  })
+  // The cleanup runs before the button leaves the DOM, while it can still be the active element.
+  useLayoutEffect(() => {
+    const button = ref.current
+    return () => {
+      if (document.activeElement === button) lost.current()
+    }
+  }, [])
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={styles.newStories}
+      onClick={onActivate}
+      data-testid="top-stories-new"
+    >
+      {`${count} new ${count === 1 ? 'story' : 'stories'}`}
+    </button>
+  )
+}
+
 export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesModuleProps) {
   const leadHeadingRef = useRef<HTMLHeadingElement>(null)
-  const focusTarget = useCallback(() => leadHeadingRef.current, [])
-  const { status, lead, cards, pendingCount, canShowNewStories, showNewStories } =
-    useTopStories({ stream, focusTarget })
+  // Set when focus must go to the lead; honoured once the new lead has rendered.
+  const focusLead = useRef(false)
+  const { status, stories, lead, cards, pendingCount, canShowNewStories, showNewStories } =
+    useTopStories({ stream })
+  useLayoutEffect(() => {
+    if (!focusLead.current || canShowNewStories) return
+    focusLead.current = false
+    leadHeadingRef.current?.focus({ preventScroll: true })
+  }, [stories, canShowNewStories])
   const leadStill = lead ? storyStill(lead.hero) : null
 
   return (
@@ -80,17 +117,15 @@ export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesMod
       announce={{ arrivals: pendingCount }}
     >
       {canShowNewStories && (
-        <button
-          type="button"
-          className={styles.newStories}
-          onClick={() => {
+        <NewStoriesPill
+          count={pendingCount}
+          onActivate={() => {
             trackClick()
+            focusLead.current = true
             showNewStories()
           }}
-          data-testid="top-stories-new"
-        >
-          {`${pendingCount} new ${pendingCount === 1 ? 'story' : 'stories'}`}
-        </button>
+          onFocusLost={() => { focusLead.current = true }}
+        />
       )}
 
       {lead && (

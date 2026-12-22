@@ -27,16 +27,18 @@ Files: `features/portal/modules/topStories/**` (+ its `register.ts`, added to `m
 02, 07, F06, F09, F13, F14, F15. Can run with 10-16.
 
 ## Build notes
-1. `useTopStories` = F15 `useContentList` + its own F09 `useChannelStream` subscription + news's `useLiveMerge` (imported directly from `@/features/news/home/useLiveMerge`, so `OutletHome` and its CSS stay out of the portal). Follow-up: move that hook into `features/channels`. At the top of the page the server list shows as is; scrolled away, the shown rows are held (no insert, no reorder), revisions patch in place and retractions apply at once. After a stream resync, held rows the server no longer lists are dropped (fail closed).
+1. `useTopStories` = F15 `useContentList` + its own F09 `useChannelStream` subscription + news's `useLiveMerge` (imported directly from `@/features/news/home/useLiveMerge`, so `OutletHome` and its CSS stay out of the portal; follow-up: move that hook into `features/channels`). At the top of the page the server list shows as is; scrolled away, the shown rows are held, revisions patch in place and retractions apply at once and remove the row from the held set. A held row the server no longer lists is kept only when displacement explains it (the server list is full, 7, with at least as many ids new to the held set as held rows missing); otherwise it is dropped at once (fail closed: reset, outlet disabled, unpublish with no frame).
 2. **Not covered by the foundation:** `FeatureAsync` / reorder (F07) push no stream frame, so a pin made while a portal is open shows only on the next refetch (next news publish, reconnect, or remount). A retraction also does not refetch (that needs a change to F15's `useContentList`), so after a retraction the module shows one story fewer until the next refetch. Both are follow-ups for the orchestrator.
-3. `register.ts` is not yet imported anywhere: the orchestrator adds it to `features/portal/modules/index.ts`.
+3. `register.ts` is wired by the orchestrator in `features/portal/modules/index.ts` (story 17); this story does not create or edit that file.
 4. "N new stories" and its announcement count only ids published since the hold began. Backfilled rows (retraction, reconnect, pin refetch) are applied on activation or at the top but never counted. A story published just before the reader scrolled, whose read lands after, is not counted either.
-5. The hook's `useChannelStream` must stay declared before `useContentList` (pinned by a test).
+5. After a stream resync the hook reads the list itself (`refetch`, one extra request per reconnect). Until a read succeeds, missing rows are dropped; after it, displaced rows are held again. A restored story is a new arrival: it appears once the server has confirmed it, behind "N new stories" for a scrolled reader.
 6. A row with a permalink that cannot be linked in-host is dropped, not shown unlinked.
 7. The fixed pill sits above `--pulse-chrome-bottom` (the shell's bottom banner).
-8. Later Gate-1 tests: `TopStoriesModule.test.tsx` "what counts as new" (backfill, revise after retract, restore, subscription order, 5 s announcement throttle: one at once, the rest folded into one at the window's close) and `useTopStories.test.tsx` (exercise switch while held, unlinkable rows).
+8. Review tests: `TopStoriesModule.test.tsx` (backfill, revise after retract, restore with the read held in flight, rows dropped with no frame, hold after a resync, 5 s announcement throttle, focus) and `useTopStories.test.tsx` (exercise switch while held and unlinkable rows; that file mocks `useContentList`, so the switch is proven for this hook's held state, not end to end).
+9. Focus: after "N new stories" the lead heading is focused once its new text has rendered; if the focused button goes on its own, focus moves there too.
+10. **Follow-up (F14):** a queued "N new stories" announcement can still play after the reader has applied the stories; fixing it needs a change to `LiveRegionAnnouncer`.
 
 ## Deviations
 - A video hero shows its poster picture (no player, no autoplay; the article plays it). A video with no poster has no picture.
-- While held, a row the new story pushed out of the server's seven stays visible until the reader applies or returns to the top.
+- While held, a row a new story pushed out of the server's seven stays visible until the reader applies or returns to the top. If a retraction then leaves the server list short of seven, that pushed-out row is dropped too.
 - The "N new stories" button reports one `portal_module_click` (no `contentId`), per the module contract for non-link controls.

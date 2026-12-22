@@ -328,7 +328,7 @@ describe('Top Stories: what counts as new', () => {
     expect(headlines()[0]).toBe('Story 10')
   })
 
-  it('keeps a retracted story hidden when a revision follows, and returns it on restore', async () => {
+  it('keeps a retracted story hidden on revise, and shows no stale copy on restore', async () => {
     server = seven()
     render()
     await ready()
@@ -340,23 +340,32 @@ describe('Top Stories: what counts as new', () => {
     await emit('ContentRevised', revisedFrame(second, { headline: 'Two, revised' }))
     expect(screen.queryByText(/Story 2|Two, revised/)).not.toBeInTheDocument()
 
-    server = all
+    // The restore's read is held in flight: the old held copy must not come back meanwhile.
+    let land: () => void = () => {}
+    const restored = { ...second, headline: 'Two, restored' }
+    get.mockImplementationOnce(() => new Promise(resolve => {
+      land = () => resolve({
+        data: { items: all.map(s => s.id === second.id ? restored : s), nextCursor: null },
+      } as AxiosResponse)
+    }))
     const reads = get.mock.calls.length
-    await emit('ContentPublished', second)
+    await emit('ContentPublished', restored)
+    expect(screen.queryByText(/Story 2|Two, restored/)).not.toBeInTheDocument()
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
-    await waitFor(() => expect(headlines()).toEqual(all.map(s => s.headline)))
-    expect(screen.queryByTestId('top-stories-new')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Story 2|Two, restored/)).not.toBeInTheDocument()
+
+    await act(async () => land())
+    fireEvent.click(await screen.findByTestId('top-stories-new'))
+    expect(headlines()[1]).toBe('Two, restored')
   })
 
-  it('drops a retracted row on the very first flush (stream subscription order)', async () => {
+  it('drops a retracted row on the very first flush', async () => {
     server = seven()
     render()
     await ready()
     scrollTo(600)
     const second = server[1] as ChannelContentSummaryDto
     act(() => connection.emit('ContentRetracted', retractedFrame(second)))
-    // Run ONE subscriber's flush and render: subscribed after the list's, this hook would still
-    // show the row the list just dropped, as if a new story had pushed it out.
     await act(async () => frames.tickOne())
     expect(headlines()).not.toContain('Story 2')
     await act(async () => frames.tick())
@@ -387,6 +396,108 @@ describe('Top Stories: what counts as new', () => {
     await advance(5000) // the window closes: what arrived during it is said once
     expect(spoken).toHaveLength(2)
     observer.disconnect()
+  })
+})
+
+describe('Top Stories: rows the server dropped without a frame', () => {
+  const seven = () => [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+  const refetch = async () => {
+    const reads = get.mock.calls.length
+    // Any publish revalidates a featured list; this one never makes the server's list.
+    await emit('ContentPublished', story(90))
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
+    await act(async () => {})
+  }
+
+  it('drops a row when the list shrinks', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    server = server.filter(s => s.id !== 's3')
+    await refetch()
+    await waitFor(() => expect(headlines()).toEqual([1, 2, 4, 5, 6, 7].map(n => `Story ${n}`)))
+  })
+
+  it('drops every row when the server returns none', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    server = []
+    await refetch()
+    await waitFor(() => expect(screen.queryByText('Top Stories')).not.toBeInTheDocument())
+  })
+
+  it('holds a pushed-out row again once the read after a resync has landed', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    const reads = get.mock.calls.length
+    act(() => connection.setState(HubConnectionState.Reconnecting))
+    act(() => connection.setState(HubConnectionState.Connected))
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => {})
+
+    await publish(story(10))
+    expect(await screen.findByTestId('top-stories-new')).toHaveTextContent('1 new story')
+    expect(headlines()).toEqual(seven().map(s => s.headline))
+  })
+})
+
+describe('Top Stories: focus', () => {
+  /** Every focus landing on a level-3 heading, with the text it had at that moment. */
+  function recordHeadingFocus() {
+    const landed: string[] = []
+    const listener = (event: FocusEvent) => {
+      const target = event.target as HTMLElement
+      if (target.tagName === 'H3') landed.push(target.textContent ?? '')
+    }
+    document.addEventListener('focusin', listener)
+    return { landed, stop: () => document.removeEventListener('focusin', listener) }
+  }
+
+  async function held() {
+    server = [1, 2, 3].map(n => story(n))
+    render()
+    await ready()
+    scrollTo(600)
+    const item = story(10)
+    await publish(item)
+    const pill = await screen.findByTestId('top-stories-new')
+    return { item, pill }
+  }
+
+  it('lands on the lead only once it reads as the new story', async () => {
+    const { pill } = await held()
+    const focus = recordHeadingFocus()
+    pill.focus()
+    fireEvent.click(pill)
+    focus.stop()
+    expect(focus.landed).toEqual(['Story 10'])
+  })
+
+  it('moves to the lead when the focused pill goes because its story was retracted', async () => {
+    const { item, pill } = await held()
+    pill.focus()
+    server = server.filter(s => s.id !== item.id)
+    await emit('ContentRetracted', retractedFrame(item))
+    expect(screen.queryByTestId('top-stories-new')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Story 1' })).toHaveFocus()
+  })
+
+  it('moves to the lead when the focused pill goes because the reader reached the top', async () => {
+    const { pill } = await held()
+    pill.focus()
+    scrollTo(0)
+    expect(screen.getByRole('heading', { name: 'Story 10' })).toHaveFocus()
+  })
+
+  it('leaves focus alone when an unfocused pill goes', async () => {
+    await held()
+    scrollTo(0)
+    expect(document.body).toHaveFocus()
   })
 })
 
