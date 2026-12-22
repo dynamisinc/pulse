@@ -265,6 +265,23 @@ public partial class PortalContractParityTests
     }
 
     [Fact]
+    public void Telemetry_DeclaresExactlyTheGoldenLinkTargets()
+    {
+        var golden = Golden.Value["telemetryLinkTargets"]!.AsArray().Select(n => new
+        {
+            EventType = n!["eventType"]!.GetValue<string>(),
+            EntityType = n["entityType"]!.GetValue<string>(),
+            EntityIds = GoldenStrings(n["entityIds"]),
+            PayloadKeys = GoldenStrings(n["payloadKeys"]),
+        }).ToList();
+
+        PortalTelemetry.LinkTargets.Select(t => new
+        {
+            t.EventType, t.EntityType, EntityIds = t.EntityIds.ToArray(), PayloadKeys = t.PayloadKeys.ToArray(),
+        }).Should().BeEquivalentTo(golden, o => o.WithStrictOrdering());
+    }
+
+    [Fact]
     public void Telemetry_EveryPc6EventIsRegisteredByF02()
     {
         // FU-2 resolved: F02 registers the strings once (FC-6b); this story edits neither list.

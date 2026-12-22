@@ -29,6 +29,9 @@
     { "eventType": "display_command", "emitter": "server", "entityType": "display", "hasEntityId": true, "payloadKeys": ["command"], "deferred": true },
     { "eventType": "display_session_started", "emitter": "server", "entityType": "display", "hasEntityId": true, "payloadKeys": [], "deferred": true }
   ],
+  "telemetryLinkTargets": [
+    { "eventType": "portal_module_click", "entityType": "portal_link", "entityIds": ["alerts"], "payloadKeys": [] }
+  ],
   "shapes": {
     "PortalDto": ["masthead", "layoutKey", "modules", "skinOverrides", "hasResources"],
     "PortalMastheadDto": ["name", "tagline", "logo"],
