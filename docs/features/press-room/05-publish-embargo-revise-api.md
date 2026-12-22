@@ -228,8 +228,9 @@ What #817 changes for story 05:
   a 409 with the gate's reason and the release as it is (`AFunnelGateHold_IsA409_…`). `IReleaseApprovalGate`'s 202 runs
   before the funnel and is unaffected.
 - *Side-effect notes.* `payload.sideEffectNotes` carries only the notes known before commit (a kind's skipped side effect,
-  ignored owned options). None can arise for a release, but if any do they are copied onto the kind payload, so
-  `press_release` never hides them. A cross-post that fails after commit is a result warning (`pairedPost.status: failed`)
+  ignored owned options). None can arise for a release, and a kind-declared payload (`press_release`) does not carry
+  them: the merge keeps both sides as they are. Follow-up: if a kind ever declares a payload and also produces
+  before-commit notes, carry them, and declare the key in that kind's contract first. A cross-post that fails after commit is a result warning (`pairedPost.status: failed`)
   on publish-now; on the runner path nobody is watching, so the runner only logs it. It is not on `press_release`.
 - *Freeze and lifecycle* are re-checked by the runner just before each publish; nothing for press to do.
 

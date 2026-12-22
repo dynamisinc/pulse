@@ -1,7 +1,6 @@
 namespace Pulse.WebApi.Features.Channels.Content.Publish;
 
 using System.Globalization;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -416,9 +415,7 @@ public sealed partial class ContentPublishService : IContentPublishService
             sideEffectNotes: sideEffectNotes.Count > 0 ? sideEffectNotes : null);
 
         // Press-room story 05: a kind may declare the publish event's payload (a participant release is press_release with
-        // the PC-5 payload); still the ONE event, in the same SaveChanges. The before-commit side-effect notes are kept on
-        // it, so a kind-owned payload never hides a skipped side effect (none can arise for a release today: it neither
-        // owns its options nor skips a side effect).
+        // the PC-5 payload); still the ONE event, in the same SaveChanges.
         var facts = new PublishTelemetryFacts
         {
             Caller = caller,
@@ -428,11 +425,6 @@ public sealed partial class ContentPublishService : IContentPublishService
         };
         if (descriptor.PublishTelemetryPayload(item, facts) is { } kindPayload)
         {
-            if (sideEffectNotes.Count > 0)
-            {
-                kindPayload["sideEffectNotes"] = new JsonArray([.. sideEffectNotes.Select(note => JsonValue.Create(note))]);
-            }
-
             published.Payload = kindPayload.ToJsonString();
         }
 
