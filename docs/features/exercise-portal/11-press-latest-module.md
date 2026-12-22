@@ -35,9 +35,14 @@ Files: `features/portal/modules/pressLatest/**` (+ `register.ts`). Reuse F15 hoo
 Code: `features/portal/modules/pressLatest/**`. `register.ts` registers `pressLatest` (lead, order 20); story 17 imports it from `modules/index.ts`. Exports: `PressLatestModule`, `usePressLatest` (`{ status, releases, arrivals, setHeld }`).
 
 Deviations and choices:
-1. **Heading** is "Press Releases". The layout harness stub says "Official Releases", which would be the platform label the AC forbids.
-2. **Hold rule.** New releases wait while keyboard focus or the pointer is on the list (as story 10), and apply when it leaves. There is no "N new" button. Scrolling alone does not hold. Retractions and revisions apply at once.
-3. **No client-side state filter.** The channel contract guards already refuse any row or frame that is not `published`, so a leaked scheduled row hides the whole module (fail closed) rather than just that row.
-4. **No backfill on retraction.** After a retraction the list can show fewer than five until the next read; if all loaded rows are retracted the module hides.
-5. **Announcements** count published releases that reach the five. One that arrives while the module is hidden (no releases yet) appears without an announcement, because the frame's live region is not mounted.
-6. The dateline uses the `relative` format, as Top Stories does.
+1. **Heading** is "Press Releases"; the layout harness stub was renamed to match (it said "Official Releases", the kind of platform label the AC forbids).
+2. **Hold rule.** New releases wait while the pointer or keyboard focus (`:focus-visible`, so a Ctrl/Cmd-click does not freeze the list) is on the list, and apply when it leaves. There is no "N new" button, and scrolling alone does not hold.
+3. **Held rows come only from the server's current five.** A row pushed out by a newer release, or dropped with no frame (outlet switched off, reset, bulk clear), goes at once even under hold, so the list can be shorter until the hold ends. This is deliberately simpler than Top Stories' displacement rule. A retraction also leaves the held set, so a restore is a new arrival.
+4. **Resync** discards the hold and shows F15's list as-is; the next pointer or focus holds again.
+5. **Focus.** A focused row that is removed hands focus to the next row, else the previous, else the heading (`tabindex="-1"`); if the module hides, to the next focusable element after it. Chromium behaviour on node removal is not checked outside jsdom (23).
+6. **No client-side state filter.** The channel contract guards already refuse any row or frame that is not `published`, so a leaked scheduled row hides the whole module (fail closed).
+7. **No backfill on retraction** beyond rows already loaded; if none are left the module hides.
+8. **Announcements** count published releases actually shown: not ones that land outside the five, and held ones only when the hold ends. One that arrives while the module is hidden appears without an announcement.
+9. The dateline uses the `relative` format, as Top Stories does.
+
+Follow-up (layout, story 07): `ModuleFrame` could keep its live region mounted while hidden and expose its heading for focus, so modules need neither the DOM lookup nor the hidden anchor used here.

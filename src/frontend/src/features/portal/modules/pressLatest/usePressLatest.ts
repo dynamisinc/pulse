@@ -13,18 +13,18 @@
  * publishing organization) are the release summary's own (press story 01).
  *
  * NEVER REFLOWS UNDER A READER. While the pointer or keyboard focus is on the
- * list (`setHeld`), the shown rows are HELD: no insert, no reorder. A held row
- * that a new release pushed out of the server's five stays until the hold ends.
- * A RETRACTION always applies at once, held or not, and a revision updates a
- * held row in place. After a stream gap a held row the server no longer lists
- * is dropped, since its retraction may have been missed.
+ * list (`setHeld`), no release is inserted and no row is reordered. Held rows
+ * are only ever drawn from the server's current five, so a row that leaves them
+ * (pushed out by a newer one, an outlet switched off, a reset) is dropped, held
+ * or not: fail closed, and dropping the bottom row moves nothing above it. A
+ * retraction also leaves the held set, so a restore is a new arrival. After a
+ * stream gap (resync) the hold is discarded and the list is shown as-is (F15
+ * revalidates); the next pointer or focus holds again.
  *
- * ORDER INVARIANT: this hook's `useChannelStream` must stay declared BEFORE
- * `useContentList`. Each queues its own frame flush in subscription order; the
- * other way round, a retracted row renders once more as a "pushed-out" one.
- *
- * `arrivals` is a running count of published releases that reached the five,
- * for the frame's polite region (which speaks at most once per 5 s).
+ * `arrivals` is a running count of published releases actually shown, for the
+ * frame's polite region (which speaks at most once per 5 s). One that is not
+ * among the five on the first ready render after its frame is never counted;
+ * one held back is counted when the hold ends.
  *
  * The exercise is the session's: it only keys the frame scheduler, and never
  * goes into a request (XC-001). World: participant. No UI.
@@ -57,24 +57,19 @@ export interface PressLatest {
   /** Published releases, newest first, at most {@link PRESS_LATEST_LIMIT}. */
   readonly releases: readonly ChannelContentSummaryDto[]
   readonly arrivals: number
-  /** Hold the shown rows while the pointer or focus is on them. */
+  /** Hold the shown rows while the pointer or keyboard focus is on them. */
   readonly setHeld: (source: PressHoldSource, held: boolean) => void
-}
-
-interface Snapshot {
-  readonly rows: readonly ChannelContentSummaryDto[]
-  /** A resync happened while held: keep only rows the server still lists. */
-  readonly gap: boolean
 }
 
 interface Arrivals {
   readonly count: number
-  /** Published, not yet seen among the five. */
+  /** Published and among the five, but not yet shown (or not yet judged). */
   readonly waiting: ReadonlySet<string>
 }
 
 const NO_ROWS: readonly ChannelContentSummaryDto[] = []
 const NO_IDS: ReadonlySet<string> = new Set()
+const NO_HOLDS = { pointer: false, focus: false }
 
 function withId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
   return ids.has(id) ? ids : new Set(ids).add(id)
@@ -87,88 +82,68 @@ function without(ids: ReadonlySet<string>, drop: readonly string[]): ReadonlySet
   return next
 }
 
-const sameRows = (
-  a: readonly ChannelContentSummaryDto[],
-  b: readonly ChannelContentSummaryDto[],
-): boolean => a.length === b.length && a.every((row, index) => row === b[index])
+const sameIds = (ids: readonly string[], rows: readonly ChannelContentSummaryDto[]): boolean =>
+  ids.length === rows.length && ids.every((id, index) => id === rows[index]?.id)
 
 export function usePressLatest(options: UsePressLatestOptions = {}): PressLatest {
   const { stream } = options
-  const [retracted, setRetracted] = useState<ReadonlySet<string>>(NO_IDS)
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
-  const [holds, setHolds] = useState({ pointer: false, focus: false })
+  // The ids of the rows to keep still, in the order shown.
+  const [snapshot, setSnapshot] = useState<readonly string[] | null>(null)
+  const [holds, setHolds] = useState(NO_HOLDS)
   const [arrivals, setArrivals] = useState<Arrivals>({ count: 0, waiting: NO_IDS })
   const { exerciseId } = useExerciseContext()
   // As `useContentList` does: a frame queued under one exercise is never flushed into another.
   const scheduleFrame = useExerciseBoundFrames(exerciseId, stream?.scheduleFrame)
 
-  // Subscribed BEFORE `useContentList` (see the order invariant above).
+  const list = useContentList({ channelId: 'press', limit: PRESS_LATEST_LIMIT }, { stream })
+  const ready = list.status === 'ready'
+
+  // Subscribed AFTER `useContentList`, so a published row is already in the list when this
+  // hook first judges whether it is shown.
   useChannelStream({
     channelId: 'press',
     ...stream,
     scheduleFrame,
     onRetracted: frame => {
-      setRetracted(ids => withId(ids, frame.id))
+      setSnapshot(ids => ids && ids.filter(id => id !== frame.id))
       setArrivals(a => ({ ...a, waiting: without(a.waiting, [frame.id]) }))
     },
-    onPublished: item => {
-      setRetracted(ids => without(ids, [item.id]))
-      setArrivals(a => ({ ...a, waiting: withId(a.waiting, item.id) }))
-    },
-    // The list-visible fields `useContentList` writes on a revision, applied to held rows too
-    // because a pushed-out one may no longer be in the list.
-    onRevised: frame => setSnapshot(current => current && {
-      ...current,
-      rows: current.rows.map(row => row.id === frame.id
-        ? {
-          ...row,
-          headline: frame.headline,
-          dek: frame.dek,
-          updatedScenarioTime: frame.updatedScenarioTime,
-        }
-        : row),
-    }),
+    onPublished: item => setArrivals(a => ({ ...a, waiting: withId(a.waiting, item.id) })),
     onResync: () => {
-      setRetracted(NO_IDS)
-      setSnapshot(current => current && { ...current, gap: true })
+      setSnapshot(null)
+      setHolds(NO_HOLDS)
+      setArrivals(a => ({ ...a, waiting: NO_IDS }))
     },
   })
 
-  const list = useContentList({ channelId: 'press', limit: PRESS_LATEST_LIMIT }, { stream })
-  const ready = list.status === 'ready'
-
-  const server = useMemo(
-    () => list.items.filter(row => !retracted.has(row.id)).slice(0, PRESS_LATEST_LIMIT),
-    [list.items, retracted],
-  )
+  const server = useMemo(() => list.items.slice(0, PRESS_LATEST_LIMIT), [list.items])
 
   const heldRows = useMemo(() => {
     if (!ready || snapshot === null) return NO_ROWS
-    const latest = new Map(list.items.map(row => [row.id, row]))
-    return snapshot.rows.flatMap(row => {
-      if (retracted.has(row.id)) return []
-      const current = latest.get(row.id)
-      if (current) return [current]
-      return snapshot.gap ? [] : [row]
-    })
-  }, [ready, snapshot, list.items, retracted])
+    const latest = new Map(server.map(row => [row.id, row]))
+    return snapshot.flatMap(id => latest.get(id) ?? [])
+  }, [ready, snapshot, server])
 
   // Follow the server unless a reader is on the list (and there is something for them to be on).
   const follow = !(holds.pointer || holds.focus) || heldRows.length === 0
   let releases = NO_ROWS
   if (ready) releases = follow ? server : heldRows
 
-  // Adjust during render: what is followed is what would be held from here on.
+  // Adjust during render: what is shown is what is held from here on.
   if (!ready) {
     if (snapshot !== null) setSnapshot(null)
     if (arrivals.waiting.size > 0) setArrivals(a => ({ ...a, waiting: NO_IDS }))
   } else {
-    if (follow && (snapshot === null || snapshot.gap || !sameRows(snapshot.rows, server))) {
-      setSnapshot({ rows: server, gap: false })
+    if (snapshot === null || !sameIds(snapshot, releases)) {
+      setSnapshot(releases.map(row => row.id))
     }
-    const seen = server.filter(row => arrivals.waiting.has(row.id)).map(row => row.id)
-    if (seen.length > 0) {
-      setArrivals(a => ({ count: a.count + seen.length, waiting: without(a.waiting, seen) }))
+    if (arrivals.waiting.size > 0) {
+      const listed = server.filter(row => arrivals.waiting.has(row.id)).map(row => row.id)
+      if (follow) {
+        setArrivals(a => ({ count: a.count + listed.length, waiting: NO_IDS }))
+      } else if (listed.length !== arrivals.waiting.size) {
+        setArrivals(a => ({ ...a, waiting: new Set(listed) }))
+      }
     }
   }
 

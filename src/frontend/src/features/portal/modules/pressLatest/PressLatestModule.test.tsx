@@ -4,6 +4,7 @@
  */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { focusManager } from '@tanstack/react-query'
 import type { AxiosResponse } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { HubConnectionState } from '@/core/realtime/connection'
@@ -96,7 +97,15 @@ async function ready() {
   await screen.findAllByTestId('press-latest-row')
 }
 
+/** jsdom's heuristic is not a browser's: every focus is a keyboard one unless a test says not. */
+let keyboardFocus = true
+const realMatches = Element.prototype.matches
+
 beforeEach(() => {
+  keyboardFocus = true
+  vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+    return selector === ':focus-visible' ? keyboardFocus : realMatches.call(this, selector)
+  })
   ;(useExerciseContext as Mock).mockReturnValue({ exerciseId: 'ex-1', timeZone: 'America/Chicago' })
   server = [1, 2, 3].map(n => release(n, { publishedScenarioTime: `2026-12-02T1${9 - n}:00:00Z` }))
   get = vi.spyOn(api, 'get').mockImplementation(
@@ -192,13 +201,11 @@ describe('Press latest: never early, never after retraction', () => {
     expect(headlines()).toEqual(names(1, 3))
   })
 
-  it('drops a retracted held row on the very first flush (subscription order)', async () => {
+  it('drops a retracted held row on the very first flush', async () => {
     render()
     await ready()
     fireEvent.pointerEnter(list())
     act(() => connection.emit('ContentRetracted', retractedFrame(release(2))))
-    // Run ONE subscriber's flush: subscribed after the list's, this hook would still show the
-    // row the list just dropped, as if a newer release had pushed it out.
     await act(async () => frames.tickOne())
     expect(headlines()).not.toContain('Release 2')
     await act(async () => frames.tick())
@@ -219,14 +226,16 @@ describe('Press latest: never early, never after retraction', () => {
     render()
     await ready()
     const first = server[0] as ChannelContentSummaryDto
-    const last = server[4] as ChannelContentSummaryDto
     await emit('ContentRevised', revisedFrame(first, { headline: 'One, revised' }))
-    expect(headlines()[0]).toBe('One, revised')
+    // A revision is only a cache write: React Query notifies on the next macrotask.
+    await waitFor(() => expect(headlines()[0]).toBe('One, revised'))
 
     fireEvent.pointerEnter(list())
     await publish(release(10, { publishedScenarioTime: '2026-12-02T20:00:00Z' }))
-    await emit('ContentRevised', revisedFrame(last, { headline: 'Five, revised' }))
-    expect(headlines()[4]).toBe('Five, revised')
+    // Under hold the pushed-out row 5 has gone; row 4 is revised in place.
+    const fourth = server[4] as ChannelContentSummaryDto
+    await emit('ContentRevised', revisedFrame(fourth, { headline: 'Four, revised' }))
+    await waitFor(() => expect(headlines()[3]).toBe('Four, revised'))
   })
 })
 
@@ -259,36 +268,153 @@ describe('Press latest: live', () => {
     expect(headlines()).toEqual(names(10, 1, 2, 3))
   })
 
-  it('holds under the pointer, keeping a pushed-out row, then applies', async () => {
-    server = [1, 2, 3, 4, 5].map(n => release(n, {
-      publishedScenarioTime: `2026-12-02T1${9 - n}:00:00Z`,
-    }))
+  it('does not hold for focus that is not focus-visible (a Ctrl/Cmd-click)', async () => {
     render()
     await ready()
-    fireEvent.pointerEnter(list())
+    const link = screen.getByRole('link', { name: 'Release 1' })
+    keyboardFocus = false
+    act(() => link.focus())
     await publish(later())
-    expect(headlines()).toEqual(names(1, 2, 3, 4, 5))
-    fireEvent.pointerLeave(list())
-    expect(headlines()).toEqual(names(10, 1, 2, 3, 4))
+    expect(headlines()).toEqual(names(10, 1, 2, 3))
+    expect(link).toHaveFocus()
   })
 
-  it('releases the hold when the focused row is retracted', async () => {
-    render()
-    await ready()
-    act(() => screen.getByRole('link', { name: 'Release 2' }).focus())
-    await publish(later())
-    await emit('ContentRetracted', retractedFrame(release(2)))
-    expect(headlines()).toEqual(names(10, 1, 3))
-  })
+  const five = () => [1, 2, 3, 4, 5].map(n => release(n, {
+    publishedScenarioTime: `2026-12-02T1${9 - n}:00:00Z`,
+  }))
+  const refetch = async () => {
+    const reads = get.mock.calls.length
+    await act(async () => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads))
+    await act(async () => {})
+    focusManager.setFocused(undefined)
+  }
+  const region = () => screen.getByTestId('live-region-announcer')
 
-  it('does not keep a row the server dropped across a stream gap', async () => {
+  it('drops a held row the server no longer lists, with no frame', async () => {
     render()
     await ready()
     fireEvent.pointerEnter(list())
     server = server.filter(r => r.id !== 'r2')
+    await refetch()
+    await waitFor(() => expect(headlines()).toEqual(names(1, 3)))
+  })
+
+  it('drops the row a new release displaces and moves nothing above it', async () => {
+    server = five()
+    render()
+    await ready()
+    fireEvent.pointerEnter(list())
+    await publish(later())
+    expect(headlines()).toEqual(names(1, 2, 3, 4))
+    expect(region()).toBeEmptyDOMElement()
+    fireEvent.pointerLeave(list())
+    expect(headlines()).toEqual(names(10, 1, 2, 3, 4))
+    expect(region()).toHaveTextContent('1 new release')
+  })
+
+  it('treats a restore under hold as a new arrival, not the held copy', async () => {
+    server = five()
+    render()
+    await ready()
+    fireEvent.pointerEnter(list())
+    const last = server[4] as ChannelContentSummaryDto
+    await emit('ContentRetracted', retractedFrame(last))
+    await emit('ContentPublished', { ...last, headline: 'Five, restored' })
+    expect(headlines()).toEqual(names(1, 2, 3, 4))
+    fireEvent.pointerLeave(list())
+    expect(headlines()[4]).toBe('Five, restored')
+    expect(region()).toHaveTextContent('1 new release')
+  })
+
+  it('never announces a backdated publish that a retraction later moves into the five', async () => {
+    server = five()
+    render()
+    await ready()
+    const old = release(9, { publishedScenarioTime: '2026-12-02T01:00:00Z' })
+    await emit('ContentPublished', old)
+    expect(headlines()).toEqual(names(1, 2, 3, 4, 5))
+    await emit('ContentRetracted', retractedFrame(release(1)))
+    expect(headlines()).toEqual(names(2, 3, 4, 5, 9))
+    expect(region()).toBeEmptyDOMElement()
+  })
+
+  it('counts a publish whose frame is flushed one subscriber at a time', async () => {
+    render()
+    await ready()
+    act(() => connection.emit('ContentPublished', later()))
+    await act(async () => frames.tickOne())
+    await act(async () => frames.tick())
+    expect(region()).toHaveTextContent('1 new release')
+  })
+
+  it('discards the hold on a resync and converges on the list', async () => {
+    server = five()
+    render()
+    await ready()
+    fireEvent.pointerEnter(list())
+    server = [later(), ...server.filter(r => r.id !== 'r2')].slice(0, 5)
     act(() => connection.setState(HubConnectionState.Reconnecting))
     act(() => connection.setState(HubConnectionState.Connected))
+    await waitFor(() => expect(headlines()).toEqual(names(10, 1, 3, 4, 5)), { timeout: 4000 })
+    expect(region()).toBeEmptyDOMElement()
+  })
+
+  it('does not show a row the read after a first connect omits', async () => {
+    act(() => connection.setState(HubConnectionState.Connecting))
+    let answer: () => void = () => {}
+    const first = server
+    get.mockImplementationOnce(() => new Promise(resolve => {
+      answer = () => resolve({ data: { items: first, nextCursor: null } })
+    }))
+    render()
+    act(() => connection.setState(HubConnectionState.Connected))
+    server = first.filter(r => r.id !== 'r2')
+    await act(async () => answer())
     await waitFor(() => expect(headlines()).toEqual(names(1, 3)), { timeout: 4000 })
+  })
+
+  it.each([
+    ['the next row', 2, [], 'Release 3'],
+    ['the previous row when it was last', 3, [], 'Release 2'],
+    ['the module heading when no old row is left', 1, [2, 3], 'Press Releases'],
+  ])('moves focus from a retracted row to %s', async (_name, lost, alsoGone, target) => {
+    render()
+    await ready()
+    act(() => screen.getByRole('link', { name: `Release ${lost}` }).focus())
+    if (alsoGone.length > 0) await publish(later())
+    for (const n of [...alsoGone, lost]) {
+      await emit('ContentRetracted', retractedFrame(release(n)))
+    }
+    expect(document.activeElement).toHaveTextContent(target)
+  })
+
+  it('keeps holding for a keyboard reader moved to a neighbour', async () => {
+    render()
+    await ready()
+    act(() => screen.getByRole('link', { name: 'Release 2' }).focus())
+    await emit('ContentRetracted', retractedFrame(release(2)))
+    await publish(later())
+    expect(headlines()).toEqual(names(1, 3))
+    act(() => (document.activeElement as HTMLElement).blur())
+    expect(headlines()).toEqual(names(10, 1, 3))
+  })
+
+  it('moves focus past the module when the last row is retracted and it hides', async () => {
+    server = [release(1)]
+    renderPortalSubset(['pressLatest', 'weather'], {
+      registrations: [{ ...pressLatestRegistration, Component: Injected }],
+    })
+    await ready()
+    act(() => screen.getByRole('link', { name: 'Release 1' }).focus())
+    await emit('ContentRetracted', retractedFrame(release(1)))
+    expect(screen.queryByRole('heading', { name: 'Press Releases' })).not.toBeInTheDocument()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.closest('[data-portal-module]'))
+      .toHaveAttribute('data-portal-module', 'weather')
   })
 
   it('announces at most once per 5 s', async () => {
