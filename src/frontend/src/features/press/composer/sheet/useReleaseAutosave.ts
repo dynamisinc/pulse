@@ -354,6 +354,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   const markDirty = useCallback((fields: DraftFields) => {
     fieldsRef.current = fields
     dirtyRef.current = true
+    if (stateRef.current === 'conflict') setUnsaved(true)
     if (!isOpenForEdit() || stateRef.current === 'conflict' || stateRef.current === 'reload') return
     // A failed FIRST save followed by clearing the sheet to blank: nothing is left to save.
     if (
@@ -434,7 +435,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     clearTimer()
     fieldsRef.current = fields
     setConflict(current)
-    setUnsaved(true)
+    // Unsaved only if there are edits the server does not hold (the flush may have saved all).
+    setUnsaved(dirtyRef.current)
     setState('conflict')
   }, [clearTimer, setState])
 
@@ -457,8 +459,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   useEffect(() => {
     // In `reload`, `dirtyRef` says whether the sheet holds text the server may lack (a committed
     // but unreadable create clears it unless more was typed; an unknown commit keeps it set).
+    // A conflict is the same: `dirtyRef` says whether there is anything to lose.
     const unsaved = () => (
-      stateRef.current === 'reload' ? dirtyRef.current : (dirtyRef.current || !isClean())
+      stateRef.current === 'reload' || stateRef.current === 'conflict'
+        ? dirtyRef.current
+        : (dirtyRef.current || !isClean())
     )
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       // A changed identity reloads this tab on purpose (crossTabSessionSync): never hold it up.

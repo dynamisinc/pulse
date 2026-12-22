@@ -72,6 +72,7 @@ import {
   TOO_LONG_REASON,
   UNCONFIRMED_PROBLEM,
   UNSAVED_REASON,
+  UPLOADING_REASON,
   codePoints,
   defaultPostText,
   pairedPostText,
@@ -99,10 +100,12 @@ interface Pending {
   readonly headlineOnly: boolean
 }
 
+/** `unconfirmed`: the release is out, but the wire never said what happened to the post. */
+type PostOutcome = PairedPostStatus | 'unconfirmed' | null
+
 interface Outcome {
-  readonly pairedPost: PairedPostStatus | null
+  readonly pairedPost: PostOutcome
   readonly handle: string | null
-  readonly approversNotified: number
 }
 
 export interface PublishPanelProps {
@@ -114,6 +117,7 @@ export interface PublishPanelProps {
 export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) {
   const {
     release, org, blockedReason, locked, autosaveState, heldImageCount, fields,
+    uploading, isUploading,
     flush, adoptRelease, announce, setEmbargoTime, reportConflict,
   } = context
   const { exerciseId, timeZone } = useExerciseContext()
@@ -121,6 +125,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const { now } = useScenarioTime(timeZone, CLOCK_REFRESH_MS)
   const ids = {
     timing: useId(), when: useId(), reason: useId(), heading: useId(), options: useId(),
+    whenError: useId(),
   }
 
   const [timing, setTiming] = useState<'now' | 'schedule'>('now')
@@ -131,7 +136,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const [postText, setPostText] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
   const [sending, setSending] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [opening, setOpening] = useState(false)
+  // `seen` is what the panel showed when the problem appeared; any change clears it.
+  const [failure, setFailure] = useState<
+    { readonly text: string, readonly seen: readonly unknown[] | null } | null
+  >(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [heldVersion, setHeldVersion] = useState<number | null>(null)
   const [coolingDown, setCoolingDown] = useState(false)
@@ -155,6 +164,15 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const shownText = postText ?? defaultPostText(fields.headline)
   const approval = org.approvalRequired
   const submitted = heldVersion !== null && release?.version === heldVersion
+
+  // A problem is about what was on screen: the next edit or state change clears it.
+  // (Adjusting state during render is React's pattern for this.)
+  const onScreen = [fields, autosaveState, release, timing, local, crossPost, postText]
+  if (failure !== null) {
+    if (failure.seen === null) setFailure({ text: failure.text, seen: onScreen })
+    else if (failure.seen.some((value, at) => !Object.is(value, onScreen[at]))) setFailure(null)
+  }
+  const problem = failure?.text ?? null
 
   // The sheet's release line follows the picker (D4-003); a scheduled release shows its own.
   useEffect(() => {
@@ -181,18 +199,24 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   }
 
   const fail = (text: string) => {
-    setProblem(text)
+    setFailure({ text, seen: null })
     announce(text)
   }
+
+  const timeReason = !scheduling
+    ? null
+    : embargoMs === null
+      ? NO_TIME_REASON
+      : embargoMs <= now.getTime() ? PAST_TIME_REASON : null
 
   const reason = submitted
     ? 'This release is waiting for approval.'
     : blockedReason
+      ?? (uploading ? UPLOADING_REASON : null)
       ?? (locked || ['error', 'rejected', 'conflict', 'reload'].includes(autosaveState)
         ? UNSAVED_REASON
         : null)
-      ?? (scheduling && embargoMs === null ? NO_TIME_REASON : null)
-      ?? (embargoMs !== null && embargoMs <= now.getTime() ? PAST_TIME_REASON : null)
+      ?? timeReason
       ?? (posting && codePoints(shownText.trim()) > CROSS_POST_MAX ? TOO_LONG_REASON : null)
       ?? (coolingDown ? COOLING_REASON : null)
 
@@ -213,7 +237,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const open = async (kind: ActionKind, opener: HTMLElement) => {
     if (busyRef.current) return
     busyRef.current = true
-    setProblem(null)
+    setFailure(null)
+    setOpening(true)
     try {
       const saved = await savedCopy()
       if (saved === null) return
@@ -221,6 +246,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       const right = kind === 'unschedule' ? copy.state === 'scheduled' : isEditableState(copy.state)
       if (!right || copy.orgPersonaId !== org.personaId || copy.headline.trim() === '') {
         fail(CHANGED_PROBLEM)
+        return
+      }
+      // An upload may have started while the save ran.
+      if (kind !== 'unschedule' && isUploading()) {
+        fail(UPLOADING_REASON)
         return
       }
       setTrigger(opener)
@@ -233,7 +263,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
         embargoIso: kind === 'schedule' ? embargoIso
           : kind === 'unschedule' ? copy.scheduledScenarioTime : null,
         post: kind !== 'unschedule' && posting
-          ? { handle, text: shownText.trim() || defaultPostText(copy.headline) }
+          // An untouched text is the SAVED headline, which the flush may just have moved on.
+          ? { handle, text: (postText ?? '').trim() || defaultPostText(copy.headline) }
           : null,
         approval,
         heldImages: saved.held,
@@ -241,6 +272,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       })
     } finally {
       busyRef.current = false
+      setOpening(false)
     }
   }
 
@@ -266,15 +298,15 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const succeed = (
     action: Pending,
     next: ReleaseAuthorDto,
-    extra: { held: boolean, pairedPost: PairedPostStatus | null, approversNotified: number },
+    extra: { held: boolean, pairedPost: PostOutcome },
   ) => {
     focusResult.current = true
     adopt(next)
     setOutcome({
       pairedPost: extra.pairedPost,
       handle: action.post?.handle ?? null,
-      approversNotified: extra.approversNotified,
     })
+    const post = pairedPostText(extra.pairedPost ?? 'none', action.post?.handle ?? null)
     if (action.kind === 'unschedule') {
       setTiming('now')
       setLocal('')
@@ -285,15 +317,19 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       setTiming('now')
       announce('Submitted for approval. Pending approval. It is not public yet.')
     } else if (action.kind === 'schedule') {
-      announce(`Scheduled. Embargoed until ${describe(action.embargoIso ?? '')}.`)
+      const unsure = extra.pairedPost === 'unconfirmed' ? ` ${post ?? ''}` : ''
+      announce(`Scheduled. Embargoed until ${describe(action.embargoIso ?? '')}.${unsure}`)
     } else {
-      const post = pairedPostText(extra.pairedPost ?? 'none', action.post?.handle ?? null)
       announce(`Released to the wire. ${post ?? ''}`.trim())
     }
   }
 
-  /** The wire did not answer: read the release to learn whether the verb landed. */
-  const reconcile = async (action: Pending) => {
+  /**
+   * The answer was lost: read the release to learn whether the verb landed. `inFlight`: the
+   * request may still be running (no answer, a timeout, a gateway), so an unchanged release
+   * does not prove nothing was sent.
+   */
+  const reconcile = async (action: Pending, inFlight: boolean) => {
     const current = await fetchRelease(action.releaseId).catch(() => null)
     if (current === null) {
       fail(UNCONFIRMED_PROBLEM)
@@ -304,15 +340,19 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       action.kind === 'unschedule' ? current.state === 'draft'
         : action.kind === 'schedule' ? current.state === 'scheduled' : current.state === 'published'
     )
-    if (landed) succeed(action, current, { held, pairedPost: null, approversNotified: 0 })
-    else fail(NOT_SENT_PROBLEM)
+    if (landed) {
+      const asked = !held && action.post !== null
+      succeed(action, current, { held, pairedPost: asked ? 'unconfirmed' : null })
+    } else {
+      fail(inFlight ? UNCONFIRMED_PROBLEM : NOT_SENT_PROBLEM)
+    }
   }
 
   const refused = async (action: Pending, error: unknown) => {
     const status = error instanceof ReleaseActionError ? error.status : null
     if (!(error instanceof ReleaseActionError) || status === null || status === 408
       || (status >= 500 && status !== 503)) {
-      await reconcile(action)
+      await reconcile(action, status === null || status === 408 || status === 502 || status === 504)
       return
     }
     if (status === 409 && error.current !== null && error.current.version !== action.version) {
@@ -337,6 +377,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
         fail(CHANGED_PROBLEM)
         return
       }
+      // Immediately before the verb: a file still uploading is not on the release.
+      if (action.kind !== 'unschedule' && isUploading()) {
+        fail(`${UPLOADING_REASON} Nothing was sent.`)
+        return
+      }
       if (action.kind === 'schedule'
         && Date.parse(action.embargoIso ?? '') <= scenarioNow().getTime()) {
         fail(`${PAST_TIME_REASON} Nothing was sent.`)
@@ -347,7 +392,6 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
         succeed(action, answer.release, {
           held: answer.held,
           pairedPost: answer.pairedPost?.status ?? null,
-          approversNotified: answer.approversNotified ?? 0,
         })
       } catch (error) {
         await refused(action, error)
@@ -359,7 +403,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     }
   }
 
-  const blocked = reason !== null
+  const blocked = reason !== null || opening
 
   // The phone's closed disclosure still says what was decided.
   const summary = `${scheduling ? 'Embargo' : 'Release now'} \u00b7 ${
@@ -368,9 +412,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       : 'No social post'
   }`
 
-  const primaryLabel = approval
-    ? 'Submit for approval'
-    : scheduling ? 'Schedule release' : 'Publish to the wire'
+  const primaryLabel = opening
+    ? 'Saving\u2026'
+    : approval
+      ? 'Submit for approval'
+      : scheduling ? 'Schedule release' : 'Publish to the wire'
 
   const heading = (icon: typeof faClock | null, text: string) => (
     <h2 id={ids.heading} ref={headingRef} tabIndex={-1} className={styles.heading}>
@@ -412,10 +458,13 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
         <button
           type="button"
           className={styles.secondary}
-          aria-disabled={coolingDown}
-          onClick={event => { if (!coolingDown) void open('unschedule', event.currentTarget) }}
+          aria-disabled={coolingDown || opening}
+          aria-busy={opening}
+          onClick={event => {
+            if (!coolingDown && !opening) void open('unschedule', event.currentTarget)
+          }}
         >
-          Cancel embargo
+          {opening ? 'Checking\u2026' : 'Cancel embargo'}
         </button>
       </>
     )
@@ -476,12 +525,18 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
                     className={styles.when}
                     value={local}
                     min={instantToLocal(now.getTime(), timeZone)}
-                    aria-invalid={embargoMs === null || embargoMs <= now.getTime()}
+                    aria-invalid={timeReason !== null}
+                    aria-describedby={timeReason === null
+                      ? undefined
+                      : reason === timeReason ? ids.reason : ids.whenError}
                     onChange={event => {
                       setEnteredAt(scenarioNow().getTime())
                       setLocal(event.target.value)
                     }}
                   />
+                  {timeReason !== null && reason !== timeReason
+                    ? <p id={ids.whenError} className={styles.hint}>{timeReason}</p>
+                    : null}
                 </div>
               )
               : null}
@@ -519,6 +574,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
           type="button"
           className={styles.primary}
           aria-disabled={blocked}
+          aria-busy={opening}
           aria-describedby={reason === null ? undefined : ids.reason}
           onClick={event => {
             if (!blocked) void open(scheduling ? 'schedule' : 'publish', event.currentTarget)

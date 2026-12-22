@@ -42,6 +42,7 @@ import { PRESS_LIMITS } from '../../contract'
 import { ImageAttach } from './ImageAttach'
 import { PdfAttachment } from './PdfAttachment'
 import { RichBody } from './RichBody'
+import type { UploadOwner } from './useUploadGate'
 import { NO_CONTACT, effectiveContact, monogramOf, type DraftFields, type SheetImage } from './draftModel'
 import styles from './sheet.module.css'
 
@@ -69,13 +70,15 @@ export interface ReleaseSheetProps {
   readonly onAnnounce: (text: string) => void
   /** Hide the PDF control (the document kind is unavailable). */
   readonly documentsAvailable: boolean
+  /** An attach area started or finished uploading. */
+  readonly onUploading?: (owner: UploadOwner, busy: boolean) => void
 }
 
 export function ReleaseSheet(props: ReleaseSheetProps) {
   const {
     org, fields, locked, bodyKey, initialBodyHtml, headlineOnlyNote, blockedReason,
     onHeadline, onDateline, onBody, onContact, onDocument, onImages, onBlurSave, onAnnounce,
-    documentsAvailable, embargoTime = null,
+    documentsAvailable, embargoTime = null, onUploading,
   } = props
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone)
@@ -209,6 +212,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
             onChange={onDocument}
             onAnnounce={onAnnounce}
             disabled={locked}
+            onBusyChange={busy => onUploading?.('pdf', busy)}
           />
         )
         : null}
@@ -217,6 +221,7 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         onChange={onImages}
         onAnnounce={onAnnounce}
         disabled={locked}
+        onBusyChange={busy => onUploading?.('image', busy)}
       />
 
       {headlineOnlyNote !== null

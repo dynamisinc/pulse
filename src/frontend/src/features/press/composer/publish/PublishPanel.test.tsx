@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError } from 'axios'
 import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
 import * as tokenStore from '@/core/auth/tokenStore'
@@ -260,6 +261,20 @@ describe('cross-post (D4-004)', () => {
     expect(within(dialog()).getByText(/the social post will be skipped/)).toBeTruthy()
   })
 
+  it('swaps the handle and the card with Releasing as, before the first save', async () => {
+    mount({ orgs: [MOCK_KESTREL_ORG, { ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }] })
+    await userEvent.click(panel().getByRole('checkbox', { name: 'Also post from @KestrelCountyEM' }))
+    await userEvent.click(screen.getByRole('button', { name: /Releasing as/ }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /Harbor Point Fire Rescue/ }))
+    expect(panel().getByRole<HTMLInputElement>('checkbox', {
+      name: 'Also post from @HarborPointFR',
+    }).checked).toBe(true)
+    await typeHeadline()
+    const card = await screen.findByTestId('crosspost-card')
+    await waitFor(() => expect(card.textContent).toContain('Harbor Point Fire Rescue'))
+    expect(card.textContent).not.toContain('Kestrel')
+  })
+
   it('is unavailable, with the reason, for an org with no social account', () => {
     mount({ orgs: [MOCK_HARBOR_ORG] })
     expect(panel().getByRole<HTMLInputElement>('checkbox').disabled).toBe(true)
@@ -319,6 +334,47 @@ describe('the one confirm gate (D4-002)', () => {
     expect(screen.getByTestId('post-outcome').textContent)
       .toBe('Social post: posted from @KestrelCountyEM.')
     expect(screen.getByTestId('composer-live').textContent).toContain('Released to the wire.')
+  })
+
+  it('builds the default post from the saved headline, not the one at click time', async () => {
+    const post = vi.spyOn(api, 'post')
+    const real = api.put.bind(api)
+    let letGo: () => void = () => {}
+    const held = new Promise<void>(resolve => { letGo = resolve })
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved/))
+    vi.spyOn(api, 'put').mockImplementation(async (url, body, config) => {
+      await held
+      return real(url, body, config)
+    })
+    fireEvent.change(headline(), { target: { value: 'First edit' } })
+    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
+    // Busy while the save is slow, and a second press does nothing.
+    const busy = panel().getByRole('button', { name: 'Saving\u2026' })
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.change(headline(), { target: { value: 'Second edit' } })
+    letGo()
+    await screen.findByRole('dialog')
+    expect(within(dialog()).getByText('@KestrelCountyEM: \u201cSecond edit\u201d')).toBeTruthy()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(verbCalls(post)[0]?.body.crossPost).toEqual({ text: 'Second edit' })
+  })
+
+  it('links the time reason to the picker, also when another reason is shown first', async () => {
+    mount()
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    const picker = panel().getByLabelText(/Embargo lifts/)
+    fireEvent.change(picker, { target: { value: '2026-12-02T10:00' } })
+    const described = () =>
+      document.getElementById(picker.getAttribute('aria-describedby') ?? '')?.textContent
+    expect(panel().getByText('Add a headline to release this.')).toBeTruthy()
+    expect(described()).toMatch(/That time has passed/)
+    await typeHeadline()
+    expect(described()).toMatch(/That time has passed/)
   })
 
   it('flushes an edit still inside the debounce, so the saved copy is what is restated', async () => {
@@ -526,6 +582,7 @@ describe('refusals keep the sheet intact', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel embargo' }),
     )
     await screen.findByTestId('conflict-prompt')
+    expect(screen.queryByRole('button', { name: 'Keep mine' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
     expect(panel().getByRole('button', { name: 'Cancel embargo' })).toBeTruthy()
   })
@@ -543,8 +600,19 @@ describe('refusals keep the sheet intact', () => {
     await openConfirm('Submit for approval')
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
     await screen.findByTestId('conflict-prompt')
+    // The server holds everything typed here, so leaving loses nothing and asks nothing.
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(false)
+    fireEvent.change(headline(), { target: { value: MOCK_RETURNED_RELEASE_AUTHOR.headline + '!' } })
+    const again = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(again)
+    expect(again.defaultPrevented).toBe(true)
+    fireEvent.change(headline(), { target: { value: MOCK_RETURNED_RELEASE_AUTHOR.headline } })
     await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
     await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved at/))
+    // The problem was about the conflict; resolving it clears the message.
+    expect(screen.queryByTestId('publish-problem')).toBeNull()
     const { data } = await api.get<{ headline: string }>(url, { adapter: pressMockAdapter })
     expect(data.headline).toBe(MOCK_RETURNED_RELEASE_AUTHOR.headline)
   })
@@ -657,7 +725,18 @@ describe('refusals keep the sheet intact', () => {
     expect(verbCalls(post)).toHaveLength(1)
   })
 
-  it('no answer and not landed: says nothing was sent', async () => {
+  it.each([
+    ['no response', new AxiosError('Network Error')],
+    ['a timeout', axiosError(408)],
+    ['a 502', axiosError(502)],
+    ['a 504', axiosError(504)],
+  ])('%s with the release unchanged: never claims nothing was sent', async (_name, error) => {
+    await publishAndFail(error)
+    expect(problem()).toMatch(/may or may not have gone out/)
+    expect(problem()).not.toMatch(/Nothing was sent/)
+  })
+
+  it('a 500 that changed nothing says nothing was sent', async () => {
     await publishAndFail(axiosError(500))
     expect(problem()).toBe('The wire did not answer. Nothing was sent. Try again.')
   })
@@ -674,6 +753,25 @@ describe('refusals keep the sheet intact', () => {
     await openConfirm()
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
     await screen.findByRole('heading', { name: 'Released to the wire' })
+  })
+
+  it('landed without an answer: a requested social post reads as not confirmed', async () => {
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real(url, body, config)
+      if (url.endsWith('/publish')) throw new AxiosError('Network Error')
+      return response
+    })
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(screen.getByTestId('post-outcome').textContent)
+      .toBe('Social post: not confirmed. Check Social.')
+    expect(screen.getByTestId('composer-live').textContent)
+      .toContain('Social post: not confirmed. Check Social.')
   })
 
   it('no answer and unreadable: says it may have gone out', async () => {

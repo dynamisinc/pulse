@@ -60,6 +60,7 @@ import {
   isEditableState,
   type DraftFields,
 } from './draftModel'
+import { useUploadGate } from './useUploadGate'
 import { useReleaseAutosave, type AutosaveState, type FlushResult } from './useReleaseAutosave'
 import styles from './sheet.module.css'
 
@@ -88,6 +89,10 @@ export interface ComposerSlotContext {
   readonly locked: boolean
   /** New images held on the sheet for want of alt text (not saved). Story 08 should warn. */
   readonly heldImageCount: number
+  /** An image or PDF is still uploading: it is not on the release yet. Do not publish. */
+  readonly uploading: boolean
+  /** The same, read now rather than at the last render (check it just before a request). */
+  isUploading(): boolean
   readonly autosaveState: AutosaveState
   /** Saves every pending edit now. Story 08 awaits it before it publishes or schedules. */
   flush(): Promise<FlushResult>
@@ -169,6 +174,7 @@ export function ReleaseComposer({
     ...(debounceMs === undefined ? {} : { debounceMs }),
   })
   const { markDirty, flush } = autosave
+  const uploads = useUploadGate()
   const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const release = autosave.release
   const locked = release !== null && !isEditableState(release.state)
@@ -272,6 +278,8 @@ export function ReleaseComposer({
     headlineOnlyNote: note,
     locked: locked || autosave.state === 'reload',
     heldImageCount: held,
+    uploading: uploads.uploading,
+    isUploading: uploads.isUploading,
     autosaveState: autosave.state,
     flush: autosave.flush,
     adoptRelease: autosave.adoptRelease,
@@ -286,7 +294,8 @@ export function ReleaseComposer({
   const panel = resolve(publishPanel, slotContext)
   const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
   const theirs = autosave.conflict
-  const stuck = autosave.unsaved || autosave.state === 'conflict'
+  // `unsaved` alone: a conflict opened by a refused publish may have nothing the server lacks.
+  const stuck = autosave.unsaved
   const guardActive = stuck || held > 0
   const guardMessage = stuck
     ? 'Your latest changes have not been saved. If you leave, they will be lost.'
@@ -437,6 +446,7 @@ export function ReleaseComposer({
               onImages={images => update({ images })}
               onBlurSave={blur}
               onAnnounce={announce}
+              onUploading={uploads.report}
               documentsAvailable={documentsAvailable}
             />
           </div>

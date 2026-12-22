@@ -34,10 +34,12 @@ export interface PdfAttachmentProps {
   readonly onChange: (document: ReleaseDocumentDto | null) => void
   readonly onAnnounce: (text: string) => void
   readonly disabled?: boolean
+  /** True from the start of an upload until it settles, is cancelled or the area unmounts. */
+  readonly onBusyChange?: (busy: boolean) => void
 }
 
 export function PdfAttachment(
-  { document, onChange, onAnnounce, disabled = false }: PdfAttachmentProps,
+  { document, onChange, onAnnounce, disabled = false, onBusyChange }: PdfAttachmentProps,
 ) {
   const upload = usePressDocumentUpload()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -45,6 +47,14 @@ export function PdfAttachment(
   const focusButton = useRef(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [uploadingName, setUploadingName] = useState<string | null>(null)
+  // Read when an upload SETTLES, which may be long after the render that started it.
+  const disabledRef = useRef(disabled)
+  const busyRef = useRef(onBusyChange)
+  useEffect(() => {
+    disabledRef.current = disabled
+    busyRef.current = onBusyChange
+  })
+  useEffect(() => () => busyRef.current?.(false), [])
 
   useEffect(() => {
     if (focusButton.current && document === null && uploadingName === null) {
@@ -61,15 +71,20 @@ export function PdfAttachment(
       return
     }
     setUploadingName(file.name)
+    busyRef.current?.(true)
     onAnnounce(`Attaching ${file.name}.`)
     upload.start(file).then(
       attached => {
         setUploadingName(null)
+        busyRef.current?.(false)
+        // The sheet locked (published, scheduled, submitted) while this was in flight.
+        if (disabledRef.current) return
         onChange(attached)
         onAnnounce(`Attached ${attached.fileName}. It will not be released until you release the statement.`)
       },
       (failure: unknown) => {
         setUploadingName(null)
+        busyRef.current?.(false)
         const code = (failure as { code?: unknown } | null)?.code
         if (code === 'ERR_CANCELED') return
         const message = failure instanceof Error ? failure.message : 'The PDF could not be attached.'
@@ -89,7 +104,15 @@ export function PdfAttachment(
             <span className={styles.fileName}>{uploadingName}</span>
             <span className={styles.fileSize}>{`Uploading ${percent}%`}</span>
             <progress className={styles.progress} max={100} value={percent} aria-label={`Uploading ${uploadingName}`} />
-            <button type="button" className={styles.linkButton} onClick={() => { upload.cancel(); setUploadingName(null) }}>
+            <button
+              type="button"
+              className={styles.linkButton}
+              onClick={() => {
+                upload.cancel()
+                setUploadingName(null)
+                busyRef.current?.(false)
+              }}
+            >
               Cancel
             </button>
           </div>
