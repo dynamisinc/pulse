@@ -1,6 +1,6 @@
 # Story: Portal weather widget tile and summary hook
 
-**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Weather source  ·  **Epic:** E6  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
 **Requirements:** WX-021, WX-011, COR-053  ·  **Design decisions:** D4-010, D2-008  ·  **Issue:** #761
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 5  ·  **Effort:** S
 
@@ -10,13 +10,13 @@ fourth simultaneous appearance). The portal itself is E3's. E6 ships the data ho
 participant skin scope.
 
 ## Acceptance Criteria
-- [ ] **Hook.** Given `useWeatherSummary(zone?)`, then it returns the `GET /api/weather/summary` data (mock fixtures until live), refetches on weather-channel `ContentPublished|Revised|Retracted` and on clock changes, and fails closed on a malformed response (tile renders nothing, not a broken box).
-- [ ] **Forecast tile (no active alert).** Given `top = null`, then `WeatherWidgetTile` shows zone name, current temperature, condition icon **and** text, and "No active alerts" with a link to `/weather`.
-- [ ] **Warning tile (D4-010).** Given an active product, then the tile swaps to the warning tile: `SeverityChip`, the headline **verbatim**, active-alert count, and a link to the product permalink; a watch uses the watch chip; the active count never reads colour-only.
-- [ ] **Skin-agnostic and isolated.** Given the tile is mounted by E3 inside the portal's skin scope, then it styles from skin CSS variables (falling back to the Weather Desk tokens if none), imports no COBRA and no default MUI look, and (`size='standard'` only) exposes `aria-live="polite"` for changes (emergency announcement stays with the alert bar); the hook resolves data only via the host session.
-- [ ] **Display size for the kiosk (portal R-W1).** Given `<WeatherWidgetTile size="display" />`, then it renders large type for a 1920×1080 screen, **no links and no focusable element**, and **no `aria-live`** (the kiosk's shell alert bar is the only announcer, so there is no double announcement), keeps the severity chip as icon + text + color, still swaps to the warning tile with the same verbatim headline, and works inside **any** participant scope (portal, kiosk) by styling from skin CSS variables and falling back to the Weather Desk tokens when none are present; `size` defaults to `'standard'` and the default behavior is unchanged.
-- [ ] **Mobile-first and accessible.** The tile is full-width at 320 px, links are >= 44 px on coarse pointers, the severity chip meets 4.5:1, and axe is clean; it reserves no watermark (no imagery) but never hides the shell chrome.
-- [ ] **Contract for E3.** The tile's props, hook name and the data-test ids are exported from `features/weather/widget/index.ts` (the orchestrator adds the one re-export line to 06's `features/weather/index.ts`) and documented in this feature's `implementation.md` (the integration contract the E3 decomposer consumes).
+- [x] **Hook.** Given `useWeatherSummary(zone?)`, then it returns the `GET /api/weather/summary` data (mock fixtures until live), refetches on weather-channel `ContentPublished|Revised|Retracted` and on clock changes, and fails closed on a malformed response (tile renders nothing, not a broken box).
+- [x] **Forecast tile (no active alert).** Given `top = null`, then `WeatherWidgetTile` shows zone name, current temperature, condition icon **and** text, and "No active alerts" with a link to `/weather`.
+- [x] **Warning tile (D4-010).** Given an active product, then the tile swaps to the warning tile: `SeverityChip`, the headline **verbatim**, active-alert count, and a link to the product permalink; a watch uses the watch chip; the active count never reads colour-only.
+- [x] **Skin-agnostic and isolated.** Given the tile is mounted by E3 inside the portal's skin scope, then it styles from skin CSS variables (falling back to the Weather Desk tokens if none), imports no COBRA and no default MUI look, and (`size='standard'` only) exposes `aria-live="polite"` for changes (emergency announcement stays with the alert bar); the hook resolves data only via the host session.
+- [x] **Display size for the kiosk (portal R-W1).** Given `<WeatherWidgetTile size="display" />`, then it renders large type for a 1920×1080 screen, **no links and no focusable element**, and **no `aria-live`** (the kiosk's shell alert bar is the only announcer, so there is no double announcement), keeps the severity chip as icon + text + color, still swaps to the warning tile with the same verbatim headline, and works inside **any** participant scope (portal, kiosk) by styling from skin CSS variables and falling back to the Weather Desk tokens when none are present; `size` defaults to `'standard'` and the default behavior is unchanged.
+- [x] **Mobile-first and accessible.** The tile is full-width at 320 px, links are >= 44 px on coarse pointers, the severity chip meets 4.5:1, and axe is clean; it reserves no watermark (no imagery) but never hides the shell chrome.
+- [x] **Contract for E3.** The tile's props, hook name and the data-test ids are exported from `features/weather/widget/index.ts` (the orchestrator adds the one re-export line to 06's `features/weather/index.ts`) and documented in this feature's `implementation.md` (the integration contract the E3 decomposer consumes).
 
 ## Out of Scope
 The portal widget grid/placement and any portal landing logic (E3); a multi-zone carousel; widget settings; edits to `features/portal`.
@@ -26,3 +26,23 @@ Files: `src/frontend/src/features/weather/{widget/WeatherWidgetTile.tsx, hooks/u
 
 ## Dependencies
 07 (chip), 03 (types/fixtures; route may be mock), F09 (stream), F15. Can run with 08, 09, 11, 12, 13.
+
+## Test citations
+`features/weather/widget/WeatherWidgetTile.test.tsx` (by `describe`):
+- Hook: `AC live refetch` (published, revised, retracted, `AlertsChanged`, other channel ignored, clock change, periodic read), `AC fail closed`.
+- Forecast tile: `AC forecast tile (no active alert)`.
+- Warning tile: `AC warning tile (D4-010)`.
+- Skin-agnostic and isolated: `AC display size (kiosk) and accessibility` (polite region, stylesheet fallbacks), the XC-001 case in the forecast block; `weather.static.test.ts` scans `widget/**` for COBRA, MUI, wall clock, raw HTML and colours.
+- Display size: `AC display size (kiosk) and accessibility` (no link, nothing focusable, no live region, verbatim headline).
+- Mobile and accessible: same block (axe serious/critical clean; stylesheet width and 44 px); chip contrast is pinned by `SeverityChip.test.tsx`. jsdom does no layout, so 320 px is pinned from the stylesheet only.
+- Contract for E3: tests import from `features/weather`; `implementation.md`, "Widget integration contract".
+- Agreement with the site: `agreement with the site (same fixtures, both reads)`.
+
+## Build notes and deviations
+- The re-export line in `features/weather/index.ts` was added by this story (authorised by the orchestrator).
+- Beyond the AC's refetch triggers, the hook also re-reads on `AlertsChanged`, on hub resync and every 30 s, because expiry publishes no weather content frame and the client must not compute it.
+- A weather retraction resets the cached summary, so the tile is empty for one read.
+- `useWeatherSummary` now always confirms its own read, so the `refetchOnMount` option is gone (`onRead` stays).
+- A body whose `top` and `activeAlertCount` disagree is treated as malformed.
+- The forecast face links to `/weather` even when `zone` is set, as the AC says.
+- Open: pending warnings (see `implementation.md`, "Known gap").

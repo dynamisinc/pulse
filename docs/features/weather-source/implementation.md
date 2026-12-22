@@ -100,6 +100,23 @@ All eight were folded into the foundation (or the platform) in the December cons
 | FU-8 | Single Weather Desk outlet; idempotent default outlets | **F03** AC: exactly one `weather-desk` outlet, "add default outlets" idempotent. |
 Cross-channel request **R-W1** (portal) is applied in story 10 (`size='display'`, no links, no `aria-live`, any participant scope).
 
+## Widget integration contract (story 10, for exercise-portal 12 and the kiosk 19)
+Import from `@/features/weather` (which re-exports `features/weather/widget/index.ts`).
+
+| Export | Shape |
+|---|---|
+| `WeatherWidgetTile` | `{ zone?: string; size?: 'standard' \| 'display'; stream? }`. `size` defaults to `standard`; `stream` is for tests. |
+| `useWeatherSummary(zone?, { stream?, onRead? })` | `{ status: 'loading' \| 'ready' \| 'not-found' \| 'error', summary, isFetching, error, refetch }`; `summary` only when `ready`. |
+| `WEATHER_WIDGET_TEST_IDS` | `tile`, `forecast`, `warning`, `zone`, `temperature`, `noAlerts`, `link`, `headline`, `count` (the chip keeps `weather-severity-chip`). |
+| `WEATHER_SUMMARY_REVALIDATE_MS` | 30 000. |
+
+- **Host needs:** the session's exercise context, the app's React Query client, and (for `standard`) a router. Nothing else is passed in; no exercise id is ever a prop or a request field.
+- **The tile draws nothing** while unconfirmed, on an error, on a malformed body or on a 404 (`weather` disabled). A module that wants to hide its frame and heading calls `useWeatherSummary(zone)` and renders only when `ready`.
+- **Live region:** `standard` is `aria-live="polite"`; the host adds none. `display` has no live region, link or focusable element.
+- **Links:** forecast face to `/weather`; warning face's headline to the product permalink.
+- **In force** is the server's answer (same loader, resolver and scenario clock as the site). The client computes no expiry; it re-reads on weather content frames, clock changes, `AlertsChanged`, resync and every 30 s. A retraction drops the cached summary at once.
+- **Known gap (open for Tom):** `top` and the counts include only `active` products. A `pending` warning (effective later than now) is already on the alert bar and listed as pending on the site, while the tile shows the forecast face with "No active alerts". This is story 03's summary contract; changing it is a server change.
+
 ## Slip candidates (December scope guard)
 Ordered by what to cut first if December tightens. None are on the critical path of "a warning authored, scheduled, firing the bar + post, readable on the site".
 1. **15 Sample seed** (stretch, demo convenience).
