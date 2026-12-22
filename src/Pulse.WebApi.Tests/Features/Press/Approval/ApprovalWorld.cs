@@ -1,0 +1,178 @@
+namespace Pulse.WebApi.Tests.Features.Press.Approval;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Press.Approval;
+using Pulse.WebApi.Features.Press.Authoring;
+using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Publishing;
+using Pulse.WebApi.Tests.Features.Channels.Publish;
+using Pulse.WebApi.Tests.Features.Press.Authoring;
+
+/// <summary>
+/// Press-room story 06 test world: story 04's <see cref="ReleaseAuthorWorld"/> (the org, <c>Author</c> and <c>OrgMate</c>,
+/// both PIOs playing the org persona) plus an approver persona ("County Counsel") played by <see cref="Approver"/>, and the
+/// approval settings routed to it.
+/// </summary>
+internal sealed class ApprovalWorld : IDisposable
+{
+    /// <summary>The routed approver (plays the Counsel persona, participant role).</summary>
+    public const string Approver = "human-approver";
+
+    /// <summary>The approver's display name.</summary>
+    public const string ApproverName = "Riley Chen";
+
+    private ApprovalWorld(ReleaseAuthorWorld world, Guid counsel)
+    {
+        World = world;
+        Counsel = counsel;
+    }
+
+    public ReleaseAuthorWorld World { get; }
+
+    public PressHarness Press => World.Press;
+
+    public Guid Org => World.Org;
+
+    public Guid ExerciseId => World.ExerciseId;
+
+    /// <summary>The approver persona.</summary>
+    public Guid Counsel { get; }
+
+    /// <summary>The staff user who edits the settings.</summary>
+    public Guid StaffUserId { get; } = Guid.NewGuid();
+
+    public static async Task<ApprovalWorld> CreateAsync(bool enabled = true, bool allowSelfApproval = false, bool realPairedPoster = false)
+    {
+        var world = await ReleaseAuthorWorld.CreateAsync(realPairedPoster);
+        var counsel = await world.Press.AddOrgAsync(world.ExerciseId, "County Counsel", "countycounsel", pio: false);
+        await world.Press.AddAuthorAsync(world.ExerciseId, counsel, Approver, ApproverName, role: EnrollmentRoles.Participant);
+        var approval = new ApprovalWorld(world, counsel);
+        if (enabled)
+        {
+            await approval.RouteAsync(new PressApproverRouteDto { PersonaId = counsel.ToString() }, allowSelfApproval);
+        }
+
+        return approval;
+    }
+
+    /// <summary>Switches approval on for every org, routed to <paramref name="route"/> (a full replace at the current version).</summary>
+    public async Task RouteAsync(PressApproverRouteDto route, bool allowSelfApproval = false, IReadOnlyList<PressApprovalOrgSettingWrite>? orgs = null)
+    {
+        var current = await SettingsAsync();
+        var result = await SaveSettingsAsync(new PressApprovalSettingsWriteRequest
+        {
+            Enabled = true,
+            DefaultApprover = route,
+            AllowSelfApproval = allowSelfApproval,
+            Orgs = orgs,
+            Version = current.Version,
+        });
+        result.Outcome.Should().Be(PressSettingsOutcome.Ok, string.Join("; ", result.Errors));
+    }
+
+    public async Task<PressApprovalSettingsDto> SettingsAsync()
+    {
+        using var scope = Press.InA();
+        return (await scope.Services.GetRequiredService<PressApprovalSettingsService>().GetAsync())!;
+    }
+
+    public async Task<PressSettingsResult> SaveSettingsAsync(PressApprovalSettingsWriteRequest request)
+    {
+        using var scope = Press.InA();
+        return await scope.Services.GetRequiredService<PressApprovalSettingsService>().UpdateAsync(StaffUserId, request);
+    }
+
+    /// <summary>A draft by <see cref="ReleaseAuthorWorld.Author"/>.</summary>
+    public Task<ReleaseAuthorDto> DraftAsync(string headline = "Shelters open at three county schools", string body = "<p>Fulton County has opened three shelters.</p>") =>
+        World.CreateAsync(ReleaseAuthorWorld.Author, ReleaseAuthorWorld.Write(Org, headline, body));
+
+    public async Task<ReleasePublishResult<ReleaseActionResultDto>> PublishAsync(
+        string human, string id, int version, string? crossPostText = null, bool crossPost = false)
+    {
+        using var scope = Press.InA();
+        return await scope.Services.GetRequiredService<ReleasePublishService>().PublishAsync(
+            human,
+            Guid.Parse(id),
+            new ReleasePublishRequest
+            {
+                Confirmed = true,
+                Version = version,
+                CrossPost = crossPost || crossPostText is not null ? new ReleaseCrossPostRequest { Text = crossPostText } : null,
+            });
+    }
+
+    public async Task<ReleasePublishResult<ReleaseActionResultDto>> ScheduleAsync(
+        string human, string id, int version, DateTimeOffset at, string? crossPostText = null, bool crossPost = false)
+    {
+        using var scope = Press.InA();
+        return await scope.Services.GetRequiredService<ReleasePublishService>().ScheduleAsync(
+            human,
+            Guid.Parse(id),
+            new ReleaseScheduleRequest
+            {
+                Confirmed = true,
+                Version = version,
+                ScenarioTime = Iso(at),
+                CrossPost = crossPost || crossPostText is not null ? new ReleaseCrossPostRequest { Text = crossPostText } : null,
+            });
+    }
+
+    /// <summary>A draft by the author, submitted (held) for approval; returns the draft and the approval id.</summary>
+    public async Task<(ReleaseAuthorDto Draft, string ApprovalId)> SubmittedAsync(string? crossPostText = null)
+    {
+        var draft = await DraftAsync();
+        var held = await PublishAsync(ReleaseAuthorWorld.Author, draft.Id, draft.Version, crossPostText);
+        held.Outcome.Should().Be(ReleasePublishOutcome.Held, string.Join("; ", held.Errors));
+        return (draft, held.Value!.ApprovalId!);
+    }
+
+    public async Task<T> WithServiceAsync<T>(Func<PressApprovalService, Task<T>> act, Guid? exerciseId = null)
+    {
+        using var scope = Press.In(exerciseId ?? ExerciseId);
+        return await act(scope.Services.GetRequiredService<PressApprovalService>());
+    }
+
+    public Task<PressApprovalResult<PressApprovalDecisionDto>> ApproveAsync(string human, string id, int? version = null) =>
+        WithServiceAsync(s => s.ApproveAsync(human, Guid.Parse(id), new PressApproveRequest { Confirmed = true, Version = version }));
+
+    public Task<PressApprovalResult<PressApprovalDecisionDto>> ReturnAsync(string human, string id, string? note, int? version = null) =>
+        WithServiceAsync(s => s.ReturnAsync(human, Guid.Parse(id), new PressReturnRequest { Note = note, Version = version }));
+
+    public Task<PressApprovalResult<PressApprovalDetailDto>> DetailAsync(string human, string id, Guid? exerciseId = null) =>
+        WithServiceAsync(s => s.DetailAsync(human, Guid.Parse(id)), exerciseId);
+
+    public Task<PressApprovalResult<PressApprovalInboxDto>> InboxAsync(string human, Guid? exerciseId = null) =>
+        WithServiceAsync(s => s.InboxAsync(human), exerciseId);
+
+    public async Task<ReleaseAuthorDto> AuthorViewAsync(string id, string human = ReleaseAuthorWorld.Author)
+    {
+        using var scope = Press.InA();
+        var result = await ReleaseAuthorWorld.Service(scope).GetAsync(human, Guid.Parse(id));
+        result.Outcome.Should().Be(ReleaseAuthorOutcome.Ok);
+        return result.Value!;
+    }
+
+    public async Task<List<PressReleaseEvent>> TrailAsync(string id)
+    {
+        using var scope = Press.InA();
+        var releaseId = Guid.Parse(id);
+        return await scope.Db.PressReleaseEvents.AsNoTracking().Where(e => e.ContentItemId == releaseId).OrderBy(e => e.Sequence).ToListAsync();
+    }
+
+    public async Task<List<TelemetryEvent>> EventsForAsync(string id) =>
+        (await Press.Funnel.EventsAsync()).Where(e => e.Target?.EntityId == id).ToList();
+
+    public static string Iso(DateTimeOffset value) => value.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string Json(object value) => JsonSerializer.Serialize(value);
+
+    public void Dispose() => World.Dispose();
+}

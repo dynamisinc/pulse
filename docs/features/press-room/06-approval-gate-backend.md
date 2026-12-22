@@ -10,18 +10,18 @@ An optional, off-by-default gate: a participant release is held until an approve
 Routing is per-exercise config with per-org defaults (D4-007 sign-off #1). Owns **M2** (formerly M5), the **only** migration after F01's M1 in the foundation [migration ledger](../channels-foundation/implementation.md#migration-ledger) (FU-4 resolved; Q-28, Tom 10/29: press's audit tables stay a separate, later migration).
 
 ## Acceptance Criteria
-- [ ] **Off by default.** Given a fresh exercise, then `ApprovalGate.EvaluateAsync` returns `Pass` for every release and no approval rows exist; the participant publish path is unchanged from story 05.
-- [ ] **Hold.** Given the gate is enabled for the release's org, when the author confirms publish, then no publish happens: a `PressReleaseEvent` (`approval_requested`) is written, the release stays a foundation `draft` surfaced to participants as `pending_approval`, approvers are notified wire-internally, `press_approval_requested` is emitted, and the author sees it pending.
-- [ ] **Approve.** Given a pending release, when an approver calls `POST /api/press/approvals/{releaseId}/approve { confirmed: true }`, then it publishes through the funnel with the **author as acting human** and the approver recorded in `PressReleaseEvent`; one `press_release` event (payload `approvalRequired: true`) and one `press_approval_approved { latencySec }` are emitted; an approver cannot approve their own release unless routing names them sole approver (config flag, default disallow).
-- [ ] **Return requires a note (D4-007).** Given a pending release, when return is called without a non-empty note (after trim), then it is a 400; with a note, the release goes back to the author as `returned` carrying the note, approver name and scenario time, `press_approval_returned` is emitted, and the next author save/resubmit clears the returned banner state.
-- [ ] **Draft diff.** Given `GET /api/press/approvals/{releaseId}`, then it returns the release plus a structured diff against the last revision the approver (or anyone) previously approved/saw (removed/added text runs, headline and contact changes), computed server-side from `ContentItemRevision` snapshots.
-- [ ] **Routing and settings.** Given `GET|PUT /api/press/settings` (staff, controller role), then a controller can enable the gate per exercise, set a default approver role/persona, and override per org; changes are versioned; the participant `ReleaseOrgDto.approvalRequired` reflects them; a non-staff caller is 403.
-- [ ] **Who may approve (C-1).** Given routing names a participant role, then humans holding it see the inbox and can act; a controller acts through the participant approval route and the participant UI frame (story 10), recorded as `approverKind: controller` in the audit row; no staff-only approve endpoint exists.
-- [ ] **Latency for E10 (EVL-010).** Every approval row stores request and decision scenario + wall times and the acting humans, so approval latency is queryable separately from release latency.
-- [ ] **Audit trail ("wire audit trace").** Given requests, approvals, returns and embargo cancellations, then `PressReleaseEvent` rows form an append-only audit visible to approvers and the author's org (display names, scenario time) and to staff in full; never edited, soft-delete only.
-- [ ] **Isolation and no leaks (XC-001/002).** Approvers see only their routed orgs' pending releases; cross-exercise ids are 404; participant DTOs never expose approver wall-clock times or staff fields.
-- [ ] **Controller bypass is audited (Q-E5-6).** Given a staff publish of a release that is `pending_approval`, then F04's `IContentPublishGate` (registered here) returns `Allow("controller bypass of pending approval")`, the funnel records it as `payload.gateNote`, a `PressReleaseEvent` audit row is written, and the pending approval is closed; no participant route can bypass.
-- [ ] **Migration (M2).** One migration adds `PressReleaseEvent` and `PressApprovalSettings` (both `IExerciseScoped`, soft-deleted, behind the central filter), idempotent-script safe, merged **after M1 (F01)** per the ledger and regenerated against that snapshot; it needs nothing else (the portal, zone and inject schema are already in M1), and its id carries the `Channels_M2` token.
+- [x] **Off by default.** Given a fresh exercise, then `ApprovalGate.EvaluateAsync` returns `Pass` for every release and no approval rows exist; the participant publish path is unchanged from story 05.
+- [x] **Hold.** Given the gate is enabled for the release's org, when the author confirms publish, then no publish happens: a `PressReleaseEvent` (`approval_requested`) is written, the release stays a foundation `draft` surfaced to participants as `pending_approval`, approvers are notified wire-internally, `press_approval_requested` is emitted, and the author sees it pending.
+- [x] **Approve.** Given a pending release, when an approver calls `POST /api/press/approvals/{releaseId}/approve { confirmed: true }`, then it publishes through the funnel with the **author as acting human** and the approver recorded in `PressReleaseEvent`; one `press_release` event (payload `approvalRequired: true`) and one `press_approval_approved { latencySec }` are emitted; an approver cannot approve their own release unless routing names them sole approver (config flag, default disallow).
+- [x] **Return requires a note (D4-007).** Given a pending release, when return is called without a non-empty note (after trim), then it is a 400; with a note, the release goes back to the author as `returned` carrying the note, approver name and scenario time, `press_approval_returned` is emitted, and the next author save/resubmit clears the returned banner state.
+- [x] **Draft diff.** Given `GET /api/press/approvals/{releaseId}`, then it returns the release plus a structured diff against the last revision the approver (or anyone) previously approved/saw (removed/added text runs, headline and contact changes), computed server-side from `ContentItemRevision` snapshots.
+- [x] **Routing and settings.** Given `GET|PUT /api/press/settings` (staff, controller role), then a controller can enable the gate per exercise, set a default approver role/persona, and override per org; changes are versioned; the participant `ReleaseOrgDto.approvalRequired` reflects them; a non-staff caller is 403.
+- [x] **Who may approve (C-1).** Given routing names a participant role, then humans holding it see the inbox and can act; a controller acts through the participant approval route and the participant UI frame (story 10), recorded as `approverKind: controller` in the audit row; no staff-only approve endpoint exists.
+- [x] **Latency for E10 (EVL-010).** Every approval row stores request and decision scenario + wall times and the acting humans, so approval latency is queryable separately from release latency.
+- [x] **Audit trail ("wire audit trace").** Given requests, approvals, returns and embargo cancellations, then `PressReleaseEvent` rows form an append-only audit visible to approvers and the author's org (display names, scenario time) and to staff in full; never edited, soft-delete only.
+- [x] **Isolation and no leaks (XC-001/002).** Approvers see only their routed orgs' pending releases; cross-exercise ids are 404; participant DTOs never expose approver wall-clock times or staff fields.
+- [x] **Controller bypass is audited (Q-E5-6).** Given a staff publish of a release that is `pending_approval`, then F04's `IContentPublishGate` (registered here) returns `Allow("controller bypass of pending approval")`, the funnel records it as `payload.gateNote`, a `PressReleaseEvent` audit row is written, and the pending approval is closed; no participant route can bypass.
+- [x] **Migration (M2).** One migration adds `PressReleaseEvent` and `PressApprovalSettings` (both `IExerciseScoped`, soft-deleted, behind the central filter), idempotent-script safe, merged **after M1 (F01)** per the ledger and regenerated against that snapshot; it needs nothing else (the portal, zone and inject schema are already in M1), and its id carries the `Channels_M2` token.
 
 ## Out of Scope
 The approval UI (10), the settings UI (14), notifications beyond the wire (D4-007 sign-off #3), multi-stage approval chains (single approval step only), approval of revisions to an already-published release (revise-own is immediate, PRS-005), staff-chrome approve controls (C-1).
@@ -34,6 +34,96 @@ Stories 01, 04; foundation F04. Can run with 05, 07, F15, F16, F17, F18, F19. Mi
 
 ## Tests
 Gate matrix (off/on/per-org), return-without-note, self-approval, diff correctness, authz (controller via participant route), migration test, isolation additions, wiring test.
+
+Linked tests (`tests/` = `src/Pulse.WebApi.Tests/`; Approval = `Features/Press/Approval/`):
+
+- **AC Off by default:** `ReleaseApprovalHoldTests.ApprovalOff_APublishGoesStraightThrough_AndWritesNoApprovalRecord`,
+  `PressApprovalSettingsTests.BeforeTheFirstSave_TheSettingsAreOff_AtVersion0`
+- **AC Hold:** `ReleaseApprovalHoldTests.ApprovalOn_APublishIsHeld_202_AtTheSameVersion_WithOneRequestAndOneEvent`,
+  `.AScheduleIsHeld_AndTheEmbargoTimeAndCrossPostArePersistedOnTheRequest`, `.ConfirmingAgainWhilePending_IsTheSame202_AndChangesNothing`,
+  `.APendingRelease_CannotBeEditedOrDeleted`, `.TheListStateFilter_FindsPendingAndReturnedReleases`,
+  `PressApprovalServiceTests.TheInbox_ListsTheRequestsRoutedToTheCaller_AndNothingForAnyoneElse`,
+  `PressApprovalEndpointsSqlTests.HoldThenApprove_EndToEnd` (Docker)
+- **AC Approve:** `PressApprovalServiceTests.Approve_PublishesAsTheAuthor_WithTheCrossPost_AndApprovalRequiredTrue_AndOneApprovedEvent`,
+  `.Approve_AScheduleIntent_EmbargoesAsTheAuthor_AndTheRunnerPublishIsAllowedOnTheApproval`,
+  `.Approve_AfterTheEmbargoTimeHasPassed_PublishesNow_WithEmbargoLapsed`, `.Approve_Refusals_400_409_AndTheSubmitter403`,
+  `.TheSubmitter_CannotApproveTheirOwnRelease_UnlessTheFlagIsOnAndTheyAreTheOnlyApprover`
+- **AC Return requires a note:** `PressApprovalServiceTests.Return_WithoutANote_Is400_AndWritesNothing`, `.Return_WithATooLongNote_Is400`,
+  `.Return_RecordsTheNote_WithoutAVersionBump_AndTheFirstSavedEditClearsIt_AndResubmitShowsTheDiff`
+- **AC Draft diff:** `ReleaseDiffTests.*` (7), `PressApprovalServiceTests.TheFirstReview_HasNoDiff`,
+  `.Return_RecordsTheNote_WithoutAVersionBump_AndTheFirstSavedEditClearsIt_AndResubmitShowsTheDiff`
+- **AC Routing and settings:** `PressApprovalSettingsTests.*` (versioning, 409, every 400, scope, the staff filter's 401/403),
+  `ReleaseApprovalHoldTests.PerOrgOverrides_WinOverTheExerciseSwitch`, `.ListOrgs_ReportsTheEffectiveApprovalSetting`,
+  `PressApprovalServiceTests.ASettingsChange_DoesNotReRouteAnOpenRequest`,
+  `PressApprovalEndpointsSqlTests.TheSettings_Are401WithoutASession_And403ForAParticipant` (Docker)
+- **AC Who may approve (C-1):** `PressApprovalServiceTests.AControllerApprovingThroughAParticipantSession_IsRecordedAsController`,
+  `PressCompositionRootWiringTests.ProgramCs_MapsThePressRoutes_Once` (no staff approve route)
+- **AC Latency (EVL-010):** `PressApprovalServiceTests.Approve_PublishesAsTheAuthor_…` (`latencySec`, request times copied),
+  `PressApprovalIsolationTests.TheStaffAudit_CarriesTheStaffFacts`
+- **AC Audit trail:** `PressApprovalServiceTests.TheAuthorAudit_ShowsTheTrailToTheOrg_WithNamesAndScenarioTimeOnly`,
+  `.CancellingAnApprovedEmbargo_RecordsTheAudit_NotifiesTheApprovers_AndClosesTheApproval`,
+  `PressApprovalIsolationTests.TheStaffAudit_CarriesTheStaffFacts`
+- **AC Isolation and no leaks:** `PressApprovalIsolationTests.*` (cross-exercise 404 on every route, unresolved scope, central filter + IDOR +
+  soft delete, participant JSON with no staff key or human id), `PressApprovalEndpointsSqlTests.AnotherExercisesRelease_IsTheBare404_OnEveryApprovalRoute` (Docker)
+- **AC Controller bypass:** `ReleaseApprovalHoldTests.AStaffPublishOfAPendingRelease_IsAllowed_WithTheGateNote_AndABypassedRowClosesTheApproval`,
+  `.AStaffPublishOfAReleaseThatIsNotPending_CarriesNoGateNote_AndNoBypassRow`, `.ThePublishGate_IsSideEffectFree_EvaluatingAStaffPublishWritesNothing`,
+  `.AParticipantPublishThroughTheFunnel_OfAPendingRelease_IsHeld`,
+  `.AReleaseScheduledBeforeApprovalWasSwitchedOn_IsHeldWhenTheRunnerPublishesIt_AndTheAuthorSeesADraft`,
+  `PressApprovalServiceTests.AnEditAfterApproval_VoidsIt_SoTheNextPublishIsHeldAgain`
+- **AC Migration (M2):** `tests/Data/ChannelsM2PressApprovalMigrationTests.*` (model-only: the one M2 after `PersonaCasts`, snapshot,
+  scoped + soft-deleted + filtered, the unique sequence and the same-exercise FK), `ChannelsM2PressApprovalSqlTests.ADuplicateSequence_IsAUniqueViolation_TheGateAndDecisionsDetect` (Docker);
+  the existing `IdempotentMigrationScriptTests` (Docker) run the whole script including M2.
+- **Wiring:** `PressCompositionRootWiringTests.ProgramCs_RegistersTheReleaseKind_AndResolvesTheSeamDefaults`, `.ProgramCs_MapsThePressRoutes_Once`,
+  `.ProgramCs_TheApprovalRoutes_CarryTheirGates`, `.AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate`
+
+## Implementation notes (backend, 2026-12-22)
+
+Migration **`20261222220503_Channels_M2_PressApproval`** (Tier-2: schema + isolation). Generated against `20261217225739_PersonaCasts`;
+the idempotent script wraps every `CREATE` in `IF NOT EXISTS` and the filtered unique index in `EXEC(N'…')`.
+
+**Timing and cross-post on a hold (story 08 copy).** A hold persists exactly what the author confirmed on the request row
+(`IntentJson`): the action (`publish` or `schedule`), the embargo time for a schedule, and whether a cross-post was asked for with its
+text. Nothing is decided again on approval. On approve:
+- `publish` → published now, through the funnel, **as the author** (participant origin, the requester's acting human), with the
+  cross-post exactly as asked (text, or the headline when no text was given).
+- `schedule` with a time still in the future (scenario clock) → scheduled for that time as the author, with the cross-post persisted
+  for the F05 runner, plus one `press_embargo_set` (author actor).
+- `schedule` with a time already reached → published now (`embargoLapsed: true` on the decision).
+- A repeat confirm while pending is the same 202 on the same approval; the FIRST confirm's timing and cross-post stand.
+
+**A hold never changes the release:** no funnel call, no `Version` bump. A return does not bump it either; the author's first saved edit
+does, which clears `returned`.
+
+**Approval validity.** The `approved` row stores a SHA-256 fingerprint of the release content (headline, dek, body, media, payload). An
+approval holds only while the content is unchanged; publish and schedule do not change it. Embargo cancel and staff bypass close it.
+
+**F05 runner.** `ReleaseApprovalPublishGate` (an `IContentPublishGate`) runs at publish time, so the runner hits it. A participant-origin
+publish is held while pending, allowed on a standing approval, and held when the org requires approval and none stands (e.g. approval
+switched on after scheduling, or the content changed after approval). Its reasons are staff-readable (they become the runner's 409 /
+`lastError`). The runner returns such an item to draft; the **author view then shows `draft`** (no approval open; re-publishing asks for
+one). `lastError` is never on the author DTO. The gate is side-effect free; it records only request-scoped memory
+(`PressApprovalPublishLedger`), which the release descriptor reads for `approvalRequired` and the after-commit
+`ReleaseApprovalBypassObserver` reads to write the `bypassed` row (Q-E5-6) in its own unit of work.
+
+**Deviations from the ACs (for review):**
+- **Diff source.** The diff baseline is the content snapshot stored on the most recent earlier `approval_requested` row (the
+  `ContentItemRevision` snapshot shape), not `ContentItemRevision` rows: edit revisions coalesce (story 04's window), so they cannot
+  reliably reconstruct what an approver saw. The approval-time snapshot is also stored on `approved` rows.
+- **`approverKind`** is the `ActorKind` column (`participant | controller | staff`), shown as `actorKind` on the staff audit only.
+- **Additive routes:** `GET /api/press/releases/{id}/audit` (the author org's trail) and `GET /api/press/staff/releases/{id}/audit` (staff,
+  any assigned role), so the audit AC has a reader. See Contracts.
+- **Return** is open to every routed approver, the submitter included (only approve has the self-approval rule).
+- **Settings telemetry** is one `steering_action` (`action: press_approval_settings`); no new event type.
+- **Approve, then refused publish.** The decision commits first; if the funnel then refuses (a disabled outlet, a frozen world), the
+  approval stands, the release stays a draft the author can publish without a new approval while unchanged, and the approver gets a 409
+  explaining that.
+- **Story 05 open item S-1** is resolved: a funnel-level hold of a release that is now pending is the 202 with that approval id; any other
+  funnel hold stays a 409.
+- **gateNote (W-2):** a participant publish never carries a note from this gate; only a staff publish of a pending release gets
+  `content_published.payload.gateNote`. No PC-5 key needed.
+
+**Registration.** `AddPressApproval()` is called by one line at the top of `AddPress()`; `MapPressApproval()` by one line in `MapPress()`.
+No `Program.cs` change.
 
 ## Contracts (published for stories 10 and 14)
 
