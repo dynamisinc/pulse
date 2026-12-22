@@ -59,8 +59,9 @@ jobs:
   backend:
     name: Backend (.NET / Pulse.Core)
     runs-on: ubuntu-latest
-    # A hung test host must fail the job, not hold the runner for 6 h (PR #817). A green run takes ~30 min.
-    timeout-minutes: 60
+    # A hung test host must fail the job, not hold the runner for 6 h (PR #817). A green run took ~30 min in Nov 2026
+    # and ~1 h 40 min by Dec 2026 (the Docker SQL suites grew), so the cap sits well above that.
+    timeout-minutes: 180
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
