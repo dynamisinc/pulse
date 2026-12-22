@@ -198,7 +198,7 @@ function isPost(value: unknown): value is Post {
   )
 }
 
-function isPostArray(data: unknown): data is Post[] {
+export function isPostArray(data: unknown): data is Post[] {
   return Array.isArray(data) && data.every(isPost)
 }
 

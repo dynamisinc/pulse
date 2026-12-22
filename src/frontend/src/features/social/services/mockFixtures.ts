@@ -108,6 +108,9 @@ export const DEMO_IDS = {
   threadReplyConfirm: 'post-fx-thread-reply-confirm',
   threadReplyPhoto: 'post-fx-thread-reply-photo',
   threadReplyTakenDown: 'post-fx-thread-reply-takendown',
+  /** Backdated history (story 04): older than the 7-day relative window. */
+  historyPrep: 'post-fx-history-prep',
+  historyOlder: 'post-fx-history-older',
 } as const
 
 // -----------------------------------------------------------------------------
@@ -228,6 +231,8 @@ interface FixtureSpec {
   readonly author: Author
   /** Time of day on 2033-09-04 (UTC), `HH:MM`. */
   readonly at: string
+  /** A calendar day (`YYYY-MM-DD`) instead of 2033-09-04: a BACKDATED history post (story 04). */
+  readonly day?: string
   readonly text: string
   readonly counts: PostCounts
   readonly media?: PostMedia[]
@@ -254,7 +259,7 @@ function fixture(spec: FixtureSpec): Post {
     text: spec.text,
     counts: spec.counts,
     createdWallClock: FIXTURE_WALL_CLOCK,
-    scenarioTime: `2033-09-04T${spec.at}:00Z`,
+    scenarioTime: `${spec.day ?? '2033-09-04'}T${spec.at}:00Z`,
     origin: spec.author.origin,
     ...(spec.media !== undefined ? { media: spec.media } : {}),
     ...(spec.linkPreview !== undefined ? { linkPreview: spec.linkPreview } : {}),
@@ -436,6 +441,24 @@ const TOP_LEVEL: readonly Post[] = [
     at: '15:05',
     text: 'Does anyone know if the pharmacy on Main Street is open? Need formula. #WaterIssues',
     counts: counts(3, 0, 4),
+  }),
+  // BACKDATED HISTORY (persona-management story 04, #56): posts from weeks before the exercise, so
+  // a profile's timeline shows older posts under an absolute scenario date (older than ~7 days).
+  fixture({
+    id: DEMO_IDS.historyPrep,
+    author: FAIRHAVEN_WATER,
+    day: '2033-08-12',
+    at: '14:20',
+    text: 'Flushing of the Zone 3 mains starts next week. You may see cloudy water for a short while.',
+    counts: counts(1, 3, 22),
+  }),
+  fixture({
+    id: DEMO_IDS.historyOlder,
+    author: FAIRHAVEN_WATER,
+    day: '2033-07-28',
+    at: '09:05',
+    text: 'Summer reminder: the treatment plant open house is on the 6th. Tours leave every half hour.',
+    counts: counts(0, 2, 15),
   }),
 ]
 

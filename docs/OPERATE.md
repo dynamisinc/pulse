@@ -357,22 +357,55 @@ scheme (`X-Forwarded-Proto`), but **only from peers you configure**:
   configured.
 - **Shared networks still share a limit.** The limiters partition on the client's **public** IP. Everyone behind
   one NAT (venue Wi-Fi, an agency VPN, a corporate proxy) is one client to Pulse. For a large single-site exercise,
-  raise the per-policy permits ahead of StartEx without a deploy and stagger sign-ins. Every sign-in limiter is a
-  fixed 1-minute window per public IP:
+  raise the per-policy permits ahead of StartEx without a deploy. Every sign-in limiter is a fixed 1-minute window
+  per public IP. The "100 people" column is what `webapp.bicep` sets for UAT (#934):
 
-  | App setting | Routes | Default |
-  |---|---|---|
-  | `Authentication__EasyLogin__JoinPermitPerMinute` | `POST /api/auth/join` (personal link / QR) | 30 |
-  | `Authentication__EasyLogin__WordPermitPerMinute` | `POST /api/auth/word` (day word) | 10 |
-  | `Authentication__RateLimits__ParticipantLoginPerMinute` | `POST /api/auth/login` | 10 |
-  | `Authentication__RateLimits__SharedLoginPerMinute` | `POST /api/auth/shared` (view-only code) | 5 |
-  | `Authentication__RateLimits__SessionPerMinute` | `GET /api/session`, `POST /api/auth/refresh`, `/logout` | 60 |
-  | `Authentication__RateLimits__StaffLoginPerMinute` | `POST /api/auth/staff/login` | 10 |
+  | App setting | Routes | Default | 100 people, one address |
+  |---|---|---|---|
+  | `Authentication__EasyLogin__JoinPermitPerMinute` | `POST /api/auth/join` (personal link / QR) | 30 | **200** |
+  | `Authentication__EasyLogin__WordPermitPerMinute` | `POST /api/auth/word` (day word) | 10 | **100** |
+  | `Authentication__RateLimits__ParticipantLoginPerMinute` | `POST /api/auth/login`, participant forgot-password | 10 | **100** |
+  | `Authentication__RateLimits__SharedLoginPerMinute` | `POST /api/auth/shared` (view-only code) | 5 | **100** |
+  | `Authentication__RateLimits__SessionPerMinute` | `GET /api/session`, `POST /api/auth/refresh`, `/logout` | 60 | **600** |
+  | `Authentication__RateLimits__StaffLoginPerMinute` | `POST /api/auth/staff/login`, staff forgot-password, password reset | 10 | 10 (not set) |
 
   A missing, non-integer or non-positive value keeps the default, so a typo never disables a limiter. Changing an
-  app setting restarts the App Service worker. Do it ~30 minutes before StartEx, and put the defaults back after
-  the sign-in rush: higher limits give a guesser on the same network more tries, and the day word is the
-  weakest credential.
+  app setting restarts the App Service worker, which also drops the engine's in-memory state for every exercise. Do
+  it at least 30 minutes before StartEx, never during play.
+
+  **Where the numbers come from.** Two minutes is two windows, so a limit admits twice its value in that time.
+  - *Sign-in:* one request per person on every route. 100 a minute admits everyone in the first window if nobody
+    mistypes, and lets everyone try twice in two minutes. Personal links get 200 because people re-tap and re-scan.
+  - *Session:* one request per page load after sign-in, one per reload, one per token refresh (each person, about
+    every 60 minutes) and one per sign-out. A page load with no session is refused before the limiter and costs
+    nothing; one with an expired access token costs two (the refresh, then the repeated read). Allowing five each is
+    500 in one minute.
+  - *Past the limit* the person sees "Too many tries" (link, word), a general failure message (password, view-only
+    code) or the "Reconnecting" screen with a Try again button (session). Sign-ins and
+    page loads are never retried automatically. An open page whose token refresh was refused tries again no sooner
+    than 15 seconds later, so a full window does not start a retry storm.
+  - *A temporary password* also spends one password-reset request, limited to 10 a minute per address. Staff issue
+    those one person at a time, so do not plan a whole room around them.
+
+  **What still stops guessing from one address.** Raising a limit raises what one address can try, so only the
+  participant limits go up:
+
+  | Credential | Per-account protection (unchanged) | Per address, per minute |
+  |---|---|---|
+  | Personal link | 128-bit random token, not guessable | 200 |
+  | View-only code | The code locks for 15 minutes after 10 wrong tries in a row (see below) | 100 |
+  | Staff password | Person locked after 5 failures, 15 minutes and doubling | 10 |
+  | Day word | **None, by design** (a lockout would let one script shut everyone out) | 100 |
+  | Participant password | **None** | 100 |
+
+  The view-only lock is on the exercise's one code, not on a person: ten wrong tries in a row from anyone stop every
+  new viewer for 15 minutes, unless staff rotate the code. Guesses sent in parallel can be under-counted, so the lock
+  can trip late; that is acceptable because Pulse always generates the code (16 random characters).
+
+  For the last two rows the per-address limit is the only brake. Let Pulse generate the day word (about 3.6 million
+  combinations, valid one day) rather than typing a common one, and put `WordPermitPerMinute` and
+  `ParticipantLoginPerMinute` back to the defaults after the event (the other three can stay). The next Deploy
+  Infrastructure run sets the `webapp.bicep` values again, so change them there too if the lower ones should last.
 
 ## Retire the PWA service worker
 

@@ -6,6 +6,7 @@
 
 export * from './fixtures'
 export {
+  MOCK_DOCUMENT_MAX_BYTES,
   USE_MOCK_PRESS,
   getPressMockScenario,
   pressMockAdapter,

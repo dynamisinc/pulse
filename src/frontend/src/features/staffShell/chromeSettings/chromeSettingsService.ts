@@ -1,5 +1,5 @@
 /**
- * features/planner/services/chromeSettingsService.ts
+ * features/staffShell/chromeSettings/chromeSettingsService.ts
  * ---------------------------------------------------------------------------
  * The COR-031 COMPLIANCE-CHROME config data seam for the staff-console planner
  * surface (feature: exercise-configuration, story 02 — "Compliance chrome:

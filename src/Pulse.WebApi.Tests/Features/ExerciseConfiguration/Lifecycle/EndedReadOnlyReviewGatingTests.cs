@@ -210,6 +210,7 @@ public sealed class EndedReviewWorld
         $"/api/personas/{OtherPersona}/followers",
         $"/api/personas/{OtherPersona}/following",
         "/api/personas/suggestions",
+        $"/api/personas/{OtherPersona}/posts", // persona-management 04: the persona timeline
         $"/api/posts/{TargetPost}/edits",
         "/api/shell-state",
         "/api/chrome-config",

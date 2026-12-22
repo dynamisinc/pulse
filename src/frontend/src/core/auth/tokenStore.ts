@@ -311,6 +311,16 @@ export function getPageSessionMarker(): string | null {
   return pageMarker
 }
 
+/**
+ * True while the sign-in stored now is the one THIS page signed in as. False once another tab
+ * signed in as someone else (or out): this page must then send nothing (release writes,
+ * uploads), because every request would carry the other identity's token. Two nulls (no
+ * persisted identity, e.g. the mock session) count as current.
+ */
+export function isPageIdentityCurrent(): boolean {
+  return getSessionMarker() === getPageSessionMarker()
+}
+
 function writePair(area: Area, { token, refreshToken }: TokenPair): void {
   writeItem(area, ACCESS_TOKEN_KEY, token)
   if (refreshToken !== undefined) {

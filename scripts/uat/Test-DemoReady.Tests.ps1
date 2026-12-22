@@ -91,7 +91,7 @@ BeforeAll {
         $fake.Routes['POST /api/auth/logout'] = @{ Status = 204; Body = $null }
         $fake.Routes['GET /api/steering/pause-tier'] = @{ Status = 200; Body = [ordered]@{ tier = 'engine'; clockFrozen = $false; persisted = $true } }
         $fake.Routes['GET /api/engine/review-queue'] = @{ Status = 200; Body = @() }
-        $fake.Routes['GET /api/staff/exercise-lifecycle'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.ExerciseId; state = 'live'; storedStatus = 'live' } }
+        $fake.Routes['GET /api/staff/exercise-lifecycle'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.ExerciseId; state = 'live'; storedStatus = 'live'; endLocked = $true } }
         $fake.Routes['GET /api/engine/settings'] = @{ Status = 200; Body = [ordered]@{ provider = 'Fake'; effectiveProvider = 'Fake'; providerCutToFake = $false; alreadyFake = $true } }
         $fake.Routes['GET /api/staff/noise'] = @{ Status = 200; Body = [ordered]@{ level = 'off'; poolSize = 40; running = $false } }
         $fake.Routes['GET /api/staff/chrome-settings'] = @{ Status = 200; Body = [ordered]@{ watermarkEnabled = $true; brandName = 'Kestrel' } }
@@ -878,6 +878,21 @@ Describe 'Test-DemoReady.ps1' {
             $run = Invoke-Ready
             (Get-Result $run 11 'Exercise lifecycle').status | Should -Be $Status
             (Get-Result $run 11 'Exercise lifecycle').detail | Should -Match $Pattern
+            $run.Code | Should -Be ([int] ($Status -eq 'FAIL'))
+        }
+
+        It 'End locked (#941): <Case> is <Status>' -ForEach @(
+            @{ Case = 'true'; Value = $true; Remove = $false; Status = 'PASS'; Pattern = 'expected End turned off; it is$' }
+            @{ Case = 'false'; Value = $false; Remove = $false; Status = 'FAIL'; Pattern = 'it is ON.*Lifecycle__EndLockedExerciseIds' }
+            @{ Case = 'absent'; Value = $null; Remove = $true; Status = 'FAIL'; Pattern = 'does not report it.*Lifecycle__EndLockedExerciseIds' }
+            @{ Case = 'a string'; Value = 'true'; Remove = $false; Status = 'FAIL'; Pattern = 'does not report it' }
+        ) {
+            $body = $global:ReadyFake.Routes['GET /api/staff/exercise-lifecycle'].Body
+            if ($Remove) { $body.Remove('endLocked') } else { $body['endLocked'] = $Value }
+            $run = Invoke-Ready
+            (Get-Result $run 11 'End locked').status | Should -Be $Status
+            (Get-Result $run 11 'End locked').detail | Should -Match $Pattern
+            (Get-Result $run 11 'Exercise lifecycle').status | Should -Be 'PASS' -Because 'the lock is its own line; the state check is unchanged'
             $run.Code | Should -Be ([int] ($Status -eq 'FAIL'))
         }
 

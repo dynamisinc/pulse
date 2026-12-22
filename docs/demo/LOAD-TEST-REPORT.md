@@ -71,8 +71,8 @@ POST p95, the fan-out p95 and late or dropped frames as the evidence›.
   which happens early in step 1, so feed cost tracks the request rate and the database, not the run's post count.
   ‹Deployed cap checked: FeedTake = __ in the deployed commit. Did feed p95 grow step over step faster than the user
   count?›
-- **Join limit:** joins share one 30/min bucket behind the App Service proxy (#480). 100 participants take about
-  4 minutes to sign in. ‹Any 429s?›
+- **Join limit:** joins from one address share one bucket per minute: ‹30 (the default) / 200 (#934), read from the
+  App Service settings on the day›. ‹Any 429s?›
 - **Serverless SQL:** ‹resume delay at the start; did auto-scale track the load?›
 - **Anything else seen:** ‹errors in Application Insights, exceptions, restarts›.
 

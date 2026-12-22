@@ -18,3 +18,4 @@
 
 import './article/registerArticleEditor'
 import '@/features/weather/staff/register'
+import './editors/release/registerReleaseEditor'

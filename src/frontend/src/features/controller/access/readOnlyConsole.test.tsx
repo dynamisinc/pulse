@@ -661,6 +661,13 @@ const CONTROLLER_CONTROLS_BEFORE_STORY_11: readonly string[] = [
   'button|live-world-reply-as|Reply as… to Fairhaven Water Utility',
   'button|live-world-pin|Pin for everyone: the post by Fairhaven Water Utility',
   'button|takedown-trigger|Take down post by Fairhaven Water Utility',
+  // persona-management 04 (#56): two backdated Fairhaven Water history posts in the mock fixtures.
+  'button|live-world-reply-as|Reply as… to Fairhaven Water Utility',
+  'button|live-world-pin|Pin for everyone: the post by Fairhaven Water Utility',
+  'button|takedown-trigger|Take down post by Fairhaven Water Utility',
+  'button|live-world-reply-as|Reply as… to Fairhaven Water Utility',
+  'button|live-world-pin|Pin for everyone: the post by Fairhaven Water Utility',
+  'button|takedown-trigger|Take down post by Fairhaven Water Utility',
   'button|filter-mine|Assigned to: Mine',
   'button|filter-all|Assigned to: All',
   'button|filter-open|Status: Open',

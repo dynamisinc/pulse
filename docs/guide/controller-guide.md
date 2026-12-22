@@ -964,6 +964,16 @@ older version that does not report it.)
 - Re-seeding the engine keeps your choice; the built-in default only applies to a persona the first time it is
   created.
 
+### To add backdated history to a persona
+
+Before the exercise starts you can give a persona a past. Open **Edit persona** (<kbd>Ctrl</kbd>+<kbd>K</kbd>, then
+**Edit persona**) and select **History**, or use **History** on the persona's row in **Exercise Settings >
+Personas**. You can **Add a post** with a scenario date and time (before the clock start, or before now), or
+**Generate with AI** drafts, review them, and **Add selected**. Nothing generated is posted until you add it. **Delete**
+removes a history post (planners can too). It works only in **Build** or **Staged**; once the exercise is live, this window no longer
+adds posts. The full steps are in the
+[planner guide](planner-guide.md#to-give-a-persona-a-history-before-the-exercise).
+
 ### The persona list follows the active exercise
 
 The persona search always shows the personas of the exercise you are working in. When you switch exercise, the list
