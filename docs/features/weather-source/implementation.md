@@ -115,7 +115,7 @@ Import from `@/features/weather` (which re-exports `features/weather/widget/inde
 - **Live region:** `standard` is `aria-live="polite"`; the host adds none. `display` has no live region, link or focusable element.
 - **Links:** forecast face to `/weather`; warning face's headline to the product permalink.
 - **In force** is the server's answer (same loader, resolver and scenario clock as the site). The client computes no expiry; it re-reads on weather content frames, clock changes, `AlertsChanged`, resync and every 30 s. A retraction drops the cached summary at once.
-- **Known gap (open for Tom):** `top` and the counts include only `active` products. A `pending` warning (effective later than now) is already on the alert bar and listed as pending on the site, while the tile shows the forecast face with "No active alerts". This is story 03's summary contract; changing it is a server change.
+- **Pending products (closed, Tom sign-off 2026-12-22: summary top/counts include pending, active outranks pending).** `top` and the counts include in-force `pending` products as well as `active` ones (story 03 D-03-12), so a pending warning that is already on the alert bar is never "No active alerts" on the tile. `top` is most severe, then active before pending, then newest, and carries `state` (`active` | `pending`, additive) so the tile can use the site's pending wording.
 
 ## Slip candidates (December scope guard)
 Ordered by what to cut first if December tightens. None are on the critical path of "a warning authored, scheduled, firing the bar + post, readable on the site".

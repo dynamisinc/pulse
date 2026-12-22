@@ -60,7 +60,7 @@
     "WeatherZoneDto": ["slug", "name", "kind", "isDefault"],
     "WeatherSummaryDto": ["zone", "conditions", "activeWarningCount", "activeAlertCount", "top"],
     "WeatherSummaryZoneDto": ["slug", "name"],
-    "WeatherSummaryTopDto": ["headline", "permalink", "productType"]
+    "WeatherSummaryTopDto": ["headline", "permalink", "productType", "state"]
   },
   "siteExcludedKeys": [
     "delivery", "supersedesContentId", "raiseAlert", "post", "note", "planningNote", "origin", "actingHumanId", "createdWallClock", "publishedWallClock",

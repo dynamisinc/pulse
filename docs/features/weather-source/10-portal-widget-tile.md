@@ -45,4 +45,4 @@ Files: `src/frontend/src/features/weather/{widget/WeatherWidgetTile.tsx, hooks/u
 - `useWeatherSummary` now always confirms its own read, so the `refetchOnMount` option is gone (`onRead` stays).
 - A body whose `top` and `activeAlertCount` disagree is treated as malformed.
 - The forecast face links to `/weather` even when `zone` is set, as the AC says.
-- Open: pending warnings (see `implementation.md`, "Known gap").
+- Pending warnings: the server now counts in-force pending products and ranks active above pending in `top`, which carries `state` (story 03 D-03-12, Tom sign-off 2026-12-22). Open: the tile's pending wording (see `implementation.md`, "Pending products").

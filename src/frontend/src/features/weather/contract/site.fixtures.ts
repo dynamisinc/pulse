@@ -388,6 +388,7 @@ export const WEATHER_SUMMARY_FIXTURE: WeatherSummaryDto = {
     headline: WEATHER_SITE_WARNING_PRODUCT.summary.headline,
     permalink: WEATHER_SITE_WARNING_PRODUCT.summary.permalink,
     productType: 'warning',
+    state: 'active',
   },
 }
 
