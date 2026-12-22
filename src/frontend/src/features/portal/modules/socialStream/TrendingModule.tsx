@@ -11,9 +11,9 @@
  * re-order per 4 s, never while the pointer or focus is on them, and not at all while
  * paused (its own Pause/Resume, shared with the stream: WCAG 2.2.2).
  *
- * TAKEDOWN. It reads ten topics and shows five. A shown tag that is no longer among the
- * ten is taken as removed and blanked at once; churn within the ten waits its turn.
- * Chips stack one per row, so blanking one moves nothing.
+ * TAKEDOWN. A tag carried only by taken-down posts (`useRemovedOnlyHashtags`) is blanked
+ * at once; a change of rank, however far, waits its turn. Chips stack one per row, so
+ * blanking one moves nothing.
  *
  * Participant world: CSS Module, no COBRA, no MUI.
  */
@@ -23,6 +23,7 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import {
   SocialBrandScope,
   socialPaths,
+  useRemovedOnlyHashtags,
   useTrending,
   type TrendingTopic,
 } from '@/features/social'
@@ -36,20 +37,19 @@ import styles from './SocialStream.module.css'
 
 export const TRENDING_TITLE = 'Trending'
 const TRENDING_SIZE = 5
-/** Read deeper than shown, to tell a removal from a change of rank. */
-const TRENDING_DEPTH = 10
 
 function TrendingFeed({ store }: { readonly store: Coalescer<TrendingTopic> }) {
-  const { topics, loading, failed } = useTrending(TRENDING_DEPTH)
+  const { topics, loading, failed } = useTrending(TRENDING_SIZE)
+  const gone = useRemovedOnlyHashtags()
   useEffect(() => {
-    const present = new Set(topics.map(topic => topic.tag))
     store.push({
-      items: topics.slice(0, TRENDING_SIZE),
+      // A re-read can know of a removal the ranking has not heard of: filter it out too.
+      items: topics.filter(topic => !gone.has(topic.tag)),
       settled: !loading,
       failed,
-      isGone: topic => !present.has(topic.tag) && !(failed && topics.length === 0),
+      isGone: topic => gone.has(topic.tag),
     })
-  }, [store, topics, loading, failed])
+  }, [store, topics, loading, failed, gone])
   return null
 }
 

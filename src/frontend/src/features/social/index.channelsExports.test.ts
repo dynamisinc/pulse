@@ -20,6 +20,8 @@ import { useComposeWithLink } from './hooks/useComposeWithLink'
 import { PostCard } from './components/post/PostCard'
 import { toPostView } from './services/feedService'
 import { useRemovedPostIds } from './hooks/useRemovedPostIds'
+import { useUnlistedPostIds } from './hooks/useUnlistedPostIds'
+import { useRemovedOnlyHashtags } from './hooks/useRemovedOnlyHashtags'
 
 describe('social barrel: channels-foundation 21 exports', () => {
   it('exports each addition as the same binding as its deep-path original', () => {
@@ -37,6 +39,8 @@ describe('social barrel: channels-foundation 21 exports', () => {
     expect(barrel.toPostView).toBe(toPostView)
     // exercise-portal 10: the read-only takedown signal.
     expect(barrel.useRemovedPostIds).toBe(useRemovedPostIds)
+    expect(barrel.useUnlistedPostIds).toBe(useUnlistedPostIds)
+    expect(barrel.useRemovedOnlyHashtags).toBe(useRemovedOnlyHashtags)
   })
 
   it('the route helpers build the existing in-channel paths, host-relative', () => {

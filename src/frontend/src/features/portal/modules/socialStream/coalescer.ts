@@ -9,7 +9,9 @@
  *  - no update while paused, or while the pointer or focus is in the list (`setHeld`),
  *    so nothing moves under someone reading or about to activate it;
  *  - the one exception: an item the source says is GONE (taken down) is blanked in
- *    place at once. Its slot stays, so nothing else moves;
+ *    place at once. Its slot stays, so nothing else moves. If that leaves nothing on
+ *    screen, what remains is shown straight away (unless paused), so the module does
+ *    not vanish for the rest of the window;
  *  - pause freezes what is shown; a list with nothing yet still takes its first content;
  *  - an arrival count for the polite announcement, raised at most every
  *    `announceMs` (30 s) and only as part of a visual update (one commit per update).
@@ -105,15 +107,20 @@ export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
       return shown === null || shown === undefined || key(shown) !== key(item)
     })
 
+  const startWindow = () => {
+    clearTimeout(cooldown)
+    cooldown = setTimeout(() => {
+      cooldown = undefined
+      apply()
+    }, intervalMs)
+  }
+
   const apply = () => {
     if (held.size > 0 || cooldown !== undefined) return
     if (snapshot.paused && snapshot.slots.length > 0) return
     const next = latest.slice(0, size)
     if (!changed(next)) return
-    cooldown = setTimeout(() => {
-      cooldown = undefined
-      apply()
-    }, intervalMs)
+    startWindow()
     publish({ slots: next, arrivals: takeArrivals() })
   }
 
@@ -152,9 +159,16 @@ export function createCoalescer<T>(options: CoalescerOptions<T>): Coalescer<T> {
       latest = items
       countArrivals(items)
       if (isGone && snapshot.slots.some(item => item !== null && isGone(item))) {
-        publish({
-          slots: snapshot.slots.map(item => (item !== null && isGone(item) ? null : item)),
-        })
+        const slots = snapshot.slots.map(item => (item !== null && isGone(item) ? null : item))
+        const emptied = slots.every(item => item === null)
+        const refill = latest.filter(item => !isGone(item)).slice(0, size)
+        // Nothing left on screen: there is nothing to move, so refill now.
+        if (emptied && !snapshot.paused && refill.length > 0) {
+          startWindow()
+          publish({ slots: refill })
+        } else {
+          publish({ slots })
+        }
       }
       apply()
     },

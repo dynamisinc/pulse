@@ -8,15 +8,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { renderPortalSubset } from '@/features/portal/layout/testing'
 import { portalModuleRegistry } from '@/features/portal/layout'
-import { Providers, type Click } from './testUtils'
+import { post, Providers, type Click } from './testUtils'
 
-const fakes = vi.hoisted(() => ({ trending: vi.fn() }))
+const fakes = vi.hoisted(() => ({ trending: vi.fn(), resolveFeed: vi.fn() }))
 
 vi.mock('@/features/social', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/social')>()),
   useTrending: fakes.trending,
 }))
 
+vi.mock('@/features/social/services/feedService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/features/social/services/feedService')>()),
+  resolveFeed: fakes.resolveFeed,
+}))
+
+const { exploreFeedStore } = await import('@/features/social/explore/exploreFeedStore')
+const { removedPosts } = await import('@/features/social/services/removedPosts')
 const { TrendingModule } = await import('./TrendingModule')
 const { pauseStore } = await import('./pauseStore')
 const { socialStreamRegistration, trendingRegistration } = await import('./register')
@@ -32,9 +39,16 @@ const give = (tags: string[], loading = false, failed = false) => {
 beforeEach(() => {
   vi.useFakeTimers()
   fakes.trending.mockImplementation(() => answer)
+  fakes.resolveFeed.mockReset()
+  // One post per topic tag.
+  fakes.resolveFeed.mockResolvedValue(
+    ['a', 'b', 'c', 'd', 'e'].map((tag, i) => post(`p-${tag}`, i, { text: `post #${tag}` })),
+  )
 })
 afterEach(() => {
   pauseStore.resetForTests()
+  exploreFeedStore.reset()
+  removedPosts.resetForTests()
   vi.useRealTimers()
 })
 
@@ -59,7 +73,7 @@ describe('Trending', () => {
     clicks.length = 0
     give(['Water', 'Zone2', 'BoilNotice', 'Fairhaven', 'Millbrook'])
     await mount()
-    expect(fakes.trending).toHaveBeenCalledWith(10)
+    expect(fakes.trending).toHaveBeenCalledWith(5)
     expect(chips()).toEqual(['#Water', '#Zone2', '#BoilNotice', '#Fairhaven', '#Millbrook'])
     const first = screen.getByRole('link', { name: '#Water' })
     expect(first).toHaveAttribute('href', '/hashtag/water')
@@ -93,12 +107,6 @@ describe('Trending', () => {
     expect(chips()).toEqual(['#B', '#A'])
   })
 
-  it('shows five of the ten it reads', async () => {
-    give(['A', 'B', 'C', 'D', 'E', 'F', 'G'])
-    await mount()
-    expect(chips()).toEqual(['#A', '#B', '#C', '#D', '#E'])
-  })
-
   it('mounted alone, pauses and resumes from the keyboard (WCAG 2.2.2)', async () => {
     give(['A', 'B'])
     const view = await mount()
@@ -126,25 +134,36 @@ describe('Trending', () => {
     expect(screen.getByRole('button', { name: 'Pause updates' })).toBeInTheDocument()
   })
 
-  it('blanks a topic gone from the deeper read at once, even paused, keeping its row', async () => {
+  it('blanks a taken-down tag at once, even paused, keeping its row', async () => {
     give(['A', 'B', 'C'])
-    const view = await mount()
+    await mount()
     fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
     const focused = screen.getByRole('link', { name: '#B' })
     act(() => focused.focus())
-    give(['A', 'C'])
-    view.rerender(ui())
+    act(() => removedPosts.add('p-b'))
     expect(chips()).toEqual(['#A', '#C'])
     expect(screen.getByRole('list').querySelectorAll('li')).toHaveLength(3)
     expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Trending topics' }))
   })
 
-  it('does not blank a topic that only dropped in rank', async () => {
+  it('changes no chip when a shown tag merely falls out of the ranking', async () => {
     give(['A', 'B', 'C', 'D', 'E'])
     const view = await mount()
-    give(['F', 'A', 'B', 'C', 'D', 'E'])
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    // Five other tags overtake them all; nothing was removed.
+    give(['F', 'G', 'H', 'I', 'J'])
     view.rerender(ui())
+    act(() => { vi.advanceTimersByTime(20_000) })
     expect(chips()).toEqual(['#A', '#B', '#C', '#D', '#E'])
+  })
+
+  it('stays mounted when every shown tag is taken down', async () => {
+    give(['A'])
+    const view = await mount()
+    give(['A', 'F'])
+    view.rerender(ui())
+    act(() => removedPosts.add('p-a'))
+    expect(chips()).toEqual(['#F'])
   })
 
   it('is axe clean while paused', async () => {

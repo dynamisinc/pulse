@@ -13,8 +13,9 @@
  * never carries posts across exercises.
  *
  * TAKEDOWN. Social's `useRemovedPostIds` (every `PostRemoved` push) blanks a shown post
- * at once, however long ago it left the source window. The window heuristic below is
- * a second line for a post that vanishes from the read with no push.
+ * at once, however long ago it left the source window. `useUnlistedPostIds` does the
+ * same for a takedown no push reported (a connection gap; a mount with no hub), and
+ * the window heuristic below covers a post that vanishes from the live read.
  *
  * `useSocialExcerptStore` / `useSocialExcerptFeed` are the two halves the module keeps
  * in separate components, so the visible list commits only when it actually changes,
@@ -23,13 +24,14 @@
  * Participant world: no COBRA, no MUI.
  */
 
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { usePersonas } from '@/features/personas'
 import {
   toPostView,
   useRecentPublicPosts,
   useRemovedPostIds,
+  useUnlistedPostIds,
   type PostView,
 } from '@/features/social'
 import { createCoalescer, type Coalescer, type CoalescerSnapshot, type HoldSource } from './coalescer'
@@ -69,6 +71,16 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
   const { posts, loading, failed } = useRecentPublicPosts({ limit: SOURCE_LIMIT })
   const { personas, loading: personasLoading, error } = usePersonas()
   const removed = useRemovedPostIds()
+  const sourceRef = useRef(posts)
+  useEffect(() => {
+    sourceRef.current = posts
+  }, [posts])
+  // Everything that is, or could next be, on screen.
+  const candidateIds = useCallback(() => [...new Set([
+    ...sourceRef.current.map(post => post.id),
+    ...store.getSnapshot().slots.flatMap(post => (post ? [post.id] : [])),
+  ])], [store])
+  const unlisted = useUnlistedPostIds(candidateIds)
 
   useEffect(() => {
     const byId = new Map(personas.map(persona => [persona.id, persona]))
@@ -76,7 +88,8 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
     for (const post of posts) {
       const author = byId.get(post.authorPersonaId)
       // An author outside the cast is skipped, as Social's own feed does.
-      if (author !== undefined && !removed.has(post.id)) items.push(toPostView(post, author))
+      const gone = removed.has(post.id) || unlisted.has(post.id)
+      if (author !== undefined && !gone) items.push(toPostView(post, author))
     }
     const present = new Set(posts.map(post => post.id))
     const times = posts.map(post => Date.parse(post.scenarioTime))
@@ -87,13 +100,13 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
       failed: failed || (error !== undefined && personas.length === 0),
       // Gone = taken down, or missing although the window still reaches further back.
       isGone: post =>
-        removed.has(post.id) || (
+        removed.has(post.id) || unlisted.has(post.id) || (
           !present.has(post.id) &&
           !(failed && posts.length === 0) &&
           (posts.length < SOURCE_LIMIT || oldest < Date.parse(post.scenarioTime))
         ),
     })
-  }, [store, posts, loading, failed, personas, personasLoading, error, removed])
+  }, [store, posts, loading, failed, personas, personasLoading, error, removed, unlisted])
 }
 
 export interface SocialExcerpt {

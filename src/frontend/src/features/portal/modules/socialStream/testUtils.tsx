@@ -7,8 +7,9 @@
  * arrival stream are stubbed by each test file at Social's module seam.
  */
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { SessionProvider } from '@/core/auth'
 import { BrandTokensContext, type BrandTokens } from '@/features/participant-shell/brandTokens'
@@ -34,30 +35,40 @@ function Where() {
 }
 
 export function Providers(
-  { children, clicks = [] }: { readonly children: ReactNode, readonly clicks?: Click[] },
+  { children, clicks = [], variant = 'full' }: {
+    readonly children: ReactNode
+    readonly clicks?: Click[]
+    /** `readOnly` is an observer mount: no stream (D1-011). */
+    readonly variant?: 'full' | 'readOnly'
+  },
 ) {
   const environment: PortalFrameEnvironment = {
     isChannelEnabled: () => true,
     channelsKnown: true,
     trackClick: (moduleId, target) => { clicks.push({ moduleId, contentId: target?.contentId }) },
   }
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  )
   return (
-    <ExerciseContextProvider>
-      <SessionProvider>
-        <BrandTokensContext.Provider value={BRAND}>
-          <ShellContextProvider
-            value={{ variant: 'full', scenarioNow: new Date('2033-09-04T16:00:00.000Z') }}
-          >
-            <MemoryRouter initialEntries={['/portal']}>
-              <PortalFrameEnvironmentProvider value={environment}>
-                {children}
-                <Where />
-              </PortalFrameEnvironmentProvider>
-            </MemoryRouter>
-          </ShellContextProvider>
-        </BrandTokensContext.Provider>
-      </SessionProvider>
-    </ExerciseContextProvider>
+    <QueryClientProvider client={queryClient}>
+      <ExerciseContextProvider>
+        <SessionProvider>
+          <BrandTokensContext.Provider value={BRAND}>
+            <ShellContextProvider
+              value={{ variant, scenarioNow: new Date('2033-09-04T16:00:00.000Z') }}
+            >
+              <MemoryRouter initialEntries={['/portal']}>
+                <PortalFrameEnvironmentProvider value={environment}>
+                  {children}
+                  <Where />
+                </PortalFrameEnvironmentProvider>
+              </MemoryRouter>
+            </ShellContextProvider>
+          </BrandTokensContext.Provider>
+        </SessionProvider>
+      </ExerciseContextProvider>
+    </QueryClientProvider>
   )
 }
 

@@ -5,10 +5,12 @@
  * WCAG 2.2.2). Trending re-orders by itself too, so each module shows the Pause/Resume
  * button and either alone is enough: the other may be left out, disabled or hidden.
  * A module singleton keyed by exercise id, so it survives leaving the portal page and
- * never carries over to another exercise. Participant world: no UI.
+ * never carries over to another exercise; sign-out clears it (`runSessionResets`).
+ * Participant world: no UI.
  */
 
 import { useLayoutEffect } from 'react'
+import { registerSessionReset } from '@/core/auth/sessionReset'
 import { useExerciseContext } from '@/core/exerciseContext'
 
 const paused = new Set<string>()
@@ -28,11 +30,17 @@ export const pauseStore = {
       listeners.delete(listener)
     }
   },
+  /** Sign-out: forgets every pause. Silent; the modules are unmounting. */
+  reset(): void {
+    paused.clear()
+  },
   resetForTests(): void {
     paused.clear()
     listeners.clear()
   },
 }
+
+registerSessionReset(() => pauseStore.reset(), import.meta.hot)
 
 /**
  * Makes `target` follow the shared flag, and returns the setter for it. A layout effect,

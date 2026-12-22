@@ -130,3 +130,6 @@ export type { UseComposeWithLinkResult } from './hooks/useComposeWithLink'
 export { toPostView } from './services/feedService'
 // exercise-portal 10 (additive): the taken-down ids, so a slice a channel holds drops one at once.
 export { useRemovedPostIds } from './hooks/useRemovedPostIds'
+// exercise-portal 10 (additive): takedowns no push reported (a connection gap, no hub).
+export { useUnlistedPostIds, UNLISTED_RECHECK_MS } from './hooks/useUnlistedPostIds'
+export { useRemovedOnlyHashtags } from './hooks/useRemovedOnlyHashtags'

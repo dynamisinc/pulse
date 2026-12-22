@@ -29,8 +29,34 @@ const fakes = vi.hoisted(() => {
       for (const handler of [...this.handlers]) handler(view)
     }
   }
-  return { source: new FakeSource(), resolveFeed: vi.fn() }
+  const hub = {
+    state: 'Connected' as string,
+    listeners: new Set<(state: string) => void>(),
+    emit(state: string) {
+      hub.state = state
+      for (const listener of [...hub.listeners]) listener(state)
+    },
+  }
+  return { source: new FakeSource(), resolveFeed: vi.fn(), hub }
 })
+
+vi.mock('@/core/realtime/connection', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/realtime/connection')>()),
+  realtimeConnection: {
+    get state() {
+      return fakes.hub.state
+    },
+    onStateChange(listener: (state: string) => void) {
+      fakes.hub.listeners.add(listener)
+      return () => {
+        fakes.hub.listeners.delete(listener)
+      }
+    },
+    subscribe: () => () => {},
+    start: () => Promise.resolve(),
+    stop: () => Promise.resolve(),
+  },
+}))
 
 vi.mock('@/features/social/services/feedStreamSource', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/social/services/feedStreamSource')>()),
@@ -48,6 +74,7 @@ const { SocialStreamModule, SocialStreamFeed, SocialStreamView } =
 const { useSocialExcerpt, useSocialExcerptStore } = await import('./useSocialExcerpt')
 const { TrendingModule } = await import('./TrendingModule')
 const { pauseStore } = await import('./pauseStore')
+const { runSessionResets } = await import('@/core/auth/sessionReset')
 
 const BASELINE = [
   post('p1', 1),
@@ -64,6 +91,8 @@ beforeEach(() => {
   fakes.resolveFeed.mockReset()
   fakes.resolveFeed.mockResolvedValue(BASELINE)
   fakes.source.handlers.clear()
+  fakes.hub.state = 'Connected'
+  fakes.hub.listeners.clear()
 })
 
 afterEach(() => {
@@ -291,7 +320,7 @@ describe('pause (WCAG 2.2.2), hold and announcements', () => {
     await tick(10_000)
     expect(shownIds()[0]).toBe('p6')
     expect(document.activeElement).toBe(open)
-    act(() => open.blur())
+    await act(async () => open.blur())
     expect(shownIds()[0]).toBe('new')
   })
 
@@ -305,11 +334,10 @@ describe('pause (WCAG 2.2.2), hold and announcements', () => {
     expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
     expect(list().querySelectorAll('li')).toHaveLength(5)
     expect(document.activeElement).toBe(list())
-    // Focus is still in the list, so it stays held; leaving it resumes.
+    // The refocus is not a hold: the next window applies.
     await tick(4_000)
-    expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
-    act(() => list().blur())
     expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2', 'p1'])
+    expect(document.activeElement).toBe(list())
   })
 
   it('announces one polite summary, not each post, at most every 30 s', async () => {
@@ -411,6 +439,106 @@ describe('one pause for both modules (WCAG 2.2.2)', () => {
     fireEvent.click(streamResume)
     expect(buttons().map(b => b.textContent)).toEqual(['Pause updates', 'Pause updates'])
     expect(shownIds()[0]).toBe('new')
+  })
+})
+
+describe('a dialog opened from a card (portal to the body)', () => {
+  it('keeps the card and the focus while posts arrive and another is taken down', async () => {
+    fakes.resolveFeed.mockResolvedValue([
+      ...BASELINE,
+      post('edited', 8, { edited: { count: 1, scenarioTime: '2033-09-04T15:00:09.000Z' } }),
+    ])
+    await mount()
+    await tick(4_000)
+    const button = screen.getByTestId('post-edited')
+    act(() => button.focus())
+    act(() => {
+      fireEvent.click(button)
+    })
+    await tick(100)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+    await emit(['n1', 30], ['n2', 31], ['n3', 32], ['n4', 33], ['n5', 34])
+    await tick(5_000)
+    act(() => removedPosts.add('p6'))
+    await tick(5_000)
+
+    expect(shownIds()).toContain('edited')
+    expect(shownIds()).not.toContain('p6')
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+  })
+})
+
+describe('removals no push reported', () => {
+  const without = (id: string) => BASELINE.filter(entry => entry.id !== id)
+
+  it('drops a post missing from the re-read after a connection gap, even paused', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    fakes.resolveFeed.mockResolvedValue(without('p4'))
+    act(() => fakes.hub.emit('Reconnecting'))
+    await tick(100)
+    expect(shownIds()).toContain('p4')
+    act(() => fakes.hub.emit('Connected'))
+    await tick(100)
+    expect(shownIds()).toEqual(['p6', 'p5', 'p3', 'p2'])
+    expect(list().querySelectorAll('li')).toHaveLength(5)
+  })
+
+  it.each([
+    ['every 30 s', () => tick(30_000)],
+    ['on window focus', async () => {
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      await tick(0)
+    }],
+  ])('a mount with no stream re-reads %s and drops a missing post', async (_name, trigger) => {
+    render(
+      <Providers variant="readOnly">
+        <SocialStreamModule moduleId="socialStream" region="rail" trackClick={() => {}} />
+      </Providers>,
+    )
+    await tick(500)
+    expect(fakes.source.handlers.size).toBe(0)
+    fireEvent.pointerEnter(list())
+    fakes.resolveFeed.mockResolvedValue(without('p6'))
+    await trigger()
+    await tick(100)
+    expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
+  })
+})
+
+describe('emptying the list', () => {
+  it('refills at once when every shown post is taken down, and stays mounted', async () => {
+    await mount()
+    act(() => ['p6', 'p5', 'p4', 'p3', 'p2'].forEach(id => removedPosts.add(id)))
+    await tick(300)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Latest from Pulse')
+    expect(shownIds()).toEqual(['p1'])
+  })
+
+  it('a tap on empty list space does not freeze updates', async () => {
+    await mount()
+    await tick(4_000)
+    // jsdom cannot tell a pointer focus from a keyboard one: say this one is not visible.
+    const matches = list().matches.bind(list())
+    vi.spyOn(list(), 'matches').mockImplementation(
+      selector => (selector === ':focus-visible' ? false : matches(selector)),
+    )
+    act(() => list().focus())
+    await emit(['new', 30])
+    await tick(4_000)
+    expect(shownIds()[0]).toBe('new')
+  })
+})
+
+describe('sign-out', () => {
+  it('forgets the pause with the session', () => {
+    pauseStore.setPaused('ex-mock-0001', true)
+    runSessionResets()
+    expect(pauseStore.isPaused('ex-mock-0001')).toBe(false)
   })
 })
 
