@@ -283,9 +283,8 @@ public sealed class PortalConfigEndpointsTests
         }
 
         // skinOverrides F03's validator or serializer cannot handle (duplicate keys, a lone surrogate): a 400, never a 500.
-        foreach (var row in PortalConfigWriteValidatorTests.UnreadableOverrides())
+        foreach (string json in PortalConfigWriteValidatorTests.UnreadableOverrides())
         {
-            var json = (string)row[0];
             var unreadable = await host.PutRawConfigAsync(json);
             unreadable.StatusCode.Should().Be(HttpStatusCode.BadRequest, json);
             (await unreadable.Content.ReadAsStringAsync()).Should().Contain("skinOverrides is not valid JSON");
