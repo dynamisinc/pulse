@@ -19,6 +19,8 @@
  *   DELETE /press/releases/{id}       an own draft only (else 409)
  *   POST   /press/documents           the PDF attachment (413 over 20 MB, 415 not
  *                                     a PDF, 422 for a file named "unsafe")
+ *   POST   /press/releases/{id}/{verb}  publish, schedule, unschedule and the
+ *                                     cross-post preview (story 08, `publishMock`)
  *
  * Writes land in an in-memory OVERLAY (drafts and edited fixtures), cleared by
  * `resetPressMockScenario` / `setPressMockScenario`, so the dev loop behaves
@@ -42,6 +44,7 @@ import type {
   ReleaseOrgDto,
 } from '../contract/types'
 import { PRESS_SCENARIOS, type PressScenarioKey } from './fixtures'
+import { routePublishMock } from './publishMock'
 
 /**
  * The SINGLE mock/live flip point for every press request. Mock in dev/test
@@ -333,6 +336,13 @@ function route(config: InternalAxiosRequestConfig): [number, unknown] {
       return body ? createDraft(body) : [400, null]
     }
     return [404, null]
+  }
+  if (segments.length === 4) {
+    return routePublishMock(method, segments[2] ?? '', segments[3] ?? '', bodyOf(config), {
+      orgs: scenario.orgs,
+      read: readOne,
+      write: release => { overlay.releases.set(release.id, release) },
+    })
   }
   if (segments.length !== 3) return [404, null]
   const id = segments[2] ?? ''

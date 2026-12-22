@@ -1,0 +1,70 @@
+/**
+ * features/press/composer/publish/publishText.ts
+ * ---------------------------------------------------------------------------
+ * The wire's words for the publish panel (press-room story 08): the reasons release is
+ * blocked, the refusals (never a raw server string, NFR-004) and the cross-post outcomes.
+ *
+ * World: participant. No UI.
+ */
+
+import type { PairedPostStatus } from './publishApi'
+
+/** D4-004: the most code points of cross-post text. */
+export const CROSS_POST_MAX = 280
+
+export const codePoints = (text: string): number => Array.from(text).length
+
+/** The default post text: the headline, cut at a code-point boundary. */
+export const defaultPostText = (headline: string): string =>
+  Array.from(headline.trim()).slice(0, CROSS_POST_MAX).join('').trimEnd()
+
+export type ActionKind = 'publish' | 'schedule' | 'unschedule'
+
+export const UNSAVED_REASON = 'Your latest changes are not saved yet. Fix that before releasing.'
+export const COOLING_REASON = 'Wait a few seconds before releasing again.'
+export const NO_TIME_REASON = 'Choose the date and time the embargo lifts.'
+export const PAST_TIME_REASON = 'That time has passed. Choose a time later than now.'
+export const TOO_LONG_REASON = `Shorten the social post to ${CROSS_POST_MAX} characters or fewer.`
+export const NOT_SAVED_PROBLEM =
+  'Your latest changes could not be saved, so nothing was sent.'
+export const CHANGED_PROBLEM =
+  'This release changed since you reviewed it. Nothing was sent. Check it, then try again.'
+export const UNCONFIRMED_PROBLEM =
+  'The wire did not answer, so this may or may not have gone out. Check the release before you try again.'
+export const NOT_SENT_PROBLEM = 'The wire did not answer. Nothing was sent. Try again.'
+
+/** A refusal, by status, in the wire's voice. */
+export function refusalText(status: number | null, retryAfterMs: number | null): string {
+  switch (status) {
+    case 400:
+      return 'The wire could not accept this. Check the headline, the time and the social post. Nothing was sent.'
+    case 401:
+    case 403:
+    case 404:
+      return 'Your account cannot release this right now. Nothing was sent.'
+    case 409:
+      return CHANGED_PROBLEM
+    case 423:
+    case 503:
+      return 'Releasing is paused right now. Nothing was sent. Try again shortly.'
+    case 429: {
+      const seconds = retryAfterMs === null ? null : Math.max(1, Math.ceil(retryAfterMs / 1000))
+      return 'You are releasing faster than the wire allows. Nothing was sent. '
+        + (seconds === null ? 'Wait a few seconds, then try again.' : `Wait ${seconds} second${seconds === 1 ? '' : 's'}, then try again.`)
+    }
+    default:
+      return 'The wire did not accept this. Nothing was sent.'
+  }
+}
+
+/** What happened to the social post, or null when none was asked for. */
+export function pairedPostText(status: PairedPostStatus, handle: string | null): string | null {
+  const from = handle ?? 'your social account'
+  switch (status) {
+    case 'posted': return `Social post: posted from ${from}.`
+    case 'skipped': return 'Social post: skipped. It was not posted. The release is not affected.'
+    case 'failed': return 'Social post: failed. The release is still out; you can share its link from Social.'
+    case 'scheduled': return 'Social post: goes out when the embargo lifts.'
+    case 'none': return null
+  }
+}

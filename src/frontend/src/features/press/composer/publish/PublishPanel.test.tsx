@@ -1,0 +1,573 @@
+/**
+ * Story 08 ACs: now / embargo in scenario time, the sheet-line flip, the SCHEDULED chip,
+ * cross-post (off by default, live card), the ONE confirm sheet, cancel embargo, approval,
+ * results and refusals (409 / 202 / 429 / no answer), flush-before-confirm, a11y. The real
+ * composer, autosave, panel and press mock run; transport failures are spied on the client.
+ */
+import { describe, expect, it, vi, type MockInstance } from 'vitest'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '@/core/services/api'
+import * as tokenStore from '@/core/auth/tokenStore'
+import { setExerciseClock } from '@/core/clock'
+import { axiosError } from '@/features/channels/data/dataTestUtils'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import {
+  MOCK_EMBARGOED_RELEASE_AUTHOR,
+  MOCK_HARBOR_ORG,
+  MOCK_KESTREL_ORG,
+  MOCK_PENDING_RELEASE_AUTHOR,
+  MOCK_PUBLISHED_RELEASE_AUTHOR,
+  MOCK_RETURNED_RELEASE_AUTHOR,
+  pressMockAdapter,
+} from '../../mocks'
+import { ReleaseComposer, type ReleaseComposerProps } from '../sheet/ReleaseComposer'
+import {
+  installComposerHarness,
+  renderWithProviders,
+} from '../sheet/testing/composerTestUtils'
+import { PublishPanel } from './PublishPanel'
+
+vi.mock('@/core/exerciseContext', () => ({
+  useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
+}))
+
+installComposerHarness()
+
+function mount(props: Partial<ReleaseComposerProps> = {}) {
+  return renderWithProviders(
+    <ReleaseComposer
+      orgs={[MOCK_KESTREL_ORG]}
+      initialRelease={null}
+      debounceMs={15}
+      publishPanel={context => <PublishPanel context={context} previewDebounceMs={20} />}
+      {...props}
+    />,
+  )
+}
+
+const panel = () => within(screen.getByTestId('publish-panel'))
+const headline = () => screen.getByRole('textbox', { name: 'Headline' })
+const dialog = () => screen.getByRole('dialog')
+const releaseLine = () => screen.getByTestId('release-line').textContent
+const verbCalls = (post: MockInstance<typeof api.post>) =>
+  post.mock.calls
+    .filter(call => /\/(publish|schedule|unschedule)$/.test(call[0]))
+    .map(call => ({ url: call[0], body: call[1] as Record<string, unknown> }))
+
+async function typeHeadline(text = 'Shelters open tonight') {
+  await userEvent.type(headline(), text)
+}
+
+async function openConfirm(name = 'Publish to the wire') {
+  await userEvent.click(panel().getByRole('button', { name }))
+  return screen.findByRole('dialog')
+}
+
+/** The version the mock holds for the release a verb was sent to. */
+async function versionBefore(url: string, sent: unknown) {
+  const id = url.split('/')[3] ?? ''
+  const { data } = await api.get<{ version: number }>(
+    `/press/releases/${id}`, { adapter: pressMockAdapter },
+  )
+  // The verb bumped it once, so the version sent was the one saved.
+  expect(sent).toBe(data.version - 1)
+}
+
+/** Fails only the publish verbs, `times` times; everything else reaches the mock. */
+function failVerb(verb: string, error: unknown, times = 1) {
+  const real = api.post.bind(api)
+  let left = times
+  return vi.spyOn(api, 'post').mockImplementation((url, body, config) => {
+    if (url.endsWith(`/${verb}`) && left > 0) {
+      left -= 1
+      return Promise.reject(error)
+    }
+    return real(url, body, config)
+  })
+}
+
+describe('the phone bar', () => {
+  it('folds the options behind a disclosure that says what was decided', async () => {
+    mount()
+    const toggle = panel().getByRole('button', { name: 'Options: Release now \u00b7 No social post' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    await userEvent.click(panel().getByRole('checkbox'))
+    expect(toggle.textContent).toContain('Also post from @KestrelCountyEM')
+  })
+})
+
+describe('timing (PRS-003, COR-053)', () => {
+  it('offers now or embargo; the picker defaults to scenario now + 15 min in the exercise zone', async () => {
+    mount()
+    expect(panel().getByRole<HTMLInputElement>('radio', { name: 'Release now' }).checked).toBe(true)
+    expect(releaseLine()).toBe('For immediate release')
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    const picker = panel().getByLabelText<HTMLInputElement>('Embargo lifts (scenario time, EST)')
+    expect(picker.type).toBe('datetime-local')
+    // 16:05Z is 11:05 in New York; the wall clock (2031) is never read.
+    expect(picker.value).toBe('2026-12-02T11:20')
+    expect(picker.min).toBe('2026-12-02T11:05')
+    expect(releaseLine()).toBe(' Embargoed \u2014 hold until Dec 2, 2026, 11:20 AM EST')
+    await userEvent.click(panel().getByRole('radio', { name: 'Release now' }))
+    expect(releaseLine()).toBe('For immediate release')
+  })
+
+  it('flips the line back when the time is cleared, and blocks a blank or past time', async () => {
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    const picker = panel().getByLabelText(/Embargo lifts/)
+    const button = panel().getByRole('button', { name: 'Schedule release' })
+    fireEvent.change(picker, { target: { value: '' } })
+    expect(releaseLine()).toBe('For immediate release')
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(panel().getByText('Choose the date and time the embargo lifts.')).toBeTruthy()
+    fireEvent.change(picker, { target: { value: '2026-12-02T11:00' } })
+    expect(panel().getByText(/That time has passed/)).toBeTruthy()
+    await userEvent.click(button)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('schedules with an offset scenario time, shows the chip and the line, and announces', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    await openConfirm('Schedule release')
+    expect(within(dialog()).getByText('Embargoed until Dec 2, 2026, 11:20 AM EST')).toBeTruthy()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Schedule release' }))
+    await waitFor(() => expect(panel().getByRole('heading', { name: 'Embargoed' })).toBeTruthy())
+    expect(verbCalls(post)).toEqual([expect.objectContaining({
+      body: {
+        confirmed: true,
+        version: expect.any(Number),
+        scenarioTime: '2026-12-02T11:20:00-05:00',
+        crossPost: null,
+      },
+    })])
+    const [sent] = verbCalls(post)
+    await versionBefore(sent?.url ?? '', sent?.body.version)
+    expect(screen.getByTestId('scheduled-chip').textContent).toContain('releases in 15m')
+    expect(releaseLine()).toContain('hold until Dec 2, 2026, 11:20 AM EST')
+    expect(screen.getByTestId('composer-live').textContent).toContain('Scheduled. Embargoed until')
+    expect(document.activeElement).toBe(panel().getByRole('heading', { name: 'Embargoed' }))
+  })
+
+  it('counts down on the scenario clock: frozen stays put, a jump moves it', () => {
+    let epoch = Date.parse('2026-12-03T11:41:00Z')
+    const listeners = new Set<() => void>()
+    setExerciseClock({
+      scenarioNow: () => new Date(epoch),
+      subscribe: listener => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    })
+    mount({ initialRelease: MOCK_EMBARGOED_RELEASE_AUTHOR })
+    const chip = () => screen.getByTestId('scheduled-chip').textContent
+    expect(chip()).toContain('releases in 19m')
+    // Frozen: wall time passes, scenario time does not.
+    vi.setSystemTime(Date.parse('2032-06-01T00:00:00Z'))
+    act(() => listeners.forEach(listener => listener()))
+    expect(chip()).toContain('releases in 19m')
+    epoch = Date.parse('2026-12-03T11:55:00Z')
+    act(() => listeners.forEach(listener => listener()))
+    expect(chip()).toContain('releases in 5m')
+  })
+})
+
+describe('cross-post (D4-004)', () => {
+  it('is unchecked by default, names the handle, and shows an editable post and the live card', async () => {
+    mount()
+    const box = panel().getByRole<HTMLInputElement>('checkbox', {
+      name: 'Also post from @KestrelCountyEM',
+    })
+    expect(box.checked).toBe(false)
+    expect(screen.queryByTestId('crosspost-card')).toBeNull()
+    await userEvent.click(box)
+    expect(screen.getByTestId('crosspost-card-pending').textContent).toMatch(/once your release is saved/)
+    await typeHeadline()
+    const card = await screen.findByTestId('crosspost-card')
+    await waitFor(() => expect(card.textContent).toContain('Shelters open tonight'))
+    const text = panel().getByRole<HTMLTextAreaElement>('textbox', { name: 'Post text' })
+    expect(text.value).toBe('Shelters open tonight')
+    fireEvent.change(text, { target: { value: '\u{1F6A8}'.repeat(281) } })
+    expect(panel().getByText(/Too long by 1\./)).toBeTruthy()
+    expect(panel().getByRole('button', { name: 'Publish to the wire' }).getAttribute('aria-disabled'))
+      .toBe('true')
+    fireEvent.change(text, { target: { value: '\u{1F6A8}'.repeat(280) } })
+    expect(panel().getByRole('button', { name: 'Publish to the wire' }).getAttribute('aria-disabled'))
+      .toBe('false')
+  })
+
+  it('never blocks release when the preview fails', async () => {
+    failVerb('crosspost-preview', axiosError(429), 99)
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await screen.findByText('The link card could not be loaded. You can still release.')
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+  })
+
+  it('debounces the preview while the draft keeps saving', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount({
+      publishPanel: context => <PublishPanel context={context} previewDebounceMs={400} />,
+    })
+    await userEvent.click(panel().getByRole('checkbox'))
+    await typeHeadline('A much longer headline typed quickly')
+    await screen.findByTestId('crosspost-card')
+    const previews = post.mock.calls.filter(call => call[0].endsWith('/crosspost-preview'))
+    expect(previews.length).toBeLessThanOrEqual(2)
+  })
+
+  it('is unavailable, with the reason, for an org with no social account', () => {
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    expect(panel().getByRole<HTMLInputElement>('checkbox').disabled).toBe(true)
+    expect(panel().getByText('This organization has no social account to post from.')).toBeTruthy()
+  })
+})
+
+describe('the one confirm gate (D4-002)', () => {
+  it('restates org, headline, timing and no social post; cancel and Escape send nothing', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await typeHeadline()
+    const trigger = panel().getByRole('button', { name: 'Publish to the wire' })
+    await openConfirm()
+    const box = within(dialog())
+    expect(dialog().getAttribute('aria-modal')).toBe('true')
+    expect(dialog().getAttribute('aria-labelledby')).toBeTruthy()
+    for (const text of ['Kestrel County EM', 'Shelters open tonight', 'Now', 'No social post']) {
+      expect(box.getByText(text)).toBeTruthy()
+    }
+    expect(document.activeElement).toBe(dialog())
+    // Trapped: Tab cycles inside.
+    await userEvent.tab()
+    await userEvent.tab()
+    await userEvent.tab()
+    expect(dialog().contains(document.activeElement)).toBe(true)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Keep editing' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(verbCalls(post)).toEqual([])
+  })
+
+  it('confirming sends confirmed: true once, with the post as restated; no second dialog', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('checkbox'))
+    await openConfirm()
+    expect(within(dialog()).getByText('@KestrelCountyEM: \u201cShelters open tonight\u201d')).toBeTruthy()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(verbCalls(post)).toEqual([expect.objectContaining({
+      body: {
+        confirmed: true,
+        version: expect.any(Number),
+        crossPost: { text: 'Shelters open tonight' },
+      },
+    })])
+    const [sent] = verbCalls(post)
+    await versionBefore(sent?.url ?? '', sent?.body.version)
+    expect(panel().getByRole('link', { name: 'View the release' }).getAttribute('href'))
+      .toBe('/press/kestrel-county-em/shelters-open-tonight')
+    expect(screen.getByTestId('post-outcome').textContent)
+      .toBe('Social post: posted from @KestrelCountyEM.')
+    expect(screen.getByTestId('composer-live').textContent).toContain('Released to the wire.')
+  })
+
+  it('flushes an edit still inside the debounce, so the saved copy is what is restated', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount({ debounceMs: 60_000 })
+    fireEvent.change(headline(), { target: { value: 'Typed a moment ago' } })
+    await openConfirm()
+    expect(post.mock.calls[0]?.[0]).toBe('/press/releases')
+    expect(within(dialog()).getByText('Typed a moment ago')).toBeTruthy()
+  })
+
+  it('refuses when the flush fails: no sheet, nothing published', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValue(axiosError(500))
+    mount({ debounceMs: 60_000 })
+    fireEvent.change(headline(), { target: { value: 'Cannot save' } })
+    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
+    await screen.findByTestId('publish-problem')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByTestId('publish-problem').textContent).toMatch(/nothing was sent/)
+    expect(verbCalls(post)).toEqual([])
+  })
+
+  it('refuses when another tab changed who is signed in', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount({ initialRelease: MOCK_EMBARGOED_RELEASE_AUTHOR })
+    vi.spyOn(tokenStore, 'isPageIdentityCurrent').mockReturnValue(false)
+    await userEvent.click(panel().getByRole('button', { name: 'Cancel embargo' }))
+    await screen.findByTestId('publish-problem')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(verbCalls(post)).toEqual([])
+  })
+
+  it('is blocked, with the reason, with no headline and while the draft is not saved', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(axiosError(400))
+    mount()
+    const button = panel().getByRole('button', { name: 'Publish to the wire' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(panel().getByText('Add a headline to release this.')).toBeTruthy()
+    await typeHeadline()
+    await panel().findByText(/latest changes are not saved/)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('warns about an image that has no description and so is not released', async () => {
+    mount({
+      publishPanel: context => (
+        <PublishPanel context={{ ...context, heldImageCount: 1 }} />
+      ),
+    })
+    expect(panel().getByText(/1 image has no description/)).toBeTruthy()
+  })
+})
+
+describe('cancel embargo (D4-002)', () => {
+  it('confirms once, names the audit trace, then returns to a draft', async () => {
+    const post = vi.spyOn(api, 'post')
+    mount({ initialRelease: MOCK_EMBARGOED_RELEASE_AUTHOR })
+    expect(releaseLine()).toContain('hold until Dec 3, 2026, 7:00 AM EST')
+    await userEvent.click(panel().getByRole('button', { name: 'Cancel embargo' }))
+    const box = within(await screen.findByRole('dialog'))
+    expect(box.getByText('A record of the cancellation is kept on the wire.')).toBeTruthy()
+    expect(box.queryByText('Approvers will be notified.')).toBeNull()
+    await userEvent.click(box.getByRole('button', { name: 'Cancel embargo' }))
+    await waitFor(() => expect(releaseLine()).toBe('For immediate release'))
+    expect(verbCalls(post)).toEqual([expect.objectContaining({
+      body: { confirmed: true, version: 2 },
+    })])
+    expect(panel().getByRole('button', { name: 'Publish to the wire' })).toBeTruthy()
+    expect(screen.queryByTestId('scheduled-chip')).toBeNull()
+    expect(screen.getByTestId('composer-live').textContent).toContain('Embargo cancelled')
+  })
+
+  it('names the approvers when the gate is on', async () => {
+    mount({
+      orgs: [{ ...MOCK_KESTREL_ORG, approvalRequired: true }],
+      initialRelease: MOCK_EMBARGOED_RELEASE_AUTHOR,
+    })
+    await userEvent.click(panel().getByRole('button', { name: 'Cancel embargo' }))
+    expect(within(await screen.findByRole('dialog')).getByText('Approvers will be notified.')).toBeTruthy()
+  })
+})
+
+describe('approval-aware', () => {
+  it('submits for approval, says it is not public, then shows Pending approval (202)', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    expect(within(dialog()).getByText(/not public yet/)).toBeTruthy()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.getByTestId('locked-note').textContent).toMatch(/waiting for approval/)
+    expect(screen.getByTestId('composer-live').textContent).toContain('Pending approval')
+  })
+
+  it('still says Pending approval when the 202 release reads as a draft', async () => {
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real<{ release: object }>(url, body, config)
+      if (!url.endsWith('/publish')) return response
+      return { ...response, data: { ...response.data, release: { ...response.data.release, state: 'draft' } } }
+    })
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(panel().queryByRole('button', { name: 'Submit for approval' })).toBeNull()
+  })
+
+  it('shows Pending approval for a release loaded in that state', () => {
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_PENDING_RELEASE_AUTHOR })
+    expect(panel().getByRole('heading', { name: 'Pending approval' })).toBeTruthy()
+    expect(panel().queryByRole('button')).toBeNull()
+  })
+
+  it('shows the permalink for a published release', () => {
+    mount({ initialRelease: MOCK_PUBLISHED_RELEASE_AUTHOR })
+    expect(panel().getByRole('link', { name: 'View the release' }).getAttribute('href'))
+      .toBe(MOCK_PUBLISHED_RELEASE_AUTHOR.permalink)
+  })
+})
+
+async function publishAndFail(error: unknown, times = 1) {
+  const post = failVerb('publish', error, times)
+  mount()
+  await typeHeadline()
+  await openConfirm()
+  await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+  await screen.findByTestId('publish-problem')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect((headline() as HTMLTextAreaElement).value).toBe('Shelters open tonight')
+  return post
+}
+
+const problem = () => screen.getByTestId('publish-problem').textContent
+
+describe('refusals keep the sheet intact', () => {
+  it('400: a readable message, never the server text', async () => {
+    await publishAndFail(axiosError(400, { detail: 'send confirmed: true.' }))
+    expect(problem()).toMatch(/could not accept this/)
+    expect(problem()).not.toMatch(/confirmed/)
+    expect(screen.getByTestId('composer-live').textContent).toContain('could not accept this')
+  })
+
+  it('409 with a moved release: opens the conflict prompt, and Keep mine can release again', async () => {
+    const real = api.post.bind(api)
+    let moved = false
+    const post = vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish') && !moved) {
+        moved = true
+        // An org-mate saves first; the mock then refuses our version with the current copy.
+        const id = url.split('/')[3] ?? ''
+        const current = (await api.get(`/press/releases/${id}`, { adapter: pressMockAdapter })).data
+        await api.put(
+          `/press/releases/${id}`,
+          { ...current, headline: 'Their headline' },
+          { adapter: pressMockAdapter },
+        )
+      }
+      return real(url, body, config)
+    })
+    mount()
+    await typeHeadline()
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByTestId('conflict-prompt')
+    expect(problem()).toMatch(/changed since you reviewed it/)
+    expect((headline() as HTMLTextAreaElement).value).toBe('Shelters open tonight')
+    await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+    await waitFor(() => expect(screen.queryByTestId('conflict-prompt')).toBeNull())
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    // The second attempt carries the version after the org-mate's save and "Keep mine".
+    const [first, second] = verbCalls(post).map(call => Number(call.body.version))
+    expect(second).toBe((first ?? 0) + 2)
+  })
+
+  it('409 on a release an org-mate locked: only their version can be loaded', async () => {
+    failVerb('unschedule', axiosError(409, {
+      item: { ...MOCK_EMBARGOED_RELEASE_AUTHOR, version: 9 },
+    }))
+    mount({ initialRelease: MOCK_EMBARGOED_RELEASE_AUTHOR })
+    await userEvent.click(panel().getByRole('button', { name: 'Cancel embargo' }))
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel embargo' }),
+    )
+    await screen.findByTestId('conflict-prompt')
+    await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+    expect(panel().getByRole('button', { name: 'Cancel embargo' })).toBeTruthy()
+  })
+
+  it('409 on an untouched returned draft: Keep mine saves over it, never hangs', async () => {
+    const id = MOCK_RETURNED_RELEASE_AUTHOR.id
+    const url = `/press/releases/${id}`
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    // An org-mate saves first.
+    await api.put(
+      url,
+      { version: MOCK_RETURNED_RELEASE_AUTHOR.version, headline: 'Theirs' },
+      { adapter: pressMockAdapter },
+    )
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByTestId('conflict-prompt')
+    await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved at/))
+    const { data } = await api.get<{ headline: string }>(url, { adapter: pressMockAdapter })
+    expect(data.headline).toBe(MOCK_RETURNED_RELEASE_AUTHOR.headline)
+  })
+
+  it('no answer but the gate holds it: shows Pending approval, not "nothing was sent"', async () => {
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real(url, body, config)
+      if (url.endsWith('/publish')) throw axiosError(500)
+      return response
+    })
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+  })
+
+  it('429: says how long to wait, holds the button, never re-sends by itself', async () => {
+    const error = axiosError(429)
+    if (error.response) error.response.headers = { 'retry-after': '1' }
+    const post = await publishAndFail(error)
+    expect(problem()).toContain('Wait 1 second, then try again.')
+    const button = panel().getByRole('button', { name: 'Publish to the wire' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'), { timeout: 3000 })
+    expect(verbCalls(post)).toHaveLength(1)
+  })
+
+  it('no answer and not landed: says nothing was sent', async () => {
+    await publishAndFail(axiosError(500))
+    expect(problem()).toBe('The wire did not answer. Nothing was sent. Try again.')
+  })
+
+  it('no answer but it did land: reads the release back and shows it released', async () => {
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      const response = await real(url, body, config)
+      if (url.endsWith('/publish')) throw axiosError(500)
+      return response
+    })
+    mount()
+    await typeHeadline()
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+  })
+
+  it('no answer and unreadable: says it may have gone out', async () => {
+    const get = vi.spyOn(api, 'get')
+    failVerb('publish', axiosError(500))
+    mount()
+    await typeHeadline()
+    await openConfirm()
+    get.mockRejectedValue(axiosError(500))
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByTestId('publish-problem')
+    expect(problem()).toMatch(/may or may not have gone out/)
+  })
+})
+
+describe('accessibility (NFR-001)', () => {
+  it('has no serious violations in the panel, with the card, or in the confirm sheet', async () => {
+    const { container } = mount()
+    await typeHeadline()
+    await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+    await userEvent.click(panel().getByRole('checkbox'))
+    await screen.findByTestId('crosspost-card')
+    expect(await seriousAxeViolations(container)).toEqual([])
+    await openConfirm('Schedule release')
+    expect(await seriousAxeViolations(dialog())).toEqual([])
+  })
+
+  it('has none in the scheduled state', async () => {
+    const { container } = mount({ initialRelease: MOCK_EMBARGOED_RELEASE_AUTHOR })
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+})

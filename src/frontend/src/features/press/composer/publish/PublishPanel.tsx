@@ -1,0 +1,590 @@
+/**
+ * features/press/composer/publish/PublishPanel.tsx
+ * ---------------------------------------------------------------------------
+ * THE PUBLISH PANEL (press-room story 08, #744; PRS-003, PRS-013, D4-002, D4-003, D4-004):
+ * fills story 07's `publishPanel` slot with the decision half of the composer.
+ *
+ *   draft / returned   Release now or Embargo until (scenario time), the cross-post choice,
+ *                      one primary action ("Publish to the wire" / "Schedule release" /
+ *                      "Submit for approval") -> ONE confirm sheet -> the verb
+ *   scheduled          the embargo time and "Cancel embargo" -> one confirm
+ *   pending_approval   "Pending approval"
+ *   published          the permalink and the cross-post outcome
+ *
+ * FLUSH FIRST, FAIL CLOSED. `flush()` runs before the sheet opens AND again before the verb;
+ * anything but a saved, editable release of the same version refuses, and nothing is sent. The
+ * sheet restates the SAVED copy, and its version goes on the request (the server refuses a
+ * stale one). A page whose identity changed in another tab sends nothing.
+ *
+ * AFTER A VERB the answered release is handed back to the composer (`adoptRelease`) and the
+ * cache. A 409 whose release moved opens story 07's conflict prompt (`reportConflict`); it is
+ * never adopted silently. When the wire does not answer, the release is re-read to learn
+ * whether it went out. A publish is never re-sent automatically.
+ *
+ * TIME (COR-053): entered, shown and compared in scenario time, in the exercise zone.
+ *
+ * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
+ */
+
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import {
+  faChevronDown,
+  faChevronUp,
+  faCircleCheck,
+  faCircleInfo,
+  faClock,
+  faHourglassHalf,
+  faTriangleExclamation,
+} from '@fortawesome/free-solid-svg-icons'
+import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
+import { scenarioNow, useScenarioTime } from '@/core/clock'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
+import type { ReleaseAuthorDto } from '../../contract'
+import { fetchRelease, pressReleaseKey } from '../../data'
+import type { ComposerSlotContext } from '../sheet'
+import { isEditableState } from '../sheet/draftModel'
+import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
+import { ConfirmReleaseSheet, type ConfirmRow } from './ConfirmReleaseSheet'
+import { CrossPostSection } from './CrossPostSection'
+import {
+  ReleaseActionError,
+  publishRelease,
+  scheduleRelease,
+  unscheduleRelease,
+  type PairedPostStatus,
+  type ReleaseActionResponse,
+} from './publishApi'
+import {
+  CHANGED_PROBLEM,
+  COOLING_REASON,
+  CROSS_POST_MAX,
+  NOT_SAVED_PROBLEM,
+  NOT_SENT_PROBLEM,
+  NO_TIME_REASON,
+  PAST_TIME_REASON,
+  TOO_LONG_REASON,
+  UNCONFIRMED_PROBLEM,
+  UNSAVED_REASON,
+  codePoints,
+  defaultPostText,
+  pairedPostText,
+  refusalText,
+  type ActionKind,
+} from './publishText'
+import { instantToLocal, localToInstant, minutesAhead, toOffsetIso } from './zonedScenarioTime'
+import styles from './publish.module.css'
+
+const DEFAULT_EMBARGO_MINUTES = 15
+const CLOCK_REFRESH_MS = 15_000
+
+/** What the open confirm sheet is about: exactly what will be sent. */
+interface Pending {
+  readonly kind: ActionKind
+  readonly releaseId: string
+  readonly version: number
+  readonly headline: string
+  readonly orgName: string
+  readonly embargoIso: string | null
+  readonly post: { readonly handle: string, readonly text: string } | null
+  readonly approval: boolean
+  readonly heldImages: number
+  readonly headlineOnly: boolean
+}
+
+interface Outcome {
+  readonly pairedPost: PairedPostStatus | null
+  readonly handle: string | null
+  readonly approversNotified: number
+}
+
+export interface PublishPanelProps {
+  readonly context: ComposerSlotContext
+  /** Test seam: the link-card preview debounce. */
+  readonly previewDebounceMs?: number
+}
+
+export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) {
+  const {
+    release, org, blockedReason, locked, autosaveState, heldImageCount, fields,
+    flush, adoptRelease, announce, setEmbargoTime, reportConflict,
+  } = context
+  const { exerciseId, timeZone } = useExerciseContext()
+  const queryClient = useQueryClient()
+  const { now } = useScenarioTime(timeZone, CLOCK_REFRESH_MS)
+  const ids = {
+    timing: useId(), when: useId(), reason: useId(), heading: useId(), options: useId(),
+  }
+
+  const [timing, setTiming] = useState<'now' | 'schedule'>('now')
+  const [local, setLocal] = useState('')
+  const [crossPost, setCrossPost] = useState(false)
+  const [postText, setPostText] = useState<string | null>(null)
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [heldVersion, setHeldVersion] = useState<number | null>(null)
+  const [coolingDown, setCoolingDown] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [trigger, setTrigger] = useState<HTMLElement | null>(null)
+  const busyRef = useRef(false)
+  const cooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const focusHeading = useRef(false)
+
+  const state = release?.state ?? 'draft'
+  const editable = isEditableState(state)
+  const scheduling = timing === 'schedule'
+  const embargoMs = scheduling ? localToInstant(local, timeZone) : null
+  const embargoIso = embargoMs === null ? null : toOffsetIso(embargoMs, timeZone)
+  const handle = org.pairedHandle
+  const posting = crossPost && handle !== null
+  const shownText = postText ?? defaultPostText(fields.headline)
+  const approval = org.approvalRequired
+  const submitted = heldVersion !== null && release?.version === heldVersion
+
+  // The sheet's release line follows the picker (D4-003); a scheduled release shows its own.
+  useEffect(() => {
+    setEmbargoTime(editable ? embargoIso : null)
+  }, [setEmbargoTime, editable, embargoIso])
+  useEffect(() => () => setEmbargoTime(null), [setEmbargoTime])
+
+  useEffect(() => () => {
+    if (cooldownRef.current !== null) clearTimeout(cooldownRef.current)
+  }, [])
+
+  // The button that opened the sheet is gone once the state changes: land on the new heading.
+  useEffect(() => {
+    if (focusHeading.current && pending === null && headingRef.current !== null) {
+      focusHeading.current = false
+      headingRef.current.focus()
+    }
+  })
+
+  const describe = (iso: string): string => {
+    const t = createScenarioTimeFormatter(iso, timeZone, () => '')
+    return `${t.absolute()} ${t.zoneName()}`.trim()
+  }
+
+  const fail = (text: string) => {
+    setProblem(text)
+    announce(text)
+  }
+
+  const reason = submitted
+    ? 'This release is waiting for approval.'
+    : blockedReason
+      ?? (locked || ['error', 'rejected', 'conflict', 'reload'].includes(autosaveState)
+        ? UNSAVED_REASON
+        : null)
+      ?? (scheduling && embargoMs === null ? NO_TIME_REASON : null)
+      ?? (embargoMs !== null && embargoMs <= now.getTime() ? PAST_TIME_REASON : null)
+      ?? (posting && codePoints(shownText.trim()) > CROSS_POST_MAX ? TOO_LONG_REASON : null)
+      ?? (coolingDown ? COOLING_REASON : null)
+
+  /** Saves everything, then answers the saved copy, or null (the reason is already shown). */
+  const savedCopy = async (): Promise<{ release: ReleaseAuthorDto, held: number } | null> => {
+    if (!isPageIdentityCurrent()) {
+      fail(IDENTITY_CHANGED_NOTE)
+      return null
+    }
+    const result = await flush()
+    if (!result.ok || result.release === null) {
+      fail(NOT_SAVED_PROBLEM)
+      return null
+    }
+    return { release: result.release, held: result.heldImageCount }
+  }
+
+  const open = async (kind: ActionKind, opener: HTMLElement) => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setProblem(null)
+    try {
+      const saved = await savedCopy()
+      if (saved === null) return
+      const copy = saved.release
+      const right = kind === 'unschedule' ? copy.state === 'scheduled' : isEditableState(copy.state)
+      if (!right || copy.orgPersonaId !== org.personaId || copy.headline.trim() === '') {
+        fail(CHANGED_PROBLEM)
+        return
+      }
+      setTrigger(opener)
+      setPending({
+        kind,
+        releaseId: copy.id,
+        version: copy.version,
+        headline: copy.headline,
+        orgName: org.name,
+        embargoIso: kind === 'schedule' ? embargoIso
+          : kind === 'unschedule' ? copy.scheduledScenarioTime : null,
+        post: kind !== 'unschedule' && posting
+          ? { handle, text: shownText.trim() || defaultPostText(copy.headline) }
+          : null,
+        approval,
+        heldImages: saved.held,
+        headlineOnly: copy.bodyHtml === '' && copy.payload.document === null,
+      })
+    } finally {
+      busyRef.current = false
+    }
+  }
+
+  const call = (action: Pending): Promise<ReleaseActionResponse> => {
+    const { releaseId, version } = action
+    const crossPostBody = action.post === null ? null : { text: action.post.text }
+    if (action.kind === 'unschedule') {
+      return unscheduleRelease(releaseId, { confirmed: true, version })
+    }
+    if (action.kind === 'schedule') {
+      return scheduleRelease(releaseId, {
+        confirmed: true, version, scenarioTime: action.embargoIso ?? '', crossPost: crossPostBody,
+      })
+    }
+    return publishRelease(releaseId, { confirmed: true, version, crossPost: crossPostBody })
+  }
+
+  const adopt = (next: ReleaseAuthorDto) => {
+    queryClient.setQueryData(pressReleaseKey(exerciseId, next.id), next)
+    adoptRelease(next)
+  }
+
+  const succeed = (
+    action: Pending,
+    next: ReleaseAuthorDto,
+    extra: { held: boolean, pairedPost: PairedPostStatus | null, approversNotified: number },
+  ) => {
+    focusHeading.current = true
+    adopt(next)
+    setOutcome({
+      pairedPost: extra.pairedPost,
+      handle: action.post?.handle ?? null,
+      approversNotified: extra.approversNotified,
+    })
+    if (action.kind === 'unschedule') {
+      setTiming('now')
+      setLocal('')
+      announce('Embargo cancelled. This release is a draft again.')
+    } else if (extra.held) {
+      setHeldVersion(next.version)
+      announce('Submitted for approval. Pending approval. It is not public yet.')
+    } else if (action.kind === 'schedule') {
+      announce(`Scheduled. Embargoed until ${describe(action.embargoIso ?? '')}.`)
+    } else {
+      const post = pairedPostText(extra.pairedPost ?? 'none', action.post?.handle ?? null)
+      announce(`Released to the wire. ${post ?? ''}`.trim())
+    }
+  }
+
+  /** The wire did not answer: read the release to learn whether the verb landed. */
+  const reconcile = async (action: Pending) => {
+    const current = await fetchRelease(action.releaseId).catch(() => null)
+    if (current === null) {
+      fail(UNCONFIRMED_PROBLEM)
+      return
+    }
+    const held = action.kind !== 'unschedule' && current.state === 'pending_approval'
+    const landed = held || current.version !== action.version && (
+      action.kind === 'unschedule' ? current.state === 'draft'
+        : action.kind === 'schedule' ? current.state === 'scheduled' : current.state === 'published'
+    )
+    if (landed) succeed(action, current, { held, pairedPost: null, approversNotified: 0 })
+    else fail(NOT_SENT_PROBLEM)
+  }
+
+  const refused = async (action: Pending, error: unknown) => {
+    const status = error instanceof ReleaseActionError ? error.status : null
+    if (!(error instanceof ReleaseActionError) || status === null || status === 408
+      || (status >= 500 && status !== 503)) {
+      await reconcile(action)
+      return
+    }
+    if (status === 409 && error.current !== null && error.current.version !== action.version) {
+      reportConflict(error.current)
+    }
+    if (status === 429) {
+      setCoolingDown(true)
+      if (cooldownRef.current !== null) clearTimeout(cooldownRef.current)
+      cooldownRef.current = setTimeout(() => setCoolingDown(false), error.retryAfterMs ?? 5000)
+    }
+    const passed = status === 400 && action.kind === 'schedule'
+      && Date.parse(action.embargoIso ?? '') <= scenarioNow().getTime()
+    fail(passed ? `${PAST_TIME_REASON} Nothing was sent.` : refusalText(status, error.retryAfterMs))
+  }
+
+  const confirm = async (action: Pending) => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setSending(true)
+    try {
+      const saved = await savedCopy()
+      if (saved === null) return
+      if (saved.release.id !== action.releaseId || saved.release.version !== action.version) {
+        fail(CHANGED_PROBLEM)
+        return
+      }
+      if (action.kind === 'schedule'
+        && Date.parse(action.embargoIso ?? '') <= scenarioNow().getTime()) {
+        fail(`${PAST_TIME_REASON} Nothing was sent.`)
+        return
+      }
+      try {
+        const answer = await call(action)
+        succeed(action, answer.release, {
+          held: answer.held,
+          pairedPost: answer.pairedPost?.status ?? null,
+          approversNotified: answer.approversNotified ?? 0,
+        })
+      } catch (error) {
+        await refused(action, error)
+      }
+    } finally {
+      busyRef.current = false
+      setSending(false)
+      setPending(null)
+    }
+  }
+
+  const blocked = reason !== null
+
+  // The phone's closed disclosure still says what was decided.
+  const summary = `${scheduling ? 'Embargo' : 'Release now'} \u00b7 ${
+    posting ? `Also post from ${handle}` : 'No social post'
+  }`
+
+  const primaryLabel = approval
+    ? 'Submit for approval'
+    : scheduling ? 'Schedule release' : 'Publish to the wire'
+
+  const heading = (icon: typeof faClock | null, text: string) => (
+    <h2 id={ids.heading} ref={headingRef} tabIndex={-1} className={styles.heading}>
+      {icon === null ? null : <FontAwesomeIcon icon={icon} aria-hidden="true" />}
+      {text}
+    </h2>
+  )
+
+  const postOutcome = outcome?.pairedPost
+    ? pairedPostText(outcome.pairedPost, outcome.handle)
+    : null
+
+  let content
+  if (submitted || state === 'pending_approval') {
+    content = (
+      <>
+        {heading(faHourglassHalf, 'Pending approval')}
+        <p className={styles.hint}>It is not public yet. An approver has to release it.</p>
+      </>
+    )
+  } else if (state === 'published') {
+    content = (
+      <>
+        {heading(faCircleCheck, 'Released to the wire')}
+        {release?.permalink
+          ? <p><Link className={styles.link} to={release.permalink}>View the release</Link></p>
+          : null}
+        {postOutcome === null ? null : <p className={styles.hint} data-testid="post-outcome">{postOutcome}</p>}
+      </>
+    )
+  } else if (state === 'scheduled') {
+    content = (
+      <>
+        {heading(faClock, 'Embargoed')}
+        {release?.scheduledScenarioTime
+          ? <p className={styles.hint}>{`Releases ${describe(release.scheduledScenarioTime)}.`}</p>
+          : null}
+        {postOutcome === null ? null : <p className={styles.hint} data-testid="post-outcome">{postOutcome}</p>}
+        <button
+          type="button"
+          className={styles.secondary}
+          aria-disabled={coolingDown}
+          onClick={event => { if (!coolingDown) void open('unschedule', event.currentTarget) }}
+        >
+          Cancel embargo
+        </button>
+      </>
+    )
+  } else if (state === 'retracted') {
+    content = heading(faCircleInfo, 'This release was retracted')
+  } else {
+    content = (
+      <>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-expanded={expanded}
+          aria-controls={ids.options}
+          onClick={() => setExpanded(value => !value)}
+        >
+          <FontAwesomeIcon icon={expanded ? faChevronDown : faChevronUp} aria-hidden="true" />
+          <span>{`Options: ${summary}`}</span>
+        </button>
+        <div id={ids.options} className={styles.options} data-open={expanded}>
+          <fieldset className={styles.group}>
+            <legend className={styles.kicker}>Timing</legend>
+            <label className={styles.choice}>
+              <input
+                type="radio"
+                name={ids.timing}
+                checked={!scheduling}
+                onChange={() => setTiming('now')}
+              />
+              <span>Release now</span>
+            </label>
+            <label className={styles.choice}>
+              <input
+                type="radio"
+                name={ids.timing}
+                checked={scheduling}
+                onChange={() => {
+                  setTiming('schedule')
+                  const at = minutesAhead(scenarioNow().getTime(), DEFAULT_EMBARGO_MINUTES)
+                  setLocal(current => current || instantToLocal(at, timeZone))
+                }}
+              />
+              <span>Embargo until&hellip;</span>
+            </label>
+            {scheduling
+              ? (
+                <div className={styles.picker}>
+                  <label htmlFor={ids.when} className={styles.hint}>
+                    {`Embargo lifts (scenario time, ${createScenarioTimeFormatter(
+                      embargoIso ?? now.toISOString(), timeZone, () => '',
+                    ).zoneName()})`}
+                  </label>
+                  <input
+                    id={ids.when}
+                    type="datetime-local"
+                    className={styles.when}
+                    value={local}
+                    min={instantToLocal(now.getTime(), timeZone)}
+                    aria-invalid={embargoMs === null || embargoMs <= now.getTime()}
+                    onChange={event => setLocal(event.target.value)}
+                  />
+                </div>
+              )
+              : null}
+          </fieldset>
+          <CrossPostSection
+            handle={handle}
+            checked={crossPost}
+            onCheckedChange={setCrossPost}
+            text={shownText}
+            onTextChange={setPostText}
+            release={release}
+            {...(previewDebounceMs === undefined ? {} : { debounceMs: previewDebounceMs })}
+          />
+          {approval
+            ? (
+              <p className={styles.hint}>
+                <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />{' '}
+                This organization&apos;s releases need approval before they go public.
+              </p>
+            )
+            : null}
+        </div>
+        {heldImageCount > 0
+          ? (
+            <p className={styles.warning}>
+              <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+              <span>{heldImageWarning(heldImageCount)}</span>
+            </p>
+          )
+          : null}
+        {reason === null ? null : <p id={ids.reason} className={styles.hint}>{reason}</p>}
+        <button
+          type="button"
+          className={styles.primary}
+          aria-disabled={blocked}
+          aria-describedby={reason === null ? undefined : ids.reason}
+          onClick={event => {
+            if (!blocked) void open(scheduling ? 'schedule' : 'publish', event.currentTarget)
+          }}
+        >
+          {primaryLabel}
+        </button>
+      </>
+    )
+  }
+
+  return (
+    <div className={styles.panel} data-testid="publish-panel">
+      {content}
+      {problem === null
+        ? null
+        : (
+          <p className={styles.problem} data-testid="publish-problem">
+            <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+            <span>{problem}</span>
+          </p>
+        )}
+      {pending === null
+        ? null
+        : (
+          <ConfirmReleaseSheet
+            {...confirmContent(pending, describe)}
+            sending={sending}
+            returnFocusTo={trigger}
+            onConfirm={() => void confirm(pending)}
+            onCancel={() => setPending(null)}
+          />
+        )}
+    </div>
+  )
+}
+
+function heldImageWarning(count: number): string {
+  return count === 1
+    ? '1 image has no description, so it is not saved and will not be released.'
+    : `${count} images have no description, so they are not saved and will not be released.`
+}
+
+/** The words of the one confirm sheet. */
+function confirmContent(pending: Pending, describe: (iso: string) => string) {
+  const when = pending.embargoIso === null ? null : describe(pending.embargoIso)
+  const rows: ConfirmRow[] = [
+    { label: 'Organization', value: pending.orgName },
+    { label: 'Headline', value: pending.headline },
+  ]
+  if (pending.kind === 'unschedule') {
+    return {
+      title: 'Cancel this embargo?',
+      rows: when === null ? rows : [...rows, { label: 'Was due', value: when }],
+      notes: [
+        'The release returns to draft and will not go out.',
+        ...(pending.approval ? ['Approvers will be notified.'] : []),
+        'A record of the cancellation is kept on the wire.',
+      ],
+      confirmLabel: 'Cancel embargo',
+      cancelLabel: 'Keep it scheduled',
+    }
+  }
+  rows.push(
+    { label: 'Timing', value: when === null ? 'Now' : `Embargoed until ${when}` },
+    {
+      label: 'Social post',
+      value: pending.post === null
+        ? 'No social post'
+        : `${pending.post.handle}: \u201c${pending.post.text}\u201d`,
+    },
+  )
+  const warnings = [
+    ...(pending.heldImages > 0 ? [heldImageWarning(pending.heldImages)] : []),
+    ...(pending.headlineOnly ? ['No body or attachment: it goes out as a headline only.'] : []),
+  ]
+  return {
+    title: pending.approval
+      ? 'Submit for approval?'
+      : pending.kind === 'schedule' ? 'Schedule this release?' : 'Publish this release?',
+    rows,
+    notes: pending.approval ? ['This is not public yet. An approver has to release it.'] : [],
+    warnings,
+    confirmLabel: pending.approval
+      ? 'Submit for approval'
+      : pending.kind === 'schedule' ? 'Schedule release' : 'Publish now',
+    cancelLabel: 'Keep editing',
+  }
+}
