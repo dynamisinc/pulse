@@ -107,5 +107,13 @@ is not changed.
 
 - A late upload is dropped by a synchronous lock check (`isOpenForEdit`), not only the rendered `disabled`.
 - A schedule found landed after a lost answer says the post goes out when the embargo lifts, not "Check Social".
-- "May or may not have gone out" stays through edits and saves. The next Publish / Schedule reads the release first:
-  unreadable keeps the message; a moved release is shown (locked, or the conflict prompt) and nothing is sent.
+- "May or may not have gone out" (after Publish, Schedule or Cancel embargo) stays through edits and background saves.
+  It clears when the release changes state or locks, or when Publish, Schedule or Cancel embargo is pressed again.
+  There is no separate read before that press; the existing version checks cover it:
+  - with an edit to save, the save is refused (409) and the conflict prompt shows the server's copy;
+  - with nothing to save, the request carries the old version and is refused (409). If it is the same request as the
+    one whose answer was lost and the release now shows it landed, the panel shows that outcome (a requested social
+    post as not confirmed). Otherwise the conflict prompt opens.
+- A conflict uses the sheet as it is when the refusal arrives, not as it was when the request was made.
+- Images are compared as a set (the server reorders them). Alt text counts only when the sheet's is non-blank and
+  differs after tags are stripped and both are trimmed, which approximates the server's sanitizer.
