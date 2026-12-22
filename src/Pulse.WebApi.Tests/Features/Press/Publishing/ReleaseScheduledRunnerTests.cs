@@ -84,8 +84,11 @@ public sealed class ReleaseScheduledRunnerTests
         var item = await world.Press.Funnel.ItemAsync(draft.Id);
         item.Status.Should().Be(ChannelVocabulary.StatusDraft);
         item.LastError.Should().Contain("Awaiting approval.", "staff see why it did not go out");
-        (await world.Press.Funnel.EventsAsync()).Should().NotContain(
-            e => e.Target!.EntityId == draft.Id && e.EventType == ContentTelemetry.PressRelease);
+        var events = await world.Press.Funnel.EventsAsync();
+        events.Should().NotContain(e => e.Target!.EntityId == draft.Id && e.EventType == ContentTelemetry.PressRelease);
+        events.Where(e => e.Target?.EntityId == draft.Id && e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed)
+            .Should().ContainSingle("the refusal is recorded once (story 12 reads it as the funnel's event)")
+            .Which.Actor.ActingHumanId.Should().Be(Author, "the runner acted as the human who scheduled it");
 
         ReleaseAuthorDto view;
         using (var scope = world.Press.InA())
@@ -128,7 +131,7 @@ public sealed class ReleaseScheduledRunnerTests
         (await world.Press.Funnel.ItemAsync(draft.Id)).PublishedScenarioTime.Should().Be(publishedAt);
         (await world.Press.Funnel.EventsAsync()).Count(e => e.Target?.EntityId == draft.Id && e.EventType == ContentTelemetry.PressRelease)
             .Should().Be(1, "one release, one press_release");
-        world.Press.Funnel.PairedPoster?.Posts.Should().BeEmpty("the publish-now sent no crossPost, and the stored one is never replayed");
+        world.Press.Funnel.PairedPoster!.Posts.Should().BeEmpty("the publish-now sent no crossPost, and the stored one is never replayed");
     }
 
     private static async Task ScheduleAsync(ReleaseAuthorWorld world, ReleaseAuthorDto draft, DateTimeOffset at, bool crossPost)
