@@ -8,6 +8,7 @@ using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
@@ -112,6 +113,10 @@ public static class PressEndpoints
         writes.MapPost(DocumentsRoute, UploadDocumentAsync).RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 
         MapPublishing(writes);
+
+        // ---- Story 12 (#748): the staff evaluation routes and the composer's disclosure (their own filters). ----
+        endpoints.MapPressEvaluation();
+
         return endpoints;
     }
 

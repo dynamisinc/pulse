@@ -88,14 +88,28 @@ public interface IReleaseReactionHook
     Task OnReleasePublishedAsync(ReleasePublishedEvent published, CancellationToken cancellationToken = default);
 }
 
-/// <summary>A published release, as <see cref="IReleaseReactionHook"/> sees it. Ids only; no participant-authored text.</summary>
+/// <summary>
+/// A published release, as <see cref="IReleaseReactionHook"/> sees it (PRS-022). Ids and facts, plus the headline (story 12
+/// adds <see cref="Headline"/>, <see cref="DocumentPresent"/> and <see cref="CrossPosted"/>, additively). Server-side only:
+/// a hook never forwards it to a participant surface.
+/// </summary>
 /// <param name="ContentItemId">The release.</param>
 /// <param name="OrgPersonaId">The organization it was issued as.</param>
 /// <param name="OutletId">The org newsroom it was published under.</param>
 /// <param name="PublishedScenarioTime">When it published, in scenario time.</param>
 /// <param name="ActingHumanId">The human behind the publish (COR-018).</param>
 public sealed record ReleasePublishedEvent(
-    Guid ContentItemId, Guid OrgPersonaId, Guid OutletId, DateTimeOffset PublishedScenarioTime, string ActingHumanId);
+    Guid ContentItemId, Guid OrgPersonaId, Guid OutletId, DateTimeOffset PublishedScenarioTime, string ActingHumanId)
+{
+    /// <summary>The release's headline as published (story 12).</summary>
+    public string Headline { get; init; } = string.Empty;
+
+    /// <summary>Whether the release carries an attached PDF (story 12).</summary>
+    public bool DocumentPresent { get; init; }
+
+    /// <summary>Whether the publish created a cross-post on Social (story 12; the paired post exists).</summary>
+    public bool CrossPosted { get; init; }
+}
 
 /// <summary>
 /// Creates the per-org newsroom outlets under The Wire Room (PRS-012, Q2). Idempotent; runs in the resolved exercise.

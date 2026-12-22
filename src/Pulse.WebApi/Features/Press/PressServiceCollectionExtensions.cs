@@ -8,6 +8,7 @@ using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Media.Documents;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
 using Pulse.WebApi.Features.Press.Publishing;
@@ -67,6 +68,12 @@ public static class PressServiceCollectionExtensions
         services.TryAddScoped<IApprovalNotifier, NoOpApprovalNotifier>();
         services.TryAddScoped<IPressAuditTrail, NoOpPressAuditTrail>();
         services.TryAddScoped<ReleasePublishService>();
+
+        // ---- Story 12 (#748) BEGIN: release telemetry, evaluation and the reaction hook (Features/Press/Evaluation). ----
+        // The PressReleaseObserver (F04 observer -> every IReleaseReactionHook), the IReleaseAuditReader default (story 06
+        // replaces it with its PressReleaseEvent-backed reader), the disclosure source and the evaluator read model.
+        services.AddPressEvaluation();
+        // ---- Story 12 END. ----
 
         return services;
     }

@@ -1,0 +1,489 @@
+namespace Pulse.WebApi.Features.Press.Evaluation;
+
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Pulse.WebApi.Data;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Publish;
+using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Kind;
+
+/// <summary>
+/// The evaluator read model of the press room (press-room story 12, #748; PRS-004, PRS-022, EVL-010 inputs): per release, the
+/// first draft / first attachment / publish instants, the draft→publish and attach→publish durations, the revisions with
+/// their humans, the input path, the embargo and approval trail (<see cref="IReleaseAuditReader"/>), the cross-post decision,
+/// the per-human attribution behind the org handle, session-level views and E10's join keys. Read only; Scoped.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Isolation (XC-001).</b> The scope is <see cref="IExerciseContext"/> alone; an unresolved scope is
+/// <see cref="ReleaseEvaluationOutcome.Unauthorized"/> (fail closed), and every read goes through the central exercise filter,
+/// so another exercise's release id is the same <see cref="ReleaseEvaluationOutcome.NotFound"/> as an unknown one. The
+/// endpoint's role gate (<see cref="PressEvaluatorRoleFilter"/>) admits evaluators and controllers only.
+/// </para>
+/// <para>
+/// <b>Staff only (XC-002).</b> The DTOs carry wall-clock time and acting humans; they are never projected to a participant.
+/// No absolute URL is built (FC-9.3). E5 computes no EVL metric: E10 joins on <see cref="ReleaseJoinKeysDto"/>.
+/// </para>
+/// </remarks>
+public sealed class ReleaseEvaluationService
+{
+    private const string ArticleViewEventType = "article_view";
+
+    private static readonly string[] PublishEventTypes =
+        [ContentTelemetry.PressRelease, ChannelTelemetryEventTypes.ContentPublished];
+
+    private readonly PulseDbContext _dbContext;
+    private readonly IExerciseContext _exerciseContext;
+    private readonly IReleaseAuditReader _audit;
+
+    /// <summary>Creates the service.</summary>
+    /// <param name="dbContext">The exercise-scoped unit of work.</param>
+    /// <param name="exerciseContext">The server-resolved exercise scope.</param>
+    /// <param name="audit">The embargo/approval trail (story 06's table once wired; telemetry by default).</param>
+    public ReleaseEvaluationService(PulseDbContext dbContext, IExerciseContext exerciseContext, IReleaseAuditReader audit)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(exerciseContext);
+        ArgumentNullException.ThrowIfNull(audit);
+        _dbContext = dbContext;
+        _exerciseContext = exerciseContext;
+        _audit = audit;
+    }
+
+    /// <summary><c>GET /api/press/evaluation/releases</c>: every release of the exercise, oldest draft first.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The list, or <see cref="ReleaseEvaluationOutcome.Unauthorized"/> without a scope.</returns>
+    public async Task<ReleaseEvaluationResult<ReleaseEvaluationListDto>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        if (!ScopeResolved())
+        {
+            return ReleaseEvaluationResult.Refused<ReleaseEvaluationListDto>(ReleaseEvaluationOutcome.Unauthorized);
+        }
+
+        var items = await Releases().OrderBy(i => i.CreatedScenarioTime).ThenBy(i => i.Id).ToListAsync(cancellationToken);
+        var facts = await LoadAsync(items, cancellationToken);
+        return ReleaseEvaluationResult.Ok(new ReleaseEvaluationListDto
+        {
+            Releases = items.Select(item => Project(item, facts)).ToList(),
+            ApprovalsAvailable = _audit.ApprovalsAvailable,
+        });
+    }
+
+    /// <summary><c>GET /api/press/evaluation/releases/{id}</c>: one release with its edit timeline.</summary>
+    /// <param name="id">The release id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The release, or the bare <see cref="ReleaseEvaluationOutcome.NotFound"/> (unknown, other exercise, deleted, not a release).</returns>
+    public async Task<ReleaseEvaluationResult<ReleaseEvaluationDetailDto>> GetAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (!ScopeResolved())
+        {
+            return ReleaseEvaluationResult.Refused<ReleaseEvaluationDetailDto>(ReleaseEvaluationOutcome.Unauthorized);
+        }
+
+        if (await Releases().FirstOrDefaultAsync(i => i.Id == id, cancellationToken) is not { } item)
+        {
+            return ReleaseEvaluationResult.Refused<ReleaseEvaluationDetailDto>(ReleaseEvaluationOutcome.NotFound);
+        }
+
+        var facts = await LoadAsync([item], cancellationToken);
+        var states = await StatesAsync(item, facts, cancellationToken);
+        var revisions = facts.RevisionsOf(item.Id);
+        var timeline = revisions
+            .Select((revision, index) => new ReleaseTimelineEntryDto
+            {
+                Number = revision.Number,
+                Kind = revision.Kind,
+                At = EvaluationInstantDto.From(revision.ScenarioTime, revision.WallClock),
+                ActingHumanId = revision.ActingHumanId,
+                Visible = revision.Visible,
+                Note = revision.Note,
+                Change = ReleaseEditDiff.Summarize(states[index], states[index + 1]),
+            })
+            .ToList();
+
+        return ReleaseEvaluationResult.Ok(new ReleaseEvaluationDetailDto
+        {
+            Release = Project(item, facts),
+            ApprovalsAvailable = _audit.ApprovalsAvailable,
+            Timeline = timeline,
+        });
+    }
+
+    /// <summary>
+    /// <c>GET /api/press/evaluation/releases/{id}/revisions/{number}</c>: the full before/after snapshots of one revision (the
+    /// snapshot diff on demand, PRS-004).
+    /// </summary>
+    /// <param name="id">The release id.</param>
+    /// <param name="number">The revision number.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The diff, or the bare <see cref="ReleaseEvaluationOutcome.NotFound"/>.</returns>
+    public async Task<ReleaseEvaluationResult<ReleaseRevisionDiffDto>> GetRevisionAsync(
+        Guid id, int number, CancellationToken cancellationToken = default)
+    {
+        if (!ScopeResolved())
+        {
+            return ReleaseEvaluationResult.Refused<ReleaseRevisionDiffDto>(ReleaseEvaluationOutcome.Unauthorized);
+        }
+
+        if (await Releases().FirstOrDefaultAsync(i => i.Id == id, cancellationToken) is not { } item)
+        {
+            return ReleaseEvaluationResult.Refused<ReleaseRevisionDiffDto>(ReleaseEvaluationOutcome.NotFound);
+        }
+
+        var revisions = await RevisionsQuery([item.Id]).ToListAsync(cancellationToken);
+        var index = revisions.FindIndex(r => r.Number == number);
+        if (index < 0)
+        {
+            return ReleaseEvaluationResult.Refused<ReleaseRevisionDiffDto>(ReleaseEvaluationOutcome.NotFound);
+        }
+
+        var revision = revisions[index];
+        var before = ReleaseEditDiff.Parse(revision.SnapshotJson);
+        var after = index + 1 < revisions.Count
+            ? ReleaseEditDiff.Parse(revisions[index + 1].SnapshotJson)
+            : ReleaseEditDiff.CurrentSnapshot(item, await MediaAsync(item.Id, cancellationToken));
+
+        return ReleaseEvaluationResult.Ok(new ReleaseRevisionDiffDto
+        {
+            ReleaseId = item.Id.ToString(),
+            Number = revision.Number,
+            Kind = revision.Kind,
+            At = EvaluationInstantDto.From(revision.ScenarioTime, revision.WallClock),
+            ActingHumanId = revision.ActingHumanId,
+            Change = ReleaseEditDiff.Summarize(before, after),
+            Before = before,
+            After = after,
+        });
+    }
+
+    private bool ScopeResolved() => _exerciseContext.CurrentExerciseId is { } scope && scope != Guid.Empty;
+
+    private IQueryable<ContentItem> Releases() => _dbContext.ContentItems
+        .AsNoTracking()
+        .Where(i => i.ChannelId == ChannelVocabulary.Press && i.Kind == ChannelVocabulary.KindRelease);
+
+    private IQueryable<ContentItemRevision> RevisionsQuery(List<Guid> ids) => _dbContext.ContentItemRevisions
+        .AsNoTracking()
+        .Where(r => ids.Contains(r.ContentItemId))
+        .OrderBy(r => r.ContentItemId)
+        .ThenBy(r => r.Number);
+
+    private Task<List<ContentItemMedia>> MediaAsync(Guid itemId, CancellationToken cancellationToken) => _dbContext.ContentItemMedia
+        .AsNoTracking()
+        .Where(row => row.ContentItemId == itemId)
+        .OrderBy(row => row.SortOrder)
+        .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// The release's states around its revisions: <c>states[k]</c> is the release before revision <c>k + 1</c> (its snapshot),
+    /// and the last entry is the release as it is now. So revision <c>k + 1</c> changed <c>states[k]</c> into <c>states[k + 1]</c>.
+    /// </summary>
+    private async Task<List<JsonObject>> StatesAsync(ContentItem item, ReleaseFacts facts, CancellationToken cancellationToken)
+    {
+        var states = facts.RevisionsOf(item.Id).Select(r => ReleaseEditDiff.Parse(r.SnapshotJson)).ToList();
+        states.Add(ReleaseEditDiff.CurrentSnapshot(item, await MediaAsync(item.Id, cancellationToken)));
+        return states;
+    }
+
+    private async Task<ReleaseFacts> LoadAsync(IReadOnlyCollection<ContentItem> items, CancellationToken cancellationToken)
+    {
+        var ids = items.Select(i => i.Id).ToList();
+        if (ids.Count == 0)
+        {
+            return ReleaseFacts.Empty;
+        }
+
+        var idStrings = ids.Select(id => id.ToString()).ToList();
+        var revisions = await RevisionsQuery(ids).ToListAsync(cancellationToken);
+
+        var publishEvents = await _dbContext.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.Channel == PressTelemetry.Channel
+                && PublishEventTypes.Contains(e.EventType)
+                && idStrings.Contains(e.Target!.EntityId!))
+            .Select(e => new PublishEvent(e.EventType, e.Target!.EntityId!, e.Actor.ActingHumanId, e.Payload, e.WallClockTime))
+            .ToListAsync(cancellationToken);
+
+        var views = await _dbContext.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.EventType == ArticleViewEventType
+                && e.Channel == PressTelemetry.Channel
+                && idStrings.Contains(e.Target!.EntityId!))
+            .GroupBy(e => e.Target!.EntityId)
+            .Select(g => new { EntityId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var audit = await _audit.ReadAsync(ids, cancellationToken);
+
+        var humans = items.Select(i => i.ActingHumanId)
+            .Concat(revisions.Select(r => r.ActingHumanId))
+            .Concat(publishEvents.Select(e => e.ActingHumanId))
+            .Concat(audit.Values.SelectMany(t => t.Embargo.Select(e => e.ActingHumanId)))
+            .Concat(audit.Values.SelectMany(t => t.Approvals.SelectMany(a => new[] { a.ActingHumanId, a.ApproverHumanId })))
+            .Where(h => !string.IsNullOrWhiteSpace(h))
+            .Select(h => h!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var names = humans.Count == 0
+            ? []
+            : (await _dbContext.Accounts
+                .AsNoTracking()
+                .Where(a => a.ActingHumanId != null && humans.Contains(a.ActingHumanId))
+                .Select(a => new { a.ActingHumanId, a.DisplayName })
+                .ToListAsync(cancellationToken))
+                .GroupBy(a => a.ActingHumanId!, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => (string?)g.First().DisplayName, StringComparer.Ordinal);
+
+        return new ReleaseFacts(
+            revisions.GroupBy(r => r.ContentItemId).ToDictionary(g => g.Key, g => g.ToList()),
+            publishEvents
+                .Where(e => Guid.TryParse(e.EntityId, out _))
+                .GroupBy(e => Guid.Parse(e.EntityId))
+                .ToDictionary(g => g.Key, g => g.OrderBy(e => e.WallClockTime).ToList()),
+            views
+                .Where(v => Guid.TryParse(v.EntityId, out _))
+                .ToDictionary(v => Guid.Parse(v.EntityId!), v => v.Count),
+            audit,
+            names);
+    }
+
+    private static ReleaseEvaluationDto Project(ContentItem item, ReleaseFacts facts)
+    {
+        var stored = ReleasePayloadReader.TryParseObject(item.PayloadJson);
+        var payload = stored is null ? null : ReleasePayloadReader.Read(stored, fromStore: true, []);
+        var orgPersonaId = payload?.OrgPersonaId.ToString();
+        var revisions = facts.RevisionsOf(item.Id);
+        var publishes = facts.PublishesOf(item.Id);
+        var trail = facts.Audit.TryGetValue(item.Id, out var found) ? found : ReleaseAuditTrail.Empty;
+
+        var firstDraft = (item.CreatedScenarioTime, item.CreatedWallClock);
+        (DateTimeOffset Scenario, DateTimeOffset Wall)? published =
+            item.PublishedScenarioTime is { } ps && item.PublishedWallClock is { } pw ? (ps, pw) : null;
+        var firstAttachment = FirstAttachment(item, revisions);
+        var approvalLatency = trail.Approvals.LastOrDefault(a => a.Kind == ReleaseAuditKinds.ApprovalApproved)?.LatencySec;
+        var lastRelease = publishes.LastOrDefault(e => e.EventType == ContentTelemetry.PressRelease);
+
+        var embargo = trail.Embargo.Select(e => new ReleaseEmbargoEventDto
+        {
+            Kind = e.Kind,
+            ScheduledScenarioTime = e.ScheduledScenarioTime is { } at ? EvaluationInstantDto.Iso(at) : null,
+            At = EvaluationInstantDto.From(e.ScenarioTime, e.WallClock),
+            ActingHumanId = e.ActingHumanId,
+            ApproversNotified = e.ApproversNotified,
+        }).ToList();
+        var approvals = trail.Approvals.Select(a => new ReleaseApprovalEventDto
+        {
+            Kind = a.Kind,
+            ApprovalId = a.ApprovalId.ToString(),
+            At = EvaluationInstantDto.From(a.ScenarioTime, a.WallClock),
+            ActingHumanId = a.ActingHumanId,
+            ApproverHumanId = a.ApproverHumanId,
+            LatencySec = a.LatencySec,
+            NoteLength = a.NoteLength,
+        }).ToList();
+
+        return new ReleaseEvaluationDto
+        {
+            ReleaseId = item.Id.ToString(),
+            OrgPersonaId = orgPersonaId,
+            OrgName = payload?.OrgName,
+            Headline = item.Headline,
+            Status = item.Status,
+            InputPath = payload?.InputPath,
+            FirstDraft = EvaluationInstantDto.From(firstDraft.CreatedScenarioTime, firstDraft.CreatedWallClock),
+            FirstAttachment = firstAttachment is { } attached ? EvaluationInstantDto.From(attached.Scenario, attached.Wall) : null,
+            Published = published is { } at ? EvaluationInstantDto.From(at.Scenario, at.Wall) : null,
+            DraftToPublish = published is { } end ? EvaluationDurationDto.Between(firstDraft, end) : null,
+            AttachToPublish = published is { } attachEnd && firstAttachment is { } attachStart
+                ? EvaluationDurationDto.Between(attachStart, attachEnd)
+                : null,
+            RevisionCount = revisions.Count,
+            Revisions = Entries(revisions),
+            Embargo = embargo,
+            Approvals = approvals,
+            CrossPost = CrossPost(item, lastRelease),
+            Attribution = Attribution(item, revisions, publishes, trail, facts.Names),
+            Views = new ReleaseViewsDto { SessionViews = facts.Views.GetValueOrDefault(item.Id) },
+            JoinKeys = JoinKeys(item, orgPersonaId, published, approvalLatency),
+        };
+    }
+
+    private static List<ReleaseRevisionEntryDto> Entries(List<ContentItemRevision> revisions) => revisions
+        .Select(r => new ReleaseRevisionEntryDto
+        {
+            Number = r.Number,
+            Kind = r.Kind,
+            At = EvaluationInstantDto.From(r.ScenarioTime, r.WallClock),
+            ActingHumanId = r.ActingHumanId,
+        })
+        .ToList();
+
+    /// <summary>
+    /// When a PDF was first attached: the creation when the release was created with one, else the first revision whose
+    /// resulting state has one (story 04 makes the first attach its own <c>edit</c> revision, FU-9). Null when none ever was.
+    /// </summary>
+    private static (DateTimeOffset Scenario, DateTimeOffset Wall)? FirstAttachment(ContentItem item, List<ContentItemRevision> revisions)
+    {
+        var created = (item.CreatedScenarioTime, item.CreatedWallClock);
+        var current = new JsonObject { ["payload"] = ReleasePayloadReader.TryParseObject(item.PayloadJson) };
+        if (revisions.Count == 0)
+        {
+            return ReleaseEditDiff.HasDocument(current) ? created : null;
+        }
+
+        if (ReleaseEditDiff.HasDocument(ReleaseEditDiff.Parse(revisions[0].SnapshotJson)))
+        {
+            return created;
+        }
+
+        for (var k = 0; k < revisions.Count; k++)
+        {
+            var after = k + 1 < revisions.Count ? ReleaseEditDiff.Parse(revisions[k + 1].SnapshotJson) : current;
+            if (ReleaseEditDiff.HasDocument(after))
+            {
+                return (revisions[k].ScenarioTime, revisions[k].WallClock);
+            }
+        }
+
+        return null;
+    }
+
+    private static ReleaseCrossPostDecisionDto CrossPost(ContentItem item, PublishEvent? lastRelease) => new()
+    {
+        Requested = TelemetryReleaseAuditReader.ReadBool(TelemetryReleaseAuditReader.TryParse(lastRelease?.Payload), "crossPost"),
+        Posted = item.PairedPostId is not null,
+    };
+
+    private static ReleaseJoinKeysDto JoinKeys(
+        ContentItem item, string? orgPersonaId, (DateTimeOffset Scenario, DateTimeOffset Wall)? published, double? approvalLatency) => new()
+    {
+        ReleaseId = item.Id.ToString(),
+        OrgPersonaId = orgPersonaId,
+        PublishedScenarioTime = published is { } p ? EvaluationInstantDto.Iso(p.Scenario) : null,
+        ApprovalLatencySec = approvalLatency,
+    };
+
+    private static List<ReleaseHumanAttributionDto> Attribution(
+        ContentItem item,
+        List<ContentItemRevision> revisions,
+        List<PublishEvent> publishes,
+        ReleaseAuditTrail trail,
+        IReadOnlyDictionary<string, string?> names)
+    {
+        var actions = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        void Add(string? human, string action)
+        {
+            if (string.IsNullOrWhiteSpace(human))
+            {
+                return;
+            }
+
+            if (!actions.TryGetValue(human, out var set))
+            {
+                set = new HashSet<string>(StringComparer.Ordinal);
+                actions[human] = set;
+            }
+
+            set.Add(action);
+        }
+
+        Add(item.ActingHumanId, ReleaseAttributionActions.Drafted);
+        foreach (var revision in revisions)
+        {
+            Add(
+                revision.ActingHumanId,
+                revision.Kind == ChannelVocabulary.RevisionEdit ? ReleaseAttributionActions.Edited : ReleaseAttributionActions.Revised);
+        }
+
+        foreach (var publish in publishes)
+        {
+            Add(publish.ActingHumanId, ReleaseAttributionActions.Published);
+        }
+
+        foreach (var entry in trail.Embargo)
+        {
+            Add(entry.ActingHumanId, ReleaseAttributionActions.Embargoed);
+        }
+
+        foreach (var entry in trail.Approvals)
+        {
+            Add(entry.ActingHumanId, ReleaseAttributionActions.Approval);
+            Add(entry.ApproverHumanId, ReleaseAttributionActions.Approval);
+        }
+
+        return actions
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new ReleaseHumanAttributionDto
+            {
+                ActingHumanId = pair.Key,
+                DisplayName = names.GetValueOrDefault(pair.Key),
+                Actions = ReleaseAttributionActions.Ordered.Where(pair.Value.Contains).ToList(),
+            })
+            .ToList();
+    }
+
+    private sealed record PublishEvent(string EventType, string EntityId, string? ActingHumanId, string? Payload, DateTimeOffset WallClockTime);
+
+    private sealed record ReleaseFacts(
+        Dictionary<Guid, List<ContentItemRevision>> Revisions,
+        Dictionary<Guid, List<PublishEvent>> Publishes,
+        Dictionary<Guid, int> Views,
+        IReadOnlyDictionary<Guid, ReleaseAuditTrail> Audit,
+        IReadOnlyDictionary<string, string?> Names)
+    {
+        public static ReleaseFacts Empty { get; } = new([], [], [], new Dictionary<Guid, ReleaseAuditTrail>(), new Dictionary<string, string?>());
+
+        public List<ContentItemRevision> RevisionsOf(Guid id) => Revisions.TryGetValue(id, out var list) ? list : [];
+
+        public List<PublishEvent> PublishesOf(Guid id) => Publishes.TryGetValue(id, out var list) ? list : [];
+    }
+}
+
+/// <summary>Why an evaluation read did (or did not) answer.</summary>
+public enum ReleaseEvaluationOutcome
+{
+    /// <summary>The read answered.</summary>
+    Ok,
+
+    /// <summary>No exercise scope is resolved (fail closed): 401.</summary>
+    Unauthorized,
+
+    /// <summary>The release (or revision) is not in this exercise: the bare 404.</summary>
+    NotFound,
+}
+
+/// <summary>The outcome of an evaluation read, with its value when it answered.</summary>
+/// <typeparam name="T">The DTO.</typeparam>
+public sealed record ReleaseEvaluationResult<T>
+    where T : class
+{
+    /// <summary>The outcome.</summary>
+    public required ReleaseEvaluationOutcome Outcome { get; init; }
+
+    /// <summary>The value when <see cref="Outcome"/> is <see cref="ReleaseEvaluationOutcome.Ok"/>.</summary>
+    public T? Value { get; init; }
+}
+
+/// <summary>Factories for <see cref="ReleaseEvaluationResult{T}"/>.</summary>
+public static class ReleaseEvaluationResult
+{
+    /// <summary>An answer.</summary>
+    /// <typeparam name="T">The DTO.</typeparam>
+    /// <param name="value">The DTO.</param>
+    /// <returns>The result.</returns>
+    public static ReleaseEvaluationResult<T> Ok<T>(T value)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return new() { Outcome = ReleaseEvaluationOutcome.Ok, Value = value };
+    }
+
+    /// <summary>A refusal (no scope, or not found).</summary>
+    /// <typeparam name="T">The DTO.</typeparam>
+    /// <param name="outcome">Why.</param>
+    /// <returns>The result.</returns>
+    public static ReleaseEvaluationResult<T> Refused<T>(ReleaseEvaluationOutcome outcome)
+        where T : class => new() { Outcome = outcome };
+}
