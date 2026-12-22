@@ -36,7 +36,7 @@
  * stream (and its frame scheduler is exercise-bound).
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getExerciseClock } from '@/core/clock'
 import { onExerciseClockSwapped } from '@/core/clock/exerciseClock'
@@ -47,6 +47,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  type RefetchScheduler,
   type UseChannelStreamOptions,
 } from '@/features/channels/data'
 import type { WeatherSiteDto } from '@/features/weather/contract'
@@ -102,21 +103,28 @@ export function useWeatherSiteLive(
 
   // ---- live: stream frames + the scenario clock -> one burst-safe revalidation window --------
   const scheduleFrame = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
-  const scheduler = useMemo(
-    () => createRefetchScheduler(queryClient, queryKey),
-    [queryClient, queryKey],
-  )
-  useEffect(() => () => scheduler.dispose(), [scheduler])
+  // Held in a ref and built in an effect, so StrictMode's setup/cleanup/setup never leaves a
+  // disposed scheduler behind.
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  const schedule = useCallback(() => schedulerRef.current?.schedule(), [])
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, queryKey])
 
   useChannelStream({
     channelId: 'weather',
     enabled: options.stream?.enabled,
     connection: options.stream?.connection,
     scheduleFrame,
-    onPublished: scheduler.schedule,
-    onRevised: scheduler.schedule,
-    onRetracted: scheduler.schedule,
-    onResync: scheduler.schedule,
+    onPublished: schedule,
+    onRevised: schedule,
+    onRetracted: schedule,
+    onResync: schedule,
   })
 
   // `ScenarioClockChanged` is applied to the shared server clock, which notifies its
@@ -125,7 +133,7 @@ export function useWeatherSiteLive(
     let unsubscribeClock: (() => void) | undefined
     const attach = (): void => {
       unsubscribeClock?.()
-      unsubscribeClock = getExerciseClock().subscribe?.(scheduler.schedule)
+      unsubscribeClock = getExerciseClock().subscribe?.(schedule)
     }
     attach()
     const unsubscribeSwap = onExerciseClockSwapped(attach)
@@ -133,7 +141,7 @@ export function useWeatherSiteLive(
       unsubscribeSwap()
       unsubscribeClock?.()
     }
-  }, [scheduler])
+  }, [schedule])
 
   // ---- outcome -------------------------------------------------------------------------------
   // A bare 404 is DATA (`{ status: 'not-found' }`), and is only believed once confirmed.
