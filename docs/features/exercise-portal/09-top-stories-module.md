@@ -27,9 +27,14 @@ Files: `features/portal/modules/topStories/**` (+ its `register.ts`, added to `m
 02, 07, F06, F09, F13, F14, F15. Can run with 10-16.
 
 ## Build notes
-1. `useTopStories` = F15 `useContentList` + its own F09 `useChannelStream` subscription + news's `useLiveMerge` (imported from the `@/features/news/home` barrel). At the top of the page the server list shows as is; scrolled away, the shown rows are held (no insert, no reorder), revisions patch in place and retractions apply at once. After a stream resync, held rows the server no longer lists are dropped (fail closed).
-2. **Not covered by the foundation:** `FeatureAsync` / reorder (F07) push no stream frame, so a pin made while a portal is open shows only on the next refetch (next news publish, reconnect, or remount). A retraction also does not refetch, so the module shows six until then.
+1. `useTopStories` = F15 `useContentList` + its own F09 `useChannelStream` subscription + news's `useLiveMerge` (imported directly from `@/features/news/home/useLiveMerge`, so `OutletHome` and its CSS stay out of the portal). Follow-up: move that hook into `features/channels`. At the top of the page the server list shows as is; scrolled away, the shown rows are held (no insert, no reorder), revisions patch in place and retractions apply at once. After a stream resync, held rows the server no longer lists are dropped (fail closed).
+2. **Not covered by the foundation:** `FeatureAsync` / reorder (F07) push no stream frame, so a pin made while a portal is open shows only on the next refetch (next news publish, reconnect, or remount). A retraction also does not refetch (that needs a change to F15's `useContentList`), so after a retraction the module shows one story fewer until the next refetch. Both are follow-ups for the orchestrator.
 3. `register.ts` is not yet imported anywhere: the orchestrator adds it to `features/portal/modules/index.ts`.
+4. "N new stories" and its announcement count only ids published since the hold began. Backfilled rows (retraction, reconnect, pin refetch) are applied on activation or at the top but never counted. A story published just before the reader scrolled, whose read lands after, is not counted either.
+5. The hook's `useChannelStream` must stay declared before `useContentList` (pinned by a test).
+6. A row with a permalink that cannot be linked in-host is dropped, not shown unlinked.
+7. The fixed pill sits above `--pulse-chrome-bottom` (the shell's bottom banner).
+8. Later Gate-1 tests: `TopStoriesModule.test.tsx` "what counts as new" (backfill, revise after retract, restore, subscription order, 5 s announcement throttle: one at once, the rest folded into one at the window's close) and `useTopStories.test.tsx` (exercise switch while held, unlinkable rows).
 
 ## Deviations
 - A video hero shows its poster picture (no player, no autoplay; the article plays it). A video with no poster has no picture.

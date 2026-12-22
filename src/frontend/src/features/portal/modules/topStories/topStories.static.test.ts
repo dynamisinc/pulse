@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { readSrcFile } from '@/test/readSource'
+import { SHELL_CHROME_BOTTOM_VAR } from '@/features/participant-shell/mountContract'
 import { extractImportSpecifiers, FORBIDDEN_SPECIFIER_PATTERNS } from '@/test/twoWorlds'
 import { listPortalModules } from '../../layout'
 import { TopStoriesModule } from './TopStoriesModule'
@@ -19,12 +20,20 @@ const CSS = readSrcFile('features/portal/modules/topStories/TopStoriesModule.mod
 const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
 
 describe('topStories: two worlds, isolation, scenario time', () => {
+  it('lifts the pill above the shell bottom banner, by the shell\'s own variable', () => {
+    expect(CSS).toContain(`bottom: calc(var(${SHELL_CHROME_BOTTOM_VAR}, 0px) + 16px);`)
+  })
+
   it.each(Object.entries(SOURCES))('%s', (_path, source) => {
     for (const specifier of extractImportSpecifiers(source)) {
       for (const pattern of FORBIDDEN_SPECIFIER_PATTERNS) expect(specifier).not.toMatch(pattern)
       expect(specifier).not.toMatch(/^@mui\//)
     }
-    expect(code(source)).not.toMatch(/exerciseId/i)
+    // The one permitted use: keying the frame scheduler. Never a request or a cache key here.
+    const rest = code(source)
+      .replace('const { exerciseId } = useExerciseContext()', '')
+      .replace('useExerciseBoundFrames(exerciseId, stream?.scheduleFrame)', '')
+    expect(rest).not.toMatch(/exerciseId/i)
     expect(code(source)).not.toMatch(/\bDate\s*\.\s*now|\bnew\s+Date\b|\.toLocale[A-Za-z]*\s*\(/)
   })
 

@@ -12,7 +12,6 @@ import { seriousAxeViolations } from '@/features/channels/primitives/primitivesT
 import type { ChannelContentSummaryDto, ContentMediaDto } from '@/features/channels'
 import {
   FakeConnection,
-  manualFrames,
   retractedFrame,
   revisedFrame,
   summary,
@@ -28,8 +27,25 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 })
 
 const connection = new FakeConnection()
-const frames = manualFrames()
+const frames = steppedFrames()
 const stream = { connection, scheduleFrame: frames.scheduleFrame }
+
+/** `manualFrames` plus a way to run a single queued flush. */
+function steppedFrames() {
+  let queue: (() => void)[] = []
+  return {
+    scheduleFrame: (callback: () => void) => {
+      queue.push(callback)
+      return () => { queue = queue.filter(c => c !== callback) }
+    },
+    tickOne: () => { queue.shift()?.() },
+    tick: () => {
+      const run = queue
+      queue = []
+      for (const callback of run) callback()
+    },
+  }
+}
 
 function Injected(props: PortalModuleProps) {
   return <TopStoriesModule {...props} stream={stream} />
@@ -269,6 +285,108 @@ describe('Top Stories: live updates', () => {
     await emit('ContentRevised', revisedFrame(lead, { headline: 'One, revised' }))
     expect(headlines()[0]).toBe('One, revised')
     expect(headlines()[6]).toBe('Seven, revised')
+  })
+})
+
+describe('Top Stories: what counts as new', () => {
+  const seven = () => [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+  const reconnect = () => {
+    act(() => connection.setState(HubConnectionState.Reconnecting))
+    act(() => connection.setState(HubConnectionState.Connected))
+  }
+
+  it('never claims a backfilled row as a new story', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    const second = server[1] as ChannelContentSummaryDto
+    // An older story backfills the seventh place.
+    server = [...server.filter(s => s.id !== second.id), story(20)]
+    await emit('ContentRetracted', retractedFrame(second))
+    const reads = get.mock.calls.length
+    reconnect()
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
+    await act(async () => {})
+
+    expect(headlines()).toEqual([1, 3, 4, 5, 6, 7].map(n => `Story ${n}`))
+    expect(screen.queryByTestId('top-stories-new')).not.toBeInTheDocument()
+    expect(screen.getByTestId('live-region-announcer')).toBeEmptyDOMElement()
+    scrollTo(0)
+    expect(headlines()).toContain('Story 20')
+  })
+
+  it('counts only the published story, and applies the backfill with it', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    server = [...server.slice(0, 6), story(20)]
+    await publish(story(10))
+    expect(await screen.findByTestId('top-stories-new')).toHaveTextContent('1 new story')
+    fireEvent.click(screen.getByTestId('top-stories-new'))
+    expect(headlines()[0]).toBe('Story 10')
+  })
+
+  it('keeps a retracted story hidden when a revision follows, and returns it on restore', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    const second = server[1] as ChannelContentSummaryDto
+    const all = server
+    server = all.filter(s => s.id !== second.id)
+    await emit('ContentRetracted', retractedFrame(second))
+    await emit('ContentRevised', revisedFrame(second, { headline: 'Two, revised' }))
+    expect(screen.queryByText(/Story 2|Two, revised/)).not.toBeInTheDocument()
+
+    server = all
+    const reads = get.mock.calls.length
+    await emit('ContentPublished', second)
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
+    await waitFor(() => expect(headlines()).toEqual(all.map(s => s.headline)))
+    expect(screen.queryByTestId('top-stories-new')).not.toBeInTheDocument()
+  })
+
+  it('drops a retracted row on the very first flush (stream subscription order)', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    const second = server[1] as ChannelContentSummaryDto
+    act(() => connection.emit('ContentRetracted', retractedFrame(second)))
+    // Run ONE subscriber's flush and render: subscribed after the list's, this hook would still
+    // show the row the list just dropped, as if a new story had pushed it out.
+    await act(async () => frames.tickOne())
+    expect(headlines()).not.toContain('Story 2')
+    await act(async () => frames.tick())
+  })
+
+  it('announces once for two publishes inside the 5 s window', async () => {
+    vi.useFakeTimers()
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const send = async (item: ChannelContentSummaryDto) => {
+      server = [item, ...server].slice(0, 7)
+      await emit('ContentPublished', item)
+    }
+    render()
+    await advance(10)
+    scrollTo(600)
+    const region = screen.getByTestId('live-region-announcer')
+    const spoken: string[] = []
+    const observer = new MutationObserver(() => spoken.push(region.textContent?.trim() ?? ''))
+    observer.observe(region, { childList: true, characterData: true, subtree: true })
+
+    await send(story(10))
+    await advance(100)
+    await send(story(11))
+    await advance(3000) // past the list's refetch throttle, inside the announce window
+    expect(screen.getByTestId('top-stories-new')).toHaveTextContent('2 new stories')
+    expect(spoken).toEqual(['1 new story'])
+
+    await advance(5000) // the window closes: what arrived during it is said once
+    expect(spoken).toHaveLength(2)
+    observer.disconnect()
   })
 })
 

@@ -98,11 +98,12 @@
   font-size: 0.875rem;
 }
 
-/* Out of flow, so showing it never moves the stories under the reader. */
+/* Out of flow, so showing it never moves the stories under the reader. Lifted above the
+ * shell's bottom classification banner (`SHELL_CHROME_BOTTOM_VAR`). */
 .newStories {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: calc(var(--pulse-chrome-bottom, 0px) + 16px);
   transform: translateX(-50%);
   z-index: 10;
   min-height: 44px;

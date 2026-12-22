@@ -20,7 +20,6 @@ import { useCallback, useRef } from 'react'
 import {
   ContentMedia,
   ScenarioDateline,
-  isHostRelativePath,
   type ChannelContentSummaryDto,
   type UseContentListOptions,
 } from '@/features/channels'
@@ -42,7 +41,6 @@ interface StoryProps {
 const authored = (text: string | null): text is string => text !== null && text.trim() !== ''
 
 function Headline({ moduleId, story }: StoryProps) {
-  if (!isHostRelativePath(story.permalink)) return <>{story.headline}</>
   return (
     <ModuleLink
       moduleId={moduleId}
