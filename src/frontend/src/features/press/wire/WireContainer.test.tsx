@@ -11,9 +11,13 @@ import { seriousAxeViolations, pinScenarioClock } from '@/features/channels/prim
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
   MOCK_HARBOR_RELEASE_CONTENT,
+  MOCK_PRESS_OUTLETS,
+  MOCK_PRESS_PAGE_SIZE,
   MOCK_PUBLISHED_RELEASE_CONTENT,
+  registerMockPublicReleases,
   setPressMockScenario,
 } from '../mocks'
+import { newsroomsOf } from '../shared/outlets'
 import { installReadHarness, mountPress, setScroll, summaryFrame } from '../testing/readHarness'
 
 vi.mock('@/core/exerciseContext', () => {
@@ -150,6 +154,69 @@ describe('the wire', () => {
     expect(screen.queryByText(EMBARGO.headline)).toBeNull()
     expect(screen.queryByRole('link', { name: 'New release' })).toBeNull()
     expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(false)
+  })
+
+  it('W-2: an unrelated release does not re-read the scheduled list', async () => {
+    const get = vi.spyOn(api, 'get')
+    const { push } = mountPress('/press')
+    await screen.findByTestId('scheduled-row')
+    const reads = () => get.mock.calls.filter(c => c[0] === '/press/releases').length
+    const before = reads()
+    push('ContentPublished', newRelease())
+    await waitFor(async () => expect(await rows()).toHaveLength(3))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(reads()).toBe(before)
+  })
+
+  it('shows a member of another org nothing of an over-returned embargo', async () => {
+    setPressMockScenario('harborOnly')
+    const get = vi.spyOn(api, 'get')
+    mountPress('/press')
+    await rows()
+    await screen.findByRole('link', { name: 'New release' })
+    await waitFor(() => expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(screen.queryByTestId('scheduled-row')).toBeNull()
+    expect(document.body.textContent).not.toContain(EMBARGO.headline)
+  })
+
+  it('pages older releases, with a readable Retry when a page fails', async () => {
+    const older = Array.from({ length: MOCK_PRESS_PAGE_SIZE }, (_, i) => ({
+      ...MOCK_PUBLISHED_RELEASE_CONTENT,
+      id: `old-${i}`,
+      slug: `old-${i}`,
+      permalink: `/press/kestrel-county-em/old-${i}`,
+      headline: `Older statement ${i}`,
+      publishedScenarioTime: '2026-12-01T09:00:00-06:00',
+    }))
+    const unregister = registerMockPublicReleases(older)
+    const real = api.get.bind(api)
+    let failures = 1
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      const cursor = (config?.params as { cursor?: string } | undefined)?.cursor
+      if (cursor !== undefined && failures-- > 0) return Promise.reject(axiosError(500))
+      return real(url, config)
+    })
+    try {
+      mountPress('/press')
+      await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE))
+      setScroll(600)
+      await userEvent.click(screen.getByRole('button', { name: 'Older releases' }))
+      expect((await screen.findByRole('alert')).textContent).toBe('Older releases did not load.')
+      expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE)
+      await userEvent.click(screen.getByRole('button', { name: 'Retry older releases' }))
+      await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE + 2))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByRole('button', { name: /older releases/i })).toBeNull()
+    } finally {
+      unregister()
+    }
+  })
+
+  it('S-1: a newsroom slugged "compose" is never linked', () => {
+    const [, kestrel] = MOCK_PRESS_OUTLETS
+    const reserved = kestrel === undefined ? [] : [kestrel, { ...kestrel, slug: 'compose' }]
+    expect(newsroomsOf(reserved).map(o => o.slug)).toEqual(['kestrel-county-em'])
   })
 
   it('does not bring a released-then-retracted release back as scheduled', async () => {

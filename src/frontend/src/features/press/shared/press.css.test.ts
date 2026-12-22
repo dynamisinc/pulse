@@ -15,6 +15,14 @@ describe('press.module.css', () => {
     expect(base).not.toMatch(/(?<![-\w])width:\s*[4-9]\d\dpx/)
   })
 
+  it('W-1: the new-releases pill is fixed out of flow, so it never moves the list', () => {
+    const pill = /\.heldPill\s*\{([^}]*)\}/.exec(base)?.[1] ?? ''
+    expect(pill).toMatch(/position:\s*fixed/)
+    expect(pill).toMatch(/bottom:\s*16px/)
+    expect(pill).toMatch(/z-index:\s*\d+/)
+    expect(css).not.toMatch(/\.heldPill[^}]*position:\s*(sticky|static|relative)/)
+  })
+
   it('makes the attachment a full-width tap target and the filter fit the column', () => {
     expect(base).toMatch(/\.attachment\s*\{[^}]*width:\s*100%;[^}]*min-height:\s*56px/)
     expect(base).toMatch(/\.select\s*\{[^}]*max-width:\s*100%/)

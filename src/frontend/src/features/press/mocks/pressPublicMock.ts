@@ -40,9 +40,27 @@ function summaryOf(item: ChannelContentDto): ChannelContentSummaryDto {
   }
 }
 
+/** The mock's page size when a read asks for none. */
+export const MOCK_PRESS_PAGE_SIZE = 20
+
+const registered: ChannelContentDto[] = []
+
+/** Extra public releases for a test or harness; returns the remover. */
+export function registerMockPublicReleases(items: readonly ChannelContentDto[]): () => void {
+  registered.push(...items)
+  return () => {
+    for (const item of items) {
+      const index = registered.indexOf(item)
+      if (index >= 0) registered.splice(index, 1)
+    }
+  }
+}
+
+const allReleases = (): ChannelContentDto[] => [...MOCK_PUBLIC_RELEASES, ...registered]
+
 function param(config: InternalAxiosRequestConfig, name: string): string | null {
   const value = (config.params as Record<string, unknown> | undefined)?.[name]
-  return typeof value === 'string' ? value : null
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : null
 }
 
 function segmentsOf(config: InternalAxiosRequestConfig): string[] {
@@ -69,14 +87,18 @@ function answer(config: InternalAxiosRequestConfig): [number, unknown] {
   }
   if (segments.length === 3) {
     const slug = param(config, 'outlet')
-    const items = MOCK_PUBLIC_RELEASES
+    const rows = allReleases()
       .filter(i => slug === null || slug === 'wire-room' || i.outlet.slug === slug)
       .sort((a, b) => Date.parse(b.publishedScenarioTime) - Date.parse(a.publishedScenarioTime))
       .map(summaryOf)
-    return [200, { items, nextCursor: null }]
+    // The cursor is opaque to the client; here it is the next row's offset.
+    const start = Number(param(config, 'cursor') ?? 0)
+    const end = start + Number(param(config, 'limit') ?? MOCK_PRESS_PAGE_SIZE)
+    const nextCursor = end < rows.length ? String(end) : null
+    return [200, { items: rows.slice(start, end), nextCursor }]
   }
   const permalink = `/press/${segments[3]}/${segments[4]}`
-  const found = MOCK_PUBLIC_RELEASES.find(i => i.permalink === permalink)
+  const found = allReleases().find(i => i.permalink === permalink)
     ?? MOCK_PUBLIC_TOMBSTONES.find(i => i.permalink === permalink)
   return found && segments.length === 5 ? [200, found] : [404, null]
 }

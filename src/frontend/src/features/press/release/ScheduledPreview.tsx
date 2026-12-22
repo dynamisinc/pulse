@@ -7,9 +7,15 @@
  * every other case, gets the ordinary `ChannelNotFound` (rendered here, on the final answer).
  * No telemetry: nobody has been shown a published release.
  *
+ * EMBARGO LIFT. When the release being previewed leaves the scheduled list, the page stays in
+ * its loading state and re-reads the public permalink, so it never flashes not-found on the way
+ * to the published page. Only if that read also finds nothing (the embargo was cancelled) is it
+ * the not-found.
+ *
  * World: participant. No COBRA, no MUI.
  */
 
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ChannelNotFound,
@@ -33,10 +39,35 @@ export interface ScheduledPreviewProps {
   readonly permalink: string
   readonly outlets: readonly OutletDto[]
   readonly stream?: UseContentListOptions['stream']
+  /** Re-reads the public permalink (`useContentItem().refetch`). */
+  readonly refetchPublic: () => Promise<unknown>
 }
 
-export function ScheduledPreview({ permalink, outlets, stream }: ScheduledPreviewProps) {
+function foundByRead(result: unknown): boolean {
+  return (result as { data?: { status?: unknown } } | null)?.data?.status === 'found'
+}
+
+export function ScheduledPreview(props: ScheduledPreviewProps) {
+  const { permalink, outlets, stream, refetchPublic } = props
   const scheduled = useScheduledReleases(stream)
+  const release = scheduled.releases.find(r => r.permalink === permalink)
+  const [previewed, setPreviewed] = useState(false)
+  const [gone, setGone] = useState(false)
+  if (release !== undefined && !previewed) setPreviewed(true)
+  const left = previewed && release === undefined && scheduled.status === 'ready'
+  useEffect(() => {
+    if (!left) return
+    let live = true
+    // A found read switches the page; anything else is the final not-found.
+    void refetchPublic().then(result => {
+      if (live && !foundByRead(result)) setGone(true)
+    })
+    return () => {
+      live = false
+    }
+    // `refetch` is stable for one permalink.
+  }, [left, refetchPublic])
+
   if (scheduled.status === 'none') return <ChannelNotFound />
   if (scheduled.status === 'loading') return <PressLoading />
   if (scheduled.status === 'error') {
@@ -45,7 +76,7 @@ export function ScheduledPreview({ permalink, outlets, stream }: ScheduledPrevie
       ? <ChannelNotFound />
       : <PressError onRetry={() => void scheduled.refetch()} />
   }
-  const release = scheduled.releases.find(r => r.permalink === permalink)
+  if (left && !gone) return <PressLoading />
   const org = scheduled.orgs.find(o => o.personaId === release?.orgPersonaId)
   if (release === undefined || org === undefined) return <ChannelNotFound />
   return <Preview release={release} org={org} outlets={outlets} />

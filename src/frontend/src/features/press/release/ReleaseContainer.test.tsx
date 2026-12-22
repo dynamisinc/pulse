@@ -4,18 +4,19 @@
  * "Telemetry" (XC-004), "Isolation", "Accessibility".
  */
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { api } from '@/core/services/api'
 import { getEmittedTelemetryEvents } from '@/core/telemetry'
 import { pinScenarioClock, seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
   MOCK_HARBOR_RELEASE_CONTENT,
-  MOCK_PUBLIC_RELEASES,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETRACTED_RELEASE_TOMBSTONE,
+  registerMockPublicReleases,
   setPressMockScenario,
 } from '../mocks'
-import { installReadHarness, mountPress } from '../testing/readHarness'
+import { installReadHarness, mountPress, setScroll, summaryFrame } from '../testing/readHarness'
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
@@ -53,6 +54,8 @@ describe('the release page', () => {
     })
     expect(link.getAttribute('href')).toContain('/media/')
     expect(link.getAttribute('download')).toBe('shelter-locations.pdf')
+    const described = link.getAttribute('aria-describedby') ?? ''
+    expect(document.getElementById(described)?.textContent).toBe('(opens in a new tab)')
     expect(paper.querySelector('iframe, embed, object')).toBeNull()
     // No images: the paper itself reserves the watermark slot (NFR-008).
     expect(within(paper).getByTestId('watermark-slot')).toBeTruthy()
@@ -68,8 +71,7 @@ describe('the release page', () => {
   })
 
   it('images reserve the slot on the media, and a paired post links to Pulse', async () => {
-    const releases = MOCK_PUBLIC_RELEASES as unknown as (typeof PUBLISHED)[]
-    releases.push({
+    const unregister = registerMockPublicReleases([{
       ...PUBLISHED,
       id: 'with-image',
       slug: 'with-image',
@@ -82,7 +84,7 @@ describe('the release page', () => {
         contentType: 'image/jpeg', width: 800, height: 450, durationSec: null,
         alt: 'Shelter entrance', caption: null,
       }],
-    })
+    }])
     try {
       mountPress('/press/kestrel-county-em/with-image')
       const paper = await screen.findByTestId('release-paper')
@@ -93,7 +95,7 @@ describe('the release page', () => {
       expect(within(paper).queryByTestId('revision-marker')).toBeNull()
       expect(paper.textContent).not.toMatch(/Updated/)
     } finally {
-      releases.pop()
+      unregister()
     }
   })
 
@@ -107,14 +109,20 @@ describe('the release page', () => {
       target: { entityType: 'content_item', entityId: PUBLISHED.id },
     })
     first.unmount()
+    document.title = ''
     mountPress(PUBLISHED.permalink)
     await screen.findByTestId('release-paper')
+    // The title effect runs in the same flush as the view effect: once it has, the hook ran.
+    await waitFor(() => expect(document.title).toBe(PUBLISHED.headline))
     expect(views()).toHaveLength(1)
   })
 
   it('list scrolling emits nothing', async () => {
     mountPress('/press')
     await screen.findAllByTestId('release-row')
+    setScroll(600)
+    await act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+    expect(window.scrollY).toBe(600)
     expect(getEmittedTelemetryEvents()).toHaveLength(0)
   })
 
@@ -145,10 +153,81 @@ describe('an embargoed permalink', () => {
 
   it('is the ordinary not-found for a non-member', async () => {
     setPressMockScenario('noOrgs')
+    const get = vi.spyOn(api, 'get')
     mountPress(EMBARGO_PATH)
     expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
     expect(screen.queryByText(EMBARGO.headline)).toBeNull()
     expect(screen.queryByTestId('scheduled-chip')).toBeNull()
+    expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(false)
+  })
+
+  it('is the not-found for a member of another org, even if the server over-returns', async () => {
+    setPressMockScenario('harborOnly')
+    const get = vi.spyOn(api, 'get')
+    mountPress(EMBARGO_PATH)
+    expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
+    expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(true)
+    expect(document.body.textContent).not.toContain(EMBARGO.headline)
+    expect(screen.queryByTestId('scheduled-chip')).toBeNull()
+  })
+
+  it('goes from the preview to the published page without flashing not-found', async () => {
+    const { push } = mountPress(EMBARGO_PATH)
+    await screen.findByTestId('scheduled-banner')
+    const lifted = {
+      ...PUBLISHED,
+      id: EMBARGO.id,
+      slug: EMBARGO_PATH.split('/').pop() ?? '',
+      permalink: EMBARGO_PATH,
+      headline: EMBARGO.headline,
+    }
+    let flashed = false
+    const watcher = new MutationObserver(() => {
+      if (screen.queryByTestId('channel-not-found') !== null) flashed = true
+    })
+    watcher.observe(document.body, { childList: true, subtree: true })
+    const unregister = registerMockPublicReleases([lifted])
+    // The author list no longer holds it as scheduled.
+    const real = api.get.bind(api)
+    // The public read is HELD, so the scheduled list answers first: the race that flashed.
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url === '/press/releases') {
+        return Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config: {} })
+      }
+      return url.startsWith('/channels/press/content/')
+        ? held.then(() => real(url, config))
+        : real(url, config)
+    })
+    try {
+      push('ContentPublished', summaryFrame(lifted, {}))
+      await screen.findByTestId('press-loading')
+      expect(screen.queryByTestId('channel-not-found')).toBeNull()
+      release()
+      await screen.findByTestId('release-paper')
+      await waitFor(() => expect(screen.queryByTestId('scheduled-banner')).toBeNull())
+      expect(flashed).toBe(false)
+    } finally {
+      watcher.disconnect()
+      unregister()
+    }
+  })
+
+  it('is the not-found once a cancelled embargo leaves nothing public', async () => {
+    const { push } = mountPress(EMBARGO_PATH)
+    await screen.findByTestId('scheduled-banner')
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => url === '/press/releases'
+      ? Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config: {} })
+      : real(url, config))
+    push('ContentRetracted', {
+      id: EMBARGO.id, channelId: 'press', permalink: EMBARGO_PATH,
+      retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+    })
+    expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
   })
 })
 

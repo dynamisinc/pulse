@@ -9,6 +9,7 @@
  * World: participant. FontAwesome, skin variables.
  */
 
+import { useId } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFileArrowDown } from '@fortawesome/free-solid-svg-icons'
 import { resolveSafeMediaUrl } from '@/core/media/player'
@@ -27,6 +28,7 @@ export function AttachmentBlock({ document: file, media }: AttachmentBlockProps)
   const entry = media.find(m => m.kind === 'document' && m.id === file.mediaId)
   const href = entry === undefined ? undefined : resolveSafeMediaUrl(entry.url)
   const size = formatFileSize(file.sizeBytes)
+  const newTabId = useId()
   const body = (
     <>
       <FontAwesomeIcon icon={faFileArrowDown} className={styles.attachmentIcon} aria-hidden="true" />
@@ -51,10 +53,14 @@ export function AttachmentBlock({ document: file, media }: AttachmentBlockProps)
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Download PDF: ${file.fileName}, ${size}`}
+            aria-describedby={newTabId}
           >
             {body}
           </a>
         )}
+      {href === undefined
+        ? null
+        : <span id={newTabId} className={styles.srOnly}>(opens in a new tab)</span>}
     </section>
   )
 }

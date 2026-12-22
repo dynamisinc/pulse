@@ -8,8 +8,9 @@
  * is `ready`); everyone else never calls it. The server scopes it to their orgs; the client
  * filters by state and org again. Keyed by exercise (XC-001), never sent.
  *
- * A press publish, retraction or reconnect re-reads the list: otherwise a release that left
- * `scheduled` and was then retracted would come back as "Scheduled" from the cache.
+ * A publish or retraction OF A LISTED RELEASE (matched by id or permalink), and any reconnect,
+ * re-reads the list: otherwise a release that left `scheduled` and was then retracted would come
+ * back as "Scheduled" from the cache. Other releases' frames cost nothing, however fast.
  *
  * World: participant (data only).
  */
@@ -57,12 +58,18 @@ export function useScheduledReleases(
     refetchOnMount: 'always',
   })
   const reread = () => void query.refetch({ cancelRefetch: false })
+  // Only a frame about a listed release matters: a controller's burst costs no requests.
+  const rereadIfListed = (frame: { readonly id: string; readonly permalink: string }) => {
+    const listed = (query.data ?? [])
+      .some(r => r.id === frame.id || r.permalink === frame.permalink)
+    if (listed) reread()
+  }
   useChannelStream({
     channelId: 'press',
     ...stream,
     enabled: member && stream?.enabled !== false,
-    onPublished: reread,
-    onRetracted: reread,
+    onPublished: rereadIfListed,
+    onRetracted: rereadIfListed,
     onResync: reread,
   })
   const orgIds = new Set(membership.orgs.map(o => o.personaId))

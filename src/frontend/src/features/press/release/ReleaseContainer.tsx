@@ -64,6 +64,7 @@ export function ReleaseContainer({ outletSlug, contentSlug, stream }: ReleaseCon
       permalink={`/press/${outletSlug}/${contentSlug}`}
       outlets={lookup.outlets}
       stream={stream}
+      refetchPublic={read.refetch}
     />
   )
 }

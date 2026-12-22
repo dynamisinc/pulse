@@ -174,12 +174,20 @@
   cursor: pointer;
 }
 
+/* Out of flow, so showing it never moves the releases under the reader (NFR-002). */
 .heldPill {
-  position: sticky;
-  top: 8px;
-  z-index: 2;
-  width: 100%;
-  margin-bottom: 8px;
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 10;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+}
+
+.loadError {
+  margin: 0 0 8px;
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
 }
 
 .list {

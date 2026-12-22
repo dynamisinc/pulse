@@ -93,6 +93,9 @@ export function ReleaseList({
                   ))}
                 </ul>
               )}
+            {list.isFetchNextPageError
+              ? <p role="alert" className={styles.loadError}>Older releases did not load.</p>
+              : null}
             {list.hasNextPage
               ? (
                 <button
@@ -101,7 +104,9 @@ export function ReleaseList({
                   disabled={list.isFetchingNextPage}
                   onClick={() => void list.fetchNextPage()}
                 >
-                  {list.isFetchingNextPage ? 'Loading older releases' : 'Older releases'}
+                  {list.isFetchingNextPage
+                    ? 'Loading older releases'
+                    : list.isFetchNextPageError ? 'Retry older releases' : 'Older releases'}
                 </button>
               )
               : null}

@@ -303,7 +303,7 @@ export const MOCK_RETRACTED_RELEASE_TOMBSTONE: ChannelContentTombstoneDto = {
 
 // --- scenarios ------------------------------------------------------------------
 
-export const PRESS_SCENARIO_KEYS = ['activeNewsrooms', 'noOrgs'] as const
+export const PRESS_SCENARIO_KEYS = ['activeNewsrooms', 'noOrgs', 'harborOnly'] as const
 export type PressScenarioKey = (typeof PRESS_SCENARIO_KEYS)[number]
 
 /** One press moment: what the author routes serve. */
@@ -328,4 +328,11 @@ export const PRESS_SCENARIOS: Readonly<Record<PressScenarioKey, PressScenario>> 
     ],
   },
   noOrgs: { key: 'noOrgs', orgs: [], releases: [] },
+  // A Harbor-only member against a server that OVER-RETURNS Kestrel's releases: the client must
+  // still show none of them (isolation between orgs).
+  harborOnly: {
+    key: 'harborOnly',
+    orgs: [MOCK_HARBOR_ORG],
+    releases: [MOCK_EMBARGOED_RELEASE_AUTHOR, MOCK_RETURNED_RELEASE_AUTHOR],
+  },
 }
