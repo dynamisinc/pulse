@@ -78,6 +78,9 @@ internal sealed class FunnelHarness : IDisposable
 
     public FailingSaveInterceptor Saves { get; } = new();
 
+    /// <summary>The root scope factory, for a background caller (the scheduler, story 05) that opens its own scopes.</summary>
+    public IServiceScopeFactory ScopeFactory => _root.GetRequiredService<IServiceScopeFactory>();
+
     /// <summary>Builds the harness.</summary>
     /// <param name="configure">Extra registrations, applied after <c>AddChannels()</c>.</param>
     /// <param name="withAlertRaiser">Whether an alert raiser (the recording fake) is registered.</param>

@@ -6,10 +6,11 @@ using Pulse.WebApi.Features.Weather.Contracts;
 
 /// <summary>
 /// A weather item can only go out naming LIVE zones (weather-source story 13 cold review H-2, amending story 01's zone rule).
-/// The funnel's <c>publish</c> and <c>schedule</c> never re-run payload validation, so a draft written while its zone existed
-/// could otherwise be published after the zone was deleted, giving a product in force (and an alert) that no site zone
-/// shows. This FC-7 publish gate holds that publish or schedule with a readable reason naming the missing zone(s) (a 409
-/// <c>held</c>, state unchanged). The same check runs on <c>restore</c> through the opt-in <see cref="IContentRestoreGate"/>
+/// The funnel's <c>schedule</c> never re-runs payload validation (and <c>publish</c> re-runs it only AFTER the gates,
+/// channels-foundation story 05), so a draft written while its zone existed could otherwise be scheduled or published after
+/// the zone was deleted, giving a product in force (and an alert) that no site zone shows. This FC-7 publish gate holds that
+/// publish or schedule with a readable reason naming the missing zone(s) (a 409 <c>held</c>, state unchanged); the scheduled
+/// runner turns that hold into the item's <c>lastError</c>. The same check runs on <c>restore</c> through the opt-in <see cref="IContentRestoreGate"/>
 /// seam, so a retracted product whose zone was deleted stays retracted. Scoped (registered by <c>AddWeather()</c> as both
 /// gates; the publish one after <see cref="WeatherWarningIbwPublishGate"/>), stateless; the catalog answers for the resolved
 /// exercise only (central filter).
