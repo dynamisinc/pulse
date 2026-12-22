@@ -1,0 +1,33 @@
+/* features/portal/alerts/worldState.module.css
+ * The paint for story 13's mood shift. The values arrive as custom properties set by
+ * `WorldStateFrame` (`worldState.ts`); this file only draws them. Colour only: no motion,
+ * no size change, no text, no flashing (WCAG 2.3.1). */
+
+.frame {
+  display: block;
+  min-width: 0;
+  background-color: var(--pulse-skin-bg);
+  color: var(--pulse-skin-text);
+}
+
+/* The masthead under-rule. Always 4px (transparent when normal), so nothing moves. */
+.frame > header {
+  border-bottom: 4px solid var(--pulse-portal-world-rule, transparent);
+}
+
+/* One short colour change. The masthead and `main` paint the page colour themselves. */
+.frame,
+.frame > header,
+.frame > main {
+  transition:
+    background-color 240ms ease,
+    border-bottom-color 240ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame,
+  .frame > header,
+  .frame > main {
+    transition: none;
+  }
+}
