@@ -25,7 +25,7 @@ public sealed class WeatherSupersessionPublishGateTests
     private const string WarningHeadline = "Tornado Warning for northern Kestrel County";
 
     [Fact]
-    public async Task AnUpgradeOfAPublishedWatch_IsAllowed_EvenAfterTheWatchWasRetracted_AsBeforeStory15()
+    public async Task AnUpgradeOfAPublishedThenRetractedWatch_IsAllowedByTheGate_ButSinceF05TheGoLiveReCheckRefusesIt()
     {
         using var harness = WeatherDeliveryHarness.Create();
         var watch = await harness.IssueAsync(WeatherPayloads.Watch(), WatchHeadline);
@@ -35,9 +35,20 @@ public sealed class WeatherSupersessionPublishGateTests
             (await scope.Funnel.RetractAsync(watch, WeatherDeliveryHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
         }
 
+        using (var scope = harness.InA())
+        {
+            var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync(row => row.Id == upgrade);
+            var decision = await NoClockGate(scope).EvaluateAsync(
+                item, new PublishContext { Action = PublishContext.Publish, Origin = "controller", ActingHumanId = "human" });
+            decision.Allowed.Should().BeTrue("its target was published when the link was written; this gate holds nothing new");
+        }
+
+        // Channels-foundation 05 (#817) re-validates every publish for `published`, so the funnel itself now refuses a link to a
+        // product that is no longer published; that is the go-live re-check's rule, not this gate's.
         var result = await harness.PublishAsync(upgrade);
 
-        result.Outcome.Should().Be(ContentPublishOutcome.Ok, "its target was published when the link was written; nothing new is held");
+        result.Outcome.Should().Be(ContentPublishOutcome.Invalid);
+        result.Errors.Should().Contain("payload.supersedesContentId: must name a published weather product in this exercise");
     }
 
     [Fact]

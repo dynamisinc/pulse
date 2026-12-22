@@ -38,7 +38,8 @@ using Pulse.WebApi.Features.Weather.Read;
 /// <para>
 /// Nothing changes for a product that names an already-published one (every chain before story 15): its permalink was stamped
 /// from a published, immutable slug, so it always matches, and a target retracted or deleted since it published is still
-/// allowed, exactly as before; the one change for such a chain is the expired-superseder hold (Gate 2), which replaces story
+/// allowed by this gate, exactly as before (since channels-foundation 05, #817, the funnel's go-live payload re-check refuses
+/// such a link itself, because the target is no longer published); the one change for such a chain is the expired-superseder hold (Gate 2), which replaces story
 /// 04's "raise nothing and clear the target". A product with no supersession, a non-product kind, a schedule and a restore are
 /// allowed.
 /// </para>
