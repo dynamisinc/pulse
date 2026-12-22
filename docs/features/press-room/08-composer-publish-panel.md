@@ -107,13 +107,17 @@ is not changed.
 
 - A late upload is dropped by a synchronous lock check (`isOpenForEdit`), not only the rendered `disabled`.
 - A schedule found landed after a lost answer says the post goes out when the embargo lifts, not "Check Social".
-- "May or may not have gone out" (after Publish, Schedule or Cancel embargo) stays through edits and background saves.
-  It clears when the release changes state or locks, or when Publish, Schedule or Cancel embargo is pressed again.
-  There is no separate read before that press; the existing version checks cover it:
+- "May or may not have gone out" (after Publish, Schedule or Cancel embargo) stays through edits, background saves
+  and a cancelled confirm sheet. It clears when the release changes state or locks, or when a request is actually sent.
+- A request counts as having landed only if the server's copy is exactly one version on, in the expected state
+  (a hold may keep the version). Anything further on includes someone else's write and opens the conflict prompt.
+- There is no separate read before trying again; the existing version checks cover it:
   - with an edit to save, the save is refused (409) and the conflict prompt shows the server's copy;
-  - with nothing to save, the request carries the old version and is refused (409). If it is the same request as the
-    one whose answer was lost and the release now shows it landed, the panel shows that outcome (a requested social
-    post as not confirmed). Otherwise the conflict prompt opens.
+  - with nothing to save, the request carries the old version and is refused (409). If it is the same action as the
+    one whose answer was lost and it landed, the panel shows that outcome. Otherwise the conflict prompt opens.
+- A cancelled embargo returns an editable draft, so it is also only adopted when it matches the sheet.
+- When the release is later found to have gone out or been scheduled (for example "Load their version"), a
+  requested social post shows as not confirmed. The announced embargo time is the server's.
 - A conflict uses the sheet as it is when the refusal arrives, not as it was when the request was made.
 - Images are compared as a set (the server reorders them). Alt text counts only when the sheet's is non-blank and
   differs after tags are stripped and both are trimmed, which approximates the server's sanitizer.
