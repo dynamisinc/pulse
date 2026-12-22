@@ -18,7 +18,7 @@ describe('press.module.css', () => {
   it('W-1: the new-releases pill is fixed out of flow, so it never moves the list', () => {
     const pill = /\.heldPill\s*\{([^}]*)\}/.exec(base)?.[1] ?? ''
     expect(pill).toMatch(/position:\s*fixed/)
-    expect(pill).toMatch(/bottom:\s*16px/)
+    expect(pill).toContain('bottom: calc(var(--pulse-chrome-bottom, 0px) + 16px)')
     expect(pill).toMatch(/z-index:\s*\d+/)
     expect(css).not.toMatch(/\.heldPill[^}]*position:\s*(sticky|static|relative)/)
   })

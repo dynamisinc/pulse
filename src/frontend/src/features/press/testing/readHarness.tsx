@@ -15,7 +15,7 @@ import { resetContentViewTelemetry } from '@/features/channels/data/useContentVi
 import { resetTelemetryBuffer } from '@/core/telemetry'
 import type { ChannelContentDto, ChannelContentSummaryDto } from '@/features/channels/contract'
 import { installComposerHarness, renderWithProviders } from '../composer/sheet/testing/composerTestUtils'
-import { installPressPublicMock } from '../mocks'
+import { installPressPublicMock } from '../mocks/installPressPublicMock'
 import { PressChannel } from '../PressChannel'
 import '../skin'
 
@@ -41,18 +41,21 @@ export function setScroll(y: number): void {
   })
 }
 
-function Where() {
+function Where({ goTo }: { readonly goTo?: string }) {
   const navigate = useNavigate()
   const location = useLocation()
   return (
     <>
       <p data-testid="where">{`${location.pathname}${location.search}`}</p>
       <button type="button" onClick={() => void navigate('/press/compose')}>go compose</button>
+      {goTo === undefined
+        ? null
+        : <button type="button" onClick={() => void navigate(goTo)}>go to</button>}
     </>
   )
 }
 
-export function mountPress(path: string) {
+export function mountPress(path: string, options: { readonly goTo?: string } = {}) {
   const connection = new FakeConnection()
   const frames = manualFrames()
   const stream = { connection, scheduleFrame: frames.scheduleFrame }
@@ -64,7 +67,7 @@ export function mountPress(path: string) {
           element={<PressChannel options={{ stream, compose: { debounceMs: 60 } }} />}
         />
       </Routes>
-      <Where />
+      <Where goTo={options.goTo} />
     </>,
     path,
   )

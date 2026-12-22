@@ -4,18 +4,20 @@
  * "Telemetry" (XC-004), "Isolation", "Accessibility".
  */
 import { describe, expect, it, vi } from 'vitest'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { api } from '@/core/services/api'
 import { getEmittedTelemetryEvents } from '@/core/telemetry'
 import { pinScenarioClock, seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
-  MOCK_HARBOR_RELEASE_CONTENT,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETRACTED_RELEASE_TOMBSTONE,
-  registerMockPublicReleases,
   setPressMockScenario,
 } from '../mocks'
+import { registerMockPublicReleases } from '../mocks/pressPublicMock'
+import { MOCK_HARBOR_RELEASE_CONTENT } from '../mocks/publicFixtures'
 import { installReadHarness, mountPress, setScroll, summaryFrame } from '../testing/readHarness'
 
 vi.mock('@/core/exerciseContext', () => {
@@ -138,7 +140,74 @@ describe('the release page', () => {
   })
 })
 
+/** The not-found on screen is byte-for-byte the one any unknown permalink gets (XC-001/002). */
+async function expectOrdinaryNotFound() {
+  const seen = screen.getByTestId('channel-not-found').outerHTML
+  expect(screen.queryByTestId('press-loading')).toBeNull()
+  expect(screen.queryByTestId('press-error')).toBeNull()
+  cleanup()
+  mountPress('/press/kestrel-county-em/no-such-release')
+  expect((await screen.findByTestId('channel-not-found')).outerHTML).toBe(seen)
+}
+
+const emptyList = { data: [], status: 200, statusText: 'OK', headers: {}, config: {} }
+
 describe('an embargoed permalink', () => {
+  it('S-2: a member waits for the list in flight instead of flashing not-found', async () => {
+    const real = api.get.bind(api)
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    let reads = 0
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url !== '/press/releases') return real(url, config)
+      reads += 1
+      // First: a list without it (cached). Second: held, then the real one.
+      return reads === 1 ? Promise.resolve(emptyList) : held.then(() => real(url, config))
+    })
+    mountPress('/press', { goTo: EMBARGO_PATH })
+    await screen.findAllByTestId('release-row')
+    await waitFor(() => expect(reads).toBe(1))
+    await userEvent.click(screen.getByRole('button', { name: 'go to' }))
+    await waitFor(() => expect(reads).toBe(2))
+    expect(await screen.findByTestId('press-loading')).toBeTruthy()
+    expect(screen.queryByTestId('channel-not-found')).toBeNull()
+    release()
+    expect(await screen.findByTestId('scheduled-banner')).toBeTruthy()
+  })
+
+  it('S-1: a failed re-read at embargo lift offers a retry, not a not-found', async () => {
+    const { push } = mountPress(EMBARGO_PATH)
+    await screen.findByTestId('scheduled-banner')
+    const lifted = {
+      ...PUBLISHED,
+      id: EMBARGO.id,
+      slug: EMBARGO_PATH.split('/').pop() ?? '',
+      permalink: EMBARGO_PATH,
+      headline: EMBARGO.headline,
+    }
+    const unregister = registerMockPublicReleases([lifted])
+    const real = api.get.bind(api)
+    let broken = true
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url === '/press/releases') return Promise.resolve(emptyList)
+      return broken && url.startsWith('/channels/press/content/')
+        ? Promise.reject(axiosError(500))
+        : real(url, config)
+    })
+    try {
+      push('ContentPublished', summaryFrame(lifted, {}))
+      await screen.findByTestId('press-error')
+      expect(screen.queryByTestId('channel-not-found')).toBeNull()
+      broken = false
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByTestId('release-paper')).toBeTruthy()
+    } finally {
+      unregister()
+    }
+  })
+
   it('shows the org member the release with the chip and the hold line', async () => {
     pinScenarioClock('2026-12-03T11:41:00Z')
     const { container } = mountPress(EMBARGO_PATH)
@@ -159,6 +228,7 @@ describe('an embargoed permalink', () => {
     expect(screen.queryByText(EMBARGO.headline)).toBeNull()
     expect(screen.queryByTestId('scheduled-chip')).toBeNull()
     expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(false)
+    await expectOrdinaryNotFound()
   })
 
   it('is the not-found for a member of another org, even if the server over-returns', async () => {
@@ -169,6 +239,7 @@ describe('an embargoed permalink', () => {
     expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(true)
     expect(document.body.textContent).not.toContain(EMBARGO.headline)
     expect(screen.queryByTestId('scheduled-chip')).toBeNull()
+    await expectOrdinaryNotFound()
   })
 
   it('goes from the preview to the published page without flashing not-found', async () => {

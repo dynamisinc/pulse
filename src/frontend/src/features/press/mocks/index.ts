@@ -5,12 +5,8 @@
  */
 
 export * from './fixtures'
-export * from './publicFixtures'
-export {
-  MOCK_PRESS_PAGE_SIZE,
-  installPressPublicMock,
-  registerMockPublicReleases,
-} from './pressPublicMock'
+// The public-read mock is NOT re-exported: `installPressPublicMock` loads it on demand, so it
+// stays out of a live bundle. Tests import `./publicFixtures` / `./pressPublicMock` directly.
 export {
   MOCK_DOCUMENT_MAX_BYTES,
   USE_MOCK_PRESS,

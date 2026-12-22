@@ -10,13 +10,11 @@ import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations, pinScenarioClock } from '@/features/channels/primitives/primitivesTestUtils'
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
-  MOCK_HARBOR_RELEASE_CONTENT,
-  MOCK_PRESS_OUTLETS,
-  MOCK_PRESS_PAGE_SIZE,
   MOCK_PUBLISHED_RELEASE_CONTENT,
-  registerMockPublicReleases,
   setPressMockScenario,
 } from '../mocks'
+import { MOCK_PRESS_PAGE_SIZE, registerMockPublicReleases } from '../mocks/pressPublicMock'
+import { MOCK_HARBOR_RELEASE_CONTENT, MOCK_PRESS_OUTLETS } from '../mocks/publicFixtures'
 import { newsroomsOf } from '../shared/outlets'
 import { installReadHarness, mountPress, setScroll, summaryFrame } from '../testing/readHarness'
 
@@ -220,16 +218,60 @@ describe('the wire', () => {
   })
 
   it('does not bring a released-then-retracted release back as scheduled', async () => {
-    const get = vi.spyOn(api, 'get')
+    const real = api.get.bind(api)
+    let reads = 0
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url !== '/press/releases') return real(url, config)
+      reads += 1
+      return reads === 1
+        ? real(url, config)
+        : Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config: {} })
+    })
     const { push } = mountPress('/press')
     await screen.findByTestId('scheduled-row')
-    const reads = () => get.mock.calls.filter(c => c[0] === '/press/releases').length
-    const before = reads()
     push('ContentRetracted', {
       id: EMBARGO.id, channelId: 'press', permalink: EMBARGO.permalink,
       retractedScenarioTime: '2026-12-02T16:00:00-06:00',
     })
-    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    await waitFor(() => expect(screen.queryByTestId('scheduled-row')).toBeNull())
+    expect(document.body.textContent).not.toContain(EMBARGO.headline)
+  })
+
+  it('S-3: a frame during an in-flight read queues one follow-up after it', async () => {
+    const real = api.get.bind(api)
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    let reads = 0
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url !== '/press/releases') return real(url, config)
+      reads += 1
+      return reads === 1
+        ? held.then(() => real(url, config))
+        : Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config: {} })
+    })
+    const { push } = mountPress('/press')
+    await rows()
+    await waitFor(() => expect(reads).toBe(1))
+    // The first read (still in flight) will answer with the release as scheduled.
+    push('ContentRetracted', {
+      id: EMBARGO.id, channelId: 'press', permalink: EMBARGO.permalink,
+      retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+    })
+    release()
+    await waitFor(() => expect(reads).toBe(2))
+    await waitFor(() => expect(screen.queryByTestId('scheduled-row')).toBeNull())
+  })
+
+  it('W-2: focus goes to the first revealed release after "Show 1 new release"', async () => {
+    const { push } = mountPress('/press')
+    await rows()
+    setScroll(600)
+    push('ContentPublished', newRelease())
+    await userEvent.click(await screen.findByRole('button', { name: 'Show 1 new release' }))
+    await waitFor(() => expect(document.activeElement)
+      .toBe(screen.getByRole('link', { name: 'Curfew lifts downtown' })))
   })
 
   it('is axe clean', async () => {
@@ -251,6 +293,22 @@ describe('an org newsroom', () => {
     expect(screen.queryByText(MOCK_HARBOR_RELEASE_CONTENT.headline)).toBeNull()
     expect(screen.queryByTestId('scheduled-row')).toBeNull()
     expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+  it("W-1: does not announce another org's release on a newsroom", async () => {
+    const { push } = mountPress('/press/kestrel-county-em')
+    await rows()
+    push('ContentPublished', summaryFrame(MOCK_HARBOR_RELEASE_CONTENT, {
+      id: 'harbor-live', slug: 'harbor-live',
+      permalink: '/press/harbor-point-fire-rescue/harbor-live',
+    }))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(await rows()).toHaveLength(1)
+    expect(screen.getByTestId('live-region-announcer').textContent).toBe('')
+    // Its own release still is.
+    push('ContentPublished', newRelease())
+    await waitFor(() => expect(screen.getByTestId('live-region-announcer').textContent)
+      .toContain('1 new release'))
   })
 
   it('says so when an org has no release', async () => {

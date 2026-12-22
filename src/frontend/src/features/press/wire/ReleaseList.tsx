@@ -13,7 +13,7 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUp } from '@fortawesome/free-solid-svg-icons'
 import {
@@ -26,7 +26,7 @@ import {
 import { PressErrorBody } from '../shared/PressStates'
 import styles from '../shared/press.module.css'
 import { ReleaseRow } from './ReleaseRow'
-import { useHeldArrivals } from './useHeldArrivals'
+import { useHeldArrivals, useListArrivals } from './useHeldArrivals'
 
 export interface ReleaseListProps {
   readonly outletSlug?: string
@@ -45,7 +45,20 @@ export function ReleaseList({
   outletSlug, outlets, emptyTitle, emptyText, lead, stream,
 }: ReleaseListProps) {
   const list = useContentList({ channelId: 'press', outletSlug }, { stream })
-  const { shown, heldCount, merge } = useHeldArrivals(list.items, list.status === 'ready')
+  const ready = list.status === 'ready'
+  const { shown, heldCount, firstHeldId, merge } = useHeldArrivals(list.items, ready)
+  const arrivals = useListArrivals(list.items, ready)
+  // After "Show N new releases" the button is gone: focus goes to the first row it revealed.
+  const listRef = useRef<HTMLUListElement>(null)
+  const [focusId, setFocusId] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    if (focusId === null) return
+    const link = listRef.current
+      ?.querySelector<HTMLElement>(`[data-release-id="${CSS.escape(focusId)}"] h2 a`)
+    if (!link) return
+    link.focus({ preventScroll: true })
+    setFocusId(null)
+  }, [focusId, shown])
 
   if (list.status === 'not-found') return <ChannelNotFound />
   if (list.status === 'error') return <PressErrorBody as="h2" onRetry={() => void list.refetch()} />
@@ -53,7 +66,7 @@ export function ReleaseList({
   const leading = lead?.(new Set(list.items.map(i => i.permalink)))
   return (
     <>
-      <LiveRegionAnnouncer arrivals={list.stream.newItemCount} noun={NOUN} />
+      <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} />
       {heldCount === 0
         ? null
         : (
@@ -61,6 +74,7 @@ export function ReleaseList({
             type="button"
             className={`${styles.button} ${styles.heldPill}`}
             onClick={() => {
+              setFocusId(firstHeldId)
               merge()
               window.scrollTo?.({ top: 0 })
             }}
@@ -82,9 +96,9 @@ export function ReleaseList({
                 </section>
               )
               : (
-                <ul className={styles.list}>
+                <ul ref={listRef} className={styles.list}>
                   {shown.map(item => (
-                    <li key={item.id}>
+                    <li key={item.id} data-release-id={item.id}>
                       <ReleaseRow
                         item={item}
                         logo={outlets.find(o => o.id === item.outlet.id)?.logo ?? null}

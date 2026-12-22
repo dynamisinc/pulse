@@ -11,7 +11,7 @@
  * World: participant. No UI.
  */
 
-import { useCallback, useLayoutEffect, useMemo, useState, useEffect } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 /** Scroll offset still counted as "at the top". */
 export const AT_TOP_PX = 80
@@ -46,10 +46,52 @@ function useAtTop(): boolean {
   return atTop
 }
 
+/**
+ * How many releases have arrived IN THIS LIST since it was first ready. `useContentList` counts
+ * any other-outlet publish as a possible child, so an org's list would announce other orgs'
+ * releases; this counts only new ids that actually appear. Older pages (below the last row
+ * already listed) and a wholesale window roll are not arrivals.
+ */
+export function useListArrivals(
+  items: readonly { readonly id: string }[],
+  ready: boolean,
+): number {
+  const seen = useRef<Set<string> | null>(null)
+  const previous = useRef<ReadonlySet<string>>(new Set())
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    if (!ready) return
+    const ids = items.map(i => i.id)
+    if (seen.current === null) {
+      seen.current = new Set(ids)
+    } else {
+      const known = seen.current
+      const before = previous.current
+      let lastListed = -1
+      ids.forEach((id, index) => {
+        if (before.has(id)) lastListed = index
+      })
+      const rolled = before.size > 0 && ids.length > 0 && lastListed === -1
+      const fresh = ids.filter((id, index) =>
+        !known.has(id) && !(lastListed >= 0 && index > lastListed))
+      for (const id of ids) known.add(id)
+      if (!rolled && fresh.length > 0) setCount(value => value + fresh.length)
+    }
+    previous.current = new Set(ids)
+  }, [items, ready])
+  return count
+}
+
 export function useHeldArrivals<T extends { readonly id: string }>(
   items: readonly T[],
   ready: boolean,
-): { readonly shown: readonly T[]; readonly heldCount: number; readonly merge: () => void } {
+): {
+  readonly shown: readonly T[]
+  readonly heldCount: number
+  /** The newest held row: where focus goes after `merge`. */
+  readonly firstHeldId: string | null
+  readonly merge: () => void
+} {
   const atTop = useAtTop()
   const [known, setKnown] = useState<ReadonlySet<string> | null>(null)
   if (known === null && ready) setKnown(new Set(items.map(i => i.id)))
@@ -69,5 +111,6 @@ export function useHeldArrivals<T extends { readonly id: string }>(
     setKnown(new Set(items.map(i => i.id)))
   }, [items])
 
-  return { shown, heldCount, merge }
+  const firstHeldId = atTop ? null : (split.held[0]?.id ?? null)
+  return { shown, heldCount, firstHeldId, merge }
 }

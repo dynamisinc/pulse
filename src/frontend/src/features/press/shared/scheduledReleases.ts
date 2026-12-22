@@ -11,12 +11,20 @@
  * A publish or retraction OF A LISTED RELEASE (matched by id or permalink), and any reconnect,
  * re-reads the list: otherwise a release that left `scheduled` and was then retracted would come
  * back as "Scheduled" from the cache. Other releases' frames cost nothing, however fast.
+ * A frame that lands DURING a read (whose answer may predate it) queues one follow-up after it
+ * settles, through the foundation's throttled `createRefetchScheduler`.
  *
  * World: participant (data only).
  */
 
-import { useQuery } from '@tanstack/react-query'
-import { useChannelStream, type UseContentListOptions } from '@/features/channels/data'
+import { useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  createRefetchScheduler,
+  useChannelStream,
+  type RefetchScheduler,
+  type UseContentListOptions,
+} from '@/features/channels/data'
 import { api } from '@/core/services/api'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type { ReleaseAuthorDto } from '../contract'
@@ -43,6 +51,7 @@ export interface ScheduledReleases {
   readonly releases: readonly ReleaseAuthorDto[]
   readonly orgs: ReturnType<typeof useReleaseOrgs>['orgs']
   readonly refetch: () => Promise<unknown>
+  readonly isFetching: boolean
 }
 
 export function useScheduledReleases(
@@ -51,26 +60,41 @@ export function useScheduledReleases(
   const { exerciseId } = useExerciseContext()
   const membership = useReleaseOrgs()
   const member = membership.status === 'ready'
+  const queryClient = useQueryClient()
+  const queryKey = [...pressRootKey(exerciseId), 'scheduled'] as const
   const query = useQuery({
-    queryKey: [...pressRootKey(exerciseId), 'scheduled'] as const,
+    queryKey,
     queryFn: ({ signal }) => fetchScheduledReleases(signal),
     enabled: member,
     refetchOnMount: 'always',
   })
-  const reread = () => void query.refetch({ cancelRefetch: false })
-  // Only a frame about a listed release matters: a controller's burst costs no requests.
-  const rereadIfListed = (frame: { readonly id: string; readonly permalink: string }) => {
-    const listed = (query.data ?? [])
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, ['press', exerciseId, 'scheduled'])
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, exerciseId])
+  /** `frame` null: always re-read (reconnect). */
+  const reread = (frame: { readonly id: string; readonly permalink: string } | null) => {
+    if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
+      schedulerRef.current?.refetchAfterSettle()
+      return
+    }
+    // Otherwise only a frame about a listed release matters: a burst costs no requests.
+    const listed = frame === null || (query.data ?? [])
       .some(r => r.id === frame.id || r.permalink === frame.permalink)
-    if (listed) reread()
+    if (listed) schedulerRef.current?.schedule()
   }
   useChannelStream({
     channelId: 'press',
     ...stream,
     enabled: member && stream?.enabled !== false,
-    onPublished: rereadIfListed,
-    onRetracted: rereadIfListed,
-    onResync: reread,
+    onPublished: reread,
+    onRetracted: reread,
+    onResync: () => reread(null),
   })
   const orgIds = new Set(membership.orgs.map(o => o.personaId))
   const releases = member
@@ -85,5 +109,11 @@ export function useScheduledReleases(
   else if (membership.status === 'error') status = 'error'
   else if (member && query.data !== undefined) status = 'ready'
   else if (member && query.isError) status = 'error'
-  return { status, releases, orgs: membership.orgs, refetch: query.refetch }
+  return {
+    status,
+    releases,
+    orgs: membership.orgs,
+    refetch: query.refetch,
+    isFetching: query.isFetching,
+  }
 }

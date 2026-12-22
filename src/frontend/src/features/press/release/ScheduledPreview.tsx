@@ -53,20 +53,28 @@ export function ScheduledPreview(props: ScheduledPreviewProps) {
   const release = scheduled.releases.find(r => r.permalink === permalink)
   const [previewed, setPreviewed] = useState(false)
   const [gone, setGone] = useState(false)
-  if (release !== undefined && !previewed) setPreviewed(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  if (release !== undefined && (!previewed || gone || failed)) {
+    setPreviewed(true)
+    setGone(false)
+    setFailed(false)
+  }
   const left = previewed && release === undefined && scheduled.status === 'ready'
   useEffect(() => {
     if (!left) return
     let live = true
-    // A found read switches the page; anything else is the final not-found.
+    // A found read switches the page; an error is retried; nothing public is the not-found.
     void refetchPublic().then(result => {
-      if (live && !foundByRead(result)) setGone(true)
+      if (!live) return
+      if ((result as { isError?: boolean } | null)?.isError === true) setFailed(true)
+      else if (!foundByRead(result)) setGone(true)
     })
     return () => {
       live = false
     }
     // `refetch` is stable for one permalink.
-  }, [left, refetchPublic])
+  }, [left, attempt, refetchPublic])
 
   if (scheduled.status === 'none') return <ChannelNotFound />
   if (scheduled.status === 'loading') return <PressLoading />
@@ -76,7 +84,21 @@ export function ScheduledPreview(props: ScheduledPreviewProps) {
       ? <ChannelNotFound />
       : <PressError onRetry={() => void scheduled.refetch()} />
   }
+  if (left && failed) {
+    return (
+      <PressError
+        onRetry={() => {
+          setFailed(false)
+          setAttempt(value => value + 1)
+        }}
+      />
+    )
+  }
   if (left && !gone) return <PressLoading />
+  // A member's list may be a cached copy that does not hold it yet: wait for the read in flight.
+  if (release === undefined && !previewed && scheduled.status === 'ready' && scheduled.isFetching) {
+    return <PressLoading />
+  }
   const org = scheduled.orgs.find(o => o.personaId === release?.orgPersonaId)
   if (release === undefined || org === undefined) return <ChannelNotFound />
   return <Preview release={release} org={org} outlets={outlets} />

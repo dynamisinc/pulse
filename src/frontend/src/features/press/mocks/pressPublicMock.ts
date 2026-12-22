@@ -1,12 +1,9 @@
 /**
  * features/press/mocks/pressPublicMock.ts
  * ---------------------------------------------------------------------------
- * The press PUBLIC reads on the mock (press-room story 09). Press adds no public route: the wire
- * reads F06/F15 (`/outlets?channel=press`, `/outlets/{slug}`, `/channels/press/content...`)
- * through `useContentList` / `useContentItem`, and the channels mock holds no press releases.
- * Rather than edit that foundation file, a request interceptor on the shared axios client swaps
- * the adapter for PRESS reads only, and only when `USE_MOCK_PRESS` is on (dev / test). Anything
- * else is untouched; a live build never installs it.
+ * The press PUBLIC reads on the mock (press-room story 09): the adapter that answers
+ * `/outlets?channel=press` and `/channels/press/content...` from the press fixtures. Loaded only
+ * on demand by `installPressPublicMock.ts`, so neither it nor its fixtures reach a live build.
  *
  * A miss is a BARE 404, the live API's one not-found. No exercise id is read or sent.
  *
@@ -14,9 +11,7 @@
  */
 
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
-import { api } from '@/core/services/api'
 import type { ChannelContentDto, ChannelContentSummaryDto } from '@/features/channels/contract'
-import { USE_MOCK_PRESS } from './pressMock'
 import { MOCK_PRESS_OUTLETS, MOCK_PUBLIC_RELEASES, MOCK_PUBLIC_TOMBSTONES } from './publicFixtures'
 
 function summaryOf(item: ChannelContentDto): ChannelContentSummaryDto {
@@ -68,23 +63,9 @@ function segmentsOf(config: InternalAxiosRequestConfig): string[] {
   return url.pathname.split('/').filter(Boolean)
 }
 
-/** Whether this request is a press public read the mock answers. */
-function isPressRead(config: InternalAxiosRequestConfig): boolean {
-  if ((config.method ?? 'get').toLowerCase() !== 'get') return false
-  const [root, second] = segmentsOf(config)
-  if (root === 'channels') return second === 'press'
-  if (root !== 'outlets') return false
-  if (second === undefined) return param(config, 'channel') === 'press'
-  return MOCK_PRESS_OUTLETS.some(o => o.slug === second)
-}
-
 function answer(config: InternalAxiosRequestConfig): [number, unknown] {
   const segments = segmentsOf(config)
-  if (segments[0] === 'outlets') {
-    return segments.length === 1
-      ? [200, MOCK_PRESS_OUTLETS]
-      : [200, MOCK_PRESS_OUTLETS.find(o => o.slug === segments[1])]
-  }
+  if (segments[0] === 'outlets') return [200, MOCK_PRESS_OUTLETS]
   if (segments.length === 3) {
     const slug = param(config, 'outlet')
     const rows = allReleases()
@@ -118,19 +99,4 @@ export const pressPublicMockAdapter: AxiosAdapter = config => {
     config,
     response,
   }))
-}
-
-let installed: number | null = null
-
-/** Installs the interceptor once. Returns an uninstaller (tests). */
-export function installPressPublicMock(): () => void {
-  if (USE_MOCK_PRESS && installed === null) {
-    installed = api.interceptors.request.use(config =>
-      isPressRead(config) ? { ...config, adapter: pressPublicMockAdapter } : config,
-    )
-  }
-  return () => {
-    if (installed !== null) api.interceptors.request.eject(installed)
-    installed = null
-  }
 }
