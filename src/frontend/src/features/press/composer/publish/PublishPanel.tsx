@@ -75,6 +75,7 @@ import {
   UPLOADING_REASON,
   codePoints,
   defaultPostText,
+  duringDoubt,
   pairedPostText,
   refusalText,
   type ActionKind,
@@ -257,7 +258,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     return `${t.absolute()} ${t.zoneName()}`.trim()
   }
 
-  const fail = (text: string) => {
+  const fail = (refusal: string, doubted = doubt !== null) => {
+    const text = doubted ? duringDoubt(refusal) : refusal
     setFailure({ text, seen: null })
     announce(text)
   }
@@ -454,6 +456,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       await reconcile(action, status === null || status === 408 || status === 502 || status === 504)
       return
     }
+    let settled = false
     if (status === 409 && error.current !== null) {
       // A 409 means THIS request never ran. If it repeats a lost one that had landed, that is
       // what the server's copy shows (a held release has not even moved a version).
@@ -469,6 +472,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       if (error.current.version !== action.version) {
         // The server's copy settles what became of the lost request.
         setDoubt(null)
+        settled = true
         reportConflict(error.current)
       }
     }
@@ -477,7 +481,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       if (cooldownRef.current !== null) clearTimeout(cooldownRef.current)
       cooldownRef.current = setTimeout(() => setCoolingDown(false), error.retryAfterMs ?? 5000)
     }
-    fail(refusalText(status, error.retryAfterMs, error.detail))
+    fail(refusalText(status, error.retryAfterMs, error.detail), !settled && doubt !== null)
   }
 
   const confirm = async (action: Pending) => {

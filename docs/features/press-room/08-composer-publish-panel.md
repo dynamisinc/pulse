@@ -109,7 +109,8 @@ is not changed.
 - A schedule found landed after a lost answer says the post goes out when the embargo lifts, not "Check Social".
 - "May or may not have gone out" (after Publish, Schedule or Cancel embargo) stays through edits, background saves,
   a cancelled confirm sheet and a retry refused before it ran (paused, rate limited, 400, 403, a 500 that changed
-  nothing), alongside that refusal. It clears when an answer settles the lost request (success, or a 409 that opens the
+  nothing), alongside that refusal, which then says "This try was not sent" and that the earlier one may still have gone
+  out, never "Nothing was sent". It clears when an answer settles the lost request (success, or a 409 that opens the
   conflict prompt) or the release changes state or locks.
 - A request counts as having landed only if the server's copy is exactly one version on, in the expected state. A hold
   is not a write: a held release is at the same version that was sent.

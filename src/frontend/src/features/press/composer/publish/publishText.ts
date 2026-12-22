@@ -43,6 +43,19 @@ export const NO_SOCIAL_ACCOUNT_WARNING =
 export const DECIDED_ON_APPROVAL_NOTE = 'Timing and the social post are decided on approval.'
 
 /**
+ * A refusal while an earlier request's outcome is unknown: "nothing was sent" is only true of
+ * this try, and must not read as settling the other one.
+ */
+export function duringDoubt(text: string): string {
+  if (!/nothing was sent\./i.test(text)) return text
+  const thisTry = text
+    .replace(/, so nothing was sent\./, '. This try was not sent.')
+    .replace('Nothing was sent.', 'This try was not sent.')
+    .replace(/ Try again\.$/, '')
+  return `${thisTry} The earlier one may still have gone out; check the release before you try again.`
+}
+
+/**
  * Story 05's 400 messages (`ReleasePublishService`) that the author can act on, matched by a
  * stable phrase and said in the wire's words. Anything else gets the general sentence.
  */

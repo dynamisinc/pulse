@@ -794,7 +794,12 @@ describe('refusals keep the sheet intact', () => {
       return post(url, body, config)
     })
     await send('publish')
-    await waitFor(() => expect(problem()).toMatch(/Nothing was sent/))
+    await waitFor(() => expect(problem()).toContain(
+      'The earlier one may still have gone out; check the release before you try again.',
+    ))
+    expect(problem()).toContain('This try was not sent.')
+    expect(problem()).not.toMatch(/nothing was sent/i)
+    expect(screen.getByTestId('composer-live').textContent).not.toMatch(/nothing was sent/i)
     expect(problem()).toMatch(/may or may not have gone out/)
   })
 
