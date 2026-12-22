@@ -364,6 +364,7 @@ public sealed class ReleaseEvaluationService
         OrgPersonaId = orgPersonaId,
         PublishedScenarioTime = published is { } p ? EvaluationInstantDto.Iso(p.Scenario) : null,
         ApprovalLatencySec = approvalLatency,
+        InjectId = item.InjectId?.ToString(),
     };
 
     private static List<ReleaseHumanAttributionDto> Attribution(

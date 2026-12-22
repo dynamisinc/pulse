@@ -16,8 +16,10 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// </summary>
 /// <remarks>
 /// Every read goes through the request's <see cref="PulseDbContext"/>, so the central exercise filter confines it to the
-/// resolved scope (XC-001). It reads only server-emitted press events (channel <c>press</c>, a declared PC-5 type) and parses
-/// their payloads defensively: an unreadable value is null, never an error.
+/// resolved scope (XC-001). It reads only rows on channel <c>press</c> whose type is a declared PC-5 embargo type. Those types
+/// are server-owned: <c>POST /api/telemetry</c> refuses them from every client (<c>ServerOwnedTelemetryEventTypes</c>), so a
+/// matching row was written in-process by the press slice. The channel and type filter selects the rows; the HTTP refusal is
+/// what makes them trustworthy. Payloads are parsed defensively: an unreadable value is null, never an error.
 /// </remarks>
 public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
 {

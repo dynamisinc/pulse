@@ -422,4 +422,11 @@ public sealed class ReleaseJoinKeysDto
     /// <summary>The approving decision's latency in seconds, separately (null without an approval).</summary>
     [JsonPropertyName("approvalLatencySec")]
     public required double? ApprovalLatencySec { get; init; }
+
+    /// <summary>
+    /// The inject (MSEL) the release was published for, or null for a release no inject drove. Staff-only: E10 joins a
+    /// release to the exercise's inject timeline on it.
+    /// </summary>
+    [JsonPropertyName("injectId")]
+    public required string? InjectId { get; init; }
 }

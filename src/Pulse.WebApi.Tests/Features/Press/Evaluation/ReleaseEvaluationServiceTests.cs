@@ -92,6 +92,7 @@ public sealed class ReleaseEvaluationServiceTests
         release.JoinKeys.OrgPersonaId.Should().Be(world.Org.ToString());
         release.JoinKeys.PublishedScenarioTime.Should().Be(release.Published.ScenarioTime);
         release.JoinKeys.ApprovalLatencySec.Should().BeNull("no approval");
+        release.JoinKeys.InjectId.Should().BeNull("no inject drove this release");
     }
 
     [Fact]
@@ -157,6 +158,45 @@ public sealed class ReleaseEvaluationServiceTests
         views.Level.Should().Be("session", "NWS-030/EVL-012: a view is session-level evidence, not a person");
         views.Label.Should().Contain("not per person");
         views.SessionViews.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Views_InAnotherExercise_ThatNameThisReleasesId_AreNotCounted()
+    {
+        var seeded = await SeededAsync();
+        using var world = seeded.World;
+        using (var scope = world.Press.InA())
+        {
+            scope.Db.TelemetryEvents.AddRange(View(world.ExerciseId, seeded.Id), View(world.ExerciseId, seeded.Id));
+            await scope.Db.SaveChangesAsync();
+        }
+
+        // Exercise B's row targets A's release id: an id is not a scope, so it must never inflate A's count (XC-001).
+        using (var scope = world.Press.In(world.Press.OtherExerciseId))
+        {
+            scope.Db.TelemetryEvents.Add(View(world.Press.OtherExerciseId, seeded.Id));
+            await scope.Db.SaveChangesAsync();
+        }
+
+        (await ListAsync(world.Press.InA())).Releases.Single().Views.SessionViews.Should().Be(
+            2, "only exercise A's two views of its own release count; B's view naming the same id is filtered out");
+    }
+
+    [Fact]
+    public async Task TheJoinKeys_CarryTheInjectId_TheReleaseWasPublishedFor()
+    {
+        var seeded = await SeededAsync();
+        using var world = seeded.World;
+        var inject = Guid.NewGuid();
+        using (var scope = world.Press.InA())
+        {
+            var item = await scope.Db.ContentItems.SingleAsync(c => c.Id == Guid.Parse(seeded.Id));
+            item.InjectId = inject;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        (await ListAsync(world.Press.InA())).Releases.Single().JoinKeys.InjectId.Should().Be(
+            inject.ToString(), "E10 joins a release to the inject timeline on ContentItem.InjectId (S-5)");
     }
 
     [Fact]

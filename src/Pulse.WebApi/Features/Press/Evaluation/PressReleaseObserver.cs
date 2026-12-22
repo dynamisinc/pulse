@@ -19,13 +19,17 @@ using Pulse.WebApi.Features.Press.Kind;
 /// <para>
 /// <b>Never load-bearing.</b> It acts in <see cref="OnPublishSideEffectsCompletedAsync"/>, after the publish committed, so
 /// nothing here can undo it; each hook runs in its own try/catch (a failing hook is logged and the rest still run), and any
-/// fault of the observer itself is caught too. A restore (retracted → published) is not a new release publish and raises
+/// fault of the observer itself is caught too. Each hook also runs under <see cref="DefaultHookTimeout"/>: its token is
+/// cancelled then, and the observer stops waiting for it even if it ignores the token, logs the timeout, and moves on. A hung
+/// hook therefore cannot stall a publish-now request or an embargo-runner tick (hooks are told to enqueue and return). A restore (retracted → published) is not a new release publish and raises
 /// nothing (the funnel does not call this member for one).
 /// </para>
 /// <para>
 /// <b>Isolation (XC-001).</b> It acts only when the ambient, server-resolved scope is the item's exercise (fail closed
 /// otherwise); its one read (the publish event, for the acting human) goes through the request's scoped context and the
-/// central exercise filter. The item is the funnel's tracked instance: it is only read.
+/// central exercise filter. That read is limited to the press channel and to the funnel's two publish types, which
+/// <c>POST /api/telemetry</c> refuses from every client (<c>ServerOwnedTelemetryEventTypes</c>), so the human it finds was
+/// written by the funnel. The item is the funnel's tracked instance: it is only read.
 /// </para>
 /// <para>
 /// <b>Provenance.</b> The event carries ids, the headline and facts, server-side only; a hook must never forward it to a
@@ -38,6 +42,9 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
     private readonly IExerciseContext _exerciseContext;
     private readonly PulseDbContext _dbContext;
     private readonly ILogger<PressReleaseObserver> _logger;
+
+    /// <summary>How long one hook may run before the observer stops waiting for it.</summary>
+    public static readonly TimeSpan DefaultHookTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>Creates the observer.</summary>
     /// <param name="hooks">Every registered reaction hook (the no-op default included).</param>
@@ -59,6 +66,9 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         _dbContext = dbContext;
         _logger = logger;
     }
+
+    /// <summary>The per-hook timeout in effect; tests shorten it.</summary>
+    internal TimeSpan HookTimeout { get; set; } = DefaultHookTimeout;
 
     /// <inheritdoc />
     /// <remarks>A first publish is raised once its side effects have run (the cross-post is known then); a restore raises nothing.</remarks>
@@ -107,17 +117,51 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
 
         foreach (var hook in _hooks)
         {
-            try
-            {
-                await hook.OnReleasePublishedAsync(published, CancellationToken.None);
-            }
-#pragma warning disable CA1031 // A failing hook never fails the publish, nor the other hooks.
-            catch (Exception ex)
-            {
-                LogHookFailed(ex, hook.GetType().Name, item.Id);
-            }
-#pragma warning restore CA1031
+            await RunHookAsync(hook, published);
         }
+    }
+
+    /// <summary>
+    /// Runs one hook under <see cref="HookTimeout"/>. The hook's token is cancelled at the timeout, and the wait is abandoned
+    /// then even if the hook ignores it; a timeout or a fault is logged and never escapes.
+    /// </summary>
+    private async Task RunHookAsync(IReleaseReactionHook hook, ReleasePublishedEvent published)
+    {
+        using var timeout = new CancellationTokenSource(HookTimeout);
+        try
+        {
+            await hook.OnReleasePublishedAsync(published, timeout.Token).WaitAsync(HookTimeout, CancellationToken.None);
+        }
+        catch (TimeoutException)
+        {
+            // The wait can expire a moment before the token's own timer: cancel now so the hook is always told.
+            await CancelQuietlyAsync(timeout);
+            LogHookTimedOut(hook.GetType().Name, published.ContentItemId, HookTimeout.TotalSeconds);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            LogHookTimedOut(hook.GetType().Name, published.ContentItemId, HookTimeout.TotalSeconds);
+        }
+#pragma warning disable CA1031 // A failing hook never fails the publish, nor the other hooks.
+        catch (Exception ex)
+        {
+            LogHookFailed(ex, hook.GetType().Name, published.ContentItemId);
+        }
+#pragma warning restore CA1031
+    }
+
+    /// <summary>Cancels <paramref name="timeout"/>; a throwing cancellation callback registered by a hook is ignored.</summary>
+    private static async Task CancelQuietlyAsync(CancellationTokenSource timeout)
+    {
+        try
+        {
+            await timeout.CancelAsync();
+        }
+#pragma warning disable CA1031 // A hook's cancellation callback must not escape into the publish.
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
     }
 
     /// <summary>The event for <paramref name="item"/>, or null when its payload no longer reads as a release.</summary>
@@ -132,11 +176,13 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
 
         // The human behind THIS publish: the funnel's publish event (press_release for a participant, content_published for
         // staff), committed just before this call. The runner acts as the scheduling human. The item's own provenance is the
-        // drafter, used only if the event cannot be read.
+        // drafter, used only if the event cannot be read. The funnel's PublishSideEffectsOutcome carries no caller, so this one
+        // indexed read stays; it is limited to the press channel, and both types are refused over HTTP.
         var itemId = item.Id.ToString();
         var publisher = await _dbContext.TelemetryEvents
             .AsNoTracking()
-            .Where(e => e.Target!.EntityId == itemId
+            .Where(e => e.Channel == PressTelemetry.Channel
+                && e.Target!.EntityId == itemId
                 && (e.EventType == ContentTelemetry.PressRelease || e.EventType == ChannelTelemetryEventTypes.ContentPublished))
             .OrderByDescending(e => e.WallClockTime)
             .Select(e => e.Actor.ActingHumanId)
@@ -178,4 +224,10 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         Level = LogLevel.Error,
         Message = "Release reaction hook {Hook} failed for item {ItemId}; the publish itself was committed.")]
     private partial void LogHookFailed(Exception exception, string hook, Guid itemId);
+
+    [LoggerMessage(
+        EventId = 7484,
+        Level = LogLevel.Error,
+        Message = "Release reaction hook {Hook} timed out for item {ItemId} after {Seconds} s; the publish itself was committed.")]
+    private partial void LogHookTimedOut(string hook, Guid itemId, double seconds);
 }

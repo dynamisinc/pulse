@@ -79,11 +79,17 @@ public sealed record ReleaseApprovalDecision
 /// E5's reaction hook (PC-4): E8/E10 observe a published release through it. Story 12 wires it to the funnel's
 /// published observer; story 01 ships the no-op default.
 /// </summary>
+/// <remarks>
+/// <b>Enqueue and return fast.</b> A hook runs inline, after the publish has committed, inside the publish-now request or the
+/// embargo runner's tick. It must hand its work to a queue or background worker and return; it must not call the engine, the
+/// network or anything slow before returning. Story 12's observer gives each hook a short timeout (5 s): the token is cancelled
+/// then, the observer stops waiting, and the timeout is logged. A hook that runs over loses its work, never the publish.
+/// </remarks>
 public interface IReleaseReactionHook
 {
     /// <summary>Called once after a release publishes. Best effort: must never be load-bearing for the publish.</summary>
     /// <param name="published">What was published.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="cancellationToken">Cancelled when the observer's per-hook timeout expires.</param>
     /// <returns>A task that completes when the hook is done.</returns>
     Task OnReleasePublishedAsync(ReleasePublishedEvent published, CancellationToken cancellationToken = default);
 }

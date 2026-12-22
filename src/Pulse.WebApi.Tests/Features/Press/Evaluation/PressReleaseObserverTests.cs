@@ -177,6 +177,33 @@ public sealed class PressReleaseObserverTests
         hooks.First.Calls.Should().BeEmpty("fail closed outside the item's exercise; an article is not a release (XC-001)");
     }
 
+    [Fact]
+    public async Task AHungHook_IsAbandonedAtTheTimeout_AndTheNextHookStillRuns()
+    {
+        var hung = new HungHook();
+        var after = new RecordingHook(throws: false);
+        using var world = await ReleaseAuthorWorld.CreateAsync(configure: services =>
+        {
+            services.AddScoped<IReleaseReactionHook>(_ => hung);
+            services.AddScoped<IReleaseReactionHook>(_ => after);
+        });
+        var draft = await world.CreateAsync();
+        using (var scope = world.Press.InA())
+        {
+            // Let the real publish run under a short timeout so the test does not wait the production 5 s.
+            Observer(scope).HookTimeout = TimeSpan.FromMilliseconds(200);
+            var publish = await scope.Services.GetRequiredService<ReleasePublishService>().PublishAsync(
+                Author, Guid.Parse(draft.Id), new ReleasePublishRequest { Confirmed = true, Version = draft.Version });
+
+            publish.Outcome.Should().Be(ReleasePublishOutcome.Ok, "a hung hook never holds up or fails the publish (S-3)");
+        }
+
+        hung.Started.Should().BeTrue();
+        hung.TokenCancelled.Should().BeTrue("the hook's token is cancelled at the timeout");
+        after.Calls.Should().ContainSingle("the observer stopped waiting for the hung hook and moved on");
+        PressReleaseObserver.DefaultHookTimeout.Should().Be(TimeSpan.FromSeconds(5));
+    }
+
     private static PressReleaseObserver Observer(FunnelHarness.Scope scope) =>
         scope.Services.GetServices<IContentPublishedObserver>().OfType<PressReleaseObserver>().Single();
 
@@ -204,6 +231,21 @@ public sealed class PressReleaseObserverTests
         {
             services.AddScoped<IReleaseReactionHook>(_ => First);
             services.AddScoped<IReleaseReactionHook>(_ => Second);
+        }
+    }
+
+    /// <summary>A hook that never completes on its own and ignores cancellation (only observes it).</summary>
+    private sealed class HungHook : IReleaseReactionHook
+    {
+        public bool Started { get; private set; }
+
+        public bool TokenCancelled { get; private set; }
+
+        public Task OnReleasePublishedAsync(ReleasePublishedEvent published, CancellationToken cancellationToken = default)
+        {
+            Started = true;
+            cancellationToken.Register(() => TokenCancelled = true);
+            return new TaskCompletionSource().Task;
         }
     }
 
