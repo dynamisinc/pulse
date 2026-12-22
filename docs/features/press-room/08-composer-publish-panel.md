@@ -90,3 +90,14 @@ is not changed.
 - A repeated (DST) hour takes the earliest pass not already gone when the value was entered.
 - Story 05's known 400 messages are said in the wire's words. The mock refuses cross-post text over 280 code points and can
   answer 429 (`setPublishMockRateLimit`).
+
+## Cold review fold (12/22)
+
+- **Nothing is released while a file is uploading.** `useUploadGate` collects a busy flag from both attach areas;
+  `ComposerSlotContext` exposes `uploading` / `isUploading()`. Publish and Schedule are disabled with the reason, and
+  `confirm` re-checks just before the request. An upload that settles after the sheet locked changes nothing.
+- The default social post text is built from the saved headline.
+- No answer, a timeout or a 502/504 never reads "nothing was sent"; a release found out after a lost answer shows
+  "Social post: not confirmed. Check Social." when a post was asked for.
+- A problem message clears on the next edit or state change. The primary button reads "Saving..." while the sheet saves.
+- A conflict opened by a refused publish only counts as unsaved when there are edits the server does not hold.
