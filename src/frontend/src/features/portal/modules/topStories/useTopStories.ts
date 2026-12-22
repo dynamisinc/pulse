@@ -11,29 +11,20 @@
  * LIVE, WITHOUT MOVING THE PAGE UNDER A READER
  *  - At the top of the page (news's `useLiveMerge` rule) the server list is
  *    shown as it is. A kiosk never scrolls, so it always follows.
- *  - Scrolled away, the shown rows are HELD: no insert, no reorder.
- *  - A held row the server no longer lists stays ONLY if displacement explains
- *    it: the server list is full and has at least as many ids new to the held
- *    set as there are held rows missing from it. Otherwise (a reset, an
- *    unpublish with no frame) it is dropped at once. BEST EFFORT for an outlet
- *    switched off: no frame is sent, and if other stories backfill its places
- *    the list stays full and the held rows survive until the reader returns to
- *    the top. Known gap; follow-up: disabling an outlet should push a frame.
+ *  - Scrolled away, the ORDER is held: no insert, no reorder. Only ids are
+ *    held; what is drawn for them is always `useContentList`'s current row.
+ *  - A held row the list no longer has is ALWAYS dropped, whatever removed it
+ *    (retraction, reset, a gap, or a new story pushing it out of the seven).
+ *    The same rule as the press module (story 11). The cards above and the
+ *    lead stay where they are.
  *  - "N new stories" counts ONLY stories published (`onPublished`) since the
  *    hold began. A row that merely backfills the list (after a retraction, a
  *    reconnect or a pin) is applied with the rest but never counted or
  *    announced. A story published just before the reader scrolled, whose read
  *    lands after, is likewise not counted: it shows on return to the top.
- *  - Revisions apply in place. A RETRACTION always applies at once and removes
- *    the row from the held set (the stream is read here for that reason: once a
- *    row has left the list, `useContentList` no longer knows it). A restored
- *    story is therefore a new arrival, shown once the server has confirmed it.
- *  - A stream gap (resync) discards the hold: the module shows `useContentList`'s
- *    list as it is (which revalidates on resync itself) until the next arrival,
- *    so a reconnect converges to server state (PRT-006), at the cost of one
- *    reflow under a scrolled reader. That list may still be the pre-gap one when
- *    the next arrival re-arms the hold, so no pushed-out row is kept until a
- *    story published after the resync shows in the list (proof of a newer read).
+ *  - A stream gap (resync) discards the hold: the module reflows while the
+ *    list revalidates (`useContentList` does that itself), until the next
+ *    arrival, so a reconnect converges to server state (PRT-006).
  *
  * The exercise is the session's: it only keys the frame scheduler, and never
  * goes into a request (XC-001). World: participant. No UI.
@@ -87,59 +78,34 @@ function withId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
   return ids.has(id) ? ids : new Set(ids).add(id)
 }
 
-function withoutId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (!ids.has(id)) return ids
-  const next = new Set(ids)
-  next.delete(id)
-  return next
-}
-
-const sameRows = (
-  a: readonly ChannelContentSummaryDto[],
-  b: readonly ChannelContentSummaryDto[],
-): boolean => a.length === b.length && a.every((row, index) => row === b[index])
+const sameIds = (ids: readonly string[], rows: readonly ChannelContentSummaryDto[]): boolean =>
+  ids.length === rows.length && ids.every((id, index) => id === rows[index]?.id)
 
 export function useTopStories(options: UseTopStoriesOptions = {}): TopStories {
   const { stream } = options
-  const [retracted, setRetracted] = useState<ReadonlySet<string>>(NO_IDS)
-  const [held, setHeld] = useState<readonly ChannelContentSummaryDto[] | null>(null)
-  // Set by a resync: the cached list is not yet proven newer than the gap.
-  const [unproven, setUnproven] = useState(false)
+  // The held order, as ids.
+  const [held, setHeld] = useState<readonly string[] | null>(null)
   // Ids published since the hold began: the only ones "N new stories" may count.
   const [arrived, setArrived] = useState<ReadonlySet<string>>(NO_IDS)
+  // After a resync, until the next arrival: follow the list as it revalidates.
+  const [converging, setConverging] = useState(false)
   const { exerciseId } = useExerciseContext()
   // As `useContentList` does: a frame queued under one exercise is never flushed into another.
   const scheduleFrame = useExerciseBoundFrames(exerciseId, stream?.scheduleFrame)
 
+  // Retractions and revisions need nothing here: `useContentList` applies them to its rows.
   useChannelStream({
     channelId: 'news',
     ...stream,
     scheduleFrame,
-    onRetracted: frame => {
-      setRetracted(ids => withId(ids, frame.id))
-      setArrived(ids => withoutId(ids, frame.id))
-      setHeld(rows => rows && rows.filter(row => row.id !== frame.id))
-    },
     onPublished: item => {
-      setRetracted(ids => withoutId(ids, item.id))
       setArrived(ids => withId(ids, item.id))
+      setConverging(false)
     },
-    // The fields `applyRevised` (channels `streamMerge.ts`, not exported) writes to a list row,
-    // applied to held rows because a pushed-out one is no longer in the list. Keep in step.
-    onRevised: frame => setHeld(rows => rows && rows.map(row => row.id === frame.id
-      ? {
-        ...row,
-        headline: frame.headline,
-        dek: frame.dek,
-        updatedScenarioTime: frame.updatedScenarioTime,
-        payload: frame.payload ?? row.payload,
-      }
-      : row)),
     onResync: () => {
-      setRetracted(NO_IDS)
       setHeld(null)
       setArrived(NO_IDS)
-      setUnproven(true)
+      setConverging(true)
     },
   })
 
@@ -150,53 +116,42 @@ export function useTopStories(options: UseTopStoriesOptions = {}): TopStories {
   const ready = list.status === 'ready'
 
   const server = useMemo(
-    () => list.items
-      .filter(row => !retracted.has(row.id) && linkable(row))
-      .slice(0, TOP_STORIES_LIMIT),
-    [list.items, retracted],
+    () => list.items.filter(linkable).slice(0, TOP_STORIES_LIMIT),
+    [list.items],
   )
 
   const heldRows = useMemo(() => {
     if (!ready || held === null) return NO_ROWS
-    const latest = new Map(list.items.filter(linkable).map(row => [row.id, row]))
-    const known = new Set(held.map(row => row.id))
-    const kept = held.filter(row => !retracted.has(row.id))
-    const missing = kept.filter(row => !latest.has(row.id)).length
-    const displaced = !unproven
-      && server.length === TOP_STORIES_LIMIT
-      && server.filter(row => !known.has(row.id)).length >= missing
-    return kept.flatMap(row => latest.get(row.id) ?? (displaced ? [row] : []))
-  }, [ready, held, list.items, retracted, server, unproven])
+    const latest = new Map(server.map(row => [row.id, row]))
+    return held.flatMap(id => latest.get(id) ?? [])
+  }, [ready, held, server])
 
   const pending = useMemo(() => {
     if (heldRows.length === 0 || held === null) return NO_ROWS
-    const known = new Set(held.map(row => row.id))
+    const known = new Set(held)
     const fresh = server.filter(row => arrived.has(row.id) && !known.has(row.id))
     return fresh.length === 0 ? NO_ROWS : fresh
   }, [held, heldRows, server, arrived])
 
-  const apply = useCallback(() => setHeld(server), [server])
+  const apply = useCallback(() => setHeld(server.map(row => row.id)), [server])
   const live = useLiveMerge({ pending, onMergePending: apply, focusTarget: noFocus })
 
   // Follow the server while nothing can move under a reader (at the top, or nothing shown),
-  // and after a resync until something new arrives.
-  const follow = live.atTop || heldRows.length === 0 || (unproven && arrived.size === 0)
+  // and while converging after a resync.
+  const follow = live.atTop || heldRows.length === 0 || converging
   let stories = NO_ROWS
   if (ready) stories = follow ? server : heldRows
 
-  // Adjust during render: what is shown is what is held from here on, so a dropped row can
-  // never come back as a "displaced" one.
+  // Adjust during render: what is shown is what is held from here on, so a dropped row does
+  // not take its old place back.
   if (!ready) {
     if (held !== null) setHeld(null)
     if (arrived.size > 0) setArrived(NO_IDS)
-  } else if (held === null || !sameRows(held, stories)) {
-    setHeld(stories)
+  } else if (held === null || !sameIds(held, stories)) {
+    setHeld(stories.map(row => row.id))
   }
-  // A story published after the resync is listed, so the list was read after the gap. Cleared
-  // after this render has reconciled without keeping any pushed-out row.
-  if (unproven && server.some(row => arrived.has(row.id))) setUnproven(false)
   // Nothing is held while following, so nothing has arrived "since the hold began".
-  if (ready && follow && !unproven && arrived.size > 0) setArrived(NO_IDS)
+  if (ready && follow && arrived.size > 0) setArrived(NO_IDS)
 
   let status: TopStoriesStatus = 'ready'
   if (list.status === 'loading') status = 'loading'

@@ -65,24 +65,32 @@ function Dateline({ story }: { readonly story: ChannelContentSummaryDto }) {
   )
 }
 
-/** The "N new stories" button. It says when it is removed while holding focus. */
+/**
+ * Calls `onLost` if the element is removed while it, or something in it, holds focus.
+ * A layout cleanup runs before the node leaves the DOM, while focus is still there.
+ */
+function useFocusLost<T extends HTMLElement>(onLost: () => void) {
+  const ref = useRef<T>(null)
+  const lost = useRef(onLost)
+  useLayoutEffect(() => {
+    lost.current = onLost
+  })
+  useLayoutEffect(() => {
+    const node = ref.current
+    return () => {
+      if (node?.contains(document.activeElement)) lost.current()
+    }
+  }, [])
+  return ref
+}
+
+/** The "N new stories" button. */
 function NewStoriesPill({ count, onActivate, onFocusLost }: {
   readonly count: number
   readonly onActivate: () => void
   readonly onFocusLost: () => void
 }) {
-  const ref = useRef<HTMLButtonElement>(null)
-  const lost = useRef(onFocusLost)
-  useLayoutEffect(() => {
-    lost.current = onFocusLost
-  })
-  // The cleanup runs before the button leaves the DOM, while it can still be the active element.
-  useLayoutEffect(() => {
-    const button = ref.current
-    return () => {
-      if (document.activeElement === button) lost.current()
-    }
-  }, [])
+  const ref = useFocusLost<HTMLButtonElement>(onFocusLost)
   return (
     <button
       ref={ref}
@@ -96,24 +104,44 @@ function NewStoriesPill({ count, onActivate, onFocusLost }: {
   )
 }
 
+function StoryCard({ moduleId, story, onFocusLost }: StoryProps & {
+  readonly onFocusLost: () => void
+}) {
+  const ref = useFocusLost<HTMLLIElement>(onFocusLost)
+  const still = storyStill(story.hero)
+  return (
+    <li ref={ref} className={styles.card} data-testid="top-stories-card">
+      {still && <ContentMedia media={still} showCaption={false} />}
+      <p className={styles.source}>{story.outlet.name}</p>
+      <h3 className={styles.cardHeadline}>
+        <Headline moduleId={moduleId} story={story} />
+      </h3>
+      <Dateline story={story} />
+    </li>
+  )
+}
+
 export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesModuleProps) {
   const leadHeadingRef = useRef<HTMLHeadingElement>(null)
   // Why focus must move to the lead; honoured once the new lead has rendered.
-  const focusLead = useRef<'activated' | 'lost' | null>(null)
+  const focusLead = useRef<'activated' | 'pill-lost' | 'card-lost' | null>(null)
   const { status, stories, lead, cards, pendingCount, canShowNewStories, showNewStories } =
     useTopStories({ stream })
   useLayoutEffect(() => {
     const reason = focusLead.current
-    if (reason === null || canShowNewStories) return
+    // After activation, wait for the pill to go: the new lead renders with it gone.
+    if (reason === null || (reason === 'activated' && canShowNewStories)) return
     focusLead.current = null
     if (leadHeadingRef.current) {
-      // After activation the page is already at the top. A pill that went on its own leaves
-      // the reader wherever they were, so let focus bring the heading into view.
-      leadHeadingRef.current.focus({ preventScroll: reason === 'activated' })
+      // Only a pill that went on its own scrolls the lead into view. A card leaves a
+      // reader who is held where they are; scrolling them to the top would apply the hold.
+      leadHeadingRef.current.focus({ preventScroll: reason !== 'pill-lost' })
       return
     }
     // No lead (the list is being read again): the module's heading, which the frame owns.
-    const heading = document.querySelector<HTMLElement>(`[data-portal-module="${moduleId}"] h2`)
+    const heading = document.querySelector<HTMLElement>(
+      `[data-portal-module="${CSS.escape(moduleId)}"] h2`,
+    )
     heading?.setAttribute('tabindex', '-1')
     heading?.focus()
   }, [moduleId, status, stories, canShowNewStories])
@@ -134,7 +162,7 @@ export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesMod
             focusLead.current = 'activated'
             showNewStories()
           }}
-          onFocusLost={() => { focusLead.current ??= 'lost' }}
+          onFocusLost={() => { focusLead.current ??= 'pill-lost' }}
         />
       )}
 
@@ -154,19 +182,14 @@ export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesMod
 
       {cards.length > 0 && (
         <ul className={styles.grid}>
-          {cards.map(story => {
-            const still = storyStill(story.hero)
-            return (
-              <li key={story.id} className={styles.card} data-testid="top-stories-card">
-                {still && <ContentMedia media={still} showCaption={false} />}
-                <p className={styles.source}>{story.outlet.name}</p>
-                <h3 className={styles.cardHeadline}>
-                  <Headline moduleId={moduleId} story={story} />
-                </h3>
-                <Dateline story={story} />
-              </li>
-            )
-          })}
+          {cards.map(story => (
+            <StoryCard
+              key={story.id}
+              moduleId={moduleId}
+              story={story}
+              onFocusLost={() => { focusLead.current ??= 'card-lost' }}
+            />
+          ))}
         </ul>
       )}
     </ModuleFrame>

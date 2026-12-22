@@ -48,7 +48,7 @@ describe('useTopStories', () => {
     scrollTo(600)
     list = ready([summary({ id: 'a8' }), ...mine.slice(0, 6)])
     rerender()
-    expect(ids(result.current.stories)).toEqual(ids(mine)) // held: a7 was displaced
+    expect(ids(result.current.stories)).toEqual(ids(mine.slice(0, 6))) // held: a7 left
 
     exercise('ex-2')
     list = { status: 'loading', items: [] }

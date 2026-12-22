@@ -12,6 +12,7 @@ import { seriousAxeViolations } from '@/features/channels/primitives/primitivesT
 import type { ChannelContentSummaryDto, ContentMediaDto } from '@/features/channels'
 import {
   FakeConnection,
+  manualFrames,
   retractedFrame,
   revisedFrame,
   summary,
@@ -27,25 +28,8 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 })
 
 const connection = new FakeConnection()
-const frames = steppedFrames()
+const frames = manualFrames()
 const stream = { connection, scheduleFrame: frames.scheduleFrame }
-
-/** `manualFrames` plus a way to run a single queued flush. */
-function steppedFrames() {
-  let queue: (() => void)[] = []
-  return {
-    scheduleFrame: (callback: () => void) => {
-      queue.push(callback)
-      return () => { queue = queue.filter(c => c !== callback) }
-    },
-    tickOne: () => { queue.shift()?.() },
-    tick: () => {
-      const run = queue
-      queue = []
-      for (const callback of run) callback()
-    },
-  }
-}
 
 function Injected(props: PortalModuleProps) {
   return <TopStoriesModule {...props} stream={stream} />
@@ -97,12 +81,15 @@ beforeEach(() => {
     async () => ({ data: { items: server, nextCursor: null } }) as AxiosResponse,
   ) as unknown as Mock
   window.scrollTo = vi.fn()
+  // jsdom has no `CSS` global; browsers do.
+  vi.stubGlobal('CSS', { escape: (value: string) => value })
   Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
 })
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -219,8 +206,8 @@ describe('Top Stories: live updates', () => {
 
     const button = await screen.findByTestId('top-stories-new')
     expect(button).toHaveTextContent('1 new story')
-    // The lead has not moved, and the row the server pushed out of its seven is still there.
-    expect(headlines()).toEqual([1, 2, 3, 4, 5, 6, 7].map(n => `Story ${n}`))
+    // The lead and the cards have not moved; the one the server pushed out of its seven left.
+    expect(headlines()).toEqual([1, 2, 3, 4, 5, 6].map(n => `Story ${n}`))
     await waitFor(() => expect(screen.getByTestId('live-region-announcer'))
       .toHaveTextContent('1 new story'))
     expect(screen.getByTestId('live-region-announcer')).toHaveAttribute('aria-live', 'polite')
@@ -243,34 +230,30 @@ describe('Top Stories: live updates', () => {
     expect(headlines()[0]).toBe('Story 10')
   })
 
-  it('removes a retracted story at once, held or pushed out', async () => {
+  it('removes a retracted story at once from a held list', async () => {
     server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
     render()
     await ready()
     scrollTo(600)
     const second = server[1] as ChannelContentSummaryDto
-    const last = server[6] as ChannelContentSummaryDto
-    await publish(story(10)) // pushes Story 7 out of the server list
+    await publish(story(10))
 
     server = server.filter(s => s.id !== second.id)
     await emit('ContentRetracted', retractedFrame(second))
-    await emit('ContentRetracted', retractedFrame(last))
     expect(headlines()).toEqual([1, 3, 4, 5, 6].map(n => `Story ${n}`))
   })
 
-  it('revises a held story in place, including one pushed out', async () => {
+  it('revises a held story in place', async () => {
     server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
     render()
     await ready()
     scrollTo(600)
     const lead = server[0] as ChannelContentSummaryDto
-    const last = server[6] as ChannelContentSummaryDto
     await publish(story(10))
-    await emit('ContentRevised', revisedFrame(last, { headline: 'Seven, revised' }))
     server = server.map(s => s.id === lead.id ? { ...s, headline: 'One, revised' } : s)
     await emit('ContentRevised', revisedFrame(lead, { headline: 'One, revised' }))
-    expect(headlines()[0]).toBe('One, revised')
-    expect(headlines()[6]).toBe('Seven, revised')
+    const revised = ['One, revised', ...[2, 3, 4, 5, 6].map(n => `Story ${n}`)]
+    await waitFor(() => expect(headlines()).toEqual(revised))
   })
 })
 
@@ -344,18 +327,6 @@ describe('Top Stories: what counts as new', () => {
     expect(headlines()[1]).toBe('Two, restored')
   })
 
-  it('invariant: a retracted row is gone on the very first flush', async () => {
-    server = seven()
-    render()
-    await ready()
-    scrollTo(600)
-    const second = server[1] as ChannelContentSummaryDto
-    act(() => connection.emit('ContentRetracted', retractedFrame(second)))
-    await act(async () => frames.tickOne())
-    expect(headlines()).not.toContain('Story 2')
-    await act(async () => frames.tick())
-  })
-
   it('announces once for two publishes inside the 5 s window', async () => {
     vi.useFakeTimers()
     const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -384,7 +355,7 @@ describe('Top Stories: what counts as new', () => {
   })
 })
 
-describe('Top Stories: rows the server dropped without a frame', () => {
+describe('Top Stories: rows the server no longer lists', () => {
   const seven = () => [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
   const refetch = async () => {
     const reads = get.mock.calls.length
@@ -393,6 +364,15 @@ describe('Top Stories: rows the server dropped without a frame', () => {
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
     await act(async () => {})
   }
+
+  it('drops the card a new story pushes out, without moving the ones above it', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    await publish(story(10))
+    expect(headlines()).toEqual([1, 2, 3, 4, 5, 6].map(n => `Story ${n}`))
+  })
 
   it('drops a row when the list shrinks', async () => {
     server = seven()
@@ -431,14 +411,14 @@ describe('Top Stories: after a stream gap', () => {
     }))
     return (items: ChannelContentSummaryDto[]) => act(async () => land(items))
   }
-  /** Scrolled, with `Story 10` held and `Story 7` pushed out of the server's seven. */
+  /** Scrolled, with `Story 10` held and `Story 7` gone from the server's seven. */
   async function heldWithPushedOut() {
     server = seven()
     render()
     await ready()
     scrollTo(600)
     await publish(story(10))
-    expect(headlines()).toEqual(titles(1, 2, 3, 4, 5, 6, 7))
+    expect(headlines()).toEqual(titles(1, 2, 3, 4, 5, 6))
   }
 
   it('drops a story retracted before the first connect (scrolled at mount)', async () => {
@@ -482,13 +462,31 @@ describe('Top Stories: after a stream gap', () => {
 
     await publish(story(11))
     expect(await screen.findByTestId('top-stories-new')).toHaveTextContent('1 new story')
-    // The first publish after a gap drops the card it pushes out ...
     expect(headlines()).toEqual(titles(10, 1, 2, 3, 4, 5))
-    // ... and from then on a pushed-out card is held as before.
     await publish(story(12))
     await waitFor(() => expect(screen.getByTestId('top-stories-new'))
       .toHaveTextContent('2 new stories'))
-    expect(headlines()).toEqual(titles(10, 1, 2, 3, 4, 5))
+    expect(headlines()).toEqual(titles(10, 1, 2, 3, 4))
+  })
+
+  it('keeps no retracted row when a restore arrives before the post-resync read', async () => {
+    server = seven()
+    render()
+    await ready()
+    scrollTo(600)
+    drop()
+    // In the gap, frames missed: Story 2 and Story 7 retracted, Story 20 published.
+    const inFlight = heldRead()
+    reconnect()
+    // Story 2 is restored (a publish frame) before the post-resync read lands.
+    const restored = story(2)
+    server = [20, 1, 2, 3, 4, 5, 6].map(n => story(n))
+    const reads = get.mock.calls.length
+    await emit('ContentPublished', restored)
+    await inFlight(seven()) // the read that was in flight answers with pre-gap rows
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
+    await act(async () => {})
+    await waitFor(() => expect(headlines()).not.toContain('Story 7'), { timeout: 4000 })
   })
 
   it('keeps no retracted row when a publish arrives before the post-resync read', async () => {
@@ -558,7 +556,40 @@ describe('Top Stories: focus', () => {
     expect(screen.getByRole('heading', { name: 'Story 10' })).toHaveFocus()
   })
 
-  it('scrolls the lead into view when focus is rescued, not after activation', async () => {
+  it('focuses without scrolling after activation', async () => {
+    const { pill } = await held()
+    pill.focus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    fireEvent.click(pill)
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+  })
+
+  it('moves to the lead, without scrolling, when the focused card is pushed out', async () => {
+    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+    render()
+    await ready()
+    scrollTo(600)
+    screen.getByRole('link', { name: 'Story 7' }).focus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await publish(story(10))
+    expect(screen.getByRole('heading', { name: 'Story 1' })).toHaveFocus()
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+    // Still held: the rescue did not take the reader to the top.
+    expect(screen.getByTestId('top-stories-new')).toHaveTextContent('1 new story')
+  })
+
+  it('leaves focus on a card that stays', async () => {
+    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+    render()
+    await ready()
+    scrollTo(600)
+    const link = screen.getByRole('link', { name: 'Story 3' })
+    link.focus()
+    await publish(story(10))
+    expect(link).toHaveFocus()
+  })
+
+  it('scrolls the lead into view when a focused pill goes on its own', async () => {
     const { item, pill } = await held()
     pill.focus()
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
