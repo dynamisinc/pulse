@@ -129,6 +129,38 @@ public class TelemetryIngestTests
     }
 
     [RequiresDockerFact]
+    public async Task ServerOwnedEventTypes_Return400_AndPersistNothing_WhileArticleViewIsStillAccepted()
+    {
+        // press-room story 12 (#748, Gate 1 W-1): the press evaluation read model trusts these rows, so an HTTP
+        // client must never be able to write one.
+        var exerciseId = Guid.NewGuid();
+        await using var factory = CreateFactory(exerciseId);
+        using var client = factory.CreateClient();
+
+        foreach (var serverOwned in new[] { "press_release", "press_embargo_set", "content_published" })
+        {
+            var eventId = Guid.NewGuid().ToString();
+            var envelope = ValidEnvelope(eventId, exerciseId.ToString());
+            envelope["eventType"] = serverOwned;
+            envelope["channel"] = "press";
+
+            var refused = await client.PostAsync(TelemetryUri, JsonContent(envelope));
+
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, "{0} is written by the server only", serverOwned);
+            await AssertNotPersisted(eventId);
+        }
+
+        var viewId = Guid.NewGuid().ToString();
+        var view = ValidEnvelope(viewId, exerciseId.ToString());
+        view["eventType"] = "article_view";
+        view["channel"] = "press";
+
+        var accepted = await client.PostAsync(TelemetryUri, JsonContent(view));
+
+        accepted.StatusCode.Should().Be(HttpStatusCode.Accepted, "article_view is the participant surfaces' view event");
+    }
+
+    [RequiresDockerFact]
     public async Task UnknownTopLevelKey_Returns400_AndPersistsNothing()
     {
         var eventId = Guid.NewGuid().ToString();
