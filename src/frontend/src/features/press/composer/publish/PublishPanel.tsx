@@ -147,6 +147,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const [expanded, setExpanded] = useState(false)
   const [trigger, setTrigger] = useState<HTMLElement | null>(null)
   const busyRef = useRef(false)
+  // The last request whose outcome nobody heard.
+  const lostRef = useRef<Pending | null>(null)
   const cooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const primaryRef = useRef<HTMLButtonElement>(null)
@@ -165,14 +167,15 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const approval = org.approvalRequired
   const submitted = heldVersion !== null && release?.version === heldVersion
 
-  // A problem is about what was on screen: the next edit or state change clears it.
-  // (Adjusting state during render is React's pattern for this.)
-  const onScreen = [fields, autosaveState, release, timing, local, crossPost, postText]
+  // A problem is about what was on screen: the next edit or state change clears it. "May or may
+  // not have gone out" is about the wire, so edits and saves keep it: only the release changing
+  // state (or locking) clears it. (Adjusting state during render is React's pattern for this.)
   if (failure !== null) {
-    if (failure.seen === null) setFailure({ text: failure.text, seen: onScreen })
-    // "May or may not have gone out" stays until the release is read again (see `open`).
-    else if (failure.text !== UNCONFIRMED_PROBLEM
-      && failure.seen.some((value, at) => !Object.is(value, onScreen[at]))) setFailure(null)
+    const watched = failure.text === UNCONFIRMED_PROBLEM
+      ? [release?.state, locked]
+      : [fields, autosaveState, release, timing, local, crossPost, postText]
+    if (failure.seen === null) setFailure({ text: failure.text, seen: watched })
+    else if (failure.seen.some((value, at) => !Object.is(value, watched[at]))) setFailure(null)
   }
   const problem = failure?.text ?? null
 
@@ -236,30 +239,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     return { release: result.release, held: result.heldImageCount }
   }
 
-  /**
-   * After a lost answer: read the release before anything else is offered. False when it
-   * cannot be read, or has moved on (published, scheduled, or written by someone else).
-   */
-  const stillAsSent = async (): Promise<boolean> => {
-    if (release === null) return true
-    const current = await fetchRelease(release.id).catch(() => null)
-    if (current === null) {
-      fail(UNCONFIRMED_PROBLEM)
-      return false
-    }
-    if (current.version === release.version) return true
-    if (isEditableState(current.state)) reportConflict(current)
-    else adopt(current)
-    fail(CHANGED_PROBLEM)
-    return false
-  }
-
   const open = async (kind: ActionKind, opener: HTMLElement) => {
     if (busyRef.current) return
     busyRef.current = true
     setOpening(true)
     try {
-      if (problem === UNCONFIRMED_PROBLEM && !await stillAsSent()) return
       setFailure(null)
       const saved = await savedCopy()
       if (saved === null) return
@@ -322,6 +306,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     extra: { held: boolean, pairedPost: PostOutcome },
   ) => {
     focusResult.current = true
+    lostRef.current = null
     setFailure(null)
     adopt(next)
     setOutcome({
@@ -346,6 +331,27 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     }
   }
 
+  const hasLanded = (action: Pending, current: ReleaseAuthorDto) => {
+    const held = action.kind !== 'unschedule' && current.state === 'pending_approval'
+    const landed = held || current.version !== action.version && (
+      action.kind === 'unschedule' ? current.state === 'draft'
+        : action.kind === 'schedule' ? current.state === 'scheduled' : current.state === 'published'
+    )
+    return { held, landed }
+  }
+
+  /** The verb landed, but the answer that said so never arrived. */
+  const succeedUnheard = (action: Pending, current: ReleaseAuthorDto, held: boolean) => {
+    const asked = !held && action.post !== null
+    const unsure = action.kind === 'schedule' ? 'unconfirmed_scheduled' : 'unconfirmed'
+    succeed(action, current, { held, pairedPost: asked ? unsure : null })
+  }
+
+  const unconfirmed = (action: Pending) => {
+    lostRef.current = action
+    fail(UNCONFIRMED_PROBLEM)
+  }
+
   /**
    * The answer was lost: read the release to learn whether the verb landed. `inFlight`: the
    * request may still be running (no answer, a timeout, a gateway), so an unchanged release
@@ -354,21 +360,13 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const reconcile = async (action: Pending, inFlight: boolean) => {
     const current = await fetchRelease(action.releaseId).catch(() => null)
     if (current === null) {
-      fail(UNCONFIRMED_PROBLEM)
+      unconfirmed(action)
       return
     }
-    const held = action.kind !== 'unschedule' && current.state === 'pending_approval'
-    const landed = held || current.version !== action.version && (
-      action.kind === 'unschedule' ? current.state === 'draft'
-        : action.kind === 'schedule' ? current.state === 'scheduled' : current.state === 'published'
-    )
-    if (landed) {
-      const asked = !held && action.post !== null
-      const unsure = action.kind === 'schedule' ? 'unconfirmed_scheduled' : 'unconfirmed'
-      succeed(action, current, { held, pairedPost: asked ? unsure : null })
-    } else {
-      fail(inFlight ? UNCONFIRMED_PROBLEM : NOT_SENT_PROBLEM)
-    }
+    const { held, landed } = hasLanded(action, current)
+    if (landed) succeedUnheard(action, current, held)
+    else if (inFlight) unconfirmed(action)
+    else fail(NOT_SENT_PROBLEM)
   }
 
   const refused = async (action: Pending, error: unknown) => {
@@ -379,6 +377,16 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       return
     }
     if (status === 409 && error.current !== null && error.current.version !== action.version) {
+      // The same request again after a lost answer, refused because the first one had landed.
+      const lost = lostRef.current
+      if (lost !== null && lost.kind === action.kind && lost.releaseId === action.releaseId
+        && lost.version === action.version) {
+        const { held, landed } = hasLanded(lost, error.current)
+        if (landed) {
+          succeedUnheard(lost, error.current, held)
+          return
+        }
+      }
       reportConflict(error.current)
     }
     if (status === 429) {
@@ -487,7 +495,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
             if (!coolingDown && !opening) void open('unschedule', event.currentTarget)
           }}
         >
-          {opening ? 'Checking\u2026' : 'Cancel embargo'}
+          Cancel embargo
         </button>
       </>
     )

@@ -285,11 +285,7 @@ export function ReleaseComposer({
     adoptRelease: autosave.adoptRelease,
     announce,
     setEmbargoTime,
-    reportConflict: current => autosave.reportConflict(
-      current,
-      fields,
-      describeChanges(fields, current, org).length > 0,
-    ),
+    reportConflict: current => autosave.reportConflict(current, fields, org),
   }
   // A scheduled release says its own embargo; a draft says the one being chosen (D4-003).
   const embargoTime = release?.state === 'scheduled'

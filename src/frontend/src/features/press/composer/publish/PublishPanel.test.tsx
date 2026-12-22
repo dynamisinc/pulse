@@ -629,19 +629,106 @@ describe('refusals keep the sheet intact', () => {
     expect(leave.defaultPrevented).toBe(false)
   })
 
-  it('keeps "may or may not" through edits and saves, until the release is read again', async () => {
+  it('keeps "may or may not" through edits and background saves', async () => {
     await publishAndFail(new AxiosError('Network Error'))
-    const get = vi.spyOn(api, 'get')
     fireEvent.change(headline(), { target: { value: 'Edited after' } })
     await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved/))
     expect(problem()).toMatch(/may or may not have gone out/)
-    get.mockRejectedValueOnce(new AxiosError('Network Error'))
-    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  /** The request lands late: the immediate re-read still shows the draft. */
+  async function loseThenLand(crossPost: boolean) {
+    const real = api.post.bind(api)
+    const sent: { url: string, body: unknown }[] = []
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish') && sent.length === 0) {
+        sent.push({ url, body })
+        throw new AxiosError('Network Error')
+      }
+      return real(url, body, config)
+    })
+    mount()
+    await typeHeadline()
+    if (crossPost) await userEvent.click(panel().getByRole('checkbox'))
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByTestId('publish-problem')
     expect(problem()).toMatch(/may or may not have gone out/)
-    await userEvent.click(panel().getByRole('button', { name: 'Publish to the wire' }))
-    await screen.findByRole('dialog')
+    await real(sent[0]?.url ?? '', sent[0]?.body, { adapter: pressMockAdapter })
+  }
+
+  it('a retry refused because the lost publish landed shows it released', async () => {
+    await loseThenLand(true)
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await screen.findByRole('heading', { name: 'Released to the wire' })
+    expect(screen.getByTestId('post-outcome').textContent)
+      .toBe('Social post: not confirmed. Check Social.')
     expect(screen.queryByTestId('publish-problem')).toBeNull()
+    expect(screen.queryByTestId('conflict-prompt')).toBeNull()
+  })
+
+  it('an edit after the lost publish landed: the save conflicts, and loading theirs clears the message', async () => {
+    await loseThenLand(false)
+    fireEvent.change(headline(), { target: { value: 'Edited after' } })
+    await screen.findByTestId('conflict-prompt')
+    expect(problem()).toMatch(/may or may not have gone out/)
+    await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+    await waitFor(() => expect(screen.queryByTestId('publish-problem')).toBeNull())
+    expect(screen.getByTestId('locked-note').textContent).toContain('published')
+  })
+
+  it('after Load their version, a later refusal compares what is on the sheet, not old typing', async () => {
+    const id = MOCK_RETURNED_RELEASE_AUTHOR.id
+    const url = `/press/releases/${id}`
+    const config = { adapter: pressMockAdapter }
+    const mateSaves = async (change: { headline?: string }) => {
+      const { data } = await api.get<{ version: number }>(url, config)
+      await api.put(url, { version: data.version, ...change }, config)
+    }
+    const publishIntoConflict = async () => {
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+      await screen.findByTestId('conflict-prompt')
+    }
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_RETURNED_RELEASE_AUTHOR })
+    await typeHeadline(' of mine')
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved/))
+    await mateSaves({ headline: 'Theirs' })
+    await publishIntoConflict()
+    await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+    // Their second save changes nothing on the sheet, so there is nothing to lose.
+    await mateSaves({})
+    await publishIntoConflict()
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(false)
+  })
+
+  it('Keep mine saves what was typed while the refused publish was in flight', async () => {
+    const real = api.post.bind(api)
+    let letGo: () => void = () => {}
+    const held = new Promise<void>(resolve => { letGo = resolve })
+    const post = vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish')) await held
+      return real(url, body, config)
+    })
+    mount()
+    await typeHeadline()
+    await openConfirm()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Publish now' }))
+    await waitFor(() => expect(verbCalls(post)).toHaveLength(1))
+    const id = verbCalls(post)[0]?.url.split('/')[3] ?? ''
+    const url = `/press/releases/${id}`
+    const { data: before } = await api.get<{ version: number }>(url, { adapter: pressMockAdapter })
+    await api.put(url, { version: before.version, headline: 'Theirs' }, { adapter: pressMockAdapter })
+    fireEvent.change(headline(), { target: { value: 'Typed meanwhile' } })
+    letGo()
+    await screen.findByTestId('conflict-prompt')
+    await userEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+    await waitFor(() => expect(screen.getByTestId('autosave-status').textContent).toMatch(/^Saved at/))
+    const { data } = await api.get<{ headline: string }>(url, { adapter: pressMockAdapter })
+    expect(data.headline).toBe('Typed meanwhile')
   })
 
   it('a schedule found landed: does not send the PIO to post by hand', async () => {

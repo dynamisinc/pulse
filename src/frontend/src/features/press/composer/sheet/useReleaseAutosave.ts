@@ -46,6 +46,7 @@ import {
 } from '../../data'
 import {
   attachedAltOf,
+  describeChanges,
   heldImageCount,
   isEditableState,
   isMeaningful,
@@ -118,10 +119,15 @@ export interface UseReleaseAutosaveResult {
   adoptRelease(release: ReleaseAuthorDto): void
   /**
    * A publish verb answered 409: pause in `conflict` with the server's copy (story 08).
-   * `differs`: the sheet is not their copy, so it holds text the server does not have, even
-   * when every edit had been saved before they wrote over it.
+   * The LIVE sheet is compared (typing may go on while the refused request is in flight);
+   * `rendered` is used only if nothing has been typed. A sheet that is not their copy holds
+   * text the server does not have, even when every edit was saved before they wrote over it.
    */
-  reportConflict(current: ReleaseAuthorDto, fields: DraftFields, differs: boolean): void
+  reportConflict(
+    current: ReleaseAuthorDto,
+    rendered: DraftFields,
+    org: ReleaseOrgDto | undefined,
+  ): void
   /** Read NOW (not at the last render): false once a locked release has been adopted. */
   isOpenForEdit(): boolean
 }
@@ -414,6 +420,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     const current = conflict
     clearTimer()
     dirtyRef.current = false
+    // The sheet is about to show their copy: what was typed before is no longer the sheet.
+    fieldsRef.current = null
     setConflict(null)
     setUnsaved(false)
     if (current === null) return null
@@ -439,11 +447,14 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
 
   const reportConflict = useCallback((
     current: ReleaseAuthorDto,
-    fields: DraftFields,
-    differs: boolean,
+    rendered: DraftFields,
+    org: ReleaseOrgDto | undefined,
   ) => {
     clearTimer()
-    fieldsRef.current = fields
+    // Never put an older sheet back over what has been typed since that render.
+    const live = fieldsRef.current ?? rendered
+    fieldsRef.current = live
+    const differs = describeChanges(live, current, org).length > 0
     // Nothing writes during a conflict; `keepMine` / `takeTheirs` settle this.
     dirtyRef.current = dirtyRef.current || differs
     setConflict(current)
