@@ -1,6 +1,6 @@
 # Story: Portal skin, masthead and dateline
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review (PR #810)
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Complete
 **Requirements:** PRT-002, COR-053, COR-066, NFR-001, NFR-008  ·  **Design decisions:** D2-001, D2-002 (broadcast direction only), D2-008  ·  **Issue:** #771
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 2  ·  **Effort:** M
 
