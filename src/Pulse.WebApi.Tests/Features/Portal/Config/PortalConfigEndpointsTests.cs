@@ -216,6 +216,39 @@ public sealed class PortalConfigEndpointsTests
     }
 
     [RequiresDockerFact]
+    public async Task TheLifecycleGate_ClosesThePortalToParticipants_WhileStaffStillConfigureIt()
+    {
+        await using var host = await StartAsync();
+        var seeded = await host.SeedExerciseAsync();
+        var version = 0;
+
+        foreach (var closed in new[] { "build", "archived" })
+        {
+            await host.SetStatusAsync(seeded.ExerciseId, closed);
+
+            host.ActAs(seeded.ExerciseId, staffUserId: null);
+            (await host.GetAsync("/api/portal")).StatusCode.Should().Be(
+                HttpStatusCode.Forbidden, "COR-032: the participant portal is not served in {0}", closed);
+
+            host.ActAs(seeded.ExerciseId, seeded.StaffUserId);
+            (await host.GetAsync("/api/portal/config")).StatusCode.Should().Be(
+                HttpStatusCode.OK, "staff are exempt from the lifecycle gate ({0})", closed);
+            var put = await host.PutConfigAsync(PortalConfigTestHost.Body(version: version, tagline: $"Prepared in {closed}"));
+            put.StatusCode.Should().Be(HttpStatusCode.OK, "staff prepare the portal in {0}", closed);
+            version++;
+        }
+
+        // completed: the ended, read-only review serves participant reads and refuses writes.
+        await host.SetStatusAsync(seeded.ExerciseId, "completed");
+        host.ActAs(seeded.ExerciseId, staffUserId: null);
+        (await host.GetAsync("/api/portal")).StatusCode.Should().Be(HttpStatusCode.OK, "completed serves participant reads");
+        (await host.PutConfigAsync(PortalConfigTestHost.Body(version: version))).StatusCode.Should().Be(
+            HttpStatusCode.Forbidden, "completed refuses a non-staff write at the lifecycle gate");
+
+        (await host.ConfigRowsAsync(seeded.ExerciseId)).Single().Version.Should().Be(version);
+    }
+
+    [RequiresDockerFact]
     public async Task OutOfBoundsInput_Is400()
     {
         await using var host = await StartAsync();

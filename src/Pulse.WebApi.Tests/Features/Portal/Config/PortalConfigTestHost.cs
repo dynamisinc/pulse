@@ -19,6 +19,7 @@ using Pulse.WebApi.Data.Extensions;
 using Pulse.WebApi.Features.Channels;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.ExerciseConfiguration;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Portal;
@@ -79,6 +80,7 @@ internal sealed class PortalConfigTestHost : IAsyncDisposable
         builder.Services.AddExerciseClock();
         builder.Services.AddExerciseConfiguration();
         builder.Services.AddChannels();
+        builder.Services.AddExerciseLifecycle(); // the COR-032 gate below reads the exercise's lifecycle state
         builder.Services.AddPortal();
 
         builder.Services.RemoveAll<TimeProvider>();
@@ -99,6 +101,9 @@ internal sealed class PortalConfigTestHost : IAsyncDisposable
         configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
+
+        // Program.cs's position: after scope + session resolution (both stubbed above), before the endpoints.
+        app.UseExerciseLifecycleGating();
         app.MapPortal();
         await app.StartAsync();
 
@@ -149,6 +154,15 @@ internal sealed class PortalConfigTestHost : IAsyncDisposable
         await using var db = Db(exerciseId);
         var exercise = await db.Exercises.SingleAsync(e => e.Id == exerciseId);
         exercise.EnabledChannels = enabledChannels;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Moves the exercise to lifecycle <paramref name="status"/> (a literal of <c>ExerciseLifecycleStates</c>).</summary>
+    public async Task SetStatusAsync(Guid exerciseId, string status)
+    {
+        await using var db = Db(exerciseId);
+        var exercise = await db.Exercises.SingleAsync(e => e.Id == exerciseId);
+        exercise.Status = status;
         await db.SaveChangesAsync();
     }
 

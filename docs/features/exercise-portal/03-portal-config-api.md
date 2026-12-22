@@ -43,8 +43,11 @@ participants and `GET|PUT /api/portal/config` to staff. Per-exercise branding is
 - The deviations above are kept: a participant on the staff routes is `401`, `cityName` caps at 54, `PUT` replaces
   the whole config, empty `modules` is `400`.
 - Lifecycle follow-up for the orchestrator (not this story): a config edit after EndEx still succeeds and emits
-  `portal_config_changed` into the ended exercise's telemetry, because the staff write is exempt from the lifecycle
-  gate. And `GET /api/portal`, like story 04's resources GETs, is not in `ExerciseLifecycleGatedRoutes.Paths`.
+  `portal_config_changed` into the ended exercise's telemetry, because staff are exempt from the lifecycle gate.
+- Lifecycle gate (orchestrator decision, cold review): `/api/portal` is now in `ExerciseLifecycleGatedRoutes.Paths`,
+  next to `/api/press`. It covers `GET /api/portal`, `/api/portal/config` and 04's `/api/portal/resources*`. A
+  participant gets `403` in `build` and `archived`; in `completed` reads are served and writes are `403`. Staff stay
+  exempt, so they can still read and write the config in every state.
 
 ## Out of Scope
 The console UI (16), the portal skin tokens themselves (06), resources (04), enabling or disabling channels (exercise-configuration).
