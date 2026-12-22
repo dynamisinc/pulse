@@ -11,7 +11,7 @@
  * staff surface's module graph (services included); no network belongs in a
  * table-shape test, and a live axios sink is this repo's worker-teardown footgun.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { isValidElement } from 'react'
 import {
   STAFF_ROOT_PATH,
@@ -22,9 +22,23 @@ import {
   resolveDefaultStaffRoute,
   staffRoutesForRole,
 } from '@/features/app-shell'
+import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 import { STAFF_ROUTE_REGISTRY, buildStaffRouteRegistry } from './staffRouteRegistry'
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
+
+// The tables below never depend on today's switch values (#936): Press starts hidden here, and
+// its own tests offer it.
+vi.mock('@/core/config/offeredFeatures', async () => {
+  const stub = await import('@/test/offeredFeatures')
+  stub.hideChannels('press')
+  return stub.offeredFeaturesMock()
+})
+
+beforeEach(() => {
+  resetOfferedFeatures()
+  hideChannels('press')
+})
 
 describe('STAFF_ROUTE_REGISTRY — shape', () => {
   it('declares at least the three shipped staff surfaces', () => {
@@ -292,5 +306,22 @@ describe('STAFF_ROUTE_REGISTRY — the channel-content entry (channels-foundatio
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'evaluator')?.id).toBe('controller-console')
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'planner')?.id).toBe('planner-workspace')
     expect(resolveDefaultStaffRoute(STAFF_ROUTE_REGISTRY, 'orgAdmin')?.id).toBe('exercise-management')
+  })
+})
+
+describe('STAFF_ROUTE_REGISTRY — the press-approval entry (press-room 14)', () => {
+  const find = () => buildStaffRouteRegistry(false).find(entry => entry.id === 'press-approval')
+
+  it('is left out while Press is switched out of the staff UI', () => {
+    expect(find()).toBeUndefined()
+  })
+
+  it('is listed while Press is offered, under Conduct, and is nobody\'s home page', () => {
+    resetOfferedFeatures()
+    const entry = find()
+    expect(entry?.path).toBe('/staff/press-approval')
+    expect(entry?.group).toBe('conduct')
+    expect(entry?.isDefaultFor).toBeUndefined()
+    expect([...(entry?.allowedRoles ?? [])].sort()).toEqual(['controller', 'evaluator', 'planner'])
   })
 })
