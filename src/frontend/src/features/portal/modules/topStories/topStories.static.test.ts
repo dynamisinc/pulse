@@ -30,10 +30,11 @@ describe('topStories: two worlds, isolation, scenario time', () => {
       expect(specifier).not.toMatch(/^@mui\//)
     }
     // The one permitted use: keying the frame scheduler. Never a request or a cache key here.
-    const rest = code(source).replace(
-      /const \{ exerciseId \} = useExerciseContext\(\)|useExerciseBoundFrames\(\s*exerciseId\s*,[^)]*\)/g,
-      '',
-    )
+    const allowed = new RegExp([
+      /const \{ exerciseId \} = useExerciseContext\(\)/.source,
+      /useExerciseBoundFrames\(\s*exerciseId\s*,[^)]*\)/.source,
+    ].join('|'), 'g')
+    const rest = code(source).replace(allowed, '')
     expect(rest).not.toMatch(/exerciseId/i)
     expect(code(source)).not.toMatch(/\bDate\s*\.\s*now|\bnew\s+Date\b|\.toLocale[A-Za-z]*\s*\(/)
   })

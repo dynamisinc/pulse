@@ -459,7 +459,8 @@ describe('Top Stories: after a stream gap', () => {
     drop()
     server = server.filter(s => s.id !== 's2').concat(story(7))
     reconnect()
-    await waitFor(() => expect(headlines()).toEqual(titles(10, 1, 3, 4, 5, 6, 7)), { timeout: 4000 })
+    const converged = titles(10, 1, 3, 4, 5, 6, 7)
+    await waitFor(() => expect(headlines()).toEqual(converged), { timeout: 4000 })
   })
 
   it('shows the list as `useContentList` has it when the read after a resync fails', async () => {
