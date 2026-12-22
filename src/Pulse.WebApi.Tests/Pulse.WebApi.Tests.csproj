@@ -44,6 +44,10 @@
     <None Include="..\Pulse.WebApi\appsettings.Generation.Example.json" Link="ConfigFixtures\appsettings.Generation.Example.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- #934: SingleVenueSignInTests runs on the sign-in limits the deployment really sets. -->
+    <None Include="..\..\infrastructure\modules\webapp.bicep" Link="ConfigFixtures\webapp.bicep">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <!-- press-room story 02: the checked-in hostile-PDF corpus (regenerate with its generate_corpus.py). -->
