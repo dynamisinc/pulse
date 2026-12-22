@@ -2,7 +2,9 @@
  * Portal skin variables with neutral fallbacks. Text rows in one column at every width
  * (320 px safe). No text-transform on authored text: it renders as written. */
 
-/* No box of its own: a focus listener and a place marker that outlives a hidden frame. */
+/* No box of its own: a focus listener and a place marker that outlives a hidden frame.
+ * Never give this element a `role` or `aria-*`: with `display: contents` some browsers
+ * drop those semantics from the accessibility tree. */
 .root {
   display: contents;
 }

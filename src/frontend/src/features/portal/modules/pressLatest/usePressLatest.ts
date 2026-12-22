@@ -18,14 +18,19 @@
  * (pushed out by a newer one, an outlet switched off, a reset) is dropped, held
  * or not: fail closed, and dropping the bottom row moves nothing above it. A
  * retraction also leaves the held set, so a restore is a new arrival. After a
- * stream gap (resync) the hold is discarded and the list is shown as-is (F15
- * revalidates); the next pointer or focus holds again.
+ * stream gap (resync) the hold is discarded and the module follows F15's
+ * revalidated list, because a hold computed from a pre-gap list can keep a row
+ * retracted during the gap (orchestrator decision 2026-12-22, pending PO
+ * confirmation); the next pointer or focus holds again.
  *
  * `arrivals` is a running count of published releases actually shown, for the
  * frame's polite region (which speaks at most once per 5 s). One that is not
  * among the five on the first ready render after its frame is never counted;
  * one held back is counted when the hold ends. A publish for a row already
  * shown (a duplicate or late frame) is ignored until that row is retracted.
+ * After a resync a retraction may have been missed, so shown rows the list no
+ * longer has are forgotten too (never all at once: the pre-gap rows still
+ * listed stay known).
  *
  * ORDER INVARIANT: two stream subscriptions, one each side of `useContentList`,
  * flushed in declaration order. The first runs before the list has the frame, so
@@ -104,6 +109,8 @@ export function usePressLatest(options: UsePressLatestOptions = {}): PressLatest
   // Every row shown so far (until retracted), and publishes of rows that were not among them.
   const shownRef = useRef(new Set<string>())
   const freshRef = useRef(new Set<string>())
+  // Sticky: the hook cannot tell when the read that follows a resync lands.
+  const resyncedRef = useRef(false)
 
   // BEFORE `useContentList` (see the order invariant above).
   useChannelStream({
@@ -120,6 +127,7 @@ export function usePressLatest(options: UsePressLatestOptions = {}): PressLatest
       if (!shownRef.current.has(item.id)) freshRef.current.add(item.id)
     },
     onResync: () => {
+      resyncedRef.current = true
       freshRef.current.clear()
       setSnapshot(null)
       setHolds(NO_HOLDS)
@@ -173,8 +181,14 @@ export function usePressLatest(options: UsePressLatestOptions = {}): PressLatest
   }
 
   useLayoutEffect(() => {
+    if (ready && resyncedRef.current) {
+      const listed = new Set(server.map(row => row.id))
+      for (const id of shownRef.current) {
+        if (!listed.has(id)) shownRef.current.delete(id)
+      }
+    }
     for (const row of releases) shownRef.current.add(row.id)
-  }, [releases])
+  }, [ready, server, releases])
 
   const setHeld = useCallback((source: PressHoldSource, held: boolean) => {
     setHolds(current => (current[source] === held ? current : { ...current, [source]: held }))

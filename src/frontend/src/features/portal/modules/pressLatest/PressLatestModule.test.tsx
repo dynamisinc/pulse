@@ -2,6 +2,7 @@
  * Story 11 (#775): the Press Room latest module against its ACs, over the real
  * content hooks, the real layout (subset harness) and a fake hub connection.
  */
+import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { focusManager } from '@tanstack/react-query'
@@ -52,6 +53,14 @@ function steppedFrames() {
       for (const callback of run) callback()
     },
   }
+}
+
+function Strict(props: PortalModuleProps) {
+  return (
+    <StrictMode>
+      <Injected {...props} />
+    </StrictMode>
+  )
 }
 
 /** What the fake server's press list currently answers. */
@@ -344,7 +353,10 @@ describe('Press latest: live', () => {
   })
 
   it('counts a publish whose frame is flushed one subscriber at a time', async () => {
-    render()
+    // StrictMode re-runs the effects: the subscription order must survive a resubscribe.
+    renderPortalSubset(['pressLatest'], {
+      registrations: [{ ...pressLatestRegistration, Component: Strict }],
+    })
     await ready()
     act(() => connection.emit('ContentPublished', later()))
     // One subscriber at a time, with a render after each.
@@ -446,14 +458,30 @@ describe('Press latest: live', () => {
     expect(focusedModule()).toBe('weather')
   })
 
-  it('does not move focus that was not focus-visible', async () => {
+  it('moves focus that was not focus-visible, without scrolling', async () => {
     keyboardFocus = false
     render()
     await ready()
     act(() => screen.getByRole('link', { name: 'Release 2' }).focus())
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     await emit('ContentRetracted', retractedFrame(release(2)))
-    expect(headlines()).toEqual(names(1, 3))
-    expect(document.body).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'Release 3' })).toHaveFocus()
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('forgets a row lost in a stream gap, so its later restore is announced', async () => {
+    render()
+    await ready()
+    const second = server[1] as ChannelContentSummaryDto
+    server = server.filter(r => r.id !== second.id)
+    act(() => connection.setState(HubConnectionState.Reconnecting))
+    act(() => connection.setState(HubConnectionState.Connected))
+    // Before the read lands, a duplicate of a shown row is still not news.
+    await emit('ContentPublished', server[0])
+    expect(region()).toBeEmptyDOMElement()
+    await waitFor(() => expect(headlines()).toEqual(names(1, 3)), { timeout: 4000 })
+    await emit('ContentPublished', second)
+    expect(region()).toHaveTextContent('1 new release')
   })
 
   it('keeps the hold and the focused row when the window loses focus', async () => {

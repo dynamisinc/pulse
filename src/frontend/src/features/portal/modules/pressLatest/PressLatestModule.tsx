@@ -12,9 +12,10 @@
  * a release is checked or authoritative). Hidden entirely when there is nothing
  * to show; `ModuleFrame` shows "See all" only while `press` is enabled.
  *
- * FOCUS. Only keyboard focus (`:focus-visible`) holds the list, and only it is
+ * FOCUS. Only keyboard focus (`:focus-visible`) holds the list. Any focus is
  * handed on (`rehomeFocus`) when the focused row, or the whole module with "See
- * all" focused, is removed. Moving a mouse user's focus could scroll the page.
+ * all" focused, is removed: a screen reader's virtual cursor is not reliably
+ * `:focus-visible` (WCAG 2.4.3). Without it the page is never scrolled.
  *
  * World: participant. CSS module over the portal skin variables; no COBRA, no MUI.
  */
@@ -55,13 +56,18 @@ interface Focused {
  * The focused element left: focus the next row, else the previous, else the module heading;
  * if the whole module hid, the next focusable element after it. `root` holds only this module.
  */
-function rehomeFocus(root: HTMLElement, lost: string | null, before: readonly string[]) {
+function rehomeFocus(
+  root: HTMLElement,
+  lost: string | null,
+  before: readonly string[],
+  options: FocusOptions,
+) {
   const section = root.querySelector('section')
   if (section === null) {
     const next = Array.from(document.querySelectorAll<HTMLElement>(FOCUSABLE)).find(element =>
       (root.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
       && element.closest('[hidden]') === null)
-    next?.focus()
+    next?.focus(options)
     return
   }
   const at = lost === null ? -1 : before.indexOf(lost)
@@ -70,13 +76,13 @@ function rehomeFocus(root: HTMLElement, lost: string | null, before: readonly st
       .find(row => row.dataset.releaseId === id)
       ?.querySelector('a')
     if (link) {
-      link.focus()
+      link.focus(options)
       return
     }
   }
   const heading = section.querySelector('h2')
   heading?.setAttribute('tabindex', '-1')
-  heading?.focus()
+  heading?.focus(options)
 }
 
 export function PressLatestModule({ moduleId, stream }: PressLatestModuleProps) {
@@ -102,8 +108,8 @@ export function PressLatestModule({ moduleId, stream }: PressLatestModuleProps) 
     focusedRef.current = null
     setHeld('focus', false)
     const active = document.activeElement
-    if (focused.visible && (active === null || active === document.body)) {
-      rehomeFocus(root, focused.row, before)
+    if (active === null || active === document.body) {
+      rehomeFocus(root, focused.row, before, { preventScroll: !focused.visible })
     }
   }, [releases, status, setHeld])
 
