@@ -228,6 +228,13 @@ internal sealed class PortalConfigTestHost : IAsyncDisposable
     public Task<HttpResponseMessage> PutConfigAsync(object body) =>
         Client.PutAsJsonAsync(new Uri("/api/portal/config", UriKind.Relative), body);
 
+    /// <summary>Sends a raw (possibly malformed) JSON body, to prove the gates answer before the body is read.</summary>
+    public async Task<HttpResponseMessage> PutRawConfigAsync(string json)
+    {
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        return await Client.PutAsync(new Uri("/api/portal/config", UriKind.Relative), content);
+    }
+
     /// <summary>A valid write body with every field overridable.</summary>
     public static Dictionary<string, object?> Body(
         int version = 0,

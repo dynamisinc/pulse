@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Portal.Config;
 
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -25,7 +26,9 @@ using Pulse.WebApi.Features.Portal.Contracts;
 /// <b>Staff.</b> On empty-prefix groups, as <c>InjectEndpoints</c>: both routes behind the shipped
 /// <see cref="EngineCockpitStaffAuthorizationFilter"/> (any staff role assigned to the exercise may read), and the
 /// <c>PUT</c> also behind <see cref="ExerciseRoleFilter.PlannerOrController"/> (an evaluator is <c>403</c>). Neither is
-/// channel-gated: planners prepare the portal before enabling it, as with F08.
+/// channel-gated: planners prepare the portal before enabling it, as with F08. The <c>PUT</c> body is read inside the
+/// handler, after both filters (story 04's <c>PortalResourceEndpoints</c> pattern), so a refused caller gets
+/// <c>401</c>/<c>403</c>, never a binding <c>400</c>/<c>415</c>.
 /// </para>
 /// <para>
 /// No route or body carries an exercise id (XC-001); the scope is the session's.
@@ -75,7 +78,7 @@ public static class PortalConfigEndpoints
         Results.Json(await service.GetStaffConfigAsync(cancellationToken));
 
     private static async Task<IResult> PutConfigAsync(
-        PortalConfigWriteRequest? request,
+        HttpContext httpContext,
         [FromServices] ICurrentStaffSessionAccessor staffSession,
         [FromServices] IPortalConfigService service,
         CancellationToken cancellationToken)
@@ -86,9 +89,11 @@ public static class PortalConfigEndpoints
             return Results.Unauthorized();
         }
 
-        if (request is null)
+        if (await ReadBodyAsync(httpContext, cancellationToken) is not { } request)
         {
-            return Results.Problem(detail: "A config body is required.", statusCode: StatusCodes.Status400BadRequest);
+            return Results.Problem(
+                detail: "A valid JSON config body is required.",
+                statusCode: StatusCodes.Status400BadRequest);
         }
 
         var caller = new PortalStaffCaller { ActingHumanId = staff.StaffUserId.ToString() };
@@ -105,5 +110,31 @@ public static class PortalConfigEndpoints
             PortalWriteOutcome.NotFound => Results.NotFound(),
             _ => Results.StatusCode(StatusCodes.Status500InternalServerError),
         };
+    }
+
+    /// <summary>
+    /// Reads the write body INSIDE the handler, after the staff and role filters: parameter binding runs before endpoint
+    /// filters, so a bound body (the contract's <c>required</c> members, a malformed or non-JSON body) would answer a
+    /// refused caller with <c>400</c>/<c>415</c> instead of <c>401</c>/<c>403</c>. A missing or malformed body is
+    /// <c>null</c>; an oversized one still surfaces as the server's <c>413</c>.
+    /// </summary>
+    private static async Task<PortalConfigWriteRequest?> ReadBodyAsync(
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (!httpContext.Request.HasJsonContentType())
+        {
+            return null;
+        }
+
+        try
+        {
+            return await httpContext.Request.ReadFromJsonAsync<PortalConfigWriteRequest>(cancellationToken);
+        }
+        catch (Exception ex) when (ex is JsonException
+            or BadHttpRequestException { StatusCode: not StatusCodes.Status413PayloadTooLarge })
+        {
+            return null;
+        }
     }
 }

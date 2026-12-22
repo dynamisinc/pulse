@@ -31,6 +31,9 @@ public sealed class PortalConfigEndpointsTests
 {
     private static readonly string[] ParticipantKeys = ["masthead", "layoutKey", "modules", "skinOverrides", "hasResources"];
 
+    /// <summary>Bodies a bound parameter would reject with a 400 BEFORE the gates ran: missing required members, malformed.</summary>
+    private static readonly string[] RefusedBodies = ["{}", "{not json"];
+
     private readonly MsSqlContainerFixture _fixture;
 
     public PortalConfigEndpointsTests(MsSqlContainerFixture fixture)
@@ -188,12 +191,22 @@ public sealed class PortalConfigEndpointsTests
         host.ActAs(seeded.ExerciseId, evaluator);
         (await host.PutConfigAsync(PortalConfigTestHost.Body())).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await host.GetAsync("/api/portal/config")).StatusCode.Should().Be(HttpStatusCode.OK, "any assigned staff may read");
+        foreach (var json in RefusedBodies)
+        {
+            (await host.PutRawConfigAsync(json)).StatusCode.Should().Be(
+                HttpStatusCode.Forbidden, "the role gate answers before the body is read ({0})", json);
+        }
 
         host.ActAs(seeded.ExerciseId, staffUserId: null);
         // A participant has no staff session, so the shared staff gate answers 401 (the InjectEndpoints pattern the
         // story prescribes), not the AC's literal 403; either way it is refused before any handler work.
         (await host.PutConfigAsync(PortalConfigTestHost.Body())).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await host.GetAsync("/api/portal/config")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        foreach (var json in RefusedBodies)
+        {
+            (await host.PutRawConfigAsync(json)).StatusCode.Should().Be(
+                HttpStatusCode.Unauthorized, "the staff gate answers before the body is read ({0})", json);
+        }
 
         (await host.ConfigRowsAsync(seeded.ExerciseId)).Should().BeEmpty();
         (await host.ConfigEventsAsync(seeded.ExerciseId)).Should().BeEmpty();
