@@ -37,6 +37,13 @@ using Pulse.WebApi.Features.Portal.Contracts;
 /// </remarks>
 public static class PortalConfigEndpoints
 {
+    /// <summary>
+    /// The largest <c>PUT /api/portal/config</c> body, in bytes (the roster/link endpoints' pattern). Generous: the stored
+    /// JSON columns are capped at 4 KB each and the text fields are short; a bigger body is refused with <c>413</c> while
+    /// it is read.
+    /// </summary>
+    public const int MaxRequestBodyBytes = 32 * 1024;
+
     /// <summary>Maps the portal config routes.</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same route builder, for chaining.</returns>
@@ -55,7 +62,8 @@ public static class PortalConfigEndpoints
             .RequireExerciseRole(ExerciseRoleFilter.PlannerOrController);
 
         staff.MapGet("/api/portal/config", GetConfigAsync);
-        plannerOrController.MapPut("/api/portal/config", PutConfigAsync);
+        plannerOrController.MapPut("/api/portal/config", PutConfigAsync)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBodyBytes));
 
         return endpoints;
     }
@@ -117,7 +125,8 @@ public static class PortalConfigEndpoints
     /// Reads the write body INSIDE the handler, after the staff and role filters: parameter binding runs before endpoint
     /// filters, so a bound body (the contract's <c>required</c> members, a malformed or non-JSON body) would answer a
     /// refused caller with <c>400</c>/<c>415</c> instead of <c>401</c>/<c>403</c>. A missing or malformed body is
-    /// <c>null</c>; an oversized one still surfaces as the server's <c>413</c>.
+    /// <c>null</c>, as is an unsupported <c>charset</c> (the reader throws <see cref="InvalidOperationException"/>); an
+    /// oversized one still surfaces as the server's <c>413</c>.
     /// </summary>
     private static async Task<PortalConfigWriteRequest?> ReadBodyAsync(
         HttpContext httpContext,
@@ -133,6 +142,7 @@ public static class PortalConfigEndpoints
             return await httpContext.Request.ReadFromJsonAsync<PortalConfigWriteRequest>(cancellationToken);
         }
         catch (Exception ex) when (ex is JsonException
+            or InvalidOperationException
             or BadHttpRequestException { StatusCode: not StatusCodes.Status413PayloadTooLarge })
         {
             return null;

@@ -243,9 +243,10 @@ internal sealed class PortalConfigTestHost : IAsyncDisposable
         Client.PutAsJsonAsync(new Uri("/api/portal/config", UriKind.Relative), body);
 
     /// <summary>Sends a raw (possibly malformed) JSON body, to prove the gates answer before the body is read.</summary>
-    public async Task<HttpResponseMessage> PutRawConfigAsync(string json)
+    public async Task<HttpResponseMessage> PutRawConfigAsync(string json, string contentType = "application/json; charset=utf-8")
     {
-        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(json));
+        content.Headers.TryAddWithoutValidation("Content-Type", contentType);
         return await Client.PutAsync(new Uri("/api/portal/config", UriKind.Relative), content);
     }
 

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
@@ -96,6 +97,22 @@ public sealed class PortalCompositionRootWiringTests
         new ServiceCollection().AddPortal().Should().NotContain(
             d => d.ServiceType == typeof(IPortalResourceService),
             "story 04's service is registered by AddPortalResources alone");
+    }
+
+    [Fact]
+    public void ProgramCs_BoundsTheConfigPutBody_At32KiB()
+    {
+        using var factory = new WiringProbeFactory();
+
+        var put = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText, "/api/portal/config", StringComparison.OrdinalIgnoreCase)
+                && (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("PUT") ?? false));
+
+        put.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize.Should().Be(
+            PortalConfigEndpoints.MaxRequestBodyBytes, "a body over 32 KiB is refused with 413 while it is read");
+        PortalConfigEndpoints.MaxRequestBodyBytes.Should().Be(32 * 1024);
     }
 
     [Theory]

@@ -282,6 +282,11 @@ public sealed class PortalConfigEndpointsTests
                 HttpStatusCode.BadRequest, "an admitted caller with an unreadable body is a 400 ({0})", json);
         }
 
+        // A valid body under an unsupported charset: the reader throws InvalidOperationException, which is a 400.
+        var badCharset = await host.PutRawConfigAsync(
+            JsonSerializer.Serialize(PortalConfigTestHost.Body()), "application/json; charset=not-a-charset");
+        badCharset.StatusCode.Should().Be(HttpStatusCode.BadRequest, "an unsupported charset is an unreadable body");
+
         // skinOverrides F03's validator or serializer cannot handle (duplicate keys, a lone surrogate): a 400, never a 500.
         foreach (string json in PortalConfigWriteValidatorTests.UnreadableOverrides())
         {
