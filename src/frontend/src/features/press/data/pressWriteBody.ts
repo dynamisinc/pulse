@@ -1,29 +1,17 @@
 /**
  * features/press/data/pressWriteBody.ts
  * ---------------------------------------------------------------------------
- * The release WRITE body as the composer sends it (press-room story 07, #743).
- *
- * Story 04 widens the contract's `ReleaseWriteRequest` with `images: [{ mediaId, alt }]`:
- * a NEW image is sent there with a non-empty alt, and `imageMediaIds` stays only for
- * images that are already attached. Until that lands in `features/press/contract/**`
- * (owned by story 04, so not edited here) this local type states the same shape, and
- * the orchestrator reconciles at merge: delete `PressImageInput` / `ReleaseWriteBody`
- * and use the contract's.
+ * The release WRITE body as the composer sends it (press-room story 07, #743). Story 04's
+ * contract (`ReleaseWriteRequest`, now merged) carries `images: [{ mediaId, alt }]`, so this is
+ * the contract's own type; the alias keeps the data layer's imports stable.
  *
  * World: participant (data only). No React, no MUI.
  */
 
-import type { ReleaseWriteRequest } from '../contract'
+import type { ReleaseImageWriteDto, ReleaseWriteRequest } from '../contract'
 
-/**
- * One image on a release: the media id plus the alt text the PIO wrote ('' = not yet described).
- */
-export interface PressImageInput {
-  readonly mediaId: string
-  readonly alt: string
-}
+/** One image on a write: the media id plus the alt text ('' = not yet described, never sent). */
+export type PressImageInput = ReleaseImageWriteDto
 
-/** `ReleaseWriteRequest` plus story 04's `images`. */
-export interface ReleaseWriteBody extends ReleaseWriteRequest {
-  readonly images: readonly PressImageInput[]
-}
+/** The contract's write body. */
+export type ReleaseWriteBody = ReleaseWriteRequest
