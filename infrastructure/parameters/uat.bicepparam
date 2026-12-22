@@ -130,6 +130,12 @@ param staticWebAppCustomDomain = 'pulse-uat.cobrasoftware.com'
 param hostingModel = 'webapi'
 param frontendUrl = 'https://pulse-uat.cobrasoftware.com'
 
+// #941 (JD-16): End is turned off for the demo exercise(s), so a stray End cannot lose them (an ended exercise cannot
+// be reopened). Comma-separated exercise ids; add the second demo exercise's id once it exists. Remove an id to allow
+// End again. Changing this restarts the API, which drops every exercise's in-memory engine state: change it only at a
+// quiet time, never during a run.
+param endLockedExerciseIds = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
+
 // --- SQL (deployDatabase = true) ----------------------------------------------
 // The App Service connects via SQL auth (sqlAdminLogin/password → ConnectionStrings__DefaultConnection),
 // so this deploys without the Entra admin. Optionally set sqlEntraAdminObjectId to also configure an

@@ -17,7 +17,7 @@ The verbs that make a release visible: publish now, embargo/schedule, cancel the
 ## Acceptance Criteria
 - [x] **Publish now.** Given a draft and a human allowed to release as its org, when `POST …/publish` is called with `confirmed: true`, then the gate is consulted; on `Pass` the item publishes through the funnel (scenario time from `IExerciseClock`, `ContentPublished` push, observers), the response carries the permalink, and exactly one `press_release` event (never also `content_published`) is emitted with the PC-5 payload.
 - [x] **Confirmation is a server contract (D4-002).** Given a publish or schedule call without `confirmed: true`, then it is a 400 with a readable reason and nothing changes; there is no endpoint that publishes as a side effect of a document upload or a draft save.
-- [x] **Embargo (PRS-003).** Given `POST …/schedule { scenarioTime }`, then the time must be ≥ the current scenario time, the item becomes `scheduled` via the funnel, one `press_embargo_set` is emitted, participant reads never include it (F06) **and no list — the wire, a newsroom, the portal Press module — ever lists it** (R-P1), while the author-org and staff DTOs show it with the scheduled scenario time, and F05 publishes it at that time with the **scheduling human** as actor. *(Build 12/18: met on the press side. The runner clause depends on F05 #817 merging; see Implementation notes.)*
+- [x] **Embargo (PRS-003).** Given `POST …/schedule { scenarioTime }`, then the time must be ≥ the current scenario time, the item becomes `scheduled` via the funnel, one `press_embargo_set` is emitted, participant reads never include it (F06) **and no list — the wire, a newsroom, the portal Press module — ever lists it** (R-P1), while the author-org and staff DTOs show it with the scheduled scenario time, and F05 publishes it at that time with the **scheduling human** as actor. *(Met. Build 12/18 met the press side; the runner clause is now proven end to end with F05 #817 merged: `ReleaseScheduledRunnerTests`.)*
 - [x] **Cancel embargo (D4-002, sign-off #2).** Given a scheduled release, when `POST …/unschedule { confirmed }` is called, then it returns to `draft`, a `PressReleaseEvent` audit row ("embargo cancelled by {human} at {scenario time}") is written, approvers (story 06 `IApprovalNotifier`) are notified wire-internally when the gate is enabled for the org, and `press_embargo_cancelled` is emitted with `approversNotified`. *(Build 12/18: met on the press side through the `IPressAuditTrail` seam, which unschedule calls in the same transaction as the event. The `PressReleaseEvent` row itself lands with story 06, entity and migration M2.)*
 - [x] **Revise own (PRS-005, Q6).** Given a published release, when an org member calls `POST …/revise { note?, fields }`, then it records a visible `update` revision (scenario time, optional note), prior content is preserved in the revision snapshot, `RevisionCount` increments, `ContentRevised` is pushed and one `content_revised` event is emitted; `correction` and `silent_rewrite` are **not** reachable by participants (400) — those are staff levers.
 - [x] **Cross-post (PRS-013, D4-004).** Given `crossPost: { text? }` is present, when the release publishes, then `PublishOptions.pairedPost` is passed (default text = headline verbatim, ≤ 280 code points) and the result reports `pairedPost` status; absent means **no post** (server default is off); a scheduled release's decision is passed to `ScheduleAsync(id, time, PublishOptions{ pairedPost })`, persisted in `PublishOptionsJson` and replayed by F05's runner (FC-7a, press FU-3 resolved) — no E5 observer and no double-post (F18's claim); a failed post never blocks the publish.
@@ -77,6 +77,14 @@ asserts that its `item` is the row as it is now:
 
 The R-P1 list test (`Schedule_IsScheduledViaTheFunnel_…`) checks the channel-wide list, the org's newsroom
 (outlet-filtered) list and The Wire Room list, against a published control release (Gate-1 S-3).
+
+F05 runner (#817 merged), `ReleaseScheduledRunnerTests` (AC-3, AC-6, AC-9):
+
+- `OneRunnerTick_PublishesTheEmbargoedRelease_AtItsTime_AsTheAuthor_WithOnePressRelease_AndTheCrossPost`
+- `ARefusedRunnerPublish_ReturnsTheReleaseToAnEditableDraft_AndTheAuthorNeverSeesTheLastError`
+- `AReleasePublishedEarly_IsNeverPublishedAgainByTheRunner`
+
+Also `ReleasePublishServiceTests.AFunnelGateHold_IsA409_WithTheGatesReadableReason_AndTheReleaseAsItIs` (AC-1, AC-8).
 
 Concurrency (Gate-1 W-1), `ReleasePublishConcurrencyTests` (AC-8):
 
@@ -174,17 +182,16 @@ the headline verbatim. A headline longer than 280 code points is cut at a code-p
 points is a 400. `pairedPost.status` is one of `none | posted | skipped | failed | scheduled`, read from the funnel's
 side-effect warnings.
 
-**Embargo and F05 (#817).** Schedule calls `ScheduleAsync(id, time, { pairedPost }, participant caller)`. The funnel
-persists the options in `PublishOptionsJson` and writes `content_scheduled` with the scheduling human as actor. The runner
-on `claude/f05-publish-runner-a07a6c` reads that event (`ScheduledByReader`) and publishes through
-`PublishCoreAsync(id, options: null, caller)`. That call replays the persisted pairedPost and emits `press_release` with
+**Embargo and F05 (#817, merged).** Schedule calls `ScheduleAsync(id, time, { pairedPost }, participant caller)`. The
+funnel persists the options in `PublishOptionsJson` and writes `content_scheduled` with the scheduling human as actor. The
+runner reads that event (`ScheduledByReader`, batched and cached per item and version) and publishes through
+`PublishDueAsync` → `PublishCoreAsync(id, options: null, caller, claim)`, stamped at the release's own embargo time. That call replays the persisted pairedPost and emits `press_release` with
 `embargoed: true`. **`embargoed` means the embargo released it** (Gate-1 S-1): the release was `scheduled` and the publish
 call left the options to the persisted schedule, as only the runner does (this service always passes explicit options). A
 human publishing a scheduled release now reports `embargoed: false` and `embargoBrokenEarly: true`. The funnel tells the
 kind which case it is through `PublishTelemetryFacts.OptionsFromCall` (an additive, default-false property on the
-signed-off seam's facts record). **The clause "F05 publishes it at that time with the scheduling human as actor" depends on #817
-merging.** `TheRunnerContract_…` pins the press half by making the runner's exact funnel call. Once #817 merges, add a
-runner-tick test (schedule through this service, then tick `ContentScheduleRunner`) to `ReleasePublishServiceTests`. The
+signed-off seam's facts record). `ReleaseScheduledRunnerTests` drives one real `ContentScheduleRunner` tick: published at the
+embargo time, as the author, one `press_release` (`embargoed: true`), no `content_published`, the cross-post once. The
 embargo must be at or after the current scenario time (400 otherwise). Participant reads never include a scheduled item
 (F06 publishes only `published`).
 
@@ -193,7 +200,7 @@ clear `ScheduledScenarioTime` or `PublishOptionsJson`, so a release published ea
 row. That is harmless for the runner: F05 only picks up `scheduled` rows, and this service always passes explicit options,
 so the stored decision is never replayed. Clearing `ScheduledScenarioTime` on publish is not available through the
 existing funnel (it would be a funnel change, or a second write and version bump after the publish), so it is noted, not
-done. Once #817 lands, add a runner-tick test that a release published early is never published again.
+done. `AReleasePublishedEarly_IsNeverPublishedAgainByTheRunner` pins that the runner leaves it alone.
 
 **Unschedule records the scheduled time it cancels (cold review S-2).** If a `scheduled` row has no
 `ScheduledScenarioTime`, the service logs a warning and records the scenario clock, never the creation time.
@@ -210,6 +217,22 @@ funnel writes the same instance: an org-mate commit after that read is a 409, ne
 never the older instance the preparation read (re-review S-1). One accepted edge: an autosave whose content is unchanged
 against that tracked instance takes story 04's `SkipUnchanged` path and answers 200 with the version it read, even if an
 org-mate committed in between. Nothing is written, and the client's next save carries the old version and gets the 409.
+
+**Merge of main with F05 #817 (4bced25c).** One conflict, in `ContentPublishService.PublishCoreAsync`; both sides kept.
+What #817 changes for story 05:
+- *Refused runner publish.* If the runner's publish is refused (a funnel gate hold, or the stored payload or outlet no
+  longer validating), the release goes back to `draft` with a staff-only `lastError` and one `content_schedule_failed`. The
+  author view reads `draft`, never carries `lastError` (XC-002), and the author can edit it again. No `press_*` event is
+  emitted for the refusal; story 12 reads `content_schedule_failed` as the funnel's event.
+- *Gate order.* Funnel gates now run before the payload and outlet re-check, and a hold is a readable 409. Story 05 maps it to
+  a 409 with the gate's reason and the release as it is (`AFunnelGateHold_IsA409_…`). `IReleaseApprovalGate`'s 202 runs
+  before the funnel and is unaffected.
+- *Side-effect notes.* `payload.sideEffectNotes` carries only the notes known before commit (a kind's skipped side effect,
+  ignored owned options). None can arise for a release, and a kind-declared payload (`press_release`) does not carry
+  them: the merge keeps both sides as they are. Follow-up: if a kind ever declares a payload and also produces
+  before-commit notes, carry them, and declare the key in that kind's contract first. A cross-post that fails after commit is a result warning (`pairedPost.status: failed`)
+  on publish-now; on the runner path nobody is watching, so the runner only logs it. It is not on `press_release`.
+- *Freeze and lifecycle* are re-checked by the runner just before each publish; nothing for press to do.
 
 **Seams for story 06** (`Features/Press/Contracts/PressPublishingSeams.cs`, defaults in `PressPublishingSeamDefaults.cs`,
 TryAdd in `AddPress()`):

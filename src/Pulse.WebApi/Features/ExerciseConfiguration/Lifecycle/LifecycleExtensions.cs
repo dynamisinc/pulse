@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.ExerciseConfiguration.Readiness;
 
@@ -65,6 +66,14 @@ public static class LifecycleExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddScoped<ExerciseLifecycleService>();
+
+        // #941: the exercises whose End is turned off, from Lifecycle:EndLockedExerciseIds (empty = none). Bound through
+        // the provider rather than BindConfiguration so a composition with no IConfiguration (the pure DI tests) still
+        // resolves, as an empty lock. Singleton: the setting is read once; changing it in App Service restarts the app.
+        services.AddOptions<ExerciseEndLockOptions>()
+            .Configure<IServiceProvider>((options, provider) =>
+                provider.GetService<IConfiguration>()?.GetSection(ExerciseEndLockOptions.SectionName).Bind(options));
+        services.TryAddSingleton<ExerciseEndLock>();
 
         // exercise-build-golive/03: the go-live readiness checklist, read by GET /api/staff/readiness and (story 04)
         // by the stage transition.

@@ -26,6 +26,7 @@ import type {
   PublishOptions,
 } from '@/features/channels/contract'
 import { MOCK_OUTLETS, MOCK_STAFF_CONTENT } from '@/features/channels/mocks'
+import { SEEDED_PERSONAS } from '@/features/personas'
 import { MOCK_ME } from '../runSheet/injectMock'
 import { KIND_CHANNEL } from './contentVocabulary'
 import {
@@ -55,6 +56,27 @@ const OUTLETS: StaffOutletDto[] = MOCK_OUTLETS.map((outlet, index) => ({
   sortOrder: index,
   version: 1,
 }))
+
+// Org newsrooms (press-room story 13): the live server gives every org persona a newsroom outlet,
+// a child of The Wire Room paired with the persona. The mock gives the first few the same, so the
+// release editor's "issued as" choice has an outlet to file under.
+const WIRE_ROOM = OUTLETS.find(outlet => outlet.channelId === 'press' && outlet.parentOutletId === null)
+if (WIRE_ROOM) {
+  SEEDED_PERSONAS.filter(persona => persona.kind === 'org').slice(0, 4).forEach((persona, index) => {
+    OUTLETS.push({
+      ...WIRE_ROOM,
+      id: `mock-newsroom-${persona.id}`,
+      slug: `newsroom-${persona.handle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      name: `${persona.displayName} Newsroom`,
+      parentOutletId: WIRE_ROOM.id,
+      pairedPersonaId: persona.id,
+      sortOrder: 10 + index,
+    })
+  })
+}
+
+/** The outlets the mock starts with; `mockCreateOutlet` rows beyond it are dropped on reset. */
+const SEEDED_OUTLET_COUNT = OUTLETS.length
 
 function refOf(outlet: StaffOutletDto): MutableItem['outlet'] {
   return {
@@ -112,6 +134,7 @@ function draftItem(
     origin: 'controller',
     actingHumanId: MOCK_ME,
     scheduledScenarioTime: null,
+    lastError: null,
     publishedWallClock: null,
     background: false,
     featuredRank: null,
@@ -424,4 +447,30 @@ export function resetContentMock(): void {
   items = seed()
   counter = 0
   pendingFailure = null
+  OUTLETS.length = SEEDED_OUTLET_COUNT
+}
+
+/**
+ * Mock of the staff `POST /api/outlets` for a press newsroom (press-room story 13): appends the
+ * outlet so the next `outlets()` read lists it, like the live server. Mock mode only.
+ */
+export function mockCreateOutlet(
+  fields: Pick<StaffOutletDto, 'slug' | 'name' | 'parentOutletId' | 'pairedPersonaId' | 'skinKey'>,
+): StaffOutletDto {
+  const outlet: StaffOutletDto = {
+    id: `mock-newsroom-created-${OUTLETS.length}`,
+    channelId: 'press',
+    tagline: null,
+    logo: null,
+    categories: [],
+    skinOverrides: null,
+    homeRoute: `/press/${fields.slug}`,
+    logoMediaId: null,
+    enabled: true,
+    sortOrder: OUTLETS.length,
+    version: 1,
+    ...fields,
+  }
+  OUTLETS.push(outlet)
+  return outlet
 }

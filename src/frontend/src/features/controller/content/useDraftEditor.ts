@@ -56,6 +56,7 @@ import type {
   ContentWriteRequest,
 } from '@/features/channels/contract'
 import { useOptionalSession } from '@/core/auth'
+import { getContentKindEditor } from './kindEditors'
 import type { ContentEditorMode, ContentSaveState, ContentValidation } from './kindEditors'
 import { errorMessages } from './contentErrors'
 import { blankDraft, isCreatable, toWriteRequest } from './draftModel'
@@ -208,7 +209,7 @@ export function useDraftEditor({
     if (current !== null && current.status !== 'draft' && current.status !== 'scheduled') return true
     if (current === null && !isCreatable(draftRef.current)) {
       setSaveState('error')
-      setValidation({ messages: ['Choose an outlet and enter a headline before saving.'] })
+      setValidation({ messages: [`Choose ${getContentKindEditor(draftRef.current.kind)?.ownsOutlet === true ? 'an organization' : 'an outlet'} and enter a headline before saving.`] })
       return false
     }
     // Nothing new since the last successful save: no empty revision (the server logs every edit).

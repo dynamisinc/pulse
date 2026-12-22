@@ -267,6 +267,26 @@ public sealed class ReleasePublishServiceTests
         (await EventsForAsync(world, draft.Id)).Select(e => e.EventId).Should().Equal(before, "no telemetry for a refused verb");
     }
 
+    [Fact]
+    public async Task AFunnelGateHold_IsA409_WithTheGatesReadableReason_AndTheReleaseAsItIs()
+    {
+        // #817 runs the funnel's publish gates first, and a hold is its own readable 409 (never a validator 400). The
+        // PIO gets that reason verbatim and the release as it is; nothing is published. (IReleaseApprovalGate's 202 runs
+        // before the funnel and is unaffected; a funnel-level Held becoming that 202 is a story 06 open item.)
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var draft = await world.CreateAsync();
+        world.Press.Funnel.Gates.Add(new TestGate(ContentPublishGateDecision.Hold("Awaiting approval.")));
+
+        var result = await PublishAsync(world, Author, draft.Id, Confirmed(draft.Version));
+
+        result.Outcome.Should().Be(ReleasePublishOutcome.Conflict);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("Awaiting approval.");
+        result.Current!.State.Should().Be(PressVocabulary.StateDraft);
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+        PressEndpoints.ToPublishResult(result).Should().BeAssignableTo<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>()
+            .Which.StatusCode.Should().Be(409);
+    }
+
     // ---- cross-post (AC: Cross-post, PRS-013, D4-004) ----
 
     [Fact]

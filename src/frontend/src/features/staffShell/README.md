@@ -55,3 +55,21 @@ Decided and accepted. The preview replaces the work area, so React state the con
 - **The feed is a snapshot** taken when the preview opens (the live "new posts" stream is off in `preview`); exit and
   re-enter to refresh.
 - A render error in the channel is contained by the boundary (the strip and Exit keep working); it does not retry.
+
+## The header's classification marking (#940)
+
+The tag in `components/StaffHeader.tsx` shows the exercise's **top banner text** from Settings →
+Compliance chrome, read through `chromeSettings/useStaffMarking.ts`. Rules:
+
+- Nothing set (null or blank), still loading, a failed read, or org scope → `STAFF_CLASSIFICATION`
+  (`UNCLASSIFIED // FOUO`). At org scope no request is sent.
+- Chrome switched off hides only the participant banners; the staff marking stays.
+- One line, cut with an ellipsis past `STAFF_MARKING_MAX_WIDTH_PX` (narrower below 1280px). The
+  full text stays in the DOM for screen readers and in the hover title. COBRA look only: the
+  banner's participant colours are never used here.
+- The planner's own header updates on save: the panel and the header share
+  `CHROME_SETTINGS_QUERY_KEY` (`chromeSettings/chromeSettingsQuery.ts`). Other staff headers
+  re-read every 30 s (`STAFF_MARKING_REFRESH_MS`).
+
+`chromeSettings/chromeSettingsService.ts` (the `GET/PUT /api/staff/chrome-settings` seam) lives
+here, not in `planner`, because `planner` imports the staff shell.

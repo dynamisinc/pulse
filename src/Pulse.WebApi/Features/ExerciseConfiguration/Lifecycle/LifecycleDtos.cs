@@ -45,6 +45,13 @@ public sealed class ExerciseLifecycleDto
     [JsonPropertyName("behaviour")]
     public required ExerciseLifecycleBehaviourDto Behaviour { get; init; }
 
+    /// <summary>
+    /// Whether End (EndEx) is turned off for this exercise (#941). When <c>true</c>, <see cref="AllowedTransitions"/>
+    /// never contains <c>completed</c>, and the console shows End locked with its reason instead of offering it.
+    /// </summary>
+    [JsonPropertyName("endLocked")]
+    public required bool EndLocked { get; init; }
+
     /// <summary>Projects the service's snapshot onto the wire shape.</summary>
     /// <param name="snapshot">The resolved lifecycle snapshot.</param>
     /// <returns>The DTO.</returns>
@@ -59,6 +66,7 @@ public sealed class ExerciseLifecycleDto
             StoredStatus = snapshot.StoredStatus,
             AllowedTransitions = snapshot.AllowedTransitions,
             Behaviour = ExerciseLifecycleBehaviourDto.From(snapshot.Behaviour),
+            EndLocked = snapshot.EndLocked,
         };
     }
 }

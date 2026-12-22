@@ -1,0 +1,59 @@
+/**
+ * features/press/PressChannel.tsx
+ * ---------------------------------------------------------------------------
+ * The Press channel's root element (press-room story 07; PRS-001, D4, D7-001): what the
+ * shell's channel router mounts at `/press` once `index.ts` has registered it.
+ *
+ * WORLD AND SKINS. Participant. There is no channel-wide skin here: every press page mounts
+ * its own `wire-room` `OutletSkinScope` (the composer and its states do), so the enablement
+ * guard, the shell chrome and not-found keep the exercise brand. Nothing under `features/press`
+ * imports `@/theme/*` (COBRA) or a MUI component.
+ *
+ * It owns the route views (`routes.tsx`) and focus: a path change moves focus to the page's
+ * `h1` through the shell's `useChannelSwitchFocus`. Story 07 serves only `/press/compose`
+ * and `/press/compose/:releaseId`; story 09 extends the table.
+ *
+ * `options` is a test seam only; the registered element passes none.
+ */
+
+import { useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
+import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
+import { PressRouteView, type PressRouteViewProps } from './routes'
+import { OuterThemeRoot } from './skin/OuterThemeRoot'
+import { isAdoptionOfOwnDraft } from './pages/composePath'
+import styles from './PressChannel.module.css'
+
+export interface PressChannelProps {
+  readonly options?: Pick<PressRouteViewProps, 'compose'>
+}
+
+/** Pass-through: each page mounts its own skin. */
+export function PressThemeScope({ children }: { readonly children: ReactNode }) {
+  return <>{children}</>
+}
+
+export function PressChannel({ options }: PressChannelProps) {
+  const { pathname, state } = useLocation()
+  const scopeRef = useRef<HTMLDivElement>(null)
+  // The channel moves focus to the page heading when the PATH changes. The first save of a new
+  // release swaps /press/compose for /press/compose/{id}; that is the same sheet, so the key
+  // holds (an "adopted draft" navigation) and focus stays where the PIO is typing.
+  // Only the first save's own REPLACE counts (never a later Back / forward onto that entry, which
+  // is a real arrival and moves focus): track the previous path to tell.
+  const navigationType = useNavigationType()
+  const [track, setTrack] = useState({ path: pathname, prev: pathname })
+  if (track.path !== pathname) setTrack({ path: pathname, prev: track.path })
+  const settled = track.path === pathname
+  const adopted = isAdoptionOfOwnDraft(navigationType, track.prev, { pathname, state })
+  const [focusKey, setFocusKey] = useState(pathname)
+  if (settled && !adopted && focusKey !== pathname) setFocusKey(pathname)
+  useChannelSwitchFocus(scopeRef, focusKey)
+  return (
+    <OuterThemeRoot>
+      <div ref={scopeRef} tabIndex={-1} data-press-channel className={styles.channel}>
+        <PressRouteView pathname={pathname} compose={options?.compose} />
+      </div>
+    </OuterThemeRoot>
+  )
+}
