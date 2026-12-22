@@ -167,13 +167,14 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
         };
 
         var caller = new ContentCaller { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = humanId };
-        _db.PressReleaseEvents.Add(row);
-        _db.TelemetryEvents.Add(PressTelemetry.ForApproval(
+        var telemetry = PressTelemetry.ForApproval(
             ChannelTelemetryEventTypes.PressApprovalRequested,
             new PressEventTarget(release.ExerciseId, release.Id, org),
             new PressApprovalFacts(approvalId, LatencySec: 0),
             caller,
-            time));
+            time);
+        _db.PressReleaseEvents.Add(row);
+        _db.TelemetryEvents.Add(telemetry);
 
         try
         {
@@ -182,7 +183,7 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
         catch (DbUpdateException ex) when (PressApprovalJson.IsUniqueViolation(ex))
         {
             // A racing confirm took the position first: drop ours, and wait on theirs when it is a pending request.
-            DetachStaged(row);
+            DetachStaged(row, telemetry);
             var winner = await _trail.LatestAsync(release.Id, cancellationToken);
             if (winner is { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } theirs })
             {
@@ -195,14 +196,14 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
         return ReleaseApprovalDecision.Hold(approvalId);
     }
 
-    /// <summary>Detaches this hold's staged rows after a lost race, leaving anything else on the shared context untouched.</summary>
-    private void DetachStaged(PressReleaseEvent row)
+    /// <summary>
+    /// Detaches exactly this hold's two staged rows after a lost race (Gate-1 S-5), leaving anything else on the shared context
+    /// (another caller's staged telemetry included) untouched.
+    /// </summary>
+    private void DetachStaged(PressReleaseEvent row, TelemetryEvent telemetry)
     {
         _db.Entry(row).State = EntityState.Detached;
-        foreach (var entry in _db.ChangeTracker.Entries<TelemetryEvent>().Where(e => e.State == EntityState.Added).ToList())
-        {
-            entry.State = EntityState.Detached;
-        }
+        _db.Entry(telemetry).State = EntityState.Detached;
     }
 
     [LoggerMessage(

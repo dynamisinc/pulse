@@ -84,6 +84,18 @@ public sealed partial class ReleaseApprovalPublishGate : IContentPublishGate
         "Not published: this release is waiting for approval. A staff publish bypasses the approval and is audited.";
 
     /// <summary>
+    /// What a PARTICIPANT reads instead of <see cref="PendingReason"/> (Gate-1 S-7): the participant world never hears of the
+    /// staff bypass. Story 05's publish path swaps it in on any 409 it answers.
+    /// </summary>
+    public const string ParticipantPendingReason = "Not published: this release is waiting for approval.";
+
+    /// <summary>The participant-safe form of a funnel hold reason (only <see cref="PendingReason"/> names staff).</summary>
+    /// <param name="reason">The funnel's reason.</param>
+    /// <returns>The reason a participant may read.</returns>
+    public static string ParticipantSafe(string reason) =>
+        string.Equals(reason, PendingReason, StringComparison.Ordinal) ? ParticipantPendingReason : reason;
+
+    /// <summary>
     /// The hold reason when the org requires approval and no approval covers the release as it is now (none was given, the
     /// content changed after it, or the embargo it carried was cancelled). Worded for the 409 and the runner's <c>lastError</c>.
     /// </summary>

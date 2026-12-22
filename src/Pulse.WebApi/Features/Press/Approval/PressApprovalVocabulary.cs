@@ -51,8 +51,14 @@ public static class PressApprovalVocabulary
     /// <summary>The approval summary status once staff bypassed it.</summary>
     public const string StatusBypassed = "bypassed";
 
-    /// <summary>The approval summary status once an embargo cancel closed it.</summary>
+    /// <summary>The approval summary status once an embargo cancel closed it (and, on participant DTOs, a staff bypass).</summary>
     public const string StatusClosed = "closed";
+
+    /// <summary>
+    /// The participant audit kind a <see cref="KindBypassed"/> row is shown as (Gate-1 S-3): an in-fiction "closed", with no
+    /// actor. Only the staff audit shows <c>bypassed</c> (Q-E5-6 product follow-up).
+    /// </summary>
+    public const string AuditKindClosed = "closed";
 
     /// <summary>The audit note F04 records as <c>payload.gateNote</c> on a staff publish of a pending release (Q-E5-6).</summary>
     public const string ControllerBypassNote = "controller bypass of pending approval";

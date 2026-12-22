@@ -112,7 +112,7 @@ public sealed class PressApprovalEndpointsSqlTests
         var responses = new[]
         {
             await approverB.GetAsync($"/api/press/approvals/{releaseId}"),
-            await approverB.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true }),
+            await approverB.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version }),
             await approverB.PostAsJsonAsync($"/api/press/approvals/{releaseId}/return", new { note = "No." }),
             await approverB.GetAsync($"/api/press/releases/{releaseId}/audit"),
         };

@@ -143,8 +143,12 @@ internal sealed class ApprovalWorld : IDisposable
         return await act(scope.Services.GetRequiredService<PressApprovalService>());
     }
 
-    public Task<PressApprovalResult<PressApprovalDecisionDto>> ApproveAsync(string human, string id, int? version = null) =>
-        WithServiceAsync(s => s.ApproveAsync(human, Guid.Parse(id), new PressApproveRequest { Confirmed = true, Version = version }));
+    /// <summary>Approves, naming <paramref name="version"/>, or the release's current version (what a review would show).</summary>
+    public async Task<PressApprovalResult<PressApprovalDecisionDto>> ApproveAsync(string human, string id, int? version = null)
+    {
+        var reviewed = version ?? (await Press.Funnel.ItemAsync(id)).Version;
+        return await WithServiceAsync(s => s.ApproveAsync(human, Guid.Parse(id), new PressApproveRequest { Confirmed = true, Version = reviewed }));
+    }
 
     public Task<PressApprovalResult<PressApprovalDecisionDto>> ReturnAsync(string human, string id, string? note, int? version = null) =>
         WithServiceAsync(s => s.ReturnAsync(human, Guid.Parse(id), new PressReturnRequest { Note = note, Version = version }));

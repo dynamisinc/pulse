@@ -11,6 +11,7 @@ using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
@@ -838,8 +839,11 @@ public sealed partial class ReleasePublishService
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
                 // The row as it is now, never the (possibly older) tracked instance the funnel acted on (re-review S-1).
+                // Story 06 (Gate-1 S-7): the pending-approval hold reason names the staff bypass; a participant reads the
+                // participant-safe form.
                 var current = await _authors.CurrentAuthorViewAsync(releaseId, cancellationToken);
-                return ReleasePublishResult.Conflict<ReleaseActionResultDto>(current, result.Errors);
+                return ReleasePublishResult.Conflict<ReleaseActionResultDto>(
+                    current, [.. result.Errors.Select(ReleaseApprovalPublishGate.ParticipantSafe)]);
             case ContentPublishOutcome.Invalid:
                 return Invalid([.. result.Errors]);
             case ContentPublishOutcome.NotFound:

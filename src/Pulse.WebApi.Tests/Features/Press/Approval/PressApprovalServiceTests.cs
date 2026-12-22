@@ -136,6 +136,163 @@ public sealed class PressApprovalServiceTests
         (await world.TrailAsync(draft.Id)).Should().HaveCount(2, "a refused decision writes nothing");
     }
 
+    // ---- Gate-1 W-1: an approval names the content it covers ----
+
+    [Fact]
+    public async Task Approve_WithoutAVersion_Is400_AndWritesNothing()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+
+        var result = await world.WithServiceAsync(s => s.ApproveAsync(
+            ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressApproveRequest { Confirmed = true }));
+
+        result.Outcome.Should().Be(PressApprovalOutcome.Invalid);
+        result.Errors.Should().Equal(PressApprovalService.VersionRequiredMessage);
+        (await world.TrailAsync(draft.Id)).Should().ContainSingle("a refused approve records nothing");
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+    }
+
+    [Fact]
+    public async Task Approve_WhenTheContentChangedWhilePending_WithoutAVersionChange_Is409_AndNothingIsPublished()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+
+        // A staff-side change of the pending release that the version does not record (a direct edit or a restore).
+        using (var scope = world.Press.InA())
+        {
+            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            item.Headline = "Shelters CLOSED at three county schools";
+            await scope.Db.SaveChangesAsync();
+        }
+
+        // The approver names the version they see now; the content is still not what the author submitted.
+        var result = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
+
+        result.Outcome.Should().Be(PressApprovalOutcome.Conflict);
+        result.Errors.Should().Equal(PressApprovalService.ContentChangedMessage);
+        (await world.TrailAsync(draft.Id)).Should().ContainSingle("nothing is recorded");
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+        (await world.EventsForAsync(draft.Id)).Should().NotContain(e => e.EventType == ContentTelemetry.PressRelease)
+            .And.NotContain(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved);
+    }
+
+    // ---- Gate-1 S-2: an unreadable intent never falls back to publishing now ----
+
+    [Theory]
+    [InlineData("{\"action\":\"schedule\",\"scenarioTime\":\"not-a-time\",\"crossPost\":false}")]
+    [InlineData("{\"action\":\"schedule\",\"scenarioTime\":null,\"crossPost\":false}")]
+    [InlineData("{\"action\":\"teleport\",\"crossPost\":false}")]
+    [InlineData(null)]
+    public async Task Approve_WhenTheStoredIntentCannotBeRead_Is409_RecordsNothing_AndNeverPublishesNow(string? intentJson)
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await world.DraftAsync();
+        (await world.ScheduleAsync(Author, draft.Id, draft.Version, FunnelHarness.ScenarioStart.AddHours(2))).Outcome
+            .Should().Be(ReleasePublishOutcome.Held);
+        using (var scope = world.Press.InA())
+        {
+            var request = await scope.Db.PressReleaseEvents.SingleAsync(e => e.ContentItemId == Guid.Parse(draft.Id));
+            request.IntentJson = intentJson;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var result = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
+
+        result.Outcome.Should().Be(PressApprovalOutcome.Conflict);
+        result.Errors.Should().Equal(PressApprovalService.IntentUnreadableMessage);
+        (await world.TrailAsync(draft.Id)).Should().ContainSingle("the intent is read before the decision is recorded");
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft, "never published now");
+        (await world.EventsForAsync(draft.Id)).Should().NotContain(e => e.EventType == ContentTelemetry.PressRelease);
+    }
+
+    // ---- Gate-1 W-3: approved, then the publish is refused ----
+
+    [Fact]
+    public async Task Approve_ThenThePublishIsRefused_TheApprovalStands_AndTheAuthorCanPublishWithoutANewApproval()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+        var paused = new TestGate(ContentPublishGateDecision.Hold("Writes are paused."));
+        world.Press.Funnel.Gates.Add(paused);
+
+        var result = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
+
+        result.Outcome.Should().Be(PressApprovalOutcome.Conflict);
+        result.Errors.Should().Equal(PressApprovalService.PublishRefusedMessage, "Writes are paused.");
+        (await world.TrailAsync(draft.Id)).Select(e => e.Kind).Should().Equal(
+            PressApprovalVocabulary.KindApprovalRequested, PressApprovalVocabulary.KindApproved);
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+
+        // The message is true: once the funnel lets it through, the author publishes on the standing approval.
+        world.Press.Funnel.Gates.Remove(paused);
+        var current = await world.AuthorViewAsync(draft.Id);
+        var published = await world.PublishAsync(Author, draft.Id, current.Version);
+        published.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", published.Errors));
+        published.Value!.Release.State.Should().Be(PressVocabulary.StatePublished);
+        (await world.TrailAsync(draft.Id)).Should().HaveCount(2, "no new approval was asked for");
+    }
+
+    [Fact]
+    public async Task Approve_ThenThePublishIsRefused_AfterTheContentChanged_SaysTheApprovalNoLongerCoversIt()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+        var gate = new TestGate(ContentPublishGateDecision.Hold("Writes are paused."))
+        {
+            Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            Release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        world.Press.Funnel.Gates.Add(gate);
+
+        // The decision commits; while the funnel is evaluating, a staff edit changes the content.
+        var approving = world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
+        await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        using (var scope = world.Press.InA())
+        {
+            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            item.Headline = "Shelters open at FOUR county schools";
+            await scope.Db.SaveChangesAsync();
+        }
+
+        gate.Release.SetResult();
+        var result = await approving.WaitAsync(TimeSpan.FromSeconds(10));
+
+        result.Outcome.Should().Be(PressApprovalOutcome.Conflict);
+        result.Errors.Should().Equal(PressApprovalService.PublishRefusedChangedMessage, "Writes are paused.");
+        result.Errors.Should().NotContain(PressApprovalService.PublishRefusedMessage, "the author can NOT publish on this approval");
+    }
+
+    // ---- Gate-1 S-3: the participant world never reads "bypassed" ----
+
+    [Fact]
+    public async Task AStaffBypass_ReadsAsClosed_WithNoActor_OnEveryParticipantView_AndTheStaffAuditKeepsBypassed()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
+        using (var scope = world.Press.InA())
+        {
+            (await scope.Funnel.PublishAsync(Guid.Parse(draft.Id), null, FunnelHarness.Controller)).Outcome
+                .Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        var audit = (await world.WithServiceAsync(s => s.AuthorAuditAsync(OrgMate, Guid.Parse(draft.Id)))).Value!;
+        audit.Select(e => e.Kind).Should().Equal(PressApprovalVocabulary.KindApprovalRequested, PressApprovalVocabulary.AuditKindClosed);
+        audit[1].By.Should().BeNull("no staff actor is shown in the fiction");
+        ApprovalWorld.Json(audit).Should().NotContain("bypass").And.NotContain(FunnelHarness.Controller.ActingHumanId!);
+
+        var detail = (await world.DetailAsync(ApprovalWorld.Approver, draft.Id)).Value!;
+        detail.Approval.ApprovalId.Should().Be(approvalId);
+        detail.Approval.Status.Should().Be(PressApprovalVocabulary.StatusClosed);
+        ApprovalWorld.Json(detail).Should().NotContain("bypass");
+
+        var staff = (await world.WithServiceAsync(s => s.StaffAuditAsync(Guid.Parse(draft.Id)))).Value!;
+        staff.Select(e => e.Kind).Should().Equal(PressApprovalVocabulary.KindApprovalRequested, PressApprovalVocabulary.KindBypassed);
+        staff[1].ActingHumanId.Should().Be(FunnelHarness.Controller.ActingHumanId);
+    }
+
     // ---- self-approval (AC: sole-approver flag) ----
 
     [Fact]

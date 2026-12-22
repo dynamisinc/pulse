@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Approval;
@@ -316,6 +317,77 @@ public sealed class ReleaseApprovalHoldTests
 
         (await world.TrailAsync(draft.Id)).Select(e => e.Kind).Should().Equal(PressApprovalVocabulary.KindApprovalRequested);
         (await world.Press.Funnel.EventsAsync()).Should().HaveCount(eventsBefore);
+    }
+
+    [Fact]
+    public async Task TheBypassObserver_WritesNothing_WhenAnApproverDecidedAfterTheGateLooked()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (decided, approvalId) = await world.SubmittedAsync();
+        var control = await world.DraftAsync("Second release");
+        (await world.PublishAsync(Author, control.Id, control.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+        var staffPublish = new PublishContext
+        {
+            Action = PublishContext.Publish, Origin = ChannelVocabulary.OriginController, ActingHumanId = "human-ctl",
+        };
+
+        using var scope = world.Press.InA();
+        var gate = scope.Services.GetRequiredService<ReleaseApprovalPublishGate>();
+        var observer = scope.Services.GetServices<IContentPublishedObserver>().OfType<ReleaseApprovalBypassObserver>().Single();
+        var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(decided.Id));
+        var controlItem = await scope.Db.ContentItems.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(control.Id));
+        (await gate.EvaluateAsync(item, staffPublish)).Allowed.Should().BeTrue();
+        (await gate.EvaluateAsync(controlItem, staffPublish)).Allowed.Should().BeTrue();
+
+        // After the gate looked, an approver approves the first release (committed in another unit of work).
+        var request = (await world.TrailAsync(decided.Id)).Single();
+        using (var other = world.Press.InA())
+        {
+            other.Db.PressReleaseEvents.Add(new PressReleaseEvent
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = world.ExerciseId,
+                ContentItemId = request.ContentItemId,
+                ApprovalId = Guid.Parse(approvalId),
+                Sequence = request.Sequence + 1,
+                Kind = PressApprovalVocabulary.KindApproved,
+                OrgPersonaId = request.OrgPersonaId,
+                ActingHumanId = ApprovalWorld.Approver,
+                ActorKind = PressApprovalVocabulary.ActorParticipant,
+                ScenarioTime = request.ScenarioTime,
+                WallClock = request.WallClock,
+                RequestedByHumanId = Author,
+                ReleaseVersion = request.ReleaseVersion,
+            });
+            await other.Db.SaveChangesAsync();
+        }
+
+        await observer.OnPublishedAsync(item);
+        await observer.OnPublishedAsync(controlItem);
+
+        (await world.TrailAsync(decided.Id)).Select(e => e.Kind).Should().Equal(
+            [PressApprovalVocabulary.KindApprovalRequested, PressApprovalVocabulary.KindApproved],
+            "the approval is no longer the pending one, so there is nothing to close");
+        (await world.TrailAsync(control.Id)).Select(e => e.Kind).Should().Equal(
+            [PressApprovalVocabulary.KindApprovalRequested, PressApprovalVocabulary.KindBypassed],
+            "control: with no decision in between, the same observer closes the approval");
+    }
+
+    // ---- Gate-1 S-7: the staff-worded hold reason never reaches a participant ----
+
+    [Fact]
+    public async Task AParticipant409_CarriesTheParticipantSafePendingReason_NeverTheStaffWording()
+    {
+        using var world = await ApprovalWorld.CreateAsync(enabled: false);
+        var draft = await world.DraftAsync();
+
+        // A funnel hold carrying the staff-worded reason while the release is NOT pending at re-read (the 409 fallback).
+        world.Press.Funnel.Gates.Add(new TestGate(ContentPublishGateDecision.Hold(ReleaseApprovalPublishGate.PendingReason)));
+        var result = await world.PublishAsync(Author, draft.Id, draft.Version);
+
+        result.Outcome.Should().Be(ReleasePublishOutcome.Conflict);
+        result.Errors.Should().Equal(ReleaseApprovalPublishGate.ParticipantPendingReason);
+        string.Join(" ", result.Errors).Should().NotContainEquivalentOf("staff").And.NotContainEquivalentOf("bypass");
     }
 
     [Fact]

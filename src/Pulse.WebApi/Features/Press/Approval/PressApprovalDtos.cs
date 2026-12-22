@@ -56,7 +56,10 @@ public sealed record PressApprovalSummaryDto
     [JsonPropertyName("headline")]
     public required string Headline { get; init; }
 
-    /// <summary><c>pending</c>, <c>approved</c>, <c>returned</c>, <c>bypassed</c> or <c>closed</c>.</summary>
+    /// <summary>
+    /// <c>pending</c>, <c>approved</c>, <c>returned</c> or <c>closed</c>. A staff bypass reads <c>closed</c> here: the
+    /// participant world never sees the staff machinery (Gate-1 S-3); only the staff audit says <c>bypassed</c>.
+    /// </summary>
     [JsonPropertyName("status")]
     public required string Status { get; init; }
 
@@ -215,7 +218,10 @@ public sealed record PressDiffRunDto
     [JsonPropertyName("op")]
     public required string Op { get; init; }
 
-    /// <summary>The run's plain text.</summary>
+    /// <summary>
+    /// The run's PLAIN text (markup stripped server-side). Render it as text, never as HTML (NFR-004): a run can hold any
+    /// characters the author typed, including angle brackets.
+    /// </summary>
     [JsonPropertyName("text")]
     public required string Text { get; init; }
 }
@@ -227,7 +233,7 @@ public sealed record PressDiffBaselineDto
     [JsonPropertyName("approvalId")]
     public required string ApprovalId { get; init; }
 
-    /// <summary>How it ended (<c>approved</c>, <c>returned</c>, <c>bypassed</c>, <c>closed</c>).</summary>
+    /// <summary>How it ended (<c>approved</c>, <c>returned</c> or <c>closed</c>; a staff bypass reads <c>closed</c>).</summary>
     [JsonPropertyName("outcome")]
     public required string Outcome { get; init; }
 
@@ -278,11 +284,15 @@ public sealed record PressReleaseAuditEntryDto
     [JsonPropertyName("id")]
     public required string Id { get; init; }
 
-    /// <summary>The row kind (<see cref="PressApprovalVocabulary.Kinds"/>).</summary>
+    /// <summary>
+    /// The row kind: <c>approval_requested</c>, <c>approved</c>, <c>returned</c>, <c>embargo_cancelled</c>, or <c>closed</c>
+    /// for a staff bypass (<see cref="PressApprovalVocabulary.AuditKindClosed"/>; Gate-1 S-3, Q-E5-6). The participant world
+    /// never reads <c>bypassed</c>; the staff audit keeps it.
+    /// </summary>
     [JsonPropertyName("kind")]
     public required string Kind { get; init; }
 
-    /// <summary>Who, or null when the name is unknown (a staff bypass shows as <c>Exercise control</c>).</summary>
+    /// <summary>Who, or null when the name is unknown. Always null on a <c>closed</c> row (no staff actor is shown).</summary>
     [JsonPropertyName("by")]
     public PressPersonRefDto? By { get; init; }
 
@@ -326,7 +336,10 @@ public sealed record PressApproveRequest
     [JsonPropertyName("confirmed")]
     public bool? Confirmed { get; init; }
 
-    /// <summary>Optional: the release version the approver reviewed; when sent and stale, 409.</summary>
+    /// <summary>
+    /// REQUIRED: the release version the approver reviewed (the detail's <c>release.version</c>). Missing is a 400; stale is a
+    /// 409. An approval always names the content it covers (Gate-1 W-1).
+    /// </summary>
     [JsonPropertyName("version")]
     public int? Version { get; init; }
 }

@@ -25,9 +25,10 @@ using Pulse.WebApi.Features.Press.Publishing;
 /// <para>
 /// <b>Approve</b> records the decision (one <c>approved</c> row + one <c>press_approval_approved</c>, committed together),
 /// then applies the author's confirmed intent AS THE AUTHOR through story 05's publish path: publish now with the cross-post
-/// asked for, or embargo until the confirmed time (publish now, <c>embargoLapsed</c>, when that time has passed). If the
-/// funnel then refuses (a disabled outlet, a frozen world), the approval STANDS and the release stays a draft the author can
-/// publish without a new approval while its content is unchanged; the approver gets a 409 saying so.
+/// asked for, or embargo until the confirmed time (publish now, <c>embargoLapsed</c>, when that time has passed). The approver
+/// must name the version they reviewed, and the content must still be what was submitted (Gate-1 W-1); an unreadable intent is
+/// refused before anything is recorded (S-2). If the funnel then refuses (a disabled outlet, a frozen world), the approval
+/// STANDS; the 409 says the author can publish without a new approval only when that is true (W-3).
 /// </para>
 /// <para>
 /// <b>Return</b> records one <c>returned</c> row with the sanitized note + one <c>press_approval_returned</c>. Neither a hold
@@ -58,15 +59,42 @@ public sealed partial class PressApprovalService
     /// <summary>The 409 when the release is no longer waiting for approval.</summary>
     public const string NotPendingMessage = "This release is no longer waiting for approval.";
 
+    /// <summary>The 400 when an approve does not name the version the approver reviewed (Gate-1 W-1).</summary>
+    public const string VersionRequiredMessage = "Send the version of the release you reviewed.";
+
     /// <summary>The 409 when the version sent is stale.</summary>
     public const string StaleVersionMessage = "This release has changed since you opened it. Reload it and try again.";
+
+    /// <summary>
+    /// The 409 when the content is no longer what the author submitted (an edit or restore while pending that kept the version;
+    /// Gate-1 W-1). Approving it would publish content nobody submitted.
+    /// </summary>
+    public const string ContentChangedMessage =
+        "This release has changed since it was submitted for approval. Return it to the author so they can submit it again.";
+
+    /// <summary>
+    /// The 409 when the request's stored timing cannot be read (Gate-1 S-2): approving it must never fall back to publishing
+    /// now. Nothing is recorded.
+    /// </summary>
+    public const string IntentUnreadableMessage =
+        "This request's publishing time cannot be read, so it cannot be approved. Return it to the author so they can submit it again.";
 
     /// <summary>The 403 when the submitter tries to approve their own release.</summary>
     public const string SelfApprovalMessage = "You submitted this release, so another approver must approve it.";
 
-    /// <summary>Prefixes the funnel's reasons when the approval committed but the publish was refused.</summary>
+    /// <summary>
+    /// Prefixes the funnel's reasons when the approval committed but the publish was refused, and the approval still covers the
+    /// release as it is now (still a draft, content unchanged, no later trail row).
+    /// </summary>
     public const string PublishRefusedMessage =
         "The release was approved, but it could not be published. The author can publish it without a new approval:";
+
+    /// <summary>
+    /// Prefixes the funnel's reasons when the approval committed but the publish was refused and the approval no longer covers
+    /// the release (its content changed, it left draft, or a later row closed the approval) (Gate-1 W-3).
+    /// </summary>
+    public const string PublishRefusedChangedMessage =
+        "The release was approved, but it could not be published, and it changed afterwards, so the approval no longer covers it:";
 
     private const int NoticeCandidateCap = 200;
 
@@ -306,6 +334,11 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, ConfirmRequiredMessage);
         }
 
+        if (request.Version is null)
+        {
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, VersionRequiredMessage);
+        }
+
         if (WhyNotActionable(routed, request.Version) is { } refusal)
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
@@ -317,12 +350,29 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Forbidden, SelfApprovalMessage);
         }
 
-        var time = await _clock.NowAsync(exerciseId, cancellationToken);
+        // Gate-1 W-1: the approval covers exactly what was submitted. A change the version did not record (a staff edit or a
+        // restore while pending) is refused; nothing is written.
         var snapshot = await ReleaseContentSnapshot.BuildAsync(_db, item, cancellationToken);
+        var fingerprint = ReleaseContentSnapshot.Fingerprint(snapshot);
+        if (pending.SnapshotJson is null
+            || !string.Equals(fingerprint, ReleaseContentSnapshot.Fingerprint(pending.SnapshotJson), StringComparison.Ordinal))
+        {
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, ContentChangedMessage);
+        }
+
+        // Gate-1 S-2: the author's confirmed intent is read BEFORE anything is recorded. An unreadable intent (or a schedule
+        // whose time does not parse) is refused; it never falls back to publishing now.
+        if (!TryReadIntent(pending, out var embargo, out var crossPost))
+        {
+            LogIntentUnreadable(item.Id, pending.Id);
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, IntentUnreadableMessage);
+        }
+
+        var time = await _clock.NowAsync(exerciseId, cancellationToken);
         var row = DecisionRow(pending, item, PressApprovalVocabulary.KindApproved, humanId, identity, time);
         row.Sequence = await _trail.NextSequenceAsync(item.Id, cancellationToken);
         row.SnapshotJson = snapshot;
-        row.Fingerprint = ReleaseContentSnapshot.Fingerprint(snapshot);
+        row.Fingerprint = fingerprint;
         var facts = new PressApprovalFacts(pending.Id, LatencySeconds(pending, time), ApproverHumanId: humanId);
         if (!await CommitDecisionAsync(row, ChannelTelemetryEventTypes.PressApprovalApproved, facts, humanId, time, cancellationToken))
         {
@@ -330,18 +380,14 @@ public sealed partial class PressApprovalService
         }
 
         // The decision has committed. Now the author's confirmed intent, as the author (participant origin).
-        var intent = PressApprovalJson.Read<StoredIntent>(pending.IntentJson);
-        var embargo = intent is { Action: ReleaseApprovalIntent.ActionSchedule } && TryParseInstant(intent.ScenarioTime, out var at)
-            ? at
-            : (DateTimeOffset?)null;
-        var crossPost = intent is { CrossPost: true } ? new ReleaseCrossPostRequest { Text = intent.CrossPostText } : null;
         var (applied, lapsed) = await _publisher.ApplyApprovedAsync(
             Requester(pending), item.Id, item.Version, embargo, crossPost, cancellationToken);
         if (applied.Outcome != ReleasePublishOutcome.Ok || applied.Value is not { } done)
         {
             LogApplyRefused(item.Id, pending.Id, applied.Outcome);
             var outcome = applied.Outcome == ReleasePublishOutcome.Invalid ? PressApprovalOutcome.Invalid : PressApprovalOutcome.Conflict;
-            return PressApprovalResult.Refused<PressApprovalDecisionDto>(outcome, [PublishRefusedMessage, .. applied.Errors]);
+            var prefix = await ApprovalStillCoversAsync(row, cancellationToken) ? PublishRefusedMessage : PublishRefusedChangedMessage;
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(outcome, [prefix, .. applied.Errors]);
         }
 
         return PressApprovalResult.Ok(new PressApprovalDecisionDto
@@ -540,6 +586,34 @@ public sealed partial class PressApprovalService
             : null,
     };
 
+    /// <summary>
+    /// Reads a request's stored intent into what approve applies: the embargo (a schedule's time) and the cross-post. False
+    /// when the intent is missing, names an unknown action, or is a schedule whose time does not parse (fail closed).
+    /// </summary>
+    private static bool TryReadIntent(PressReleaseEvent pending, out DateTimeOffset? embargo, out ReleaseCrossPostRequest? crossPost)
+    {
+        embargo = null;
+        crossPost = null;
+        var intent = PressApprovalJson.Read<StoredIntent>(pending.IntentJson);
+        switch (intent?.Action)
+        {
+            case ReleaseApprovalIntent.ActionPublish:
+                break;
+            case ReleaseApprovalIntent.ActionSchedule when TryParseInstant(intent.ScenarioTime, out var at):
+                embargo = at;
+                break;
+            default:
+                return false;
+        }
+
+        crossPost = intent.CrossPost ? new ReleaseCrossPostRequest { Text = intent.CrossPostText } : null;
+        return true;
+    }
+
+    /// <summary>The participant-facing approval status: a staff bypass reads <c>closed</c> (Gate-1 S-3).</summary>
+    private static string ParticipantStatus(string status) =>
+        status == PressApprovalVocabulary.StatusBypassed ? PressApprovalVocabulary.StatusClosed : status;
+
     private static bool TryParseInstant(string? value, out DateTimeOffset instant)
     {
         instant = default;
@@ -567,7 +641,7 @@ public sealed partial class PressApprovalService
             OrgPersonaId = request.OrgPersonaId.ToString(),
             OrgName = orgNames.GetValueOrDefault(item.Id) ?? string.Empty,
             Headline = item.Headline,
-            Status = status,
+            Status = ParticipantStatus(status),
             RequestedBy = Person(names, Requester(request)),
             RequestedScenarioTime = PressApprovalJson.Iso(request.RequestedScenarioTime ?? request.ScenarioTime),
             Timing = Timing(intent),
@@ -577,11 +651,15 @@ public sealed partial class PressApprovalService
         };
     }
 
+    /// <summary>
+    /// One participant audit row. A staff bypass is shown as an in-fiction <c>closed</c> with no actor (Gate-1 S-3): the
+    /// participant world never reads the staff machinery; the staff audit keeps <c>bypassed</c> and who did it.
+    /// </summary>
     private static PressReleaseAuditEntryDto AuditEntry(PressReleaseEvent e, IReadOnlyDictionary<string, string> names) => new()
     {
         Id = e.Id.ToString(),
-        Kind = e.Kind,
-        By = Person(names, e.ActingHumanId),
+        Kind = e.Kind == PressApprovalVocabulary.KindBypassed ? PressApprovalVocabulary.AuditKindClosed : e.Kind,
+        By = e.Kind == PressApprovalVocabulary.KindBypassed ? null : Person(names, e.ActingHumanId),
         ScenarioTime = PressApprovalJson.Iso(e.ScenarioTime),
         Note = e.Kind == PressApprovalVocabulary.KindReturned ? e.Note : null,
         Timing = e.Kind == PressApprovalVocabulary.KindApprovalRequested ? Timing(PressApprovalJson.Read<StoredIntent>(e.IntentJson)) : null,
@@ -733,7 +811,7 @@ public sealed partial class PressApprovalService
             ApprovalId = baseline.Id.ToString(),
             Outcome = StatusOf(baseline, trail) is var outcome && outcome == PressApprovalVocabulary.StatusPending
                 ? PressApprovalVocabulary.StatusClosed
-                : outcome,
+                : ParticipantStatus(outcome),
             ScenarioTime = PressApprovalJson.Iso(baseline.RequestedScenarioTime ?? baseline.ScenarioTime),
         });
     }
@@ -774,6 +852,28 @@ public sealed partial class PressApprovalService
         return true;
     }
 
+    /// <summary>
+    /// Whether the just-committed approval still covers the release as it is in the store now (Gate-1 W-3): it is still the
+    /// release's latest trail row, the release is still a draft, and its content fingerprint is the approved one. Only then can
+    /// the author publish without a new approval.
+    /// </summary>
+    private async Task<bool> ApprovalStillCoversAsync(PressReleaseEvent approved, CancellationToken cancellationToken)
+    {
+        var latest = await _trail.LatestAsync(approved.ContentItemId, cancellationToken);
+        if (latest?.Id != approved.Id)
+        {
+            return false;
+        }
+
+        var current = await _db.ContentItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == approved.ContentItemId && i.Kind == ChannelVocabulary.KindRelease, cancellationToken);
+        return current is not null
+            && string.Equals(current.Status, ChannelVocabulary.StatusDraft, StringComparison.Ordinal)
+            && string.Equals(
+                approved.Fingerprint, await ReleaseContentSnapshot.FingerprintAsync(_db, current, cancellationToken), StringComparison.Ordinal);
+    }
+
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
@@ -785,6 +885,12 @@ public sealed partial class PressApprovalService
         Level = LogLevel.Information,
         Message = "A {Kind} decision on release {ReleaseId} lost a race to another decision; it was not recorded.")]
     private partial void LogDecisionRace(Guid releaseId, string kind);
+
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Warning,
+        Message = "Approval request {ApprovalId} of release {ReleaseId} carries an intent that cannot be read; the approve was refused.")]
+    private partial void LogIntentUnreadable(Guid releaseId, Guid approvalId);
 
     /// <summary>A release's latest request the caller is routed for, with what the routes need.</summary>
     private sealed record RoutedRequest(
