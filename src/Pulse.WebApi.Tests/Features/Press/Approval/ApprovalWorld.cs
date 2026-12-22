@@ -8,7 +8,10 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Scheduling;
+using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
@@ -169,6 +172,16 @@ internal sealed class ApprovalWorld : IDisposable
 
     public async Task<List<TelemetryEvent>> EventsForAsync(string id) =>
         (await Press.Funnel.EventsAsync()).Where(e => e.Target?.EntityId == id).ToList();
+
+    /// <summary>The F05 runner over this world's harness (story 05's ReleaseScheduledRunnerTests pattern).</summary>
+    public ContentScheduleRunner Runner() => new(
+        Press.Funnel.ScopeFactory,
+        new PauseTierRegistry(Press.Funnel.Clock, new NullPauseOverlayPublisher(), NullLogger<PauseTierRegistry>.Instance),
+        Press.Funnel.Clock,
+        Press.Funnel.Time,
+        new ContentScheduleSignal(),
+        new ContentScheduleRunnerOptions(),
+        NullLogger<ContentScheduleRunner>.Instance);
 
     public static string Iso(DateTimeOffset value) => value.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
 

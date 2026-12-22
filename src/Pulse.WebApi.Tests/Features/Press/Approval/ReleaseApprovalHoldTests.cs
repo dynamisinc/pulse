@@ -232,25 +232,14 @@ public sealed class ReleaseApprovalHoldTests
             .Should().Be(ReleasePublishOutcome.Ok);
         await world.RouteAsync(new PressApproverRouteDto { PersonaId = world.Counsel.ToString() });
 
-        // What the F05 runner does at the embargo time: publish as the participant who scheduled.
-        using (var scope = world.Press.InA())
-        {
-            var result = await scope.Funnel.PublishAsync(
-                Guid.Parse(draft.Id), null, new ContentCaller { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = Author });
-            result.Outcome.Should().Be(ContentPublishOutcome.Held);
-            result.Errors.Should().Contain(ReleaseApprovalPublishGate.ApprovalRequiredReason);
-        }
+        // One F05 runner tick at the embargo time: the publish-time approval gate refuses it, the runner returns it to draft.
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 90);
+        await world.Runner().RunTickAsync();
 
-        // The runner then returns the item to draft with a staff-only lastError; the author view never carries it.
-        using (var scope = world.Press.InA())
-        {
-            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
-            item.Status = ChannelVocabulary.StatusDraft;
-            item.ScheduledScenarioTime = null;
-            item.LastError = ReleaseApprovalPublishGate.ApprovalRequiredReason;
-            item.Version++;
-            await scope.Db.SaveChangesAsync();
-        }
+        var item = await world.Press.Funnel.ItemAsync(draft.Id);
+        item.Status.Should().Be(ChannelVocabulary.StatusDraft);
+        item.LastError.Should().Contain(ReleaseApprovalPublishGate.ApprovalRequiredReason, "staff read why it did not go out");
+        (await world.EventsForAsync(draft.Id)).Should().NotContain(e => e.EventType == ContentTelemetry.PressRelease);
 
         var view = await world.AuthorViewAsync(draft.Id);
         view.State.Should().Be(PressVocabulary.StateDraft, "no approval is open; re-publishing asks for one");

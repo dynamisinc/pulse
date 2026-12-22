@@ -69,6 +69,11 @@ public sealed class ParticipantWriteRouteCoverageTests
         "/api/content-items",
         "/api/portal/resources",
 
+        // Press-room story 06: the approval settings (PressStaffFilter, controller only; a participant session is 403). Only
+        // the settings route: approve / return are participant writes and carry the marker. Deliberately /api/press/settings,
+        // not /api/press, so every press participant write is still swept.
+        "/api/press/settings",
+
         // Operator bootstrap / seeding (ops-key gated).
         "/api/ops",
 

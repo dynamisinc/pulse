@@ -84,13 +84,10 @@ public sealed class PressApprovalServiceTests
         var set = (await world.EventsForAsync(draft.Id)).Should().ContainSingle(e => e.EventType == ChannelTelemetryEventTypes.PressEmbargoSet).Subject;
         set.Actor.ActingHumanId.Should().Be(Author);
 
-        // What the F05 runner does at the embargo time: publish as the participant who scheduled.
-        using (var scope = world.Press.InA())
-        {
-            (await scope.Funnel.PublishAsync(
-                Guid.Parse(draft.Id), null, new ContentCaller { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = Author }))
-                .Outcome.Should().Be(ContentPublishOutcome.Ok, "the approval stands for this exact content");
-        }
+        // One F05 runner tick at the embargo time publishes it as the author, on the standing approval.
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 150);
+        (await world.Runner().RunTickAsync()).Should().Be(1);
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
 
         var payload = JsonNode.Parse((await world.EventsForAsync(draft.Id)).Single(e => e.EventType == ContentTelemetry.PressRelease).Payload!)!;
         payload["approvalRequired"]!.GetValue<bool>().Should().BeTrue();
@@ -382,17 +379,19 @@ public sealed class PressApprovalServiceTests
         // A staff edit of the scheduled release changes the content the approval covered.
         using (var scope = world.Press.InA())
         {
-            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
-            item.Headline = "Shelters open at FOUR county schools";
+            var edited = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            edited.Headline = "Shelters open at FOUR county schools";
             await scope.Db.SaveChangesAsync();
         }
 
-        using (var scope = world.Press.InA())
-        {
-            var runner = await scope.Funnel.PublishAsync(
-                Guid.Parse(draft.Id), null, new ContentCaller { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = Author });
-            runner.Outcome.Should().Be(ContentPublishOutcome.Held, "the approval covered other content");
-        }
+        // One F05 runner tick at the embargo time: the approval no longer covers the content, so it is refused.
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 150);
+        await world.Runner().RunTickAsync();
+
+        var item = await world.Press.Funnel.ItemAsync(draft.Id);
+        item.Status.Should().Be(ChannelVocabulary.StatusDraft, "the runner returns a refused release to draft");
+        item.LastError.Should().Contain(ReleaseApprovalPublishGate.ApprovalRequiredReason);
+        (await world.AuthorViewAsync(draft.Id)).State.Should().Be(PressVocabulary.StateDraft);
     }
 
     // ---- the author org's audit ----

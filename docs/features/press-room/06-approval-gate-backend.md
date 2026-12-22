@@ -122,6 +122,11 @@ one). `lastError` is never on the author DTO. The gate is side-effect free; it r
 - **gateNote (W-2):** a participant publish never carries a note from this gate; only a staff publish of a pending release gets
   `content_published.payload.gateNote`. No PC-5 key needed.
 
+**Route sweeps.** `RoleMatrixTests` gains three rows (approve / return `ParticipantSim`, `PUT /api/press/settings` `ControllerOnly`;
+Docker-run in CI), and `ParticipantWriteRouteCoverageTests` exempts exactly `/api/press/settings` (a staff write, not participant
+fiction; approve / return carry `RefuseWhenWritesPaused()`). The revoked-approval and scheduled-approval tests drive one real F05
+`ContentScheduleRunner` tick (story 05's `ReleaseScheduledRunnerTests` pattern).
+
 **Registration.** `AddPressApproval()` is called by one line at the top of `AddPress()`; `MapPressApproval()` by one line in `MapPress()`.
 No `Program.cs` change.
 
