@@ -12,8 +12,9 @@
  * a release is checked or authoritative). Hidden entirely when there is nothing
  * to show; `ModuleFrame` shows "See all" only while `press` is enabled.
  *
- * FOCUS. Only keyboard focus (`:focus-visible`) holds the list. A focused row
- * that is removed hands focus on (`rehomeFocus`), so it never drops to the body.
+ * FOCUS. Only keyboard focus (`:focus-visible`) holds the list, and only it is
+ * handed on (`rehomeFocus`) when the focused row, or the whole module with "See
+ * all" focused, is removed. Moving a mouse user's focus could scroll the page.
  *
  * World: participant. CSS module over the portal skin variables; no COBRA, no MUI.
  */
@@ -44,21 +45,27 @@ function isFocusVisible(element: Element): boolean {
   }
 }
 
+interface Focused {
+  /** The focused row's release id; null elsewhere in the module ("See all", the heading). */
+  readonly row: string | null
+  readonly visible: boolean
+}
+
 /**
- * The focused row left the list: focus the next row, else the previous, else the module
- * heading; if the whole module hid, the next focusable element after it.
+ * The focused element left: focus the next row, else the previous, else the module heading;
+ * if the whole module hid, the next focusable element after it. `root` holds only this module.
  */
-function rehomeFocus(anchor: HTMLElement, lost: string, before: readonly string[]) {
-  const section = anchor.previousElementSibling
+function rehomeFocus(root: HTMLElement, lost: string | null, before: readonly string[]) {
+  const section = root.querySelector('section')
   if (section === null) {
     const next = Array.from(document.querySelectorAll<HTMLElement>(FOCUSABLE)).find(element =>
-      (anchor.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      (root.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
       && element.closest('[hidden]') === null)
     next?.focus()
     return
   }
-  const at = before.indexOf(lost)
-  for (const id of [...before.slice(at + 1), ...before.slice(0, at).reverse()]) {
+  const at = lost === null ? -1 : before.indexOf(lost)
+  for (const id of [...before.slice(at + 1), ...before.slice(0, Math.max(at, 0)).reverse()]) {
     const link = Array.from(section.querySelectorAll<HTMLElement>('[data-release-id]'))
       .find(row => row.dataset.releaseId === id)
       ?.querySelector('a')
@@ -75,8 +82,8 @@ function rehomeFocus(anchor: HTMLElement, lost: string, before: readonly string[
 export function PressLatestModule({ moduleId, stream }: PressLatestModuleProps) {
   const { status, releases, arrivals, setHeld } = usePressLatest({ stream })
   // Stays in the DOM when the frame hides, to say where the module was.
-  const anchorRef = useRef<HTMLSpanElement>(null)
-  const focusedRef = useRef<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const focusedRef = useRef<Focused | null>(null)
   const shownRef = useRef<readonly string[]>([])
 
   // A removed row (or an unmounted list) sends no blur: release the hold and rehome focus.
@@ -85,30 +92,38 @@ export function PressLatestModule({ moduleId, stream }: PressLatestModuleProps) 
     const shown = releases.map(release => release.id)
     shownRef.current = shown
     if (shown.length === 0) setHeld('pointer', false)
-    const lost = focusedRef.current
-    if (lost === null || shown.includes(lost)) return
+    const focused = focusedRef.current
+    const root = rootRef.current
+    if (focused === null || root === null) return
+    const gone = focused.row === null
+      ? root.querySelector('section') === null
+      : !shown.includes(focused.row)
+    if (!gone) return
     focusedRef.current = null
     setHeld('focus', false)
     const active = document.activeElement
-    if (anchorRef.current && (active === null || active === document.body)) {
-      rehomeFocus(anchorRef.current, lost, before)
+    if (focused.visible && (active === null || active === document.body)) {
+      rehomeFocus(root, focused.row, before)
     }
-  }, [releases, setHeld])
+  }, [releases, status, setHeld])
 
-  const onFocus = (event: FocusEvent<HTMLUListElement>) => {
-    const row = event.target.closest<HTMLElement>('[data-release-id]')
-    focusedRef.current = row?.dataset.releaseId ?? null
-    setHeld('focus', isFocusVisible(event.target))
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const row = event.target.closest<HTMLElement>('[data-release-id]')?.dataset.releaseId ?? null
+    const visible = isFocusVisible(event.target)
+    focusedRef.current = { row, visible }
+    setHeld('focus', row !== null && visible)
   }
 
-  const onBlur = (event: FocusEvent<HTMLUListElement>) => {
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    // The window lost focus: the element keeps it, and will have it on return.
+    if (document.activeElement === event.target) return
     if (event.currentTarget.contains(event.relatedTarget)) return
     focusedRef.current = null
     setHeld('focus', false)
   }
 
   return (
-    <>
+    <div ref={rootRef} className={styles.root} onFocus={onFocus} onBlur={onBlur}>
       <ModuleFrame
         moduleId={moduleId}
         title={PRESS_LATEST_TITLE}
@@ -120,8 +135,6 @@ export function PressLatestModule({ moduleId, stream }: PressLatestModuleProps) 
           role="list"
           onPointerEnter={() => setHeld('pointer', true)}
           onPointerLeave={() => setHeld('pointer', false)}
-          onFocus={onFocus}
-          onBlur={onBlur}
         >
           {releases.map(release => (
             <li
@@ -153,7 +166,6 @@ export function PressLatestModule({ moduleId, stream }: PressLatestModuleProps) 
           ))}
         </ul>
       </ModuleFrame>
-      <span ref={anchorRef} hidden />
-    </>
+    </div>
   )
 }

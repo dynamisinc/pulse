@@ -24,13 +24,19 @@
  * `arrivals` is a running count of published releases actually shown, for the
  * frame's polite region (which speaks at most once per 5 s). One that is not
  * among the five on the first ready render after its frame is never counted;
- * one held back is counted when the hold ends.
+ * one held back is counted when the hold ends. A publish for a row already
+ * shown (a duplicate or late frame) is ignored until that row is retracted.
+ *
+ * ORDER INVARIANT: two stream subscriptions, one each side of `useContentList`,
+ * flushed in declaration order. The first runs before the list has the frame, so
+ * it can tell an already-shown row from a new one (and applies retractions); the
+ * second runs after, so a new row is in the list when it is judged.
  *
  * The exercise is the session's: it only keys the frame scheduler, and never
  * goes into a request (XC-001). World: participant. No UI.
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   useChannelStream,
   useContentList,
@@ -95,24 +101,43 @@ export function usePressLatest(options: UsePressLatestOptions = {}): PressLatest
   // As `useContentList` does: a frame queued under one exercise is never flushed into another.
   const scheduleFrame = useExerciseBoundFrames(exerciseId, stream?.scheduleFrame)
 
-  const list = useContentList({ channelId: 'press', limit: PRESS_LATEST_LIMIT }, { stream })
-  const ready = list.status === 'ready'
+  // Every row shown so far (until retracted), and publishes of rows that were not among them.
+  const shownRef = useRef(new Set<string>())
+  const freshRef = useRef(new Set<string>())
 
-  // Subscribed AFTER `useContentList`, so a published row is already in the list when this
-  // hook first judges whether it is shown.
+  // BEFORE `useContentList` (see the order invariant above).
   useChannelStream({
     channelId: 'press',
     ...stream,
     scheduleFrame,
     onRetracted: frame => {
+      shownRef.current.delete(frame.id)
+      freshRef.current.delete(frame.id)
       setSnapshot(ids => ids && ids.filter(id => id !== frame.id))
       setArrivals(a => ({ ...a, waiting: without(a.waiting, [frame.id]) }))
     },
-    onPublished: item => setArrivals(a => ({ ...a, waiting: withId(a.waiting, item.id) })),
+    onPublished: item => {
+      if (!shownRef.current.has(item.id)) freshRef.current.add(item.id)
+    },
     onResync: () => {
+      freshRef.current.clear()
       setSnapshot(null)
       setHolds(NO_HOLDS)
       setArrivals(a => ({ ...a, waiting: NO_IDS }))
+    },
+  })
+
+  const list = useContentList({ channelId: 'press', limit: PRESS_LATEST_LIMIT }, { stream })
+  const ready = list.status === 'ready'
+
+  // AFTER `useContentList`.
+  useChannelStream({
+    channelId: 'press',
+    ...stream,
+    scheduleFrame,
+    onPublished: item => {
+      if (!freshRef.current.delete(item.id)) return
+      setArrivals(a => ({ ...a, waiting: withId(a.waiting, item.id) }))
     },
   })
 
@@ -146,6 +171,10 @@ export function usePressLatest(options: UsePressLatestOptions = {}): PressLatest
       }
     }
   }
+
+  useLayoutEffect(() => {
+    for (const row of releases) shownRef.current.add(row.id)
+  }, [releases])
 
   const setHeld = useCallback((source: PressHoldSource, held: boolean) => {
     setHolds(current => (current[source] === held ? current : { ...current, [source]: held }))

@@ -11,6 +11,7 @@ import { HubConnectionState } from '@/core/realtime/connection'
 import { api } from '@/core/services/api'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import type { ChannelContentSummaryDto, ChannelId } from '@/features/channels'
+import type { PortalModuleId } from '../../contract'
 import {
   FakeConnection,
   retractedFrame,
@@ -346,8 +347,10 @@ describe('Press latest: live', () => {
     render()
     await ready()
     act(() => connection.emit('ContentPublished', later()))
+    // One subscriber at a time, with a render after each.
     await act(async () => frames.tickOne())
-    await act(async () => frames.tick())
+    await act(async () => frames.tickOne())
+    await act(async () => frames.tickOne())
     expect(region()).toHaveTextContent('1 new release')
   })
 
@@ -417,6 +420,59 @@ describe('Press latest: live', () => {
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement?.closest('[data-portal-module]'))
       .toHaveAttribute('data-portal-module', 'weather')
+  })
+
+  const onlyOneThenWeather = async (modules: PortalModuleId[] = ['pressLatest', 'weather']) => {
+    server = [release(1)]
+    renderPortalSubset(modules, {
+      registrations: [{ ...pressLatestRegistration, Component: Injected }],
+    })
+    await ready()
+  }
+  const focusedModule = () =>
+    document.activeElement?.closest('[data-portal-module]')?.getAttribute('data-portal-module')
+
+  it('never hands focus to the module above when it hides', async () => {
+    await onlyOneThenWeather(['topStories', 'pressLatest', 'weather'])
+    act(() => screen.getByRole('link', { name: 'Release 1' }).focus())
+    await emit('ContentRetracted', retractedFrame(release(1)))
+    expect(focusedModule()).toBe('weather')
+  })
+
+  it('rehomes focus from "See all" when the module hides', async () => {
+    await onlyOneThenWeather()
+    act(() => screen.getByRole('link', { name: 'See all Press Releases' }).focus())
+    await emit('ContentRetracted', retractedFrame(release(1)))
+    expect(focusedModule()).toBe('weather')
+  })
+
+  it('does not move focus that was not focus-visible', async () => {
+    keyboardFocus = false
+    render()
+    await ready()
+    act(() => screen.getByRole('link', { name: 'Release 2' }).focus())
+    await emit('ContentRetracted', retractedFrame(release(2)))
+    expect(headlines()).toEqual(names(1, 3))
+    expect(document.body).toHaveFocus()
+  })
+
+  it('keeps the hold and the focused row when the window loses focus', async () => {
+    render()
+    await ready()
+    const link = screen.getByRole('link', { name: 'Release 2' })
+    act(() => link.focus())
+    fireEvent.focusOut(link) // a window blur: the element is still the active one
+    await publish(later())
+    expect(headlines()).toEqual(names(1, 2, 3))
+    await emit('ContentRetracted', retractedFrame(release(2)))
+    expect(screen.getByRole('link', { name: 'Release 3' })).toHaveFocus()
+  })
+
+  it('does not announce a duplicate or late publish of a row already shown', async () => {
+    render()
+    await ready()
+    await emit('ContentPublished', server[1])
+    expect(screen.getByTestId('live-region-announcer')).toBeEmptyDOMElement()
   })
 
   it('announces at most once per 5 s', async () => {
