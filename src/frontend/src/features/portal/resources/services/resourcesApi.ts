@@ -13,13 +13,18 @@
  *  - a STAFF session gets staff rows (hidden ones included) from the same
  *    routes, so a row that says `visible` other than `true` is dropped here:
  *    this is a participant surface and shows only what participants see;
- *  - media that is not a host-relative image or document is dropped (FC-9.3).
+ *  - media that is not an image or a document is dropped.
+ *
+ * MEDIA URLS are whatever `IMediaUrlSigner` mints: ABSOLUTE (a blob SAS, or
+ * `/dev-media` on the API host in dev), and exempt from FC-9.3's host-relative
+ * rule. URL safety belongs to `ContentMedia` (`resolveSafeMediaUrl`), as on
+ * every channel.
  *
  * World: participant. No UI.
  */
 
 import { api } from '@/core/services/api'
-import { isHostRelativePath, type ContentMediaDto } from '@/features/channels/contract'
+import type { ContentMediaDto } from '@/features/channels/contract'
 import { isBareNotFound } from '@/features/channels/data/contentApi'
 import { isPortalResourceDto, isPortalResourceList, type PortalResourceDto } from '../../contract'
 import { withPortalMock } from '../../mocks'
@@ -41,8 +46,7 @@ function isParticipantVisible(resource: PortalResourceDto): boolean {
 
 function safeMedia(media: ContentMediaDto | null): ContentMediaDto | null {
   if (media === null) return null
-  if (media.kind !== 'image' && media.kind !== 'document') return null
-  return isHostRelativePath(media.url) ? media : null
+  return media.kind === 'image' || media.kind === 'document' ? media : null
 }
 
 /** Copies the PC-3 fields only, so nothing else (staff fields) travels further. */

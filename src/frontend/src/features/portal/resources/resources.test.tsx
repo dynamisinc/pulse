@@ -6,12 +6,13 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
 import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
+import type { ContentMediaDto } from '@/features/channels/contract'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { readSrcFile } from '@/test/readSource'
 import { extractImportSpecifiers, FORBIDDEN_SPECIFIER_PATTERNS } from '@/test/twoWorlds'
@@ -38,6 +39,28 @@ vi.mock('@/core/exerciseContext', () => {
 const [FIRST, SECOND] = MOCK_PORTAL_RESOURCES
 if (!FIRST || !SECOND) throw new Error('fixtures changed')
 
+const NOT_FOUND = Object.assign(new Error('404'), {
+  isAxiosError: true,
+  response: { status: 404, data: '' },
+})
+
+/** Media URLs as the server signs them: absolute (FC-9.3 exempts media). */
+const SAS = 'https://pulsemedia.blob.core.windows.net/media/ex/'
+const SAS_QUERY = '?sv=2026-01-01&sig=abc%2Bdef%3D'
+
+function media(overrides: Partial<ContentMediaDto> = {}): ContentMediaDto {
+  return {
+    id: 'm1', kind: 'image', role: 'inline', url: `${SAS}map.png${SAS_QUERY}`, posterUrl: null,
+    contentType: 'image/png', width: 800, height: 600, durationSec: null,
+    alt: 'Shelter map', caption: null, ...overrides,
+  }
+}
+
+const PDF: Partial<ContentMediaDto> = {
+  kind: 'document', contentType: 'application/pdf', url: `${SAS}guide.pdf${SAS_QUERY}`,
+  alt: 'Quick-start guide',
+}
+
 /** A date or clock time, in any shape the platform could render. */
 const TIME_TEXT = /\b\d{1,2}:\d{2}\b|\b(19|20)\d{2}\b|\b\d+\s*(min|hour|day)s? ago\b/i
 
@@ -62,6 +85,7 @@ function answer(data: unknown) {
 }
 
 beforeEach(() => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   session.current = { accountId: 'acct-15', isReadOnly: false }
   resetResourceViewTelemetry()
   resetTelemetryBuffer()
@@ -97,9 +121,7 @@ describe('entry points', () => {
   })
 
   it('is ChannelNotFound when the portal is disabled (the bare 404)', async () => {
-    vi.spyOn(api, 'get').mockRejectedValue(
-      Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data: '' } }),
-    )
+    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
     renderShelf()
     expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
   })
@@ -152,35 +174,67 @@ describe('content', () => {
     expect(JSON.stringify(get.mock.calls)).not.toMatch(/exercise|ex-15/i)
   })
 
-  it('shows an image with its alt', async () => {
-    answer({
-      ...FIRST,
-      media: {
-        id: 'm1', kind: 'image', role: 'inline', url: '/mock-media/map.png', posterUrl: null,
-        contentType: 'image/png', width: 800, height: 600, durationSec: null,
-        alt: 'Shelter map', caption: null,
-      },
-    })
+  it.each([
+    ['a blob SAS', `${SAS}map.png${SAS_QUERY}`],
+    ['the dev-media route', 'http://localhost:5080/dev-media/map.png?sig=abc'],
+  ])('shows an image served from %s, URL unchanged', async (_name, url) => {
+    answer({ ...FIRST, media: media({ url }) })
     renderShelf(`/portal/resources/${FIRST.id}`)
     const image = await screen.findByRole('img', { name: 'Shelter map' })
-    expect(image).toHaveAttribute('src', '/mock-media/map.png')
+    expect(image).toHaveAttribute('src', url)
   })
 
-  it('offers a PDF as a download link only, and drops an off-host media URL', async () => {
-    const pdf = {
-      id: 'm2', kind: 'document', role: 'inline', url: '/media/guide.pdf', posterUrl: null,
-      contentType: 'application/pdf', width: null, height: null, durationSec: null,
-      alt: 'Quick-start guide', caption: null,
-    }
-    answer({ ...FIRST, media: pdf })
-    const { unmount } = renderShelf(`/portal/resources/${FIRST.id}`)
-    expect(await screen.findByTestId('content-media-document')).toHaveAttribute('download')
-    unmount()
-
-    answer({ ...FIRST, media: { ...pdf, url: 'https://evil.example/x.pdf' } })
+  it('offers a signed PDF as a download link', async () => {
+    answer({ ...FIRST, media: media(PDF) })
     renderShelf(`/portal/resources/${FIRST.id}`)
+    const link = await screen.findByTestId('content-media-document')
+    expect(link).toHaveAttribute('href', `${SAS}guide.pdf${SAS_QUERY}`)
+    expect(link).toHaveAttribute('download', 'guide.pdf')
+  })
+
+  it.each(['javascript:alert(1)', 'https://user:pw@evil.example/map.png'])(
+    'never uses the unsafe media URL %s',
+    async url => {
+      answer({ ...FIRST, media: media({ url }) })
+      const image = renderShelf(`/portal/resources/${FIRST.id}`)
+      expect(await screen.findByTestId('media-fallback')).toHaveAccessibleName('Shelter map')
+      expect(image.container.querySelector('img')).toBeNull()
+      image.unmount()
+
+      answer({ ...FIRST, media: media({ ...PDF, url }) })
+      renderShelf(`/portal/resources/${FIRST.id}`)
+      expect(await screen.findByTestId('content-media-document-unavailable')).toBeInTheDocument()
+      expect(screen.queryByTestId('content-media-document')).not.toBeInTheDocument()
+    },
+  )
+
+  it('drops video', async () => {
+    answer({ ...FIRST, media: media({ kind: 'video', contentType: 'video/mp4' }) })
+    const { container } = renderShelf(`/portal/resources/${FIRST.id}`)
     await h1(FIRST.title)
     expect(screen.queryByTestId('content-media')).not.toBeInTheDocument()
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  it('rejects the whole payload for audio, a kind the contract does not have', async () => {
+    answer({ ...FIRST, media: { ...media(), kind: 'audio', contentType: 'audio/mpeg' } })
+    const { container } = renderShelf(`/portal/resources/${FIRST.id}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+    expect(container.querySelector('audio')).toBeNull()
+  })
+
+  it('re-reads on window focus: a resource hidden meanwhile becomes not-found', async () => {
+    renderShelf(`/portal/resources/${FIRST.id}`)
+    await h1(FIRST.title)
+    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
+    try {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+      expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument()
+    } finally {
+      focusManager.setFocused(undefined)
+    }
   })
 
   it.each([
@@ -223,9 +277,7 @@ describe('content', () => {
     await h1(FIRST.title)
     first.unmount()
 
-    vi.spyOn(api, 'get').mockRejectedValue(
-      Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data: '' } }),
-    )
+    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
     renderShelf(`/portal/resources/${FIRST.id}`, client)
     expect(screen.queryByRole('heading', { name: FIRST.title })).not.toBeInTheDocument()
     expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
@@ -331,6 +383,16 @@ describe('mobile and accessibility (NFR-001)', () => {
     expect(await h1(SECOND.title)).toHaveFocus()
     expect(await seriousAxeViolations(container)).toEqual([])
     expect(Array.from(container.querySelectorAll('h1, h2, h3'), h => h.tagName)).toEqual(['H1'])
+  })
+
+  it('opens each view at the top of the page', async () => {
+    renderShelf()
+    await h1('Exercise materials')
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 })
+    vi.mocked(window.scrollTo).mockClear()
+    await userEvent.setup().click(screen.getByRole('link', { name: SECOND.title }))
+    await h1(SECOND.title)
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0 })
   })
 
   it('focuses the not-found heading', async () => {

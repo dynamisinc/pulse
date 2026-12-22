@@ -23,6 +23,7 @@ export function stripOutboundLinks(bodyHtml: string): string {
     for (const note of link.querySelectorAll('[data-new-tab-note]')) note.remove()
     link.replaceWith(...link.childNodes)
   }
+  // XMLSerializer, not `innerHTML`: raw-HTML properties stay confined to `SanitizedBody` (FC-9 r6).
   const serializer = new XMLSerializer()
   return Array.from(parsed.body.childNodes, node => serializer.serializeToString(node)).join('')
 }

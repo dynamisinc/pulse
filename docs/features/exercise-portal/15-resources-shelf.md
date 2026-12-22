@@ -13,7 +13,7 @@ PRT-022: an optional area for exercise-supplied non-fiction materials (quick-sta
 - [ ] **Separate look (D2-007).** Given the shelf page, then it renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge, **outside** the portal skin scope (no masthead, no module styling), so it can never be mistaken for in-fiction content; it imports no COBRA and no default MUI look.
   - *Evidence:* `resources/resources.test.tsx` "separate look" (badge, no banner, import/static scan, system-ui). Rendering outside the portal skin depends on the story 17 mount; the box stays open until then.
 - [x] **Content.** Given `GET /api/portal/resources`, then it lists resources in order with title and summary; a resource opens in place (or a sub-route) with its sanitized body through `SanitizedBody` and an optional image with authored `alt`; a hidden or unknown id shows participant-world not-found.
-  - *Evidence:* `resources/resources.test.tsx` "content" (order, title/summary, sub-route, `SanitizedBody`, image alt, hidden/unknown/malformed not-found, fail-closed guards, no cached copy before a fresh read).
+  - *Evidence:* `resources/resources.test.tsx` "content" (order, title/summary, sub-route, `SanitizedBody`, image alt, hidden/unknown/malformed not-found, fail-closed guards, no cached copy before a fresh read, re-read on window focus, absolute signed media URLs). The "image with authored `alt`" clause: Tom 2026-12-22: title-as-alt accepted for January.
 - [x] **No platform time (COR-053 boundary, C-4).** Given the page, then the platform renders no date or time of its own; any real-world times are only inside the planner's authored body text.
   - *Evidence:* `resources/resources.test.tsx` "no platform time".
 - [x] **Content security (NFR-004).** Given a body that contained script or an external link at write time, then nothing executes or links out here (defense in depth with 04); no `dangerouslySetInnerHTML` outside `SanitizedBody`.
@@ -39,9 +39,15 @@ Files: `features/portal/resources/**`. Reuse `SanitizedBody` (F14), `ChannelNotF
 - A resource opens on a sub-route (`/portal/resources/{id}`), not in place.
 - The shelf unwraps every non-in-sim link before `SanitizedBody`, which by itself keeps https / mailto / tel.
 - A staff session gets hidden rows from the same routes (story 04); the shelf drops them.
-- Every mount re-reads; a cached resource is not shown until that read answers. There is no live push, so a resource hidden while open stays on screen until the next navigation.
+- Every mount and window focus re-reads; a cached resource is not shown on mount until that read answers. There is no live push, so a resource hidden while open stays on screen until the next focus or navigation.
+- Media URLs are the signer's absolute URLs (exempt from FC-9.3); `ContentMedia` / `resolveSafeMediaUrl` owns URL safety. Only image and document kinds are kept.
+- Query keys: `['portal', exerciseId, 'resources', 'shelf']` and `[..., 'shelf', id]`.
+- Each view opens scrolled to the top.
 
 ## Deviations
-- **Image alt is not authored.** `PortalResource` has no alt column; the server sends the resource title as `media.alt` (story 04).
+- **Image alt is not authored.** Tom 2026-12-22: title-as-alt accepted for January. `PortalResource` has no alt column; the server sends the resource title as `media.alt` (story 04). A screen reader therefore hears the title twice (`h1`, then the image). A decorative `alt=""` was not used: `ContentMedia` has no decorative mode (it replaces an empty alt with "Image").
 - **PDF (cut-order item 4):** the DTO has no separate document field. A PDF would arrive as `media.kind: 'document'` and renders as a download-only link through `ContentMedia`. The server rejects PDF attachments unless `Portal:Resources:DocumentAttachmentsEnabled` is on (off by default), and one `media` slot means a resource has an image or a PDF, not both.
 - **D2-007 copy** ("the schedule is the only page with real wall-clock time") is not rendered: the platform cannot know a planner's text holds a schedule. Open for Tom.
+
+## Follow-ups
+- **Post-January:** authored image alt. Needs a column and API field in portal 04, and an editor field in portal 16.

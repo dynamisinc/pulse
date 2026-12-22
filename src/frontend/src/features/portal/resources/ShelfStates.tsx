@@ -16,6 +16,7 @@ import styles from './resources.module.css'
 export function ShelfNotFound() {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    window.scrollTo({ top: 0 })
     const heading = ref.current?.querySelector('h1')
     heading?.setAttribute('tabindex', '-1')
     heading?.focus({ preventScroll: true })

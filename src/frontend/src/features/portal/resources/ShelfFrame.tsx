@@ -5,7 +5,8 @@
  * "EXERCISE MATERIALS" badge. Deliberately NOT the news costume: no portal
  * skin, no masthead, no module styling. The page's `main`; the shell's banners
  * and alert bar stay outside it (PRT-021). `ShelfHeading` is the view's `h1`
- * and takes focus when its view opens.
+ * and takes focus when its view opens. A view that opens starts at the top of
+ * the page (the window scrolls, so a long list's offset would otherwise carry).
  *
  * World: participant, out of fiction. No COBRA, no MUI.
  */
@@ -16,6 +17,9 @@ import styles from './resources.module.css'
 export const SHELF_BADGE = 'EXERCISE MATERIALS'
 
 export function ShelfFrame({ children }: { readonly children: ReactNode }) {
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [])
   return (
     <main className={styles.shelf} data-testid="resources-shelf">
       <div className={styles.column}>

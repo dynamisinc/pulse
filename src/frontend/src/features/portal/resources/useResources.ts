@@ -5,7 +5,7 @@
  * (exercise-portal story 15). The exercise id keys the cache only (XC-001).
  *
  * A planner can hide a resource at any time and nothing pushes that here, so
- * every mount re-reads, and a CACHED copy is never shown before that read
+ * every mount and every window focus re-reads, and a CACHED copy is never shown before that read
  * answers (`isFetchedAfterMount`): it stays `loading` until then, and a failed
  * re-read is `error`, not the old content.
  *
@@ -42,9 +42,10 @@ function statusOf(query: UseQueryResult<{ readonly status: 'found' | 'not-found'
 export function useResources(): UseResourcesResult {
   const { exerciseId } = useExerciseContext()
   const query = useQuery({
-    queryKey: ['portal', exerciseId, 'resources'],
+    queryKey: ['portal', exerciseId, 'resources', 'shelf'],
     queryFn: ({ signal }) => fetchResources(signal),
     refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
   const status = statusOf(query)
   return {
@@ -57,9 +58,10 @@ export function useResources(): UseResourcesResult {
 export function useResource(id: string): UseResourceResult {
   const { exerciseId } = useExerciseContext()
   const query = useQuery({
-    queryKey: ['portal', exerciseId, 'resources', id],
+    queryKey: ['portal', exerciseId, 'resources', 'shelf', id],
     queryFn: ({ signal }) => fetchResource(id, signal),
     refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
   const status = statusOf(query)
   return {
