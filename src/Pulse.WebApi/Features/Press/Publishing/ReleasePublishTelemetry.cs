@@ -32,8 +32,11 @@ public static class ReleasePublishTelemetry
     /// <summary>Builds the PC-5 payload for a release that has just been published.</summary>
     /// <param name="item">The release AFTER the publish (status, publish instant and revision count stamped).</param>
     /// <param name="facts">The funnel's facts about the publish.</param>
+    /// <param name="approvedPublish">
+    /// Story 06: the publish rode an approval (the publish-time gate allowed it on one), so <c>approvalRequired</c> is true.
+    /// </param>
     /// <returns>The payload, or null when the stored payload no longer reads as a release (the funnel's default then).</returns>
-    public static JsonObject? Payload(ContentItem item, PublishTelemetryFacts facts)
+    public static JsonObject? Payload(ContentItem item, PublishTelemetryFacts facts, bool approvedPublish = false)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(facts);
@@ -55,7 +58,7 @@ public static class ReleasePublishTelemetry
             ["crossPost"] = facts.PairedPostRequested,
             ["embargoed"] = wasScheduled && !facts.OptionsFromCall,
             ["embargoBrokenEarly"] = wasScheduled && facts.OptionsFromCall,
-            ["approvalRequired"] = ReleasePayloadReader.StoredApproval(stored) ?? false,
+            ["approvalRequired"] = approvedPublish || (ReleasePayloadReader.StoredApproval(stored) ?? false),
             ["draftStartedScenarioTime"] = item.CreatedScenarioTime.ToString("o", CultureInfo.InvariantCulture),
             ["draftToPublishSec"] = draftToPublish,
             ["revisionCountAtPublish"] = item.RevisionCount,

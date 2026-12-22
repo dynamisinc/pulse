@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Kind;
 
 /// <summary>
 /// The verbs that make a release visible (press-room story 05, #741; PRS-003, PRS-005, PRS-013, PRS-022, D4-002..004):
@@ -92,6 +93,7 @@ public sealed partial class ReleasePublishService
     private readonly IPressApprovalSettings _approvalSettings;
     private readonly IApprovalNotifier _notifier;
     private readonly IPressAuditTrail _audit;
+    private readonly IReleaseApprovalStates _approvalStates;
     private readonly ContentProjector _projector;
     private readonly ParticipantContentProjector _linkCards;
     private readonly IExerciseClock _clock;
@@ -108,6 +110,7 @@ public sealed partial class ReleasePublishService
     /// <param name="approvalSettings">Whether approval is on for an org (story 06; off by default).</param>
     /// <param name="notifier">Tells approvers of a cancelled embargo (story 06; no-op by default).</param>
     /// <param name="audit">The release audit trail (story 06; no-op by default).</param>
+    /// <param name="approvalStates">Story 06: each release's approval phase (a funnel hold on a pending release is the 202).</param>
     /// <param name="projector">The funnel's staff projector (the author view is built from it).</param>
     /// <param name="linkCards">F06's participant projector: the link card the cross-post carries.</param>
     /// <param name="clock">The native scenario clock (COR-053).</param>
@@ -123,6 +126,7 @@ public sealed partial class ReleasePublishService
         IPressApprovalSettings approvalSettings,
         IApprovalNotifier notifier,
         IPressAuditTrail audit,
+        IReleaseApprovalStates approvalStates,
         ContentProjector projector,
         ParticipantContentProjector linkCards,
         IExerciseClock clock,
@@ -138,6 +142,7 @@ public sealed partial class ReleasePublishService
         ArgumentNullException.ThrowIfNull(approvalSettings);
         ArgumentNullException.ThrowIfNull(notifier);
         ArgumentNullException.ThrowIfNull(audit);
+        ArgumentNullException.ThrowIfNull(approvalStates);
         ArgumentNullException.ThrowIfNull(projector);
         ArgumentNullException.ThrowIfNull(linkCards);
         ArgumentNullException.ThrowIfNull(clock);
@@ -153,6 +158,7 @@ public sealed partial class ReleasePublishService
         _approvalSettings = approvalSettings;
         _notifier = notifier;
         _audit = audit;
+        _approvalStates = approvalStates;
         _projector = projector;
         _linkCards = linkCards;
         _clock = clock;
@@ -206,7 +212,13 @@ public sealed partial class ReleasePublishService
             return conflict;
         }
 
-        if (await HeldAsync(release, humanId, cancellationToken) is { } held)
+        var intent = new ReleaseApprovalIntent
+        {
+            Action = ReleaseApprovalIntent.ActionPublish,
+            CrossPost = request.CrossPost is not null,
+            CrossPostText = request.CrossPost?.Text,
+        };
+        if (await HeldAsync(release, humanId, intent, cancellationToken) is { } held)
         {
             return held;
         }
@@ -283,7 +295,15 @@ public sealed partial class ReleasePublishService
             return conflict;
         }
 
-        if (await HeldAsync(release, humanId, cancellationToken) is { } held)
+        // Story 06: a hold persists the embargo time and the cross-post with the approval request; approval applies them.
+        var intent = new ReleaseApprovalIntent
+        {
+            Action = ReleaseApprovalIntent.ActionSchedule,
+            ScenarioTime = request.ScenarioTime,
+            CrossPost = request.CrossPost is not null,
+            CrossPostText = request.CrossPost?.Text,
+        };
+        if (await HeldAsync(release, humanId, intent, cancellationToken) is { } held)
         {
             return held;
         }
@@ -548,6 +568,88 @@ public sealed partial class ReleasePublishService
             : string.Concat(headline.EnumerateRunes().Take(MaxCrossPostCodePoints).Select(r => r.ToString())).TrimEnd();
     }
 
+    /// <summary>
+    /// Story 06: applies what the author confirmed, once an approver has approved it (D4-007): publish now, or embargo until
+    /// <paramref name="embargo"/>, with the cross-post the author asked for, AS THE AUTHOR (participant origin, the
+    /// requester's acting human). The approval gate is not consulted again: the funnel's publish-time approval gate checks the
+    /// approval stands for this exact content. An embargo time already reached publishes now (<c>embargoLapsed</c>).
+    /// </summary>
+    /// <param name="authorHumanId">The human who confirmed (the approval request's requester).</param>
+    /// <param name="releaseId">The release.</param>
+    /// <param name="version">The version the approver acted on (the release's current version).</param>
+    /// <param name="embargo">The embargo time the author confirmed, or null for publish now.</param>
+    /// <param name="crossPost">The cross-post the author asked for, or null for none.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The publish or schedule result (the author view), and whether a confirmed embargo had already lapsed.</returns>
+    internal async Task<(ReleasePublishResult<ReleaseActionResultDto> Result, bool EmbargoLapsed)> ApplyApprovedAsync(
+        string authorHumanId,
+        Guid releaseId,
+        int version,
+        DateTimeOffset? embargo,
+        ReleaseCrossPostRequest? crossPost,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(authorHumanId);
+        if (Scope() is not { } exerciseId)
+        {
+            return (ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.Unauthorized), false);
+        }
+
+        var item = await TrackedAsync(releaseId, exerciseId, cancellationToken);
+        if (item is null || ReleasePayloadReader.TryParseObject(item.PayloadJson) is not { } payload
+            || ReleasePayloadReader.Read(payload, fromStore: true, []) is not { } read)
+        {
+            return (ReleasePublishResult.Refused<ReleaseActionResultDto>(ReleasePublishOutcome.NotFound), false);
+        }
+
+        var release = new ResolvedRelease(item, read.OrgPersonaId, ReleaseAuthorService.StateOf(item.Status));
+        var caller = Caller(authorHumanId);
+        var time = await TimeAsync(exerciseId, cancellationToken);
+        var schedule = embargo is { } until && until > time.ScenarioTime;
+        var lapsed = embargo is not null && !schedule;
+
+        var check = await TrackedCheckAsync(
+            release, schedule ? ContentTransitions.Schedule : ContentTransitions.Publish, version, cancellationToken);
+        if (check.Refusal is { } conflict)
+        {
+            return (conflict, lapsed);
+        }
+
+        var options = Options(crossPost, check.Item!.Headline);
+        if (!schedule)
+        {
+            var published = await _funnel.PublishAsync(releaseId, options, caller, cancellationToken);
+            return published.Outcome != ContentPublishOutcome.Ok || published.Item is not { } done
+                ? (await FailedAsync(releaseId, published, cancellationToken), lapsed)
+                : (await ActionResultAsync(done, PairedPostStatus(options, published.SideEffectWarnings), cancellationToken), lapsed);
+        }
+
+        // As the schedule verb: one transaction around the funnel's schedule and the embargo event (relational only).
+        await using var transaction = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var scenarioTime = embargo!.Value.ToString("o", CultureInfo.InvariantCulture);
+        var result = await _funnel.ScheduleAsync(releaseId, scenarioTime, options, caller, cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } scheduled)
+        {
+            return (await FailedAsync(releaseId, result, cancellationToken), false);
+        }
+
+        _dbContext.TelemetryEvents.Add(PressTelemetry.ForEmbargoSet(
+            new PressEventTarget(exerciseId, releaseId, release.OrgPersonaId), embargo.Value, caller, time));
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        var pairedPost = new ReleasePairedPostStatusDto
+        {
+            Status = options.PairedPost is null ? ReleasePairedPostStatuses.None : ReleasePairedPostStatuses.Scheduled,
+        };
+        return (await ActionResultAsync(scheduled, pairedPost, cancellationToken), false);
+    }
+
     private static ContentCaller Caller(string humanId) =>
         new() { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = humanId };
 
@@ -684,9 +786,9 @@ public sealed partial class ReleasePublishService
 
     /// <summary>The approval gate (PC-4): null on <c>Pass</c>, else the 202 naming the approval the release waits on.</summary>
     private async Task<ReleasePublishResult<ReleaseActionResultDto>?> HeldAsync(
-        ResolvedRelease release, string humanId, CancellationToken cancellationToken)
+        ResolvedRelease release, string humanId, ReleaseApprovalIntent intent, CancellationToken cancellationToken)
     {
-        var decision = await _gate.EvaluateAsync(release.Item, humanId, cancellationToken);
+        var decision = await _gate.EvaluateAsync(release.Item, humanId, intent, cancellationToken);
 
         // Fail closed (Gate-1 S-2): a gate that answers no decision, or a hold that names no approval, is a fault, never a
         // pass. Nothing has changed yet; the caller gets a detail-free 500.
@@ -720,10 +822,19 @@ public sealed partial class ReleasePublishService
     private async Task<ReleasePublishResult<ReleaseActionResultDto>> FailedAsync(
         Guid releaseId, ContentPublishResult result, CancellationToken cancellationToken)
     {
+        // Story 06 (open item S-1): a funnel-level hold of a release that is now PENDING approval (a racing confirm requested
+        // it after this one's gate passed) is the same 202 as the release gate's, naming that approval. Any other hold is a
+        // 409 with the release as it is now.
+        if (result.Outcome == ContentPublishOutcome.Held
+            && (await _approvalStates.ReadAsync([releaseId], cancellationToken)).GetValueOrDefault(releaseId) is
+                { Phase: ReleaseApprovalPhase.Pending, ApprovalId: { } pending }
+            && await _authors.CurrentAuthorViewAsync(releaseId, cancellationToken) is { } waiting)
+        {
+            return ReleasePublishResult.Held(new ReleaseActionResultDto { Release = waiting, ApprovalId = pending.ToString() });
+        }
+
         switch (result.Outcome)
         {
-            // TODO(story 06): a funnel-level Held (an IContentPublishGate) is a 409 today. Once story 06 unifies the funnel
-            // gates with IReleaseApprovalGate it should probably be the 202 hold, with its approval id.
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
                 // The row as it is now, never the (possibly older) tracked instance the funnel acted on (re-review S-1).

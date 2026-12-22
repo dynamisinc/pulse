@@ -6,6 +6,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Identity.SharedAccess;
 using Pulse.WebApi.Features.Media;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Publishing;
@@ -112,6 +113,9 @@ public static class PressEndpoints
         writes.MapPost(DocumentsRoute, UploadDocumentAsync).RequireRateLimiting(MediaEndpoints.MediaUploadRateLimitPolicy);
 
         MapPublishing(writes);
+
+        // Story 06 (#742): the approval inbox, review, approve/return, audits and the staff settings.
+        endpoints.MapPressApproval();
         return endpoints;
     }
 

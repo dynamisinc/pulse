@@ -13,6 +13,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Media.Documents;
 using Pulse.WebApi.Features.Press;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
@@ -39,7 +40,8 @@ public sealed class PressCompositionRootWiringTests
             .Which.Should().BeOfType<ReleaseKindDescriptor>();
         descriptors.GroupBy(d => d.Kind).Should().OnlyContain(g => g.Count() == 1, "a kind is registered once");
 
-        scope.ServiceProvider.GetRequiredService<IReleaseApprovalGate>().Should().BeOfType<PassThroughReleaseApprovalGate>();
+        // Story 06: the real approval gate replaces story 01's pass-through.
+        scope.ServiceProvider.GetRequiredService<IReleaseApprovalGate>().Should().BeOfType<ReleaseApprovalGate>();
         scope.ServiceProvider.GetRequiredService<IReleaseReactionHook>().Should().BeOfType<NoOpReleaseReactionHook>();
         scope.ServiceProvider.GetRequiredService<IOrgNewsroomProvisioner>().Should().BeOfType<OrgNewsroomProvisioner>();
 
@@ -49,11 +51,18 @@ public sealed class PressCompositionRootWiringTests
         scope.ServiceProvider.GetRequiredService<IDocumentUploadAuthorizer>().Should().BeOfType<PressDocumentUploadAuthorizer>(
             "AddPress() replaces the default deny, whatever order the slices register in");
 
-        // Story 05: the publish service resolves (with F06's link-card projector), and the story 06 seams are the defaults.
+        // Story 05: the publish service resolves (with F06's link-card projector); story 06 implements the seams it calls.
         scope.ServiceProvider.GetRequiredService<ReleasePublishService>().Should().NotBeNull();
-        scope.ServiceProvider.GetRequiredService<IPressApprovalSettings>().Should().BeOfType<ApprovalOffPressApprovalSettings>();
-        scope.ServiceProvider.GetRequiredService<IApprovalNotifier>().Should().BeOfType<NoOpApprovalNotifier>();
-        scope.ServiceProvider.GetRequiredService<IPressAuditTrail>().Should().BeOfType<NoOpPressAuditTrail>();
+        scope.ServiceProvider.GetRequiredService<IPressApprovalSettings>().Should().BeOfType<PressApprovalSettingsService>();
+        scope.ServiceProvider.GetRequiredService<IApprovalNotifier>().Should().BeOfType<WireApprovalNotifier>();
+        scope.ServiceProvider.GetRequiredService<IPressAuditTrail>().Should().BeOfType<PressAuditTrail>();
+
+        // Story 06: the approval service, the approval-state read, the publish-time gate (F05's runner hits it) and the
+        // after-commit bypass observer, each exactly once.
+        scope.ServiceProvider.GetRequiredService<PressApprovalService>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IReleaseApprovalStates>().Should().BeOfType<PressReleaseTrail>();
+        scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<ReleaseApprovalPublishGate>().Should().ContainSingle();
+        scope.ServiceProvider.GetServices<IContentPublishedObserver>().OfType<ReleaseApprovalBypassObserver>().Should().ContainSingle();
     }
 
     [Fact]
@@ -81,8 +90,16 @@ public sealed class PressCompositionRootWiringTests
                 "POST /api/press/releases/{id:guid}/unschedule",
                 "POST /api/press/releases/{id:guid}/revise",
                 "POST /api/press/releases/{id:guid}/crosspost-preview",
+                "GET /api/press/approvals",
+                "GET /api/press/approvals/{releaseId:guid}",
+                "POST /api/press/approvals/{releaseId:guid}/approve",
+                "POST /api/press/approvals/{releaseId:guid}/return",
+                "GET /api/press/releases/{id:guid}/audit",
+                "GET /api/press/settings",
+                "PUT /api/press/settings",
+                "GET /api/press/staff/releases/{id:guid}/audit",
             ],
-            "stories 04 and 05's routes are mapped exactly once, and there is no participant retract route (Q6)");
+            "stories 04, 05 and 06's routes are mapped exactly once, and there is no participant retract route (Q6)");
     }
 
     [Fact]
@@ -202,6 +219,8 @@ public sealed class PressCompositionRootWiringTests
             typeof(IReleaseApprovalGate), typeof(IReleaseReactionHook), typeof(IOrgNewsroomProvisioner),
             typeof(IReleaseOrgResolver), typeof(ReleaseAuthorService), typeof(IDocumentUploadAuthorizer),
             typeof(ReleasePublishService), typeof(IPressApprovalSettings), typeof(IApprovalNotifier), typeof(IPressAuditTrail),
+            typeof(IReleaseApprovalStates), typeof(PressApprovalService), typeof(PressApprovalSettingsService),
+            typeof(PressReleaseTrail), typeof(PressApproverDirectory), typeof(PressApprovalPublishLedger), typeof(PressApprovalClock),
         ];
         foreach (var type in pressOwned)
         {
@@ -211,6 +230,33 @@ public sealed class PressCompositionRootWiringTests
 
         services.Single(d => d.ServiceType == typeof(IDocumentUploadAuthorizer)).ImplementationType
             .Should().Be<PressDocumentUploadAuthorizer>();
+
+        // Story 06: the publish gate and the bypass observer are enumerable registrations, added once however often.
+        services.Where(d => d.ServiceType == typeof(IContentPublishGate) && d.ImplementationType == typeof(ReleaseApprovalPublishGate))
+            .Should().ContainSingle();
+        services.Where(d => d.ServiceType == typeof(IContentPublishedObserver) && d.ImplementationType == typeof(ReleaseApprovalBypassObserver))
+            .Should().ContainSingle();
+    }
+
+    [Fact]
+    public void ProgramCs_TheApprovalRoutes_CarryTheirGates()
+    {
+        // Story 06: approve/return are confirm verbs on the participant write group; the staff routes are staff-filtered and
+        // never channel-gated.
+        using var factory = new WiringProbeFactory();
+
+        var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/press", StringComparison.Ordinal) == true)
+            .ToList();
+        RouteEndpoint Find(string method, string route) => endpoints.Single(e => e.RoutePattern.RawText == route
+            && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
+        string? Policy(RouteEndpoint e) =>
+            e.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName;
+
+        Policy(Find("POST", PressApprovalEndpoints.ApproveRoute)).Should().Be(PressConfirmRateLimiterPolicy.PolicyName);
+        Policy(Find("POST", PressApprovalEndpoints.ReturnRoute)).Should().Be(PressConfirmRateLimiterPolicy.PolicyName);
+        Policy(Find("PUT", PressApprovalEndpoints.SettingsRoute)).Should().BeNull("a staff route is not a participant bucket");
     }
 
     [Fact]
