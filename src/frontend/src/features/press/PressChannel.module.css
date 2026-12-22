@@ -1,0 +1,4 @@
+/* The channel scope is focus-parked by the shell hook, never drawn with a focus ring. */
+.channel {
+  outline: none;
+}

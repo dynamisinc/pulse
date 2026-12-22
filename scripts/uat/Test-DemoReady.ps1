@@ -44,6 +44,9 @@
          404 on the edits route is a WARN until Wave 4 (story 19) is deployed.
      11. Exercise lifecycle (GET /api/staff/exercise-lifecycle, for the signed-in exercise): `live` PASS; `staged`
          WARN (participants see the pre-start page until StartEx; the demo may start staged); anything else FAIL.
+         Also 'End locked' (#941): the same answer's endLocked is true PASS. false FAIL (a stray End would lose the
+         exercise: an ended exercise cannot be reopened); absent FAIL (the API predates #941). The fix for both is the
+         API setting Lifecycle__EndLockedExerciseIds (endLockedExerciseIds in uat.bicepparam).
      12. News (skipped with -SkipNews), against the news pack (docs/demo/pack/news-pack.json):
            - the news channel is enabled for participants (GET /api/staff/exercise-settings). FAIL when it is off:
              a PLANNER turns it on in Exercise Settings, Channels (a controller cannot);
@@ -542,6 +545,12 @@ function Test-ExerciseLifecycle {
         'staged' { Add-ReadyResult 11 'Exercise lifecycle' WARN 'expected live; got staged: participants see the pre-start page until StartEx (fine if the demo starts staged)' }
         default { Add-ReadyResult 11 'Exercise lifecycle' FAIL "expected live (or staged); got $(if ($state) { $state } else { 'no state' }). Participants cannot use the exercise: move it to live in Exercise Management" }
     }
+    # #941: End must be turned off for the demo exercise, or one stray End loses it (completed cannot be reopened).
+    $fix = 'Add the exercise id to the API setting Lifecycle__EndLockedExerciseIds (endLockedExerciseIds in uat.bicepparam); the API restarts, so do it at a quiet time'
+    $endLocked = $r.Json['endLocked']
+    if ($endLocked -is [bool] -and $endLocked) { Add-ReadyResult 11 'End locked' PASS 'expected End turned off; it is' }
+    elseif ($endLocked -is [bool]) { Add-ReadyResult 11 'End locked' FAIL "expected End turned off; it is ON, so a controller could end the demo exercise for good. $fix" }
+    else { Add-ReadyResult 11 'End locked' FAIL "expected End turned off; the API does not report it (it predates #941). Deploy the API, then: $fix" }
 }
 
 function Test-RunSheet {

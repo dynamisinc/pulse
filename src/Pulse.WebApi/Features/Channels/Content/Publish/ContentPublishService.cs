@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Scheduling;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Injects;
@@ -89,6 +90,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     private readonly IAlertRaiser? _alertRaiser;
     private readonly IPairedSocialPoster? _pairedPoster;
     private readonly IExerciseClock? _clock;
+    private readonly ContentScheduleSignal? _scheduleSignal;
     private readonly TimeProvider _time;
     private readonly ILogger<ContentPublishService> _logger;
     private readonly ContentPublishNotes? _notes;
@@ -112,6 +114,7 @@ public sealed partial class ContentPublishService : IContentPublishService
     /// <param name="restoreGates">
     /// Restore gates (weather-source story 13, additive), in registration order; none = restore is unchanged.
     /// </param>
+    /// <param name="scheduleSignal">Woken after a schedule commits, so the sleeping scheduler (story 05) sweeps at once.</param>
     public ContentPublishService(
         PulseDbContext db,
         IExerciseContext exerciseContext,
@@ -128,7 +131,8 @@ public sealed partial class ContentPublishService : IContentPublishService
         TimeProvider? timeProvider = null,
         ILogger<ContentPublishService>? logger = null,
         ContentPublishNotes? notes = null,
-        IEnumerable<IContentRestoreGate>? restoreGates = null)
+        IEnumerable<IContentRestoreGate>? restoreGates = null,
+        ContentScheduleSignal? scheduleSignal = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(exerciseContext);
@@ -153,6 +157,7 @@ public sealed partial class ContentPublishService : IContentPublishService
         _logger = logger ?? NullLogger<ContentPublishService>.Instance;
         _notes = notes;
         _restoreGates = restoreGates?.ToList() ?? [];
+        _scheduleSignal = scheduleSignal;
     }
 
     /// <inheritdoc />
@@ -222,8 +227,17 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
+    public Task<ContentPublishResult> UpdateDraftAsync(
+        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        UpdateDraftAsync(id, request, caller, options: null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<ContentPublishResult> UpdateDraftAsync(
-        Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default)
+        Guid id,
+        ContentWriteRequest request,
+        ContentCaller caller,
+        DraftUpdateOptions? options,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         caller = NormalizeCaller(caller);
@@ -258,14 +272,36 @@ public sealed partial class ContentPublishService : IContentPublishService
             outletId = outlet.Id;
         }
 
-        var prepared = await PrepareAsync(request, descriptor, caller, item, item.Status, exerciseId, cancellationToken);
+        // Press-room story 04 (opt-in): an org-mate may keep media another human already attached.
+        IReadOnlySet<Guid>? attachedMedia = null;
+        if (options?.AcceptAttachedMedia == true)
+        {
+            var attached = await _db.ContentItemMedia
+                .AsNoTracking()
+                .Where(row => row.ContentItemId == item.Id)
+                .Select(row => row.MediaAssetId)
+                .ToListAsync(cancellationToken);
+            attachedMedia = attached.ToHashSet();
+        }
+
+        var prepared = await PrepareAsync(
+            request, descriptor, caller, item, item.Status, exerciseId, cancellationToken, attachedMedia);
         if (prepared.Errors.Count > 0)
         {
             return Invalid([.. prepared.Errors]);
         }
 
+        // Press-room story 04 (opt-in; null options keep the original behaviour): an unchanged save writes nothing.
+        if (options?.SkipUnchanged == true && await IsUnchangedAsync(item, outletId, prepared.Fields!, cancellationToken))
+        {
+            return await OkAsync(item, warnings: null);
+        }
+
         var time = await ClockAsync(exerciseId, cancellationToken);
-        await AddRevisionAsync(item, ChannelVocabulary.RevisionEdit, note: null, visible: false, caller, time, cancellationToken);
+        if (!await CoalescesEditAsync(item, caller, time, options?.EditCoalescingWindow, cancellationToken))
+        {
+            await AddRevisionAsync(item, ChannelVocabulary.RevisionEdit, note: null, visible: false, caller, time, cancellationToken);
+        }
 
         // The permalink is free to move until the item is first published (FC-1: immutable once published).
         if (item.PublishedScenarioTime is null
@@ -288,8 +324,17 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
-    public async Task<ContentPublishResult> PublishAsync(
-        Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default)
+    public Task<ContentPublishResult> PublishAsync(
+        Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        PublishCoreAsync(id, options, caller, claim: null, cancellationToken);
+
+    /// <summary>
+    /// The one publish path. <paramref name="claim"/> is the scheduler's (story 05): the item must still be the
+    /// <c>scheduled</c>, due item at the version the runner discovered, else <see cref="ContentPublishOutcome.Conflict"/>
+    /// and nothing changes; and it is stamped at its own scheduled time.
+    /// </summary>
+    private async Task<ContentPublishResult> PublishCoreAsync(
+        Guid id, PublishOptions? options, ContentCaller caller, ScheduledClaim? claim, CancellationToken cancellationToken)
     {
         caller = NormalizeCaller(caller);
 
@@ -301,10 +346,34 @@ public sealed partial class ContentPublishService : IContentPublishService
 
         var (item, descriptor, exerciseId) = (load.Item!, load.Descriptor!, load.ExerciseId);
 
+        // Story 05: a staff unschedule, edit or reschedule that landed after the runner found the item wins; the runner
+        // never publishes a draft or an item that is no longer due. Due is SCENARIO time only: when neither the exercise
+        // clock nor the persisted scenario instant is known, nothing is due (the wall clock never decides).
+        if (claim is not null
+            && (item.Version != claim.ExpectedVersion
+                || item.Status != ChannelVocabulary.StatusScheduled
+                || item.ScheduledScenarioTime is not { } due
+                || await KnownScenarioTimeAsync(exerciseId, cancellationToken) is not { } scenarioNow
+                || due > scenarioNow))
+        {
+            return await ConflictAsync(item, ScheduledClaimLostMessage);
+        }
+
+        // The kind's publish gates run FIRST, so a condition a gate owns (weather 05's IBW, weather 13's live zones) is
+        // always refused by that gate, with its readable 409 `held` reason, whoever publishes — never by the payload
+        // re-check below with a validator path instead.
         var gate = await EvaluateGatesAsync(item, PublishContext.Publish, caller, cancellationToken);
         if (gate.Held is { } held)
         {
             return held;
+        }
+
+        // Story 05: EVERY publish (publish-now, the scheduler, inject fire, a participant composer) then re-checks the item
+        // as it goes live — its outlet still exists and its stored payload still validates for `published` — since both
+        // were only checked when it was written. Fail closed: a refused scheduled publish goes back to draft via the runner.
+        if (await WhyNotPublishableAsync(item, descriptor, exerciseId, cancellationToken) is { Count: > 0 } unpublishable)
+        {
+            return Invalid([.. unpublishable]);
         }
 
         // FC-7a: decided BEFORE the state change, from the item as it stands (the runner and inject fire pass null). The
@@ -317,9 +386,11 @@ public sealed partial class ContentPublishService : IContentPublishService
         var ignoredOptions = PublishOptionsResolver.IgnoresRequestedOptions(callOptions, descriptor)
             || PublishOptionsResolver.IgnoresRequestedOptions(PublishOptionsResolver.Deserialize(item.PublishOptionsJson), descriptor);
 
+        // Read after the gates, so the stamp is the moment the item goes live (a slow gate never back-dates it).
         var time = await ClockAsync(exerciseId, cancellationToken);
+        var publishedAt = claim is null ? time.ScenarioTime : ScheduledPublishTime(item, claim, time);
         item.Status = ChannelVocabulary.StatusPublished;
-        item.PublishedScenarioTime = time.ScenarioTime;
+        item.PublishedScenarioTime = publishedAt;
         item.PublishedWallClock = time.WallClock;
         item.LastError = null;
         if (caller.InjectId is { } injectId)
@@ -328,7 +399,18 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         item.Version++;
-        _db.TelemetryEvents.Add(ContentTelemetry.Build(ContentTransitions.Publish, item, caller, time, gateNote: gate.Note));
+
+        // The side-effect notes known before commit (a kind's skip, e.g. weather's stale-on-jump guard, and the
+        // owned-options note) travel on the publish event, so a publish nobody watched (the scheduler) leaves them in
+        // staff data; failures found after commit are the result's warnings only.
+        List<string> sideEffectNotes = [.. resolved?.SkippedSideEffects ?? [], .. ignoredOptions ? [OwnedOptionsIgnoredMessage] : Array.Empty<string>()];
+        _db.TelemetryEvents.Add(ContentTelemetry.Build(
+            ContentTransitions.Publish,
+            item,
+            caller,
+            time,
+            gateNote: gate.Note,
+            sideEffectNotes: sideEffectNotes.Count > 0 ? sideEffectNotes : null));
 
         if (await TrySaveAsync(item.Id, cancellationToken) is { } conflict)
         {
@@ -404,6 +486,9 @@ public sealed partial class ContentPublishService : IContentPublishService
         {
             return conflict;
         }
+
+        // After commit: the scheduler sleeps while idle (#673), so a new schedule wakes it (a past time is due at once).
+        _scheduleSignal?.Wake();
 
         if (ignoredOptions)
         {
@@ -582,7 +667,12 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <inheritdoc />
-    public async Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default)
+    public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
+        SoftDeleteAsync(id, caller, options: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<ContentPublishResult> SoftDeleteAsync(
+        Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default)
     {
         caller = NormalizeCaller(caller);
 
@@ -593,6 +683,18 @@ public sealed partial class ContentPublishService : IContentPublishService
         }
 
         var item = load.Item!;
+
+        // Press-room story 04 (opt-in): the caller's read may be stale; the precondition is re-checked on the tracked item,
+        // and the save below still fails on the concurrency token if the item changes after this check.
+        if (options?.RequireStatus is { } requiredStatus && !string.Equals(item.Status, requiredStatus, StringComparison.Ordinal))
+        {
+            return await ConflictAsync(item, ContentTransitions.IllegalMessage(DeleteAction, item.Status));
+        }
+
+        if (options?.ExpectedVersion is { } expectedVersion && expectedVersion != item.Version)
+        {
+            return await ConflictAsync(item, StaleVersionMessage);
+        }
         var wasPublished = item.Status == ChannelVocabulary.StatusPublished;
         var time = await ClockAsync(load.ExerciseId, cancellationToken);
 
@@ -711,7 +813,15 @@ public sealed partial class ContentPublishService : IContentPublishService
     }
 
     /// <summary>The one clock read an action shares: <c>IExerciseClock ?? exercise.CurrentScenarioTime ?? now</c> (COR-053).</summary>
-    private async Task<ContentEventTime> ClockAsync(Guid exerciseId, CancellationToken cancellationToken)
+    private async Task<ContentEventTime> ClockAsync(Guid exerciseId, CancellationToken cancellationToken) =>
+        (await ClockReadAsync(exerciseId, cancellationToken)).Time;
+
+    /// <summary>
+    /// The one clock read behind <see cref="ClockAsync"/>, plus the scenario time when it is actually KNOWN (the native
+    /// clock or the persisted instant), null when <see cref="ContentEventTime.ScenarioTime"/> fell back to the wall clock.
+    /// </summary>
+    private async Task<(ContentEventTime Time, DateTimeOffset? KnownScenarioTime)> ClockReadAsync(
+        Guid exerciseId, CancellationToken cancellationToken)
     {
         var now = _time.GetUtcNow();
 
@@ -723,9 +833,9 @@ public sealed partial class ContentPublishService : IContentPublishService
             .Select(candidate => new { candidate.CurrentScenarioTime, candidate.TimeZone })
             .FirstOrDefaultAsync(cancellationToken);
 
-        var scenarioTime = _clock?.CurrentScenarioTime(exerciseId) ?? exercise?.CurrentScenarioTime ?? now;
+        var known = _clock?.CurrentScenarioTime(exerciseId) ?? exercise?.CurrentScenarioTime;
         var timeZone = string.IsNullOrWhiteSpace(exercise?.TimeZone) ? FallbackTimeZone : exercise.TimeZone;
-        return new ContentEventTime(now, scenarioTime, timeZone);
+        return (new ContentEventTime(now, known ?? now, timeZone), known);
     }
 
     /// <summary>

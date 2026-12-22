@@ -4,11 +4,13 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 
 /// <summary>
-/// The ONE read of the <c>Exercises</c> table for the whole easy-login feature (EL-17, gotcha 3). Stories 02 to 06
-/// take the exercise name, time zone, lifecycle status, tenant and stored scenario instant from here instead of
-/// adding reads of their own, so the pinned <c>org-scope-exempt(ResolvedScope)</c> inventory in
-/// <c>OrganizationScopeSweepTests</c> moves by exactly one for the feature. Scoped, matching the
-/// <see cref="PulseDbContext"/> unit of work.
+/// A shared, single read of one exercise's row by a SERVER-RESOLVED id. It began as the ONE read of the <c>Exercises</c>
+/// table for the easy-login feature (EL-17, gotcha 3; stories 02 to 06 take the exercise name, time zone, lifecycle
+/// status, tenant and stored scenario instant from here), and other slices now reuse it rather than adding reads of their
+/// own: Channels (the scheduled-publish runner's per-item lifecycle re-check, story 05; the weather site's scenario-now
+/// fallback) and WhiteNoise (the exercise's tenant). Reusing it keeps the pinned <c>org-scope-exempt(ResolvedScope)</c>
+/// inventory in <c>OrganizationScopeSweepTests</c> from growing per caller. It stays in <c>Identity/EasyLogin</c> where it
+/// started; every caller must honour the remarks below. Scoped, matching the <see cref="PulseDbContext"/> unit of work.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -73,8 +75,8 @@ public sealed class ExerciseFactsReader
 }
 
 /// <summary>
-/// What the easy-login stories need to know about the exercise a request is scoped to. Server-side only: never
-/// serialized as-is (the tenant id must not reach a wire shape, XC-002).
+/// What the callers of <see cref="ExerciseFactsReader"/> (easy login first) need to know about the exercise a request is
+/// scoped to. Server-side only: never serialized as-is (the tenant id must not reach a wire shape, XC-002).
 /// </summary>
 /// <param name="Name">
 /// The INTERNAL (staff-facing) exercise name. Staff-only readers (exports, reports) use it; it must never reach a

@@ -278,6 +278,11 @@ public sealed class RoleMatrixTests
         Probe("POST /api/staff/personas/{personaId:guid}/archive", PlannerOrController);
         Probe("POST /api/staff/personas/{personaId:guid}/restore", PlannerOrController);
         Probe("PUT /api/staff/personas/{personaId:guid}/castable", PlannerOrController);
+        // persona-management 04 (#56): backdated history. The probes target a fresh persona id (the bare 404, or the 409 in
+        // live): nothing is written and no draft is generated.
+        Probe("POST /api/staff/personas/{personaId:guid}/history", PlannerOrController);
+        Probe("POST /api/staff/personas/{personaId:guid}/history/generate", PlannerOrController);
+        Probe("DELETE /api/staff/personas/{personaId:guid}/history/{postId:guid}", PlannerOrController); // review fold 2026-12-18: planners remove history
         Probe("POST /api/staff/personas/{personaId:guid}/save-to-library", PlannerOnly);
 
         // ---- Org persona library (persona-management 01, #53): org admin, or a planner of any exercise of the org. The
@@ -400,6 +405,14 @@ public sealed class RoleMatrixTests
         Probe("PATCH /api/posts/{postId:guid}", ParticipantSim);
         Probe("POST /api/personas/{personaId:guid}/follow", ParticipantSim);
         Probe("DELETE /api/personas/{personaId:guid}/follow", ParticipantSim);
+
+        // press-room story 04: the participant release author writes. The press participant-session filter runs FIRST
+        // (staff, org admin, read-only → 401/403), then the channel gate (press is off in this world → the bare 404, an
+        // allowed-by-role answer); an org grant is checked by the handler, which the probe never reaches.
+        Probe("POST /api/press/releases", ParticipantSim);
+        Probe("PUT /api/press/releases/{id:guid}", ParticipantSim);
+        Probe("DELETE /api/press/releases/{id:guid}", ParticipantSim);
+        Probe("POST /api/press/documents", ParticipantSim);
 
         return rows;
     }

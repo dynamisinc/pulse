@@ -47,6 +47,7 @@ import type {
 } from '../types'
 import { ARC_DURATION_MINUTES, TIME_JUMP_T, scenarioClock } from '../services/scenarioTime'
 import { INITIAL_ANNOTATIONS, INITIAL_COVERAGE_ITEMS } from '../services/mockData'
+import { offeredWorldChannel } from '../offeredWorldChannels'
 
 // ---------------------------------------------------------------------------
 // State shape + reducer
@@ -97,6 +98,7 @@ const initialState: State = {
   view: null,
   replayMode: null,
 
+  // Portal opens first while it is offered; otherwise Pulse (#936, `withOfferedChannels`).
   worldChannel: 'portal',
   replayChannel: 'portal',
 
@@ -343,8 +345,17 @@ interface EvaluatorStateProviderProps {
   children: ReactNode;
 }
 
+/** The starting state with any switched-out stage tab (#936) replaced by Pulse, read at mount. */
+function withOfferedChannels(state: State): State {
+  return {
+    ...state,
+    worldChannel: offeredWorldChannel(state.worldChannel),
+    replayChannel: offeredWorldChannel(state.replayChannel),
+  }
+}
+
 export function EvaluatorStateProvider({ children }: EvaluatorStateProviderProps) {
-  const [state, dispatch] = useReducer(reducer, initialState)
+  const [state, dispatch] = useReducer(reducer, initialState, withOfferedChannels)
   // Stable ref to current state for the keydown listener (registered once).
   // Updated in an effect, never during render (refs aren't render inputs).
   const stateRef = useRef(state)

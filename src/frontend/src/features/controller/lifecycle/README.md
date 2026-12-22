@@ -28,6 +28,11 @@ The control is self-contained; it needs the console's providers (`ExerciseContex
   exercise** while `completed` is (a live or paused one). A paused exercise also reaches `live`, but that is a
   *resume* — the world-steering tier control's job — so it is never offered as "Start exercise". The server's table
   decides what is reachable. Nothing to press at build / completed / archived: the control renders nothing.
+- **End turned off (#941)**: for an exercise listed in the server setting `Lifecycle:EndLockedExerciseIds` (a protected
+  showcase exercise), the server never offers `completed`, sends `endLocked: true`, and refuses a direct End with 409
+  "End is turned off for this exercise." While such an exercise is live or paused, the control shows **End exercise**
+  disabled, with a lock icon and that sentence beside it as text (also the button's description), instead of offering
+  it. `endLocked` absent or anything but `true` reads as unlocked, so an older server behaves as before.
 - **Readiness summary at Start** (exercise-build-golive story 04): while Start is offered, `StagedReadinessSummary`
   shows "Readiness: all blocking items done" or "Readiness: N blocking items open — starting is still allowed", icon
   plus words, from `useReadiness()` (imported by direct path from `features/planner/hooks/useReadiness`). Informational

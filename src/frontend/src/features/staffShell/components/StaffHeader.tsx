@@ -110,6 +110,7 @@ import {
   staffShellTokens,
 } from '../staffShellTokens'
 import { useStaffPresence, useStaffRoleCell } from '../staffHeaderMocks'
+import { STAFF_CLASSIFICATION, useStaffMarking } from '../chromeSettings/useStaffMarking'
 import { STATE_PILL_CONFIG, type StatePillConfig } from './statePillConfig'
 import { SurfaceLauncher } from './SurfaceLauncher'
 import { ExerciseIdentityBadge } from './ExerciseIdentityBadge'
@@ -118,13 +119,20 @@ import { StaffAccountMenu } from '@/features/staffAccount/components/StaffAccoun
 import { navyFocusScope, staffFocusScopeProps } from '@/theme/focusRing'
 
 /**
- * Classification marking shown in every staff header (SHELL-CONTRACT §1
- * "Header" / "Classification strings" — `UNCLASSIFIED // FOUO`, staff
- * world). Deployment-configurable in exactly ONE place: retargeting the
- * marking for a different deployment means changing this constant only —
- * nothing else in the header (or a consumer) needs to change.
+ * The DEFAULT classification marking (SHELL-CONTRACT §1 "Classification strings"). Since #940 the
+ * header shows the exercise's top banner text from Settings → Compliance chrome, and this only when
+ * none is set, while it loads, if the read fails, or at org scope: see `useStaffMarking`. Declared
+ * there (the hook needs it) and re-exported here for existing consumers.
  */
-export const STAFF_CLASSIFICATION = 'UNCLASSIFIED // FOUO'
+export { STAFF_CLASSIFICATION }
+
+/**
+ * The classification tag's widest (#940). Banner text may run to 512 characters, so past this the
+ * tag cuts it with an ellipsis; the full text stays in the hover title and for screen readers.
+ * Narrower below 1280px, where the tag shares the row with the clocks, pill and sign-out.
+ */
+export const STAFF_MARKING_MAX_WIDTH_PX = 320
+export const STAFF_MARKING_MAX_WIDTH_TABLET_PX = 160
 
 export interface StaffHeaderProps {
   /** The staff surface mounting this header, e.g. "Controller Console". */
@@ -242,6 +250,8 @@ export function StaffHeader({
   const resolvedScope = useResolvedScope()
   const exerciseScope = resolvedScope.kind === 'exercise' ? resolvedScope.scope : null
   const timeZone = exerciseScope?.timeZone
+  // #940: the exercise's top banner text, or STAFF_CLASSIFICATION when none is set.
+  const marking = useStaffMarking()
   // After an ambiguous exercise-switch failure + reload (#856): tell the human once.
   useSwitchUnconfirmedNotice()
   // NOTE: this `role`/`cell` pair is the identity-badge's display seam (e.g.
@@ -389,10 +399,13 @@ export function StaffHeader({
   )
 
   // Classification tag — persistent, mono, config-driven (D7-010). Never collapses at any width.
+  // #940: the text is the exercise's top banner (or the FOUO default), so it can be long: one line,
+  // cut with an ellipsis at a set width. The whole text stays in the DOM (screen readers read it
+  // all) and in the hover title.
   const classificationTag = (
     <Box
       data-testid="staff-header-classification-tag"
-      title="Training use only — all content simulated"
+      title={`${marking} — Training use only, all content simulated`}
       sx={{
         fontFamily: staffShellTokens.classificationTag.fontFamily,
         fontWeight: 700,
@@ -404,10 +417,13 @@ export function StaffHeader({
         px: 1,
         py: 0.375,
         whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        maxWidth: tablet ? STAFF_MARKING_MAX_WIDTH_TABLET_PX : STAFF_MARKING_MAX_WIDTH_PX,
         flex: 'none',
       }}
     >
-      {STAFF_CLASSIFICATION}
+      {marking}
     </Box>
   )
 

@@ -1006,6 +1006,14 @@ public sealed class WeatherSampleSeedServiceTests
             Guid id, ContentWriteRequest request, ContentCaller caller, CancellationToken cancellationToken = default) =>
             inner.UpdateDraftAsync(id, request, caller, cancellationToken);
 
+        public Task<ContentPublishResult> UpdateDraftAsync(
+            Guid id,
+            ContentWriteRequest request,
+            ContentCaller caller,
+            DraftUpdateOptions? options,
+            CancellationToken cancellationToken = default) =>
+            inner.UpdateDraftAsync(id, request, caller, options, cancellationToken);
+
         public Task<ContentPublishResult> PublishAsync(
             Guid id, PublishOptions? options, ContentCaller caller, CancellationToken cancellationToken = default) =>
             inner.PublishAsync(id, options, caller, cancellationToken);
@@ -1029,6 +1037,10 @@ public sealed class WeatherSampleSeedServiceTests
 
         public Task<ContentPublishResult> SoftDeleteAsync(Guid id, ContentCaller caller, CancellationToken cancellationToken = default) =>
             inner.SoftDeleteAsync(id, caller, cancellationToken);
+
+        public Task<ContentPublishResult> SoftDeleteAsync(
+            Guid id, ContentCaller caller, SoftDeleteOptions? options, CancellationToken cancellationToken = default) =>
+            inner.SoftDeleteAsync(id, caller, options, cancellationToken);
     }
 
     /// <summary>Whether the scope's caller has a staff session (a participant or anonymous caller has none).</summary>

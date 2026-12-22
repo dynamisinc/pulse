@@ -1,0 +1,42 @@
+/**
+ * core/config/offeredFeatures.ts
+ * ---------------------------------------------------------------------------
+ * THE ONE PLACE that switches unfinished features out of the staff UI (#936). Each switch hides
+ * controls; none deletes code, data or routes, and the server is unchanged. To turn a feature back
+ * on, change its line below: no other file and no test needs to change.
+ *
+ * Today's switches (set for the 12 Jan 2027 demo):
+ *  - Portal and Press channels: hidden. Exercise Settings does not offer their checkboxes or
+ *    outlet names (unless an exercise already has the channel on, so a planner can switch it off),
+ *    Channel content offers no Press release kind, and the Evaluator World view shows no Portal
+ *    tab or Press label. Participants were already kept out of a switched-off channel by the
+ *    server and the participant router.
+ *  - Weather: offered (its stories have landed), so it is not listed below.
+ *  - Scheduled publish: hidden until the scheduled-publish runner (#701 / PR #817) merges, because
+ *    without it a scheduled item never goes live. Unschedule stays, so anything already scheduled
+ *    can be undone.
+ *
+ * Callers ask through the two functions, never the constants, so a later server-driven flag
+ * system can replace the inside of this file without touching a page. Tests that need a switch in
+ * a particular state mock this module (see `src/test/offeredFeatures.ts`); no test pins the values
+ * below. World-neutral: no UI, no feature imports.
+ */
+
+/** Channel ids switched out of the staff UI. A channel not listed here is offered. */
+const HIDDEN_CHANNELS: readonly string[] = ['portal', 'press']
+
+/** Whether staff may schedule content to publish at a scenario time. */
+const SCHEDULED_PUBLISH_OFFERED = false
+
+/**
+ * Whether the staff UI offers `channelId` (its settings checkbox, its content kinds, its evaluator
+ * views). Unknown ids are offered: the switch only ever hides what it names.
+ */
+export function isChannelOffered(channelId: string): boolean {
+  return !HIDDEN_CHANNELS.includes(channelId)
+}
+
+/** Whether the staff UI offers Schedule on channel content. */
+export function isScheduledPublishOffered(): boolean {
+  return SCHEDULED_PUBLISH_OFFERED
+}

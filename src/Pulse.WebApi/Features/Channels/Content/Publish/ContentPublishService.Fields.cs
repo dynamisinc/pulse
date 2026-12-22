@@ -49,6 +49,47 @@ public sealed partial class ContentPublishService
         $"outletId does not name a {descriptor.ChannelId} outlet in this exercise.";
 
     /// <summary>
+    /// The go-live re-check of an item written earlier (story 05): its outlet still exists (not soft-deleted) and its
+    /// stored payload still passes the kind's validation for <c>published</c>. Empty when the item may go live.
+    /// </summary>
+    private async Task<List<string>> WhyNotPublishableAsync(
+        ContentItem item, IContentKindDescriptor descriptor, Guid exerciseId, CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        if (!await _db.Outlets.AsNoTracking().AnyAsync(
+                outlet => outlet.Id == item.OutletId && outlet.ChannelId == descriptor.ChannelId, cancellationToken))
+        {
+            errors.Add($"The item's outlet no longer exists in this exercise; choose another {descriptor.ChannelId} outlet.");
+        }
+
+        JsonObject payload;
+        try
+        {
+            payload = JsonNode.Parse(string.IsNullOrWhiteSpace(item.PayloadJson) ? "{}" : item.PayloadJson) as JsonObject ?? [];
+        }
+        catch (JsonException)
+        {
+            errors.Add("The item's stored payload is not valid JSON.");
+            return errors;
+        }
+
+        var validation = await descriptor.ValidatePayloadAsync(
+            payload,
+            new PayloadValidationContext
+            {
+                ExerciseId = exerciseId,
+                Db = _db,
+                Services = _services,
+                ContentItemId = item.Id,
+                TargetStatus = ChannelVocabulary.StatusPublished,
+                Headline = item.Headline,
+            },
+            cancellationToken);
+        errors.AddRange(validation.Errors);
+        return errors;
+    }
+
+    /// <summary>
     /// Validates and sanitizes the writable fields (NFR-004). Text fields are stripped with <see cref="PostSanitizer"/>
     /// (they render as text); the body is sanitized once with the kind's NAMED profile; media must be in-scope assets the
     /// kind allows; the payload goes through the kind's <c>ValidatePayloadAsync</c> with an exercise-scoped context.
@@ -61,7 +102,8 @@ public sealed partial class ContentPublishService
         ContentItem? existing,
         string targetStatus,
         Guid exerciseId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? attachedMedia = null)
     {
         var errors = new List<string>();
 
@@ -97,7 +139,8 @@ public sealed partial class ContentPublishService
             }
         }
 
-        var (heroMediaId, media) = await ResolveMediaAsync(request, descriptor, caller, exerciseId, errors, cancellationToken);
+        var (heroMediaId, media) = await ResolveMediaAsync(
+            request, descriptor, caller, exerciseId, errors, cancellationToken, attachedMedia);
 
         bool background;
         int? featuredRank;
@@ -248,7 +291,8 @@ public sealed partial class ContentPublishService
         ContentCaller caller,
         Guid exerciseId,
         List<string> errors,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<Guid>? attachedMedia = null)
     {
         var requested = request.Media ?? [];
         if (requested.Count > MaxMediaPerItem)
@@ -311,9 +355,12 @@ public sealed partial class ContentPublishService
         var participant = caller.Origin == ChannelVocabulary.OriginParticipant;
         foreach (var id in ids)
         {
-            // A participant may attach only their OWN uploads; same message as unknown, so nothing is confirmed.
+            // A participant may attach only their OWN uploads; same message as unknown, so nothing is confirmed. With the
+            // opt-in attachedMedia set (press-room story 04), an id ALREADY on the item may be kept whoever uploaded it.
             if (!assets.TryGetValue(id, out var asset)
-                || (participant && !string.Equals(asset.UploadedByHumanId, caller.ActingHumanId, StringComparison.Ordinal)))
+                || (participant
+                    && !string.Equals(asset.UploadedByHumanId, caller.ActingHumanId, StringComparison.Ordinal)
+                    && attachedMedia?.Contains(id) != true))
             {
                 notFound = true;
             }
@@ -477,6 +524,75 @@ public sealed partial class ContentPublishService
             ActingHumanId = caller.ActingHumanId,
             Visible = visible,
         });
+    }
+
+    /// <summary>
+    /// Whether an <c>edit</c> revision folds into the item's latest one (press-room story 04, opt-in): the latest revision
+    /// is an <c>edit</c> by the same acting human, written less than <paramref name="window"/> ago on the wall clock. A null
+    /// or non-positive window never coalesces (the original behaviour).
+    /// </summary>
+    private async Task<bool> CoalescesEditAsync(
+        ContentItem item, ContentCaller caller, ContentEventTime time, TimeSpan? window, CancellationToken cancellationToken)
+    {
+        if (window is not { } span || span <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        var latest = await _db.ContentItemRevisions
+            .AsNoTracking()
+            .Where(revision => revision.ContentItemId == item.Id)
+            .OrderByDescending(revision => revision.Number)
+            .Select(revision => new { revision.Kind, revision.ActingHumanId, revision.WallClock })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (latest is null)
+        {
+            return false;
+        }
+
+        var age = time.WallClock - latest.WallClock;
+        return latest.Kind == ChannelVocabulary.RevisionEdit
+            && string.Equals(latest.ActingHumanId, caller.ActingHumanId, StringComparison.Ordinal)
+            && age >= TimeSpan.Zero
+            && age < span;
+    }
+
+    /// <summary>
+    /// Whether the prepared fields (and the outlet) equal what the item already stores, media rows included, so saving
+    /// them would change nothing (press-room story 04's <see cref="DraftUpdateOptions.SkipUnchanged"/>).
+    /// </summary>
+    private async Task<bool> IsUnchangedAsync(
+        ContentItem item, Guid outletId, PreparedFields fields, CancellationToken cancellationToken)
+    {
+        if (outletId != item.OutletId
+            || !string.Equals(item.Headline, fields.Headline, StringComparison.Ordinal)
+            || !string.Equals(item.Dek, fields.Dek, StringComparison.Ordinal)
+            || !string.Equals(item.Kicker, fields.Kicker, StringComparison.Ordinal)
+            || !string.Equals(item.Category, fields.Category, StringComparison.Ordinal)
+            || !string.Equals(item.BylineName, fields.BylineName, StringComparison.Ordinal)
+            || item.BylinePersonaId != fields.BylinePersonaId
+            || !string.Equals(item.BodyHtml, fields.BodyHtml, StringComparison.Ordinal)
+            || item.HeroMediaId != fields.HeroMediaId
+            || !string.Equals(item.PayloadJson, fields.PayloadJson, StringComparison.Ordinal)
+            || item.Background != fields.Background
+            || item.FeaturedRank != fields.FeaturedRank
+            || !string.Equals(item.ExternalSource, fields.ExternalSource, StringComparison.Ordinal)
+            || !string.Equals(item.ExternalRef, fields.ExternalRef, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var current = await _db.ContentItemMedia
+            .AsNoTracking()
+            .Where(row => row.ContentItemId == item.Id)
+            .OrderBy(row => row.SortOrder)
+            .Select(row => new { row.MediaAssetId, row.Role, row.Alt })
+            .ToListAsync(cancellationToken);
+        return current.Count == fields.Media.Count
+            && current.Zip(fields.Media).All(pair =>
+                pair.First.MediaAssetId == pair.Second.AssetId
+                && pair.First.Role == pair.Second.Role
+                && pair.First.Alt == pair.Second.Alt);
     }
 
     /// <summary>

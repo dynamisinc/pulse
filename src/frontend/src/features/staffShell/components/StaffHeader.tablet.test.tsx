@@ -46,6 +46,24 @@ vi.mock('@/core/exerciseContext', async () => {
 
 vi.mock('@/core/auth', () => ({ endSession: vi.fn() }))
 
+// #940: the header's marking reads the exercise's banner setting. These tests pin the layout and
+// the default marking, so the setting reads "nothing set" (the FOUO default); the set-text cases
+// live in StaffHeader.marking.test.tsx.
+vi.mock('../chromeSettings/chromeSettingsService', async importOriginal => ({
+  ...(await importOriginal<typeof import('../chromeSettings/chromeSettingsService')>()),
+  getChromeSettings: vi.fn(async () => ({
+    exerciseId: 'ex-1',
+    chromeEnabled: true,
+    watermarkEnabled: true,
+    topText: null,
+    topFg: null,
+    topBg: null,
+    bottomText: null,
+    bottomFg: null,
+    bottomBg: null,
+  })),
+}))
+
 // The badge name is the INTERNAL name from the staff assignments (story 09), not the scope's.
 vi.mock('@/features/staff/services/staffAssignmentsService', async importOriginal => {
   const actual =

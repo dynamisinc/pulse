@@ -14,6 +14,10 @@ import { DRAFT_ID, SCHEDULED_ID, TestEditor, firstWithStatus, renderEditorView, 
 import { registerContentKindEditor, resetContentKindEditorsForTests } from './kindEditors'
 import { ContentApiError } from './types'
 
+// Every switch ON (#936): these tests cover the full UI whatever `offeredFeatures.ts` says today.
+vi.mock('@/core/config/offeredFeatures', async () =>
+  (await import('@/test/offeredFeatures')).offeredFeaturesMock())
+
 vi.mock('@/features/controller/access/useCanControl', () => ({
   useCanControl: () => true,
   useCanEditContent: () => true,

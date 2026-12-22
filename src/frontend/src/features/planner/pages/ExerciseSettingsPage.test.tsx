@@ -98,7 +98,7 @@ import {
   updateExerciseSettings,
   type ExerciseSettings,
 } from '../services/exerciseSettingsService'
-import { getChromeSettings } from '../services/chromeSettingsService'
+import { getChromeSettings } from '@/features/staffShell/chromeSettings/chromeSettingsService'
 import { getPracticeMode } from '../services/practiceModeService'
 import { getReadiness } from '../services/readinessService'
 import { resetStubSession, setStubSession } from '@/core/auth/rolePermissions.testUtils'
@@ -114,8 +114,8 @@ vi.mock('../services/exerciseSettingsService', async importOriginal => {
   return { ...actual, getExerciseSettings: vi.fn(), updateExerciseSettings: vi.fn() }
 })
 
-vi.mock('../services/chromeSettingsService', async importOriginal => {
-  const actual = await importOriginal<typeof import('../services/chromeSettingsService')>()
+vi.mock('@/features/staffShell/chromeSettings/chromeSettingsService', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/staffShell/chromeSettings/chromeSettingsService')>()
   return { ...actual, getChromeSettings: vi.fn(), updateChromeSettings: vi.fn() }
 })
 

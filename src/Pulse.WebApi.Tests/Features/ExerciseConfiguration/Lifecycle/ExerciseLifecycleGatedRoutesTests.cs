@@ -22,6 +22,7 @@ public sealed class ExerciseLifecycleGatedRoutesTests
                 "/api/personas",
                 "/api/posts",
                 "/api/media",
+                "/api/press",
                 "/api/clock",
                 "/api/shell-state",
                 "/api/chrome-config",
@@ -31,7 +32,8 @@ public sealed class ExerciseLifecycleGatedRoutesTests
                 "/api/overlay-state",
             ],
             "the covered set is implementation.md's 'participant-gating seam' list, verbatim, plus demo-polish BM's "
-            + "/api/media (implementation.md demo-polish §1.6), plus fix/noise-new-posts-clock's /api/clock (gated like /api/personas)");
+            + "/api/media (implementation.md demo-polish §1.6), plus fix/noise-new-posts-clock's /api/clock (gated like /api/personas), "
+            + "plus press-room story 04's /api/press (the participant release author routes)");
 
     /// <summary>AC3: every covered participant route matches, including the templated thread route.</summary>
     [Theory]
@@ -40,6 +42,9 @@ public sealed class ExerciseLifecycleGatedRoutesTests
     [InlineData("/api/personas")]
     [InlineData("/api/posts")]
     [InlineData("/api/media")]
+    [InlineData("/api/press/releases")]
+    [InlineData("/api/press/releases/6b1f3e6c-2f60-4a3c-9d4a-2a4d1f7bd6d1")]
+    [InlineData("/api/press/documents")]
     [InlineData("/api/clock")]
     [InlineData("/api/shell-state")]
     [InlineData("/api/chrome-config")]
@@ -103,6 +108,7 @@ public sealed class ExerciseLifecycleGatedRoutesTests
     [InlineData("/api/posts/123/react", true)]
     [InlineData("/api/feed/page/2", true)]
     [InlineData("/api/media-library", false)]
+    [InlineData("/api/pressroom", false)]
     [InlineData("/dev-media/x.png", false)]
     public void IsGated_MatchesWholeSegmentsNotStringPrefixes(string path, bool gated) =>
         ExerciseLifecycleGatedRoutes.IsGated(new PathString(path)).Should().Be(gated);

@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.48.1.52935",
-      "templateHash": "201900261359345606"
+      "templateHash": "12908382878948488187"
     }
   },
   "parameters": {
@@ -233,6 +233,13 @@
       "defaultValue": "",
       "metadata": {
         "description": "Frontend URL for CORS and auth redirect (e.g., https://uat-pulse.cobrasoftware.com)"
+      }
+    },
+    "endLockedExerciseIds": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended."
       }
     },
     "emailCustomDomain": {
@@ -1402,6 +1409,9 @@
           "frontendUrl": {
             "value": "[parameters('frontendUrl')]"
           },
+          "endLockedExerciseIds": {
+            "value": "[parameters('endLockedExerciseIds')]"
+          },
           "emailEndpoint": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.emailEndpoint.value), createObject('value', ''))]",
           "emailSenderAddress": "[if(parameters('deployCommunication'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', 'communicationDeploy'), '2025-04-01').outputs.managedDomainSenderAddress.value), createObject('value', parameters('emailSenderAddress')))]",
           "jwtSecretKey": {
@@ -1445,7 +1455,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.48.1.52935",
-              "templateHash": "14388113696166457722"
+              "templateHash": "4787591232986203811"
             }
           },
           "parameters": {
@@ -1478,6 +1488,13 @@
             "aspnetcoreEnvironment": {
               "type": "string",
               "defaultValue": "Production"
+            },
+            "endLockedExerciseIds": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none."
+              }
             },
             "blobStorageProvider": {
               "type": "string",
@@ -1743,7 +1760,7 @@
                   "http20Enabled": false,
                   "webSocketsEnabled": true,
                   "cors": "[if(not(equals(parameters('frontendUrl'), '')), createObject('allowedOrigins', createArray(parameters('frontendUrl')), 'supportCredentials', true()), null())]",
-                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '120'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '30'), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '30'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '20'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
+                  "appSettings": "[concat(createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', parameters('appInsightsConnectionString')), createObject('name', 'ASPNETCORE_ENVIRONMENT', 'value', parameters('aspnetcoreEnvironment')), createObject('name', 'ConnectionStrings__DefaultConnection', 'value', parameters('sqlConnectionString')), createObject('name', 'Azure__BlobStorage__Provider', 'value', parameters('blobStorageProvider')), createObject('name', 'Azure__BlobStorage__ServiceUri', 'value', parameters('blobServiceUri')), createObject('name', 'Azure__BlobStorage__ContainerName', 'value', parameters('blobStorageContainerName')), createObject('name', 'Azure__SignalR__ConnectionString', 'value', parameters('signalRConnectionString')), createObject('name', 'Email__Endpoint', 'value', parameters('emailEndpoint')), createObject('name', 'Email__SenderAddress', 'value', parameters('emailSenderAddress')), createObject('name', 'Email__Provider', 'value', parameters('emailProvider')), createObject('name', 'Email__SupportAddress', 'value', parameters('emailSupportAddress')), createObject('name', 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', 'value', 'false'), createObject('name', 'ForwardedHeaders__KnownNetworks__0', 'value', '10.0.0.0/8'), createObject('name', 'ForwardedHeaders__KnownNetworks__1', 'value', '172.16.0.0/12'), createObject('name', 'ForwardedHeaders__KnownNetworks__2', 'value', '192.168.0.0/16'), createObject('name', 'Authentication__RateLimits__SessionPerMinute', 'value', '600'), createObject('name', 'Authentication__EasyLogin__JoinPermitPerMinute', 'value', '200'), createObject('name', 'Authentication__EasyLogin__WordPermitPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__ParticipantLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__RateLimits__SharedLoginPerMinute', 'value', '100'), createObject('name', 'Authentication__FrontendBaseUrl', 'value', parameters('frontendUrl')), createObject('name', 'Lifecycle__EndLockedExerciseIds', 'value', parameters('endLockedExerciseIds')), createObject('name', 'Authentication__Jwt__AccessTokenMinutes', 'value', string(parameters('jwtAccessTokenMinutes'))), createObject('name', 'Authentication__Jwt__RefreshTokenHours', 'value', string(parameters('jwtRefreshTokenHours'))), createObject('name', 'Authentication__Jwt__RememberMeDays', 'value', string(parameters('jwtRememberMeDays'))), createObject('name', 'Authentication__Jwt__SecretKey', 'value', parameters('jwtSecretKey')), createObject('name', 'Authentication__Bootstrap__Secret', 'value', parameters('bootstrapSecret')), createObject('name', 'Authentication__Cookie__SameSite', 'value', 'None')), variables('staffAccountSettings'), variables('generationSettings'))]"
                 }
               },
               "tags": "[parameters('tags')]"

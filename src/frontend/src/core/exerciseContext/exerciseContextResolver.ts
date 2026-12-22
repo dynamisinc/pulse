@@ -174,7 +174,11 @@ export function setMockExerciseStatus(status: ExerciseStatus): void {
   mockStatus = status
 }
 
-/** Mock-only read of the status the mock scope reports (mock adapters mirroring a lifecycle gate). */
+/**
+ * Mock-only: the status the mock scope currently reports. The mock backends that model a
+ * lifecycle rule (backdated persona history: build / staged only) read it so they refuse exactly
+ * as the server would. Not in the barrel, like {@link setMockExerciseStatus}.
+ */
 export function getMockExerciseStatus(): ExerciseStatus {
   return mockStatus
 }

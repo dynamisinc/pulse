@@ -1,5 +1,5 @@
 /**
- * features/planner/services/chromeSettingsService.test.ts
+ * features/staffShell/chromeSettings/chromeSettingsService.test.ts
  * ---------------------------------------------------------------------------
  * Story 02 (compliance chrome — exercise-configuration; #41 / story #68):
  * boundary-mocked coverage for the COR-031 chrome-config data seam.

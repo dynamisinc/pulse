@@ -22,6 +22,7 @@ import type {
   ContentKind,
   ContentStatus,
 } from '@/features/channels/contract'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 
 /** A status's presentation: TEXT + ICON + colour (never colour alone, NFR-001). */
 export interface StatusTone {
@@ -63,6 +64,15 @@ export const KIND_CHANNEL: Readonly<Record<ContentKind, ChannelId>> = {
   release: 'press',
   weather_product: 'weather',
   forecast: 'weather',
+}
+
+/**
+ * Whether the staff UI offers a kind (#936): its channel is not switched out in
+ * `core/config/offeredFeatures`. A hidden kind gets no New button, no filter option and no list
+ * row; its editor stays registered, so switching the channel back on is the only change needed.
+ */
+export function isContentKindOffered(kind: ContentKind): boolean {
+  return isChannelOffered(KIND_CHANNEL[kind])
 }
 
 /** What a revision does for participants, in the words the revise dialog shows. */
