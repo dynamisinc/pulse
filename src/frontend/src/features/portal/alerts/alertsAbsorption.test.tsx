@@ -137,9 +137,11 @@ describe('AlertsEntry (story 14)', () => {
   })
 
   it('stays, with no count and no badge, when nothing is active', async () => {
-    serverActive = []
     mount()
-    await waitFor(() => expect(api.get).toHaveBeenCalled())
+    await waitFor(() => expect(entry()).toHaveTextContent('Alerts (2)'))
+
+    push([])
+    await waitFor(() => expect(entry().textContent).toBe('Alerts'))
     expect(entry()).toHaveAccessibleName('Alerts')
     expect(entry().textContent).toBe('Alerts')
     expect(state()).toBe('normal')

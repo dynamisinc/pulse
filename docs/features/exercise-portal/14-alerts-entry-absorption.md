@@ -35,7 +35,8 @@ Files: `features/portal/alerts/AlertsEntry*`. Reads the shell's `useActiveAlerts
 ## Build notes
 - Files (`features/portal/alerts/`): `AlertsEntry.tsx`, `AlertsEntry.module.css`, exported from `alerts/index.ts`. Story 17: pass `<AlertsEntry />` to the masthead's `alertsEntry`. It needs the session provider.
 - Shell: `ChannelRouter.alerts.test.tsx` covers the route with Social disabled (portal link, bar "Details", cold load) and enabled (Social's link, bar, Back).
-- Leaving Social for `/alerts` now unmounts Social, as any channel switch does: an unsent draft and the kept-mounted Home feed are not preserved across the visit (they were when Social owned the route).
+- Leaving Social for `/alerts` now unmounts Social, as any channel switch does. The Home composer's draft **text** survives (`social/services/homeDraftStore.ts`: memory only, per exercise and persona, cleared on sign-out; `homeDraft.test.tsx`).
+- **Pending PO acceptance (raised with Tom):** draft attachments, loaded feed pages and scroll position are still lost across the visit (they were kept when Social owned the route).
 
 ## Verification left to story 23
 - SOC-072: one headline on the bar and in Social notifications, across portal, news and social.
