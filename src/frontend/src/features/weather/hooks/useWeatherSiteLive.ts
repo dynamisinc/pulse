@@ -132,7 +132,8 @@ export function useWeatherSiteLive(
     onRevised: schedule,
     onRetracted: schedule,
     onResync: () => {
-      // Retractions may have been missed: if the read below fails, the site is withheld.
+      // Retractions may have been missed: if the read below fails, or has not answered within
+      // `RECHECK_DEADLINE_MS`, the site is withheld.
       confirmation.recheck()
       schedule() // joins a running read, then reads again
     },

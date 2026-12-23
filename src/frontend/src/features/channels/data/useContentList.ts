@@ -211,7 +211,8 @@ export function useContentList(
   // FAIL CLOSED (see `readConfirmation.ts`): cached rows are not exposed until a read that started
   // after this baseline (mount, key change, recreated query) has SUCCEEDED. Frames merged
   // meanwhile still write the cache, but nothing shows and the confirming read's result wins.
-  // After a stream gap (`recheck`), a failed read withholds them again.
+  // After a stream gap (`recheck`), a read that fails, or has not answered within
+  // `RECHECK_DEADLINE_MS`, withholds them again.
   const {
     confirmed, failed, recheck, recheckWithheld, recheckFailed, recheckVerified, retryRead,
   } = useReadConfirmation({ queryClient, queryKey, enabled: true })

@@ -238,6 +238,35 @@ describe('useWeatherProductStatus: automatic recovery', () => {
     expect(shown([w.now()])).not.toContain(HEADLINE)
   }, 20_000)
 
+  it('a deadline after a failure does not make the fresh backoff read look hung', async () => {
+    const w = await gap(useStatus)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await w.reconnect()
+    await w.wait(1)
+    await pass(RECHECK_DEADLINE_MS - 2500)
+    await w.fail(0) // withheld by the failure, before the deadline
+    await pass(STATUS_RETRY_DELAYS_MS[0] + 100)
+    await w.wait(2) // a held retry, started before the deadline fires
+    await pass(1000) // the deadline fires
+    await pass(STATUS_RETRY_DELAYS_MS[1] - 600) // the next tick: the read is about 5 s old
+    expect(w.held).toHaveLength(2)
+    expect(w.held[1]?.signal?.aborted).toBe(false)
+  }, 20_000)
+
+  it('a tab that becomes visible retries at once, not at the next tick', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    const w = await gap(useStatus)
+    await w.reconnect()
+    await w.wait(1)
+    visibility.mockReturnValue('hidden')
+    await w.fail(0)
+    await waitFor(() => expect(w.now().status).toBe('unavailable'))
+    visibility.mockReturnValue('visible')
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    // Well inside the first 2 s backoff.
+    expect(w.held).toHaveLength(2)
+  })
+
   it('a hidden tab starts no automatic retry; a visible one does', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get')
     const w = await gap(useStatus)
@@ -262,6 +291,39 @@ describe('useWeatherProductStatus: automatic recovery', () => {
     expect(w.now().status).toBe('unavailable')
     expect(w.now().site).toBeUndefined()
     expect(w.log.slice(mark).every(r => r.status !== 'loading')).toBe(true)
+  })
+})
+
+describe('useWeatherProductStatus: nothing to ask, then asked again', () => {
+  it('is loading until the new read settles, not "unavailable" first', async () => {
+    let hang = false
+    let release: () => void = () => undefined
+    const answer = { data: structuredClone(WEATHER_SITE_FIXTURE), status: 200 } as AxiosResponse
+    vi.spyOn(api, 'get').mockImplementation(() => {
+      if (!hang) return Promise.resolve(answer)
+      return new Promise(resolve => { release = () => resolve(answer) })
+    })
+    const made = makeWrapper()
+    const connection = new FakeConnection()
+    const log: string[] = []
+    const hook = renderHook((candidates: readonly string[] | undefined) => {
+      const result = useWeatherProductStatus(candidates, { stream: { connection } })
+      log.push(result.status)
+      return result
+    }, {
+      wrapper: made.Wrapper,
+      reactStrictMode: true,
+      initialProps: CANDIDATES as readonly string[] | undefined,
+    })
+    await waitFor(() => expect(hook.result.current.status).toBe('ready'))
+    hook.rerender(undefined) // the article is withheld: there are no zones to ask about
+    expect(hook.result.current.status).toBe('unavailable')
+    hang = true
+    const mark = log.length
+    hook.rerender(CANDIDATES)
+    expect(log.slice(mark).every(status => status === 'loading')).toBe(true)
+    await act(async () => { release() })
+    await waitFor(() => expect(hook.result.current.status).toBe('ready'))
   })
 })
 

@@ -33,8 +33,9 @@
  * read runs. If that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld
  * (`unavailable`) until a read succeeds: the page never keeps saying "in effect" for a warning
  * the alert bar has cleared. The page has no retry button for the status, so from that moment the
- * hook retries by itself, backing off (`STATUS_RETRY_DELAYS_MS`); a hung request is cancelled and
- * replaced, and a hidden tab retries nothing.
+ * hook retries by itself, backing off (`STATUS_RETRY_DELAYS_MS`), and at once when a hidden tab
+ * becomes visible; a hung request is cancelled and replaced. No automatic retry is started while
+ * the tab is hidden (the read confirmation's self-heal may still start one read at the deadline).
  *
  * LIVE. A weather-channel frame (published, revised, retracted), a resync and a scenario-clock
  * change revalidate the read through the foundation's burst-safe window (`createRefetchScheduler`),
@@ -143,7 +144,8 @@ export function useWeatherProductStatus(
     onRevised: schedule,
     onRetracted: schedule,
     onResync: () => {
-      // A cancel may have been missed: if the read below fails, the standing is withheld.
+      // A cancel may have been missed: if the read below fails, or has not answered within
+      // `RECHECK_DEADLINE_MS`, the standing is withheld.
       confirmation.recheck()
       schedule() // joins a running read, then reads again
     },
@@ -181,9 +183,20 @@ export function useWeatherProductStatus(
     }, STATUS_RETRY_DELAYS_MS[Math.min(attempt, last)])
     return () => clearTimeout(timer)
   }, [recheckFailed, attempt, replaceHungRead])
+  // A returning tab does not wait out the backoff.
+  useEffect(() => {
+    if (!recheckFailed) return undefined
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible') replaceHungRead()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [recheckFailed, replaceHungRead])
 
   // The zone list whose status has settled once: after that, `loading` reads as `unavailable`.
   const [settledId, setSettledId] = useState<string | null>(null)
+  // Nothing to ask (the article is withheld or gone): the next read is a first settle again.
+  if (!enabled && settledId !== null) setSettledId(null)
   const settled = (
     status: 'ready' | 'unavailable',
     site: WeatherSiteDto | undefined,

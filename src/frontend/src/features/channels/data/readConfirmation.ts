@@ -80,8 +80,9 @@
  * retry gives the retry button back. `retryRead` first CANCELS whatever is running (its request
  * is aborted): React Query's `cancelRefetch` alone would JOIN a hung first load, which has no
  * data. A page with no retry button calls `replaceHungRead` instead, on a backoff: it cancels
- * the running read only if that began before the deadline or has itself run for the deadline, so
- * a fresh read is joined, never cancelled; a hidden tab starts nothing.
+ * the running read only if that began before a deadline which is what withheld the page (not a
+ * failure), or has itself run for the deadline, so a fresh read is joined, never cancelled. It
+ * starts nothing in a hidden tab (the self-healing check below still can, once, at the deadline).
  * RELEASE: a read begun after the latest recheck succeeds, OR any success newer than the last
  * failure (so a read that started after the failure but before a second reconnect releases; the
  * read that reconnect asked for withholds again if it fails). A read already running at the
@@ -90,9 +91,10 @@
  * never un-withholds. A new baseline drops any recheck. Failures are remembered in the sticky
  * `lastFailedTicket` (`failedTicket` is cleared by the next fetch start). The self-healing check
  * below also runs while withheld, until a read after the recheck has failed.
- * THE DEADLINE'S TRADE-OFF: on a server slower than it, or in a hidden tab or offline (the read
- * is deferred or paused), a reconnect takes the page to the error state and its retry at the
- * deadline although nothing was retracted. Showing a possibly retracted story for ever, or a
+ * THE DEADLINE'S TRADE-OFF: on a server slower than it, or offline (the read is paused), or in a
+ * hidden tab (the read is deferred; the self-healing check may start one at the deadline), a
+ * reconnect takes the page to the error state and its retry at the deadline although nothing was
+ * retracted. Showing a possibly retracted story for ever, or a
  * loading page with no end, is the worse failure.
  */
 
@@ -383,12 +385,19 @@ export function useReadConfirmation<TData = unknown>(
   let waitingSince = 0
   if (unverified) waitingSince = confirmedTicket > pending.from ? pending.ticket : pending.from
   const [overdueSince, setOverdueSince] = useState(0)
-  /** The counter when the latest deadline fired: a read with a ticket up to it predates it. */
+  /**
+   * The counter when a deadline last WITHHELD the page: a read with a ticket up to it predates it.
+   * Not recorded when a failure had already withheld it, or it would cover a fresh backoff read.
+   */
   const deadlineTicketRef = useRef(0)
+  const failedSinceRef = useRef(failedSince)
+  useEffect(() => {
+    failedSinceRef.current = failedSince
+  })
   useEffect(() => {
     if (waitingSince === 0) return undefined
     const timer = setTimeout(() => {
-      deadlineTicketRef.current = lastTicket
+      if (!failedSinceRef.current) deadlineTicketRef.current = lastTicket
       setOverdueSince(waitingSince)
     }, RECHECK_DEADLINE_MS)
     return () => clearTimeout(timer)

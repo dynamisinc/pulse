@@ -141,10 +141,10 @@ export function useContentItem(
   // `setQueryData` advances) and the per-baseline confirming read live in `readConfirmation.ts`.
   // A cached tombstone, a cached not-found and data this baseline has confirmed (a background
   // refetch on a mounted page) are unaffected, EXCEPT after a stream gap under a mounted page
-  // (`recheck`), where a failed read withholds the published item again. The only non-read writer
-  // to an item cache is the tombstone below (published -> retracted), so the old count could not
-  // be fooled by a write; it COULD be by a read begun before the baseline that landed after it,
-  // which the ledger fixes.
+  // (`recheck`), where a read that fails, or has not answered within `RECHECK_DEADLINE_MS`,
+  // withholds the published item again. The only non-read writer to an item cache is the
+  // tombstone below (published -> retracted), so the old count could not be fooled by a write; it
+  // COULD be by a read begun before the baseline that landed after it, which the ledger fixes.
   const {
     confirmed: confirmedSinceMount, failed, recheck, recheckWithheld, recheckFailed,
     recheckVerified, retryRead,
