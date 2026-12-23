@@ -129,6 +129,8 @@ for orgs, and the D1 cast (@FulcoEM, @FairhavenWater, @mvega_fh, @tbrandt41, @Ne
 Pulse module header carries the crimson heartbeat mark. Compliance chrome: same 22px green
 banners as D1. Advisory content = Zones 2–4, Millbrook plant, 6 PM lab results (D1 timeline).
 
+Amendment 2026-12-22 (portal 10): the Pulse mark uses the brand accent `--pulse-ac` (FontAwesome heart-pulse), not fixed crimson or PulseLogo.
+
 ### D2-007 — Resources shelf drops the news costume (PRT-022)
 Resources renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge —
 deliberately not news-styled. Copy states the schedule is the only page with real wall-clock
@@ -138,6 +140,11 @@ time (COR-053 kept everywhere else; the fiction is never annotated inside the fi
 ### D2-008 — Watermark slot (NFR-008)
 Hero photo placeholder reserves a bottom-right "EXERCISE" corner chip — the in-content mark slot,
 designed now per D0 §4.7.
+
+### D2-009 — Latency on sessions with no live stream (pending PO)
+Portal 10, 2026-12-22. Passive participants, kiosk and preview open no hub (D1-011), so the
+Pulse rail and Trending re-read the newest page every 30 s and on window focus. Takedowns and
+new posts are therefore up to 30 s late for these sessions. **Pending PO acknowledgement.**
 
 ### D2 open / deferred
 - Alerts history page (PRT-012) — stub only; content pass later.
