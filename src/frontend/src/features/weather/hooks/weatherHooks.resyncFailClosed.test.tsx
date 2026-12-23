@@ -243,12 +243,12 @@ describe('useWeatherProductStatus: automatic recovery', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await w.reconnect()
     await w.wait(1)
-    await pass(RECHECK_DEADLINE_MS - 2500)
-    await w.fail(0) // withheld by the failure, before the deadline
+    await pass(RECHECK_DEADLINE_MS - 5000)
+    await w.fail(0) // withheld by the failure, well before the deadline
     await pass(STATUS_RETRY_DELAYS_MS[0] + 100)
-    await w.wait(2) // a held retry, started before the deadline fires
-    await pass(1000) // the deadline fires
-    await pass(STATUS_RETRY_DELAYS_MS[1] - 600) // the next tick: the read is about 5 s old
+    await w.wait(2) // a held retry, started about 3 s before the deadline fires
+    await pass(3000) // the deadline fires
+    await pass(STATUS_RETRY_DELAYS_MS[1] - 2400) // past the next tick: the read is about 5 s old
     expect(w.held).toHaveLength(2)
     expect(w.held[1]?.signal?.aborted).toBe(false)
   }, 20_000)

@@ -94,8 +94,8 @@
  * THE DEADLINE'S TRADE-OFF: on a server slower than it, or offline (the read is paused), or in a
  * hidden tab (the read is deferred; the self-healing check may start one at the deadline), a
  * reconnect takes the page to the error state and its retry at the deadline although nothing was
- * retracted. Showing a possibly retracted story for ever, or a
- * loading page with no end, is the worse failure.
+ * retracted. Showing a possibly retracted story for ever, or a loading page with no end, is the
+ * worse failure.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
