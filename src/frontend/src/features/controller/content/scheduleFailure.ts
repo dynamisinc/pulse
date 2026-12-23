@@ -8,8 +8,8 @@
  *
  *   "Scheduled publish for 2026-12-02T18:00:00Z was refused: <reason>"
  *
- * so the time it was due is only in that prefix (`ContentPublishService.RecordScheduleFailureAsync`,
- * whose exact text is pinned by `ContentScheduleRunnerTests`). If the prefix is ever missing the
+ * so the time it was due is only in that prefix
+ * (`ContentPublishService.RecordScheduleFailureAsync`, whose exact text is pinned by `ContentScheduleRunnerTests`). If the prefix is ever missing the
  * notice still shows, without the time.
  *
  * The reason is either a sentence written for staff (a publish gate, e.g. a deleted weather zone),
@@ -28,7 +28,9 @@ export interface ScheduleFailure {
 
 export const OUTLET_GONE_REASON = 'Its outlet no longer exists. Choose another outlet.'
 export const INVALID_DETAILS_REASON =
-  'Some of its details are missing or no longer valid. Open the item and check its fields.'
+  'Some of its details are missing or not valid. Check its fields.'
+export const SUPERSEDED_GONE_REASON =
+  'The weather product it replaces is not published. Choose a published product or issue a new one.'
 export const UNEXPECTED_REASON =
   'Something went wrong each time Pulse tried to publish it. Check the item, then try again.'
 export const UNKNOWN_REASON = 'Pulse could not publish it. Check the item, then try again.'
@@ -37,9 +39,13 @@ const PREFIX = /^Scheduled publish for (\S+) was refused:\s*/
 /** The zone gate's own sentence. It carries zone names, so it is never tested for jargon. */
 const ZONE_GATE =
   /^This (?:forecast|weather product) names (?:a zone|zones) that no longer exists?:/
+/** The product a weather update, upgrade or cancel replaces was retracted before it was due. */
+const SUPERSEDED_GONE = /payload\.supersedesContentId: must name a published[^;]*/
+/** Validator messages: a field path or a bare field name. */
+const INVALID_DETAILS = /\bpayload\b|^\w+: must /
 /** Field paths, codes, JSON or exception text: nothing a controller should have to read. */
 const TECHNICAL =
-  /\bpayload\b|\bjson\b|[Ee]xception|\w_\w|[a-z]{2,}\.[a-z]|[{}<>[\]]|\b[a-z]+[A-Z]\w*/
+  /\bpayload\b|\bjson\b|\w+Exception\b|\w_\w|[a-z]{2,}\.[a-z]|[{}<>[\]]|\b[a-z]+[A-Z]\w*/
 
 function plainReason(raw: string): string {
   const text = raw.trim()
@@ -47,10 +53,12 @@ function plainReason(raw: string): string {
 
   // One refusal can hold several messages ("; "-joined), so look for each known cause.
   const outletGone = /\boutlet no longer exists\b/.test(text)
-  const invalidDetails = /\bpayload\b/i.test(text)
-  if (outletGone || invalidDetails) {
+  const supersededGone = SUPERSEDED_GONE.test(text)
+  const invalidDetails = INVALID_DETAILS.test(text.replace(SUPERSEDED_GONE, ''))
+  if (outletGone || supersededGone || invalidDetails) {
     return [
       ...(outletGone ? [OUTLET_GONE_REASON] : []),
+      ...(supersededGone ? [SUPERSEDED_GONE_REASON] : []),
       ...(invalidDetails ? [INVALID_DETAILS_REASON] : []),
     ].join(' ')
   }

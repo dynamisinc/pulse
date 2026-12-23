@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import {
   INVALID_DETAILS_REASON,
   OUTLET_GONE_REASON,
+  SUPERSEDED_GONE_REASON,
   UNEXPECTED_REASON,
   UNKNOWN_REASON,
   scheduleFailureOf,
@@ -48,6 +49,7 @@ describe('scheduleFailureOf', () => {
     'A warning needs its impact statement (what, where, when and impacts) before it can be published.',
     'This weather product\'s stored data can\'t be read, so it can\'t go out. Create a new product instead.',
     'Approval is due by 8 a.m. in McAllen.',
+    'Held by policy, with one exception: life-safety notices.',
   ])('shows a sentence written for staff as it is: %s', reason => {
     expect(reasonOf(reason)).toBe(reason)
   })
@@ -56,9 +58,17 @@ describe('scheduleFailureOf', () => {
     'The item\'s stored payload is not valid JSON.',
     'payload.slugCode must be 1 to 40 characters (was 41).',
     'payload.zoneSlug: unknown_zone \'x\' is not a zone in this exercise',
+    'headline: must be at most 200 characters for a weather product (its alert carries it verbatim)',
     'payload.action: cannot change after the product is published; issue a new product',
   ])('replaces a validator message with plain words: %s', reason => {
     expect(reasonOf(reason)).toBe(INVALID_DETAILS_REASON)
+  })
+
+  it('says when the weather product it replaces is no longer published', () => {
+    const superseded = 'payload.supersedesContentId: must name a published weather product in this exercise'
+    expect(reasonOf(superseded)).toBe(SUPERSEDED_GONE_REASON)
+    expect(reasonOf(`${superseded}; payload.headline: required`))
+      .toBe(`${SUPERSEDED_GONE_REASON} ${INVALID_DETAILS_REASON}`)
   })
 
   it('names both causes when the outlet is gone and the details are invalid', () => {

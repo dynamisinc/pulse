@@ -5,6 +5,9 @@
  * didn't go out (#1008). STAFF world, used by the list row and the editor. Renders nothing for any
  * other item, so callers mount it unconditionally.
  *
+ * The server keeps the reason until the item is scheduled again or published, even after staff fix
+ * the cause, so the notice words it as the reason AT THAT TIME.
+ *
  * NOT COLOUR-ONLY (NFR-001): an icon plus the words "Didn't publish". It is ordinary text, not a
  * live region: the list polls, and one announcement per row would drown a screen reader.
  */
@@ -56,7 +59,7 @@ export function ScheduleFailureNotice({ item }: ScheduleFailureNoticeProps) {
             {' scenario time. '}
           </>
         ) : 'It was scheduled, but is a draft again. '}
-        {failure.reason}
+        {`Reason at that time: ${failure.reason}`}
       </Box>
     </Box>
   )

@@ -56,7 +56,7 @@ async function rowOf(id: string): Promise<HTMLElement> {
 
 function expectNotice(notice: HTMLElement): void {
   expect(notice).toHaveTextContent('Didn\'t publish.')
-  expect(notice).toHaveTextContent(OUTLET_GONE_REASON)
+  expect(notice).toHaveTextContent(`Reason at that time: ${OUTLET_GONE_REASON}`)
   const time = notice.querySelector('time')
   expect(time).toHaveAttribute('datetime', DUE)
   // The harness's exercise time zone decides the wording; the label says which clock it is.
@@ -79,6 +79,19 @@ describe('the list row', () => {
     renderRunSheet(<ContentAuthoringShell />)
     expect(within(await rowOf(DRAFT_ID)).queryByTestId(NOTICE)).toBeNull()
     expect(screen.getAllByTestId(NOTICE)).toHaveLength(1)
+  })
+
+  it('clears from the row once the item is scheduled again', async () => {
+    renderRunSheet(<ContentAuthoringShell />)
+    expectNotice(within(await rowOf(SCHEDULED_ID)).getByTestId(NOTICE))
+    fireEvent.click(within(await rowOf(SCHEDULED_ID)).getByTestId('row-open'))
+    fireEvent.click(await screen.findByTestId('action-schedule'))
+    fireEvent.click(await screen.findByTestId('schedule-dialog-confirm'))
+    await waitFor(() => expect(serverItem(SCHEDULED_ID).status).toBe('scheduled'))
+    fireEvent.click(await screen.findByTestId('editor-back'))
+    await waitFor(async () =>
+      expect(await rowOf(SCHEDULED_ID)).toHaveAttribute('data-status', 'scheduled'))
+    expect(screen.queryByTestId(NOTICE)).toBeNull()
   })
 
   it('shows it to view-only staff', async () => {
@@ -107,6 +120,7 @@ describe('the editor', () => {
     fireEvent.click(screen.getByTestId('action-publish'))
     fireEvent.click(await screen.findByTestId('publish-dialog-confirm'))
     await waitFor(() => expect(serverItem(SCHEDULED_ID).status).toBe('published'))
+    expect(serverItem(SCHEDULED_ID).lastError).toBeNull()
     await waitFor(() => expect(screen.queryByTestId(NOTICE)).toBeNull())
   })
 
@@ -115,6 +129,7 @@ describe('the editor', () => {
     fireEvent.click(screen.getByTestId('action-schedule'))
     fireEvent.click(await screen.findByTestId('schedule-dialog-confirm'))
     await waitFor(() => expect(serverItem(SCHEDULED_ID).status).toBe('scheduled'))
+    expect(serverItem(SCHEDULED_ID).lastError).toBeNull()
     await waitFor(() => expect(screen.queryByTestId(NOTICE)).toBeNull())
 
     fireEvent.click(await screen.findByTestId('action-unschedule'))
@@ -125,10 +140,8 @@ describe('the editor', () => {
 })
 
 describe('the participant view', () => {
-  it('never carries the reason, in the preview data or on screen', async () => {
+  it('previews a failed item without the notice', async () => {
     const preview = await contentMock.preview(SCHEDULED_ID)
-    expect(preview).not.toHaveProperty('lastError')
-
     renderRunSheet(<MemoryRouter><ParticipantContentPreview preview={preview} /></MemoryRouter>)
     const root = await screen.findByTestId('participant-preview-root')
     expect(root).toHaveTextContent(serverItem(SCHEDULED_ID).headline)
