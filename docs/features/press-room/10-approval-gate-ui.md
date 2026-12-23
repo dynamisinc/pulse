@@ -40,7 +40,8 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
 - **Desk strip.** `PressChannel` mounts `ApprovalsDesk` above every press page: the "Approvals (n)" badge, the author's
   returned releases, and a polite arrival announcer that speaks through the page's own region where it has one. The inbox and an open
   review poll every 15 s, the desk strip every 45 s (approvals send no stream frame); polling stops on 401/403/404, and
-  a non-approver is asked only every 5 minutes (and on mount and window focus).
+  a non-approver is asked only every 5 minutes (and on mount and window focus). After moving between press pages the badge
+  can show a count up to 45 s old; the approver's own decisions refresh it at once.
 - **Composer.** `returnedBanner` holds `ReturnedBanner`; a new `wireRecord` slot under the sheet holds the trail and
   follows a decision made while the sheet is open. `returnedBannerOnDraft` keeps the banner after the first saved edit
   clears `returnNote`, until the release is resubmitted.
