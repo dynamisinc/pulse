@@ -11,15 +11,15 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
-using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Portal.Contracts;
 using Pulse.WebApi.Tests.Data;
-using Pulse.WebApi.Tests.Features.Social;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Tests.Features.Social;
 using Xunit;
 
 /// <summary>
