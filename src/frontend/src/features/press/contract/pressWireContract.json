@@ -26,8 +26,8 @@
       "eventType": "press_release",
       "emitter": "funnel",
       "payloadKeys": [
-        "kind", "inputPath", "crossPost", "embargoed", "approvalRequired", "draftStartedScenarioTime", "draftToPublishSec",
-        "revisionCountAtPublish", "orgPersonaId"
+        "kind", "inputPath", "crossPost", "embargoed", "embargoBrokenEarly", "approvalRequired", "draftStartedScenarioTime",
+        "draftToPublishSec", "revisionCountAtPublish", "orgPersonaId"
       ]
     },
     { "eventType": "press_draft_created", "emitter": "server", "payloadKeys": ["orgPersonaId", "inputPath"] },
@@ -71,7 +71,11 @@
     "ReleaseWriteRequest": [
       "orgPersonaId", "headline", "bodyHtml", "contact", "dateline", "documentMediaId", "imageMediaIds", "images", "version"
     ],
-    "ReleaseImageWriteDto": ["mediaId", "alt"]
+    "ReleaseImageWriteDto": ["mediaId", "alt"],
+    "ReleaseRevisionDto": ["number", "kind", "scenarioTime", "note", "revisedBy"],
+    "ReleaseRevisionVersionDto": [
+      "number", "kind", "scenarioTime", "note", "revisedBy", "headline", "bodyHtml", "contact", "document"
+    ]
   },
   "participantShapes": ["ReleaseParticipantPayloadDto", "ReleaseOrgRefDto", "ReleaseContactDto", "ReleaseDocumentDto"],
   "participantForbiddenKeyPatterns": [
