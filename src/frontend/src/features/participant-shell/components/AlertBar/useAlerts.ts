@@ -104,7 +104,10 @@ export function useAlerts(): readonly Alert[] {
 
     const refetch = (): void => {
       applying = applying
-        .then(() => Promise.all([cancel(queryKey), cancel(historyKey)]))
+        .then(async () => {
+          if (disposed) return
+          await Promise.all([cancel(queryKey), cancel(historyKey)])
+        })
         .then(() => {
           if (disposed) return
           void queryClient.invalidateQueries({ queryKey, exact: true })
@@ -120,7 +123,10 @@ export function useAlerts(): readonly Alert[] {
         return
       }
       applying = applying
-        .then(() => Promise.all([cancel(queryKey), cancel(historyKey)]))
+        .then(async () => {
+          if (disposed) return
+          await Promise.all([cancel(queryKey), cancel(historyKey)])
+        })
         .then(() => {
           if (disposed) return
           queryClient.setQueryData<readonly Alert[]>(queryKey, payload.alerts)
