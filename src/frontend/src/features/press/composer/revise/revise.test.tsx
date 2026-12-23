@@ -409,11 +409,13 @@ describe('after EndEx (the shell write gate)', () => {
   it('keeps an open compose sheet, disables Send and writes no autosave', async () => {
     const { endExercise } = mountPress(`/press/compose/${MOCK_RETURNED_RELEASE_AUTHOR.id}`)
     await screen.findByTestId('release-sheet')
+    // A save that never answers: on a loaded machine the debounce could otherwise land first.
+    const put = vi.spyOn(api, 'put').mockImplementation(() => new Promise<never>(() => {}))
     await retype('Typed just before the end')
-    const put = vi.spyOn(api, 'put')
     endExercise()
+    const sent = put.mock.calls.length
     await new Promise(done => setTimeout(done, 150))
-    expect(put).not.toHaveBeenCalled()
+    expect(put.mock.calls).toHaveLength(sent)
     expect(headline().value).toBe('Typed just before the end')
     expect(headline().readOnly).toBe(true)
     expect(screen.getByTestId('ended-notice').textContent).toBe(ENDED_SHEET_TEXT)

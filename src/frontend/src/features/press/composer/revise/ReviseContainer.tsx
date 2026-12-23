@@ -83,7 +83,7 @@ function ReviseSheet({ first, orgs }: {
   const navigate = useNavigate()
   const [base, setBase] = useState(first)
   const [note, setNote] = useState('')
-  const [unsent, setUnsent] = useState<UnsentChanges | null>(null)
+  const [unsent, setUnsent] = useState<readonly UnsentChanges[]>([])
   const [done, setDone] = useState<ReleaseAuthorDto | null>(null)
 
   const onRevised = useCallback((release: ReleaseAuthorDto) => {
@@ -116,7 +116,7 @@ function ReviseSheet({ first, orgs }: {
           backTo={base.permalink ?? '/press'}
           onRevised={onRevised}
           onLoadTheirs={next => {
-            setUnsent(next)
+            setUnsent(previous => [...previous, next])
             setBase(next.theirs)
           }}
         />

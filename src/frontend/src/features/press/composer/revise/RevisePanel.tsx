@@ -32,7 +32,7 @@ import {
 } from '@/features/participant-shell/writeGate'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
 import { changesSinceReview } from '../../approval/reviewedChanges'
-import type { ReleaseAuthorDto } from '../../contract'
+import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import { fetchRelease, PressApiError } from '../../data'
 import { ConfirmReleaseSheet } from '../publish/ConfirmReleaseSheet'
 import { ReleaseActionError } from '../publish/publishApi'
@@ -49,7 +49,7 @@ import {
 import { ENDED_SHEET_TEXT } from '../sheet/endedText'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
 import { ChangeList } from './ChangeList'
-import { comparableRelease, comparableSheet, imageChanges } from './comparable'
+import { comparableRelease, comparableSheet, hasTextChange, imageChanges } from './comparable'
 import { REVISION_NOTE_MAX, reviseRelease } from './reviseApi'
 import {
   HELD_IMAGE_REASON,
@@ -74,11 +74,30 @@ export interface UnsentChanges {
   readonly fields: DraftFields
 }
 
+/**
+ * Each round measured from its OWN start, so no colleague's edit is ever listed as the
+ * author's. A round with nothing in it is left out, unless it is the only one.
+ */
+function listedRounds(unsent: readonly UnsentChanges[], org: ReleaseOrgDto) {
+  const rounds = unsent.map(({ base, theirs, fields }, round) => {
+    const diff = (fallback: string) => changesSinceReview(
+      comparableRelease(base, org),
+      comparableSheet(base, fields, org),
+      theirs.updatedScenarioTime ?? fallback,
+    )
+    const images = imageChanges(fieldsFromRelease(base, org), fields)
+    return { round, diff, images, empty: images.length === 0 && !hasTextChange(diff('')) }
+  })
+  const listed = rounds.filter(r => !r.empty)
+  return listed.length > 0 ? listed : rounds.slice(-1)
+}
+
 export interface RevisePanelProps {
   readonly context: ComposerSlotContext
   readonly note: string
   readonly onNote: (note: string) => void
-  readonly unsent: UnsentChanges | null
+  /** One per "Load their version", oldest first: a later conflict drops none of them. */
+  readonly unsent: readonly UnsentChanges[]
   /** The public page of the release. */
   readonly backTo: string
   readonly onRevised: (release: ReleaseAuthorDto) => void
@@ -112,7 +131,7 @@ export function RevisePanel(props: RevisePanelProps) {
 
   const titleRef = useRef<HTMLHeadingElement>(null)
   const announce = context.announce
-  const loadedTheirs = unsent !== null
+  const loadedTheirs = unsent.length > 0
 
   // Arriving on a colleague's copy: say so, and keep the keyboard user at this panel.
   useEffect(() => {
@@ -168,10 +187,9 @@ export function RevisePanel(props: RevisePanelProps) {
   const send = async () => {
     if (inFlight.current) return
     if (context.isUploading() || blockedReason(fields) !== null) return
-    // Ended while the dialog was open: nothing is sent.
+    // Ended while the dialog was open: nothing is sent (the sheet has already said why).
     if (endedRef.current) {
       setOpener(null)
-      context.announce(ENDED_SHEET_TEXT)
       return
     }
     if (!isPageIdentityCurrent()) {
@@ -251,6 +269,7 @@ export function RevisePanel(props: RevisePanelProps) {
               : (
                 <>
                   <ChangeList
+                    level={4}
                     title="Their changes"
                     caption="Compared with the version you started from."
                     diff={changesSinceReview(
@@ -277,21 +296,23 @@ export function RevisePanel(props: RevisePanelProps) {
           </div>
         )}
 
-      {unsent === null
+      {unsent.length === 0
         ? null
         : (
           <div data-testid="revise-unsent">
-            <ChangeList
-              title="Your changes that were not sent"
-              caption="Compared with the version you started from. Copy anything you still need."
-              diff={changesSinceReview(
-                comparableRelease(unsent.base, org),
-                comparableSheet(unsent.base, unsent.fields, org),
-                unsent.theirs.updatedScenarioTime ?? now.toISOString(),
-              )}
-              images={imageChanges(fieldsFromRelease(unsent.base, org), unsent.fields)}
-              emptyText="You had not changed anything on the sheet."
-            />
+            {listedRounds(unsent, org).map((round, at, rounds) => (
+              <ChangeList
+                key={round.round}
+                level={3}
+                title={at === rounds.length - 1
+                  ? 'Your changes that were not sent'
+                  : 'Your earlier changes that were not sent'}
+                caption="Compared with the version you started from. Copy anything you still need."
+                diff={round.diff(now.toISOString())}
+                images={round.images}
+                emptyText="You had not changed anything on the sheet."
+              />
+            ))}
           </div>
         )}
 

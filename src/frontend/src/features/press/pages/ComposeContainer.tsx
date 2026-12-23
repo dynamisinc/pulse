@@ -130,7 +130,7 @@ function ComposeLoader({ releaseId, onCreated, slots, debounceMs }: ComposeLoade
       orgs={orgs.orgs}
       initialRelease={releaseId === null ? null : (release.data ?? null)}
       onCreated={onCreated}
-      publishPanel={context => <PublishPanel context={context} ended={ended} />}
+      publishPanel={context => <PublishPanel context={context} />}
       returnedBanner={context => <ReturnedBanner context={context} />}
       returnedBannerOnDraft={returnStands}
       wireRecord={context => <AuthorWireRecord context={context} />}

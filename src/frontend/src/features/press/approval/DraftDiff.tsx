@@ -43,10 +43,16 @@ function Added({ text }: { readonly text: string }) {
   )
 }
 
-function Change({ label, change }: { readonly label: string, readonly change: TextChangeDto }) {
+type Level = 2 | 3 | 4 | 5
+
+function Change({ label, change, as: Heading }: {
+  readonly label: string
+  readonly change: TextChangeDto
+  readonly as: `h${Level}`
+}) {
   return (
     <div className={styles.change} data-testid="diff-change">
-      <h3 className={styles.kicker}>{`${label} changed`}</h3>
+      <Heading className={styles.kicker}>{`${label} changed`}</Heading>
       {change.before === null ? null : <p><Removed text={change.before} /></p>}
       {change.after === null ? null : <p><Added text={change.after} /></p>}
     </div>
@@ -61,9 +67,15 @@ export interface DraftDiffProps {
   readonly title?: string
   readonly caption?: string
   readonly imagesChanged?: boolean
+  /** The section's heading level; what changed sits one below it. */
+  readonly level?: 2 | 3 | 4
 }
 
-export function DraftDiff({ diff, title, caption, imagesChanged = false }: DraftDiffProps) {
+export function DraftDiff({
+  diff, title, caption, imagesChanged = false, level = 2,
+}: DraftDiffProps) {
+  const Title = `h${level}` as const
+  const Sub = `h${(level + 1) as Level}` as const
   const { timeZone } = useExerciseContext()
   const titleId = useId()
   if (diff === null) {
@@ -88,11 +100,11 @@ export function DraftDiff({ diff, title, caption, imagesChanged = false }: Draft
   const since = describeTime(baseline.scenarioTime, timeZone)
   return (
     <section className={styles.diff} aria-labelledby={titleId} data-testid="draft-diff">
-      <h2 id={titleId} className={styles.sectionTitle}>
+      <Title id={titleId} className={styles.sectionTitle}>
         {title ?? (baseline.outcome === 'pending'
           ? 'Changed since it was submitted'
           : 'Changes since the last version seen')}
-      </h2>
+      </Title>
       <p className={styles.hint}>
         {caption ?? (baseline.outcome === 'pending'
           ? `Compared with what was submitted, ${since}.`
@@ -102,23 +114,25 @@ export function DraftDiff({ diff, title, caption, imagesChanged = false }: Draft
       {imagesChanged
         ? (
           <div className={styles.change} data-testid="diff-images">
-            <h3 className={styles.kicker}>Images changed</h3>
+            <Sub className={styles.kicker}>Images changed</Sub>
             <p>Check the images and their descriptions on the release below.</p>
           </div>
         )
         : null}
-      {headline === null ? null : <Change label="Headline" change={headline} />}
-      {dateline === null ? null : <Change label="Dateline" change={dateline} />}
-      {contact.map(c => <Change key={c.field} label={CONTACT_LABEL[c.field]} change={c} />)}
+      {headline === null ? null : <Change as={Sub} label="Headline" change={headline} />}
+      {dateline === null ? null : <Change as={Sub} label="Dateline" change={dateline} />}
+      {contact.map(c => (
+        <Change as={Sub} key={c.field} label={CONTACT_LABEL[c.field]} change={c} />
+      ))}
       {document === null
         ? null
         : (
           <div className={styles.change} data-testid="diff-attachment">
-            <h3 className={styles.kicker}>
+            <Sub className={styles.kicker}>
               {document.before === null
                 ? 'Attachment added'
                 : document.after === null ? 'Attachment removed' : 'Attachment replaced'}
-            </h3>
+            </Sub>
             {document.before === null ? null : <p><Removed text={fileLine(document.before)} /></p>}
             {document.after === null ? null : <p><Added text={fileLine(document.after)} /></p>}
           </div>
@@ -126,7 +140,7 @@ export function DraftDiff({ diff, title, caption, imagesChanged = false }: Draft
       {bodyChanged
         ? (
           <div className={styles.change}>
-            <h3 className={styles.kicker}>Body changed</h3>
+            <Sub className={styles.kicker}>Body changed</Sub>
             {formattingOnly ? <p>Formatting or links changed.</p> : null}
             <p className={styles.runs} data-testid="diff-body">
               {body.map((run, at) => {

@@ -599,7 +599,9 @@ describe('S-3: copyable in reload', () => {
     expect(field.disabled).toBe(false)
     field.focus()
     expect(document.activeElement).toBe(field)
-    expect(screen.getByTestId('release-body-editable').getAttribute('tabindex')).toBe('0')
+    // Set by the editor's own effect, a tick after the sheet locks.
+    await waitFor(() => expect(screen.getByTestId('release-body-editable').getAttribute('tabindex'))
+      .toBe('0'))
   })
 })
 

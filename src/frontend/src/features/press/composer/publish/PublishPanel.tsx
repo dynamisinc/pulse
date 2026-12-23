@@ -16,8 +16,8 @@
  * sheet restates the SAVED copy, and its version goes on the request (the server refuses a
  * stale one). A page whose identity changed in another tab sends nothing.
  *
- * ENDEX (story 11). With `ended`, a confirm that was already open sends nothing: it closes and
- * the composer's ended notice takes focus. A send that raced EndEx says the exercise has ended.
+ * ENDEX (story 11). A confirm that was open at EndEx sends nothing: it closes and the
+ * composer's ended notice takes focus. A send that raced EndEx says the exercise has ended.
  *
  * AFTER A VERB the answered release is handed back to the composer (`adoptRelease`) and the
  * cache. A 409 whose release moved opens story 07's conflict prompt (`reportConflict`); it is
@@ -46,13 +46,15 @@ import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
 import { scenarioNow, useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
-import { EXERCISE_ENDED_WRITE_MESSAGE } from '@/features/participant-shell/writeGate'
+import {
+  EXERCISE_ENDED_WRITE_MESSAGE,
+  useExerciseEndedFlag,
+} from '@/features/participant-shell/writeGate'
 import { requestedTimingText } from '../../approval/approvalText'
 import { returnedReleasesKey, useReleaseAudit } from '../../approval/useApprovals'
 import type { ReleaseAuthorDto } from '../../contract'
 import { fetchRelease, pressReleaseKey } from '../../data'
 import type { ComposerSlotContext } from '../sheet'
-import { ENDED_SHEET_TEXT } from '../sheet/endedText'
 import { describeChanges, isEditableState } from '../sheet/draftModel'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
 import { ConfirmReleaseSheet, type ConfirmRow } from './ConfirmReleaseSheet'
@@ -150,13 +152,11 @@ function unheardPost(action: Pending): 'unconfirmed' | 'unconfirmed_scheduled' {
 
 export interface PublishPanelProps {
   readonly context: ComposerSlotContext
-  /** The exercise has ended: nothing more is sent from this panel. */
-  readonly ended?: boolean
   /** Test seam: the link-card preview debounce. */
   readonly previewDebounceMs?: number
 }
 
-export function PublishPanel({ context, ended = false, previewDebounceMs }: PublishPanelProps) {
+export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) {
   const {
     release, org, blockedReason, locked, autosaveState, heldImageCount, fields,
     uploading, isUploading,
@@ -197,6 +197,7 @@ export function PublishPanel({ context, ended = false, previewDebounceMs }: Publ
   const headingRef = useRef<HTMLHeadingElement>(null)
   const primaryRef = useRef<HTMLButtonElement>(null)
   const focusResult = useRef(false)
+  const ended = useExerciseEndedFlag()
   // Read after each await: EndEx may land while a flush or a verb is in flight.
   const endedRef = useRef(ended)
   useEffect(() => {
@@ -536,21 +537,15 @@ export function PublishPanel({ context, ended = false, previewDebounceMs }: Publ
     fail(text, !settled && doubt !== null)
   }
 
-  /** True, and said aloud, once the exercise has ended: nothing is sent. */
-  const stoppedByEnd = () => {
-    if (!endedRef.current) return false
-    announce(ENDED_SHEET_TEXT)
-    return true
-  }
-
   const confirm = async (action: Pending) => {
     if (busyRef.current) return
     busyRef.current = true
     setSending(true)
     try {
-      if (stoppedByEnd()) return
+      // Ended: send nothing. The dialog closes and the ended notice takes focus, which says it.
+      if (endedRef.current) return
       const saved = await savedCopy()
-      if (stoppedByEnd() || saved === null) return
+      if (endedRef.current || saved === null) return
       if (saved.release.id !== action.releaseId || saved.release.version !== action.version) {
         fail(CHANGED_PROBLEM)
         return

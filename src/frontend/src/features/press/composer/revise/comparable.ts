@@ -8,7 +8,7 @@
  * World: participant. No UI.
  */
 
-import type { ApprovalReleaseDto } from '../../approval/approvalContract'
+import type { ApprovalReleaseDto, ReleaseDiffDto } from '../../approval/approvalContract'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import { effectiveContact, type DraftFields, type SheetImage } from '../sheet/draftModel'
 
@@ -53,6 +53,12 @@ export function comparableSheet(
   }
 }
 
+/** Whether a diff has anything `DraftDiff` can draw. */
+export function hasTextChange(diff: ReleaseDiffDto): boolean {
+  return diff.headline !== null || diff.dateline !== null || diff.contact.length > 0
+    || diff.document !== null || diff.bodyChanged
+}
+
 const quoted = (alt: string) => `\u201c${alt.trim()}\u201d`
 
 const described = (image: SheetImage) =>
@@ -70,6 +76,7 @@ export function imageChanges(before: DraftFields, after: DraftFields): string[] 
       const was = old.get(image.mediaId)
       if (was === undefined) return [`Image added${described(image)}`]
       if (image.alt.trim() === '' || image.alt.trim() === was.alt.trim()) return []
+      if (was.alt.trim() === '') return [`Image description added: ${quoted(image.alt)}`]
       return [`Image description changed from ${quoted(was.alt)} to ${quoted(image.alt)}`]
     }),
     ...before.images

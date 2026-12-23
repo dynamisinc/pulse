@@ -243,13 +243,15 @@ export function ReleaseComposer({
   }, [noticeFocus])
 
   // EndEx disables the panel: a keyboard user inside it is moved to what says why.
+  const focusedAtEnd = useRef(false)
   useLayoutEffect(() => {
-    if (ended && panelRef.current?.contains(document.activeElement)) endedNoticeRef.current?.focus()
+    focusedAtEnd.current = ended && panelRef.current?.contains(document.activeElement) === true
+    if (focusedAtEnd.current) endedNoticeRef.current?.focus()
   }, [ended])
 
-  // EndEx is spoken by the same region (the notice below is not a live region of its own).
+  // Said once: by the focused notice above, else by the page's one activity region.
   useEffect(() => {
-    if (ended) announce(ENDED_SHEET_TEXT)
+    if (ended && !focusedAtEnd.current) announce(ENDED_SHEET_TEXT)
   }, [ended, announce])
 
   const announceSave = useCallback((text: string) => {
@@ -409,7 +411,12 @@ export function ReleaseComposer({
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
             {/* Spoken through `composer-live`: the page keeps one activity region. */}
-            <div ref={endedNoticeRef} tabIndex={-1} data-testid="ended-notice">
+            <div
+              ref={endedNoticeRef}
+              tabIndex={-1}
+              role={ended ? 'note' : undefined}
+              data-testid="ended-notice"
+            >
               {ended
                 ? (
                   <div className={styles.note}>

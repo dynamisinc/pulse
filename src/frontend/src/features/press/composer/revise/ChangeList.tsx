@@ -12,6 +12,7 @@
 import { useId } from 'react'
 import type { ReleaseDiffDto } from '../../approval/approvalContract'
 import { DraftDiff } from '../../approval/DraftDiff'
+import { hasTextChange } from './comparable'
 import styles from './revise.module.css'
 
 export interface ChangeListProps {
@@ -22,15 +23,13 @@ export interface ChangeListProps {
   readonly images: readonly string[]
   /** Said when nothing differs at all. */
   readonly emptyText: string
+  /** The heading level of the title, one below what it sits under. */
+  readonly level: 3 | 4
 }
 
-function hasTextChange(diff: ReleaseDiffDto): boolean {
-  return diff.headline !== null || diff.dateline !== null || diff.contact.length > 0
-    || diff.document !== null || diff.bodyChanged
-}
-
-export function ChangeList({ title, caption, diff, images, emptyText }: ChangeListProps) {
+export function ChangeList({ title, caption, diff, images, emptyText, level }: ChangeListProps) {
   const titleId = useId()
+  const Title = `h${level}` as const
   const text = hasTextChange(diff)
   const imageList = images.length === 0
     ? null
@@ -42,14 +41,14 @@ export function ChangeList({ title, caption, diff, images, emptyText }: ChangeLi
   if (text) {
     return (
       <>
-        <DraftDiff title={title} caption={caption} diff={diff} />
+        <DraftDiff level={level} title={title} caption={caption} diff={diff} />
         {imageList}
       </>
     )
   }
   return (
     <section aria-labelledby={titleId}>
-      <h3 id={titleId} className={styles.title}>{title}</h3>
+      <Title id={titleId} className={styles.title}>{title}</Title>
       <p className={styles.hint}>{caption}</p>
       {imageList ?? <p className={styles.hint}>{emptyText}</p>}
     </section>
