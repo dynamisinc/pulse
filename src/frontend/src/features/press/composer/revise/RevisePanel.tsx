@@ -8,7 +8,8 @@
  *
  * CONFLICT. A 409 (a colleague updated first) sends nothing further: the prompt shows what
  * THEY changed (story 10's `DraftDiff`), the author's text stays on the sheet, and only
- * "Load their version" replaces it, after which the unsent changes stay listed below.
+ * "Load their version" replaces it, after which the unsent changes stay listed below. Both
+ * lists are measured from the version the author started from, so neither shows the other's.
  *
  * DOUBT. A failure that is not a plain refusal may have committed (a 500 after the save, a
  * dropped connection), so the release is re-read: if it moved on and matches the sheet the
@@ -30,7 +31,6 @@ import {
   useExerciseEndedFlag,
 } from '@/features/participant-shell/writeGate'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
-import { DraftDiff } from '../../approval/DraftDiff'
 import { changesSinceReview } from '../../approval/reviewedChanges'
 import type { ReleaseAuthorDto } from '../../contract'
 import { fetchRelease, PressApiError } from '../../data'
@@ -44,16 +44,19 @@ import {
   describeChanges,
   fieldsFromRelease,
   toWriteRequest,
+  type DraftFields,
 } from '../sheet/draftModel'
 import { ENDED_SHEET_TEXT } from '../sheet/endedText'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
-import { comparableRelease, comparableSheet } from './comparable'
+import { ChangeList } from './ChangeList'
+import { comparableRelease, comparableSheet, imageChanges } from './comparable'
 import { REVISION_NOTE_MAX, reviseRelease } from './reviseApi'
 import {
   HELD_IMAGE_REASON,
   HELD_TEXT,
   IN_DOUBT_TEXT,
   NOTHING_CHANGED_REASON,
+  NOT_OVERWRITTEN_TEXT,
   RESOLVE_CONFLICT_REASON,
   UPDATE_LABEL,
   UPLOADING_REASON,
@@ -64,8 +67,11 @@ import styles from './revise.module.css'
 
 /** What the author had typed before loading a colleague's version (never discarded). */
 export interface UnsentChanges {
+  /** The version the author started from. */
+  readonly base: ReleaseAuthorDto
   readonly theirs: ReleaseAuthorDto
-  readonly mine: ReturnType<typeof comparableSheet>
+  /** The sheet as they left it. */
+  readonly fields: DraftFields
 }
 
 export interface RevisePanelProps {
@@ -81,7 +87,7 @@ export interface RevisePanelProps {
 }
 
 /** Statuses that say plainly that nothing was written. */
-const REFUSED = new Set([400, 401, 403, 404, 408, 413, 422, 423, 429, 503])
+const REFUSED = new Set([400, 401, 403, 404, 413, 422, 423, 429, 503])
 
 export function RevisePanel(props: RevisePanelProps) {
   const { context, note, onNote, unsent, backTo, onRevised, onLoadTheirs } = props
@@ -111,7 +117,7 @@ export function RevisePanel(props: RevisePanelProps) {
   // Arriving on a colleague's copy: say so, and keep the keyboard user at this panel.
   useEffect(() => {
     if (!loadedTheirs) return
-    announce('Their version is on the sheet. Your unsent changes are listed below.')
+    announce(NOT_OVERWRITTEN_TEXT)
     titleRef.current?.focus()
   }, [loadedTheirs, announce])
 
@@ -156,9 +162,7 @@ export function RevisePanel(props: RevisePanelProps) {
   const conflict = (current: ReleaseAuthorDto) => {
     setTheirs(current)
     setProblem(null)
-    context.announce(current.state === 'published'
-      ? 'This release was updated by someone else. Nothing has been overwritten.'
-      : 'This release can no longer be updated.')
+    context.announce(NOT_OVERWRITTEN_TEXT)
   }
 
   const send = async () => {
@@ -224,10 +228,6 @@ export function RevisePanel(props: RevisePanelProps) {
     setOpener(from)
   }
 
-  const theirChanges = theirs === null
-    ? []
-    : describeChanges(fieldsFromRelease(release, org), theirs, org)
-
   return (
     <section className={styles.panel} aria-labelledby={`${noteId}-title`} data-testid="revise-panel">
       <h2 ref={titleRef} tabIndex={-1} id={`${noteId}-title`} className={styles.title}>{UPDATE_LABEL}</h2>
@@ -250,7 +250,7 @@ export function RevisePanel(props: RevisePanelProps) {
               ? null
               : (
                 <>
-                  <DraftDiff
+                  <ChangeList
                     title="Their changes"
                     caption="Compared with the version you started from."
                     diff={changesSinceReview(
@@ -258,15 +258,16 @@ export function RevisePanel(props: RevisePanelProps) {
                       comparableRelease(theirs, org),
                       theirs.updatedScenarioTime ?? now.toISOString(),
                     )}
+                    images={imageChanges(
+                      fieldsFromRelease(release, org), fieldsFromRelease(theirs, org),
+                    )}
+                    emptyText="The wording, contact, attachment and images are unchanged."
                   />
-                  {theirChanges.includes('images')
-                    ? <p className={styles.hint}>The images differ too.</p>
-                    : null}
                   <button
                     type="button"
                     className={styles.secondary}
                     onClick={() => {
-                      onLoadTheirs({ theirs, mine: comparableSheet(release, fields, org) })
+                      onLoadTheirs({ base: release, theirs, fields })
                     }}
                   >
                     Load their version
@@ -280,14 +281,16 @@ export function RevisePanel(props: RevisePanelProps) {
         ? null
         : (
           <div data-testid="revise-unsent">
-            <DraftDiff
+            <ChangeList
               title="Your changes that were not sent"
-              caption="Compared with the version now on the sheet. Copy anything you still need."
+              caption="Compared with the version you started from. Copy anything you still need."
               diff={changesSinceReview(
-                comparableRelease(unsent.theirs, org),
-                unsent.mine,
+                comparableRelease(unsent.base, org),
+                comparableSheet(unsent.base, unsent.fields, org),
                 unsent.theirs.updatedScenarioTime ?? now.toISOString(),
               )}
+              images={imageChanges(fieldsFromRelease(unsent.base, org), unsent.fields)}
+              emptyText="You had not changed anything on the sheet."
             />
           </div>
         )}

@@ -10,7 +10,7 @@
 
 import type { ApprovalReleaseDto } from '../../approval/approvalContract'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
-import { effectiveContact, type DraftFields } from '../sheet/draftModel'
+import { effectiveContact, type DraftFields, type SheetImage } from '../sheet/draftModel'
 
 export function comparableRelease(
   release: ReleaseAuthorDto,
@@ -51,4 +51,29 @@ export function comparableSheet(
       document: fields.document,
     },
   }
+}
+
+const quoted = (alt: string) => `\u201c${alt.trim()}\u201d`
+
+const described = (image: SheetImage) =>
+  image.alt.trim() === '' ? ' with no description' : `: ${quoted(image.alt)}`
+
+/**
+ * One sentence per image added, removed or re-described from `before` to `after`: `DraftDiff`
+ * draws text only. A cleared description is not a change (it is never sent as one).
+ */
+export function imageChanges(before: DraftFields, after: DraftFields): string[] {
+  const old = new Map(before.images.map(image => [image.mediaId, image]))
+  const kept = new Set(after.images.map(image => image.mediaId))
+  return [
+    ...after.images.flatMap(image => {
+      const was = old.get(image.mediaId)
+      if (was === undefined) return [`Image added${described(image)}`]
+      if (image.alt.trim() === '' || image.alt.trim() === was.alt.trim()) return []
+      return [`Image description changed from ${quoted(was.alt)} to ${quoted(image.alt)}`]
+    }),
+    ...before.images
+      .filter(image => !kept.has(image.mediaId))
+      .map(image => `Image removed${described(image)}`),
+  ]
 }

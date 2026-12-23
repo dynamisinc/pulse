@@ -63,7 +63,7 @@ export function PressChannel({ options }: PressChannelProps) {
       <div ref={scopeRef} tabIndex={-1} data-press-channel className={styles.channel}>
         <ApprovalsDesk
           // Allow-list: the wire and newsroom lists (story 09) announce their own arrivals.
-          silent={!['compose', 'approvals', 'approvalReview'].includes(match.kind)}
+          silent={!['compose', 'revise', 'approvals', 'approvalReview'].includes(match.kind)}
           hidden={match.kind === 'approvals' || match.kind === 'approvalReview'}
           openReleaseId={match.kind === 'compose' ? match.releaseId : null}
           sink={sink}

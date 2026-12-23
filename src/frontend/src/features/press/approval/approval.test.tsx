@@ -22,6 +22,7 @@ import {
   setApprovalMockPublish,
   setApprovalMockViewer,
   setPressMockScenario,
+  MOCK_PUBLISHED_RELEASE_AUTHOR,
 } from '../mocks'
 import { PressChannel } from '../PressChannel'
 import { matchPressRoute } from '../routeTable'
@@ -944,6 +945,8 @@ describe('one activity region per page (re-review F6)', () => {
     ['review', `/press/approvals/${PENDING}`, 'review-paper', 'review-live', ['review-live']],
     ['composer', '/press/compose', 'release-sheet', 'composer-live',
       ['composer-live', 'autosave-live']],
+    ['revise', `/press/compose/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}/revise`, 'revise-panel',
+      'composer-live', ['composer-live', 'autosave-live']],
   ])('speaks new arrivals through the %s page region', async (_, path, ready, region, regions) => {
     const { client } = mountAt(path)
     await screen.findByTestId(ready)

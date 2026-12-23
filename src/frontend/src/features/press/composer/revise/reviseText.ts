@@ -14,6 +14,9 @@ export const RESOLVE_CONFLICT_REASON = 'Load the latest version before you updat
 export const IN_DOUBT_TEXT = 'We could not confirm whether the update was posted. Your text is '
   + 'still on the sheet. Check the release page before you try again.'
 
+/** The one thing a conflict says aloud: the heading that takes focus says the rest. */
+export const NOT_OVERWRITTEN_TEXT = 'Nothing has been overwritten.'
+
 export const HELD_TEXT = 'The wire is holding changes to this release right now. Nothing was '
   + 'posted and your text is still on the sheet. Try again in a moment.'
 

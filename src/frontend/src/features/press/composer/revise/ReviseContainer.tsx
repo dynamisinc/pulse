@@ -106,6 +106,7 @@ function ReviseSheet({ first, orgs }: {
       mode="revise"
       orgs={orgs}
       initialRelease={base}
+      unsavedExtra={note.trim() !== ''}
       wireRecord={context => (
         <RevisePanel
           context={context}

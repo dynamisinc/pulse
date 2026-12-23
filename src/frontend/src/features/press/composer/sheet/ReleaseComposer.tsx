@@ -46,7 +46,9 @@
  * World: participant. Skin scope + CSS Module, no COBRA, no MUI components.
  */
 
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
+} from 'react'
 import { UNSAFE_DataRouterContext } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -113,6 +115,8 @@ export interface ComposerSlotContext {
   adoptRelease(release: ReleaseAuthorDto): void
   /** Says `text` once in the composer's polite activity region (NFR-001). */
   announce(text: string): void
+  /** Moves focus to the ended notice (EndEx disabled what had it). */
+  focusEndedNotice(): void
   /** The embargo being chosen (scenario-time ISO), or null: the sheet's release line follows. */
   setEmbargoTime(scenarioTime: string | null): void
   /** A publish was refused as stale: opens the conflict prompt on the server's copy. */
@@ -126,6 +130,8 @@ export interface ReleaseComposerProps {
   readonly orgs: readonly ReleaseOrgDto[]
   /** `revise`: update a published release (story 11). Default `compose`. */
   readonly mode?: 'compose' | 'revise'
+  /** Revise: unsent work the sheet does not hold (the note), for the leave guard. */
+  readonly unsavedExtra?: boolean
   /** The release being edited, or null for a new one. Read at mount; remount to replace. */
   readonly initialRelease: ReleaseAuthorDto | null
   readonly publishPanel?: ComposerSlot
@@ -160,6 +166,7 @@ function resolve(slot: ComposerSlot | undefined, context: ComposerSlotContext): 
 
 export function ReleaseComposer({
   mode = 'compose',
+  unsavedExtra = false,
   orgs,
   initialRelease: initialReleaseProp,
   publishPanel,
@@ -225,6 +232,20 @@ export function ReleaseComposer({
 
   // Story 10: the desk's arrivals are spoken here, so the page keeps one activity region.
   useDeskArrivals(announce)
+
+  const endedNoticeRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLFieldSetElement>(null)
+  // A request, not a ref read: this callback is handed out during render (the slot context).
+  const [noticeFocus, setNoticeFocus] = useState(0)
+  const focusEndedNotice = useCallback(() => setNoticeFocus(n => n + 1), [])
+  useEffect(() => {
+    if (noticeFocus > 0) endedNoticeRef.current?.focus()
+  }, [noticeFocus])
+
+  // EndEx disables the panel: a keyboard user inside it is moved to what says why.
+  useLayoutEffect(() => {
+    if (ended && panelRef.current?.contains(document.activeElement)) endedNoticeRef.current?.focus()
+  }, [ended])
 
   // EndEx is spoken by the same region (the notice below is not a live region of its own).
   useEffect(() => {
@@ -315,6 +336,7 @@ export function ReleaseComposer({
     flush: autosave.flush,
     adoptRelease: autosave.adoptRelease,
     announce,
+    focusEndedNotice,
     setEmbargoTime,
     // The rendered `fields` are only a fallback: the hook compares its own LIVE copy of anything
     // typed since (reading `fieldsRef` here would be a ref read during render, which lint bars).
@@ -332,12 +354,14 @@ export function ReleaseComposer({
   const theirs = autosave.conflict
   // `unsaved` alone: a conflict where the sheet IS their copy has nothing to lose.
   const stuck = autosave.unsaved
-  const unsent = revising && describeChanges(fields, release, org).length > 0
+  const unsent = revising
+    && (unsavedExtra || describeChanges(fields, release, org).length > 0)
   // A debounced edit that EndEx stopped from saving is still unsaved.
   const guardActive = stuck || held > 0 || unsent || (ended && autosave.state === 'saving')
   const guardMessage = revising
     ? 'Your changes have not been posted. If you leave, they will be lost.'
-    : stuck
+    // After EndEx nothing more saves; and never name an image when none is held.
+    : stuck || ended || held === 0
       ? 'Your latest changes have not been saved. If you leave, they will be lost.'
       : 'An image has no description yet, so it has not been saved. If you leave, it will be lost.'
   const changed = theirs === null ? [] : describeChanges(fields, theirs, org)
@@ -385,7 +409,7 @@ export function ReleaseComposer({
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
             {/* Spoken through `composer-live`: the page keeps one activity region. */}
-            <div data-testid="ended-notice">
+            <div ref={endedNoticeRef} tabIndex={-1} data-testid="ended-notice">
               {ended
                 ? (
                   <div className={styles.note}>
@@ -519,7 +543,9 @@ export function ReleaseComposer({
             ? (
               <aside className={styles.panel} aria-label="Release options" data-testid="publish-panel-slot">
                 {/* Always present, so the panel is never remounted. Disables its Send controls. */}
-                <fieldset className={styles.plainGroup} disabled={ended}>{panel}</fieldset>
+                <fieldset ref={panelRef} className={styles.plainGroup} disabled={ended}>
+                  {panel}
+                </fieldset>
               </aside>
             )
             : null}
