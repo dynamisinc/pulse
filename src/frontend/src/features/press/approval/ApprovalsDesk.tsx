@@ -27,6 +27,7 @@ import { useCanWrite } from '@/features/participant-shell/writeGate'
 import { composePath } from '../pages/composePath'
 import { APPROVALS_PATH } from './approvalPath'
 import { DeskAnnouncer } from './DeskAnnouncer'
+import type { DeskSink } from './deskAnnounce'
 import { useApprovalInbox, useReturnedReleases } from './useApprovals'
 import styles from './approval.module.css'
 
@@ -41,6 +42,8 @@ export interface ApprovalsDeskProps {
   readonly silent?: boolean
   /** The release whose sheet is open: its own row is not repeated above it. */
   readonly openReleaseId?: string | null
+  /** The page's own polite region, when it has one. */
+  readonly sink?: DeskSink | null
 }
 
 export function ApprovalsDesk(props: ApprovalsDeskProps) {
@@ -48,7 +51,9 @@ export function ApprovalsDesk(props: ApprovalsDeskProps) {
   return <Desk key={exerciseId} {...props} />
 }
 
-function Desk({ hidden = false, silent = false, openReleaseId = null }: ApprovalsDeskProps) {
+function Desk({
+  hidden = false, silent = false, openReleaseId = null, sink = null,
+}: ApprovalsDeskProps) {
   const inbox = useApprovalInbox(DESK_POLL_MS)
   // Returned rows lead into the sheet, so they go after EndEx (the approver badge is a read).
   const canWrite = useCanWrite()
@@ -75,7 +80,7 @@ function Desk({ hidden = false, silent = false, openReleaseId = null }: Approval
   const show = !hidden && (hasInbox || returned.length > 0)
   return (
     <>
-      {silent ? null : <DeskAnnouncer arrivals={arrivals.count} />}
+      {silent ? null : <DeskAnnouncer arrivals={arrivals.count} sink={sink} />}
       {!show
         ? null
         : (

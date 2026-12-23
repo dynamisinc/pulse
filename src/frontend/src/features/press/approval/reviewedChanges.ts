@@ -10,7 +10,13 @@
  */
 
 import { sanitizeBodyHtml } from '@/features/channels/primitives/body/sanitizeBody'
-import type { ApprovalReleaseDto, ContactField, ReleaseDiffDto } from './approvalContract'
+import type {
+  ApprovalDetailDto,
+  ApprovalReleaseDto,
+  ApprovalSummaryDto,
+  ContactField,
+  ReleaseDiffDto,
+} from './approvalContract'
 
 const FIELDS: readonly ContactField[] = ['name', 'title', 'phone', 'email']
 
@@ -28,6 +34,34 @@ export function hasChanged(before: ApprovalReleaseDto, after: ApprovalReleaseDto
   ])
   return before.version !== after.version || content(before) !== content(after)
 }
+
+/** What goes out besides the content: a change here must be read before deciding, too. */
+export const askedFor = (a: ApprovalSummaryDto) => JSON.stringify(
+  [a.timing.action, a.timing.scheduledScenarioTime, a.crossPost, a.crossPostText],
+)
+
+/** What an approver has in front of them. */
+export interface Shown {
+  readonly approvalId: string
+  readonly asked: string
+  readonly release: ApprovalReleaseDto
+}
+
+export const shownOf = ({ approval, release }: ApprovalDetailDto): Shown =>
+  ({ approvalId: approval.approvalId, asked: askedFor(approval), release })
+
+/** Whether `current` is a different thing to decide on: never decide on it unseen. */
+export function differsFromShown(shown: Shown, current: ApprovalDetailDto): boolean {
+  return current.approval.approvalId !== shown.approvalId
+    || askedFor(current.approval) !== shown.asked
+    || hasChanged(shown.release, current.release)
+}
+
+const images = (r: ApprovalReleaseDto) =>
+  JSON.stringify(r.media.filter(m => m.kind === 'image').map(m => [m.id, m.alt]))
+
+export const imagesChanged = (before: ApprovalReleaseDto, after: ApprovalReleaseDto) =>
+  images(before) !== images(after)
 
 export function changesSinceReview(
   before: ApprovalReleaseDto,
@@ -47,7 +81,8 @@ export function changesSinceReview(
       return found === null ? [] : [{ field, ...found }]
     }),
     document: oldFile?.mediaId === newFile?.mediaId ? null : { before: oldFile, after: newFile },
-    bodyChanged: oldBody !== newBody,
+    // The markup counts: a link or a format can change with the words untouched.
+    bodyChanged: before.bodyHtml !== after.bodyHtml,
     body: oldBody === newBody
       ? []
       : [{ op: 'removed', text: oldBody }, { op: 'added', text: newBody }],

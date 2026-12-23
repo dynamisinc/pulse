@@ -44,7 +44,7 @@ import { scenarioNow, useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
 import { requestedTimingText } from '../../approval/approvalText'
-import { useReleaseAudit } from '../../approval/useApprovals'
+import { returnedReleasesKey, useReleaseAudit } from '../../approval/useApprovals'
 import type { ReleaseAuthorDto } from '../../contract'
 import { fetchRelease, pressReleaseKey } from '../../data'
 import type { ComposerSlotContext } from '../sheet'
@@ -393,6 +393,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       announce('Embargo cancelled. This release is a draft again.')
     } else if (extra.held) {
       setHeldVersion(next.version)
+      // A resubmission ends the author's "returned" row.
+      void queryClient.invalidateQueries({ queryKey: returnedReleasesKey(exerciseId) })
       const differs = lost !== null && lost.releaseId === action.releaseId
         && (lost.post?.text !== action.post?.text || lost.embargoIso !== action.embargoIso)
       setRequested({

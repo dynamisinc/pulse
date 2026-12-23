@@ -72,6 +72,7 @@ import {
   isEditableState,
   type DraftFields,
 } from './draftModel'
+import { useDeskArrivals } from '../../approval/deskAnnounce'
 import { useUploadGate } from './useUploadGate'
 import { useReleaseAutosave, type AutosaveState, type FlushResult } from './useReleaseAutosave'
 import styles from './sheet.module.css'
@@ -221,6 +222,14 @@ export function ReleaseComposer({
     // (No ref: the slot context carries this, and is built during render.)
     setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
   }, [])
+
+  // Story 10: the desk's arrivals are spoken here, so the page keeps one activity region.
+  useDeskArrivals(announce)
+
+  // EndEx is spoken by the same region (the notice below is not a live region of its own).
+  useEffect(() => {
+    if (ended) announce(ENDED_SHEET_TEXT)
+  }, [ended, announce])
 
   const announceSave = useCallback((text: string) => {
     saveAlternate.current = !saveAlternate.current
@@ -375,8 +384,8 @@ export function ReleaseComposer({
               />}
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
-            {/* Mounted empty so that the arrival of the notice is announced. */}
-            <div role="status" aria-live="polite" data-testid="ended-notice">
+            {/* Spoken through `composer-live`: the page keeps one activity region. */}
+            <div data-testid="ended-notice">
               {ended
                 ? (
                   <div className={styles.note}>

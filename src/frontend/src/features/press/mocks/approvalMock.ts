@@ -57,11 +57,36 @@ const SEEDED_AT = '2026-12-02T09:53:00-06:00'
 let records = new Map<string, Record_>()
 let notices: { readonly releaseId: string, readonly entry: Entry }[] = []
 let viewer = { approver: true, canApprove: true }
+/** `refused`: approved, then the publish failed. `deferred`: recorded, publish not yet run. */
+type PublishMode = 'ok' | 'refused' | 'deferred'
+let publishMode: PublishMode = 'ok'
+let deferredPublish: (() => void) | null = null
+
+export function setApprovalMockPublish(mode: PublishMode): void {
+  publishMode = mode
+}
+
+/** TEST / HARNESS: runs the publish a `deferred` approve left undone. */
+export function completeApprovalMockPublish(): void {
+  deferredPublish?.()
+  deferredPublish = null
+}
+
+/** A refused publish leaves an approval that lets an identical republish through. */
+export function standingApprovalCovers(release: ReleaseAuthorDto, asked: Timing): boolean {
+  const record = records.get(release.id)
+  if (record?.trail[record.trail.length - 1]?.kind !== 'approved') return false
+  const request = [...record.trail].reverse().find(e => e.kind === 'approval_requested')
+  return content(release) === content(record.snapshot)
+    && JSON.stringify(request?.timing) === JSON.stringify(asked)
+}
 
 export function resetApprovalMock(): void {
   records = new Map()
   notices = []
   viewer = { approver: true, canApprove: true }
+  publishMode = 'ok'
+  deferredPublish = null
 }
 
 /** TEST / HARNESS: who the mock user is at the gate. */
@@ -246,6 +271,10 @@ function detail(store: ApprovalMockStore, release: ReleaseAuthorDto, record: Rec
 const problem = (status: number, message: string): [number, unknown] =>
   [status, { status, detail: message, errors: [message] }]
 
+/** A GUID, and not the empty one. */
+const isRequestId = (value: string) =>
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) && /[1-9a-f]/i.test(value)
+
 function decide(
   store: ApprovalMockStore,
   release: ReleaseAuthorDto,
@@ -263,8 +292,14 @@ function decide(
   if (verb === 'return' && (note === '' || Array.from(note).length > 2000)) {
     return problem(400, 'A note is required: tell the author what to change.')
   }
+  if (typeof body.approvalId !== 'string' || !isRequestId(body.approvalId)) {
+    return problem(400, 'Send the approvalId of the request you reviewed.')
+  }
   if (approval.status !== 'pending') {
     return problem(409, 'This release is no longer waiting for approval.')
+  }
+  if (body.approvalId !== record.approvalId) {
+    return problem(409, 'This release was resubmitted since you opened it. Review it again.')
   }
   if (typeof body.version === 'number' && body.version !== release.version) {
     return problem(409, 'This release has changed since you opened it. Reload it and try again.')
@@ -298,7 +333,7 @@ function decide(
   const embargo = when !== null && Date.parse(when) > scenarioNow().getTime() ? when : null
   const org = orgOf(store, release)
   const state = embargo === null ? 'published' : 'scheduled'
-  store.write({
+  const publish = () => store.write({
     ...release,
     state,
     scheduledScenarioTime: embargo,
@@ -306,6 +341,16 @@ function decide(
     permalink: release.permalink ?? `/press/mock/${release.id}`,
     version: release.version + 1,
   })
+  if (publishMode === 'ok') publish()
+  else {
+    // The decision is committed before the publish: until then it reads as a draft.
+    store.write({ ...release, state: 'draft' })
+    if (publishMode === 'refused') {
+      return problem(409, 'The release was approved, but it could not be published. The author '
+        + 'can publish it without a new approval: The outlet is off.')
+    }
+    deferredPublish = publish
+  }
   const post = !approval.crossPost ? 'none'
     : !org?.pairedHandle ? 'skipped' : embargo === null ? 'posted' : 'scheduled'
   return [200, {

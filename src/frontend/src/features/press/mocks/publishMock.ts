@@ -12,7 +12,7 @@
 
 import { scenarioNow } from '@/core/clock'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract/types'
-import { holdForApproval, recordEmbargoCancel } from './approvalMock'
+import { holdForApproval, recordEmbargoCancel, standingApprovalCovers } from './approvalMock'
 
 export interface PublishMockStore {
   readonly orgs: readonly ReleaseOrgDto[]
@@ -144,13 +144,14 @@ export function routePublishMock(
       approversNotified: org?.approvalRequired ? 1 : 0,
     })
   }
-  if (org?.approvalRequired) {
+  const requested = {
+    action: verb === 'schedule' ? 'schedule' as const : 'publish' as const,
+    scheduledScenarioTime: verb === 'schedule' ? body.scenarioTime as string : null,
+    ...askedPost(body.crossPost, release.headline),
+  }
+  if (org?.approvalRequired && !standingApprovalCovers(release, requested)) {
     // A hold is not a write: the server's gate returns before it bumps the version.
-    const approvalId = holdForApproval(release, {
-      action: verb === 'schedule' ? 'schedule' : 'publish',
-      scheduledScenarioTime: verb === 'schedule' ? body.scenarioTime as string : null,
-      ...askedPost(body.crossPost, release.headline),
-    })
+    const approvalId = holdForApproval(release, requested)
     return answer(202, { ...release, state: 'pending_approval' }, { approvalId })
   }
   const asked = typeof body.crossPost === 'object' && body.crossPost !== null

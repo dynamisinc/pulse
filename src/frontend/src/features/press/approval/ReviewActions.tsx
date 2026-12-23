@@ -13,7 +13,7 @@
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleCheck, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -37,8 +37,11 @@ import {
   IDENTITY_PROBLEM,
   NOTE_REQUIRED_REASON,
   NOTE_TOO_LONG_REASON,
+  MOVED_BEFORE_SEND_PROBLEM,
   NOTHING_SENT_PROBLEM,
+  NOT_WAITING_PROBLEM,
   OWN_RELEASE_TEXT,
+  STATUS_TEXT,
   STILL_UNKNOWN_PROBLEM,
   approveTimingText,
   decisionRefusalText,
@@ -51,10 +54,14 @@ import {
   releaseAuditKey,
   returnedReleasesKey,
 } from './useApprovals'
+import { useDeskArrivals } from './deskAnnounce'
+import { differsFromShown, shownOf, type Shown } from './reviewedChanges'
 import styles from './approval.module.css'
 
 interface Pending {
   readonly kind: 'approve' | 'return'
+  /** What the page showed when the confirm opened: the decision is about exactly this. */
+  readonly shown: Shown
   readonly version: number
   readonly note: string
   readonly rows: readonly ConfirmRow[]
@@ -67,15 +74,25 @@ export interface ReviewActionsProps {
   /** The last decision made here, held by the page so a later refusal cannot drop it. */
   readonly decided: ApprovalDecisionDto | null
   readonly onDecided: (decision: ApprovalDecisionDto) => void
+  /** The page's status line, shown once the request is no longer pending. */
+  readonly statusRef: RefObject<HTMLSpanElement | null>
 }
 
-export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActionsProps) {
+export function ReviewActions({
+  detail, unread, decided, onDecided, statusRef,
+}: ReviewActionsProps) {
   const { approval, release } = detail
   const { exerciseId, timeZone } = useExerciseContext()
   const queryClient = useQueryClient()
   const canWrite = useCanWrite()
   const ids = { note: useId(), reason: useId(), own: useId() }
   const [note, setNote] = useState('')
+  // A note was written about one request: it does not carry to the next.
+  const [noteFor, setNoteFor] = useState(approval.approvalId)
+  if (noteFor !== approval.approvalId) {
+    setNoteFor(approval.approvalId)
+    setNote('')
+  }
   const [pending, setPending] = useState<Pending | null>(null)
   const [sending, setSending] = useState(false)
   // A resubmission is a new request: its decisions start fresh.
@@ -89,6 +106,8 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
   const [trigger, setTrigger] = useState<HTMLElement | null>(null)
   const busy = useRef(false)
   const resultRef = useRef<HTMLDivElement>(null)
+  const problemRef = useRef<HTMLParagraphElement>(null)
+  const sawPending = useRef(false)
 
   useEffect(() => {
     if (done !== null && pending === null) resultRef.current?.focus()
@@ -98,6 +117,8 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
   const announce = (text: string) =>
     setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
 
+  useDeskArrivals(announce)
+
   const trimmed = note.trim()
   const noteReason = trimmed === ''
     ? NOTE_REQUIRED_REASON
@@ -105,7 +126,8 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
 
   // A confirm about a copy that has since changed, or once writes closed, must not stay open.
   if (pending !== null && !sending
-    && (unread || !canWrite || (pending.kind === 'approve' && !approveOffered))) {
+    && (unread || !canWrite || approval.status !== 'pending'
+      || (pending.kind === 'approve' && !approveOffered))) {
     setPending(null)
   }
 
@@ -114,7 +136,36 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
   if (wasUnread !== unread) {
     setWasUnread(unread)
     if (unread) announce(CHANGED_SINCE_REVIEW_REASON)
+    else {
+      // Acknowledged: what was said about the earlier copy is over.
+      setProblem(null)
+      setOfferReload(false)
+    }
   }
+
+  // Someone else decided (or it lapsed) while this page was open: say so.
+  const [wasStatus, setWasStatus] = useState(approval.status)
+  if (wasStatus !== approval.status) {
+    setWasStatus(approval.status)
+    if (approval.status !== 'pending' && done === null && !sending) {
+      announce(STATUS_TEXT[approval.status])
+    }
+  }
+
+  // A control that was in use is gone: move focus to what says why.
+  useEffect(() => {
+    if (approval.status === 'pending') sawPending.current = true
+    if (pending !== null || sending || done !== null || unread) return
+    if (approval.status !== 'pending') {
+      if (!sawPending.current) return
+      sawPending.current = false
+      statusRef.current?.focus()
+    } else if (trigger !== null && !trigger.isConnected) {
+      problemRef.current?.focus()
+      // Once: a later change must not pull focus back to an old message.
+      setTrigger(null)
+    }
+  }, [approval.status, approveOffered, pending, sending, done, unread, trigger, statusRef])
 
   const refresh = () => {
     for (const queryKey of [
@@ -148,7 +199,7 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
     } else {
       rows.push({ label: 'Your note', value: trimmed })
     }
-    setPending({ kind, version: release.version, note: trimmed, rows })
+    setPending({ kind, shown: shownOf(detail), version: release.version, note: trimmed, rows })
   }
 
   /** The answer was lost: the review says whether the decision landed. */
@@ -166,19 +217,51 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
     return inFlight ? STILL_UNKNOWN_PROBLEM : NOTHING_SENT_PROBLEM
   }
 
+  /** Why the request on the server is no longer the one confirmed, or null when it is. */
+  const movedOn = async (action: Pending): Promise<string | null> => {
+    let current: ApprovalDetailDto
+    try {
+      current = await fetchApprovalDetail(release.id)
+    } catch (error) {
+      const status = (error as { status?: unknown } | null)?.status
+      return status === 403 || status === 404
+        ? decisionRefusalText(404, null, null)
+        : NOTHING_SENT_PROBLEM
+    }
+    const changedSince = action.kind === 'approve' && current.contentChanged
+    if (current.approval.status === 'pending' && !changedSince
+      && !differsFromShown(action.shown, current)) {
+      return null
+    }
+    // Show what is there now: it must be read before any decision.
+    queryClient.setQueryData(approvalReviewKey(exerciseId, release.id), current)
+    void queryClient.invalidateQueries({ queryKey: approvalInboxKey(exerciseId) })
+    if (current.approval.status !== 'pending') return NOT_WAITING_PROBLEM
+    return differsFromShown(action.shown, current)
+      ? MOVED_BEFORE_SEND_PROBLEM
+      : `${CHANGED_SINCE_SUBMITTED} Nothing was sent.`
+  }
+
   const confirm = async (action: Pending) => {
     if (busy.current) return
     busy.current = true
     setSending(true)
     try {
+      const moved = await movedOn(action)
+      if (moved !== null) {
+        setProblem(moved)
+        announce(moved)
+        return
+      }
+      // Immediately before the verb.
       if (!isPageIdentityCurrent()) {
         setProblem(IDENTITY_PROBLEM)
         announce(IDENTITY_PROBLEM)
         return
       }
       const decision = action.kind === 'approve'
-        ? await approveRelease(release.id, action.version)
-        : await returnRelease(release.id, action.note, action.version)
+        ? await approveRelease(release.id, action.shown.approvalId, action.version)
+        : await returnRelease(release.id, action.shown.approvalId, action.note, action.version)
       queryClient.setQueryData<ApprovalInboxDto>(approvalInboxKey(exerciseId), inbox => inbox && ({
         ...inbox,
         pending: inbox.pending.filter(item => item.releaseId !== release.id),
@@ -227,7 +310,7 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
       {problem === null
         ? null
         : (
-          <p className={styles.problem} data-testid="review-problem">
+          <p ref={problemRef} tabIndex={-1} className={styles.problem} data-testid="review-problem">
             <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
             <span>{problem}</span>
           </p>

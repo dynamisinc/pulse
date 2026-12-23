@@ -11,7 +11,12 @@
  */
 
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
-import type { ApprovalDecisionDto, ApprovalTimingDto, ReleaseAuditEntryDto } from './approvalContract'
+import type {
+  ApprovalDecisionDto,
+  ApprovalStatus,
+  ApprovalTimingDto,
+  ReleaseAuditEntryDto,
+} from './approvalContract'
 
 export function describeTime(iso: string, timeZone: string): string {
   const t = createScenarioTimeFormatter(iso, timeZone, () => '')
@@ -54,6 +59,15 @@ export const CHANGED_SINCE_REVIEW_REASON =
   'This release changed while you were reviewing it. Read the changes before you decide.'
 export const CHANGED_SINCE_SUBMITTED =
   'This release has changed since it was submitted, so it can only be returned.'
+export const STATUS_TEXT: Readonly<Record<ApprovalStatus, string>> = {
+  pending: 'This release is waiting for approval.',
+  approved: 'This release has been approved.',
+  returned: 'This release has been returned to its author.',
+  closed: 'This approval request is closed.',
+}
+export const MOVED_BEFORE_SEND_PROBLEM =
+  'This release changed or was submitted again. Nothing was sent. Read the changes, then decide.'
+export const NOT_WAITING_PROBLEM = 'This release is no longer waiting for approval. Nothing was sent.'
 export const NOTE_REQUIRED_REASON = 'Write a note to the author first. A return needs a note.'
 export const NOTE_TOO_LONG_REASON = 'Shorten the note to 2000 characters or fewer.'
 export const DECISIONS_CLOSED = 'Decisions cannot be made right now. You can still read the release.'
@@ -76,6 +90,8 @@ const SHOWN_409: readonly string[] = [
   CONTENT_CHANGED,
   'This request\'s publishing time cannot be read',
   'The release was approved, but it could not be published',
+  // The request read has been superseded.
+  'This release was resubmitted since you opened it.',
   // Another decision got there first.
   'This release is no longer waiting for approval.',
 ]

@@ -55,6 +55,17 @@ function mount(props: Partial<ReleaseComposerProps> = {}) {
   )
 }
 
+/** A decision on the open request, posted straight to the mock (another approver). */
+async function decideInMock(id: string, verb: 'approve' | 'return', body: object) {
+  const config = { adapter: pressMockAdapter }
+  const { data } = await api.get<{ approval: { approvalId: string } }>(
+    `/press/approvals/${id}`, config,
+  )
+  await api.post(
+    `/press/approvals/${id}/${verb}`, { approvalId: data.approval.approvalId, ...body }, config,
+  )
+}
+
 const panel = () => within(screen.getByTestId('publish-panel'))
 const headline = () => screen.getByRole('textbox', { name: 'Headline' })
 const dialog = () => screen.getByRole('dialog')
@@ -527,14 +538,12 @@ describe('approval-aware', () => {
     const read = async () => (await api.get<ReleaseAuthorDto>(
       `/press/releases/${id}`, { adapter: pressMockAdapter },
     )).data
-    await call(`/press/approvals/${id}/return`, { note: 'Add the time.' })
+    await decideInMock(id, 'return', { note: 'Add the time.' })
     await call(`/press/releases/${id}/schedule`, {
       confirmed: true, version: (await read()).version,
       scenarioTime: '2026-12-02T12:00:00-05:00',
     })
-    await call(`/press/approvals/${id}/approve`, {
-      confirmed: true, version: (await read()).version,
-    })
+    await decideInMock(id, 'approve', { confirmed: true, version: (await read()).version })
     await call(`/press/releases/${id}/unschedule`, {
       confirmed: true, version: (await read()).version,
     })
@@ -543,6 +552,49 @@ describe('approval-aware', () => {
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
     await screen.findByRole('heading', { name: 'Pending approval' })
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('claims no social post when two requests differed and the record is silent', async () => {
+    const realGet = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (url.endsWith('/audit')) throw axiosError(500)
+      return realGet(url, config)
+    })
+    const realPost = api.post.bind(api)
+    let dropped = false
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (url.endsWith('/publish') && !dropped) {
+        dropped = true
+        throw new AxiosError('Network Error')
+      }
+      return realPost(url, body, config)
+    })
+    mount({ orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }] })
+    await typeHeadline()
+    const submit = async () => {
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    }
+    await userEvent.click(panel().getByRole('checkbox'))
+    await submit()
+    await screen.findByTestId('publish-problem')
+    // The retry asks for no post; which of the two the server kept is not known.
+    await userEvent.click(panel().getByRole('checkbox'))
+    await submit()
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved.')
+    expect(screen.queryByTestId('requested-post')).toBeNull()
+  })
+
+  it('refreshes the author\u2019s returned row after a submit', async () => {
+    const { client } = mount({ orgs: [MOCK_HARBOR_ORG] })
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['press', 'ex-1', 'returned'] })
   })
 
   it('states the social post and its text from the record after a reload', async () => {
@@ -629,8 +681,7 @@ describe('approval-aware', () => {
       const context = await submitted(true)
       const id = context().release?.id ?? ''
       // The mock is already pending, whatever the answer read as.
-      await api.post(`/press/approvals/${id}/return`, { note: 'Add the detour.' },
-        { adapter: pressMockAdapter })
+      await decideInMock(id, 'return', { note: 'Add the detour.' })
       const { data } = await api.get<ReleaseAuthorDto>(
         `/press/releases/${id}`, { adapter: pressMockAdapter },
       )

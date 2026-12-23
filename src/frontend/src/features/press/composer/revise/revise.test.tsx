@@ -357,10 +357,12 @@ describe('after EndEx (the shell write gate)', () => {
     await retype('Kept after EndEx')
     const post = vi.spyOn(api, 'post')
     const notice = screen.getByTestId('ended-notice')
-    expect(notice.getAttribute('aria-live')).toBe('polite')
+    // One activity region: the composer's speaks the sentence, the notice shows it.
+    expect(notice.getAttribute('aria-live')).toBeNull()
     expect(notice.textContent).toBe('')
     endExercise()
     expect(notice.textContent).toBe(ENDED_SHEET_TEXT)
+    expect(screen.getByTestId('composer-live').textContent).toContain(ENDED_SHEET_TEXT)
     // Text and an icon, not colour alone.
     expect(notice.querySelector('svg')).not.toBeNull()
     expect(headline().value).toBe('Kept after EndEx')

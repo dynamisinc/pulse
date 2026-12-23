@@ -23,16 +23,26 @@ import { ContentMedia, SanitizedBody } from '@/features/channels/primitives'
 import { formatBytes } from '../composer/sheet/draftModel'
 import { ApprovalFrame } from './ApprovalFrame'
 import { APPROVALS_PATH } from './approvalPath'
-import { decisionText, requestedTimingText, waitingText } from './approvalText'
+import {
+  STATUS_TEXT,
+  decisionText,
+  requestedTimingText,
+  waitingText,
+} from './approvalText'
 import type {
   ApprovalDecisionDto,
   ApprovalDetailDto,
-  ApprovalSummaryDto,
 } from './approvalContract'
 import { DraftDiff } from './DraftDiff'
 import { ReviewActions } from './ReviewActions'
 import { ReviewLetterhead } from './ReviewLetterhead'
-import { changesSinceReview, hasChanged } from './reviewedChanges'
+import {
+  askedFor,
+  changesSinceReview,
+  hasChanged,
+  imagesChanged,
+  shownOf,
+} from './reviewedChanges'
 import { useApprovalReview } from './useApprovals'
 import { WireRecord } from './WireRecord'
 import styles from './approval.module.css'
@@ -94,17 +104,6 @@ function Review({ releaseId }: { readonly releaseId: string }) {
   )
 }
 
-const STATUS_TEXT: Readonly<Record<string, string>> = {
-  approved: 'This release has been approved.',
-  returned: 'This release has been returned to its author.',
-  closed: 'This approval request is closed.',
-}
-
-/** What goes out besides the content: a change here must be read before deciding, too. */
-const askedFor = (a: ApprovalSummaryDto) => JSON.stringify(
-  [a.timing.action, a.timing.scheduledScenarioTime, a.crossPost, a.crossPostText],
-)
-
 interface LoadedProps {
   readonly detail: ApprovalDetailDto
   readonly decided: ApprovalDecisionDto | null
@@ -118,9 +117,12 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
   const { contact, dateline, document, org } = release.payload
   const pending = approval.status === 'pending'
   // The copy this approver has read. A later, different one must be acknowledged first.
-  const [reviewed, setReviewed] = useState({ release, asked: askedFor(approval) })
+  const [reviewed, setReviewed] = useState(() => shownOf(detail))
   const contentMoved = hasChanged(reviewed.release, release)
-  const changed = pending && (contentMoved || reviewed.asked !== askedFor(approval))
+  const requestMoved = reviewed.asked !== askedFor(approval)
+  const resubmitted = reviewed.approvalId !== approval.approvalId
+  const changed = pending && (contentMoved || requestMoved || resubmitted)
+  const statusRef = useRef<HTMLSpanElement>(null)
   const acknowledgeRef = useRef<HTMLButtonElement>(null)
   const paperRef = useRef<HTMLElement>(null)
   // The controls below are about to vanish: bring the approver to what changed.
@@ -134,7 +136,11 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
         <span>{`Submitted by ${approval.requestedBy?.displayName ?? 'an author'}`}</span>
         {pending
           ? <span>{waitingText(approval.requestedScenarioTime, now.getTime())}</span>
-          : <span data-testid="approval-status">{STATUS_TEXT[approval.status]}</span>}
+          : (
+            <span ref={statusRef} tabIndex={-1} data-testid="approval-status">
+              {STATUS_TEXT[approval.status]}
+            </span>
+          )}
       </p>
       <p className={styles.requested}>
         {`Requested: ${requestedTimingText(approval.timing, timeZone)}; ${approval.crossPost ? 'with a social post' : 'no social post'}`}
@@ -157,22 +163,33 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
                   diff={changesSinceReview(
                     reviewed.release, release, approval.requestedScenarioTime,
                   )}
+                  imagesChanged={imagesChanged(reviewed.release, release)}
                   title="Changed while you were reviewing"
                   caption="Compared with the copy you were reading."
                 />
               )
-              : (
+              : null}
+            {requestMoved
+              ? (
                 <p className={styles.notice}>
                   The requested timing or social post changed while you were reviewing. Read them
                   above.
                 </p>
-              )}
+              )
+              : null}
+            {resubmitted && !contentMoved && !requestMoved
+              ? (
+                <p className={styles.notice}>
+                  The author submitted this release again while you were reviewing.
+                </p>
+              )
+              : null}
             <button
               ref={acknowledgeRef}
               type="button"
               className={styles.secondary}
               onClick={() => {
-                setReviewed({ release, asked: askedFor(approval) })
+                setReviewed(shownOf(detail))
                 // The button goes with the notice: keep focus on the release.
                 paperRef.current?.focus()
               }}
@@ -215,7 +232,13 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
           )}
       </article>
 
-      <ReviewActions detail={detail} unread={changed} decided={decided} onDecided={onDecided} />
+      <ReviewActions
+        detail={detail}
+        unread={changed}
+        decided={decided}
+        onDecided={onDecided}
+        statusRef={statusRef}
+      />
       <WireRecord entries={audit} />
     </>
   )
