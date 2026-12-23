@@ -1,0 +1,211 @@
+namespace Pulse.WebApi.Tests.Features.Press.Conformance;
+
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
+/// <summary>Who a press route is for; each audience has one expectation row per caller in the conformance suites.</summary>
+internal enum PressRouteAudience
+{
+    /// <summary>
+    /// The participant author routes (stories 04/05): <c>PressParticipantSessionFilter</c> (participant session on the
+    /// resolved exercise) → <c>RequireChannelEnabled("press")</c> → the handler's org-grant check.
+    /// </summary>
+    Author,
+
+    /// <summary>The public participant press reads (F06 <c>/api/channels/press/content*</c>): any live session on the exercise.</summary>
+    PublicRead,
+
+    /// <summary>
+    /// The approver routes (story 06, not merged). Only the refusals that hold whatever the routing settings are asserted
+    /// here (anonymous, read-only, citizen, media, evaluator, planner, org admin); who may approve is story 06's own suite.
+    /// </summary>
+    Approver,
+
+    /// <summary>Staff routes for the controller role only (story 06 <c>PUT /api/press/settings</c>).</summary>
+    StaffController,
+
+    /// <summary>Staff routes for any staff assigned to the exercise (story 06 settings read and staff audit, story 12 evaluation).</summary>
+    StaffAny,
+}
+
+/// <summary>What a route's path addresses, which decides how the isolation suite probes it.</summary>
+internal enum PressRouteTarget
+{
+    /// <summary>No id and no listing (the orgs list, settings, disclosure): probed for leaks of the other exercise's names.</summary>
+    Collection,
+
+    /// <summary>A listing: the other exercise's session must see none of this exercise's rows.</summary>
+    Listing,
+
+    /// <summary>One release by id (<c>{id:guid}</c> / <c>{releaseId:guid}</c>): cross-exercise ≡ unknown, the bare 404.</summary>
+    Release,
+
+    /// <summary>One release by its public slugs (<c>{outletSlug}/{contentSlug}</c>): cross-exercise ≡ unknown, the bare 404.</summary>
+    Permalink,
+
+    /// <summary>A multipart PDF upload (story 02's pipeline).</summary>
+    Upload,
+}
+
+/// <summary>
+/// One registered press route. <see cref="Body"/> builds the probe body from the target release's current version (null
+/// for a GET/DELETE): a body that is valid enough that an allowed caller passes validation, so the probe exercises the
+/// gate and the lookup rather than a 400.
+/// </summary>
+/// <param name="Method">The HTTP method.</param>
+/// <param name="Pattern">The route pattern exactly as mapped (<c>RoutePattern.RawText</c>).</param>
+/// <param name="Audience">Who the route is for.</param>
+/// <param name="Target">What the path addresses.</param>
+/// <param name="Body">The probe body for a release version, or null for no body.</param>
+internal sealed record PressRoute(
+    string Method, string Pattern, PressRouteAudience Audience, PressRouteTarget Target, Func<PressProbe, object?>? Body = null)
+{
+    /// <summary>The route key, <c>"METHOD /pattern"</c>, the same shape the RoleMatrix suite uses.</summary>
+    public string Key => $"{Method} {Pattern}";
+
+    /// <summary>Whether the route is participant-facing (the disabled-press 404 applies; staff pass the channel gate by design).</summary>
+    public bool IsParticipantFacing => Audience is PressRouteAudience.Author or PressRouteAudience.PublicRead or PressRouteAudience.Approver;
+
+    /// <summary>The concrete path for <paramref name="probe"/>.</summary>
+    /// <param name="probe">The probe's target.</param>
+    /// <returns>The path.</returns>
+    public string PathFor(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        var path = Regex.Replace(Pattern, @"\{[A-Za-z]+:guid\}", probe.ReleaseId);
+        path = Regex.Replace(path, @"\{number(:int)?\}", "1");
+        path = path.Replace("{outletSlug}", probe.OutletSlug, StringComparison.Ordinal)
+            .Replace("{contentSlug}", probe.ContentSlug, StringComparison.Ordinal);
+        return path + (Target == PressRouteTarget.Listing && probe.Query is { } query ? query : string.Empty);
+    }
+}
+
+/// <summary>The release a probe addresses (its id, version, public slugs and the org it is filed under).</summary>
+/// <param name="ReleaseId">The release id (a fresh GUID for an "unknown" probe).</param>
+/// <param name="Version">The release's current version.</param>
+/// <param name="OrgPersonaId">The org the release is written for.</param>
+/// <param name="OutletSlug">The newsroom slug (permalink probes).</param>
+/// <param name="ContentSlug">The content slug (permalink probes).</param>
+/// <param name="Query">An optional query string appended to a listing (e.g. a hostile <c>?exerciseId=</c>).</param>
+internal sealed record PressProbe(
+    string ReleaseId, int Version, Guid OrgPersonaId, string OutletSlug = "unknown-newsroom", string ContentSlug = "unknown-release",
+    string? Query = null);
+
+/// <summary>
+/// Press-room story 15 (#751): THE press route registry the standing conformance suites iterate — isolation (XC-001/002),
+/// the authorization matrix and the leak scan. <see cref="PressRouteRegistryGuardTests"/> enumerates every mapped
+/// <c>/api/press/*</c> endpoint of the REAL host and fails when one is missing here (and when an entry here is no
+/// longer mapped), so a new press route cannot ship outside the suites.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Adding a route is one line</b> in <see cref="Routes"/>. The routes still on open branches when this registry was
+/// built (story 06 approvals + settings #1001, the revisions read #1004, story 12 evaluation + disclosure #1000) are
+/// listed, commented out, at the end — uncomment each as its branch merges (the guard test fails until you do).
+/// </para>
+/// <para>
+/// <b>Shaped for F20.</b> F20's <c>channelConformance()</c> kit (channels-foundation/20, #716) is not built yet. This
+/// registry, <see cref="PressConformanceHost"/> and <see cref="PressConformanceAssertions"/> carry no press-only
+/// mechanics beyond the route list and the world seeder, so F20 can lift them to <c>Channels/Conformance/**</c> and press
+/// keeps only this list plus its <c>PressConformanceWorld</c>.
+/// </para>
+/// </remarks>
+internal static class PressRouteRegistry
+{
+    /// <summary>The prefix the guard test enumerates.</summary>
+    public const string Prefix = "/api/press/";
+
+    /// <summary>Every registered route.</summary>
+    public static IReadOnlyList<PressRoute> Routes { get; } =
+    [
+        // ---- Story 04 (#740): the author routes. ----
+        new("GET", "/api/press/orgs", PressRouteAudience.Author, PressRouteTarget.Collection),
+        new("GET", "/api/press/releases", PressRouteAudience.Author, PressRouteTarget.Listing),
+        new("POST", "/api/press/releases", PressRouteAudience.Author, PressRouteTarget.Collection, p => Write(p)),
+        new("GET", "/api/press/releases/{id:guid}", PressRouteAudience.Author, PressRouteTarget.Release),
+        new("PUT", "/api/press/releases/{id:guid}", PressRouteAudience.Author, PressRouteTarget.Release, p => Write(p)),
+        new("DELETE", "/api/press/releases/{id:guid}", PressRouteAudience.Author, PressRouteTarget.Release),
+        new("POST", "/api/press/documents", PressRouteAudience.Author, PressRouteTarget.Upload),
+
+        // ---- Story 05 (#741): the publish verbs and the cross-post preview. ----
+        new("POST", "/api/press/releases/{id:guid}/publish", PressRouteAudience.Author, PressRouteTarget.Release, p => Confirm(p)),
+        new("POST", "/api/press/releases/{id:guid}/schedule", PressRouteAudience.Author, PressRouteTarget.Release, p => Schedule(p)),
+        new("POST", "/api/press/releases/{id:guid}/unschedule", PressRouteAudience.Author, PressRouteTarget.Release, p => Confirm(p)),
+        new("POST", "/api/press/releases/{id:guid}/revise", PressRouteAudience.Author, PressRouteTarget.Release, p => Revise(p)),
+        new("POST", "/api/press/releases/{id:guid}/crosspost-preview", PressRouteAudience.Author, PressRouteTarget.Release, _ => new { }),
+
+        // ---- The press reads (F06, channels-foundation/06): the wire, a newsroom (?outlet=), the release page. ----
+        new("GET", "/api/channels/press/content", PressRouteAudience.PublicRead, PressRouteTarget.Listing),
+        new("GET", "/api/channels/press/content/{outletSlug}/{contentSlug}", PressRouteAudience.PublicRead, PressRouteTarget.Permalink),
+
+        // ---- Not merged yet: uncomment each line as its branch lands (the guard test names any that are missing). ----
+        // Story 06 (#1001), approvals and settings:
+        // new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
+        // new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release),
+        // new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Confirm(p)),
+        // new("POST", "/api/press/approvals/{releaseId:guid}/return", PressRouteAudience.Approver, PressRouteTarget.Release, p => Return(p)),
+        // new("GET", "/api/press/releases/{id:guid}/audit", PressRouteAudience.Author, PressRouteTarget.Release),
+        // new("GET", "/api/press/settings", PressRouteAudience.StaffAny, PressRouteTarget.Collection),
+        // new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, _ => new { }),
+        // new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release),
+        // The revisions read (#1004):
+        // new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release),
+        // Story 12 (#1000), evaluation and disclosure:
+        // new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffAny, PressRouteTarget.Listing),
+        // new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
+        // new("GET", "/api/press/evaluation/releases/{id:guid}/revisions/{number}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
+        // new("GET", "/api/press/disclosure", PressRouteAudience.Author, PressRouteTarget.Collection),
+    ];
+
+    /// <summary>The composer write for <paramref name="probe"/>'s org at its version.</summary>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The body.</returns>
+    public static object Write(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return new
+        {
+            orgPersonaId = probe.OrgPersonaId.ToString(),
+            headline = "Probe headline",
+            bodyHtml = "<p>Probe body.</p>",
+            version = probe.Version,
+        };
+    }
+
+    /// <summary>A confirmed verb at <paramref name="probe"/>'s version.</summary>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The body.</returns>
+    public static object Confirm(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return new { confirmed = true, version = probe.Version };
+    }
+
+    /// <summary>A confirmed embargo at <paramref name="probe"/>'s version.</summary>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The body.</returns>
+    public static object Schedule(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return new { confirmed = true, version = probe.Version, scenarioTime = PressConformanceWorld.FarFuture };
+    }
+
+    /// <summary>An update revision at <paramref name="probe"/>'s version.</summary>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The body.</returns>
+    public static object Revise(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return new { kind = "update", version = probe.Version, fields = Write(probe) };
+    }
+
+    /// <summary>An approver's return with a note (story 06).</summary>
+    /// <param name="probe">The probe.</param>
+    /// <returns>The body.</returns>
+    public static object Return(PressProbe probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return new { confirmed = true, version = probe.Version, note = "Please add the shelter addresses." };
+    }
+}

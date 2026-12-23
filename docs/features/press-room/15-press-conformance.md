@@ -9,16 +9,16 @@ E5 is the one channel where participants write content other participants read, 
 `channelConformance()` kit (F20) and adds the E5-specific checks.
 
 ## Acceptance Criteria
-- [ ] **Standing isolation suite (XC-001/002).** Given every E5 route (`/api/press/*`, press reads), then the suite proves a second-exercise session gets 404 for ids and listings, no `exerciseId` is accepted in any URL/body, and disabled-press returns the same 404 as unknown.
-- [ ] **Authorization matrix.** Given roles (citizen, media, PIO with/without org grant, approver, controller, evaluator), then each route allows only the intended callers; no participant can retract, `correct`, `silent_rewrite`, read another org's drafts, or reach the staff routes.
-- [ ] **Leak test (XC-002).** Given serialized participant and author JSON for every state, then none contains `origin`, `actingHumanId`, `injectId`, `featuredRank`, `background`, wall-clock fields, `crossPost`/`approval` internals (beyond the author's return note), or absolute URLs.
-- [ ] **Hostile attachments and paste (NFR-004).** Given the story-02 corpus and a paste corpus (Word HTML with scripts, handlers, `javascript:`, data URIs, CSS expressions), then hostile uploads are rejected, bodies are sanitized, and in a browser test a stored payload never executes in another session and an attachment link always downloads (`Content-Disposition: attachment`) and never renders or navigates the page.
+- [~] **Standing isolation suite (XC-001/002).** Given every E5 route (`/api/press/*`, press reads), then the suite proves a second-exercise session gets 404 for ids and listings, no `exerciseId` is accepted in any URL/body, and disabled-press returns the same 404 as unknown. *(Backend met for the routes on main, 12/23: every `/api/press/*` route and the press reads, in-memory and on SQL. Story 06 / #1004 / story 12 routes join the registry as they merge. The realtime-frame half is F20's.)*
+- [~] **Authorization matrix.** Given roles (citizen, media, PIO with/without org grant, approver, controller, evaluator), then each route allows only the intended callers; no participant can retract, `correct`, `silent_rewrite`, read another org's drafts, or reach the staff routes. *(Backend met for the routes on main, 12/23. The approver column waits for story 06; "media" is a participant playing a reporter, since Pulse has no media enrollment role.)*
+- [~] **Leak test (XC-002).** Given serialized participant and author JSON for every state, then none contains `origin`, `actingHumanId`, `injectId`, `featuredRank`, `background`, wall-clock fields, `crossPost`/`approval` internals (beyond the author's return note), or absolute URLs. *(Backend met for the routes on main, 12/23: participant and author JSON for draft, scheduled, published, revised and retracted.)*
+- [~] **Hostile attachments and paste (NFR-004).** Given the story-02 corpus and a paste corpus (Word HTML with scripts, handlers, `javascript:`, data URIs, CSS expressions), then hostile uploads are rejected, bodies are sanitized, and in a browser test a stored payload never executes in another session and an attachment link always downloads (`Content-Disposition: attachment`) and never renders or navigates the page. *(Server half met, 12/23: corpus through the press upload route, paste corpus through create, autosave and revise, download headers. The browser half is the e2e's. **Defect found:** a citizen cannot download a published release's PDF; see Implementation notes.)*
 - [ ] **Accessibility sweep (NFR-001, PDF-12 #680).** Given composer (all states: empty, attachment added, embargoed, pending, returned), wire, newsroom, release page, tombstone, approval inbox/review, then axe finds no serious violations; keyboard-only walkthrough of type/paste → headline → embargo → confirm passes; live-region announcements asserted; severity/state chips are icon + text.
 - [ ] **Mobile and two worlds.** Given 360px viewports, then composer and release page have no horizontal scroll; a lint/import test proves `features/press/**` imports no COBRA theme/styledComponents and no `@mui/icons-material`; the console editors import no participant skin.
 - [ ] **Scenario time (COR-053).** Given an exercise whose scenario time differs from wall clock, then every timestamp in composer, wire, release page and approval UI shows scenario time; a tripwire scans `features/press/**` for `Date.now`/`toLocale*`.
 - [ ] **Compose-to-publish bench (D4-001, rewritten for rich text first).** Given a scripted PIO (Playwright) with a prepared headline and a pasted Word body (and, in a second run, a clean PDF attachment), then paste body → type headline → release now → confirm → visible on the wire completes in **< 60s** wall time on the CI profile, recorded as a trend, not a flaky hard fail (hard fail at 3×).
 - [ ] **Embargo and approval e2e.** Given a scheduled release, then it is invisible to a citizen session, visible to the author org with the SCHEDULED chip, and appears at the scenario time including after a forward clock jump (F05 rule); with the gate on, submit → return with note → resubmit → approve → publish passes end to end and emits the expected PC-5 events.
-- [ ] **Portal-row invariants (R-P1).** Given releases in every state, then the press list endpoint and `/api/channels/press/content` never include a scheduled/embargoed or draft release, every published summary has a non-empty `dek` and `outlet.name` equal to the publishing org, and a headline-only release's dek is the `News release from {org}` fallback.
+- [~] **Portal-row invariants (R-P1).** Given releases in every state, then the press list endpoint and `/api/channels/press/content` never include a scheduled/embargoed or draft release, every published summary has a non-empty `dek` and `outlet.name` equal to the publishing org, and a headline-only release's dek is the `News release from {org}` fallback. *(Met for the routes on main, 12/23.)*
 - [ ] **Telemetry completeness.** The story-12 completeness test runs in CI against the e2e flow.
 - [ ] **Watermark (NFR-008).** The release page shows the watermark slot when required and never has chrome and watermark both off.
 
@@ -32,4 +32,102 @@ Files: `Pulse.WebApi.Tests/Press/**`, `features/press/testing/**`, `e2e/press/**
 All in-scope E5 stories (01–02, 04–14; 03 is Deferred) and foundation F20. Last in the DAG.
 
 ## Tests
-This story is the tests.
+This story is the tests. Backend safety suites (12/23), all under `src/Pulse.WebApi.Tests/Features/Press/Conformance/`:
+
+- `PressRouteRegistryGuardTests.EveryMappedPressRoute_IsInTheRegistry_AndEveryRegistryRouteIsMapped` (AC-1, AC-2, AC-3: the guard)
+- `PressRouteRegistryGuardTests.NoPressRoute_TakesAnExerciseId_InItsPathQueryOrBody` (AC-1)
+- `PressRouteRegistryGuardTests.NoParticipantPressRoute_RetractsCorrectsOrSilentlyRewrites` (AC-2)
+- `PressIsolationConformanceTests.EveryRegisteredRoute_FromAnotherExercise_IsTheBare404ForIds_AndNamesNothingOfThisExercise` (AC-1)
+- `PressIsolationConformanceTests.AnExerciseIdInTheQueryOrBody_IsIgnored_TheScopeIsTheSessions` (AC-1)
+- `PressIsolationConformanceTests.APressDisabledExercise_AnswersEveryParticipantRoute_WithTheSame404_AsAnUnknownId` (AC-1)
+- `PressAuthorizationConformanceTests.EveryRegisteredRoute_AnswersEveryCaller_AsItsAudienceAllows` (AC-2)
+- `PressAuthorizationConformanceTests.AnotherOrgsPio_NeverSeesThisOrgsDrafts_EvenWhenAskingForTheOrgByName` (AC-2)
+- `PressAuthorizationConformanceTests.NoParticipant_RetractsCorrectsOrSilentlyRewritesARelease_TheirOwnIncluded` (AC-2)
+- `PressAuthorizationConformanceTests.TheStaffReleaseLevers_RefuseEveryParticipantWorldColumn_InTheRoleMatrix` (AC-2)
+- `PressLeakConformanceTests.EveryReleaseState_SerializesNoStaffFieldWallClockApprovalInternalOrAbsoluteUrl` (AC-3)
+- `PressLeakConformanceTests.TheScanner_CatchesEachClassOfLeak` (AC-3)
+- `PressHostileContentConformanceTests.EveryCorpusPdf_ThroughThePressUploadRoute_GetsTheScannersVerdict_AndARefusalStoresNothing` (AC-4, 32 corpus files)
+- `PressHostileContentConformanceTests.ADisguisedNonPdf_IsRefused415_AndStoresNothing` (AC-4)
+- `PressHostileContentConformanceTests.AHostilePaste_IsStrippedOnCreateAutosaveAndRevise_InTheRowTheAuthorViewAndTheReleasePage` (AC-4, 8 paste payloads)
+- `PressHostileContentConformanceTests.TheAttachmentDownloadRoute_ServesTheReleasePdfAsAnAttachment_WithAPinnedPdfType` (AC-4)
+- `PressHostileContentConformanceTests.ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment` (AC-4, **Skipped: defect D-15-1**)
+- `PressPortalRowInvariantTests.EveryPortalRowSource_ListsOnlyLivePublishedReleases_WithANonEmptyDekAndThePublishingOrgAsOutlet` (AC-10)
+- `PressPortalRowInvariantTests.EveryRelease_IsFiledUnderItsOrgsNewsroom_UnderTheWireRoom_NeverTheWireRoomItself` (AC-10, implementation.md R-P1 note)
+- `PressConformanceSqlTests.*` (AC-1, AC-2, AC-3, AC-10 on real SQL: the same bodies, `[RequiresDockerFact]`)
+
+## Implementation notes (backend safety suites, 12/23)
+
+**Scope.** Tests only; no production code changed. Built for the routes on main at `36063112` (stories 01 to 05, 07 to 09,
+13). The frontend, e2e, accessibility, bench, telemetry and watermark ACs are not in this round.
+
+**Press-local, shaped for F20.** F20's `channelConformance()` kit (#716) is not built yet. The suites sit on four helpers
+F20 can lift to `Channels/Conformance/**` unchanged:
+
+- `PressRouteRegistry` is the route list. Each entry has a method, a pattern, an audience (author, public read, approver,
+  staff controller, staff any) and a target (collection, listing, release id, permalink, upload).
+- `PressConformanceHost` is the real `Program` pipeline. It runs over EF in-memory by default, so every suite is a plain
+  `[Fact]`. Given a connection string, it runs the real SQL provider instead (`PressConformanceSqlTests`).
+- `PressConformanceAssertions` holds the probe sender, the bare-404 check and the JSON leak scanner.
+- `PressConformanceWorld` seeds an exercise with two orgs and makes a fresh session for each caller. It is press-specific.
+
+**The guard.** `PressRouteRegistryGuardTests` lists every mapped `/api/press/*` endpoint from the real host. It fails when
+a mapped route is missing from the registry, and when a registry entry is no longer mapped. Adding a route means adding one
+line to `PressRouteRegistry.Routes`. The lines for the routes on open branches are already there, commented out. Uncomment
+each one when its branch merges:
+
+```csharp
+// Story 06 (#1001)
+new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
+new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release),
+new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Confirm(p)),
+new("POST", "/api/press/approvals/{releaseId:guid}/return", PressRouteAudience.Approver, PressRouteTarget.Release, p => Return(p)),
+new("GET", "/api/press/releases/{id:guid}/audit", PressRouteAudience.Author, PressRouteTarget.Release),
+new("GET", "/api/press/settings", PressRouteAudience.StaffAny, PressRouteTarget.Collection),
+new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, _ => new { }),
+new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release),
+// #1004
+new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release),
+// Story 12 (#1000)
+new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffAny, PressRouteTarget.Listing),
+new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
+new("GET", "/api/press/evaluation/releases/{id:guid}/revisions/{number}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
+new("GET", "/api/press/disclosure", PressRouteAudience.Author, PressRouteTarget.Collection),
+```
+
+The audiences and methods come from those branches' heads. Check each line against the route as it actually merges. For
+example, if the evaluator is meant to be refused on `GET /api/press/settings`, use `StaffController` instead.
+
+**Approver audience.** The authorization suite asserts only the refusals that hold whatever the routing settings are. Who
+may approve is story 06's own suite.
+
+**Interpretations.**
+
+- **"The press list endpoint" (AC-10).** The author list `GET /api/press/releases` is the author's own workspace. It lists
+  their org's drafts and embargoes by design (story 04), so it is not a portal-row source. The R-P1 "never listed" check
+  runs on the wire, each newsroom (`?outlet=`) and the featured list. On the author list, it checks only that another
+  org's PIO sees none of this org's work.
+- **`crossPost` (AC-3).** It is forbidden in all participant JSON. In author JSON it is allowed only at
+  `payload.crossPost`: the frozen PC-2 author payload carries the composer's own cross-post state. Any other `crossPost`
+  key fails the test. `payload.inputPath` is also PC-2 author-only. `returnNote` is the one approval field authors may
+  see. The `approvalId` and `approversNotified` fields of the story 05 action result are frozen PC-3 author contract.
+- **Absolute URLs (AC-3).** The only absolute URLs allowed are a signed media `url`/`posterUrl` (a SAS URL is absolute by
+  nature) and the RFC 9110 `type` URI ASP.NET Core writes on a ProblemDetails.
+- **Staff routes and a disabled channel (AC-1).** Assigned staff pass the channel gate by design, so the disabled-press
+  404 is asserted on the participant-facing audiences only.
+- **"PIO without org grant" (AC-2).** This is a `pio` enrollment bound to no org persona. A participant enrollment cannot
+  be soft-deleted (`CK_Enrollments_DeletedAt_StaffOnly`), so a revoked grant is not a seedable state.
+- **Not duplicated.** The per-role columns of the mutating `/api/content-items/*` staff levers belong to `RoleMatrixTests`.
+  This suite only reads those rows to check the participant-world columns. It does probe the staff reads, which that
+  matrix does not cover, and the levers against a real published release as its own author.
+
+**Defect D-15-1 (functional, not isolation): a citizen cannot download a published release's PDF.**
+`ReleaseAuthorService` stores the PIO's document only in `payload.document { mediaId }` and never adds a
+`ContentItemMedia` row. So the participant permalink's `media[]` has no `document` entry and no signed URL. Story 09's
+`AttachmentBlock` reads the URL from that entry, so on the real backend it renders "PDF not available".
+`GET /api/media/documents/{id}` doesn't help either: it serves only the uploader or staff (`DocumentReadService`). The test
+`ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment` is Skipped and names this
+defect. The download route itself is proven safe (attachment, pinned `application/pdf`, `nosniff`, `CSP: sandbox`, a
+`.pdf` download name) through the uploader's read path.
+
+**SQL coverage.** `PressConformanceSqlTests` re-runs the isolation, authorization, leak and portal-row bodies on the real
+SQL provider: Testcontainers in CI, and LocalDB locally via `PULSE_TEST_SQL_CONNECTION`.
