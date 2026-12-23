@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.EngineRuntime;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Ops.Bootstrap;
 
@@ -83,6 +84,10 @@ public static class EngineContentSeedEndpoints
         services.TryAddSingleton(System.TimeProvider.System);
         services.TryAddSingleton<EngineAutonomyRegistry>();
         services.TryAddSingleton<IReactionLoopRegistry, ReactionLoopRegistry>();
+
+        // engine-runtime/09: the seed anchors its storyline at the clock's current minute. TryAdd-based, so this
+        // converges with Program.cs's own AddExerciseClock() on one clock singleton.
+        services.AddExerciseClock();
 
         // engine-runtime/06: the seed clears an exercise's official-post inbox when it registers a fresh
         // storyline. TryAdd so this converges on the SAME singleton AddReactionLoopHost registers and the loop drains.
