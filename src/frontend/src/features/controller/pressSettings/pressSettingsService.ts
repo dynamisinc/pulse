@@ -46,7 +46,8 @@ export class PressSettingsError extends Error {
 const MESSAGES: Record<PressSettingsErrorKind, string> = {
   conflict: 'The approval settings were changed by someone else. Reload them and try again.',
   invalid: 'The server refused these settings. Nothing was saved.',
-  forbidden: 'Only a controller assigned to this exercise can view or change approval settings.',
+  forbidden: 'Your account cannot do this. Only a controller assigned to this exercise can '
+    + 'change approval settings.',
   unauthorized: 'Your staff session has ended. Sign in again.',
   failed: 'Pulse could not complete the request. Check your connection and try again.',
 }

@@ -25,6 +25,10 @@ export interface PressApprovalOrgSetting {
   readonly approver: PressApproverRoute | null
   readonly effectiveRequired: boolean
   readonly effectiveApprover: PressApproverRoute | null
+  /** Open approval requests. A save that stops requiring approval for the org closes them. */
+  readonly pendingCount: number
+  /** Participant-scheduled releases, not yet published, with no standing approval. */
+  readonly scheduledCount: number
 }
 
 export interface PressApprovalSettings {
@@ -70,6 +74,8 @@ function isOrg(value: unknown): boolean {
     && typeof value.name === 'string'
     && (value.required === null || value.required === undefined || typeof value.required === 'boolean')
     && typeof value.effectiveRequired === 'boolean'
+    && typeof value.pendingCount === 'number'
+    && typeof value.scheduledCount === 'number'
     && isRoute(value.approver)
     && isRoute(value.effectiveApprover)
 }

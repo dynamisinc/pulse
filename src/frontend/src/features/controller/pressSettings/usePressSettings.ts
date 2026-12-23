@@ -29,9 +29,12 @@ export function useSavePressSettings() {
   const mutation = useMutation<
     PressApprovalSettings, PressSettingsError, PressApprovalSettingsWrite
   >({ mutationFn: savePressSettings, onSuccess: adopt })
-  const reloadFromServer = async () => {
-    await queryClient.refetchQueries({ queryKey: pressSettingsKey(exerciseId) })
-    return queryClient.getQueryData<PressApprovalSettings>(pressSettingsKey(exerciseId))
-  }
+  /** Reads the settings again. THROWS on failure: a stale cache is never passed off as fresh. */
+  const reloadFromServer = () => queryClient.fetchQuery({
+    queryKey: pressSettingsKey(exerciseId),
+    queryFn: getPressSettings,
+    staleTime: 0,
+    retry: false,
+  })
   return { ...mutation, adopt, reloadFromServer }
 }

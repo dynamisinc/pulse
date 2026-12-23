@@ -93,13 +93,40 @@ describe('toggle and routing', () => {
     expect((await getPressSettings()).defaultApprover?.personaId).toBe(value.slice(8))
   })
 
-  it('refuses to save the gate on with no approver, naming the orgs', async () => {
+  it('needs a default approver whenever the gate is on, even if every org is covered', async () => {
     const put = vi.spyOn(api, 'put')
     await open()
     fireEvent.click(gate())
+    choose('Routing for County EM', 'exempt')
+    choose('Routing for Water Utility', 'own')
+    choose('Approver for Water Utility', 'role:pio')
     fireEvent.click(saveButton())
-    expect(screen.getByTestId('press-approval-invalid')).toHaveTextContent('County EM')
+    expect(screen.getByTestId('press-approval-invalid'))
+      .toHaveTextContent('turning approval on needs one')
+    const select = screen.getByRole('combobox', { name: 'Default approver' })
+    expect(select).toHaveAttribute('aria-invalid', 'true')
+    expect(select).toHaveAccessibleDescription(/turning approval on needs one/)
     expect(put).not.toHaveBeenCalled()
+    expect(screen.getByText(/Turning approval on needs a default approver/)).toBeInTheDocument()
+  })
+
+  it('a reload that fails keeps the conflict and the edits, and says why', async () => {
+    await open()
+    fireEvent.click(gate())
+    choose('Default approver', 'role:pio')
+    const refuse = (status: number) => Object.assign(new Error('x'), {
+      isAxiosError: true, response: { status, data: {} },
+    })
+    vi.spyOn(api, 'put').mockRejectedValue(refuse(409))
+    fireEvent.click(saveButton())
+    await screen.findByTestId('press-approval-conflict')
+    vi.spyOn(api, 'get').mockRejectedValue(refuse(500))
+    fireEvent.click(screen.getByRole('button', { name: 'Reload settings' }))
+    expect(await screen.findByTestId('press-approval-reload-error'))
+      .toHaveTextContent('could not be reloaded')
+    expect(screen.getByTestId('press-approval-conflict')).toBeInTheDocument()
+    expect(gate()).toBeChecked()
+    expect(saveButton()).toBeDisabled()
   })
 
   it('shows the server refusal of an invalid write', async () => {
@@ -174,6 +201,9 @@ describe('per-org overrides', () => {
     fireEvent.click(saveButton())
     expect(screen.getByTestId('press-approval-invalid'))
       .toHaveTextContent('Choose an approver for County EM.')
+    const select = screen.getByRole('combobox', { name: 'Approver for County EM' })
+    expect(select).toHaveAttribute('aria-invalid', 'true')
+    expect(select).toHaveAccessibleDescription('Choose an approver for County EM.')
   })
 
   it('keeps a stored always-required override through an unrelated save', async () => {
@@ -186,6 +216,10 @@ describe('per-org overrides', () => {
     const put = vi.spyOn(api, 'put')
     await open()
     expect(effective(ORG_A)).toHaveTextContent('Approval required')
+    const routing = screen.getByRole('combobox', { name: 'Routing for County EM' })
+    expect(routing).toHaveDisplayValue('Always requires approval (set through the API)')
+    expect(screen.getByRole('combobox', { name: 'Routing for Water Utility' }))
+      .not.toHaveTextContent('set through the API')
     fireEvent.click(screen.getByRole('checkbox', { name: /approve own release/i }))
     fireEvent.click(saveButton())
     await saved()
@@ -228,7 +262,45 @@ describe('disclosure when turned on mid-exercise', () => {
     fireEvent.click(screen.getByTestId('press-approval-confirm-cancel'))
     expect(put).not.toHaveBeenCalled()
     fireEvent.click(saveButton())
-    fireEvent.click(await screen.findByTestId('press-approval-confirm-confirm'))
+    const confirm = await screen.findByTestId('press-approval-confirm-confirm')
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    await saved()
+    expect(screen.queryByTestId('press-approval-confirm')).toBeNull()
+    expect(put).toHaveBeenCalledTimes(1)
+    expect((await getPressSettings()).version).toBe(1)
+  })
+
+  it('quotes the scheduled releases that will now be held', async () => {
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM', scheduledCount: 1 }])
+    setMockExerciseStatus('live')
+    await turnOn()
+    expect(await screen.findByTestId('press-approval-confirm'))
+      .toHaveTextContent('County EM: 1 scheduled release')
+  })
+
+  it.each([
+    ['the gate is turned off', () => fireEvent.click(gate())],
+    ['an org is exempted', () => choose('Routing for County EM', 'exempt')],
+  ])('confirms, counting the requests it closes, when %s', async (_name, loosen) => {
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM', pendingCount: 2, scheduledCount: 1 }])
+    writeMockPressSettings({
+      enabled: true, defaultApprover: PIO, allowSelfApproval: false, orgs: [],
+    })
+    setMockExerciseStatus('live')
+    const put = vi.spyOn(api, 'put')
+    await open()
+    expect(screen.getByTestId(`press-org-${ORG_A}-counts`))
+      .toHaveTextContent('2 releases waiting for approval; 1 scheduled release, not approved.')
+    loosen()
+    fireEvent.click(saveButton())
+    const dialog = await screen.findByTestId('press-approval-confirm')
+    expect(dialog).toHaveTextContent('will be closed')
+    expect(dialog).toHaveTextContent('County EM: 2 releases waiting for approval')
+    expect(dialog).toHaveTextContent('without approval')
+    expect(dialog).not.toHaveTextContent('will be held until approved')
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('press-approval-confirm-confirm'))
     await saved()
     expect(put).toHaveBeenCalledTimes(1)
   })

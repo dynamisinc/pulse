@@ -21,6 +21,8 @@ interface ApproverSelectProps {
   readonly value: PressApproverRoute | null
   readonly personas: readonly PersonaOption[]
   readonly disabled?: boolean
+  /** The id of the message saying what is wrong; marks the select invalid. */
+  readonly errorId?: string
   readonly onChange: (value: PressApproverRoute | null) => void
 }
 
@@ -37,7 +39,7 @@ function decode(value: string): PressApproverRoute | null {
 }
 
 export function ApproverSelect({
-  id, label, value, personas, disabled, onChange,
+  id, label, value, personas, disabled, errorId, onChange,
 }: ApproverSelectProps) {
   const missing = value?.personaId && !personas.some(persona => persona.id === value.personaId)
   return (
@@ -50,7 +52,12 @@ export function ApproverSelect({
       disabled={disabled}
       value={encode(value)}
       onChange={event => onChange(decode(event.target.value))}
-      slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+      error={errorId !== undefined}
+      slotProps={{
+        select: { native: true },
+        inputLabel: { shrink: true },
+        htmlInput: { 'aria-describedby': errorId },
+      }}
     >
       <option value="">Not set</option>
       <optgroup label="Participant role">

@@ -7,12 +7,13 @@
  *  - Off by default; nothing is sent until the controller changes something and saves.
  *  - `PUT` is a full replace with a `version`; a 409 shows a reload prompt and keeps the edits on
  *    screen until the controller reloads.
- *  - Turning the gate on mid-exercise (for the exercise or for one org) asks for confirmation.
+ *  - Starting OR stopping to require approval mid-exercise (for the exercise or one org) asks for
+ *    confirmation and says which releases in flight are affected.
  *  - Without `conductControl` the values are shown as text, with no controls.
  *  - Renders nothing while Press is switched out of the staff UI (`isChannelOffered`, #936).
  */
 
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Box, Checkbox, CircularProgress, FormControlLabel, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -30,16 +31,22 @@ import { useCanControl } from '../access/useCanControl'
 import { ContentDialog } from '../content/ContentDialog'
 import { ApproverSelect, type PersonaOption } from './ApproverSelect'
 import {
+  DEFAULT_APPROVER_FIELD,
   approverLabel,
   effectiveText,
+  gateChange,
+  orgApproverField,
+  releases,
   isDirty,
   isMidExercise,
   toDraft,
   toWrite,
-  turnsGateOn,
   validateDraft,
   withMode,
+  type DraftProblem,
+  type GateChange,
   type OrgDraft,
+  type OrgImpact,
   type OrgMode,
   type PersonaName,
   type SettingsDraft,
@@ -51,6 +58,7 @@ const MODE_LABELS: Readonly<Record<OrgMode, string>> = {
   inherit: 'Inherit the exercise default',
   own: 'Use its own approver',
   exempt: 'Exempt from approval',
+  always: 'Always requires approval (set through the API)',
 }
 
 const SELF_APPROVAL_HELP = 'Applies only when the author is the sole approver. On: they can sign '
@@ -85,6 +93,97 @@ function Heading({ children }: { children: ReactNode }) {
   )
 }
 
+const NEEDS_DEFAULT = 'Turning approval on needs a default approver, so every release that waits '
+  + 'has someone who can approve it.'
+
+/** What is in flight for one org, or null when nothing is. */
+function countsText(settings: PressApprovalSettings, orgPersonaId: string): string | null {
+  const org = settings.orgs.find(entry => entry.orgPersonaId === orgPersonaId)
+  const parts: string[] = []
+  if (org?.pendingCount) parts.push(releases(org.pendingCount, 'waiting'))
+  if (org?.scheduledCount) parts.push(`${releases(org.scheduledCount, 'scheduled')}, not approved`)
+  return parts.length > 0 ? `Now: ${parts.join('; ')}.` : null
+}
+
+function ImpactList({ items, kind }: {
+  items: readonly OrgImpact[]
+  kind: 'waiting' | 'scheduled'
+}) {
+  return (
+    <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: 14 }}>
+      {items.map(item => (
+        <li key={item.name}>{item.name}: {releases(item.count, kind)}</li>
+      ))}
+    </Box>
+  )
+}
+
+function ConfirmDialog({ change, busy, onConfirm, onCancel }: {
+  change: GateChange
+  busy: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const { tightens, loosens, held, closed, freed } = change
+  const title = tightens && loosens
+    ? 'Change approval during the exercise?'
+    : tightens
+      ? 'Turn on approval during the exercise?'
+      : 'Stop requiring approval during the exercise?'
+  const label = tightens && loosens
+    ? 'Save changes'
+    : tightens ? 'Turn on approval' : 'Stop requiring approval'
+  return (
+    <ContentDialog
+      testId="press-approval-confirm"
+      title={title}
+      icon={faStamp}
+      confirmLabel={label}
+      busy={busy}
+      errors={[]}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      {tightens ? (
+        <>
+          <Typography variant="body2">
+            New participant releases from organizations that require approval will be held until
+            approved.
+          </Typography>
+          <Typography variant="body2">
+            This also applies to releases participants have already scheduled (embargoed). One
+            that is not approved will not publish at its embargo time: it goes back to the author
+            as a draft, to submit for approval.
+          </Typography>
+          {held.length > 0 ? <ImpactList items={held} kind="scheduled" /> : null}
+          <Typography variant="body2">
+            Releases already published, and releases staff schedule or publish, are not held.
+          </Typography>
+        </>
+      ) : null}
+      {loosens ? (
+        <>
+          <Typography variant="body2">
+            Open approval requests from organizations that no longer require approval will be
+            closed. Those releases become drafts their authors can publish without approval.
+          </Typography>
+          {closed.length > 0 ? <ImpactList items={closed} kind="waiting" /> : (
+            <Typography variant="body2">None were waiting when this page last checked.</Typography>
+          )}
+          {freed.length > 0 ? (
+            <>
+              <Typography variant="body2">
+                These scheduled releases will now publish at their time without approval.
+              </Typography>
+              <ImpactList items={freed} kind="scheduled" />
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </ContentDialog>
+  )
+}
+
 function ReadOnlyValues({ settings, personaName }: {
   settings: PressApprovalSettings
   personaName: PersonaName
@@ -113,7 +212,8 @@ function ReadOnlyValues({ settings, personaName }: {
           {draft.orgs.map(org => (
             <li key={org.orgPersonaId} data-testid={`press-org-${org.orgPersonaId}`}>
               <strong>{org.name}</strong>: {MODE_LABELS[org.mode]}.{' '}
-              {effectiveText(org, draft, personaName)}
+              {effectiveText(org, draft, personaName)}{' '}
+              {countsText(settings, org.orgPersonaId)}
             </li>
           ))}
         </Box>
@@ -122,11 +222,13 @@ function ReadOnlyValues({ settings, personaName }: {
   )
 }
 
-function OrgRow({ org, draft, personas, personaName, disabled, onChange }: {
+function OrgRow({ org, draft, personas, personaName, counts, errorId, disabled, onChange }: {
   org: OrgDraft
   draft: SettingsDraft
   personas: readonly PersonaOption[]
   personaName: PersonaName
+  counts: string | null
+  errorId: string | undefined
   disabled: boolean
   onChange: (next: OrgDraft) => void
 }) {
@@ -150,13 +252,16 @@ function OrgRow({ org, draft, personas, personaName, disabled, onChange }: {
           onChange={event => onChange(withMode(org, event.target.value as OrgMode))}
           slotProps={{ select: { native: true } }}
         >
-          {(Object.keys(MODE_LABELS) as OrgMode[]).map(mode => (
-            <option key={mode} value={mode}>{MODE_LABELS[mode]}</option>
-          ))}
+          {(Object.keys(MODE_LABELS) as OrgMode[])
+            .filter(mode => mode !== 'always' || org.mode === 'always')
+            .map(mode => (
+              <option key={mode} value={mode}>{MODE_LABELS[mode]}</option>
+            ))}
         </CobraTextField>
         {org.mode === 'own' ? (
           <ApproverSelect
-            id={`${id}-approver`}
+            id={orgApproverField(org.orgPersonaId)}
+            errorId={errorId}
             label={`Approver for ${org.name}`}
             value={org.approver}
             personas={personas}
@@ -168,6 +273,11 @@ function OrgRow({ org, draft, personas, personaName, disabled, onChange }: {
       <Typography variant="body2" data-testid={`${id}-effective`} sx={{ mt: 1 }}>
         Effective: {effectiveText(org, draft, personaName)}
       </Typography>
+      {counts ? (
+        <Typography variant="body2" data-testid={`${id}-counts`} sx={{ color: 'text.secondary' }}>
+          {counts}
+        </Typography>
+      ) : null}
     </Box>
   )
 }
@@ -181,14 +291,16 @@ function SettingsForm({ settings, personas, personaName }: {
   const status = useOptionalExerciseContext()?.status
   const [base, setBase] = useState(settings)
   const [draft, setDraft] = useState(() => toDraft(settings))
-  const [problems, setProblems] = useState<readonly string[]>([])
+  const [problems, setProblems] = useState<readonly DraftProblem[]>([])
   const [confirming, setConfirming] = useState(false)
+  const [reloadError, setReloadError] = useState<string | null>(null)
   const dirty = isDirty(draft, base)
 
   const rebase = (next: PressApprovalSettings) => {
     setBase(next)
     setDraft(toDraft(next))
     setProblems([])
+    setReloadError(null)
   }
   // Newer server settings are adopted only while nothing is unsaved.
   if (settings !== base && settings.version > base.version && !dirty) rebase(settings)
@@ -199,21 +311,42 @@ function SettingsForm({ settings, personas, personaName }: {
     if (save.error?.kind !== 'conflict') save.reset()
   }
 
+  // One PUT at a time. A ref, because `isPending` reaches the render a tick late, so a second
+  // click would get through `busy`. The confirm stays open until the save settles.
+  const sending = useRef(false)
   const send = () => {
-    setConfirming(false)
-    save.mutate(toWrite(draft, base.version), { onSuccess: rebase })
+    if (sending.current) return
+    sending.current = true
+    save.mutate(toWrite(draft, base.version), {
+      onSuccess: rebase,
+      onSettled: () => {
+        sending.current = false
+        setConfirming(false)
+      },
+    })
   }
 
   const conflict = save.error?.kind === 'conflict' ? save.error : null
 
+  const pending = gateChange(draft, base, settings)
+  const errorIdFor = (field: string) =>
+    problems.some(problem => problem.field === field) ? `${field}-error` : undefined
+
   const submit = (event: FormEvent) => {
+    // React bubbles the confirm dialog's submit up through its portal: only this form's counts.
+    if (event.target !== event.currentTarget) return
     event.preventDefault()
-    if (!dirty || conflict) return
+    if (!dirty || conflict || save.isPending) return
     const found = validateDraft(draft)
     setProblems(found)
     if (found.length > 0) return
-    if (isMidExercise(status) && turnsGateOn(draft, base)) setConfirming(true)
-    else send()
+    if (isMidExercise(status) && (pending.tightens || pending.loosens)) {
+      setConfirming(true)
+      // Refresh the counts the confirm quotes. If it fails, the last read's counts stand.
+      save.reloadFromServer().catch(() => undefined)
+    } else {
+      send()
+    }
   }
 
   const reload = async () => {
@@ -223,10 +356,12 @@ function SettingsForm({ settings, personas, personaName }: {
       save.reset()
       return
     }
-    const next = await save.reloadFromServer()
-    if (next) {
-      rebase(next)
+    setReloadError(null)
+    try {
+      rebase(await save.reloadFromServer())
       save.reset()
+    } catch (error) {
+      setReloadError(error instanceof Error ? error.message : 'The settings could not be read.')
     }
   }
 
@@ -254,16 +389,17 @@ function SettingsForm({ settings, personas, personaName }: {
       </Typography>
 
       <ApproverSelect
-        id="press-default-approver"
+        id={DEFAULT_APPROVER_FIELD}
         label="Default approver"
+        errorId={errorIdFor(DEFAULT_APPROVER_FIELD)}
         value={draft.defaultApprover}
         personas={personas}
         disabled={save.isPending}
         onChange={defaultApprover => change({ defaultApprover })}
       />
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        Choosing a persona means whoever plays it approves. A release already waiting stays with
-        the approver it was sent to.
+        {NEEDS_DEFAULT} Choosing a persona means whoever plays it approves. A release already
+        waiting stays with the approver it was sent to.
       </Typography>
 
       <Box>
@@ -299,6 +435,8 @@ function SettingsForm({ settings, personas, personaName }: {
               draft={draft}
               personas={personas}
               personaName={personaName}
+              counts={countsText(settings, org.orgPersonaId)}
+              errorId={errorIdFor(orgApproverField(org.orgPersonaId))}
               disabled={save.isPending}
               onChange={next => change({
                 orgs: draft.orgs.map(o => (o.orgPersonaId === next.orgPersonaId ? next : o)),
@@ -309,13 +447,30 @@ function SettingsForm({ settings, personas, personaName }: {
       )}
 
       {problems.length > 0 ? (
-        <Alert testId="press-approval-invalid">{problems.join(' ')}</Alert>
+        <Alert testId="press-approval-invalid">
+          {problems.map(problem => (
+            <Typography
+              key={problem.field}
+              id={`${problem.field}-error`}
+              variant="body2"
+              component="span"
+              sx={{ display: 'block' }}
+            >
+              {problem.message}
+            </Typography>
+          ))}
+        </Alert>
       ) : null}
       {conflict ? (
         <Box>
           <Alert testId="press-approval-conflict">
             {conflict.message} Reloading replaces your unsaved changes with the saved settings.
           </Alert>
+          {reloadError ? (
+            <Alert testId="press-approval-reload-error">
+              The settings could not be reloaded. {reloadError}
+            </Alert>
+          ) : null}
           <CobraSecondaryButton
             type="button"
             onClick={() => void reload()}
@@ -347,29 +502,12 @@ function SettingsForm({ settings, personas, personaName }: {
       </Box>
 
       {confirming ? (
-        <ContentDialog
-          testId="press-approval-confirm"
-          title="Turn on approval during the exercise?"
-          icon={faStamp}
-          confirmLabel="Turn on approval"
-          busy={false}
-          errors={[]}
+        <ConfirmDialog
+          change={pending}
+          busy={save.isPending}
           onConfirm={send}
           onCancel={() => setConfirming(false)}
-        >
-          <Typography variant="body2">
-            New participant releases from organizations that require approval will be held until
-            approved.
-          </Typography>
-          <Typography variant="body2">
-            This also applies to releases participants have already scheduled (embargoed). One
-            that is not approved will not publish at its embargo time: it goes back to the author
-            as a draft, to submit for approval.
-          </Typography>
-          <Typography variant="body2">
-            Releases already published, and releases staff schedule or publish, are not held.
-          </Typography>
-        </ContentDialog>
+        />
       ) : null}
     </Stack>
   )
@@ -407,6 +545,8 @@ function PanelBody() {
 }
 
 export function PressApprovalPanel() {
+  // The panel is embeddable (exported by the feature), so it applies the switch itself as well as
+  // the route registry leaving its page out.
   if (!isChannelOffered('press')) return null
   return (
     <Box component="section" aria-labelledby="press-approval-title">

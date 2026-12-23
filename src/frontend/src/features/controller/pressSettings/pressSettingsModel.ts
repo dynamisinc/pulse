@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------------------
  * The pure rules behind the approval-gate panel: the editable draft, the full-replace body, the
  * effective routing per org (the server's own rule: `required ?? enabled`, own approver else the
- * default), validation, and when a save needs the mid-exercise confirm. No React.
+ * default), validation, and what a save changes for the mid-exercise confirm. No React.
  */
 
 import type { ExerciseStatus } from '@/core/exerciseContext'
@@ -15,7 +15,8 @@ import type {
   PressApproverRoute,
 } from './pressSettingsTypes'
 
-export type OrgMode = 'inherit' | 'own' | 'exempt'
+/** `always` is a stored `required: true` with no own approver: only the API can set it. */
+export type OrgMode = 'inherit' | 'own' | 'exempt' | 'always'
 
 export interface OrgDraft {
   readonly orgPersonaId: string
@@ -45,7 +46,9 @@ export function toDraft(settings: PressApprovalSettings): SettingsDraft {
     orgs: settings.orgs.map(org => ({
       orgPersonaId: org.orgPersonaId,
       name: org.name,
-      mode: org.required === false ? 'exempt' : org.approver ? 'own' : 'inherit',
+      mode: org.required === false
+        ? 'exempt'
+        : org.approver ? 'own' : org.required === true ? 'always' : 'inherit',
       approver: org.required === false ? null : (org.approver ?? null),
       required: org.required ?? null,
     })),
@@ -104,6 +107,9 @@ export function effectiveText(
 ): string {
   if (org.mode === 'exempt') return 'Exempt. Releases publish without approval.'
   const own = org.mode === 'own'
+  const apiNote = own && org.required === true
+    ? ' Always requires approval (set through the API).'
+    : ''
   if (!isRequired(org, draft.enabled)) {
     const later = own && org.approver
       ? ` Own approver (${approverLabel(org.approver, personaName)}) applies when it is on.`
@@ -113,25 +119,46 @@ export function effectiveText(
   const route = own ? org.approver : draft.defaultApprover
   if (!route) return 'Approval required, but no approver is set.'
   const source = own ? 'own approver' : 'exercise default'
-  return `Approval required. Approver: ${approverLabel(route, personaName)} (${source}).`
+  return `Approval required. Approver: ${approverLabel(route, personaName)} (${source}).${apiNote}`
 }
 
-/** Mirrors the server's 400 rules, in words that name the org. Empty when the draft can save. */
-export function validateDraft(draft: SettingsDraft): string[] {
-  const errors: string[] = []
-  if (draft.enabled && !draft.defaultApprover && draft.orgs.length === 0) {
-    errors.push('Choose a default approver.')
+export const DEFAULT_APPROVER_FIELD = 'press-default-approver'
+export const orgApproverField = (orgPersonaId: string) => `press-org-${orgPersonaId}-approver`
+
+/** A validation message and the select (by element id) it belongs to. */
+export interface DraftProblem {
+  readonly field: string
+  readonly message: string
+}
+
+/** Mirrors the server's 400 rules. Empty when the draft can save. */
+export function validateDraft(draft: SettingsDraft): DraftProblem[] {
+  const problems: DraftProblem[] = []
+  if (!draft.defaultApprover) {
+    const needing = draft.orgs
+      .filter(org => org.mode !== 'own' && org.required === true)
+      .map(org => org.name)
+    if (draft.enabled) {
+      problems.push({
+        field: DEFAULT_APPROVER_FIELD,
+        message: 'Choose a default approver: turning approval on needs one.',
+      })
+    } else if (needing.length > 0) {
+      problems.push({
+        field: DEFAULT_APPROVER_FIELD,
+        message: `Choose a default approver: approval is required for ${needing.join(', ')}.`,
+      })
+    }
   }
   for (const org of draft.orgs) {
     if (org.mode === 'own' && !org.approver) {
-      errors.push(`Choose an approver for ${org.name}.`)
-    } else if (
-      org.mode === 'inherit' && isRequired(org, draft.enabled) && !draft.defaultApprover
-    ) {
-      errors.push(`Choose a default approver: ${org.name} requires approval.`)
+      problems.push({
+        field: orgApproverField(org.orgPersonaId),
+        message: `Choose an approver for ${org.name}.`,
+      })
     }
   }
-  return errors
+  return problems
 }
 
 /** Whether new releases may already be coming in. An unknown status counts as mid-exercise. */
@@ -139,11 +166,58 @@ export function isMidExercise(status: ExerciseStatus | undefined): boolean {
   return status === undefined || status === 'live' || status === 'paused' || status === 'active'
 }
 
-/** True when saving `draft` would start holding releases that publish freely under `base`. */
-export function turnsGateOn(draft: SettingsDraft, base: PressApprovalSettings): boolean {
-  if (draft.enabled && !base.enabled) return true
-  return draft.orgs.some(org => {
+export interface OrgImpact {
+  readonly name: string
+  readonly count: number
+}
+
+/** What saving `draft` over `base` changes for releases already in flight. */
+export interface GateChange {
+  /** Approval starts being required (for the exercise, or for at least one org). */
+  readonly tightens: boolean
+  /** Approval stops being required for at least one org, or the exercise switch goes off. */
+  readonly loosens: boolean
+  /** Newly held orgs with participant-scheduled releases that have no approval. */
+  readonly held: readonly OrgImpact[]
+  /** Released orgs with open approval requests, which the save closes. */
+  readonly closed: readonly OrgImpact[]
+  /** Released orgs with scheduled releases that will now publish without approval. */
+  readonly freed: readonly OrgImpact[]
+}
+
+/** `latest` supplies the counts: the freshest read, which may be newer than `base`. */
+export function gateChange(
+  draft: SettingsDraft,
+  base: PressApprovalSettings,
+  latest: PressApprovalSettings,
+): GateChange {
+  let tightens = draft.enabled && !base.enabled
+  let loosens = !draft.enabled && base.enabled
+  const held: OrgImpact[] = []
+  const closed: OrgImpact[] = []
+  const freed: OrgImpact[] = []
+  for (const org of draft.orgs) {
     const before = base.orgs.find(entry => entry.orgPersonaId === org.orgPersonaId)
-    return isRequired(org, draft.enabled) && !(before?.effectiveRequired ?? base.enabled)
-  })
+    const was = before?.effectiveRequired ?? base.enabled
+    const will = isRequired(org, draft.enabled)
+    if (was === will) continue
+    const counts = latest.orgs.find(entry => entry.orgPersonaId === org.orgPersonaId)
+    const { name } = org
+    if (will) {
+      tightens = true
+      if (counts?.scheduledCount) held.push({ name, count: counts.scheduledCount })
+    } else {
+      loosens = true
+      if (counts?.pendingCount) closed.push({ name, count: counts.pendingCount })
+      if (counts?.scheduledCount) freed.push({ name, count: counts.scheduledCount })
+    }
+  }
+  return { tightens, loosens, held, closed, freed }
+}
+
+export function releases(count: number, kind: 'waiting' | 'scheduled'): string {
+  const noun = count === 1 ? 'release' : 'releases'
+  return kind === 'waiting'
+    ? `${count} ${noun} waiting for approval`
+    : `${count} scheduled ${noun}`
 }

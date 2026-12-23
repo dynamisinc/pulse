@@ -2,9 +2,9 @@
  * features/controller/pressSettings/pressSettingsMock.ts
  * ---------------------------------------------------------------------------
  * A small in-memory stand-in for story 06's `GET|PUT /api/press/settings`: off by default,
- * versioned (a stale PUT is a 409 carrying the current settings in `item`), full replace, and the
- * same "every org that requires approval needs an approver" 400. The org list is the first four
- * seeded org personas, the ones `contentMock` gives a press newsroom.
+ * versioned (a stale PUT is a 409 carrying the current settings in `item`), full replace, the same
+ * approver 400s, and a save that stops requiring approval for an org closes its open requests. The
+ * org list is the first four seeded org personas, the ones `contentMock` gives a press newsroom.
  */
 
 import axios, { type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
@@ -16,7 +16,12 @@ import type {
   PressApproverRoute,
 } from './pressSettingsTypes'
 
-interface MockOrg { readonly id: string; readonly name: string }
+interface MockOrg {
+  readonly id: string
+  readonly name: string
+  readonly pendingCount?: number
+  readonly scheduledCount?: number
+}
 
 const seededOrgs = (): MockOrg[] => SEEDED_PERSONAS
   .filter(persona => persona.kind === 'org')
@@ -70,6 +75,8 @@ function project(): PressApprovalSettings {
         approver: over?.approver ?? null,
         effectiveRequired: over?.required ?? stored.enabled,
         effectiveApprover: over?.approver ?? stored.defaultApprover,
+        pendingCount: org.pendingCount ?? 0,
+        scheduledCount: org.scheduledCount ?? 0,
       }
     }),
   }
@@ -87,16 +94,23 @@ export function writeMockPressSettings(
     version: stored.version + 1,
     updatedAt: new Date().toISOString(),
   }
+  orgs = orgs.map(org => {
+    const over = write.orgs.find(entry => entry.orgPersonaId === org.id)
+    return (over?.required ?? write.enabled) ? org : { ...org, pendingCount: 0 }
+  })
   return project()
 }
 
-function needsApprover(write: PressApprovalSettingsWrite): boolean {
-  if (write.defaultApprover !== null) return false
-  const listed = write.orgs.map(entry => entry.orgPersonaId)
-  const uncovered = write.enabled
-    && (orgs.length === 0 || orgs.some(org => !listed.includes(org.id)))
-  return uncovered
-    || write.orgs.some(entry => (entry.required ?? write.enabled) && entry.approver === null)
+/** Story 06's approver rules, as its 400 message; null when the write is fine. */
+function approverRefusal(write: PressApprovalSettingsWrite): string | null {
+  if (write.defaultApprover !== null) return null
+  if (write.enabled) {
+    return 'Turning approval on needs a default approver, so every release that waits has someone '
+      + 'who can approve it.'
+  }
+  return write.orgs.some(entry => entry.required === true && entry.approver === null)
+    ? 'Every org that requires approval needs an approver: set a default approver or the org\'s own.'
+    : null
 }
 
 function respond(
@@ -117,12 +131,8 @@ function respond(
 export const pressSettingsMockAdapter: AxiosAdapter = config => {
   if (config.method !== 'put') return respond(config, 200, project())
   const write = JSON.parse(String(config.data)) as PressApprovalSettingsWrite
-  if (needsApprover(write)) {
-    return respond(config, 400, {
-      detail: 'Every org that requires approval needs an approver: set a default approver or '
-        + 'the org\'s own.',
-    })
-  }
+  const refusal = approverRefusal(write)
+  if (refusal) return respond(config, 400, { detail: refusal })
   if (write.version !== stored.version) {
     return respond(config, 409, {
       detail: 'The approval settings were changed by someone else. Reload them and try again.',
