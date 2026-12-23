@@ -1,6 +1,6 @@
 /** Press-room story 14: the approval-gate settings panel, one group per acceptance criterion. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { api } from '@/core/services/api'
 import { setMockExerciseStatus } from '@/core/exerciseContext/exerciseContextResolver'
 import { renderRunSheet } from '@/features/controller/runSheet/runSheetTestHarness'
@@ -8,11 +8,13 @@ import { seriousAxeViolations } from '@/features/channels/primitives/primitivesT
 import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 import { PressApprovalPanel } from './PressApprovalPanel'
 import {
+  holdMockPressRequests,
   resetPressSettingsMock,
   setMockPressOrgs,
   writeMockPressSettings,
 } from './pressSettingsMock'
 import { getPressSettings } from './pressSettingsService'
+import type { PressApprovalSettings } from './pressSettingsTypes'
 
 vi.mock('@/core/config/offeredFeatures', async () =>
   (await import('@/test/offeredFeatures')).offeredFeaturesMock())
@@ -33,7 +35,10 @@ beforeEach(() => {
   setMockExerciseStatus('build')
   setMockPressOrgs([{ id: ORG_A, name: 'County EM' }, { id: ORG_B, name: 'Water Utility' }])
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 const STATE_OFF = 'Require approval before participant releases publish: Off'
 
@@ -465,6 +470,117 @@ describe('disclosure when turned on mid-exercise', () => {
     await turnOn()
     await saved()
     expect(screen.queryByTestId('press-approval-confirm')).toBeNull()
+  })
+})
+
+describe('hung requests', () => {
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  it('opens the confirm with the counts it has when the re-read is held', async () => {
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM', scheduledCount: 1 }])
+    setMockExerciseStatus('live')
+    await open()
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM', scheduledCount: 5 }])
+    holdMockPressRequests('get')
+    fireEvent.click(gate())
+    choose('Default approver', 'role:pio')
+    vi.useFakeTimers()
+    fireEvent.click(saveButton())
+    await advance(100)
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+    expect(screen.getByTestId('press-approval-form')).toHaveAttribute('aria-busy', 'true')
+    await advance(8_000)
+    expect(screen.getByTestId('press-approval-confirm'))
+      .toHaveTextContent('County EM: 1 scheduled release')
+    fireEvent.click(screen.getByTestId('press-approval-confirm-cancel'))
+    expect(gate()).toBeEnabled()
+    expect(saveButton()).toBeEnabled()
+  })
+
+  it('ends a held save as failed and frees the form', async () => {
+    await open()
+    holdMockPressRequests('put')
+    fireEvent.click(screen.getByRole('checkbox', { name: /approve own release/i }))
+    vi.useFakeTimers()
+    fireEvent.click(saveButton())
+    await advance(100)
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    await advance(10_000)
+    expect(screen.getByTestId('press-approval-save-error'))
+      .toHaveTextContent('could not complete the request')
+    expect(saveButton()).toBeEnabled()
+  })
+})
+
+describe('late and changing reads', () => {
+  const keyOf = (view: Awaited<ReturnType<typeof open>>) => {
+    const query = view.queryClient.getQueryCache()
+      .findAll({ queryKey: ['staff', 'press-approval-settings'] })[0]
+    if (!query) throw new Error('no settings query')
+    return query
+  }
+
+  it('a save cancels a read in flight, and its late answer changes nothing', async () => {
+    const view = await open()
+    const before = await getPressSettings()
+    const real = api.get.bind(api)
+    let answer: (value: unknown) => void = () => {}
+    vi.spyOn(api, 'get').mockImplementation((url, config) =>
+      url === '/press/settings'
+        ? new Promise(resolve => { answer = resolve })
+        : real(url, config))
+    const query = keyOf(view)
+    act(() => { void view.queryClient.refetchQueries({ queryKey: query.queryKey }) })
+    await waitFor(() => expect(query.state.fetchStatus).toBe('fetching'))
+    fireEvent.click(screen.getByRole('checkbox', { name: /approve own release/i }))
+    fireEvent.click(saveButton())
+    await saved()
+    expect(query.state.fetchStatus).toBe('idle')
+    await act(async () => { answer({ data: before }) })
+    expect((query.state.data as PressApprovalSettings).version).toBe(1)
+    expect(screen.getByRole('checkbox', { name: /approve own release/i })).toBeChecked()
+  })
+
+  it('never lets an older version replace a newer one in the cache', async () => {
+    const before = await getPressSettings()
+    writeMockPressSettings({
+      enabled: false, defaultApprover: null, allowSelfApproval: true, orgs: [],
+    })
+    const view = await open()
+    const query = keyOf(view)
+    act(() => { view.queryClient.setQueryData(query.queryKey, before) })
+    expect((query.state.data as PressApprovalSettings).version).toBe(1)
+  })
+
+  it('the save without a confirm sends what the re-read found', async () => {
+    const exempt = { orgPersonaId: ORG_B, required: false, approver: null }
+    writeMockPressSettings({
+      enabled: false, defaultApprover: PIO, allowSelfApproval: false, orgs: [exempt],
+    })
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM' }])
+    const put = vi.spyOn(api, 'put')
+    await open()
+    fireEvent.click(gate())
+    fireEvent.click(saveButton())
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM' }, { id: ORG_B, name: 'Water Utility' }])
+    await saved()
+    expect(put.mock.calls[0]?.[1]).toMatchObject({ enabled: true, orgs: [exempt] })
+  })
+
+  it('keeps an edit on an org that leaves the list, and saves it', async () => {
+    setMockExerciseStatus('live')
+    const put = vi.spyOn(api, 'put')
+    await open()
+    fireEvent.click(gate())
+    choose('Default approver', 'role:pio')
+    choose('Routing for Water Utility', 'exempt')
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM' }])
+    fireEvent.click(saveButton())
+    fireEvent.click(await screen.findByTestId('press-approval-confirm-confirm'))
+    await saved()
+    expect(put.mock.calls[0]?.[1]).toMatchObject({
+      orgs: [{ orgPersonaId: ORG_B, required: false, approver: null }],
+    })
   })
 })
 

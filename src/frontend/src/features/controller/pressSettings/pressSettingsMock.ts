@@ -49,7 +49,25 @@ const initial = (): Stored => ({
 let stored = initial()
 let orgs = seededOrgs()
 
+let held: string | null = null
+
+/** Test control: that method never answers, and ends only by the request's own timeout. */
+export function holdMockPressRequests(method: 'get' | 'put' | null): void {
+  held = method
+}
+
+function hang(config: InternalAxiosRequestConfig): Promise<AxiosResponse> {
+  return new Promise((_resolve, reject) => {
+    if (!config.timeout) return
+    setTimeout(
+      () => reject(new axios.AxiosError('timeout', 'ECONNABORTED', config)),
+      config.timeout,
+    )
+  })
+}
+
 export function resetPressSettingsMock(): void {
+  held = null
   stored = initial()
   orgs = seededOrgs()
 }
@@ -129,6 +147,7 @@ function respond(
 }
 
 export const pressSettingsMockAdapter: AxiosAdapter = config => {
+  if (config.method === held) return hang(config)
   if (config.method !== 'put') return respond(config, 200, project())
   const write = JSON.parse(String(config.data)) as PressApprovalSettingsWrite
   const refusal = approverRefusal(write)

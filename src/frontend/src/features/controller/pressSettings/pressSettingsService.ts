@@ -15,6 +15,7 @@
 import { isAxiosError } from 'axios'
 import { api } from '@/core/services/api'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { REQUEST_TIMEOUT_MS } from '../lifecycle/lifecycleService'
 import { pressSettingsMockAdapter } from './pressSettingsMock'
 import {
   isPressApprovalSettings,
@@ -73,7 +74,12 @@ function toError(error: unknown): PressSettingsError {
 const READ_DENIED = 'Your account does not have access to view the approval settings for this '
   + 'exercise.'
 
-const mockConfig = () => (USE_MOCK_DATA ? { adapter: pressSettingsMockAdapter } : undefined)
+// Both calls are bounded (the shared client has no default timeout): a hung one ends as `failed`.
+// A save that did land anyway makes the next one a 409, which the reload path handles.
+const requestConfig = () => ({
+  timeout: REQUEST_TIMEOUT_MS,
+  ...(USE_MOCK_DATA ? { adapter: pressSettingsMockAdapter } : {}),
+})
 
 async function parsed(
   call: () => Promise<{ data: unknown }>,
@@ -95,11 +101,11 @@ async function parsed(
 }
 
 export function getPressSettings(): Promise<PressApprovalSettings> {
-  return parsed(() => api.get<unknown>(ENDPOINT, mockConfig()), READ_DENIED)
+  return parsed(() => api.get<unknown>(ENDPOINT, requestConfig()), READ_DENIED)
 }
 
 export function savePressSettings(
   write: PressApprovalSettingsWrite,
 ): Promise<PressApprovalSettings> {
-  return parsed(() => api.put<unknown>(ENDPOINT, write, mockConfig()))
+  return parsed(() => api.put<unknown>(ENDPOINT, write, requestConfig()))
 }

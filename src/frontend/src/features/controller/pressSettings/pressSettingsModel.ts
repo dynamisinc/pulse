@@ -55,13 +55,38 @@ export function toDraft(settings: PressApprovalSettings): SettingsDraft {
   }
 }
 
-/** The server's org list with the user's edits kept: added orgs join, removed ones leave. */
-export function mergeOrgs(draft: SettingsDraft, latest: PressApprovalSettings): SettingsDraft {
-  const orgs = toDraft(latest).orgs.map(server => {
-    const edited = draft.orgs.find(org => org.orgPersonaId === server.orgPersonaId)
-    return edited ? { ...edited, name: server.name } : server
+const orgChoice = (org: OrgDraft) => JSON.stringify([org.mode, org.approver, org.required])
+
+/**
+ * Takes the server's org list into the form, keeping the user's edits. An edited org that is no
+ * longer listed is KEPT, with its base entry: story 06 accepts an override for an org without a
+ * newsroom, so the edit can still be saved.
+ */
+export function mergeOrgs(
+  draft: SettingsDraft,
+  base: PressApprovalSettings,
+  latest: PressApprovalSettings,
+): { readonly draft: SettingsDraft, readonly base: PressApprovalSettings } {
+  const listed = toDraft(latest).orgs
+  const stored = toDraft(base).orgs
+  const isListed = (id: string) => listed.some(org => org.orgPersonaId === id)
+  const orgs = listed.map(server => {
+    const mine = draft.orgs.find(org => org.orgPersonaId === server.orgPersonaId)
+    const was = stored.find(org => org.orgPersonaId === server.orgPersonaId)
+    const edited = mine && (!was || orgChoice(mine) !== orgChoice(was))
+    return edited ? { ...mine, name: server.name } : server
   })
-  return { ...draft, orgs }
+  const retained = draft.orgs.filter(mine => {
+    if (isListed(mine.orgPersonaId)) return false
+    const was = stored.find(org => org.orgPersonaId === mine.orgPersonaId)
+    return !was || orgChoice(mine) !== orgChoice(was)
+  })
+  const retainedBase = base.orgs.filter(entry =>
+    retained.some(org => org.orgPersonaId === entry.orgPersonaId))
+  return {
+    draft: { ...draft, orgs: [...orgs, ...retained] },
+    base: { ...latest, orgs: [...latest.orgs, ...retainedBase] },
+  }
 }
 
 export function withMode(org: OrgDraft, mode: OrgMode): OrgDraft {
@@ -195,7 +220,7 @@ export interface GateChange {
   readonly freed: readonly OrgImpact[]
 }
 
-/** `latest` supplies the orgs and counts: the freshest read, which may be newer than `base`. */
+/** `latest` supplies the counts: the freshest read, which may be newer than `base`. */
 export function gateChange(
   draft: SettingsDraft,
   base: PressApprovalSettings,
@@ -206,7 +231,7 @@ export function gateChange(
   const held: OrgImpact[] = []
   const closed: OrgImpact[] = []
   const freed: OrgImpact[] = []
-  for (const org of mergeOrgs(draft, latest).orgs) {
+  for (const org of draft.orgs) {
     const before = base.orgs.find(entry => entry.orgPersonaId === org.orgPersonaId)
     const was = before?.effectiveRequired ?? base.enabled
     const will = isRequired(org, draft.enabled)

@@ -13,7 +13,7 @@
  *  - Renders nothing while Press is switched out of the staff UI (`isChannelOffered`, #936).
  */
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Box, Checkbox, CircularProgress, FormControlLabel, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -58,6 +58,9 @@ import { usePressSettings, useSavePressSettings } from './usePressSettings'
 type PersonaState = 'loading' | 'failed' | 'ready'
 
 const PERSONA_PENDING = { loading: '(name loading)', failed: '(name unavailable)' } as const
+
+/** How long the confirm waits for fresh counts before opening with the ones already held. */
+const COUNTS_WAIT_MS = 8_000
 
 const MODE_LABELS: Readonly<Record<OrgMode, string>> = {
   inherit: 'Inherit the exercise default',
@@ -115,6 +118,7 @@ function PersonaNotice({ state }: { state: PersonaState }) {
   return (
     <Typography
       variant="body2"
+      role="status"
       data-testid="press-approval-persona-notice"
       sx={{ color: state === 'failed' ? 'notifications.errorText' : 'text.secondary' }}
     >
@@ -326,6 +330,8 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
   const save = useSavePressSettings()
   const freshState = useFreshExerciseState()
   const [base, setBase] = useState(settings)
+  /** The server answer the form last took in (`base` may also hold retained orgs). */
+  const [synced, setSynced] = useState(settings)
   const [draft, setDraft] = useState(() => toDraft(settings))
   const [problems, setProblems] = useState<readonly DraftProblem[]>([])
   const [confirming, setConfirming] = useState(false)
@@ -344,6 +350,7 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
     : `Saved persona ${PERSONA_PENDING[personaState]}`
 
   const rebase = (next: PressApprovalSettings) => {
+    setSynced(next)
     setBase(next)
     setDraft(toDraft(next))
     setProblems([])
@@ -353,11 +360,13 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
   if (newAlways.length > 0) setHadAlways([...hadAlways, ...newAlways])
   // Newer server settings are adopted only while nothing is unsaved. At the SAME version the
   // stored choices cannot differ, but the org list and counts can: take them, keeping edits.
-  if (settings !== base && settings.version > base.version && !dirty) {
+  if (settings !== synced && settings.version > base.version && !dirty) {
     rebase(settings)
-  } else if (settings !== base && settings.version === base.version) {
-    setBase(settings)
-    setDraft(current => mergeOrgs(current, settings))
+  } else if (settings !== synced && settings.version === base.version) {
+    const merged = mergeOrgs(draft, base, settings)
+    setSynced(settings)
+    setBase(merged.base)
+    setDraft(merged.draft)
   }
 
   const change = (next: Partial<SettingsDraft>) => {
@@ -369,10 +378,14 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
   // One PUT at a time. A ref, because `isPending` reaches the render a tick late, so a second
   // click would get through `busy`. The confirm stays open until the save settles.
   const sending = useRef(false)
-  const send = () => {
+  const send = (latest?: PressApprovalSettings) => {
     if (sending.current) return
     sending.current = true
-    save.mutate(toWrite(draft, base.version), {
+    // A read that has not reached a render yet still counts.
+    const toSend = latest && latest.version === base.version
+      ? mergeOrgs(draft, base, latest).draft
+      : draft
+    save.mutate(toWrite(toSend, base.version), {
       onSuccess: next => {
         rebase(next)
         focusNext.current = 'status'
@@ -399,21 +412,32 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
     focusNext.current = null
   })
 
+  // `send` as of the latest render, for the call made after an await.
+  const sendRef = useRef(send)
+  useLayoutEffect(() => {
+    sendRef.current = send
+  })
+
   // The status and the counts are read NOW: both can have changed since the page loaded.
   const checkingRef = useRef(false)
   const confirmIfMidExercise = async () => {
     if (checkingRef.current) return
     checkingRef.current = true
     setChecking(true)
-    const [state] = await Promise.all([
-      freshState(),
-      // If the counts cannot be re-read, the last read's counts stand.
+    let timer: number | undefined
+    // If the counts cannot be re-read in time, the last read's counts stand.
+    const counts = Promise.race([
       save.reloadFromServer().catch(() => undefined),
+      new Promise<undefined>(resolve => {
+        timer = window.setTimeout(() => resolve(undefined), COUNTS_WAIT_MS)
+      }),
     ])
+    const [state, latest] = await Promise.all([freshState(), counts])
+    window.clearTimeout(timer)
     checkingRef.current = false
     setChecking(false)
     if (isMidExercise(state)) setConfirming(true)
-    else send()
+    else sendRef.current(latest)
   }
 
   const submit = (event: FormEvent) => {
@@ -452,6 +476,7 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
       noValidate
       onSubmit={submit}
       sx={{ gap: 1.5 }}
+      aria-busy={checking}
       data-testid="press-approval-form"
     >
       <FormControlLabel
@@ -586,7 +611,7 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
           disabled={!dirty || busy || conflict !== null}
           startIcon={<FontAwesomeIcon icon={faFloppyDisk} />}
         >
-          {busy ? 'Saving…' : 'Save approval settings'}
+          {checking ? 'Checking…' : save.isPending ? 'Saving…' : 'Save approval settings'}
         </CobraPrimaryButton>
       </Box>
 
@@ -594,7 +619,7 @@ function SettingsForm({ settings, personas, personaName, personaState }: {
         <ConfirmDialog
           change={pending}
           busy={save.isPending}
-          onConfirm={send}
+          onConfirm={() => send()}
           onCancel={() => setConfirming(false)}
         />
       ) : null}

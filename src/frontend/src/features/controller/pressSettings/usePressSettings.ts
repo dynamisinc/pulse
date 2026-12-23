@@ -5,7 +5,7 @@
  * only; nothing sends it (COR-001). A save seeds the cache with the server's response.
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { replaceEqualDeep, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { getPressSettings, savePressSettings, type PressSettingsError } from './pressSettingsService'
 import type { PressApprovalSettings, PressApprovalSettingsWrite } from './pressSettingsTypes'
@@ -13,19 +13,37 @@ import type { PressApprovalSettings, PressApprovalSettingsWrite } from './pressS
 export const pressSettingsKey = (exerciseId: string) =>
   ['staff', 'press-approval-settings', exerciseId] as const
 
+/** A read older than what is cached (a late answer) never replaces it. */
+export function keepNewer(
+  current: PressApprovalSettings | undefined,
+  next: PressApprovalSettings,
+): PressApprovalSettings {
+  if (current && next.version < current.version) return current
+  return replaceEqualDeep(current, next)
+}
+
+const settingsQuery = (exerciseId: string) => ({
+  queryKey: pressSettingsKey(exerciseId),
+  queryFn: getPressSettings,
+  structuralSharing: (current: unknown, next: unknown) => keepNewer(
+    current as PressApprovalSettings | undefined,
+    next as PressApprovalSettings,
+  ),
+})
+
 export function usePressSettings() {
   const { exerciseId } = useExerciseContext()
-  return useQuery<PressApprovalSettings, PressSettingsError>({
-    queryKey: pressSettingsKey(exerciseId),
-    queryFn: getPressSettings,
-  })
+  return useQuery<PressApprovalSettings, PressSettingsError>(settingsQuery(exerciseId))
 }
 
 export function useSavePressSettings() {
   const { exerciseId } = useExerciseContext()
   const queryClient = useQueryClient()
   const adopt = (settings: PressApprovalSettings) =>
-    queryClient.setQueryData(pressSettingsKey(exerciseId), settings)
+    queryClient.setQueryData<PressApprovalSettings>(
+      pressSettingsKey(exerciseId),
+      current => keepNewer(current, settings),
+    )
   const mutation = useMutation<
     PressApprovalSettings, PressSettingsError, PressApprovalSettingsWrite
   >({
@@ -36,8 +54,7 @@ export function useSavePressSettings() {
   })
   /** Reads the settings again. THROWS on failure: a stale cache is never passed off as fresh. */
   const reloadFromServer = () => queryClient.fetchQuery({
-    queryKey: pressSettingsKey(exerciseId),
-    queryFn: getPressSettings,
+    ...settingsQuery(exerciseId),
     staleTime: 0,
     retry: false,
   })
