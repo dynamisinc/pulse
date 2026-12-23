@@ -83,6 +83,21 @@ Linked tests (`tests/` = `src/Pulse.WebApi.Tests/`; Approval = `Features/Press/A
   the existing `IdempotentMigrationScriptTests` (Docker) run the whole script including M2.
 - **Wiring:** `PressCompositionRootWiringTests.ProgramCs_RegistersTheReleaseKind_AndResolvesTheSeamDefaults`, `.ProgramCs_MapsThePressRoutes_Once`,
   `.ProgramCs_TheApprovalRoutes_CarryTheirGates`, `.AddPress_IsIdempotent_AndLetsALaterStoryReplaceTheGate`
+- **Cold review folds** (`PressApprovalColdReviewTests`): CR-1 `.AReturnLandingInsideAnInFlightApprove_Wins_AndTheReturnedReleaseNeverPublishes`,
+  `.AnApproveLandingInsideAnInFlightReturn_Wins_AndTheReturnRecordsNothing`, `.TwoConcurrentApproves_RecordOneDecision_AndPublishOnce`,
+  `.TwoConcurrentConfirms_OpenOneRequest_AndTheLoserIsHeldOnTheWinners`,
+  `PressApprovalEndpointsSqlTests.AReturnLandingInsideAnInFlightApprove_OnSqlServer_LeavesOneDecision_AndNothingPublished` (Docker);
+  CR-2 `.AnApprovedEmbargo_StaffUnscheduled_ThenPublishedWithNewText_IsHeldForANewApproval_AndNothingIsPosted`,
+  `.AnApprovedEmbargo_StaffUnscheduled_ThenRescheduledWithTheSameIntent_GoesOutOnTheApproval`,
+  `.TheReview_ShowsTheExactCrossPostText_TheHeadlineWhenNoneWasGiven`; W-1
+  `.WhenTheOrgNoLongerRequiresApproval_TheOpenRequestCloses_AndTheReleasePublishes` (exempt / off),
+  `.AnOpenRequestTheSettingsSaveMissed_StillLapses_SoTheReleaseIsNeverStuck`,
+  `PressApprovalSettingsTests.AnInvalidWrite_Is400_AndChangesNothing` (`enabledWithoutApprover`, `enabledWithOnlyOrgApprovers`); W-2
+  `.AnApproverWhoWroteTheRelease_SinceThePreviousRequest_CannotApproveIt`; story 10 gaps
+  `.TheInbox_SaysWhetherTheCallerIsAnApprover_EvenWithNothingWaiting`, `.TheInbox_SaysNoOneIsAnApprover_WhileApprovalIsOff`,
+  `.WhenTheContentChangedWhilePending_TheDiffIsAgainstThisRequestsSnapshot`, `.TheReview_CarriesTheOrgLetterhead`; story 14
+  `PressApprovalSettingsTests.TheSettingsRead_AdmitsControllerPlannerAndEvaluator_ButTheWriteOnlyAController`,
+  `.TheSettings_CountEachOrgsPendingAndUnapprovedScheduledReleases`, `tests/Features/Identity/RoleMatrix/PressSettingsReadRoleTests` (Docker).
 
 ## Implementation notes (backend, 2026-12-22)
 
@@ -102,8 +117,38 @@ text. Nothing is decided again on approval. On approve:
 **A hold never changes the release:** no funnel call, no `Version` bump. A return does not bump it either; the author's first saved edit
 does, which clears `returned`.
 
-**Approval validity.** The `approved` row stores a SHA-256 fingerprint of the release content (headline, dek, body, media, payload). An
-approval holds only while the content is unchanged; publish and schedule do not change it. Embargo cancel and staff bypass close it.
+**Approval validity (what an approval covers).** The `approved` row stores a SHA-256 fingerprint of the release content (headline,
+dek, body, media, payload) AND the author's intent it approved (cold review CR-2): the action, the embargo instant, whether a cross-post
+goes out and its exact text (the author's text, or the headline the poster uses). A later publish or schedule rides the approval only when
+the content is unchanged and the intent is the same; otherwise it is held for a new approval. Where it is checked, honestly:
+- The author's publish and schedule verbs (`ReleaseApprovalGate`, before the funnel) compare the full intent. One allowance: an approved
+  schedule whose embargo has already passed is also covered by a publish now with the same cross-post (approve applies it that way).
+- The F05 runner's publish of a scheduled release (`ReleaseApprovalPublishGate`) compares the full intent: the scheduled instant and the
+  persisted cross-post decision and text.
+- Any other participant publish through the funnel: the funnel does not show a gate the call's publish options, so this gate checks only
+  that the action fits the approved one (a schedule needs an approved schedule; a draft publish needs an approved publish or schedule).
+  The only such caller is approve's own apply, which uses the approved intent.
+Embargo cancel, staff bypass and a lapse (`closed`) close an approval.
+
+**Concurrency (cold review CR-1).** Every write to the trail that a decision depends on takes its `Sequence` slot from the SAME read
+that justified it (`PressReleaseTrail.ReadTrailAsync`: one past every row, soft-deleted and staged rows included): approve, return, the
+hold's request row, the bypass row and the settings save's `closed` rows. Two writers that decided on the same state compute the same slot,
+and the unique `(ExerciseId, ContentItemId, Sequence)` index rejects the loser; a pre-save check (`SlotTakenAsync`) catches a slot already
+taken (and is what the in-memory tests exercise, since the EF in-memory provider does not enforce the index). The loser of approve vs
+return vs approve is a 409 `This release is no longer waiting for approval.` with nothing written and nothing published; the loser of two
+confirms is held on the winner's request. The embargo-cancel audit row (staged by story 05, no decision depends on its slot) still reads
+the next slot on its own; a collision there fails story 05's save as before.
+
+**Lapsed holds (Gate-1/cold review W-1).** Turning approval on requires a default approver (400 `DefaultApproverRequiredMessage`). When a
+settings save stops requiring approval for an org (the exercise switch off, or the org exempted), the save writes one `closed` row (staff
+actor) for each of the org's open requests, in the same unit of work, and the settings `steering_action` carries `closedApprovals`. As a
+backstop for a request that raced the save, an open request of an org that no longer requires approval reads as no approval (author state
+`draft`, editable) and does not hold a publish; that stale row stays in the trail and, if approval is later switched back on, it is
+pending again with whatever content the release has then (approve would answer 409 "content changed"; return it).
+
+**Self-approval: "own" means submitted or written (cold review W-2).** With self-approval off, an approver may not approve a release they
+submitted, nor one they wrote: any `ContentItemRevision` they authored since the previous approval or request on it (or, on a first
+request, any revision or the release's creation). Return stays open to them.
 
 **F05 runner.** `ReleaseApprovalPublishGate` (an `IContentPublishGate`) runs at publish time, so the runner hits it. A participant-origin
 publish is held while pending, allowed on a standing approval, and held when the org requires approval and none stands (e.g. approval
@@ -123,9 +168,9 @@ one). `lastError` is never on the author DTO. The gate is side-effect free; it r
 - **Return** is open to every routed approver, the submitter included (only approve has the self-approval rule).
 - **Settings telemetry** is one `steering_action` (`action: press_approval_settings`); no new event type.
 - **Approve, then refused publish.** The decision commits first; if the funnel then refuses (a disabled outlet, a frozen world), the
-  approval stands and the approver gets a 409. Its first message says "The author can publish it without a new approval" only when that
-  is true: the approval is still the latest trail row, the release is still a draft, and its content fingerprint is the approved one.
-  Otherwise it says the release changed afterwards, so the approval no longer covers it (Gate-1 W-3).
+  approval stands and the approver gets a 409. Its first message says the author can publish without a new approval **by confirming the
+  same timing and cross-post** only when that is true: the approval is still the latest trail row, the release is still a draft, and its
+  content fingerprint is the approved one. Otherwise it says the release changed afterwards, so the approval no longer covers it.
 - **Approve checks (Gate-1 W-1, S-2).** `version` is REQUIRED on approve (400 without it; 409 when stale), and the content must still be
   exactly what was submitted (the fingerprint of the release now against the request's stored snapshot): a staff edit or a restore while
   pending that kept the version is a 409, nothing recorded. The stored intent is read before anything is recorded; an unreadable intent,
@@ -135,7 +180,7 @@ one). `lastError` is never on the author DTO. The gate is side-effect free; it r
   it drops out of the approvers' inbox (which lists drafts only), approve and return answer 409, and the author sees `scheduled`. If
   staff unschedule it back to draft before it runs, the open request applies again (`pending_approval`). No code change (review note).
 - **Participant view of a bypass (Gate-1 S-3, Q-E5-6 product follow-up).** Participant DTOs never read `bypassed`: the author-org audit
-  and the approver's audit show the row as `closed` with no actor, and the approval `status` / diff `baseline.outcome` read `closed`. Only
+  and the approver's audit show the row (and a lapse's `closed` row) as `closed` with no actor, and the approval `status` / diff `baseline.outcome` read `closed`. Only
   the staff audit keeps `bypassed` and who did it. Whether the fiction should say anything more is a product question (Q-E5-6).
 - **Controller detection edge (C-1, Gate-1 S-6).** An approver is recorded as `controller` when their person also holds an active
   controller enrollment, matched by `PersonId`. An enrollment without a `PersonId` cannot be matched, so a controller acting through such
@@ -149,9 +194,18 @@ one). `lastError` is never on the author DTO. The gate is side-effect free; it r
   `content_published.payload.gateNote`. No PC-5 key needed.
 
 **Route sweeps.** `RoleMatrixTests` gains three rows (approve / return `ParticipantSim`, `PUT /api/press/settings` `ControllerOnly`;
-Docker-run in CI), and `ParticipantWriteRouteCoverageTests` exempts exactly `/api/press/settings` (a staff write, not participant
+Docker-run in CI); the settings READ (`GET /api/press/settings`: controller, lead, planner, evaluator; story 14) has its own focused
+Docker suite `PressSettingsReadRoleTests`; and `ParticipantWriteRouteCoverageTests` exempts exactly `/api/press/settings` (a staff write, not participant
 fiction; approve / return carry `RefuseWhenWritesPaused()`). The revoked-approval and scheduled-approval tests drive one real F05
 `ContentScheduleRunner` tick (story 05's `ReleaseScheduledRunnerTests` pattern).
+
+**Open follow-ups (cold review).**
+- **Story 10 gap 4 (refused at publish):** not built; see "Author-side effects". Needs the story 04 golden updated with the frontend.
+- **Story 10 gap 6 (PDF download for an approver):** no existing participant route serves a release's attached PDF to a routed
+  approver (the staff editor fetches it through a staff media route; story 07's author chip is the uploader's own). The detail carries
+  `payload.document` (`mediaId`, `fileName`, `sizeBytes`) only. A follow-up needs an approver-scoped, exercise-scoped signed download.
+- **Suggestion (returned snapshot):** after a return, the review still shows the release as it is now (the author's unsent edits),
+  with `contentChanged: true` and the diff against the returned snapshot; rendering the returned snapshot itself is not built.
 
 **Registration.** `AddPressApproval()` is called by one line at the top of `AddPress()`; `MapPressApproval()` by one line in `MapPress()`.
 No `Program.cs` change.
@@ -168,7 +222,7 @@ are ISO-8601 with an offset. **Participant shapes carry display names and scenar
 |---|---|---|---|
 | `GET /api/press/approvals` | none | `PressApprovalInboxDto` | 401 no session/scope · 403 not a participant session · 404 press disabled |
 | `GET /api/press/approvals/{releaseId}` | none | `PressApprovalDetailDto` | 401 · 403 · 404 (bare; unknown, cross-exercise, never requested, or the caller is not routed for it) |
-| `POST /api/press/approvals/{releaseId}/approve` | `{ confirmed: true, version: int }` (`version` REQUIRED: the detail's `release.version`) | `PressApprovalDecisionDto` | 400 no body / `confirmed` not `true` / `version` missing · 403 own release (self-approval off) · 404 as above · 409 not pending, stale `version`, content changed since it was submitted, unreadable request timing, or the publish was refused |
+| `POST /api/press/approvals/{releaseId}/approve` | `{ confirmed: true, version: int }` (`version` REQUIRED: the detail's `release.version`) | `PressApprovalDecisionDto` | 400 no body / `confirmed` not `true` / `version` missing · 403 own release: submitted OR written by the caller (self-approval off) · 404 as above · 409 not pending (incl. losing a race to another decision), stale `version`, content changed since it was submitted, unreadable request timing, or the publish was refused |
 | `POST /api/press/approvals/{releaseId}/return` | `{ note: string, version?: int }` | `PressApprovalDecisionDto` | 400 note missing / blank after trim / over 2000 chars · 404 · 409 not pending or stale `version` |
 | `GET /api/press/releases/{id}/audit` | none | `PressReleaseAuditEntryDto[]` (oldest first) | 401 · 403 · 404 (story 04's author visibility: the release's org only) |
 
@@ -180,26 +234,32 @@ Approve and return ride the write group: read-only sessions 403, a paused or fro
 // PressApprovalInboxDto
 { "pending": [ /* PressApprovalSummaryDto, oldest request first, at most 100 */ ],
   "notices": [ { "id": "guid", "kind": "embargo_cancelled", "releaseId": "guid", "orgPersonaId": "guid", "orgName": "…",
-                 "headline": "…", "by": { "displayName": "…" } | null, "scenarioTime": "…" } ] }   // newest first, at most 20
+                 "headline": "…", "by": { "displayName": "…" } | null, "scenarioTime": "…" } ],   // newest first, at most 20
+  "isApprover": true }   // additive: routed by the settings in effect, or for a pending request (false: show no approvals UI)
 // PressApprovalSummaryDto
 { "approvalId": "guid", "releaseId": "guid", "orgPersonaId": "guid", "orgName": "Fulton County EM", "headline": "…",
   "status": "pending|approved|returned|closed", "requestedBy": { "displayName": "…" } | null,
-  "requestedScenarioTime": "…", "timing": { "action": "publish|schedule", "scheduledScenarioTime": "…|null" },
-  "crossPost": true, "version": 4, "canApprove": true }
+  "requestedScenarioTime": "…",
+  "timing": { "action": "publish|schedule", "scheduledScenarioTime": "…|null", "crossPost": true, "crossPostText": "…|null" },
+  "crossPost": true, "crossPostText": "…|null",   // additive: the EXACT text that would be posted (text, or the headline fallback)
+  "version": 4, "canApprove": true }
 // PressApprovalDetailDto
 { "approval": { /* PressApprovalSummaryDto */ },
   "release": { "id": "guid", "state": "pending_approval", "headline": "…", "bodyHtml": "<sanitized>",
-               "payload": { /* PC-1 participant projection: org, contact, dateline, document */ }, "media": [], "version": 4 },
+               "payload": { /* PC-1 participant projection: org, contact, dateline, document */ }, "media": [], "version": 4,
+               "letterhead": { /* ReleaseLetterheadDto, story 04's shape */ } | null },   // additive
   "diff": null | {
-    "baseline": { "approvalId": "guid", "outcome": "approved|returned|closed", "scenarioTime": "…" },
+    "baseline": { "approvalId": "guid", "outcome": "approved|returned|closed|pending", "scenarioTime": "…" },
     "headline": { "before": "…", "after": "…" } | null, "dateline": { "before": "…", "after": "…" } | null,
     "contact": [ { "field": "name|title|phone|email", "before": "…|null", "after": "…|null" } ],
     "document": { "before": { "mediaId", "fileName", "sizeBytes" } | null, "after": … } | null,
     "bodyChanged": true, "body": [ { "op": "equal|removed|added", "text": "…" } ] },
+  "contentChanged": false,   // additive: the release is no longer what THIS request submitted (approve would 409)
   "audit": [ /* PressReleaseAuditEntryDto */ ] }
 // PressReleaseAuditEntryDto (approvers and the author's org)
 { "id": "guid", "kind": "approval_requested|approved|returned|embargo_cancelled|closed", "by": { "displayName": "…" } | null,
-  "scenarioTime": "…", "note": "…|null" /* returned only */, "timing": { … } | null /* approval_requested only */ }
+  "scenarioTime": "…", "note": "…|null" /* returned only */,
+  "timing": { "action", "scheduledScenarioTime", "crossPost", "crossPostText" } | null /* approval_requested only */ }
 // PressApprovalDecisionDto
 { "approvalId": "guid", "releaseId": "guid", "decision": "approved|returned", "scenarioTime": "…",
   "releaseState": "published|scheduled|returned", "scheduledScenarioTime": "…|null", "embargoLapsed": false,
@@ -210,20 +270,28 @@ Rules:
 - **Who is an approver.** The routing snapshot taken when the release was held: a participant-world role (`participant`, `pio`)
   or a persona (humans whose active participant enrollment plays it). A later settings change does not re-route an open
   request. A human who is not routed sees an empty inbox and a 404 on the release.
-- **Self-approval.** The human who submitted cannot approve (403, `canApprove: false`) unless `allowSelfApproval` is on AND they
-  are the only routed approver. Return is open to every routed approver, the submitter included.
-- **Diff.** Null on a release's first approval; afterwards, the current release against the content of the most recent earlier
+- **Self-approval.** A human whose release it is ("own" = they submitted this request, or wrote any revision of it since the
+  previous approval or request; on a first request, any revision or the creation) cannot approve (403, `canApprove: false`) unless
+  `allowSelfApproval` is on AND they are the only routed approver. Return is open to every routed approver, the submitter included.
+- **What an approval covers.** The content AND the requested timing and cross-post (`timing`, `crossPostText`): exactly what goes
+  out. A later publish or schedule by the author with a different time, cross-post decision or text is held for a new approval.
+- **Diff.** When `contentChanged` is true, the current release against THIS request's snapshot (`baseline.outcome: "pending"`).
+  Otherwise null on a release's first request; afterwards, the current release against the content of the most recent earlier
   approval request (what an approver last saw). The body diff is over plain text (tags stripped, entities decoded), in word
   runs; a body too large to diff in bounds comes back as one `removed` and one `added` run. **Runs are plain text: render
   `text` as text, never as HTML** (no `dangerouslySetInnerHTML`); a run can hold any characters the author typed.
-- **A staff bypass in the fiction.** Participant shapes never say `bypassed`: an audit row reads `kind: "closed"` with
-  `by: null`, and an approval `status` / diff `baseline.outcome` reads `closed`. Only the staff audit says `bypassed`.
+- **A staff bypass or a lapse in the fiction.** Participant shapes never say `bypassed`: an audit row of a staff bypass, or of a
+  request that lapsed because the org no longer requires approval, reads `kind: "closed"` with `by: null`, and an approval
+  `status` / diff `baseline.outcome` reads `closed`. Only the staff audit says `bypassed` (or `closed`) with who did it.
+- **Concurrency.** Two decisions on one request (approve/return/approve) never both land: the loser is a 409 `This release is no
+  longer waiting for approval.`, with nothing written and nothing published.
 - **Versions.** A hold does NOT change `version`; neither does a return. Approve publishes (or embargoes) through the funnel,
   which bumps `version` once. `version` is REQUIRED on approve (400 without it) and must equal the release's current version
   (409); on return it is optional, and when sent it must match. Approve also refuses (409) a release whose content is no longer
   what was submitted, even at the same version (a staff edit or restore while pending).
 - **Approve then a refused publish.** The approval stands and the 409's first message says either that the author can publish
-  without a new approval (the content still matches) or that the release changed afterwards and the approval no longer covers it.
+  without a new approval by confirming the same timing and cross-post (the content still matches) or that the release changed
+  afterwards and the approval no longer covers it.
 
 ### Author-side effects (stories 04/05 routes)
 
@@ -234,12 +302,18 @@ Rules:
 - `returned`: `release.returnNote = { text, byDisplayName, scenarioTime }`; it is editable like a draft, and the first saved
   edit clears it (state back to `draft`, `returnNote: null`). Resubmitting holds it again.
 - `ReleaseOrgDto.approvalRequired` is the effective per-org setting.
+- When the org stops requiring approval while a release is `pending_approval`, the request lapses: the release reads `draft` again
+  and publishes normally; the audit shows a `closed` row with no actor.
+- **Not yet built (story 10 gap 4):** telling the author that a scheduled release was refused at publish time. The natural home is a
+  participant-safe `refusedAtPublish` flag on `ReleaseAuthorDto`, but that DTO is the frozen story 04 golden
+  (`pressWireContract.json`, read by the frontend parity suite too); it needs the golden, `types.ts` and the parity samples updated
+  together. Until then the author view of a refused scheduled release reads `draft`.
 
 ### Staff routes (staff session assigned to the exercise; not channel-gated)
 
 | Route | Role | Body | 200 | Errors |
 |---|---|---|---|---|
-| `GET /api/press/settings` | controller | none | `PressApprovalSettingsDto` | 401 no session/scope · 403 not staff, not assigned, or not a controller |
+| `GET /api/press/settings` | controller, planner or evaluator (story 14) | none | `PressApprovalSettingsDto` | 401 no session/scope (an org-scope session) · 403 not staff, not assigned, or another role |
 | `PUT /api/press/settings` | controller | `PressApprovalSettingsWriteRequest` | `PressApprovalSettingsDto` | 400 validation · 401 · 403 · 409 stale `version` (current settings in the `item` extension) |
 | `GET /api/press/staff/releases/{id}/audit` | any assigned staff | none | `PressStaffAuditEntryDto[]` | 401 · 403 · 404 unknown / cross-exercise / not a release |
 
@@ -247,7 +321,9 @@ Rules:
 // PressApprovalSettingsDto (GET before any save: enabled false, no approver, version 0, updatedAt null)
 { "enabled": false, "defaultApprover": { "role": "pio", "personaId": null } | null, "allowSelfApproval": false,
   "orgs": [ { "orgPersonaId": "guid", "name": "…", "required": true | false | null, "approver": { … } | null,
-              "effectiveRequired": true, "effectiveApprover": { … } | null } ],
+              "effectiveRequired": true, "effectiveApprover": { … } | null,
+              "pendingCount": 0,      // additive: open approval requests of this org (an off/exempt save closes them)
+              "scheduledCount": 0 } ], // additive: participant-scheduled, unpublished, no standing approval (the runner would hold them)
   "version": 3, "updatedAt": "…|null" }
 // PressApprovalSettingsWriteRequest: a full replace; orgs not listed have no override
 { "enabled": true, "defaultApprover": { "role": null, "personaId": "guid" }, "allowSelfApproval": false,
@@ -259,7 +335,10 @@ Rules:
   "timing": { … } | null, "crossPost": true | null, "routing": { "role", "personaId" } | null }
 ```
 
-Settings validation (400): `enabled` and `version` required; an approver route names exactly one of `role` (`participant` or
-`pio`) or `personaId` (a persona in this exercise); an override names a persona in this exercise, at most once, at most 200
-overrides; every org whose effective setting is "required" needs an approver (its own or the default). Each save bumps
-`version` by one.
+Settings validation (400): `enabled` and `version` required; **`enabled: true` requires `defaultApprover`** (message:
+"Turning approval on needs a default approver, so every release that waits has someone who can approve it."); an approver route
+names exactly one of `role` (`participant` or `pio`) or `personaId` (a persona in this exercise); an override names a persona in
+this exercise, at most once, at most 200 overrides; every org whose effective setting is "required" needs an approver (its own or
+the default). Each save bumps `version` by one, and closes (`closed` rows) the open requests of every org it stops requiring
+approval for; its `steering_action` payload carries `closedApprovals`. The `scheduledCount` does not count a scheduled release
+whose approval was later voided by an edit (it would be held too).
