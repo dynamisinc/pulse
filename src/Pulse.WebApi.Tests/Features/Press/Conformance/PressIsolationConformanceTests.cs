@@ -55,7 +55,8 @@ public sealed class PressIsolationConformanceTests
         var draft = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A draft marker"));
         var published = await PressConformanceWorld.PublishAsync(authorA, await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A wire marker")));
         var (outletSlug, contentSlug) = Slugs(published);
-        string[] markers = [a.ExerciseId.ToString(), draft.Id, published.Id, a.OrgName, a.Org.ToString(), "Exercise A", documentA, imageA];
+        var revisedA = await a.RevisedReleaseAsync(authorA, "Exercise A revised marker");
+        string[] markers = [a.ExerciseId.ToString(), draft.Id, published.Id, revisedA.Id, a.OrgName, a.Org.ToString(), "Exercise A", documentA, imageA];
 
         var failures = new List<string>();
         foreach (var route in PressRouteRegistry.Routes)
@@ -63,7 +64,7 @@ public sealed class PressIsolationConformanceTests
             using var callerB = await b.ClientAsync(CallerFor(route.Audience));
             var target = route.IsBySlug
                 ? new PressProbe(published.Id, published.Version, a.Org, outletSlug, contentSlug)
-                : new PressProbe(draft.Id, draft.Version, a.Org);
+                : route.NeedsRevision ? new PressProbe(revisedA.Id, revisedA.Version, a.Org) : new PressProbe(draft.Id, draft.Version, a.Org);
             using var cross = await SendAsync(callerB, route, target);
             var crossBody = await cross.Content.ReadAsStringAsync();
 
@@ -171,7 +172,7 @@ public sealed class PressIsolationConformanceTests
         (await a.RawRowAsync(published.Id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
         await using var raw = host.Db();
         (await raw.ContentItems.IgnoreQueryFilters().CountAsync(i => i.ExerciseId == a.ExerciseId))
-            .Should().Be(2, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A");
+            .Should().Be(3, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A");
         (await raw.MediaAssets.IgnoreQueryFilters().CountAsync(m => m.ExerciseId == a.ExerciseId))
             .Should().Be(2, "only exercise A's own two uploads are in A; exercise B's upload was stamped with B's scope");
         (await raw.ContentItemMedia.IgnoreQueryFilters().CountAsync(m => m.MediaAssetId == Guid.Parse(imageA)))
@@ -197,6 +198,7 @@ public sealed class PressIsolationConformanceTests
         using var authorA = await a.ClientAsync(PressCaller.PioGranted);
         var draft = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A granted-pass marker"));
         var publishedA = await PressConformanceWorld.PublishAsync(authorA, await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A granted-pass wire")));
+        var revisedA = await a.RevisedReleaseAsync(authorA, "Exercise A granted-pass revised");
 
         // The grant layer now hands exercise A's org (and its newsroom) to everyone, as a leaky resolver would.
         var leaked = new ReleaseOrg(a.Org, await a.NewsroomIdAsync(a.Org), a.OrgName, "leaked");
@@ -226,7 +228,7 @@ public sealed class PressIsolationConformanceTests
                     failures.Add($"GET /api/press/releases{query}: exercise B's author was refused ({(int)list.StatusCode}) — the probe proves nothing");
                 }
 
-                foreach (var marker in new[] { draft.Id, publishedA.Id, "granted-pass" }.Where(m => listBody.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                foreach (var marker in new[] { draft.Id, publishedA.Id, revisedA.Id, "granted-pass" }.Where(m => listBody.Contains(m, StringComparison.OrdinalIgnoreCase)))
                 {
                     failures.Add($"GET /api/press/releases{query}: with exercise A's org handed out, exercise B's author list names A's '{marker}'");
                 }
@@ -236,7 +238,8 @@ public sealed class PressIsolationConformanceTests
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Target == PressRouteTarget.Release))
         {
             using var pioB = await b.ClientAsync(CallerFor(route.Audience));
-            using var cross = await SendAsync(pioB, route, new PressProbe(draft.Id, draft.Version, a.Org));
+            var target = route.NeedsRevision ? revisedA : draft;
+            using var cross = await SendAsync(pioB, route, new PressProbe(target.Id, target.Version, a.Org));
             var crossBody = await cross.Content.ReadAsStringAsync();
             using var unknown = await SendAsync(pioB, route, new PressProbe(Guid.NewGuid().ToString(), draft.Version, a.Org));
             var unknownBody = await unknown.Content.ReadAsStringAsync();

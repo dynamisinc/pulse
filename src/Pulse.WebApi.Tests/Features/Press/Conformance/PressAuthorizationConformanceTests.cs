@@ -84,7 +84,7 @@ public sealed class PressAuthorizationConformanceTests
                 else
                 {
                     using var author = await world.ClientAsync(PressCaller.PioGranted);
-                    var draft = await world.CreateDraftAsync(author);
+                    var draft = route.NeedsRevision ? await world.RevisedReleaseAsync(author) : await world.CreateDraftAsync(author);
                     probe = new PressProbe(draft.Id, draft.Version, world.Org);
                 }
 

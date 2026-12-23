@@ -107,6 +107,14 @@ public sealed class PressLeakConformanceTests
             authorJson.Add(($"author GET ({state})", await get.Content.ReadAsStringAsync()));
         }
 
+        // Story 11 (#1004): the earlier version a visible revision replaced.
+        using (var version = await author.GetAsync(new Uri($"/api/press/releases/{revised.Id}/revisions/1", UriKind.Relative)))
+        {
+            var versionBody = await version.Content.ReadAsStringAsync();
+            version.StatusCode.Should().Be(HttpStatusCode.OK, "the author reads revision 1 of their revised release: {0}", versionBody);
+            authorJson.Add(("author revision 1", versionBody));
+        }
+
         using (var list = await author.GetAsync(new Uri("/api/press/releases", UriKind.Relative)))
         {
             var listBody = await list.Content.ReadAsStringAsync();

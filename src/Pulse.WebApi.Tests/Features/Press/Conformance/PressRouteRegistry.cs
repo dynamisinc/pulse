@@ -64,8 +64,17 @@ internal enum PressRouteTarget
 /// <param name="Audience">Who the route is for.</param>
 /// <param name="Target">What the path addresses.</param>
 /// <param name="Body">The probe body for a release version, or null for no body.</param>
+/// <param name="NeedsRevision">
+/// The route reads a release's revision <c>1</c>, so its probes address a published-then-revised release (on a fresh draft
+/// even the allowed caller's answer is the 404 and the probe would prove nothing).
+/// </param>
 internal sealed record PressRoute(
-    string Method, string Pattern, PressRouteAudience Audience, PressRouteTarget Target, Func<PressProbe, object?>? Body = null)
+    string Method,
+    string Pattern,
+    PressRouteAudience Audience,
+    PressRouteTarget Target,
+    Func<PressProbe, object?>? Body = null,
+    bool NeedsRevision = false)
 {
     /// <summary>The route key, <c>"METHOD /pattern"</c>, the same shape the RoleMatrix suite uses.</summary>
     public string Key => $"{Method} {Pattern}";
@@ -149,6 +158,9 @@ internal static class PressRouteRegistry
         new("POST", "/api/press/releases/{id:guid}/revise", PressRouteAudience.Author, PressRouteTarget.Release, p => Revise(p)),
         new("POST", "/api/press/releases/{id:guid}/crosspost-preview", PressRouteAudience.Author, PressRouteTarget.Release, _ => new { }),
 
+        // ---- Story 11 (#1004), merged 33debfe1: one earlier version of a release. ----
+        new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release, NeedsRevision: true),
+
         // ---- The press reads (F06, channels-foundation/06): the wire, a newsroom (?outlet=), the release page. ----
         new("GET", "/api/channels/press/content", PressRouteAudience.PublicRead, PressRouteTarget.Listing),
         new("GET", "/api/channels/press/content/{outletSlug}/{contentSlug}", PressRouteAudience.PublicRead, PressRouteTarget.Permalink),
@@ -169,8 +181,6 @@ internal static class PressRouteRegistry
         // new("GET", "/api/press/settings", PressRouteAudience.StaffAny, PressRouteTarget.Collection),
         // new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, _ => new { }),
         // new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release),
-        // The revisions read (#1004):
-        // new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release),
         // Story 12 (#1000), evaluation and disclosure:
         // new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffAny, PressRouteTarget.Listing),
         // new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffAny, PressRouteTarget.Release),

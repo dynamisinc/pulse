@@ -88,14 +88,17 @@ new("GET", "/api/press/releases/{id:guid}/audit", PressRouteAudience.Author, Pre
 new("GET", "/api/press/settings", PressRouteAudience.StaffAny, PressRouteTarget.Collection),
 new("PUT", "/api/press/settings", PressRouteAudience.StaffController, PressRouteTarget.Collection, _ => new { }),
 new("GET", "/api/press/staff/releases/{id:guid}/audit", PressRouteAudience.StaffAny, PressRouteTarget.Release),
-// #1004
-new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release),
 // Story 12 (#1000)
 new("GET", "/api/press/evaluation/releases", PressRouteAudience.StaffAny, PressRouteTarget.Listing),
 new("GET", "/api/press/evaluation/releases/{id:guid}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
 new("GET", "/api/press/evaluation/releases/{id:guid}/revisions/{number}", PressRouteAudience.StaffAny, PressRouteTarget.Release),
 new("GET", "/api/press/disclosure", PressRouteAudience.Author, PressRouteTarget.Collection),
 ```
+
+**Merged since:** story 11's revisions read (#1004, `33debfe1`) is registered, live:
+`new("GET", "/api/press/releases/{id:guid}/revisions/{number:int}", PressRouteAudience.Author, PressRouteTarget.Release, NeedsRevision: true)`.
+`NeedsRevision` makes its probes address a published-then-revised release, so revision 1 exists and the allowed author's
+200 (and the cross-exercise 404) mean something. The leak scan also reads it as the author.
 
 The audiences and methods come from those branches' heads. Check each line against the route as it actually merges. For
 example, if the evaluator is meant to be refused on `GET /api/press/settings`, use `StaffController` instead.

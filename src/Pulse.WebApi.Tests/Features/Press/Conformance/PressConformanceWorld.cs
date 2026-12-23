@@ -322,6 +322,16 @@ internal sealed class PressConformanceWorld
         return await ActionReleaseAsync(response);
     }
 
+    /// <summary>A published release revised once (so it has a visible revision 1), as the granted author.</summary>
+    /// <param name="author">The author's client.</param>
+    /// <param name="headline">The headline.</param>
+    /// <returns>The revised release.</returns>
+    public async Task<ReleaseAuthorDto> RevisedReleaseAsync(HttpClient author, string headline = "Road closures")
+    {
+        var published = await PublishAsync(author, await CreateDraftAsync(author, Write(headline: headline)));
+        return await ReviseAsync(author, published);
+    }
+
     /// <summary>Revises a published release as an update.</summary>
     /// <param name="author">The author's client.</param>
     /// <param name="release">The published release.</param>
