@@ -30,7 +30,7 @@ import { FIXTURE_TITLES, registerFixtureModules } from './layout/testing'
 import './index'
 
 // The real module registrations (`./modules`, orchestrator-owned) are left out: this suite drives
-// the mount with fixture modules registered below. `modules/registrations.test.ts` covers the wiring.
+// the mount with fixture modules. `PortalChannel.modules.test.tsx` renders the real ones.
 vi.mock('./modules', () => ({}))
 
 const session = vi.hoisted(() => ({
@@ -550,6 +550,57 @@ describe('Resources shelf (story 15 mount; PRT-022, D2-007)', () => {
     await waitFor(() => expect(heading).toHaveFocus())
     expect(resourceRequests).toContain(`/portal/resources/${FIRST.id}`)
     expectOutOfFiction()
+  })
+
+  it('dark skin override: both entry links sit under the skin link colour', async () => {
+    const dto = portalForChannels(['news'])
+    portalAnswer = () => answer({
+      ...dto,
+      hasResources: true,
+      skinOverrides: {
+        palette: {
+          bg: '#14171f', surface: '#1e222c', text: '#ffffff', link: '#9ecbff',
+          accent: '#9ecbff', rule: '#8a93a6', breaking: '#ff8a80',
+        },
+      },
+    })
+    mount('/portal')
+    await h1()
+    expect(entryLinks()).toHaveLength(2)
+    for (const link of entryLinks()) {
+      // jsdom applies no CSS module: the stylesheet side is pinned in `resources.test.tsx`.
+      expect(link.className).toContain('entryLink')
+      const scope = link.closest<HTMLElement>('[data-skin-scope]')
+      expect(scope?.style.getPropertyValue('--pulse-skin-link')).toBe('#9ecbff')
+    }
+  })
+
+  it('home > shelf > home counts one portal_view', async () => {
+    const user = userEvent.setup()
+    mount('/portal')
+    await h1()
+    await waitFor(() => expect(views()).toHaveLength(1))
+    await user.click(entryLinks()[0] as HTMLElement)
+    await shelfHeading()
+    await user.click(screen.getByRole('link', { name: 'Back to the news page' }))
+    await h1()
+    expect(views()).toHaveLength(1)
+  })
+
+  it('an unknown resource id is the shelf not-found, outside the skin', async () => {
+    mount('/portal/resources/no-such-resource')
+    const notFound = await screen.findByTestId('channel-not-found')
+    expect(resourceRequests).toContain('/portal/resources/no-such-resource')
+    expect(notFound.closest('[data-skin-scope]')).toBeNull()
+    expect(screen.queryByTestId('portal-masthead')).toBeNull()
+    expect(screen.queryByTestId('portal-world-state')).toBeNull()
+    expect(portalRequests).toHaveLength(0)
+  })
+
+  it('/portal/ with a trailing slash is the home page', async () => {
+    mount('/portal/')
+    await h1()
+    expect(screen.queryByTestId('channel-not-found')).toBeNull()
   })
 
   it.each(['/portal/nope', '/portal/resourcesx', '/portal/nope/resources'])(

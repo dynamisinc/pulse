@@ -20,7 +20,7 @@ Assembles the portal: registers the `portal` channel with F12's router, fetches 
 - [x] **Telemetry (XC-004).** Given the portal is mounted, then one `portal_view` is emitted per session per mount (actor incl. the human behind a shared org account, scenario + wall time, channel `portal`); remounts within the session do not re-emit; read-only sessions emit through the existing envelope rules.
   - `PortalChannel.mount.test.tsx` "portal_view": once under StrictMode and remounts, again after a session reset, read-only as `system` + `sessionId`; nothing while loading or unavailable, exactly one once a retry shows the page. `hooks/usePortalViewTelemetry.test.tsx`: a failed build does not use up the view.
 - [ ] **Live updates (PRT-006).** Given the page is open, then new content, retractions, alerts and the clock all update the visible modules without refresh (verified by a stream-driven integration test across 09-14); a reconnect converges to the server state.
-  - **Partly, by design.** `PortalChannel.live.test.tsx`: publish, retraction, alert (mood, bar, entry count), clock and reconnect reach the open page through a fixture module on the real `useContentList`. The real modules 09-12 are on other branches; "across 09-14" is story 23.
+  - **Partly, by design.** `PortalChannel.live.test.tsx`: publish, retraction, alert (mood, bar, entry count), clock and reconnect reach the open page through a fixture module on the real `useContentList`. Modules 09-11 are on this branch; only story 12 (weather, PR #1005) is still to come. "Across 09-14" is story 23.
 - [ ] **Focus, title, two worlds.** Given a route change into the portal, then focus moves to the `h1` and `document.title` is the masthead name; a static import test asserts no COBRA and no default MUI look anywhere under `features/portal/` outside tests.
   - **Partly.** Focus and the two-worlds rule are covered; `document.title` can lose to the PWA brand head (build note "Title race"). `PortalChannel.mount.test.tsx` "focus and title" and the unavailable/retry cases. Two worlds: `staffShell/twoWorldsSeparation.test.ts` (COBRA ban already covered `portal/**`; extended with a no-`@mui/*` rule outside tests). The title tests run without `ManifestHead`.
 - [ ] **Mobile-first and isolation.** Given a phone at 320 px, then the portal is a usable home screen in one column; every request goes through the host-scoped API with no exercise id, and a session of exercise B on host A never renders A's data (covered in 23).
@@ -40,7 +40,7 @@ Files: `features/portal/PortalChannel.tsx`, `features/portal/hooks/usePortal.ts*
 - **Registration AC amended:** `themeScope` is the pass-through `PortalThemeScope`, not `PortalSkinScope`. The router renders a theme scope with no props, so a `PortalSkinScope` there would drop the server's `skinOverrides`. The page mounts `PortalSkinScope` itself once it has the DTO. Loading and unavailable use the default portal tokens.
 - **Resources shelf (story 15) mounted:** `PortalChannel` routes `/portal` (home), `/portal/resources/*` (`ResourcesPage`, outside the skin, world-state frame and masthead, D2-007) and `*` (`ChannelNotFound`). When `hasResources`, the home page has the hairline link (`PortalLayout`'s `after` slot) and a `<footer>` link inside the world-state frame; otherwise there is no footer element. The shelf makes no `GET /portal` read and emits no `portal_view` (it has `resource_view`). Covered by `PortalChannel.mount.test.tsx` "Resources shelf".
 - **For story 18 (kiosk):** the kiosk never shows non-fiction (15, Out of Scope). `KioskGate` wraps the whole channel element, so it must also keep `display=1` from showing the two shelf links or `/portal/resources`.
-- **Module registrations:** `modules/index.ts` (orchestrator-owned) does not exist on this branch. When it does, `features/portal/index.ts` needs `import './modules'`, or no module reaches the app bundle. Until then the page is masthead only.
+- **Module registrations:** `modules/index.ts` (orchestrator-owned) registers stories 09 (top stories), 10 (social stream, trending) and 11 (press latest), and `features/portal/index.ts` imports it. Only story 12 (weather, PR #1005) is still to come. `PortalChannel.modules.test.tsx` renders the real modules through the mount.
 - **Telemetry:** `portal_view` is emitted once the page has its data, and is deduplicated per exercise + account in module memory and cleared by `registerSessionReset`. A full page reload counts again.
 - **Focus:** a channel switch is the router's `useChannelSwitchFocus`; `useFocusOnSettle` moves to the `h1` when data lands and focus is on `body` or on a scope containing the portal (the `/` landing).
 - **Watermark (NFR-008, D2-008):** 17 draws no hero, so it adds no slot. The masthead keeps 06's slot for a `hero`, and the lead hero's chip is story 09's.
@@ -52,11 +52,7 @@ Files: `features/portal/PortalChannel.tsx`, `features/portal/hooks/usePortal.ts*
 Temporary edits; revert them all afterwards.
 1. `participant-shell/channelNavConfig.ts`, `MOCK_CHANNEL_NAV_CONFIG`: `enabled: true` for `portal` (and `news`, `press`, `weather` for the full nav).
 2. `core/auth/mockSession.ts` stays `participant`; set `isReadOnly: true` to check read-only.
-3. For modules before 09-12 are registered, add to `features/portal/index.ts` (import the file, not the `testing` index, which pulls in Testing Library):
-   ```ts
-   import { registerFixtureModules } from './layout/testing/portalFixtureModules'
-   registerFixtureModules()
-   ```
+3. The real modules render on the mock dev server once Portal is enabled (step 1); a module shows only while its channel is enabled too. No code changes are needed. On the default mocks, Top Stories and Latest from Pulse show; Press latest and Trending have nothing to show and stay hidden. Weather arrives with story 12.
 4. `npm --prefix src/frontend run dev`, open `http://localhost:5198/`: it redirects to `/portal`. Check 320 px too.
 
 ## Deviations
