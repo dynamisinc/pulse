@@ -11,7 +11,7 @@ This story is the author-side surface; the verb is story 05.
 ## Acceptance Criteria
 - [x] **Entry point.** Given an org member views their published release (wire row or permalink), then "Update this release" opens the sheet in revise mode; non-members and non-PIO see no affordance; there is **no** retract/withdraw control anywhere in the participant UI.
 - [x] **Revise = one confirm.** Given edits to headline/body/attachment/contact and an optional note ("Corrected the shelter address"), then one confirm states that a public "Updated {scenario time}" marker will appear; confirming calls `revise` and the sheet closes to the updated page.
-- [ ] **Visible marker, preserved history.** _(Partly met: see "Contract gap".)_ Given a revision, then the release page shows "Updated {scenario time}" with the note (story 09) and the author/org members can open "Previous versions" listing each prior version with scenario time and who revised (display name); the public sees only the marker.
+- [x] **Visible marker, preserved history.** Given a revision, then the release page shows "Updated {scenario time}" with the note (story 09) and the author/org members can open "Previous versions" listing each prior version with scenario time and who revised (display name); the public sees only the marker.
 - [x] **No silent levers.** Participants cannot choose `correction` or `silent_rewrite`; the UI offers only the labelled "update".
 - [x] **Conflicts.** Given a stale version (a colleague revised meanwhile), then a non-destructive reload prompt shows the diff; nothing is overwritten.
 - [ ] **Accessibility and mobile.** _(Partly met: the confirm dialog's buttons are 40px and the sheet's controls 36px with a mouse (44px on touch); these are story 08 and 07 sizes reused unchanged. 360px not yet looked at in a browser.)_ Dialog focus-trapped, keyboard-operable, announcements polite, ≥ 44px targets, works at 360px; axe clean.
@@ -37,7 +37,7 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 
 **Server.** Story 05 (`origin/claude/press-05-publish-api` at `c2c07c82`, not merged) ships `POST /api/press/releases/{id}/revise` `{ kind?, note?, fields }`, answering `ReleaseActionResultDto`, or 409 with the release in `item`. The client never sends `kind`. The release is read from story 04's `GET /api/press/releases/{id}`. Only the mock has been exercised; nothing has run against a live server.
 
-**Contract gap (blocks part of "Visible marker, preserved history").** Story 05 ships no revisions route. `ReleaseAuthorDto.revisions[]` is `{ number, kind, scenarioTime, note }`, and `lastEditedBy` names only the latest editor. So "Previous versions" lists the first publication and each revision with scenario time and note, names the latest editor only, and says earlier wording cannot be opened. The funnel keeps the snapshots server-side (story 05 AC "Revise own"). To finish the AC, the server needs an org-only read such as each prior version's headline, body, contact, attachment, scenario time and reviser display name (shape not designed here).
+**Previous versions (round 2).** Built against the story 05 "Contracts" section on `claude/press-11-revisions-read` (not on this branch, so mocked here): `revisions[]` carries `revisedBy`, and `GET /api/press/releases/{id}/revisions/{number}` returns the wording revision `number` replaced. The press `contract/` files are copied from that branch unchanged. Each entry reads "Before the update of {time} by {name}" ("the newsroom" when `revisedBy` is null) and opens that wording read-only, body through `SanitizedBody`. The attachment is named, not linked, and images and the dateline are not part of a version. Until the server branch merges, the route 404s live, and this branch's C# contract parity test is out of step with the copied `pressWireContract.json`.
 
 **Decisions and deviations.**
 - The dateline is read-only in revise mode: the AC names headline, body, attachment, contact and note. Images stay editable, as attachments.
@@ -56,7 +56,7 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 - The confirm's "Updated" time follows the scenario clock while the dialog is open. "Release updated" is announced once per arrival. A failed background re-read keeps the open sheet.
 
 ## Follow-ups
-- Server: the org-only prior-versions read above; then add the wording and per-version names to "Previous versions".
+- Merge `claude/press-11-revisions-read` (the server side of "Previous versions").
 - The update link is offered for any published release on a newsroom the person releases for. A release with no author view (for example one filed from the console) opens the not-found state.
 - Mock: the Harbor Point public release has no author copy, so updating it on the mock shows the not-found state.
 - The revise sheet's date beside "For immediate release" is today's scenario date, not the original publication date.
