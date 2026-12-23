@@ -2,8 +2,9 @@
  * Story 17 (#781): the portal mount, driven through the REAL router, shell (chrome, alert bar,
  * nav), enablement guard, skin, masthead, layout and telemetry, composed as `App.tsx` composes
  * them. Only `GET /channel-nav-config` and `GET /portal` are answered by the test (everything
- * else passes to the app's mock adapters) and the session is supplied. The other channels are
- * stubs; the modules are fixtures registered through `registerPortalModule`.
+ * else, the Resources shelf's reads included, passes to the app's mock adapters) and the
+ * session is supplied. The other channels are stubs; the modules are fixtures registered
+ * through `registerPortalModule`.
  */
 import { StrictMode, useEffect } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
@@ -24,7 +25,7 @@ import { ChannelRouter } from '@/features/participant-shell/channelRouter'
 import { ShellLayout } from '@/features/participant-shell/ShellLayout'
 import { resetPortalViewTelemetry } from './hooks/usePortalViewTelemetry'
 import { PORTAL_CHANNEL_HOME_PATHS } from './layout'
-import { PORTAL_MODULE_SUBSETS, portalForChannels } from './mocks'
+import { MOCK_PORTAL_RESOURCES, PORTAL_MODULE_SUBSETS, portalForChannels } from './mocks'
 import { FIXTURE_TITLES, registerFixtureModules } from './layout/testing'
 import './index'
 
@@ -50,6 +51,7 @@ const LABELS: Record<Flag, string> = {
 let enabled: readonly Flag[] = []
 let portalAnswer: () => Promise<unknown>
 let portalRequests: unknown[][] = []
+let resourceRequests: string[] = []
 
 const answer = (data: unknown) => Promise.resolve({ data, status: 200 })
 
@@ -86,6 +88,8 @@ beforeEach(() => {
   session.current = { accountId: 'acct-17', actingHumanId: 'human-17', isReadOnly: false }
   enable('social', 'portal', 'news', 'press', 'weather')
   portalRequests = []
+  resourceRequests = []
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   resetTelemetryBuffer()
   resetPortalViewTelemetry()
   document.title = 'Riverbend Daily'
@@ -103,6 +107,7 @@ beforeEach(() => {
       portalRequests.push([url, config])
       return portalAnswer()
     }
+    if (url.startsWith('/portal/resources')) resourceRequests.push(url)
     return realGet(url, config as never)
   }) as typeof api.get)
 })
@@ -426,4 +431,145 @@ describe('portal_view (XC-004, PC-6)', () => {
     expect(views().map(e => e.actor)).toEqual([{ kind: 'system', sessionId: 'ro-session' }])
     expect(telemetryEventV0Schema.safeParse(views()[0]).success).toBe(true)
   })
+})
+
+describe('Resources shelf (story 15 mount; PRT-022, D2-007)', () => {
+  const [FIRST] = MOCK_PORTAL_RESOURCES
+  if (FIRST === undefined) throw new Error('fixtures changed')
+
+  function withResources(hasResources: boolean) {
+    const dto = portalForChannels(['social', 'news', 'press', 'weather'])
+    portalAnswer = () => answer({ ...dto, hasResources })
+  }
+
+  beforeEach(() => withResources(true))
+
+  const entryLinks = () => within(content()).queryAllByRole('link', { name: 'Exercise materials' })
+  const shelfHeading = (name = 'Exercise materials') =>
+    screen.findByRole('heading', { level: 1, name })
+
+  /** The shelf is out of fiction: none of the portal's costume, all of the shell's frame. */
+  function expectOutOfFiction() {
+    const shelf = screen.getByTestId('resources-shelf')
+    expect(content()).toContainElement(shelf)
+    expect(shelf.closest('[data-skin-scope]')).toBeNull()
+    expect(content().querySelector('[data-skin-scope]')).toBeNull()
+    expect(screen.queryByTestId('portal-masthead')).toBeNull()
+    expect(screen.queryByTestId('portal-world-state')).toBeNull()
+    expect(screen.queryByTestId('portal-layout-grid')).toBeNull()
+    expect(screen.getByTestId('pulse-compliance-chrome-top')).toBeInTheDocument()
+    expect(screen.getByTestId('pulse-compliance-chrome-bottom')).toBeInTheDocument()
+    expect(screen.getAllByTestId('pulse-alert-bar')).toHaveLength(1)
+  }
+
+  it('with resources: a hairline link under the modules and a footer link', async () => {
+    mount('/portal')
+    await h1()
+    expect(entryLinks().map(a => a.getAttribute('href')))
+      .toEqual(['/portal/resources', '/portal/resources'])
+    const main = within(content()).getByRole('main')
+    const grid = within(main).getByTestId('portal-layout-grid')
+    const [hairline, footerLink] = entryLinks() as [HTMLElement, HTMLElement]
+    expect(main).toContainElement(hairline)
+    expect(grid).not.toContainElement(hairline)
+    expect(grid.compareDocumentPosition(hairline)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    const footer = footerLink.closest('footer')
+    expect(footer).not.toBeNull()
+    expect(main).not.toContainElement(footer)
+    expect(screen.getByTestId('portal-world-state')).toContainElement(footer)
+    expect(await seriousAxeViolations(content())).toEqual([])
+    expect(resourceRequests).toHaveLength(0)
+  })
+
+  it('without resources: neither link and no empty footer', async () => {
+    withResources(false)
+    mount('/portal')
+    await h1()
+    expect(entryLinks()).toHaveLength(0)
+    expect(content().querySelector('a[href^="/portal/resources"]')).toBeNull()
+    expect(content().querySelector('footer')).toBeNull()
+  })
+
+  it.each([0, 1])('following entry link %i opens the shelf: focus, title, no costume', async index => {
+    const user = userEvent.setup()
+    mount('/portal')
+    await h1()
+    await user.click(entryLinks()[index] as HTMLElement)
+    const heading = await shelfHeading()
+    expect(location()).toBe('/portal/resources')
+    await waitFor(() => expect(heading).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe('Exercise materials'))
+    expectOutOfFiction()
+    expect(within(strip()).queryByRole('link', { name: /materials/i, hidden: true })).toBeNull()
+  })
+
+  it('goes shelf > resource > shelf > portal, moving focus and title each time', async () => {
+    const user = userEvent.setup()
+    mount('/portal')
+    await h1()
+    await user.click(entryLinks()[0] as HTMLElement)
+    await shelfHeading()
+
+    await user.click(screen.getByRole('link', { name: FIRST.title }))
+    const opened = await shelfHeading(FIRST.title)
+    expect(location()).toBe(`/portal/resources/${FIRST.id}`)
+    await waitFor(() => expect(opened).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe(`${FIRST.title} - Exercise materials`))
+
+    await user.click(screen.getByRole('link', { name: 'All materials' }))
+    const list = await shelfHeading()
+    await waitFor(() => expect(list).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe('Exercise materials'))
+
+    await user.click(screen.getByRole('link', { name: 'Back to the news page' }))
+    const home = await h1()
+    await waitFor(() => expect(home).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe('Fairhaven Today'))
+
+    act(() => go('/news'))
+    await screen.findByTestId('channel-news')
+    await waitFor(() => expect(document.title).toBe('Riverbend Daily'))
+  })
+
+  it('a cold deep load of the shelf: no portal read, no portal_view', async () => {
+    mount('/portal/resources')
+    const heading = await shelfHeading()
+    await waitFor(() => expect(heading).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe('Exercise materials'))
+    expect(location()).toBe('/portal/resources')
+    expectOutOfFiction()
+    expect(await seriousAxeViolations(content())).toEqual([])
+    expect(resourceRequests).toContain('/portal/resources')
+    expect(portalRequests).toHaveLength(0)
+    expect(views()).toHaveLength(0)
+  })
+
+  it('a cold deep load of one resource opens it', async () => {
+    mount(`/portal/resources/${FIRST.id}`)
+    const heading = await shelfHeading(FIRST.title)
+    await waitFor(() => expect(heading).toHaveFocus())
+    expect(resourceRequests).toContain(`/portal/resources/${FIRST.id}`)
+    expectOutOfFiction()
+  })
+
+  it.each(['/portal/nope', '/portal/resourcesx', '/portal/nope/resources'])(
+    '%s is still ChannelNotFound',
+    async path => {
+      mount(path)
+      expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+      expect(screen.queryByTestId('resources-shelf')).toBeNull()
+      expect(resourceRequests).toHaveLength(0)
+    },
+  )
+
+  it.each(['/portal/resources', `/portal/resources/${FIRST.id}`])(
+    'with the portal disabled, %s is not found and nothing is read',
+    async path => {
+      enable('social')
+      mount(path)
+      expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+      expect(screen.queryByTestId('resources-shelf')).toBeNull()
+      expect(resourceRequests).toHaveLength(0)
+    },
+  )
 })

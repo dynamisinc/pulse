@@ -8,10 +8,10 @@
 PRT-022: an optional area for exercise-supplied non-fiction materials (quick-start guide, ground rules), "the one sanctioned immersion-adjacent surface, kept visually separate from fictional content". D2-007: it drops the news costume (system-ui, exercise-green framing, "EXERCISE MATERIALS" badge); the entry is a quiet hairline link plus a footer link, never a module competing with the news. It is the one place the fourth wall officially thins.
 
 ## Acceptance Criteria
-- [ ] **Entry points.** Given `hasResources: true`, then the portal shows a quiet hairline link and a footer link to `/portal/resources`; given `false` (no visible resources) or the portal disabled, then neither link renders and the route is `ChannelNotFound`.
-  - *Evidence:* Component level: `resources/resources.test.tsx` "entry points" (link with/without resources, empty shelf and bare 404 are `ChannelNotFound`). Placing both links on the portal is story 17 (end-to-end in 23), so this stays open until then.
-- [ ] **Separate look (D2-007).** Given the shelf page, then it renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge, **outside** the portal skin scope (no masthead, no module styling), so it can never be mistaken for in-fiction content; it imports no COBRA and no default MUI look.
-  - *Evidence:* `resources/resources.test.tsx` "separate look" (badge, no banner, import/static scan, system-ui). Rendering outside the portal skin depends on the story 17 mount; the box stays open until then.
+- [x] **Entry points.** Given `hasResources: true`, then the portal shows a quiet hairline link and a footer link to `/portal/resources`; given `false` (no visible resources) or the portal disabled, then neither link renders and the route is `ChannelNotFound`.
+  - *Evidence:* Component level: `resources/resources.test.tsx` "entry points" (link with/without resources, empty shelf and bare 404 are `ChannelNotFound`). On the portal (story 17 mount): `PortalChannel.mount.test.tsx` "Resources shelf" (both links with resources, neither link nor an empty footer without, disabled portal is `ChannelNotFound`). End-to-end against the live API is story 23.
+- [x] **Separate look (D2-007).** Given the shelf page, then it renders in system-ui with exercise-green framing and an "EXERCISE MATERIALS" badge, **outside** the portal skin scope (no masthead, no module styling), so it can never be mistaken for in-fiction content; it imports no COBRA and no default MUI look.
+  - *Evidence:* `resources/resources.test.tsx` "separate look" (badge, no banner, import/static scan, system-ui). Outside the skin scope, masthead and world-state frame on the real router: `PortalChannel.mount.test.tsx` "Resources shelf".
 - [x] **Content.** Given `GET /api/portal/resources`, then it lists resources in order with title and summary; a resource opens in place (or a sub-route) with its sanitized body through `SanitizedBody` and an optional image with authored `alt`; a hidden or unknown id shows participant-world not-found.
   - *Evidence:* `resources/resources.test.tsx` "content" (order, title/summary, sub-route, `SanitizedBody`, image alt, hidden/unknown/malformed not-found, fail-closed guards, no cached copy before a fresh read, absolute signed media URLs), "freshness" (a hidden resource goes, within the app's 60 s `staleTime`, when the tab becomes visible again or the connection returns) and "offline". The "image with authored `alt`" clause: Tom 2026-12-22: title-as-alt accepted for January.
 - [x] **No platform time (COR-053 boundary, C-4).** Given the page, then the platform renders no date or time of its own; any real-world times are only inside the planner's authored body text.
@@ -20,8 +20,8 @@ PRT-022: an optional area for exercise-supplied non-fiction materials (quick-sta
   - *Evidence:* `resources/resources.test.tsx` "content security" (script, event handlers, iframe, https / protocol-relative / mailto / tel / javascript links).
 - [x] **Telemetry.** Given a resource is opened, then one `resource_view` is emitted (PC-6) per session per resource.
   - *Evidence:* `resources/resources.test.tsx` "telemetry: resource_view" (once per session + resource; list views emit nothing; shared view-only is session-level).
-- [ ] **Compliance chrome and nav.** Given the shelf, then the shell's compliance chrome and alert bar still frame it (PRT-021) and the shelf is **not** a channel in the nav (it is reached from the portal only).
-  - *Evidence:* Partly: the folder registers no channel and renders no chrome of its own (static scan). That the shell chrome and alert bar frame the route is end-to-end only (story 23), after the story 17 mount.
+- [x] **Compliance chrome and nav.** Given the shelf, then the shell's compliance chrome and alert bar still frame it (PRT-021) and the shelf is **not** a channel in the nav (it is reached from the portal only).
+  - *Evidence:* The folder registers no channel and renders no chrome of its own (static scan). Through the real router and shell, `PortalChannel.mount.test.tsx` "Resources shelf" finds both compliance banners and the one alert bar around the shelf, and no shelf entry in the nav. A real browser pass is story 23.
 - [ ] **Mobile and a11y.** Given 320 px, then one column, 16 px minimum body, targets ≥ 44 px, correct heading order, axe clean; the badge is text, not color.
   - *Evidence:* `resources/resources.test.tsx` "mobile and accessibility" (axe, h1 focus, one heading level; 16 px / 44 px / one column pinned from the stylesheet). Real 320 px layout is end-to-end only (story 23); jsdom does no layout.
 
@@ -35,7 +35,7 @@ Files: `features/portal/resources/**`. Reuse `SanitizedBody` (F14), `ChannelNotF
 02, 04 (route; fixtures until live), F14. Can run with 09-14, 16.
 
 ## Build notes
-- `features/portal/resources/`: `ResourcesPage` (mount at `resources/*`; index + `:resourceId`), `ResourcesLink` (`placement="hairline" | "footer"`), `useResources` / `useResource`. Mount steps are in its README.
+- `features/portal/resources/`: `ResourcesPage` (mount at `resources/*`; index + `:resourceId`), `ResourcesLink` (`placement="hairline" | "footer"`), `useResources` / `useResource`. Story 17 mounted it (`PortalChannel.tsx`); see its README.
 - A resource opens on a sub-route (`/portal/resources/{id}`), not in place.
 - The shelf unwraps every non-in-sim link before `SanitizedBody`, which by itself keeps https / mailto / tel.
 - A staff session gets hidden rows from the same routes (story 04); the shelf drops them.
