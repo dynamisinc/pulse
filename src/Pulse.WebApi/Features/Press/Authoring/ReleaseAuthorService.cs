@@ -45,6 +45,16 @@ using Pulse.WebApi.Features.Press.Outlets;
 /// its own <c>edit</c> revision (the evaluator's "attach" instant).
 /// </para>
 /// <para>
+/// <b>The attachment as a media row (press defect D-15-1).</b> The PDF is stored twice, kept in step on every write
+/// (create, autosave, revise, detach): as <c>payload.document { mediaId }</c> (name and size, the release's own record) and
+/// as one funnel <see cref="ContentItemMedia"/> row with role <c>attachment</c>, after the images. The row is what the
+/// participant permalink's <c>media[]</c> projects, signed like every image, so a reader of a PUBLISHED release gets an
+/// expiring attachment-disposition download URL; a draft or scheduled release is never on the participant read path, and
+/// a retraction is a tombstone with no media. A document is sent as a row only when the funnel will accept it (the caller's
+/// own upload, or already a row on the release); a release written before this rule, whose document another org-mate
+/// uploaded, keeps it in the payload alone until its uploader saves it or it is re-attached.
+/// </para>
+/// <para>
 /// <b>XC-002.</b> The <see cref="ReleaseAuthorDto"/> is built field by field from the funnel's staff view; no staff field
 /// (origin, inject id, featured rank, background, wall clock, acting human) is copied, and the last editor is a display name.
 /// </para>
@@ -420,7 +430,8 @@ public sealed partial class ReleaseAuthorService
             return imageRefusal;
         }
 
-        var document = await ResolveDocumentAsync(humanId, request.DocumentMediaId, current: null, cancellationToken);
+        var document = await ResolveDocumentAsync(
+            humanId, request.DocumentMediaId, current: null, attachedRows: [], cancellationToken);
         if (document.NotFound)
         {
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
@@ -444,7 +455,7 @@ public sealed partial class ReleaseAuthorService
             request.Headline ?? string.Empty,
             ReleaseDek.Derive(request.Headline, sanitized, org.Name),
             body,
-            images.Media!,
+            WithAttachment(images.Media!, document),
             Payload(personaId, inputPath, contact, request.Dateline, document.MediaId, boilerplate: null, crossPost: null));
         var caller = Caller(humanId);
 
@@ -459,6 +470,7 @@ public sealed partial class ReleaseAuthorService
         // The draft first WITHOUT its document, so the attach below is an explicit edit revision (FU-9).
         var withoutDocument = fields with
         {
+            Media = images.Media!,
             Payload = Payload(
                 personaId, InputPathOf(sanitized, hasDocument: false), contact, request.Dateline, null, boilerplate: null, crossPost: null),
         };
@@ -624,7 +636,9 @@ public sealed partial class ReleaseAuthorService
             return ReleaseEditPreparation.Refuse(imageRefusal);
         }
 
-        var document = await ResolveDocumentAsync(humanId, request.DocumentMediaId, stored.DocumentMediaId, cancellationToken);
+        var attachedDocuments = await AttachedDocumentsAsync(item.Id, cancellationToken);
+        var document = await ResolveDocumentAsync(
+            humanId, request.DocumentMediaId, stored.DocumentMediaId, attachedDocuments, cancellationToken);
         if (document.NotFound)
         {
             return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
@@ -647,7 +661,7 @@ public sealed partial class ReleaseAuthorService
             request.Headline ?? string.Empty,
             dek,
             body,
-            images.Media!,
+            WithAttachment(images.Media!, document),
             Payload(
                 release.OrgPersonaId,
                 InputPathOf(sanitized, document.MediaId is not null),
@@ -863,6 +877,32 @@ public sealed partial class ReleaseAuthorService
             .ToDictionary(row => row.MediaAssetId, row => row.Alt);
     }
 
+    /// <summary>The document rows on the release now (asset ids of live <c>document</c> media rows).</summary>
+    private async Task<HashSet<Guid>> AttachedDocumentsAsync(Guid itemId, CancellationToken cancellationToken)
+    {
+        var ids = await _dbContext.ContentItemMedia
+            .AsNoTracking()
+            .Where(row => row.ContentItemId == itemId)
+            .Select(row => row.MediaAssetId)
+            .ToListAsync(cancellationToken);
+        var documents = await _dbContext.MediaAssets
+            .AsNoTracking()
+            .Where(asset => ids.Contains(asset.Id) && asset.Kind == MediaKinds.Document)
+            .Select(asset => asset.Id)
+            .ToListAsync(cancellationToken);
+        return documents.ToHashSet();
+    }
+
+    /// <summary>
+    /// The write's media rows: the images, then the document as one <c>attachment</c> row when it is attached AND the
+    /// funnel will take it as a row (see <see cref="ResolveDocumentAsync"/>). The participant permalink signs this row.
+    /// </summary>
+    private static IReadOnlyList<ContentMediaWriteRequest> WithAttachment(
+        IReadOnlyList<ContentMediaWriteRequest> images, DocumentResolution document) =>
+        document is { MediaId: { } mediaId, AsRow: true }
+            ? [.. images, new ContentMediaWriteRequest { MediaId = mediaId.ToString(), Role = ChannelVocabulary.MediaRoleAttachment }]
+            : images;
+
     /// <summary>
     /// The write's images as funnel media rows: <c>images</c> first (a NEW image needs alt text and must be the human's own
     /// image upload in this exercise, else the one 404), then <c>imageMediaIds</c> (already attached only; they keep their
@@ -934,24 +974,21 @@ public sealed partial class ReleaseAuthorService
 
     /// <summary>
     /// The attachment: none, the release's CURRENT document (whoever uploaded it), or the human's own document upload in
-    /// this exercise. Anything else is the one 404.
+    /// this exercise. Anything else is the one 404. <see cref="DocumentResolution.AsRow"/> says whether it may also be
+    /// sent as the funnel's <c>attachment</c> media row: exactly the funnel's own participant rule (the caller's own upload,
+    /// or an id already a row on the release), so the row never makes the funnel refuse a save the payload alone allows.
     /// </summary>
     private async Task<DocumentResolution> ResolveDocumentAsync(
-        string humanId, string? requested, Guid? current, CancellationToken cancellationToken)
+        string humanId, string? requested, Guid? current, HashSet<Guid> attachedRows, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(requested))
         {
-            return new DocumentResolution(null, NotFound: false);
+            return new DocumentResolution(null, NotFound: false, AsRow: false);
         }
 
         if (!TryParseId(requested, out var mediaId))
         {
-            return new DocumentResolution(null, NotFound: true);
-        }
-
-        if (mediaId == current)
-        {
-            return new DocumentResolution(mediaId, NotFound: false);
+            return new DocumentResolution(null, NotFound: true, AsRow: false);
         }
 
         var own = await _dbContext.MediaAssets
@@ -959,7 +996,14 @@ public sealed partial class ReleaseAuthorService
             .AnyAsync(
                 asset => asset.Id == mediaId && asset.Kind == MediaKinds.Document && asset.UploadedByHumanId == humanId,
                 cancellationToken);
-        return own ? new DocumentResolution(mediaId, NotFound: false) : new DocumentResolution(null, NotFound: true);
+        if (mediaId == current)
+        {
+            return new DocumentResolution(mediaId, NotFound: false, AsRow: own || attachedRows.Contains(mediaId));
+        }
+
+        return own
+            ? new DocumentResolution(mediaId, NotFound: false, AsRow: true)
+            : new DocumentResolution(null, NotFound: true, AsRow: false);
     }
 
     /// <summary>A funnel refusal as the author result (a 409 carries the release as it is now, as the author sees it).</summary>
@@ -1161,7 +1205,11 @@ public sealed partial class ReleaseAuthorService
             new(null, ReleaseAuthorResult.Refused<ReleaseAuthorDto>(outcome, errors));
     }
 
-    private sealed record DocumentResolution(Guid? MediaId, bool NotFound);
+    /// <summary>The resolved attachment.</summary>
+    /// <param name="MediaId">The document, or null for none.</param>
+    /// <param name="NotFound">The one 404.</param>
+    /// <param name="AsRow">Whether the document is also written as the funnel's <c>attachment</c> media row.</param>
+    private sealed record DocumentResolution(Guid? MediaId, bool NotFound, bool AsRow);
 }
 
 /// <summary>The outcome of <see cref="ReleaseAuthorService.PrepareEditAsync"/>: the funnel write, or the refusal.</summary>

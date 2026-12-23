@@ -1,0 +1,253 @@
+namespace Pulse.WebApi.Tests.Features.Press.Publishing;
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Read;
+using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Authoring;
+using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Publishing;
+using Pulse.WebApi.Tests.Features.Channels.Publish;
+using Pulse.WebApi.Tests.Features.Press.Authoring;
+using Xunit;
+using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
+
+/// <summary>
+/// Press defect D-15-1 (found by story 15's conformance suite): the release's PDF is also the funnel's <c>attachment</c>
+/// media row, kept in step with <c>payload.document</c> through create, autosave, revise and detach, so the participant
+/// permalink's <c>media[]</c> carries it (and signs it, like an image) once the release is PUBLISHED, and nothing before
+/// that or after a retraction. EF in-memory over the real funnel and the real <c>AddPress()</c>; the signed URL and the
+/// download headers are <see cref="ReleaseAttachmentEndpointsSqlTests"/>.
+/// </summary>
+public sealed class ReleaseAttachmentRowTests
+{
+    [Fact]
+    public async Task Create_WithADocument_WritesOneAttachmentRow_AfterTheImages_AndTheAuthorViewCarriesIt()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var image = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Image, Author, "shelter.jpg");
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author, "statement.pdf");
+
+        var created = await world.CreateAsync(request: Write(world.Org) with
+        {
+            Images = [new() { MediaId = image.ToString(), Alt = "Shelter entrance" }],
+            DocumentMediaId = pdf.ToString(),
+        });
+
+        (await LiveRowsAsync(world, created.Id)).Select(r => (r.MediaAssetId, r.Role)).Should().Equal(
+            [(image, ChannelVocabulary.MediaRoleInline), (pdf, ChannelVocabulary.MediaRoleAttachment)],
+            "the PDF is the release's attachment row, after its images");
+        created.Media.Select(m => (m.Id, m.Kind, m.Role)).Should().Equal(
+            (image.ToString(), MediaKinds.Image, ChannelVocabulary.MediaRoleInline),
+            (pdf.ToString(), MediaKinds.Document, ChannelVocabulary.MediaRoleAttachment));
+        created.Payload.Document!.MediaId.Should().Be(pdf.ToString(), "the payload keeps the document's own record");
+    }
+
+    [Fact]
+    public async Task APublishedRelease_ThePermalinkMediaCarriesTheDocument_ButADraftOrScheduledOneIsNotThere()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var draft = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+        var embargoed = await world.CreateAsync(request: Write(world.Org, headline: "Embargoed shelters") with { DocumentMediaId = pdf.ToString() });
+        (await ScheduleAsync(world, embargoed.Id, embargoed.Version)).Outcome.Should().Be(ReleasePublishOutcome.Ok);
+
+        // Draft and scheduled: the attachment row exists (IgnoreQueryFilters is not needed; it is live), yet the participant
+        // read path is the one 404 for both, so nothing about the PDF is reachable.
+        (await LiveRowsAsync(world, draft.Id)).Should().ContainSingle(r => r.MediaAssetId == pdf);
+        (await LiveRowsAsync(world, embargoed.Id)).Should().ContainSingle(r => r.MediaAssetId == pdf);
+        (await PermalinkAsync(world, draft.Id)).Outcome.Should().Be(ContentReadOutcome.NotFound, "a draft is never on the participant path");
+        (await PermalinkAsync(world, embargoed.Id)).Outcome.Should().Be(ContentReadOutcome.NotFound, "nor is an embargoed release");
+
+        (await PublishAsync(world, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Ok);
+
+        var page = (await PermalinkAsync(world, draft.Id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Media.Should().ContainSingle(m => m.Kind == MediaKinds.Document).Which.Should().BeEquivalentTo(
+            new { Id = pdf.ToString(), Role = ChannelVocabulary.MediaRoleAttachment, ContentType = "application/pdf" },
+            "AttachmentBlock reads the PDF's signed URL from the media entry matching payload.document.mediaId");
+        page.Payload["document"]!["mediaId"]!.GetValue<string>().Should().Be(pdf.ToString());
+    }
+
+    [Fact]
+    public async Task Autosave_DetachingOrSwappingTheDocument_KeepsTheAttachmentRowInStep()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var first = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author, "first.pdf");
+        var second = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author, "second.pdf");
+        var created = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = first.ToString() });
+
+        var swapped = await world.UpdateAsync(
+            Author, created.Id, Write(world.Org, version: created.Version) with { DocumentMediaId = second.ToString() });
+        swapped.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, string.Join("; ", swapped.Errors));
+        (await LiveRowsAsync(world, created.Id)).Select(r => r.MediaAssetId).Should().Equal([second], "the swap replaces the row");
+        swapped.Value!.Media.Should().ContainSingle().Which.Id.Should().Be(second.ToString());
+
+        var detached = await world.UpdateAsync(Author, created.Id, Write(world.Org, version: swapped.Value.Version));
+        detached.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, string.Join("; ", detached.Errors));
+        (await LiveRowsAsync(world, created.Id)).Should().BeEmpty("a missing documentMediaId detaches the row too");
+        detached.Value!.Media.Should().BeEmpty();
+        detached.Value.Payload.Document.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnOrgMate_KeepsTheAuthorsDocument_OnAnAutosave_AndItsRowStays()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var created = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+
+        var kept = await world.UpdateAsync(
+            OrgMate, created.Id, Write(world.Org, headline: "Shelters open", version: created.Version) with { DocumentMediaId = pdf.ToString() });
+
+        kept.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, string.Join("; ", kept.Errors));
+        (await LiveRowsAsync(world, created.Id)).Should().ContainSingle()
+            .Which.Should().Match<ContentItemMedia>(r => r.MediaAssetId == pdf && r.Role == ChannelVocabulary.MediaRoleAttachment);
+    }
+
+    [Fact]
+    public async Task AReleaseWrittenBeforeTheRowExisted_AnOrgMatesSaveIsNotRefused_AndTheUploadersSaveAddsTheRow()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var created = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+        using (var scope = world.Press.InA())
+        {
+            // The shape every release had before D-15-1: the document in the payload, no media row.
+            scope.Db.ContentItemMedia.RemoveRange(scope.Db.ContentItemMedia.Where(r => r.ContentItemId == Guid.Parse(created.Id)));
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var mates = await world.UpdateAsync(
+            OrgMate, created.Id, Write(world.Org, headline: "Shelters open", version: created.Version) with { DocumentMediaId = pdf.ToString() });
+
+        mates.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, "the funnel would refuse another human's unattached upload as a row");
+        mates.Value!.Payload.Document!.MediaId.Should().Be(pdf.ToString(), "the payload keeps the document");
+        (await LiveRowsAsync(world, created.Id)).Should().BeEmpty("the org-mate may not attach it as a new row");
+
+        var authors = await world.UpdateAsync(
+            Author, created.Id, Write(world.Org, headline: "Shelters open", version: mates.Value.Version) with { DocumentMediaId = pdf.ToString() });
+
+        authors.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, string.Join("; ", authors.Errors));
+        (await LiveRowsAsync(world, created.Id)).Should().ContainSingle(r => r.MediaAssetId == pdf, "the uploader's save attaches it");
+    }
+
+    [Fact]
+    public async Task Revise_SwappingThenDetachingTheDocument_IsWhatReadersGet()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var first = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author, "first.pdf");
+        var second = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author, "second.pdf");
+        var draft = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = first.ToString() });
+        var published = await PublishAsync(world, draft.Id, draft.Version);
+        published.Outcome.Should().Be(ReleasePublishOutcome.Ok);
+
+        var swapped = await ReviseAsync(
+            world, draft.Id, Write(world.Org, version: published.Value!.Release.Version) with { DocumentMediaId = second.ToString() });
+        swapped.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", swapped.Errors));
+        var page = (await PermalinkAsync(world, draft.Id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Media.Where(m => m.Kind == MediaKinds.Document).Select(m => m.Id).Should().Equal(
+            [second.ToString()], "the revised PDF replaces the old one for readers");
+
+        var detached = await ReviseAsync(world, draft.Id, Write(world.Org, version: swapped.Value!.Release.Version));
+        detached.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", detached.Errors));
+        page = (await PermalinkAsync(world, draft.Id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Media.Should().NotContain(m => m.Kind == MediaKinds.Document, "a detached PDF is gone for readers");
+        page.Payload["document"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ARetractedRelease_IsATombstone_WithNoMediaAtAll()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var draft = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+        (await PublishAsync(world, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        using (var scope = world.Press.InA())
+        {
+            (await scope.Funnel.RetractAsync(Guid.Parse(draft.Id), FunnelHarness.Controller)).Outcome
+                .Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        (await PermalinkAsync(world, draft.Id)).Value.Should().BeOfType<ChannelContentTombstoneDto>(
+            "a retraction is the XC-010 tombstone: identity and the retraction instant, never media or a download URL");
+    }
+
+    [Fact]
+    public async Task AnotherExercise_SeesNeitherTheRowNorThePermalink()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var draft = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+        (await PublishAsync(world, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        var (outletSlug, slug) = await SlugsAsync(world, draft.Id);
+
+        using var other = world.Press.In(world.Press.OtherExerciseId);
+        (await other.Db.ContentItemMedia.CountAsync(r => r.MediaAssetId == pdf)).Should().Be(0, "the row is exercise A's");
+        (await other.Db.ContentItemMedia.IgnoreQueryFilters().CountAsync(r => r.MediaAssetId == pdf))
+            .Should().Be(1, "so the zero is the filter closing the door");
+        (await other.Services.GetRequiredService<ContentReadService>().GetPermalinkAsync(ChannelVocabulary.Press, outletSlug, slug))
+            .Outcome.Should().Be(ContentReadOutcome.NotFound, "exercise B's reader never reaches exercise A's release");
+
+        using var unscoped = world.Press.In(null);
+        (await unscoped.Services.GetRequiredService<ContentReadService>().GetPermalinkAsync(ChannelVocabulary.Press, outletSlug, slug))
+            .Outcome.Should().Be(ContentReadOutcome.ScopeUnresolved, "an unresolved scope fails closed");
+    }
+
+    private static async Task<List<ContentItemMedia>> LiveRowsAsync(ReleaseAuthorWorld world, string id)
+    {
+        using var scope = world.Press.InA();
+        var itemId = Guid.Parse(id);
+        return await scope.Db.ContentItemMedia.AsNoTracking()
+            .Where(r => r.ContentItemId == itemId)
+            .OrderBy(r => r.SortOrder)
+            .ToListAsync();
+    }
+
+    private static async Task<(string OutletSlug, string Slug)> SlugsAsync(ReleaseAuthorWorld world, string id)
+    {
+        using var scope = world.Press.InA();
+        var item = await scope.Db.ContentItems.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(id));
+        var outlet = await scope.Db.Outlets.AsNoTracking().SingleAsync(o => o.Id == item.OutletId);
+        return (outlet.Slug, item.Slug);
+    }
+
+    private static async Task<ContentReadResult<object>> PermalinkAsync(ReleaseAuthorWorld world, string id)
+    {
+        var (outletSlug, slug) = await SlugsAsync(world, id);
+        using var scope = world.Press.InA();
+        return await scope.Services.GetRequiredService<ContentReadService>().GetPermalinkAsync(ChannelVocabulary.Press, outletSlug, slug);
+    }
+
+    private static ReleasePublishService Publisher(FunnelHarness.Scope scope) =>
+        scope.Services.GetRequiredService<ReleasePublishService>();
+
+    private static async Task<ReleasePublishResult<ReleaseActionResultDto>> PublishAsync(ReleaseAuthorWorld world, string id, int version)
+    {
+        using var scope = world.Press.InA();
+        return await Publisher(scope).PublishAsync(Author, Guid.Parse(id), new ReleasePublishRequest { Confirmed = true, Version = version });
+    }
+
+    private static async Task<ReleasePublishResult<ReleaseActionResultDto>> ScheduleAsync(ReleaseAuthorWorld world, string id, int version)
+    {
+        using var scope = world.Press.InA();
+        return await Publisher(scope).ScheduleAsync(Author, Guid.Parse(id), new ReleaseScheduleRequest
+        {
+            Confirmed = true,
+            Version = version,
+            ScenarioTime = "2099-01-01T00:00:00Z",
+        });
+    }
+
+    private static async Task<ReleasePublishResult<ReleaseActionResultDto>> ReviseAsync(
+        ReleaseAuthorWorld world, string id, ReleaseWriteRequest fields)
+    {
+        using var scope = world.Press.InA();
+        return await Publisher(scope).ReviseAsync(Author, Guid.Parse(id), new ReleaseReviseRequest { Fields = fields });
+    }
+}

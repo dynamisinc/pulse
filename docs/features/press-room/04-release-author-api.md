@@ -241,3 +241,22 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
 - **Story 15:** the list goes through `ListOrgsAsync`, which needs a live newsroom, while get/put/delete go through
   `CanReleaseAsync`, which checks the grant only. They differ when a newsroom is disabled or not yet provisioned (for example
   while the world is paused): the release is reachable by id but absent from the list.
+
+**Defect fold D-15-1 (12/23, found by story 15's conformance suite).** A citizen could not download a published release's
+PDF: the document lived only in `payload.document { mediaId }`, so the permalink's `media[]` had no entry and no signed URL
+(story 09's `AttachmentBlock` showed "PDF not available"). `ReleaseAuthorService` now also writes the document as one funnel
+`ContentItemMedia` row (role `attachment`, after the images) on create, autosave and revise, and drops it on detach, so the
+participant projector signs it like an image. No funnel, contract or migration change: the release kind already allowed
+`document` media, the wire types already carry `kind: 'document'` / `role: 'attachment'`, and the participant read path
+already serves only published items (a retraction is a tombstone with no media). The author view's `media[]` now carries the
+document too (the composer reads only `kind: 'image'`), which also covers org-mates downloading each other's attachment.
+A document is sent as a row only when the funnel's own-uploads rule admits it (the caller's upload, or already a row); a
+release written before this fold, whose PDF another org-mate uploaded, keeps it in the payload alone until its uploader saves
+or re-attaches it (no backfill). Staff-written releases (story 13's console editor) still store the document in the payload
+only; see the open item below.
+- `ReleaseAttachmentRowTests` (in-memory): create/autosave swap and detach/org-mate keep/legacy row/revise/retract/cross-exercise.
+- `ReleaseAttachmentEndpointsSqlTests` (real `Program`, SQL): `ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment`,
+  `ADraftOrScheduledRelease_ExposesNothing_ToACitizen_OrAnotherOrgsPio`, `AnotherExercise_AndAnotherOrganization_GetTheBare404_ForThePublishedRelease`,
+  `RevisingThenDetachingThePdf_IsWhatACitizenGets`, `ARetractedRelease_IsATombstone_WithNoDownload`.
+- **Open:** a release written by staff through `/api/staff/content` with a `payload.document` and no `attachment` media entry
+  has the same gap; story 13's editor should send the document in `media[]` as well (frontend), or the funnel should derive it.
