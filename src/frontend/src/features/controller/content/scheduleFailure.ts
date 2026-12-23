@@ -9,8 +9,9 @@
  *   "Scheduled publish for 2026-12-02T18:00:00Z was refused: <reason>"
  *
  * so the time it was due is only in that prefix
- * (`ContentPublishService.RecordScheduleFailureAsync`, whose exact text is pinned by `ContentScheduleRunnerTests`). If the prefix is ever missing the
- * notice still shows, without the time.
+ * (`ContentPublishService.RecordScheduleFailureAsync`, whose exact text is pinned by
+ * `ContentScheduleRunnerTests`). If the prefix is ever missing the notice still shows, without
+ * the time.
  *
  * The reason is either a sentence written for staff (a publish gate, e.g. a deleted weather zone),
  * which is shown as it is, or a validator message with field paths and codes
