@@ -18,11 +18,14 @@ import { FakeConnection, makeWrapper, manualFrames } from '@/features/channels/d
 import type { FrameScheduler } from '@/features/channels/data/useChannelStream'
 import {
   WEATHER_SITE_FIXTURE,
+  WEATHER_SUMMARY_FIXTURE,
   WEATHER_SITE_WARNING_PRODUCT,
   type WeatherSiteDto,
 } from '../contract'
 import { RECHECK_DEADLINE_MS } from '@/features/channels/data/readConfirmation'
-import { STATUS_RETRY_DELAYS_MS, useWeatherProductStatus } from './useWeatherProductStatus'
+import { RECHECK_RETRY_DELAYS_MS } from '@/features/channels/data/useRecheckRecovery'
+import { useWeatherProductStatus } from './useWeatherProductStatus'
+import { useWeatherSummary } from './useWeatherSummary'
 import { useWeatherSiteLive, type UseWeatherSiteLiveResult } from './useWeatherSiteLive'
 import { resetZoneMemory } from './weatherZoneMemory'
 
@@ -30,6 +33,22 @@ vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/Chicago' }),
   useOptionalExerciseContext: () => undefined,
 }))
+
+/**
+ * `waitFor` that also works on the fake clock, which only moves when told: real time never leaks
+ * into it, so a loaded machine cannot fire a timer early.
+ */
+async function until(assertion: () => void, options?: { timeout: number }): Promise<void> {
+  if (!vi.isFakeTimers()) return waitFor(assertion, options)
+  for (let step = 0; step < 20; step += 1) {
+    try {
+      return assertion()
+    } catch {
+      await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    }
+  }
+  assertion()
+}
 
 beforeEach(() => resetZoneMemory())
 afterEach(() => {
@@ -84,7 +103,7 @@ async function gap<T extends Outcome>(useHook: (stream: Stream) => T) {
     log.push(result)
     return result
   }, { wrapper: made.Wrapper, reactStrictMode: true })
-  await waitFor(() => expect(hook.result.current.status).toBe('ready'))
+  await until(() => expect(hook.result.current.status).toBe('ready'))
   server.hold = true
   server.body = RETRACTED // the frame for this is lost in the gap
   return {
@@ -96,7 +115,7 @@ async function gap<T extends Outcome>(useHook: (stream: Stream) => T) {
       connection.setState(HubConnectionState.Reconnecting)
       connection.setState(HubConnectionState.Connected)
     }),
-    wait: (count: number) => waitFor(() => expect(held.length).toBe(count), PAST_WINDOW),
+    wait: (count: number) => until(() => expect(held.length).toBe(count), PAST_WINDOW),
     settle: (index: number) => act(async () => { held[index]?.resolve() }),
     fail: (index: number) => act(async () => { held[index]?.reject() }),
   }
@@ -123,7 +142,7 @@ describe.each(HOOKS)('$name after a stream gap', ({ useHook, failedStatus }) => 
     await w.reconnect()
     await w.wait(1)
     await w.fail(0)
-    await waitFor(() => expect(w.now().status).toBe(failedStatus))
+    await until(() => expect(w.now().status).toBe(failedStatus))
     return w
   }
 
@@ -140,7 +159,7 @@ describe.each(HOOKS)('$name after a stream gap', ({ useHook, failedStatus }) => 
     await w.wait(1)
     expect(shown([w.now()])).toContain(HEADLINE)
     await w.settle(0)
-    await waitFor(() => expect(shown([w.now()])).not.toContain(HEADLINE))
+    await until(() => expect(shown([w.now()])).not.toContain(HEADLINE))
     expect(w.log.slice(mark).every(r => r.status === 'ready' && r.site !== undefined)).toBe(true)
   })
 
@@ -152,7 +171,7 @@ describe.each(HOOKS)('$name after a stream gap', ({ useHook, failedStatus }) => 
     await w.wait(2)
     expect(w.now().status).toBe(failedStatus) // a background read never flaps to loading
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(shown(w.log.slice(mark))).not.toContain(HEADLINE)
   }, 10_000)
 })
@@ -163,12 +182,12 @@ describe('useWeatherSiteLive: retry() after a failed resync', () => {
     await w.reconnect()
     await w.wait(1)
     await w.fail(0)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     act(() => w.now().retry())
     await w.wait(2)
     expect(w.now().status).toBe('loading')
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(shown([w.now()])).not.toContain(HEADLINE)
   })
 })
@@ -176,7 +195,7 @@ describe('useWeatherSiteLive: retry() after a failed resync', () => {
 describe('useWeatherSiteLive: a hung resync read', () => {
   it('is error at the deadline; retry() aborts it and recovers', async () => {
     const w = await gap<UseWeatherSiteLiveResult>(stream => useWeatherSiteLive(NORTH, { stream }))
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     await w.reconnect()
     await w.wait(1)
     await pass(RECHECK_DEADLINE_MS + 100)
@@ -186,7 +205,7 @@ describe('useWeatherSiteLive: a hung resync read', () => {
     await w.wait(2)
     expect(w.held[0]?.signal?.aborted).toBe(true)
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(shown([w.now()])).not.toContain(HEADLINE)
   })
 })
@@ -196,11 +215,11 @@ describe('useWeatherProductStatus: automatic recovery', () => {
 
   it('retries with a growing wait that stops growing, and recovers', async () => {
     const w = await gap(useStatus)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     await w.reconnect()
     await w.wait(1)
     await w.fail(0)
-    const delays = [...STATUS_RETRY_DELAYS_MS, STATUS_RETRY_DELAYS_MS[3]]
+    const delays = [...RECHECK_RETRY_DELAYS_MS, RECHECK_RETRY_DELAYS_MS[3]]
     for (const [index, delay] of delays.entries()) {
       await pass(delay - 500)
       expect(w.held).toHaveLength(index + 1) // no tight loop
@@ -210,45 +229,45 @@ describe('useWeatherProductStatus: automatic recovery', () => {
       if (index < delays.length - 1) await w.fail(index + 1)
     }
     await w.settle(delays.length)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(shown([w.now()])).not.toContain(HEADLINE)
   }, 20_000)
 
   it('replaces a hung read from the deadline on, never a fresh one, until one answers', async () => {
     const w = await gap(useStatus)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     await w.reconnect()
     await w.wait(1)
     await pass(RECHECK_DEADLINE_MS + 100)
     expect(w.held).toHaveLength(1) // the backoff starts at the deadline
-    await pass(STATUS_RETRY_DELAYS_MS[0])
+    await pass(RECHECK_RETRY_DELAYS_MS[0])
     await w.wait(2)
     expect(w.held[0]?.signal?.aborted).toBe(true)
     // The replacement is fresh: the next ticks join it.
-    await pass(STATUS_RETRY_DELAYS_MS[1] + STATUS_RETRY_DELAYS_MS[2] - 6000)
+    await pass(RECHECK_RETRY_DELAYS_MS[1] + RECHECK_RETRY_DELAYS_MS[2] - 6000)
     expect(w.held).toHaveLength(2)
     expect(w.held[1]?.signal?.aborted).toBe(false)
     // It hangs too: once it is as old as the deadline, a later tick replaces it.
-    await pass(STATUS_RETRY_DELAYS_MS[3] + 6000)
+    await pass(RECHECK_RETRY_DELAYS_MS[3] + 6000)
     await w.wait(3)
     expect(w.held[1]?.signal?.aborted).toBe(true)
     expect(w.now().status).toBe('unavailable')
     await w.settle(2)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(shown([w.now()])).not.toContain(HEADLINE)
   }, 20_000)
 
   it('a deadline after a failure does not make the fresh backoff read look hung', async () => {
     const w = await gap(useStatus)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     await w.reconnect()
     await w.wait(1)
     await pass(RECHECK_DEADLINE_MS - 5000)
     await w.fail(0) // withheld by the failure, well before the deadline
-    await pass(STATUS_RETRY_DELAYS_MS[0] + 100)
+    await pass(RECHECK_RETRY_DELAYS_MS[0] + 100)
     await w.wait(2) // a held retry, started about 3 s before the deadline fires
     await pass(3000) // the deadline fires
-    await pass(STATUS_RETRY_DELAYS_MS[1] - 2400) // past the next tick: the read is about 5 s old
+    await pass(RECHECK_RETRY_DELAYS_MS[1] - 2400) // past the next tick: the read is about 5 s old
     expect(w.held).toHaveLength(2)
     expect(w.held[1]?.signal?.aborted).toBe(false)
   }, 20_000)
@@ -260,7 +279,7 @@ describe('useWeatherProductStatus: automatic recovery', () => {
     await w.wait(1)
     visibility.mockReturnValue('hidden')
     await w.fail(0)
-    await waitFor(() => expect(w.now().status).toBe('unavailable'))
+    await until(() => expect(w.now().status).toBe('unavailable'))
     visibility.mockReturnValue('visible')
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
     // Well inside the first 2 s backoff.
@@ -270,21 +289,21 @@ describe('useWeatherProductStatus: automatic recovery', () => {
   it('a hidden tab starts no automatic retry; a visible one does', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get')
     const w = await gap(useStatus)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     await w.reconnect()
     await w.wait(1)
     await w.fail(0)
     visibility.mockReturnValue('hidden')
-    await pass(STATUS_RETRY_DELAYS_MS[0] + STATUS_RETRY_DELAYS_MS[1] + 500)
+    await pass(RECHECK_RETRY_DELAYS_MS[0] + RECHECK_RETRY_DELAYS_MS[1] + 500)
     expect(w.held).toHaveLength(1)
     visibility.mockReturnValue('visible')
-    await pass(STATUS_RETRY_DELAYS_MS[2])
+    await pass(RECHECK_RETRY_DELAYS_MS[2])
     await w.wait(2)
   }, 20_000)
 
   it('a hung resync read is unavailable at the deadline, never loading', async () => {
     const w = await gap(useStatus)
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     const mark = w.log.length
     await w.reconnect()
     await pass(RECHECK_DEADLINE_MS + 100)
@@ -315,7 +334,7 @@ describe('useWeatherProductStatus: nothing to ask, then asked again', () => {
       reactStrictMode: true,
       initialProps: CANDIDATES as readonly string[] | undefined,
     })
-    await waitFor(() => expect(hook.result.current.status).toBe('ready'))
+    await until(() => expect(hook.result.current.status).toBe('ready'))
     hook.rerender(undefined) // the article is withheld: there are no zones to ask about
     expect(hook.result.current.status).toBe('unavailable')
     hang = true
@@ -323,7 +342,7 @@ describe('useWeatherProductStatus: nothing to ask, then asked again', () => {
     hook.rerender(CANDIDATES)
     expect(log.slice(mark).every(status => status === 'loading')).toBe(true)
     await act(async () => { release() })
-    await waitFor(() => expect(hook.result.current.status).toBe('ready'))
+    await until(() => expect(hook.result.current.status).toBe('ready'))
   })
 })
 
@@ -339,10 +358,49 @@ describe('useWeatherProductStatus: once settled, never loading again', () => {
       () => useWeatherProductStatus(CANDIDATES, { stream: { connection } }),
       { wrapper: made.Wrapper, reactStrictMode: true },
     )
-    await waitFor(() => expect(hook.result.current.status).toBe('unavailable'))
+    await until(() => expect(hook.result.current.status).toBe('unavailable'))
     hang = true
     act(() => { void made.client.invalidateQueries() })
-    await waitFor(() => expect(made.client.isFetching()).toBe(1))
+    await until(() => expect(made.client.isFetching()).toBe(1))
     expect(hook.result.current.status).toBe('unavailable')
+  })
+})
+
+describe('useWeatherSummary: a hung resync read', () => {
+  it('is withheld as error at the deadline, the hung read is replaced, and it recovers', async () => {
+    let hold = false
+    const held: { resolve: () => void; signal: AbortSignal | undefined }[] = []
+    const answer = { data: structuredClone(WEATHER_SUMMARY_FIXTURE), status: 200 } as AxiosResponse
+    vi.spyOn(api, 'get').mockImplementation((_url, config) => {
+      if (!hold) return Promise.resolve(answer)
+      return new Promise<AxiosResponse>(resolve => {
+        held.push({ resolve: () => resolve(answer), signal: config?.signal as AbortSignal })
+      })
+    })
+    const made = makeWrapper()
+    const connection = new FakeConnection()
+    const hook = renderHook(
+      () => useWeatherSummary(undefined, { stream: { connection } }),
+      { wrapper: made.Wrapper, reactStrictMode: true },
+    )
+    await until(() => expect(hook.result.current.status).toBe('ready'))
+    hold = true
+    vi.useFakeTimers()
+    await act(async () => {
+      connection.setState(HubConnectionState.Reconnecting)
+      connection.setState(HubConnectionState.Connected)
+    })
+    await pass(RECHECK_DEADLINE_MS - 1000)
+    expect(hook.result.current.status).toBe('ready')
+    await pass(1100)
+    expect(hook.result.current.status).toBe('error')
+    expect(hook.result.current.summary).toBeUndefined()
+    const hung = held.length
+    await pass(RECHECK_RETRY_DELAYS_MS[0])
+    expect(held).toHaveLength(hung + 1)
+    expect(held[hung - 1]?.signal?.aborted).toBe(true)
+    await act(async () => { held[hung]?.resolve() })
+    await until(() => expect(hook.result.current.status).toBe('ready'))
+    expect(hook.result.current.summary?.top?.headline).toBe(WEATHER_SUMMARY_FIXTURE.top?.headline)
   })
 })

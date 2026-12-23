@@ -107,7 +107,8 @@ const { confirmed, failed, recheck, recheckWithheld, recheckFailed, retryRead } 
 ```
 
 (`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
-`useWeatherSummary` already applies it: its `ready` is safe to render.
+`useWeatherSummary` already applies it, the stream-gap recheck included: its `ready` is safe to
+render. With no button on the tile, it also retries by itself (`useRecheckRecovery`).
 
 ## Widget (story 10)
 `widget/WeatherWidgetTile` over `hooks/useWeatherSummary`: the portal tile and kiosk face. The contract

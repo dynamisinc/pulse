@@ -22,12 +22,29 @@ import { toTombstone } from './streamMerge'
 import type { FrameScheduler } from './useChannelStream'
 import { RECHECK_DEADLINE_MS } from './readConfirmation'
 import { useContentItem, type UseContentItemResult } from './useContentItem'
+import { RECHECK_RETRY_DELAYS_MS } from './useRecheckRecovery'
 import { useContentList, type UseContentListResult } from './useContentList'
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
   return { ...actual, useExerciseContext: vi.fn() }
 })
+
+/**
+ * `waitFor` that also works on the fake clock, which only moves when told: real time never leaks
+ * into it, so a loaded machine cannot fire a timer early.
+ */
+async function until(assertion: () => void, options?: { timeout: number }): Promise<void> {
+  if (!vi.isFakeTimers()) return waitFor(assertion, options)
+  for (let step = 0; step < 20; step += 1) {
+    try {
+      return assertion()
+    } catch {
+      await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    }
+  }
+  assertion()
+}
 
 beforeEach(() => {
   ;(useExerciseContext as Mock).mockReturnValue({ exerciseId: 'ex-1', timeZone: 'America/Chicago' })
@@ -41,7 +58,7 @@ afterEach(() => {
 const PAST_WINDOW = { timeout: 4000 }
 
 /** Fake timers that still let `waitFor` run; `pass` moves the clock. */
-const fakeClock = () => vi.useFakeTimers({ shouldAdvanceTime: true })
+const fakeClock = () => vi.useFakeTimers()
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 interface Stream {
@@ -94,7 +111,7 @@ function world<T, A = undefined>(
       connection.emit(name, payload)
       frames.tick()
     }),
-    wait: (count: number) => waitFor(() => expect(held.length).toBe(count), PAST_WINDOW),
+    wait: (count: number) => until(() => expect(held.length).toBe(count), PAST_WINDOW),
     settle: (index: number) => act(async () => { held[index]?.resolve() }),
     fail: (index: number) => act(async () => { held[index]?.reject() }),
   }
@@ -111,7 +128,7 @@ describe('useContentList after a stream gap', () => {
     const b = row('B')
     const w = world(page(a, b), stream =>
       useContentList({ channelId: 'news', outletSlug: 'newsline-7' }, { stream }))
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     w.server.hold = true
     before?.(w)
     w.server.body = page(b)
@@ -129,7 +146,7 @@ describe('useContentList after a stream gap', () => {
     await world_.w.reconnect()
     await world_.w.wait(1)
     await world_.w.fail(0)
-    await waitFor(() => expect(world_.w.now().status).toBe('error'))
+    await until(() => expect(world_.w.now().status).toBe('error'))
     return world_
   }
 
@@ -143,7 +160,7 @@ describe('useContentList after a stream gap', () => {
     const mark = w.log.length
     act(() => { void w.now().refetch() })
     await w.wait(2)
-    await waitFor(() => expect(w.now().status).toBe('loading'))
+    await until(() => expect(w.now().status).toBe('loading'))
     expectWithheld(w.now(), 'loading')
     expect(w.log.slice(mark).every(r => r.items.length === 0)).toBe(true)
   })
@@ -154,7 +171,7 @@ describe('useContentList after a stream gap', () => {
     act(() => { void w.now().refetch() })
     await w.wait(2)
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(headlines(w.now())).toEqual(['Headline B'])
     expect(JSON.stringify(w.log.slice(mark).map(r => r.items))).not.toContain('Headline A')
   })
@@ -166,7 +183,7 @@ describe('useContentList after a stream gap', () => {
     await w.wait(1)
     expect(headlines(w.now())).toEqual(['Headline A', 'Headline B'])
     await w.settle(0)
-    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline B']))
+    await until(() => expect(headlines(w.now())).toEqual(['Headline B']))
     expect(w.log.slice(mark).every(r => r.status === 'ready' && r.items.length > 0)).toBe(true)
   })
 
@@ -179,7 +196,7 @@ describe('useContentList after a stream gap', () => {
     await w.wait(2)
     expect(w.now().status).toBe('ready')
     await w.fail(1)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     expectWithheld(w.now(), 'error')
   })
 
@@ -191,7 +208,7 @@ describe('useContentList after a stream gap', () => {
     await w.wait(2)
     expectWithheld(w.now(), 'error') // the new read is not the reader's: no flap to loading
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(headlines(w.now())).toEqual(['Headline B'])
     expect(JSON.stringify(w.log.slice(mark).map(r => r.items))).not.toContain('Headline A')
   }, 10_000)
@@ -200,7 +217,7 @@ describe('useContentList after a stream gap', () => {
     const { w } = await failedResync()
     await w.emit('ContentPublished', row('NEW'))
     // The merge writes the cache, which clears the query's own error flag.
-    await waitFor(() => expect(w.now().error).toBeNull())
+    await until(() => expect(w.now().error).toBeNull())
     expectWithheld(w.now(), 'error')
   })
 
@@ -209,11 +226,11 @@ describe('useContentList after a stream gap', () => {
     await w.reconnect()
     await w.wait(1)
     await w.settle(0)
-    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline B']))
+    await until(() => expect(headlines(w.now())).toEqual(['Headline B']))
     act(() => { void w.now().refetch() })
     await w.wait(2)
     await w.fail(1)
-    await waitFor(() => expect(w.now().error).not.toBeNull())
+    await until(() => expect(w.now().error).not.toBeNull())
     expect(w.now().status).toBe('ready')
     expect(headlines(w.now())).toEqual(['Headline B'])
   })
@@ -227,7 +244,7 @@ describe('useContentList after a stream gap', () => {
     expect(w.now().status).toBe('ready')
     await w.wait(2)
     await w.fail(1)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     expectWithheld(w.now(), 'error')
   }, 10_000)
 
@@ -252,7 +269,7 @@ describe('useContentList after a stream gap', () => {
     await pass(1100)
     expectWithheld(w.now(), 'error')
     await w.settle(0)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     expect(headlines(w.now())).toEqual(['Headline B'])
   })
 
@@ -287,7 +304,7 @@ describe('useContentList after a stream gap', () => {
     await act(async () => { await w.client.cancelQueries() })
     await w.wait(2)
     await w.settle(1)
-    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline B']))
+    await until(() => expect(headlines(w.now())).toEqual(['Headline B']))
   })
 
   it('a read begun before a retraction cannot bring the row back across a reconnect', async () => {
@@ -302,7 +319,7 @@ describe('useContentList after a stream gap', () => {
     await w.wait(2)
     expect(JSON.stringify(w.log.slice(mark).map(r => r.items))).not.toContain('Headline A')
     await w.settle(1)
-    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline C']))
+    await until(() => expect(headlines(w.now())).toEqual(['Headline C']))
   }, 10_000)
 
   it('a row restored during the gap shows once the verifying read lands', async () => {
@@ -313,7 +330,7 @@ describe('useContentList after a stream gap', () => {
     await w.wait(1)
     expect(headlines(w.now())).toEqual(['Headline B'])
     await w.settle(0)
-    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline A', 'Headline B']))
+    await until(() => expect(headlines(w.now())).toEqual(['Headline A', 'Headline B']))
   }, 10_000)
 })
 
@@ -336,7 +353,7 @@ describe.each([
 
   it('is error at the deadline; retry aborts the hung request and recovers', async () => {
     const w = world<Result>(body, useHook)
-    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+    await until(() => expect(w.now().status).toBe(shownStatus))
     w.server.hold = true
     fakeClock()
     await w.reconnect()
@@ -350,16 +367,33 @@ describe.each([
     expect(w.held[1]?.signal?.aborted).toBe(false)
     expect(w.now().status).toBe('loading')
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+    await until(() => expect(w.now().status).toBe(shownStatus))
+  })
+
+  it('comes back by itself after a failed resync, with no retry from the reader', async () => {
+    const w = world<Result>(body, useHook)
+    await until(() => expect(w.now().status).toBe(shownStatus))
+    w.server.hold = true
+    fakeClock()
+    await w.reconnect()
+    await w.wait(1)
+    await w.fail(0)
+    await until(() => expect(w.now().status).toBe('error'))
+    const mark = w.log.length
+    await pass(RECHECK_RETRY_DELAYS_MS[0])
+    await w.wait(2)
+    expect(w.log.slice(mark).every(r => r.status === 'error')).toBe(true)
+    await w.settle(1)
+    await until(() => expect(w.now().status).toBe(shownStatus))
   })
 
   it('a hung FIRST read (nothing cached) is replaced by retry, not joined', async () => {
     const w = world<Result>(body, (stream: Stream) => useHook(stream))
-    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+    await until(() => expect(w.now().status).toBe(shownStatus))
     w.server.hold = true
     await act(async () => { void w.client.resetQueries() })
     await w.wait(1)
-    await waitFor(() => expect(w.now().status).toBe('loading'))
+    await until(() => expect(w.now().status).toBe('loading'))
     fakeClock()
     await w.reconnect()
     await pass(RECHECK_DEADLINE_MS + 100)
@@ -369,7 +403,7 @@ describe.each([
     await w.wait(running + 1)
     expect(w.held[running - 1]?.signal?.aborted).toBe(true)
     await w.settle(running)
-    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+    await until(() => expect(w.now().status).toBe(shownStatus))
   })
 })
 
@@ -381,21 +415,21 @@ describe('useContentList: a key change drops the recheck', () => {
       (stream, outletSlug) => useContentList({ channelId: 'news', outletSlug }, { stream }),
       'newsline-7',
     )
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     w.server.hold = true
     await w.reconnect()
     await w.wait(1)
     await w.fail(0)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     w.server.hold = false
     w.hook.rerender('the-ledger')
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
     w.server.hold = true
     w.hook.rerender('newsline-7')
     expect(w.now().status).toBe('loading')
     await w.wait(2)
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('ready'))
+    await until(() => expect(w.now().status).toBe('ready'))
   })
 })
 
@@ -406,7 +440,7 @@ describe('useContentItem after a stream gap', () => {
   async function gap() {
     const w = world<UseContentItemResult>(ITEM, stream =>
       useContentItem('news', 'newsline-7', 'emergency-call-delays', { stream }))
-    await waitFor(() => expect(w.now().status).toBe('found'))
+    await until(() => expect(w.now().status).toBe('found'))
     w.server.hold = true
     w.server.body = TOMBSTONE
     await w.reconnect()
@@ -417,15 +451,15 @@ describe('useContentItem after a stream gap', () => {
   it('(f) a failed resync read withholds the article, through the retry', async () => {
     const w = await gap()
     await w.fail(0)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     expect(w.now().item).toBeUndefined()
     const mark = w.log.length
     act(() => { void w.now().refetch() })
     await w.wait(2)
-    await waitFor(() => expect(w.now().status).toBe('loading'))
+    await until(() => expect(w.now().status).toBe('loading'))
     expect(w.log.slice(mark).every(r => r.item === undefined)).toBe(true)
     await w.settle(1)
-    await waitFor(() => expect(w.now().status).toBe('tombstone'))
+    await until(() => expect(w.now().status).toBe('tombstone'))
   })
 
   it('(g) a successful resync read shows the tombstone, with no loading in between', async () => {
@@ -433,7 +467,7 @@ describe('useContentItem after a stream gap', () => {
     const mark = w.log.length
     expect(w.now().status).toBe('found')
     await w.settle(0)
-    await waitFor(() => expect(w.now().status).toBe('tombstone'))
+    await until(() => expect(w.now().status).toBe('tombstone'))
     expect(w.log.slice(mark).every(r => r.status === 'found' || r.status === 'tombstone'))
       .toBe(true)
   })
@@ -441,7 +475,7 @@ describe('useContentItem after a stream gap', () => {
   it('a read already in flight at reconnect does not satisfy the recheck', async () => {
     const w = world<UseContentItemResult>(ITEM, stream =>
       useContentItem('news', 'newsline-7', 'emergency-call-delays', { stream }))
-    await waitFor(() => expect(w.now().status).toBe('found'))
+    await until(() => expect(w.now().status).toBe('found'))
     w.server.hold = true
     act(() => { void w.now().refetch() })
     await w.wait(1)
@@ -450,14 +484,14 @@ describe('useContentItem after a stream gap', () => {
     await w.wait(2)
     expect(w.now().status).toBe('found')
     await w.fail(1)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     expect(w.now().item).toBeUndefined()
   })
 
   it('a second reconnect while withheld stays withheld, as error', async () => {
     const w = await gap()
     await w.fail(0)
-    await waitFor(() => expect(w.now().status).toBe('error'))
+    await until(() => expect(w.now().status).toBe('error'))
     const mark = w.log.length
     await w.reconnect()
     await w.wait(2)
@@ -467,7 +501,7 @@ describe('useContentItem after a stream gap', () => {
   it('a retraction heard before a reconnect holds until a later read verifies it', async () => {
     const w = world<UseContentItemResult>(ITEM, stream =>
       useContentItem('news', 'newsline-7', 'emergency-call-delays', { stream }))
-    await waitFor(() => expect(w.now().status).toBe('found'))
+    await until(() => expect(w.now().status).toBe('found'))
     w.server.hold = true
     // The server is behind the frame: reads still answer with the published article.
     await w.emit('ContentRetracted', retractedFrame(ITEM))
@@ -479,6 +513,6 @@ describe('useContentItem after a stream gap', () => {
     expect(w.now().status).toBe('tombstone')
     await w.settle(1)
     // A read begun after the reconnect says published: server truth wins (a restore).
-    await waitFor(() => expect(w.now().status).toBe('found'))
+    await until(() => expect(w.now().status).toBe('found'))
   }, 10_000)
 })

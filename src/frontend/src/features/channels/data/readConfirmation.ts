@@ -79,10 +79,11 @@
  * reader starts (`retryRead`) shows loading, and for at most `RECHECK_DEADLINE_MS`, so a hung
  * retry gives the retry button back. `retryRead` first CANCELS whatever is running (its request
  * is aborted): React Query's `cancelRefetch` alone would JOIN a hung first load, which has no
- * data. A page with no retry button calls `replaceHungRead` instead, on a backoff: it cancels
- * the running read only if that began before a deadline which is what withheld the page (not a
- * failure), or has itself run for the deadline, so a fresh read is joined, never cancelled. It
- * starts nothing in a hidden tab (the self-healing check below still can, once, at the deadline).
+ * data. Recovery without the reader is `useRecheckRecovery`: it calls `replaceHungRead`, which
+ * cancels the running read only if that began before a deadline which is what withheld the page
+ * (not a failure), or has itself run for the deadline, so a fresh read is joined, never cancelled.
+ * It starts nothing in a hidden tab (the self-healing check below still can, once, at the
+ * deadline).
  * RELEASE: a read begun after the latest recheck succeeds, OR any success newer than the last
  * failure (so a read that started after the failure but before a second reconnect releases; the
  * read that reconnect asked for withholds again if it fails). A read already running at the

@@ -33,7 +33,7 @@
  * read runs. If that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld
  * (`unavailable`) until a read succeeds: the page never keeps saying "in effect" for a warning
  * the alert bar has cleared. The page has no retry button for the status, so from that moment the
- * hook retries by itself, backing off (`STATUS_RETRY_DELAYS_MS`), and at once when a hidden tab
+ * hook retries by itself (`useRecheckRecovery`), backing off, and at once when a hidden tab
  * becomes visible; a hung request is cancelled and replaced. No automatic retry is started while
  * the tab is hidden (the read confirmation's self-heal may still start one read at the deadline).
  *
@@ -59,6 +59,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  useRecheckRecovery,
   type RefetchScheduler,
   type UseChannelStreamOptions,
 } from '@/features/channels/data'
@@ -67,9 +68,6 @@ import { fetchWeatherSite } from '../services/weatherSiteService'
 import { weatherReadKey, weatherSiteKey } from './weatherQueryKeys'
 
 export type WeatherProductStatusState = 'loading' | 'ready' | 'unavailable'
-
-/** The wait before each automatic retry after a failed resync read; the last one repeats. */
-export const STATUS_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000] as const
 
 export interface UseWeatherProductStatusOptions {
   /** Stream controls (`enabled`, injectable `connection` / `scheduleFrame`): tests. */
@@ -168,30 +166,9 @@ export function useWeatherProductStatus(
     }
   }, [enabled, schedule])
 
-  // Automatic recovery while withheld after a gap: on a timer, so a hung retry is retried too.
-  const { recheckFailed, recheckWithheld, replaceHungRead } = confirmation
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    if (!recheckWithheld) setAttempt(0)
-  }, [recheckWithheld])
-  useEffect(() => {
-    if (!recheckFailed) return undefined
-    const last = STATUS_RETRY_DELAYS_MS.length - 1
-    const timer = setTimeout(() => {
-      setAttempt(previous => previous + 1)
-      replaceHungRead()
-    }, STATUS_RETRY_DELAYS_MS[Math.min(attempt, last)])
-    return () => clearTimeout(timer)
-  }, [recheckFailed, attempt, replaceHungRead])
-  // A returning tab does not wait out the backoff.
-  useEffect(() => {
-    if (!recheckFailed) return undefined
-    const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'visible') replaceHungRead()
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
-  }, [recheckFailed, replaceHungRead])
+  // Automatic recovery while withheld after a gap: the status has no retry button.
+  useRecheckRecovery(confirmation)
+  const { recheckWithheld } = confirmation
 
   // The zone list whose status has settled once: after that, `loading` reads as `unavailable`.
   const [settledId, setSettledId] = useState<string | null>(null)

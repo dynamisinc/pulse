@@ -27,7 +27,8 @@
  *                       FAILS, or has not answered in `RECHECK_DEADLINE_MS`, they
  *                       are withheld (`error`; `loading` during the reader's
  *                       `refetch`, which cancels a hung read), because a story
- *                       retracted during the gap may still be cached. The local
+ *                       retracted during the gap may still be cached. It also
+ *                       retries by itself (`useRecheckRecovery`). The local
  *                       retraction memory is dropped (server truth wins) only
  *                       once a read begun after the reconnect has succeeded.
  *   BURST SAFETY (HIGH-1; see `cacheWrite.ts`). Revalidations from frames go
@@ -101,6 +102,7 @@ import {
   type ContentListPage,
 } from './streamMerge'
 import { stampRead, useReadConfirmation } from './readConfirmation'
+import { useRecheckRecovery } from './useRecheckRecovery'
 import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
 import { useExerciseBoundFrames } from './useExerciseBoundFrames'
 import { useNewItemTracker } from './useNewItemTracker'
@@ -213,9 +215,12 @@ export function useContentList(
   // meanwhile still write the cache, but nothing shows and the confirming read's result wins.
   // After a stream gap (`recheck`), a read that fails, or has not answered within
   // `RECHECK_DEADLINE_MS`, withholds them again.
+  const confirmation = useReadConfirmation({ queryClient, queryKey, enabled: true })
   const {
     confirmed, failed, recheck, recheckWithheld, recheckFailed, recheckVerified, retryRead,
-  } = useReadConfirmation({ queryClient, queryKey, enabled: true })
+  } = confirmation
+  // A portal module hides its error state, retry button and all: recover without the reader.
+  useRecheckRecovery(confirmation)
   // Server truth wins once verified: a restore made while disconnected must not stay hidden.
   if (recheckVerified !== 0 && retracted.releasable.size > 0) {
     setRetracted(previous => ({

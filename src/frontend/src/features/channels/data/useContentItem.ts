@@ -32,7 +32,8 @@
  *     article stays while that read runs; if it FAILS, or has not answered in
  *     `RECHECK_DEADLINE_MS`, it is withheld (`error`; `loading` during the
  *     reader's `refetch`, which cancels a hung read), because it may have been
- *     retracted during the gap. The local retraction is dropped (server truth
+ *     retracted during the gap. It also retries by itself
+ *     (`useRecheckRecovery`). The local retraction is dropped (server truth
  *     wins) only once a read begun after the reconnect has succeeded.
  *   - frames are bound to the exercise (a frame received before a switch is
  *     dropped) and `refetchOnMount: 'always'`: a re-opened article shows its
@@ -62,6 +63,7 @@ import { fetchContentItem, type ContentReadResult } from './contentApi'
 import { contentItemKey } from './queryKeys'
 import { retractContent, toTombstone } from './streamMerge'
 import { stampRead, useReadConfirmation } from './readConfirmation'
+import { useRecheckRecovery } from './useRecheckRecovery'
 import { useChannelStream, type UseChannelStreamOptions } from './useChannelStream'
 import { useExerciseBoundFrames } from './useExerciseBoundFrames'
 
@@ -145,15 +147,17 @@ export function useContentItem(
   // withholds the published item again. The only non-read writer to an item cache is the
   // tombstone below (published -> retracted), so the old count could not be fooled by a write; it
   // COULD be by a read begun before the baseline that landed after it, which the ledger fixes.
-  const {
-    confirmed: confirmedSinceMount, failed, recheck, recheckWithheld, recheckFailed,
-    recheckVerified, retryRead,
-  } = useReadConfirmation({
+  const confirmation = useReadConfirmation({
     queryClient,
     queryKey,
     enabled,
     needsRead: needsConfirmingRead,
   })
+  const {
+    confirmed: confirmedSinceMount, failed, recheck, recheckWithheld, recheckFailed,
+    recheckVerified, retryRead,
+  } = confirmation
+  useRecheckRecovery(confirmation)
   // Server truth wins once verified: a restore made while disconnected must not stay hidden.
   if (recheckVerified !== 0 && retraction.releasable === true) {
     setRetraction({ key: retraction.key, frame: null })

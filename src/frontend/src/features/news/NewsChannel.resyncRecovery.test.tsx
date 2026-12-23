@@ -64,3 +64,32 @@ describe.each([
     expect(screen.queryByRole('button', { name: /new stor/i })).toBeNull()
   })
 })
+
+describe('the outlet home: automatic retries after a failed resync', () => {
+  it('keeps the error and its retry button through them, then recovers', async () => {
+    const w = world({ lists: { 'newsline-7': rows } })
+    const calls = installWorld(w)
+    const reads = () => calls.filter(c => c.url === '/channels/news/content').length
+    const { connection, options } = newStream()
+    renderNews('/news/newsline-7', { options, strict: true })
+    await screen.findAllByText('Headline of story-b')
+    w.lists['newsline-7'] = 'error'
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await act(async () => {
+      connection.setState(HubConnectionState.Reconnecting)
+      connection.setState(HubConnectionState.Connected)
+    })
+    const retry = await screen.findByRole('button', { name: /try again/i })
+    for (const delay of [2_000, 5_000]) {
+      const before = reads()
+      await act(async () => { await vi.advanceTimersByTimeAsync(delay + 500) })
+      expect(reads()).toBeGreaterThan(before)
+      // The very same button: the page never left its error state.
+      expect(screen.getByRole('button', { name: /try again/i })).toBe(retry)
+    }
+    w.lists['newsline-7'] = rows
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_500) })
+    expect(await screen.findAllByText('Headline of story-a')).not.toHaveLength(0)
+    vi.useRealTimers()
+  }, 20_000)
+})
