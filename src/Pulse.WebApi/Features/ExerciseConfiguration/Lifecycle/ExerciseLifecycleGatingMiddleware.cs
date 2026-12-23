@@ -73,6 +73,9 @@ public static class ExerciseLifecycleGatedRoutes
         // participant-world read or write. Staff stay exempt; the staff press surfaces live elsewhere.
         "/api/press",
 
+        // exercise-portal 03/04: the participant portal (GET /api/portal, resources); staff config/shelf writes stay staff-exempt.
+        "/api/portal",
+
         // fix/noise-new-posts-clock: the server scenario clock read (scenario time only), gated like /api/personas.
         "/api/clock",
 

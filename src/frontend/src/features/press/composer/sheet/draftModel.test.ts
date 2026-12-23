@@ -79,6 +79,42 @@ describe('draftModel', () => {
     expect(changed).toEqual(['headline', 'body'])
   })
 
+  describe('images in the 409 comparison', () => {
+    const release = MOCK_RETURNED_RELEASE_AUTHOR
+    const base = fieldsFromRelease(release, MOCK_HARBOR_ORG)
+    const image = (mediaId: string, alt: string) => ({
+      mediaId, alt, url: `/mock-media/${mediaId}`, width: 1, height: 1,
+    })
+    const theirs = {
+      ...release,
+      media: [image('a', 'Map north'), image('b', '')].map(i => ({
+        id: i.mediaId, kind: 'image' as const, url: i.url, width: 1, height: 1, alt: i.alt,
+        role: 'inline' as const, posterUrl: null, contentType: 'image/jpeg', durationSec: null, caption: null,
+      })),
+    }
+    const differs = (...images: ReturnType<typeof image>[]) =>
+      describeChanges({ ...base, images }, theirs, MOCK_HARBOR_ORG)
+
+    it.each([
+      ['the server order', [image('a', 'Map north'), image('b', '')]],
+      ['another order', [image('b', ''), image('a', 'Map north')]],
+      ['tags and padding the server strips', [image('a', ' Map <b>north</b> '), image('b', '')]],
+      ['a cleared description', [image('a', ''), image('b', '')]],
+    ])('is no change: %s', (_name, images) => {
+      expect(differs(...images)).toEqual([])
+    })
+
+    it.each([
+      ['a rewritten description', [image('a', 'Map south'), image('b', '')]],
+      ['a description they lack', [image('a', 'Map north'), image('b', 'Shelter')]],
+      ['an image added', [image('a', 'Map north'), image('b', ''), image('c', '')]],
+      ['an image removed', [image('a', 'Map north')]],
+      ['an image swapped', [image('a', 'Map north'), image('c', '')]],
+    ])('is a change: %s', (_name, images) => {
+      expect(differs(...images)).toEqual(['images'])
+    })
+  })
+
   it('S-1: an explicit "no contact" survives a reload instead of coming back as the org default', () => {
     const cleared = { ...blankFields(MOCK_KESTREL_ORG), headline: 'H', contactOverride: NO_CONTACT }
     expect(toWriteRequest(cleared, MOCK_KESTREL_ORG, 0).contact).toBeNull()

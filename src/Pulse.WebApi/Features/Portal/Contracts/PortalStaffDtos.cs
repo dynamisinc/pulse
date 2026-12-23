@@ -40,6 +40,13 @@ public sealed record PortalConfigStaffDto
     [JsonPropertyName("logo")]
     public ContentMediaDto? Logo { get; init; }
 
+    /// <summary>
+    /// The STORED logo asset id, or null; set whether or not <see cref="Logo"/> could be signed, so a console that echoes
+    /// it back on the full-replace <c>PUT</c> never erases a logo whose signing failed. Additive (cold review, #769).
+    /// </summary>
+    [JsonPropertyName("logoMediaId")]
+    public string? LogoMediaId { get; init; }
+
     /// <summary>The layout (<see cref="PortalVocabulary.LayoutKeys"/>).</summary>
     [JsonPropertyName("layoutKey")]
     public required string LayoutKey { get; init; }
