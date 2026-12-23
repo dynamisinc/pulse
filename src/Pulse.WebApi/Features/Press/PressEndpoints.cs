@@ -60,6 +60,9 @@ public static class PressEndpoints
     /// <summary>The cross-post link card preview (story 05).</summary>
     public const string CrossPostPreviewRoute = "/api/press/releases/{id:guid}/crosspost-preview";
 
+    /// <summary>One earlier version of a release: the wording a visible revision replaced (story 11).</summary>
+    public const string RevisionRoute = "/api/press/releases/{id:guid}/revisions/{number:int}";
+
     /// <summary>
     /// The request-body ceiling of the JSON release create / autosave / revise (NFR-009), applied by endpoint routing to the
     /// server's body-size feature before the JSON is read; Kestrel answers 413 above it. Sized from the funnel's raw body
@@ -96,6 +99,10 @@ public static class PressEndpoints
         press.MapGet(OrgsRoute, ListOrgsAsync);
         press.MapGet(ReleasesRoute, ListAsync);
         press.MapGet(ReleaseRoute, GetAsync);
+
+        // Story 11: a read, so it stays open in a paused world like the author view, but it rides story 05's one author read
+        // bucket (press-write, the cross-post preview's), per account.
+        press.MapGet(RevisionRoute, GetRevisionAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
 
         var writes = press
             .MapGroup(string.Empty)
@@ -135,6 +142,16 @@ public static class PressEndpoints
         Guid id, HttpContext httpContext, [FromServices] ReleaseAuthorService service, CancellationToken cancellationToken) =>
         PressParticipantSession.HumanOf(httpContext) is { } humanId
             ? ToResult(await service.GetAsync(humanId, id, cancellationToken))
+            : Results.Unauthorized();
+
+    private static async Task<IResult> GetRevisionAsync(
+        Guid id,
+        int number,
+        HttpContext httpContext,
+        [FromServices] ReleaseAuthorService service,
+        CancellationToken cancellationToken) =>
+        PressParticipantSession.HumanOf(httpContext) is { } humanId
+            ? ToResult(await service.GetRevisionAsync(humanId, id, number, cancellationToken))
             : Results.Unauthorized();
 
     private static async Task<IResult> CreateAsync(

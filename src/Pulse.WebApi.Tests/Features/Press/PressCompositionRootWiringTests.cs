@@ -81,8 +81,27 @@ public sealed class PressCompositionRootWiringTests
                 "POST /api/press/releases/{id:guid}/unschedule",
                 "POST /api/press/releases/{id:guid}/revise",
                 "POST /api/press/releases/{id:guid}/crosspost-preview",
+                "GET /api/press/releases/{id:guid}/revisions/{number:int}",
             ],
-            "stories 04 and 05's routes are mapped exactly once, and there is no participant retract route (Q6)");
+            "stories 04, 05 and 11's routes are mapped exactly once, and there is no participant retract route (Q6)");
+    }
+
+    [Fact]
+    public void ProgramCs_TheRevisionRead_IsAPressRead_OnTheAuthorReadBucket()
+    {
+        // Story 11: an author read (open in a paused world, like GET /api/press/releases/{id}), rate-limited on press-write, the
+        // bucket of story 05's one author read (the cross-post preview); never on press-confirm, so it cannot 429 a publish.
+        using var factory = new WiringProbeFactory();
+
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Should().ContainSingle(e => e.RoutePattern.RawText == PressEndpoints.RevisionRoute).Subject;
+
+        endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().Equal("GET");
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()!.PolicyName
+            .Should().Be(PressWriteRateLimiterPolicy.PolicyName);
+        endpoint.Metadata.GetMetadata<Pulse.WebApi.Features.Identity.SharedAccess.ParticipantWritePauseMetadata>()
+            .Should().BeNull("a read stays open in a paused world, like the author view");
     }
 
     [Fact]
