@@ -358,7 +358,12 @@ public sealed partial class InjectQueueService
 
         var roster = await ReadRosterAsync(exerciseId, facts.OrganizationId, cancellationToken);
 
-        var assetIds = candidates.SelectMany(candidate => candidate.Media).Select(media => media.AssetId).Distinct().ToList();
+        // Attachments an update keeps are checked too, as an edit in the console would.
+        var keptAssetIds = candidates.Any(candidate => candidate.KeepExistingMedia)
+            ? existing.SelectMany(InjectTransitions.LiveChildren).SelectMany(post => post.Media).Select(media => Guid.Parse(media.MediaId))
+            : [];
+        var assetIds = candidates.SelectMany(candidate => candidate.Media).Select(media => media.AssetId)
+            .Concat(keptAssetIds).Distinct().ToList();
         var mediaKinds = assetIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await _dbContext.MediaAssets

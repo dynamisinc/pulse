@@ -201,7 +201,9 @@ public sealed class OrganizationScopeSweepTests
         // authenticated request re-checks that person's disabled / org-admin / password-changed state.
         // identity-auth-roles/27 (#835): +1 for StaffAssignmentService.CallerOrganizationIdAsync — the caller's OWN staff
         // row (by the session-carried id) behind GET / POST /api/staff/org-scope, the same provenance as the two sites above.
-        ["OwnIdentity"] = 5,
+        // #529: +1 for CadenceLinkMiddleware.FindAsync — whether the controller who made a Cadence key is still active, read
+        // through the one key row the caller's own secret matched (by its SHA-256), never by a request value.
+        ["OwnIdentity"] = 6,
 
         // identity-auth-roles/15: -1 — StaffAssignmentService's switch now reads the target exercise .InOrganization(...).
         // #858 review S-001: +1 for PersonSessionLock.TryLockForMintAsync — an existence probe for the minting id in

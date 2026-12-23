@@ -326,6 +326,24 @@ official statement. The reset output's `personasCastableClosed` is always 0 now;
 - **A restart turns swamped mode off.** After an app restart or deploy, swamped mode is off until the lead turns it on
   again.
 
+## Cadence connection (#529)
+
+Cadence can send its social media injects to an exercise's run sheet and fire them. It is **off** until this is set:
+
+| App setting | Meaning |
+|---|---|
+| `CadenceLink__Enabled` | `true` lets controllers make a Cadence key and lets Cadence use it. Default `false` |
+
+- **To connect:** a controller opens the run sheet, chooses **Connect Cadence**, makes a key and pastes it into the
+  exercise's settings in Cadence. The key is shown once; Pulse stores only its SHA-256.
+- **What a key can do:** send and fire injects in that one exercise. Its actions are recorded under the controller who made
+  it. It stops working if that person is disabled or is no longer a controller there, or when someone chooses
+  **Disconnect** or makes a new key.
+- **Setting it back to `false`** stops every key at once. The keys are kept and work again when it is turned back on.
+- **The Cadence server needs** `Pulse__BaseUrl` set to this API's address.
+- **Already imported from a spreadsheet?** Cadence identifies its injects by their permanent id, a spreadsheet by Inject #.
+  Delete the imported items before sending from Cadence, or each inject is on the run sheet twice.
+
 ## Trusted proxy (forwarded headers, #480)
 
 Behind App Service every request arrives from the platform front end, so without forwarded headers every

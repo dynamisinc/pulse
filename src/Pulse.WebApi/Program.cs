@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Pulse.Core.Core.Extensions;
 using Pulse.WebApi.Data.Extensions;
+using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
@@ -303,6 +304,7 @@ builder.Services.AddInjects();                  // #452 scripted-post queue + In
 builder.Services.AddPostExport();               // demo-feedback 02 GET /api/staff/exports/posts.xlsx
 builder.Services.AddExerciseReport();           // demo-feedback 29 GET /api/staff/exports/report
 builder.Services.AddInjectImport();             // demo-feedback 03 POST /api/injects/import
+builder.Services.AddCadenceLink(builder.Configuration); // #529 Cadence sends and fires injects (off unless CadenceLink__Enabled)
 builder.Services.AddPostPins();                 // demo-feedback 04 personal + exercise pins, GET /api/feed/pinned
 builder.Services.AddWhiteNoise();               // demo-feedback 05 noise pool + pacer, /api/staff/noise*
 
@@ -378,6 +380,11 @@ app.UseWhen(
 // exclusion. Getting this order wrong is a correctness break: session-before-host 403s all participants;
 // host-after-session inverts precedence (shows the wrong exercise) — keep it exactly here.
 app.UseSessionAuthentication();
+
+// #529: signs in Cadence's calls to /api/integrations/cadence by the exercise's key. AFTER session authentication, so the
+// key alone decides the exercise; BEFORE organization resolution, which reads the principal this sets, and before anything
+// builds the request's PulseDbContext.
+app.UseCadenceLink();
 
 // CUSTOMER-tenant resolution (exercise-isolation/11 + exercise-lifecycle-admin, COR-010) — the PRODUCTION
 // writer of IOrganizationContext, which nothing populated before this: the org-axis global query filter
@@ -579,6 +586,7 @@ app.MapPortal();               // exercise-portal 03: /api/portal, /api/portal/c
 app.MapPostExport();          // demo-feedback 02 GET /api/staff/exports/posts.xlsx (any assigned staff)
 app.MapExerciseReport();      // demo-feedback 29 GET /api/staff/exports/report (any assigned staff)
 app.MapInjectImport();        // demo-feedback 03 POST /api/injects/import (controller)
+app.MapCadenceLink();         // #529 /api/staff/cadence-link (controller); /api/integrations/cadence* (Cadence's key)
 app.MapPostPins();            // demo-feedback 04 GET /api/feed/pinned; PUT/DELETE /api/staff/posts/{id}/pin (controller)
 app.MapWhiteNoise();          // demo-feedback 05 GET /api/staff/noise (any staff); PUT noise + noise/pool (controller)
 
