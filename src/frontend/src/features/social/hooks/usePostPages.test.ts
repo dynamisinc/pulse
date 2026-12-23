@@ -129,6 +129,21 @@ describe('usePostPages', () => {
     expect(ids(result.current.pages)).toEqual([['e', 'd']])
   })
 
+  it('an older page asked for during a refresh that keeps pages can be asked for again', async () => {
+    const { fetchPage, call } = manualFetch()
+    const { result } = renderHook(() => usePostPages(fetchPage, 1))
+    await act(async () => call(0).resolve([post('b')]))
+    act(() => { void result.current.refresh(true) })
+    act(() => result.current.loadMore())
+    await act(async () => call(1).resolve([post('b')]))
+    await act(async () => call(2).resolve([post('a')]))
+    expect(result.current).toMatchObject({ loadingMore: false, hasMore: true, newestPages: 2 })
+
+    act(() => result.current.loadMore())
+    await act(async () => call(3).resolve([post('a')]))
+    expect(ids(result.current.pages)).toEqual([['b'], ['b'], ['a']])
+  })
+
   it('a failed refresh rejects and changes nothing', async () => {
     const { fetchPage, call } = manualFetch()
     const { result } = renderHook(() => usePostPages(fetchPage, 1))

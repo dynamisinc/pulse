@@ -188,8 +188,8 @@ export function SearchBox({
   const [showAll, setShowAll] = useState({ people: false, posts: false })
   // How many server pages Top ranks as one; later pages go below (`sortPages`).
   const [rankedPages, setRankedPages] = useState(1)
-  // "Load older results" was pressed with this many posts found, and none has been added yet.
-  const [seekingPast, setSeekingPast] = useState<number | null>(null)
+  // "Load older results" was pressed with these posts found, and the server has added none yet.
+  const [seekingPast, setSeekingPast] = useState<ReadonlySet<string> | null>(null)
   // Typing stays instant; matching up to 200 posts per keystroke runs at lower priority.
   const deferredQuery = useDeferredValue(query)
 
@@ -249,15 +249,15 @@ export function SearchBox({
 
   // The server starts from the newest match, so its first pages may only repeat loaded posts. One
   // press keeps going until it adds something, or there is nothing older.
-  const foundCount = results.posts.length
   const { loadingMore, loadMoreFailed, loadMore: loadMoreFromServer } = server
   useEffect(() => {
     if (seekingPast === null || loadingMore) return
-    if (foundCount > seekingPast || !hasMore || loadMoreFailed) setSeekingPast(null)
+    const added = serverPages.some(page => page.some(post => !seekingPast.has(post.id)))
+    if (added || !hasMore || loadMoreFailed) setSeekingPast(null)
     else loadMoreFromServer()
-    // `server.pages`: a page that adds nothing can land without `loadingMore` ever rendering true.
+    // `serverPages`: a page that adds nothing can land without `loadingMore` ever rendering true.
   }, [
-    seekingPast, loadingMore, loadMoreFailed, foundCount, hasMore, loadMoreFromServer, server.pages,
+    seekingPast, loadingMore, loadMoreFailed, hasMore, loadMoreFromServer, serverPages,
   ])
   const loading = postsLoading || peopleLoading
   const noResults = results.posts.length === 0 && results.people.length === 0
@@ -632,14 +632,14 @@ export function SearchBox({
             </p>
           )}
           <LoadOlder
-            key={asked}
+            key={wanted}
             // Loaded results come first: this appears once they are all shown.
             hasMore={hasMore && !loading && visiblePosts.length === results.posts.length}
             loading={loadingMore || seekingPast !== null}
             failed={loadMoreFailed}
             onLoad={() => {
               setShowAll(previous => ({ ...previous, posts: true }))
-              setSeekingPast(foundCount)
+              setSeekingPast(new Set(results.posts.map(post => post.id)))
               loadMoreFromServer()
             }}
             shown={visiblePosts.length}

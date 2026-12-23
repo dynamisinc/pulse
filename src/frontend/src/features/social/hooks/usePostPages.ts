@@ -25,6 +25,8 @@ export type FetchPostPage = (page: PostPageRequest) => Promise<Post[]>
 export interface UsePostPagesResult {
   /** Every page held, newest first, in the server's order. Empty until the first one lands. */
   readonly pages: readonly (readonly Post[])[]
+  /** How many of `pages`, from the front, came from first-page reads rather than `loadMore`. */
+  readonly newestPages: number
   /** True until the first page has settled. */
   readonly loading: boolean
   /** The first page's failure, or `undefined`. */
@@ -52,6 +54,7 @@ export interface RefreshedPage {
 interface State {
   readonly source: FetchPostPage | undefined
   readonly pages: readonly (readonly Post[])[]
+  readonly newestPages: number
   readonly settled: boolean
   readonly error: unknown
   readonly hasMore: boolean
@@ -59,7 +62,13 @@ interface State {
 }
 
 const EMPTY: State = {
-  source: undefined, pages: [], settled: false, error: undefined, hasMore: false, more: 'idle',
+  source: undefined,
+  pages: [],
+  newestPages: 0,
+  settled: false,
+  error: undefined,
+  hasMore: false,
+  more: 'idle',
 }
 
 /**
@@ -92,7 +101,13 @@ export function usePostPages(
     loadingMore.current = false
     const heldIds = new Set(heldPages.current.flat().map(post => post.id))
     if (keepOlder && page.some(post => heldIds.has(post.id))) {
-      setHeld(previous => ({ ...previous, pages: [page, ...previous.pages], error: undefined }))
+      setHeld(previous => ({
+        ...previous,
+        pages: [page, ...previous.pages],
+        newestPages: previous.newestPages + 1,
+        error: undefined,
+        more: 'idle', // an older page asked for during this read is void: it can be asked again
+      }))
       return { page, keptOlder: true }
     }
     const cursor = cursorAfter(page, pageSize)
@@ -100,6 +115,7 @@ export function usePostPages(
     setHeld({
       source: fetchPage,
       pages: [page],
+      newestPages: 1,
       settled: true,
       error: undefined,
       hasMore: cursor !== undefined,
@@ -154,6 +170,7 @@ export function usePostPages(
 
   return {
     pages: state.pages,
+    newestPages: state.newestPages,
     loading: !state.settled,
     error: state.error,
     hasMore: state.hasMore,

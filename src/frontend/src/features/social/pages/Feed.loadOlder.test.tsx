@@ -15,6 +15,8 @@ import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetr
 import { ShellContextProvider } from '@/features/participant-shell/mountContract'
 import type { Post } from '@/features/social'
 import { FEED_PAGE_SIZE } from '../hooks/useFeed'
+import { ownPostStore } from '../services/ownPostStore'
+import { toParticipantView } from '../services/postService'
 import { postStore } from '../services/postStore'
 import { removedPosts } from '../services/removedPosts'
 import { Feed } from './Feed'
@@ -73,6 +75,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   postStore.resetForTests()
   removedPosts.resetForTests()
+  ownPostStore.resetForTests()
   delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
 })
 
@@ -141,6 +144,22 @@ describe('Feed: load older posts', () => {
     act(() => { removedPosts.add(post(3).id) })
     expect(shownIds()).not.toContain(post(3).id)
     expect(shownIds()).toHaveLength(59)
+  })
+})
+
+describe('Feed: the viewer’s own older post', () => {
+  it('stays in its place in time when the feed is mounted again', async () => {
+    seed(1, 60)
+    const own = { ...post(5), id: `${PREFIX}own`, authorPersonaId: 'persona-dreyes_fh' }
+    postStore.appendPost(own)
+    ownPostStore.add(toParticipantView(own))
+    const user = userEvent.setup()
+    renderFeed()
+    await button()
+    expect(shownIds()).not.toContain(own.id)
+    await user.click(await button())
+    await waitFor(() => expect(shownIds()).toContain(own.id))
+    expect(shownIds().indexOf(own.id)).toBeGreaterThan(50)
   })
 })
 

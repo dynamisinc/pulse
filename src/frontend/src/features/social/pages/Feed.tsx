@@ -245,7 +245,7 @@ interface CatchUp extends RefreshedPage {
  * that arrived during the read may not, so it is not counted as below.
  */
 function isBelowPage(
-  post: ParticipantPostView,
+  post: Pick<ParticipantPostView, 'id' | 'scenarioTime'>,
   { page, keptOlder, known }: CatchUp,
 ): boolean {
   const oldest = page[page.length - 1]
@@ -565,18 +565,31 @@ export function Feed({
   // if a post made as another persona ever survived into this session.
   // Memoized so the rows keep their identity (NFR-002/SOC-071).
   const viewerPersonaId = session.personaId
+  // An own post made before this mount and older than the first page belongs further down, where
+  // "Load older posts" reaches it. One made since then stays on top, whatever the clock says.
+  const [ownAtMount] = useState<ReadonlySet<string>>(
+    () => new Set(ownPostStore.getAll().map(post => post.id)),
+  )
+  const reachesBackTo = hasMore || older.length > 0
+    ? posts[posts.length - 1]?.scenarioTime
+    : undefined
   const ownViews = useMemo(
     () => isFollowing || viewerPersonaId === undefined
       ? []
       : resolveLiveViews(
         ownPosts.filter(
           post => post.inReplyTo == null && post.authorPersonaId === viewerPersonaId
-            && !ownPostsBelow.has(post.id),
+            && !ownPostsBelow.has(post.id)
+            && !(reachesBackTo !== undefined && ownAtMount.has(post.id)
+              && Date.parse(post.scenarioTime) <= Date.parse(reachesBackTo)),
         ),
         personaById,
-        new Set(posts.map(post => post.id)),
+        new Set([...posts, ...older].map(post => post.id)),
       ),
-    [isFollowing, viewerPersonaId, ownPosts, ownPostsBelow, personaById, posts],
+    [
+      isFollowing, viewerPersonaId, ownPosts, ownPostsBelow, ownAtMount, reachesBackTo,
+      personaById, posts, older,
+    ],
   )
 
   // Ids already on screen (own + loaded-live + frozen baseline + older pages) — a loaded buffered
@@ -619,7 +632,7 @@ export function Feed({
     const waiting = loadBuffered().filter(post => !removedPosts.has(post.id))
     // After a catch-up, whatever the page holds or "Load older posts" will reach is not loaded
     // here too.
-    const isBelow = (post: ParticipantPostView) =>
+    const isBelow = (post: Pick<ParticipantPostView, 'id' | 'scenarioTime'>) =>
       catchUp !== undefined && isBelowPage(post, catchUp)
     const buffered = waiting.filter(post => !isBelow(post))
     if (catchUp !== undefined) {

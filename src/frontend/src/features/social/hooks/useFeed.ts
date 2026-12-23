@@ -174,13 +174,19 @@ export function useFeedWithCast(scope: FeedScope, cast: FeedCast): UseFeedResult
     [effectiveScope],
   )
   const {
-    pages, loading, error, hasMore, loadingMore, loadMoreFailed, loadMore, refresh,
+    pages, newestPages, loading, error, hasMore, loadingMore, loadMoreFailed, loadMore, refresh,
   } = usePostPages(fetchPage, FEED_PAGE_SIZE)
   const views = useAssembledPages(pages, personas)
-  const older = useMemo(() => views.slice(1).flat(), [views])
+  // After a catch-up that kept the old pages, the old first page stays part of `posts`: its rows
+  // stay in the same list, so they are not rebuilt and keep a like made since they were read.
+  const posts = useMemo(
+    () => (newestPages > 1 ? views.slice(0, newestPages).flat() : views[0] ?? NO_POSTS),
+    [views, newestPages],
+  )
+  const older = useMemo(() => views.slice(Math.max(newestPages, 1)).flat(), [views, newestPages])
 
   return {
-    posts: views[0] ?? NO_POSTS,
+    posts,
     older,
     loading: loading || personasLoading,
     error: error ?? personasError,
