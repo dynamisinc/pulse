@@ -19,8 +19,8 @@
  * compare the order, so it goes ahead if others have pinned or moved stories meanwhile.
  *
  * PARTIAL LIST. When the read was full (the server's page limit) a pin or reorder is refused, and
- * when rows were dropped as unreadable a reorder is refused: the server unfeatures anything a
- * reorder does not list.
+ * when rows were dropped as unreadable, or a featured row is one the board does not show, a reorder
+ * is refused: the server unfeatures anything a reorder does not list.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -76,6 +76,10 @@ export const UNREADABLE_MESSAGE =
 export const TOO_MANY_PINS_MESSAGE =
   `Nothing was changed. No more than ${MAX_FEATURED_REORDER} pinned stories can be reordered. `
   + 'Unpin some, then try again.'
+
+export const UNSHOWN_PIN_MESSAGE =
+  'Nothing was changed. A pinned story is not shown on this board, so reordering could unpin it.'
+export const BUSY_MESSAGE = 'Another change is still saving. Try again when it has finished.'
 
 /** A burst of publish / revise frames costs at most one re-read per this window. */
 export const BOARD_REFETCH_WINDOW_MS = 1000
@@ -171,12 +175,17 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
   const [notice, setNotice] = useState<BoardNotice | null>(null)
   const [busy, setBusy] = useState(false)
   const running = useRef(false)
+  /** Presses ignored since the running command started (the count re-announces each one). */
+  const [ignored, setIgnored] = useState(0)
 
   /** Runs one command; `work` returns the success words, or a refusal it decided itself. */
   const run = useCallback(async (
     work: () => Promise<{ readonly ok: boolean; readonly text: string }>,
   ): Promise<BoardCommandResult> => {
-    if (running.current) return { ok: false }
+    if (running.current) {
+      setIgnored(count => count + 1)
+      return { ok: false }
+    }
     running.current = true
     setBusy(true)
     let outcome: { readonly ok: boolean; readonly text: string }
@@ -193,6 +202,7 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
     } finally {
       running.current = false
       setBusy(false)
+      setIgnored(0)
       setNotice(previous => ({
         tone: outcome.ok ? 'ok' : 'warn',
         text: outcome.text,
@@ -227,6 +237,8 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
       if (rows.length < rawCount) return { ok: false, text: UNREADABLE_MESSAGE }
       const current = buildBoard(rows).pinned.map(row => row.item.id)
       if (!sameOrder(current, shown)) return { ok: false, text: STALE_BOARD_MESSAGE }
+      const featured = rows.filter(row => row.featuredRank !== null).length
+      if (featured !== current.length) return { ok: false, text: UNSHOWN_PIN_MESSAGE }
       try {
         await reorderFeatured(next)
       } catch (error) {
@@ -254,6 +266,7 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
     truncated: (list.data?.rawCount ?? 0) >= CONTENT_LIST_LIMIT,
     busy,
     notice,
+    ignored,
     pin,
     unpin,
     move,

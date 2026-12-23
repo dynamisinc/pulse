@@ -12,6 +12,7 @@ vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 
 beforeEach(() => {
+  vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
 })
 

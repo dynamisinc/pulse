@@ -10,7 +10,9 @@
  *      are relative to it: `GET /content-items` IS `GET /api/content-items`).
  *   3. `getContentService()` is the mock / live flip point. It delegates to the ONE flag,
  *      `USE_MOCK_DATA`, read at CALL time (like `getInjectService`), and returns the in-memory mock
- *      (`contentMock.ts`) or the live service.
+ *      (`contentMock.ts`) or the live service. `readContentList()` (the list plus its raw
+ *      length, for the Top Stories board) makes the same choice on the same flag; it is not on
+ *      `ContentService`.
  *
  * ROUTES (staff only; every mutation also needs the `controller` role, enforced by the server):
  *

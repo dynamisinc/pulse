@@ -37,13 +37,17 @@ import { useCanControl } from '../access'
 import { ContentButton } from '../content/ContentButton'
 import { BoardStoryRow } from './BoardStoryRow'
 import { PORTAL_SLOTS, movedIds, type BoardRow, type MoveDirection } from './boardModel'
-import { useTopStoriesBoard, type UseTopStoriesBoardOptions } from './useTopStoriesBoard'
+import {
+  BUSY_MESSAGE,
+  useTopStoriesBoard,
+  type UseTopStoriesBoardOptions,
+} from './useTopStoriesBoard'
 
 export type TopStoriesBoardProps = UseTopStoriesBoardOptions
 
 /** Where focus goes when a command's result is on screen. Test ids. */
 interface FocusPlan {
-  /** The control that was pressed: kept on a refusal, if it is still there. */
+  /** The control that was pressed: where focus stays on a refusal, if it is still there. */
   readonly pressed: string
   /** After success, in order of preference. */
   readonly targets: readonly string[]
@@ -62,24 +66,28 @@ function hiddenReason(row: BoardRow): string | null {
 export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
   const canControl = useCanControl()
   const {
-    board, loading, loadFailed, failed, outletsUnknown, truncated, busy, notice, pin, unpin, move,
+    board, loading, loadFailed, failed, outletsUnknown, truncated, busy, notice, ignored,
+    pin, unpin, move,
   } = useTopStoriesBoard({ stream })
   const rootRef = useRef<HTMLDivElement>(null)
   const focusPlan = useRef<FocusPlan | null>(null)
   const pinnedIds = board.pinned.map(row => row.item.id)
 
   // A reordered, re-homed or removed row loses DOM focus. Placed ONCE, on the render that carries
-  // the command's notice (and its re-read rows), so a later poll can never move focus.
+  // the command's notice (and its re-read rows), so a later poll can never move focus. Only focus
+  // that was lost, or is still on the pressed control, is moved: not one the user has since moved.
   useLayoutEffect(() => {
     const plan = focusPlan.current
     if (plan === null || notice === null) return
     focusPlan.current = null
+    const active = document.activeElement
+    const lost = active === null || active === document.body
+    if (!lost && active.getAttribute('data-testid') !== plan.pressed) return
     const usable = (testId: string): HTMLElement | null => {
       const found = rootRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
       return found && !found.matches(':disabled') ? found : null
     }
-    if (notice.tone === 'warn' && usable(plan.pressed) !== null) return
-    const targets = notice.tone === 'ok' ? [...plan.targets, HEADING_ID] : [HEADING_ID]
+    const targets = notice.tone === 'ok' ? [...plan.targets, HEADING_ID] : [plan.pressed, HEADING_ID]
     for (const testId of targets) {
       const target = usable(testId)
       if (target !== null) {
@@ -130,7 +138,17 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
       </Box>
 
       <Box role="status" aria-live="polite" data-testid="board-notice" sx={{ fontSize: 13 }}>
-        {notice !== null ? (
+        {ignored > 0 ? (
+          <Box
+            key={`ignored-${ignored}`}
+            component="span"
+            data-tone="warn"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontWeight: 700 }}
+          >
+            <FontAwesomeIcon icon={faClock} aria-hidden="true" />
+            {BUSY_MESSAGE}
+          </Box>
+        ) : notice !== null ? (
           <Box
             key={notice.seq}
             component="span"
@@ -170,7 +188,8 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
       {truncated ? (
         <Box data-testid="board-truncated" sx={{ fontSize: 12, color: 'text.secondary' }}>
           The board reads only the most recently created stories, not the most recently
-          published. The Lead and the order shown here may be wrong. Pin and reorder are off.
+          published. The Lead and the order shown here may be wrong. Pin and reorder will be
+          refused.
         </Box>
       ) : null}
 

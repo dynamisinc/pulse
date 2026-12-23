@@ -15,9 +15,11 @@ import { reorderFeatured } from './reorderService'
 import { TopStoriesBoard } from './TopStoriesBoard'
 import {
   BOARD_FILTERS,
+  BUSY_MESSAGE,
   TOO_MANY_PINS_MESSAGE,
   TRUNCATED_MESSAGE,
   UNREADABLE_MESSAGE,
+  UNSHOWN_PIN_MESSAGE,
 } from './useTopStoriesBoard'
 
 const role = vi.hoisted(() => ({ canControl: true }))
@@ -240,6 +242,20 @@ describe('limits', () => {
     expect(reorderFeatured).not.toHaveBeenCalled()
   })
 
+  it('refuses to reorder when a featured row is not on the board', async () => {
+    const user = userEvent.setup()
+    const rows = await contentMock.list(BOARD_FILTERS)
+    const filler = rows.find(row => row.id === charlie)
+    if (!filler) throw new Error('no filler row')
+    vi.spyOn(contentMock, 'list').mockResolvedValue(
+      [...rows, { ...filler, id: 'undated', featuredRank: 3, publishedScenarioTime: null }],
+    )
+    await mount()
+    await user.click(screen.getByRole('button', { name: 'Move down: Alpha story' }))
+    await waitFor(() => expect(notice()).toHaveTextContent(UNSHOWN_PIN_MESSAGE))
+    expect(reorderFeatured).not.toHaveBeenCalled()
+  })
+
   it('names the limit when the server refuses more than 50 pinned stories', async () => {
     const user = userEvent.setup()
     for (let rank = 3; rank <= 51; rank += 1) await publishStory(`Pinned ${rank}`, { rank })
@@ -384,6 +400,34 @@ describe('focus', () => {
     await user.click(screen.getByRole('button', { name: 'Pin: Charlie story' }))
     await waitFor(() => expect(notice()).toHaveTextContent('Nothing was changed.'))
     await waitFor(() => expect(heading()).toHaveFocus())
+  })
+
+  it('stays where the user moved it while saving, and a second press is answered', async () => {
+    const user = userEvent.setup()
+    await mount()
+    const real = contentMock.feature
+    let release: () => void = () => undefined
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const feature = vi.spyOn(contentMock, 'feature')
+      .mockImplementationOnce(async (id, rank) => {
+        await held
+        return real(id, rank)
+      })
+    await user.click(screen.getByRole('button', { name: 'Pin: Charlie story' }))
+    await waitFor(() => expect(feature).toHaveBeenCalled())
+
+    const elsewhere = screen.getByRole('button', { name: 'Move down: Alpha story' })
+    elsewhere.focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(notice()).toHaveTextContent(BUSY_MESSAGE))
+    expect(reorderFeatured).not.toHaveBeenCalled()
+
+    await act(async () => release())
+    await waitFor(() => expect(notice()).toHaveTextContent('Pinned "Charlie story"'))
+    expect(notice()).not.toHaveTextContent(BUSY_MESSAGE)
+    expect(elsewhere).toHaveFocus()
   })
 
   it('is not taken later when the result only shows on a later read', async () => {
