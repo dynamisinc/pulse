@@ -24,6 +24,8 @@ BeforeAll {
     $script:SavedSecret = $env:PULSE_STAFF_SECRET
     $script:Bootstrap = 'B00t-' + [guid]::NewGuid().ToString('N')
     $script:SavedBootstrap = $env:PULSE_BOOTSTRAP_SECRET
+    $script:PlannerSecret = 'Pl4n-' + [guid]::NewGuid().ToString('N')
+    $script:SavedPlanner = $env:PULSE_PLANNER_SECRET
 
     function New-SetupFake {
         $fake = @{
@@ -32,6 +34,9 @@ BeforeAll {
             Token     = 'TOKEN-' + [guid]::NewGuid().ToString('N')
             Calls     = [System.Collections.Generic.List[object]]::new()
             Created   = $false
+            InternalName    = 'Load test 2026-10-17 0830'
+            ParticipantName = $null
+            Imported        = $false
             Routes    = @{}
         }
         $npc = 1..3 | ForEach-Object { [ordered]@{ id = "aaaaaaaa-0000-4000-8000-00000000000$_"; handle = "ltnpc0$_"; displayName = "Load NPC 0$_"; kind = 'human' } }
@@ -63,9 +68,24 @@ BeforeAll {
         if ($key -eq 'load.fake.test GET /api/exercise-context') {
             # 404 until the exercise exists; then the new exercise.
             if (-not $fake.Created) { return [pscustomobject]@{ StatusCode = 404; Content = ''; Headers = @{} } }
-            $content = ConvertTo-Json -Compress -InputObject ([ordered]@{ exerciseId = $fake.NewId; exerciseName = 'Load test 2026-10-17 0830'; status = 'build'; timeZone = 'UTC' })
+            # As the server: the participant-facing name, null until the settings PUT sets it.
+            $content = ConvertTo-Json -Compress -InputObject ([ordered]@{ exerciseId = $fake.NewId; exerciseName = $fake.ParticipantName; status = 'live'; timeZone = 'UTC' })
             return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{} }
         }
+        if ($key -eq 'load.fake.test POST /api/auth/staff/login') {
+            $who = ($text | ConvertFrom-Json).username
+            $content = ConvertTo-Json -Compress -InputObject ([ordered]@{ token = "$($fake.Token)-$who"; session = [ordered]@{ actingHumanId = 'human-1'; exerciseId = $fake.NewId } })
+            return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{} }
+        }
+        if ($u.AbsolutePath -in '/api/staff/exercise-settings', '/api/staff/chrome-settings' -and $m -eq 'PUT' -and -not $h['Authorization'].EndsWith('-planner1')) {
+            return [pscustomobject]@{ StatusCode = 403; Content = ''; Headers = @{} } # planner-only (identity-auth-roles/17)
+        }
+        if ($key -like 'load.fake.test * /api/staff/exercise-settings') {
+            if ($m -eq 'PUT') { $fake.ParticipantName = ($text | ConvertFrom-Json).participantName }
+            $content = ConvertTo-Json -Compress -InputObject ([ordered]@{ exerciseId = $fake.NewId; name = $fake.InternalName; participantName = $fake.ParticipantName; timeZone = 'UTC' })
+            return [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{} }
+        }
+        if ($key -eq 'load.fake.test GET /api/personas' -and -not $fake.Imported) { return [pscustomobject]@{ StatusCode = 200; Content = '[]'; Headers = @{} } }
         if ($key -eq 'load.fake.test POST /api/ops/bootstrap-exercise') {
             # As the server: the first call creates, a repeat for the same host reuses.
             $first = -not $fake.Created
@@ -93,6 +113,7 @@ BeforeAll {
 AfterAll {
     $env:PULSE_STAFF_SECRET = $script:SavedSecret
     $env:PULSE_BOOTSTRAP_SECRET = $script:SavedBootstrap
+    $env:PULSE_PLANNER_SECRET = $script:SavedPlanner
     Remove-Variable -Name SetupFake, RosterCsv -Scope Global -ErrorAction SilentlyContinue
 }
 
@@ -100,10 +121,11 @@ Describe 'New-LoadTestExercise.ps1' {
     BeforeEach {
         $env:PULSE_STAFF_SECRET = $script:Secret
         $env:PULSE_BOOTSTRAP_SECRET = $script:Bootstrap
+        $env:PULSE_PLANNER_SECRET = $script:PlannerSecret
         $global:SetupFake = New-SetupFake
         $global:RosterCsv = $null
         Mock Invoke-WebRequest { Invoke-FakeWeb -Uri $Uri -Method $Method -Headers $Headers -Body $Body }
-        Mock Invoke-RosterImport { $global:RosterCsv = Get-Content -LiteralPath $CsvPath -Raw; $global:RosterArgs = @{ ExerciseHost = $ExerciseHost; OutFile = $OutFile; Secret = $Secret }; return 0 }
+        Mock Invoke-RosterImport { $global:SetupFake.Imported = $true; $global:RosterCsv = Get-Content -LiteralPath $CsvPath -Raw; $global:RosterArgs = @{ ExerciseHost = $ExerciseHost; OutFile = $OutFile; Secret = $Secret }; return 0 }
         Mock Read-Host { throw 'The secret prompt must not appear when PULSE_STAFF_SECRET is set.' }
     }
 
@@ -120,6 +142,28 @@ Describe 'New-LoadTestExercise.ps1' {
             $bodies.staff.role | Should -Be @('controller', 'planner')
             $create[0].Headers['X-Bootstrap-Secret'] | Should -Be $script:Bootstrap
             $run.Text | Should -Match 'READY'
+        }
+
+        It 'resumes an exercise left at the name check, without bootstrapping again' {
+            $global:SetupFake.Created = $true
+            $run = Invoke-Setup -Extra @{ Resume = $true }
+            $run.Code | Should -Be 0
+            @(Get-Calls 'load.fake.test' POST '/api/ops/bootstrap-exercise').Count | Should -Be 0
+            $global:SetupFake.ParticipantName | Should -Be $global:SetupFake.InternalName
+            $run.Text | Should -Match ([regex]::Escape("READY — '$($global:SetupFake.InternalName)'"))
+        }
+
+        It '-Resume refuses <Case> and writes nothing' -ForEach @(
+            @{ Case = 'an exercise not named Load test'; Setup = { $global:SetupFake.Created = $true; $global:SetupFake.InternalName = 'Kestrel Demo' }; Expect = 'is not named' }
+            @{ Case = 'the demo exercise'; Setup = { $global:SetupFake.Created = $true; $global:SetupFake.NewId = $global:SetupFake.DemoId }; Expect = 'demo exercise' }
+            @{ Case = 'an exercise that has its roster'; Setup = { $global:SetupFake.Created = $true; $global:SetupFake.Imported = $true }; Expect = 'already has its roster' }
+            @{ Case = 'a host with no exercise'; Setup = { }; Expect = 'resolves to no exercise' }
+        ) {
+            & $Setup
+            $run = Invoke-Setup -Extra @{ Resume = $true }
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match $Expect
+            @($global:SetupFake.Calls | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '/api/auth/*' }).Count | Should -Be 0
         }
 
         It 'sends the demo host nothing but reads' {

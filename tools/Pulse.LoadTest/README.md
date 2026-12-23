@@ -59,7 +59,8 @@ pwsh scripts/uat/Copy-StaffSecret.ps1 planner1; $env:PULSE_PLANNER_SECRET = Get-
 # 2. Create the load-test exercise. Preview first (read-only), then for real.
 pwsh scripts/uat/New-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest-api.<your-uat-domain> -WhatIf
 pwsh scripts/uat/New-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest-api.<your-uat-domain>
-#    Add -SeedEngine for a run with the AI engine on.
+#    Add -SeedEngine for a run with the AI engine on. If it fails before the roster import, fix the cause and
+#    run it again with -Resume: the host name stays with the exercise it already created.
 #    → prints the join-URL file (scripts/uat/out/loadtest-join-urls-<ts>.csv) and the next command
 
 # 3. Configure: copy the sample and fill apiHost, joinUrlFile and demoExerciseId.

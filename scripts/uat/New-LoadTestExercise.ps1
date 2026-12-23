@@ -23,7 +23,9 @@
          (POST /api/org/exercises) is org-admin only since identity-auth-roles/17, so controller1 cannot use it.
          The demo exercise is never signed in to.
       4. Signs in to the NEW exercise and checks /api/exercise-context on -ExerciseHost now names it (otherwise stops).
-      5. Media marking on (PUT /api/staff/chrome-settings { watermarkEnabled: true }); pause tier Freeze then Engine paused (POST
+      5. As the planner (PULSE_PLANNER_SECRET or a hidden prompt; both routes are planner-only): sets the
+         participant-facing name (PUT /api/staff/exercise-settings), which the harness and teardown check, and media
+         marking on (PUT /api/staff/chrome-settings { watermarkEnabled: true }). As the controller: pause tier Freeze then Engine paused (POST
          /api/steering/pause-tier) — entering Freeze starts the in-memory scenario clock and leaving it unfreezes it,
          which white noise needs (WhiteNoiseService.IsStopped: no noise while the clock is not running).
       6. A generated roster of -Participants participants ("Load participant 001", sign-in ltp001, …) plus -NpcCount
@@ -71,6 +73,11 @@
 .PARAMETER PlannerUsername
     The allowlisted staff login that becomes its planner (needed to archive it afterwards). Default planner1.
 
+.PARAMETER Resume
+    Finish an exercise this script created and then failed on before the roster import. -ExerciseHost must already
+    resolve to it. Refuses the demo exercise, an exercise whose internal name does not start with "Load test", and one
+    that already has the load-test personas.
+
 .PARAMETER SeedEngine
     Register the AI engine for the exercise, for a harness run with --engine-on.
 
@@ -97,6 +104,7 @@ param(
     [ValidateNotNullOrEmpty()] [string] $StaffUsername = 'controller1',
     [ValidateNotNullOrEmpty()] [string] $PlannerUsername = 'planner1',
     [switch] $SeedEngine,
+    [switch] $Resume,
     [switch] $WhatIf
 )
 
@@ -183,7 +191,7 @@ function Invoke-NewLoadTestExercise {
         [int] $Participants = 100, [int] $NpcCount = 20, [int] $NoisePoolSize = 200, [int] $BurstItems = 3,
         [string] $Name, [string] $OutFile,
         [Parameter(Mandatory)] [string] $ApiHost, [Parameter(Mandatory)] [string] $StaffUsername, [string] $PlannerUsername = 'planner1',
-        [switch] $SeedEngine, [switch] $WhatIf
+        [switch] $SeedEngine, [switch] $Resume, [switch] $WhatIf
     )
     $ProgressPreference = 'SilentlyContinue'
     Write-Host 'Pulse load-test exercise setup (post-demo-feedback/01)' -ForegroundColor Cyan
@@ -192,7 +200,7 @@ function Invoke-NewLoadTestExercise {
     try {
         $api = Resolve-ApiHost -ApiHost $ApiHost
         $load = Resolve-ApiHost -ApiHost $ExerciseHost -ParameterName '-ExerciseHost'
-        if ($api.Host -eq $load.Host) { throw "-ExerciseHost is the demo's API host ($($api.Host)). The load-test exercise needs its OWN host name bound to the App Service (README, 'Before Saturday'). Nothing was sent." }
+        if ($api.Host -eq $load.Host) { throw "-ExerciseHost is the demo's API host ($($api.Host)). The load-test exercise needs its OWN host name bound to the App Service (README, 'Before the run'). Nothing was sent." }
         if (-not $Name) { $Name = '{0} {1}' -f $script:LoadTestNamePrefix, (Get-Date -Format 'yyyy-MM-dd HHmm') }
         if (-not $Name.StartsWith($script:LoadTestNamePrefix, [StringComparison]::Ordinal)) { throw "-Name must start with '$($script:LoadTestNamePrefix)' (the harness refuses anything else). Nothing was sent." }
         $joinFile = Resolve-JoinFilePath -OutFile $OutFile
@@ -205,17 +213,20 @@ function Invoke-NewLoadTestExercise {
         if ($health.Status -ne 200) { throw "GET $($load.BaseUrl)/health -> $($health.Status): -ExerciseHost does not reach the Pulse API (is the host name bound to the App Service, with a certificate?). Nothing was changed." }
         Write-LoadLine PASS "$($load.Host) reaches the Pulse API."
         $existing = Get-ExerciseContext -BaseUrl $load.BaseUrl
-        if ($existing.Id) { throw "$($load.Host) already resolves to exercise '$(Get-PrintableText $existing.Name -Max 80)' ($($existing.Id)). Use a fresh host name; this script never reuses or touches an existing exercise. Nothing was changed." }
-        if ($existing.HttpStatus -ne 404) { throw "GET $($load.BaseUrl)/api/exercise-context -> $($existing.HttpStatus) (expected 404: no exercise yet). Nothing was changed." }
-        Write-LoadLine PASS "$($load.Host) is not bound to any exercise yet."
+        if ($Resume -and -not $existing.Id) { throw "-Resume: $($load.Host) resolves to no exercise (GET /api/exercise-context -> $($existing.HttpStatus)). Nothing was changed." }
+        if ($existing.Id -and -not $Resume) { throw "$($load.Host) already resolves to exercise '$(Get-PrintableText $existing.Name -Max 80)' ($($existing.Id)). Use a fresh host name; this script never reuses or touches an existing exercise. Nothing was changed." }
+        if (-not $Resume -and $existing.HttpStatus -ne 404) { throw "GET $($load.BaseUrl)/api/exercise-context -> $($existing.HttpStatus) (expected 404: no exercise yet). Nothing was changed." }
+        Write-LoadLine PASS $(if ($Resume) { "$($load.Host) resolves to exercise $($existing.Id), to resume." } else { "$($load.Host) is not bound to any exercise yet." })
         $demo = Get-ExerciseContext -BaseUrl $api.BaseUrl
         if (-not $demo.Id) { throw "GET $($api.BaseUrl)/api/exercise-context -> $($demo.HttpStatus): cannot tell the demo exercise apart. Nothing was changed." }
+        if ($existing.Id -eq $demo.Id) { throw "$($load.Host) resolves to the demo exercise ($($demo.Id)). Load-test scripts never touch it. Nothing was changed." }
         Write-LoadLine INFO "Demo exercise '$(Get-PrintableText $demo.Name -Max 80)' ($($demo.Id)) on $($api.Host): never signed in to, never changed."
     }
     catch { Write-LoadLine FAIL $_.Exception.Message; return 1 }
 
     $plan = @(
-        "create live exercise '$Name' bound to $($load.Host) (controller $StaffUsername, planner $PlannerUsername)", 'watermark on; pause tier Freeze → Engine paused (starts the clock)',
+        $(if ($Resume) { "resume exercise $($existing.Id) on $($load.Host)" } else { "create live exercise '$Name' bound to $($load.Host) (controller $StaffUsername, planner $PlannerUsername)" }),
+        'planner: participant-facing name and media marking (watermark) on; pause tier Freeze → Engine paused (starts the clock)',
         "roster: $Participants participants + $NpcCount NPC authors (Import-Roster.ps1); join URLs → $joinFile",
         "white-noise pool: $NoisePoolSize entries over the NPC personas (noise stays off)", "$BurstItems burst item(s) of $($script:BurstPosts) posts at a $($script:BurstWindowSeconds) s window",
         $(if ($SeedEngine) { 'seed the AI engine (Engine paused until the harness runs with --engine-on)' } else { 'leave the AI engine unseeded' }))
@@ -230,12 +241,17 @@ function Invoke-NewLoadTestExercise {
     $bootstrapSecret = $null
     $exerciseId = $null
     $token = $null
+    $plannerToken = $null
+    $plannerSecret = $null
     $done = [System.Collections.Generic.List[string]]::new()
     $tempCsv = $null
     try {
         $secret = Read-StaffSecret -StaffUsername $StaffUsername
-        $bootstrapSecret = Read-BootstrapSecret
-        foreach ($staff in @{ username = $StaffUsername; role = 'controller' }, @{ username = $PlannerUsername; role = 'planner' }) {
+        $plannerSecret = Read-StaffSecret -StaffUsername $PlannerUsername -Variable 'PULSE_PLANNER_SECRET'
+        if (-not $Resume -or $SeedEngine) { $bootstrapSecret = Read-BootstrapSecret }
+        if ($Resume) { $exerciseId = $existing.Id }
+        else {
+          foreach ($staff in @{ username = $StaffUsername; role = 'controller' }, @{ username = $PlannerUsername; role = 'planner' }) {
             $created = Invoke-PulseApi -BaseUrl $load.BaseUrl -Method POST -Path '/api/ops/bootstrap-exercise' -BootstrapSecret $bootstrapSecret `
                 -Body ([ordered]@{ hostname = $load.Host; exerciseName = $Name; staff = $staff })
             if ($created.Status -ne 200 -or $created.Json -isnot [System.Collections.IDictionary]) {
@@ -248,20 +264,35 @@ function Invoke-NewLoadTestExercise {
                 $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
             }
             elseif ($id -ne $exerciseId) { throw "The planner enrollment landed on another exercise ($id). Stopping." }
+          }
+          Write-LoadLine PASS "Created '$Name' ($exerciseId), live; controller $StaffUsername, planner $PlannerUsername."
         }
-        Write-LoadLine PASS "Created '$Name' ($exerciseId), live; controller $StaffUsername, planner $PlannerUsername."
 
-        # ── 4. Sign in to the NEW exercise; prove the host resolves to it ───────────────────────────────────────
+        # ── 4. Planner: participant-facing name + watermark; then prove the host resolves to the exercise ───────
+        # /api/exercise-context returns the PARTICIPANT-facing name, null until set, and the harness and teardown refuse
+        # any exercise whose name there does not start with "Load test". Both writes are planner-only (identity-auth-roles/17).
+        $plannerToken = (Connect-StaffSession -BaseUrl $load.BaseUrl -StaffUsername $PlannerUsername -Secret $plannerSecret -ExerciseId $exerciseId).Token
+        $settings = (Invoke-Step $load.BaseUrl GET '/api/staff/exercise-settings' $plannerToken $null 'Reading the settings').Json
+        $refusal = Test-LoadTestTarget -ExerciseId ([string] $settings['exerciseId']) -Name ([string] $settings['name']) -DemoExerciseId $demo.Id
+        if ($refusal -or [string] $settings['exerciseId'] -ne $exerciseId) { throw "The settings are not the load-test exercise's ($refusal). Stopping before anything else is written." }
+        $Name = [string] $settings['name']
+        if ($Resume) {
+            $loaded = @(Get-JsonList (Invoke-Step $load.BaseUrl GET '/api/personas' $plannerToken $null 'Reading personas').Json | Where-Object { $_ -is [System.Collections.IDictionary] -and ([string] $_['displayName']).StartsWith($script:LoadTestNpcPrefix, [StringComparison]::Ordinal) })
+            if ($loaded.Count -gt 0) { throw "'$Name' already has its roster ($($loaded.Count) '$($script:LoadTestNpcPrefix)' personas), so -Resume cannot finish it. Nothing was changed." }
+            $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
+        }
+        # The PUT replaces the whole block; every other field is still unset on an exercise this script made.
+        Invoke-Step $load.BaseUrl PUT '/api/staff/exercise-settings' $plannerToken ([ordered]@{ name = $Name; participantName = $Name; timeZone = [string] $settings['timeZone'] }) 'The participant-facing name' | Out-Null
+        Invoke-Step $load.BaseUrl PUT '/api/staff/chrome-settings' $plannerToken ([ordered]@{ watermarkEnabled = $true }) 'Media marking' | Out-Null
+        Write-LoadLine PASS 'Participant-facing name set; media marking (watermark) on.'
         $session = Connect-StaffSession -BaseUrl $load.BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $exerciseId
         $token = $session.Token
         $resolved = Get-ExerciseContext -BaseUrl $load.BaseUrl
         $refusal = Test-LoadTestTarget -ExerciseId $resolved.Id -Name $resolved.Name -DemoExerciseId $demo.Id
         if ($refusal -or $resolved.Id -ne $exerciseId) { throw "$($load.Host) does not resolve to the new exercise ($refusal). Stopping before anything else is written." }
-        Write-LoadLine PASS "$($load.Host) resolves to the new exercise."
+        Write-LoadLine PASS "$($load.Host) resolves to '$Name'."
 
-        # ── 5. Watermark, clock ──────────────────────────────────────────────────────────────────────
-        Invoke-Step $load.BaseUrl PUT '/api/staff/chrome-settings' $token ([ordered]@{ watermarkEnabled = $true }) 'Media marking' | Out-Null
-        Write-LoadLine PASS 'Media marking (watermark) on.'
+        # ── 5. Clock ────────────────────────────────────────────────────────────────────────────────────────────
         foreach ($tier in 'freeze', 'engine') {
             Invoke-Step $load.BaseUrl POST '/api/steering/pause-tier' $token ([ordered]@{ tier = $tier; actingHumanId = $session.ActingHumanId }) "Pause tier $tier" | Out-Null
         }
@@ -307,8 +338,11 @@ function Invoke-NewLoadTestExercise {
         return 1
     }
     finally {
+        if ($plannerToken) { Disconnect-StaffSession -BaseUrl $load.BaseUrl -Token $plannerToken }
         if ($token) { Disconnect-StaffSession -BaseUrl $load.BaseUrl -Token $token }
         $token = $null
+        $plannerToken = $null
+        $plannerSecret = $null
         $secret = $null
         $bootstrapSecret = $null
         if ($tempCsv -and (Test-Path -LiteralPath $tempCsv)) { Remove-Item -LiteralPath $tempCsv -Force }
@@ -327,7 +361,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 $runArguments = @{
     ExerciseHost = $ExerciseHost; Participants = $Participants; NpcCount = $NpcCount; NoisePoolSize = $NoisePoolSize; BurstItems = $BurstItems
     Name = $Name; OutFile = $OutFile; ApiHost = $ApiHost; StaffUsername = $StaffUsername
-    PlannerUsername = $PlannerUsername; SeedEngine = $SeedEngine; WhatIf = $WhatIf
+    PlannerUsername = $PlannerUsername; SeedEngine = $SeedEngine; Resume = $Resume; WhatIf = $WhatIf
 }
 $exitCode = Invoke-NewLoadTestExercise @runArguments | Select-Object -Last 1
 exit ([int] $exitCode)
