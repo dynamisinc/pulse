@@ -1,0 +1,75 @@
+/* features/portal/modules/pressLatest/PressLatestModule.module.css
+ * Portal skin variables with neutral fallbacks. Text rows in one column at every width
+ * (320 px safe). No text-transform on authored text: it renders as written. */
+
+/* No box of its own: a focus listener and a place marker that outlives a hidden frame.
+ * Never give this element a `role` or `aria-*`: with `display: contents` some browsers
+ * drop those semantics from the accessibility tree. */
+.root {
+  display: contents;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pulse-skin-space, 8px) / 2);
+  min-width: 0;
+  padding: var(--pulse-skin-space, 8px) 0;
+  border-bottom: 1px solid var(--pulse-skin-rule, #c8c8c8);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.org,
+.headline,
+.dek,
+.meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.org,
+.meta {
+  font-family: var(--pulse-skin-font-kicker, system-ui, sans-serif);
+  font-size: 0.875rem;
+}
+
+.org {
+  font-weight: 700;
+}
+
+.headline {
+  font-family: var(--pulse-skin-font-hed, Georgia, serif);
+  font-size: 1.0625rem;
+  line-height: 1.25;
+}
+
+/* The row's one control: a 44 px target at every pointer type. */
+.link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--pulse-skin-text, #1a1a1a);
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--pulse-skin-link, #0b57b0);
+  text-decoration: underline;
+}
+
+.dek {
+  font-family: var(--pulse-skin-font-dek, system-ui, sans-serif);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}

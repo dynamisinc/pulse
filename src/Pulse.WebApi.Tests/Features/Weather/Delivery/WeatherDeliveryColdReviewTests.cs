@@ -14,6 +14,7 @@ using Pulse.WebApi.Features.Channels.Alerts;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
+using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Tests.Features.Weather.Kinds;
 
 /// <summary>
@@ -108,20 +109,23 @@ public sealed class WeatherDeliveryColdReviewTests
     }
 
     [Fact]
-    public async Task AStaleUpgrade_RaisesNone_AndClearsTheWatch_BecauseTheSiteShowsNeitherInForce()
+    public async Task AStaleUpgrade_IsHeld_SoTheWatchStillInForceKeepsItsAlert()
     {
+        // Was AStaleUpgrade_RaisesNone_AndClearsTheWatch_BecauseTheSiteShowsNeitherInForce: consistent with the site, but an
+        // in-force watch lost its alert to a product that raised none. Weather story 15 Gate 2 (CR-1) holds the publish instead
+        // (WeatherSupersessionPublishGate.ExpiredMessage), so nothing changes.
         using var harness = WeatherDeliveryHarness.Create();
         var watch = await harness.IssueAsync(WeatherPayloads.Watch(), WatchHeadline); // in force until 19:00
         var upgrade = await harness.DraftAsync(WeatherPayloads.Warning("upgrade", watch), WarningHeadline); // expires 15:15
-        harness.Jump(TimeSpan.FromMinutes(90)); // 15:31: the upgrade is already expired when it publishes
+        harness.Jump(TimeSpan.FromMinutes(90)); // 15:31: the upgrade is already expired
 
         var result = await harness.PublishAsync(upgrade);
 
-        result.SideEffectWarnings.Should().Contain(WeatherDeliveryPlanner.AlertSkippedStaleMessage)
-            .And.NotContain(WeatherPublishedObserver.SupersededAlertKeptMessage);
+        result.Outcome.Should().Be(ContentPublishOutcome.Held);
+        result.Errors.Should().Equal(WeatherSupersessionPublishGate.ExpiredMessage);
+        (await harness.ItemAsync(upgrade)).Status.Should().Be(ChannelVocabulary.StatusDraft, "state unchanged");
         (await harness.ActiveAlertsForAsync(upgrade)).Should().BeEmpty();
-        (await harness.ActiveAlertsForAsync(watch)).Should().BeEmpty(
-            "the newer upgrade retires the watch on the site and is itself expired, so the bar is empty like the site");
+        (await harness.ActiveAlertsForAsync(watch)).Should().ContainSingle("the watch is still in force and nothing replaced it");
     }
 
     // ---- H-1: a restore the site cannot see yet never retires its target -----------------------------------

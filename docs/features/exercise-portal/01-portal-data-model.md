@@ -1,6 +1,6 @@
 # Story: Portal data model — constraints, limits guard and isolation tests (schema is F01's M1)
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21); **re-scoped 10/29 (Q-28: schema folded into F01's M1; Q-35: no `PortalDisplay`)**  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21); **re-scoped 10/29 (Q-28: schema folded into F01's M1; Q-35: no `PortalDisplay`)**  ·  **Status:** Complete
 **Requirements:** PRT-002, PRT-003, PRT-022, XC-001, XC-010  ·  **Design decisions:** Q-28, Q-35 (Tom, 10/29)  ·  **Issue:** #767
 **Stack:** backend  ·  **World:** foundation  ·  **Wave:** 1 (E3-local; combined **CW2**, after F01 merges)  ·  **Effort:** S (was M)
 

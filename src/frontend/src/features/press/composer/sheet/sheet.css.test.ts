@@ -20,7 +20,9 @@ describe('sheet.module.css', () => {
   })
 
   it('makes the publish-panel slot a sticky bottom bar on a phone and a column from 960px', () => {
-    expect(base).toMatch(/\.panel\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0/)
+    expect(base).toMatch(
+      /\.panel\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*var\(--pulse-chrome-bottom, 0px\)/,
+    )
     const desktop = css.slice(css.indexOf('\n@media (min-width: 960px)'))
     expect(desktop).toMatch(
       /\.layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*740px\)\s*300px/,
