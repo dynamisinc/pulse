@@ -824,6 +824,7 @@ public sealed partial class ReleaseAuthorService
         }
 
         var state = StateOf(staff.Status, staff.Version, approval);
+        var editors = await EditorsAsync(itemId, staff.ActingHumanId, cancellationToken);
         return new ReleaseAuthorDto
         {
             Id = staff.Id,
@@ -835,11 +836,18 @@ public sealed partial class ReleaseAuthorService
             Media = staff.Media,
             ScheduledScenarioTime = state == PressVocabulary.StateScheduled ? staff.ScheduledScenarioTime : null,
             UpdatedScenarioTime = staff.UpdatedScenarioTime,
-            LastEditedBy = await LastEditedByAsync(itemId, staff.ActingHumanId, cancellationToken),
+            LastEditedBy = editors.LastEditedBy,
             ReturnNote = state == PressVocabulary.StateReturned ? approval.ReturnNote : null,
             Permalink = staff.Permalink,
             Version = staff.Version,
-            Revisions = staff.Revisions,
+            Revisions = staff.Revisions.Select(revision => new ReleaseRevisionDto
+            {
+                Number = revision.Number,
+                Kind = revision.Kind,
+                ScenarioTime = revision.ScenarioTime,
+                Note = revision.Note,
+                RevisedBy = editors.RevisedBy.GetValueOrDefault(revision.Number),
+            }).ToList(),
         };
     }
 
@@ -1077,30 +1085,74 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>
-    /// The display name of the release's last editor among the exercise's participant accounts: the latest revision's human,
-    /// else the creator. A staff editor (no participant account) is null; never an id (Q-E5-4, XC-002).
+    /// Who edited the release, as display names among the exercise's participant accounts (XC-002, never an id): the last
+    /// editor (the latest revision's human, else the creator; Q-E5-4) and the reviser of each VISIBLE revision, by number
+    /// (story 11). A human with no participant account in this exercise (a staff member or controller) has no entry.
     /// </summary>
-    private async Task<ReleaseLastEditedByDto?> LastEditedByAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
+    private async Task<ReleaseEditors> EditorsAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
     {
-        var humanId = await _dbContext.ContentItemRevisions
+        // One read of the item's history (every kind): the latest revision's human and the visible revisions are derived from
+        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1).
+        var history = await _dbContext.ContentItemRevisions
             .AsNoTracking()
             .Where(revision => revision.ContentItemId == itemId)
-            .OrderByDescending(revision => revision.Number)
-            .Select(revision => revision.ActingHumanId)
-            .FirstOrDefaultAsync(cancellationToken) ?? creatorHumanId;
-        if (string.IsNullOrWhiteSpace(humanId))
+            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible })
+            .ToListAsync(cancellationToken);
+        var latestHumanId = history.MaxBy(revision => revision.Number)?.ActingHumanId ?? creatorHumanId;
+        var visible = history.Where(revision => revision.Visible).ToList();
+
+        var names = await DisplayNamesAsync(visible.Select(revision => revision.ActingHumanId).Append(latestHumanId), cancellationToken);
+        var revisedBy = new Dictionary<int, ReleaseLastEditedByDto>();
+        foreach (var revision in visible)
         {
-            return null;
+            if (names.TryGetValue(revision.ActingHumanId, out var name))
+            {
+                revisedBy[revision.Number] = new ReleaseLastEditedByDto { DisplayName = name };
+            }
         }
 
-        var accountId = Guid.TryParse(humanId, out var parsed) ? parsed : Guid.Empty;
-        var name = await _dbContext.Accounts
+        var lastEditedBy = latestHumanId is not null && names.TryGetValue(latestHumanId, out var latestName)
+            ? new ReleaseLastEditedByDto { DisplayName = latestName }
+            : null;
+        return new ReleaseEditors(lastEditedBy, revisedBy);
+    }
+
+    /// <summary>
+    /// The display name of each of <paramref name="humanIds"/> that is a participant account in this exercise (the scoped
+    /// <c>Accounts</c> filter): the account whose <c>ActingHumanId</c> is the id, else a 1:1 account (no acting human) whose
+    /// own id it is, as the session issuer derives it. A staff id matches no account, so it has no entry; a blank name is
+    /// dropped.
+    /// </summary>
+    private async Task<Dictionary<string, string>> DisplayNamesAsync(
+        IEnumerable<string?> humanIds, CancellationToken cancellationToken)
+    {
+        var ids = humanIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id!).Distinct(StringComparer.Ordinal).ToList();
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (ids.Count == 0)
+        {
+            return names;
+        }
+
+        var accountIds = ids.Select(id => Guid.TryParse(id, out var parsed) ? parsed : Guid.Empty).Where(id => id != Guid.Empty).ToList();
+        var accounts = await _dbContext.Accounts
             .AsNoTracking()
-            .Where(a => a.ActingHumanId == humanId
-                || ((a.ActingHumanId == null || a.ActingHumanId == string.Empty) && a.Id == accountId))
-            .Select(a => a.DisplayName)
-            .FirstOrDefaultAsync(cancellationToken);
-        return string.IsNullOrWhiteSpace(name) ? null : new ReleaseLastEditedByDto { DisplayName = name };
+            .Where(a => (a.ActingHumanId != null && ids.Contains(a.ActingHumanId))
+                || ((a.ActingHumanId == null || a.ActingHumanId == string.Empty) && accountIds.Contains(a.Id)))
+            .Select(a => new { a.Id, a.ActingHumanId, a.DisplayName })
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in ids)
+        {
+            var account = accounts.FirstOrDefault(a => string.Equals(a.ActingHumanId, id, StringComparison.Ordinal))
+                ?? accounts.FirstOrDefault(a => string.IsNullOrEmpty(a.ActingHumanId)
+                    && Guid.TryParse(id, out var accountId) && a.Id == accountId);
+            if (account is not null && !string.IsNullOrWhiteSpace(account.DisplayName))
+            {
+                names[id] = account.DisplayName;
+            }
+        }
+
+        return names;
     }
 
     /// <summary>The one clock read for the draft event: native clock, then the stored instant, then the wall clock.</summary>
@@ -1234,6 +1286,9 @@ public sealed partial class ReleaseAuthorService
     }
 
     private sealed record DocumentResolution(Guid? MediaId, bool NotFound);
+
+    /// <summary>The release's last editor and the reviser of each visible revision (by number), as display names.</summary>
+    private sealed record ReleaseEditors(ReleaseLastEditedByDto? LastEditedBy, IReadOnlyDictionary<int, ReleaseLastEditedByDto> RevisedBy);
 }
 
 /// <summary>The outcome of <see cref="ReleaseAuthorService.PrepareEditAsync"/>: the funnel write, or the refusal.</summary>

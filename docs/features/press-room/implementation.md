@@ -27,7 +27,11 @@ Frontend root: `src/frontend/src/features/press/` (new; `contract/ composer/ wir
   "headline": "…", "bodyHtml": "<sanitized>", "payload": { /* PC-1 author projection */ }, "media": [ /* ContentMediaDto */ ],
   "scheduledScenarioTime": "…|null", "updatedScenarioTime": "…|null", "lastEditedBy": { "displayName": "J. Alvarez" },
   "returnNote": { "text": "…", "byDisplayName": "…", "scenarioTime": "…" } | null, "permalink": "/press/fulton-county-em/slug", "version": 4,
-  "revisions": [ { "number": 2, "kind": "update", "scenarioTime": "…", "note": "…|null" } ] }
+  "revisions": [ { "number": 2, "kind": "update", "scenarioTime": "…", "note": "…|null", "revisedBy": { "displayName": "S. Okafor" } | null } ] }
+// ReleaseRevisionVersionDto — GET /api/press/releases/{id}/revisions/{number} (story 11; org members only): the wording that
+// visible revision REPLACED (from its snapshot), plus that revision's time, note and reviser. revisedBy null = staff reviser.
+{ "number": 2, "kind": "update|correction", "scenarioTime": "…", "note": "…|null", "revisedBy": { "displayName": "…" } | null,
+  "headline": "…", "bodyHtml": "<sanitized>", "contact": { /* contact */ } | null, "document": { /* ReleaseDocumentDto */ } | null }
 // ReleaseWriteRequest — POST/PUT /api/press/releases (PUT carries "version"; stale = 409)
 { "orgPersonaId": "guid", "headline": "…", "bodyHtml": "<untrusted>", "contact": {}, "dateline": null, "documentMediaId": null, "imageMediaIds": [], "version": 0 }
 ```
@@ -35,7 +39,7 @@ Frontend root: `src/frontend/src/features/press/` (new; `contract/ composer/ wir
 
 ### PC-3 Participant routes (`/api/press/*`, live participant session, **no exercise id in any URL/body**, each behind `RequireChannelEnabled('press')` and a PIO-permission + org-grant check)
 `GET /api/press/orgs` · `GET /api/press/releases?org=&state=` (author/org-mate list) · `POST /api/press/releases` · `GET|PUT|DELETE /api/press/releases/{id}` (DELETE = own **draft** soft delete only) ·
-`POST /api/press/releases/{id}/{publish|schedule|unschedule|revise}` · `POST /api/press/releases/{id}/crosspost-preview` · `POST /api/press/documents` (download-only PDF attachment upload, story 02/04) ·
+`POST /api/press/releases/{id}/{publish|schedule|unschedule|revise}` · `POST /api/press/releases/{id}/crosspost-preview` · `GET /api/press/releases/{id}/revisions/{number}` (one earlier version, story 11) · `POST /api/press/documents` (download-only PDF attachment upload, story 02/04) ·
 Approval (story 06): `GET /api/press/approvals` · `GET /api/press/approvals/{releaseId}` (draft-diff) · `POST /api/press/approvals/{releaseId}/{approve|return}`.
 Public reads reuse foundation **F06** (`/api/channels/press/content…`, `/api/outlets?channel=press`); E5 adds none. **There is no participant retract route** (Q6); staff retract uses F07.
 Staff: `GET|PUT /api/press/settings` (approval routing; story 06/14). Publishing as an org from the console uses F07 + the F17 shell (story 13).
