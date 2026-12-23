@@ -25,35 +25,35 @@ How each view got its posts before this story:
 ## Acceptance Criteria
 
 ### Part A: load older (demo scope)
-- [ ] **Paged read.** `GET /api/feed` takes `take` (1 to 200) and a `(before, beforeId)` cursor. Order is scenario
+- [x] **Paged read.** `GET /api/feed` takes `take` (1 to 200) and a `(before, beforeId)` cursor. Order is scenario
       time, newest first, then post id. Following a cursor to the end returns every post exactly once, including when
       many posts share one instant. A call with no `take` still returns the newest 200, so existing callers (Trending,
       notifications, the staff live world) are unchanged.
-- [ ] **Small first load.** The All Posts and Following feeds ask for 50 posts first, and 50 for each older page.
-- [ ] **Feed.** "Load older posts" under the All Posts and Following feeds adds the next page below what is shown.
-      It is absent when there is nothing older.
-- [ ] **Hashtags.** The hashtag page reads posts carrying that tag from the server (`tag=`), with "Load older posts".
+- [x] **Small first load.** The All Posts and Following feeds ask for 50 posts first, and 50 for each older page.
+- [x] **Feed.** "Load older posts" under the All Posts and Following feeds adds the next page below what is shown.
+      It is absent when there is nothing older (one exception under Known limits).
+- [x] **Hashtags.** The hashtag page reads posts carrying that tag from the server (`tag=`), with "Load older posts".
       The server's idea of a hashtag matches the client's (`utils/hashtags.ts`). The count shows "100+ posts" while
       older ones remain, so it never understates silently.
-- [ ] **Search.** A settled query also searches the server (`q=`), so matches older than the loaded posts appear, with
+- [x] **Search.** A settled query also searches the server (`q=`), so matches older than the loaded posts appear, with
       "Load older results". "No results" is only said once the server has answered.
-- [ ] **Profiles.** Posts & replies and Likes page the same way as Posts and Media. Likes are still the viewer's own
+- [x] **Profiles.** Posts & replies and Likes page the same way as Posts and Media. Likes are still the viewer's own
       only: the server uses the session's persona and takes no persona id.
-- [ ] **The pill composes.** Arrivals still wait behind the pill while older pages load, and a post is never shown
+- [x] **The pill composes.** Arrivals still wait behind the pill while older pages load, and a post is never shown
       twice. If posts were missed (more than 200 waited behind the pill, or the live connection dropped), tapping the
       pill reads a fresh first page instead of leaving an unreachable hole between the new posts and the old ones.
       Older pages stay when the fresh page reaches them, and are loaded again when it does not.
-- [ ] **Take-downs.** A taken-down post leaves older pages, the hashtag page and search results at once.
-- [ ] **No scroll jump (NFR-001).** Older posts are added below the reader. Nothing above moves, and focus is not lost.
-- [ ] **Failure.** A failed older page says so in words and can be retried. What was already loaded stays.
-- [ ] Isolation (COR-001): the exercise comes from the session. No view sends an exercise id, and a cursor from another
+- [x] **Take-downs.** A taken-down post leaves older pages, the hashtag page and search results at once.
+- [x] **No scroll jump (NFR-001).** Older posts are added below the reader. Nothing above moves, and focus is not lost.
+- [x] **Failure.** A failed older page says so in words and can be retried. What was already loaded stays.
+- [x] Isolation (COR-001): the exercise comes from the session. No view sends an exercise id, and a cursor from another
       exercise returns only the caller's posts.
-- [ ] Scenario time (COR-053): the cursor and the order use scenario time only.
-- [ ] Accessibility (NFR-001): a real button with a 44px target. The number of posts added is announced politely, and
+- [x] Scenario time (COR-053): the cursor and the order use scenario time only.
+- [x] Accessibility (NFR-001): a real button with a 44px target. The number of posts added is announced politely, and
       the added posts themselves are not read out.
-- [ ] Content security (NFR-004): the query is a parameter with its wildcards escaped, and is length-limited.
-- [ ] No-enterprise-look (D0 §2): Pulse skin, no COBRA, no default MUI look.
-- [ ] User guide: `docs/guide/participant-guide.md` describes "Load older posts".
+- [x] Content security (NFR-004): the query is a parameter with its wildcards escaped, and is length-limited.
+- [x] No-enterprise-look (D0 §2): Pulse skin, no COBRA, no default MUI look.
+- [x] User guide: `docs/guide/participant-guide.md` describes "Load older posts".
 
 ### Part B: windowing (deferred)
 - [ ] Only the visible rows are in the DOM on a large feed, smooth at the NFR-002 / SOC-071 burst rate.
