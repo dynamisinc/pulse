@@ -23,8 +23,10 @@
  *  - `isDefaultFor ⊆ allowedRoles`, and each staff role is the default of at
  *    most one entry AND at least one entry (a role with no default has no home
  *    page and fails closed to `/login`);
- *  - `allowedRoles` is the ONLY gate. Do not add a second visibility check in a
- *    launcher or a surface — it will drift from routing.
+ *  - `allowedRoles` is the ONLY role gate. Do not add a second visibility check in a
+ *    launcher or a surface — it will drift from routing;
+ *  - a surface that belongs to a channel is named in `CHANNEL_ROUTE_IDS`, and the build leaves it
+ *    out while that channel is not offered (`core/config/offeredFeatures`, #936).
  *
  * ## `allowedRoles` includes `orgAdmin` (COR-076)
  * The four roles that may appear in `allowedRoles` are controller, evaluator,
@@ -238,10 +240,9 @@ const REGISTRY_TABLE = [
   },
   {
     // SURFACE #10 (press-room 14, #750): the press approval-gate settings. Listed only while the
-    // Press channel is offered (see `buildStaffRouteRegistry`). The server's
-    // `GET|PUT /api/press/settings` (story 06) admits a CONTROLLER only; evaluators and planners
-    // are listed for the view-only rendering and get a "controller only" message until the GET
-    // admits any assigned staff. Nobody's home page.
+    // Press channel is offered (see `buildStaffRouteRegistry`). `allowedRoles` mirrors story 06's
+    // `GET /api/press/settings` (controller, planner, evaluator); only a controller may PUT, and
+    // the others get the view-only rendering. Nobody's home page.
     id: 'press-approval',
     path: '/staff/press-approval',
     label: 'Press Approval',
@@ -289,7 +290,7 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
 const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
 
 /** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
-const CHANNEL_ROUTE_IDS: Readonly<Record<string, string>> = { 'press-approval': 'press' }
+const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = { 'press-approval': 'press' }
 
 /**
  * The registry for a build: every entry in mock mode, minus the mock-only ones otherwise, and
