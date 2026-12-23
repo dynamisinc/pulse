@@ -27,9 +27,12 @@ this story completes the loop: the world-reaction event (PRS-022) for E8, an eva
 - [x] **Session-level labelling.** Reader-side view metrics for releases are labelled session-level, not person-level, in the read model (NWS-030/EVL-012 convention).
   - *Note (cold review S-3, then W-A):* `views.sessionViews` counts reader sessions acting as themselves (participant actors)
     only. Shared read-only observers (COR-015, often the largest reach cohort) are counted apart in `views.observerSessionViews`:
-    `article_view` rows the ingest stored as `actor.kind: system` with a non-empty `actor.sessionId` and
-    `payload.sessionLevel: true`, counted per row as `sessionViews` is. Staff, engine and persona rows count in neither. Both
-    fields are on the staff evaluation DTO only.
+    `article_view` rows stored as `actor.kind: system` whose `actor.sessionId` (stamped by the ingest with the caller's
+    persisted `Session.Id`) is a `readonly` session bound to this exercise, counted per row as `sessionViews` is. The
+    classification uses the server's session record, never client fields (final fold W-2): a participant posting
+    `actor.kind: system` with `payload.sessionLevel: true` still carries its own participant session id and is not counted,
+    and the payload flag is not read. Staff, engine and persona rows count in neither. Both fields are on the staff
+    evaluation DTO only.
 - [x] **Isolation and role (XC-001).** The route is staff-only and exercise-scoped; participants get 403/404; cross-exercise ids 404.
 - [x] **Cross-post outcome on both paths (added 12/22, PO).** Given a release publishes with a cross-post asked for, either now or when its embargo comes due (F05 runner, nobody watching), then the server records the paired post's outcome (`posted` / `skipped` / `failed`, with the funnel's staff-only reason) and the evaluation read model shows it the same way on both paths: an embargoed release whose paired post fails reads exactly like publish-now's `pairedPost.status: failed`. Nothing reaches a participant DTO.
 - [x] **Refused runner publishes (added 12/22, PO).** Given the embargo comes due and the runner's publish is refused (the release goes back to draft; no `press_*` event), then the read model reads the funnel's `content_schedule_failed` and shows it as an embargo outcome, `refused`, with the staff-only reason; the completeness guard includes it as the funnel's event.
@@ -106,7 +109,13 @@ Real `Program` + real SQL (`[RequiresDockerFact]`), `PressEvaluationEndpointsSql
 - `EachHook_RunsInItsOwnScope_PinnedToTheReleasesExerciseAndOrganization_NeverThePublishsDbContext` (AC-1, AC-9, S-1, W-B)
 - `AHookWhoseConstructorThrows_IsSkippedAlone_TheOthersStillRunInTheirPinnedScopes` (AC-1, S-a)
 - `ASoftDeletedRelease_StaysInTheReadModel_FlaggedDeleted_AndOnlyInItsOwnExercise` (AC-2, AC-9, S-2)
-- `ReaderViews_AndObserverViews_AreCountedApart_StaffEngineAndPersonaRowsInNeither` (AC-8, AC-9, S-3, W-A)
+- `ReaderViews_AndObserverViews_AreCountedApart_ByTheServersSessionKind_NeverTheClientsFields` (AC-8, AC-9, S-3, W-A, final W-2)
+
+`ReleaseReactionHookFallbackTests` (final fold: the hooks' fallback build)
+- `AForwardingSingletonFactoryHook_IsNotDisposedByTheObserver_WhenAnotherHookThrows` (AC-1, W-1)
+- `AnInstanceRegisteredHook_RunsInTheFallback_AndIsNotDisposedByTheObserver` (AC-1, S-3)
+- `ATypeRegisteredHook_BuiltByTheFallback_IsDisposedByTheObserver_AfterItRuns` (AC-1, S-3)
+- `NoHookRuns_WhenTheReleasesExerciseRowCannotBeRead_ThereIsNoTenantToPin` (AC-1, AC-9, S-3)
 
 `PressEvaluationRouteFilterTests.EveryEvaluationRoute_IsGatedByThePressEvaluatorRoleFilter` (AC-9, W-4: the real
 `MapPressEvaluation()` routes run in memory; 401 / 403 / 403 / handler)
@@ -167,7 +176,10 @@ to that exercise's organization, read once from its row through the shared `Exer
 abandoned hook keeps its own scope until it finishes. The hooks are counted from their registrations
 (`ReleaseReactionHookRegistrations`, a singleton view of the service collection), so no unpinned scope is ever built (S-a).
 When the container cannot build the set because one hook's constructor throws, each other hook is built alone from its
-registration in its pinned scope, so only the throwing hook is skipped (logged as a hook failure). A hook that blocks
+registration in its pinned scope, so only the throwing hook is skipped (the set's failure is logged once per hook as
+EventId 7488, the throwing hook's own as a hook failure). On that path the observer disposes only a hook it built from a
+type registration; an instance registration and a factory's result (which may be a container-owned singleton, as with a
+forwarding factory) are never disposed by it (final fold W-1). A hook that blocks
 the thread synchronously before returning its task cannot be abandoned, so the seam forbids it.
 
 **Server-owned telemetry (Gate 1 W-1, shared platform file).** `POST /api/telemetry` refuses every server-owned event type
@@ -206,8 +218,9 @@ there is one) and their actions (`drafted / edited / embargoed / approval / publ
 the funnel's `content_published` with `action: restore` and is never counted as a publish, cold review W-2). Views are
 `article_view` counts in two fields, labelled `level: "session"` with a standing label: `sessionViews` from participant
 actors only (cold review S-3: staff previews, system, engine and persona rows do not count), and `observerSessionViews` from
-shared read-only observers (W-A: the ingest stores their views as `system` with the session stamped and
-`payload.sessionLevel: true`, per COR-015; the flag is read from the payload in memory). `joinKeys` is `{ releaseId, orgPersonaId, publishedScenarioTime,
+shared read-only observers (W-A, then final W-2: rows stored as `system` whose ingest-stamped `actor.sessionId` joins to a
+`readonly` `Session` bound to this exercise, per COR-015; `Session` is unscoped by design, so the exercise bound is explicit,
+and only session ids are read; no client field decides). `joinKeys` is `{ releaseId, orgPersonaId, publishedScenarioTime,
 approvalLatencySec, injectId }`, where `injectId` is `ContentItem.InjectId` (null when no inject drove the release) and `approvalLatencySec` is the last `approved` entry's latency. No EVL metric is computed.
 
 **The audit seam (`IReleaseAuditReader`, in `Features/Press/Evaluation/`).** The read model reads the embargo and approval
