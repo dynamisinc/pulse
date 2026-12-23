@@ -108,8 +108,23 @@ public sealed class ReleaseAuthorServiceTests
         created.Payload.Document.FileName.Should().Be("statement.pdf");
         created.Payload.InputPath.Should().Be(PressVocabulary.InputPathBoth);
         attachmentOnly.Payload.InputPath.Should().Be(PressVocabulary.InputPathAttachment);
-        (await world.Press.Funnel.RevisionsAsync(created.Id)).Should().ContainSingle()
-            .Which.Kind.Should().Be(ChannelVocabulary.RevisionEdit, "the first attach is an explicit edit revision");
+        var revision = (await world.Press.Funnel.RevisionsAsync(created.Id)).Should().ContainSingle().Subject;
+        revision.Kind.Should().Be(ChannelVocabulary.RevisionEdit, "the first attach is an explicit edit revision");
+
+        // The revision snapshots the draft BEFORE the attach: neither the PDF's attachment row nor payload.document (D-15-1
+        // Gate 1 W-3). The release as it is now carries both.
+        var before = JsonNode.Parse(revision.SnapshotJson)!.AsObject();
+        before["media"]!.AsArray().Should().NotContain(
+            m => m!["role"]!.GetValue<string>() == ChannelVocabulary.MediaRoleAttachment, "the draft is created without its PDF row");
+        before["payload"]!["document"].Should().BeNull("and without payload.document");
+        created.Media.Should().ContainSingle(m => m.Id == pdf.ToString() && m.Role == ChannelVocabulary.MediaRoleAttachment);
+        using (var scope = world.Press.InA())
+        {
+            var itemId = Guid.Parse(created.Id);
+            (await scope.Db.ContentItemMedia.CountAsync(r => r.ContentItemId == itemId && r.MediaAssetId == pdf
+                && r.Role == ChannelVocabulary.MediaRoleAttachment)).Should().Be(1, "the latest state has the row");
+        }
+
         (await world.Press.Funnel.EventsAsync())
             .Where(e => e.EventType == ChannelTelemetryEventTypes.PressDraftCreated)
             .Select(e => e.Payload).Should().HaveCount(2)

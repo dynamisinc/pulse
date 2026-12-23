@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Authoring;
@@ -199,6 +200,149 @@ public sealed class ReleaseAttachmentRowTests
             .Outcome.Should().Be(ContentReadOutcome.ScopeUnresolved, "an unresolved scope fails closed");
     }
 
+    [Fact]
+    public async Task AnOrgMate_RevisingAPublishedRelease_KeepsTheAuthorsPdfRow_ForReaders()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var draft = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+        var published = await PublishAsync(world, draft.Id, draft.Version);
+        published.Outcome.Should().Be(ReleasePublishOutcome.Ok);
+
+        var revised = await ReviseAsync(
+            world,
+            draft.Id,
+            Write(world.Org, headline: "Shelters open; one more added", version: published.Value!.Release.Version) with { DocumentMediaId = pdf.ToString() },
+            OrgMate);
+
+        revised.Outcome.Should().Be(ReleasePublishOutcome.Ok, "an org-mate may keep the PDF another human attached");
+        (await LiveRowsAsync(world, draft.Id)).Should().ContainSingle()
+            .Which.Should().Match<ContentItemMedia>(r => r.MediaAssetId == pdf && r.Role == ChannelVocabulary.MediaRoleAttachment);
+        var page = (await PermalinkAsync(world, draft.Id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Headline.Should().Be("Shelters open; one more added");
+        page.Media.Should().ContainSingle(m => m.Kind == MediaKinds.Document).Which.Id.Should().Be(pdf.ToString());
+    }
+
+    // ---- Gate 1 W-2: the PDF's row takes one of the funnel's MaxMediaPerItem slots ----
+
+    [Fact]
+    public async Task Create_APdfWithMoreThan19Images_IsTheReadable400_AndNothingIsWritten_But19Fit()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var images = await ImagesAsync(world, ContentPublishService.MaxMediaPerItem);
+
+        using (var scope = world.Press.InA())
+        {
+            var refused = await Service(scope).CreateAsync(Author, Write(world.Org) with
+            {
+                Images = Entries(images),
+                DocumentMediaId = pdf.ToString(),
+            });
+            refused.Outcome.Should().Be(ReleaseAuthorOutcome.Invalid);
+            refused.Errors.Should().Equal(ReleaseAuthorService.DocumentImageLimitMessage);
+            ReleaseAuthorService.DocumentImageLimitMessage.Should().Contain("19", "the 400 names the limit");
+            (await scope.Db.ContentItems.CountAsync()).Should().Be(0, "the limit is checked before anything is written");
+        }
+
+        var fits = await world.CreateAsync(request: Write(world.Org) with
+        {
+            Images = Entries(images.Take(ReleaseAuthorService.MaxImagesWithDocument)),
+            DocumentMediaId = pdf.ToString(),
+        });
+        (await LiveRowsAsync(world, fits.Id)).Should().HaveCount(ContentPublishService.MaxMediaPerItem)
+            .And.ContainSingle(r => r.MediaAssetId == pdf && r.Role == ChannelVocabulary.MediaRoleAttachment);
+    }
+
+    [Fact]
+    public async Task Autosave_PastTheImageLimitWithAPdf_IsTheReadable400_EitherWayRound()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var images = await ImagesAsync(world, ContentPublishService.MaxMediaPerItem);
+
+        // A PDF and 19 images, then a 20th image.
+        var withPdf = await world.CreateAsync(request: Write(world.Org) with
+        {
+            Images = Entries(images.Take(ReleaseAuthorService.MaxImagesWithDocument)),
+            DocumentMediaId = pdf.ToString(),
+        });
+        var oneMore = await world.UpdateAsync(Author, withPdf.Id, Write(world.Org, version: withPdf.Version) with
+        {
+            Images = Entries(images),
+            DocumentMediaId = pdf.ToString(),
+        });
+        oneMore.Outcome.Should().Be(ReleaseAuthorOutcome.Invalid);
+        oneMore.Errors.Should().Equal(ReleaseAuthorService.DocumentImageLimitMessage);
+
+        // 20 images, then a PDF.
+        var full = await world.CreateAsync(request: Write(world.Org) with { Images = Entries(images) });
+        var attach = await world.UpdateAsync(Author, full.Id, Write(world.Org, version: full.Version) with
+        {
+            Images = Entries(images),
+            DocumentMediaId = pdf.ToString(),
+        });
+        attach.Outcome.Should().Be(ReleaseAuthorOutcome.Invalid);
+        attach.Errors.Should().Equal(ReleaseAuthorService.DocumentImageLimitMessage);
+        (await LiveRowsAsync(world, full.Id)).Should().HaveCount(ContentPublishService.MaxMediaPerItem)
+            .And.NotContain(r => r.MediaAssetId == pdf, "the refused attach wrote nothing");
+    }
+
+    [Fact]
+    public async Task AnOlderReleaseWith20ImagesAndAPayloadPdf_TheUploadersSave_KeepsThePdfPayloadOnly()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var images = await ImagesAsync(world, ContentPublishService.MaxMediaPerItem);
+        var created = await world.CreateAsync(request: Write(world.Org) with
+        {
+            Images = Entries(images.Take(ReleaseAuthorService.MaxImagesWithDocument)),
+            DocumentMediaId = pdf.ToString(),
+        });
+        using (var scope = world.Press.InA())
+        {
+            // The shape before D-15-1 (the document in the payload, no row) with all 20 slots taken by images.
+            var itemId = Guid.Parse(created.Id);
+            scope.Db.ContentItemMedia.RemoveRange(scope.Db.ContentItemMedia.Where(r => r.ContentItemId == itemId && r.MediaAssetId == pdf));
+            scope.Db.ContentItemMedia.Add(new ContentItemMedia
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = world.ExerciseId,
+                ContentItemId = itemId,
+                MediaAssetId = images[^1],
+                Role = ChannelVocabulary.MediaRoleInline,
+                SortOrder = ReleaseAuthorService.MaxImagesWithDocument,
+                Alt = "Image 20",
+            });
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var saved = await world.UpdateAsync(Author, created.Id, Write(world.Org, headline: "Shelters open", version: created.Version) with
+        {
+            Images = Entries(images),
+            DocumentMediaId = pdf.ToString(),
+        });
+
+        saved.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, "an autosave the human did nothing to cause is never refused");
+        saved.Value!.Payload.Document!.MediaId.Should().Be(pdf.ToString(), "the PDF stays in the payload");
+        var rows = await LiveRowsAsync(world, created.Id);
+        rows.Should().HaveCount(ContentPublishService.MaxMediaPerItem).And.NotContain(r => r.MediaAssetId == pdf, "no slot is left for its row");
+    }
+
+    private static async Task<List<Guid>> ImagesAsync(ReleaseAuthorWorld world, int count)
+    {
+        var ids = new List<Guid>(count);
+        for (var i = 0; i < count; i++)
+        {
+            ids.Add(await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Image, Author, $"image-{i + 1}.jpg"));
+        }
+
+        return ids;
+    }
+
+    private static List<ReleaseImageWriteDto> Entries(IEnumerable<Guid> images) =>
+        [.. images.Select((id, i) => new ReleaseImageWriteDto { MediaId = id.ToString(), Alt = $"Image {i + 1}" })];
+
     private static async Task<List<ContentItemMedia>> LiveRowsAsync(ReleaseAuthorWorld world, string id)
     {
         using var scope = world.Press.InA();
@@ -245,9 +389,9 @@ public sealed class ReleaseAttachmentRowTests
     }
 
     private static async Task<ReleasePublishResult<ReleaseActionResultDto>> ReviseAsync(
-        ReleaseAuthorWorld world, string id, ReleaseWriteRequest fields)
+        ReleaseAuthorWorld world, string id, ReleaseWriteRequest fields, string human = Author)
     {
         using var scope = world.Press.InA();
-        return await Publisher(scope).ReviseAsync(Author, Guid.Parse(id), new ReleaseReviseRequest { Fields = fields });
+        return await Publisher(scope).ReviseAsync(human, Guid.Parse(id), new ReleaseReviseRequest { Fields = fields });
     }
 }

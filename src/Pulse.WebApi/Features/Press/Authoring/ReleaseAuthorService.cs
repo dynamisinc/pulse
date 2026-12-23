@@ -95,6 +95,16 @@ public sealed partial class ReleaseAuthorService
     /// <summary>The 400 for a malformed <c>org</c> filter.</summary>
     public const string OrgFilterMessage = "org must be an organization persona id.";
 
+    /// <summary>
+    /// The most images a release may carry while a PDF is attached: the PDF is the funnel's <c>attachment</c> media row, so it
+    /// takes one of the item's <see cref="ContentPublishService.MaxMediaPerItem"/> slots.
+    /// </summary>
+    public const int MaxImagesWithDocument = ContentPublishService.MaxMediaPerItem - 1;
+
+    /// <summary>The 400 when a PDF is attached to a release carrying more than <see cref="MaxImagesWithDocument"/> images.</summary>
+    public static readonly string DocumentImageLimitMessage =
+        $"A release with a PDF attached can carry at most {MaxImagesWithDocument} images. Remove an image or the PDF.";
+
     /// <summary>The 409 when a participant edits anything but a draft (story 06 adds <c>returned</c>).</summary>
     public const string EditDraftOnlyMessage = "Only a draft can be edited. Cancel the embargo to edit.";
 
@@ -437,6 +447,12 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
         }
 
+        if (document.AsRow && images.Media!.Count > MaxImagesWithDocument)
+        {
+            // Refused before anything is written: the PDF's row would take the item past the funnel's media cap.
+            return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, DocumentImageLimitMessage);
+        }
+
         var contact = request.Contact;
         if (contact is null)
         {
@@ -642,6 +658,22 @@ public sealed partial class ReleaseAuthorService
         if (document.NotFound)
         {
             return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
+        }
+
+        if (document is { MediaId: { } documentId, AsRow: true } && images.Media!.Count > MaxImagesWithDocument)
+        {
+            // A release written before D-15-1 already carries this PDF in its payload alone, with every image slot used: its
+            // save keeps the PDF payload-only (as it was) rather than refuse an autosave the human did nothing to cause. Any
+            // other case (attaching a PDF, or adding an image past the cap while one is attached) is the readable 400.
+            if (documentId == stored.DocumentMediaId && !attachedDocuments.Contains(documentId))
+            {
+                document = document with { AsRow = false };
+            }
+            else
+            {
+                return ReleaseEditPreparation.Refuse(
+                    ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, DocumentImageLimitMessage));
+            }
         }
 
         var body = WordHtmlNormalizer.Normalize(request.BodyHtml);

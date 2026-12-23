@@ -258,5 +258,13 @@ only; see the open item below.
 - `ReleaseAttachmentEndpointsSqlTests` (real `Program`, SQL): `ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment`,
   `ADraftOrScheduledRelease_ExposesNothing_ToACitizen_OrAnotherOrgsPio`, `AnotherExercise_AndAnotherOrganization_GetTheBare404_ForThePublishedRelease`,
   `RevisingThenDetachingThePdf_IsWhatACitizenGets`, `ARetractedRelease_IsATombstone_WithNoDownload`.
+- **Signed URLs outlive a retraction or detach (DP-11).** A signed URL minted while the release was published stays valid
+  until it expires (up to about 13 hours) after a retraction, a detach or a revise that swaps the PDF, exactly as for
+  images: the read paths stop minting new ones at once, but a URL already handed out cannot be revoked per request.
+- **Images with a PDF (Gate 1 W-2).** The PDF's row takes one of the funnel's `MaxMediaPerItem` (20) slots, so a release
+  with a PDF attached carries at most `MaxImagesWithDocument` (19) images; attaching a PDF to more, or adding an image past
+  19 while one is attached, is a 400 naming the limit (`DocumentImageLimitMessage`), checked before anything is written.
+  A release written before this fold with 20 images and a PDF in its payload keeps the PDF payload-only on its uploader's
+  save (no download, as before) rather than refusing an autosave the human did nothing to cause.
 - **Open:** a release written by staff through `/api/staff/content` with a `payload.document` and no `attachment` media entry
   has the same gap; story 13's editor should send the document in `media[]` as well (frontend), or the funnel should derive it.
