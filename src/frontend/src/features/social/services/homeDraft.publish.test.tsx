@@ -5,11 +5,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { AxiosError } from 'axios'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runSessionResets } from '@/core/auth/sessionReset'
 import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
 import { Composer } from '../components/Composer'
-import { publishUnconfirmedMessage, useComposePost } from '../hooks/useComposePost'
+import {
+  HOME_PUBLISH_TIMEOUT_MS,
+  publishUnconfirmedMessage,
+  useComposePost,
+} from '../hooks/useComposePost'
 import { publishPost } from './livePostActions'
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
@@ -141,5 +145,45 @@ describe('a publish that settles unconfirmed after a remount', () => {
     act(() => runSessionResets())
     await act(async () => late(new Error('connection lost')))
     expect(compose().result.current.publishError).toBeUndefined()
+  })
+})
+
+describe('a failed publish, remounted', () => {
+  it('shows the same "failed" banner, offering Retry', async () => {
+    postAndLeave()
+    const second = compose()
+
+    await act(async () => fail(serverError()))
+
+    expect(second.result.current.publishErrorKind).toBe('failed')
+    expect(second.result.current.publishError).toBeDefined()
+    second.unmount()
+    expect(compose().result.current.publishErrorKind).toBe('failed')
+  })
+})
+
+describe('a publish that hangs', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('ends at the deadline, releasing the lock with the unconfirmed warning', async () => {
+    vi.useFakeTimers()
+    // Stands in for axios: a request given a timeout rejects when it passes.
+    vi.mocked(publishPost).mockImplementation((_input, options) => new Promise((_ok, reject) => {
+      const ms = options?.timeoutMs
+      if (ms !== undefined) {
+        setTimeout(() => reject(new AxiosError('timeout', 'ECONNABORTED')), ms)
+      }
+    }))
+    postAndLeave()
+    const second = compose()
+
+    await act(async () => vi.advanceTimersByTimeAsync(HOME_PUBLISH_TIMEOUT_MS - 1))
+    expect(second.result.current.isPublishing).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+
+    expect(second.result.current.isPublishing).toBe(false)
+    expect(second.result.current.publishErrorKind).toBe('unconfirmed')
   })
 })

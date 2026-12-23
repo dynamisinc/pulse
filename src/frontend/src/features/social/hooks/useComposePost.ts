@@ -50,8 +50,10 @@
  * only, keyed by the whole identity, cleared on every sign-out and sign-in) and
  * restored on remount. Attachments are not kept. A publish still in flight is
  * recorded there too: a composer mounting meanwhile starts locked and unlocks when
- * it settles, so one draft cannot be sent twice across a remount. If it settles
- * 'unconfirmed', that composer shows the same warning until an edit or a new publish.
+ * it settles, so one draft cannot be sent twice across a remount. If it fails, that
+ * composer shows the same banner until an edit or a new publish. A kept-draft publish
+ * also has a deadline ({@link HOME_PUBLISH_TIMEOUT_MS}), so a hung request cannot
+ * hold the lock until sign-out; reaching it counts as 'unconfirmed'.
  *
  * A FAILED PUBLISH KEEPS THE DRAFT. `publishPost` rejections are no longer
  * swallowed: the text and the tray stay exactly as they were and `publishError`
@@ -447,6 +449,18 @@ export interface UseComposePostResult {
   readonly publish: () => void
 }
 
+/**
+ * The deadline for a kept-draft publish: just past the 230 s the gateway can hold a
+ * request, so the gateway's own answer still wins when it comes.
+ */
+export const HOME_PUBLISH_TIMEOUT_MS = 240_000
+
+/** Our own deadline passed: the request went out, so the post may exist. */
+function isDeadlineFailure(failure: unknown): boolean {
+  return isAxiosError(failure) && failure.response === undefined
+    && (failure.code === 'ECONNABORTED' || failure.code === 'ETIMEDOUT')
+}
+
 /** Monotonic local key source for tray items. */
 let attachmentSeq = 0
 
@@ -484,21 +498,33 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
   const [mediaError, setMediaError] = useState<string | undefined>(undefined)
   const [isSending, setIsPublishing] = useState(false)
   // A publish this owner started from an earlier mount of the composer.
-  const subscribePublishing = useCallback(
+  const subscribeStore = useCallback(
     (onChange: () => void) => (draftOwner === undefined
       ? () => {}
-      : homeDraftStore.onPublishingChange(draftOwner, onChange)),
+      : homeDraftStore.subscribe(draftOwner, onChange)),
     [draftOwner],
   )
   const ownerPublishing = useSyncExternalStore(
-    subscribePublishing,
+    subscribeStore,
     () => draftOwner !== undefined && homeDraftStore.isPublishing(draftOwner),
   )
   const isPublishing = isSending || ownerPublishing
-  const keptWarning = useSyncExternalStore(
-    subscribePublishing,
-    () => (draftOwner === undefined ? undefined : homeDraftStore.getUnconfirmed(draftOwner)),
+  const keptOutcome = useSyncExternalStore(
+    subscribeStore,
+    () => (draftOwner === undefined ? undefined : homeDraftStore.getOutcome(draftOwner)),
   )
+  // A publish from before this mount may use up the restored draft, even before this
+  // composer has subscribed: React re-reads the count once it has.
+  const postedCount = useSyncExternalStore(
+    subscribeStore,
+    () => (draftOwner === undefined ? 0 : homeDraftStore.postedCount(draftOwner)),
+  )
+  const [seenPostedCount, setSeenPostedCount] = useState(postedCount)
+  if (postedCount !== seenPostedCount) {
+    setSeenPostedCount(postedCount)
+    // Anything typed since is in the store: leave it.
+    if (draftOwner !== undefined && homeDraftStore.get(draftOwner) === undefined) setTextState('')
+  }
   const [publishFailure, setPublishFailure] = useState<PublishFailure | undefined>(undefined)
   const [posted, setPosted] = useState(false)
 
@@ -583,7 +609,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
   const noteEdit = useCallback(() => {
     setPublishFailure(undefined)
     setPosted(false)
-    if (draftOwner !== undefined) homeDraftStore.clearUnconfirmed(draftOwner)
+    if (draftOwner !== undefined) homeDraftStore.clearOutcome(draftOwner)
   }, [draftOwner])
 
   const setText = useCallback((value: string) => {
@@ -591,12 +617,6 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     if (draftOwner !== undefined) homeDraftStore.set(draftOwner, value)
     noteEdit()
   }, [draftOwner, noteEdit])
-
-  // A publish that started before a remount clears the draft this composer restored.
-  useEffect(() => {
-    if (draftOwner === undefined) return undefined
-    return homeDraftStore.onPosted(draftOwner, () => setTextState(''))
-  }, [draftOwner])
 
   const startUpload = useCallback((item: ComposerAttachment) => {
     const controller = new AbortController()
@@ -735,21 +755,26 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       : homeDraftStore.beginPublish(draftOwner)
     setIsPublishing(true)
     setPublishFailure(undefined)
-    let warning: string | undefined
-    publishPost(input)
+    let failed: PublishFailure | undefined
+    const request = draftOwner === undefined
+      ? publishPost(input)
+      : publishPost(input, { timeoutMs: HOME_PUBLISH_TIMEOUT_MS })
+    request
       .then(created => {
         finish(narrowCreatedPost(created))
       })
       .catch((failure: unknown) => {
-        const outcome = classifyPublishFailure(failure, isReply, endedRef.current)
-        // Kept even if this composer is gone: the next one must warn too.
-        if (outcome.kind === 'unconfirmed') warning = outcome.message
+        const outcome: PublishFailure = draftOwner !== undefined && isDeadlineFailure(failure)
+          ? { kind: 'unconfirmed', message: publishUnconfirmedMessage(isReply) }
+          : classifyPublishFailure(failure, isReply, endedRef.current)
+        // Kept even if this composer is gone: the next one must say so too.
+        failed = outcome
         // The draft is untouched: this is what makes Retry safe and lossless.
         if (mountedRef.current) setPublishFailure(outcome)
       })
       .finally(() => {
         publishingRef.current = false
-        endPublish?.(warning)
+        endPublish?.(failed)
         if (mountedRef.current) setIsPublishing(false)
       })
   }, [
@@ -776,9 +801,8 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     mediaError,
     isUploading,
     isPublishing,
-    publishError: publishFailure?.message ?? keptWarning,
-    publishErrorKind: publishFailure?.kind
-      ?? (keptWarning === undefined ? undefined : 'unconfirmed' as const),
+    publishError: publishFailure?.message ?? keptOutcome?.message,
+    publishErrorKind: publishFailure?.kind ?? keptOutcome?.kind,
     posted,
     hashtags,
     mentions,
