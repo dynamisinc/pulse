@@ -102,16 +102,18 @@ export function useAlerts(): readonly Alert[] {
     const cancel = (key: readonly unknown[]) =>
       queryClient.cancelQueries({ queryKey: key, exact: true })
 
+    const invalidateBoth = (): void => {
+      void queryClient.invalidateQueries({ queryKey, exact: true })
+      void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
+    }
+
     const refetch = (): void => {
       applying = applying
         .then(async () => {
           if (disposed) return
           await Promise.all([cancel(queryKey), cancel(historyKey)])
-        })
-        .then(() => {
-          if (disposed) return
-          void queryClient.invalidateQueries({ queryKey, exact: true })
-          void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
+          // Even if disposed meanwhile: a cancelled read must be read again.
+          invalidateBoth()
         })
     }
 
@@ -126,18 +128,16 @@ export function useAlerts(): readonly Alert[] {
         .then(async () => {
           if (disposed) return
           await Promise.all([cancel(queryKey), cancel(historyKey)])
-        })
-        .then(() => {
-          if (disposed) return
+          // Disposed while cancelling: this frame is not applied, so read again.
+          if (disposed) {
+            invalidateBoth()
+            return
+          }
           queryClient.setQueryData<readonly Alert[]>(queryKey, payload.alerts)
           void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
         })
-        .catch(() => {
-          // A cancel never rejects in practice; if it did, converge by reading again.
-          if (disposed) return
-          void queryClient.invalidateQueries({ queryKey, exact: true })
-          void queryClient.invalidateQueries({ queryKey: historyKey, exact: true })
-        })
+        // A cancel never rejects in practice; if it did, converge by reading again.
+        .catch(invalidateBoth)
     })
 
     const offState = connection.onStateChange((state, reason) => {
