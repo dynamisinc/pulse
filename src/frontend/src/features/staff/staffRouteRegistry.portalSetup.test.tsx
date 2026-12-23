@@ -91,6 +91,10 @@ describe('the portal setup entry', () => {
 
   it('is not declared at all while Portal is hidden, so there is no nav item', () => {
     expect(hiddenRoutes.some(route => route.path === '/staff/portal-setup')).toBe(false)
-    expect(hiddenRoutes).toHaveLength(offeredRoutes.length - 1)
+    // Compare without every Portal-gated surface (story 22 declares another).
+    const gated = ['portal-setup', 'top-stories-board']
+    const ungated = (routes: StaffRouteRegistry) =>
+      routes.map(route => route.id).filter(id => !gated.includes(id))
+    expect(ungated(hiddenRoutes)).toEqual(ungated(offeredRoutes))
   })
 })

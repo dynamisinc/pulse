@@ -138,6 +138,43 @@ describe('the masthead form', () => {
     })
   })
 
+  it('keeps what is typed while Reload and reapply is running', async () => {
+    await open()
+    type(/^City/, 'Mine')
+    editPortalSetupMockConfig({ portalName: 'Theirs' })
+    save()
+    const reapply = await screen.findByTestId('settings-reapply')
+    let release: () => void = () => undefined
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (url === '/portal/config') await gate
+      return real(url, config)
+    })
+    fireEvent.click(reapply)
+    type(/^Tagline/, 'typed during the reload')
+    release()
+    await waitFor(() => expect(field(/^Portal name/).value).toBe('Theirs'))
+    expect(field(/^Tagline/).value).toBe('typed during the reload')
+    expect(field(/^City/).value).toBe('Mine')
+  })
+
+  it('puts an unusable logo\'s refusal beside the logo', async () => {
+    vi.spyOn(api, 'put').mockRejectedValueOnce(Object.assign(new Error('400'), {
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: { detail: 'logoMediaId does not name an image in this exercise.' },
+      },
+    }))
+    await open()
+    type(/^Tagline/, 'x')
+    save()
+    expect(await screen.findByTestId('logo-error')).toHaveAttribute('role', 'alert')
+    expect(screen.queryByTestId('settings-problem')).not.toBeInTheDocument()
+    expect(screen.getByTestId('logo-field-choose')).toHaveFocus()
+  })
+
   it('names a field both people changed, and keeps the typed value', async () => {
     await open()
     type(/^City/, 'Mine')

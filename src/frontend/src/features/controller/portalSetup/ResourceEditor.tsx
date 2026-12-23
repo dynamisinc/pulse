@@ -34,6 +34,24 @@ import { PortalSetupError, messageOf, type StaffResource } from './types'
 
 const ResourceBodyEditor = lazy(() => import('./ResourceBodyEditor'))
 
+/** What the form holds, kept together so a reapply works on the latest of all of it. */
+interface Editing {
+  /** The row the draft is based on; `null` adds a new one. */
+  readonly base: StaffResource | null
+  readonly draft: ResourceDraft
+  /** Remounts the body editor, which reads its HTML only once. */
+  readonly epoch: number
+  /** After reload-and-reapply: the fields someone else had also changed. */
+  readonly reapplied?: readonly string[]
+}
+
+function reappliedMessage(overlapping: readonly string[]): string {
+  const also = overlapping.length === 0
+    ? ''
+    : ` Also changed by someone else, showing yours: ${overlapping.join(', ')}.`
+  return `Loaded the latest version and reapplied your changes.${also} Review, then save.`
+}
+
 export interface ResourceEditorProps {
   /** The resource being edited, or `null` to add one. */
   readonly resource: StaffResource | null
@@ -49,12 +67,15 @@ type Problem = {
 } | null
 
 export function ResourceEditor({ resource, reload, onSaved, onCancel }: ResourceEditorProps) {
-  const [base, setBase] = useState(resource)
-  const [draft, setDraft] = useState<ResourceDraft>(resource ? draftOf(resource) : EMPTY_DRAFT)
+  const [editing, setEditing] = useState<Editing>(() => ({
+    base: resource,
+    draft: resource ? draftOf(resource) : EMPTY_DRAFT,
+    epoch: 0,
+  }))
+  const { base, draft, epoch, reapplied } = editing
   const [errors, setErrors] = useState<ResourceFieldErrors>({})
   const [problem, setProblem] = useState<Problem>(null)
   const [announce, setAnnounce] = useState('')
-  const [epoch, setEpoch] = useState(0)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const busy = useRef(false)
@@ -74,7 +95,11 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
 
   const change = (part: Partial<ResourceDraft>): void => {
     setAnnounce('')
-    setDraft(current => ({ ...current, ...part }))
+    setEditing(current => ({
+      base: current.base,
+      epoch: current.epoch,
+      draft: { ...current.draft, ...part },
+    }))
   }
 
   const save = async (event: FormEvent): Promise<void> => {
@@ -86,6 +111,7 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
     }
     busy.current = true
     setSaving(true)
+    setEditing(current => ({ base: current.base, draft: current.draft, epoch: current.epoch }))
     setErrors({})
     setProblem(null)
     setAnnounce('')
@@ -111,9 +137,14 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
       } else {
         const found = fieldErrors(messageOf(error))
         setErrors(found)
-        setProblem({ kind: 'error', message: messageOf(error) })
-        const first = found.title ? 'title' : found.summary ? 'summary' : null
-        if (first) form.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus()
+        // A refusal that is only about the attachment is shown there, where it can be fixed.
+        if (found.media === messageOf(error)) {
+          form.current?.querySelector<HTMLElement>('[data-testid="resource-image-choose"]')?.focus()
+        } else {
+          setProblem({ kind: 'error', message: messageOf(error) })
+          const first = found.title ? 'title' : found.summary ? 'summary' : null
+          if (first) form.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus()
+        }
       }
     }
     busy.current = false
@@ -123,7 +154,9 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
   const recover = async (): Promise<void> => {
     if (busy.current || base === null) return
     if (problem?.kind === 'gone') {
-      setBase(null)
+      // The button goes away with the problem, so move focus first.
+      form.current?.querySelector<HTMLInputElement>('[name="title"]')?.focus()
+      setEditing(current => ({ base: null, draft: current.draft, epoch: current.epoch }))
       setProblem(null)
       setAnnounce('Saving now adds this as a new resource.')
       return
@@ -134,15 +167,19 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
       if (!latest) {
         setProblem({ kind: 'gone', message: 'This resource was deleted by someone else. Your text is still here.' })
       } else {
-        const next = reapplyResource(draft, base, latest)
-        setBase(latest)
-        setDraft(next.draft)
-        setEpoch(value => value + 1)
+        // Over the draft as it is NOW: whatever was typed while the read ran is kept.
+        setEditing(current => {
+          if (!current.base) return current
+          const next = reapplyResource(current.draft, current.base, latest)
+          return {
+            base: latest,
+            draft: next.draft,
+            epoch: current.epoch + 1,
+            reapplied: next.overlapping,
+          }
+        })
         setProblem(null)
-        setAnnounce(next.overlapping.length === 0
-          ? 'Loaded the latest version and reapplied your changes. Review, then save.'
-          : 'Loaded the latest version and reapplied your changes. Also changed by someone else, '
-            + `showing yours: ${next.overlapping.join(', ')}. Review, then save.`)
+        setAnnounce('')
         form.current?.querySelector<HTMLElement>('[data-testid="resource-save"]')?.focus()
       }
     } catch (error) {
@@ -204,10 +241,29 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
         alt={draft.title}
         {...(isDocument ? { fileNote: 'A PDF is attached.' } : {})}
         {...(errors.media ? { describedBy: mediaErrorId } : {})}
-        onChange={(mediaAssetId, mediaUrl) => change({ mediaAssetId, mediaUrl, mediaKind: null })}
+        onChange={(mediaAssetId, mediaUrl) => {
+          setErrors(current => {
+            const rest = { ...current }
+            delete rest.media
+            return rest
+          })
+          change({ mediaAssetId, mediaUrl, mediaKind: null })
+        }}
         onBusyChange={setUploading}
       />
-      {errors.media ? <Box id={mediaErrorId} sx={{ fontSize: 13 }}>{errors.media}</Box> : null}
+      {errors.media ? (
+        <Box
+          id={mediaErrorId}
+          data-testid="resource-media-error"
+          {...(problem === null ? { role: 'alert' } : {})}
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 13, fontWeight: 700 }}
+        >
+          <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+          {problem === null
+            ? `${errors.media} Remove or replace the attachment, then save.`
+            : errors.media}
+        </Box>
+      ) : null}
       <FormControlLabel
         label="Visible to participants"
         control={(
@@ -252,7 +308,9 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
         <CobraLinkButton type="button" onClick={onCancel} data-testid="resource-cancel" sx={COARSE_TARGET_SX}>
           Cancel
         </CobraLinkButton>
-        <Box role="status" sx={{ fontSize: 13 }}>{announce}</Box>
+        <Box role="status" data-testid="resource-announce" sx={{ fontSize: 13 }}>
+          {reapplied ? reappliedMessage(reapplied) : announce}
+        </Box>
       </Box>
     </Box>
   )

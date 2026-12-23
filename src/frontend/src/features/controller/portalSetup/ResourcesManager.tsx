@@ -29,12 +29,12 @@ import { ContentButton } from '../content/ContentButton'
 import { ContentDialog } from '../content/ContentDialog'
 import { ResourceEditor } from './ResourceEditor'
 import { deleteResource, reorderResources, updateResource } from './portalSetupService'
-import { draftOf, toWrite } from './resourceModel'
+import { draftOf, fieldErrors, toWrite } from './resourceModel'
 import { moved } from './settingsModel'
 import { PortalSetupError, messageOf, type StaffResource } from './types'
 import { usePortalResources } from './usePortalSetup'
 
-type Open = { readonly resource: StaffResource | null } | null
+type Open = { readonly resource: StaffResource | null; readonly session: number } | null
 
 /** Where focus goes next. With `from`, not before the rows differ from that order. */
 interface FocusPlan {
@@ -45,7 +45,7 @@ interface FocusPlan {
 const orderOf = (list: readonly StaffResource[]) => list.map(row => row.id).join()
 
 export function ResourcesManager() {
-  const { query, setList, reload } = usePortalResources()
+  const { query, updateList, reload } = usePortalResources()
   const rows = [...(query.data ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)
   const [open, setOpen] = useState<Open>(null)
   const [deleting, setDeleting] = useState<StaffResource | null>(null)
@@ -54,6 +54,9 @@ export function ResourcesManager() {
   const [announce, setAnnounce] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const busy = useRef(false)
+  // Which editor is on screen, so a save that answers late cannot close a different one.
+  const sessions = useRef(0)
+  const currentSession = useRef<number | null>(null)
   const root = useRef<HTMLElement>(null)
   const focusAfter = useRef<FocusPlan | null>(null)
 
@@ -87,11 +90,15 @@ export function ResourcesManager() {
       setAnnounce(done)
     } catch (error) {
       focusAfter.current = null
-      const stale = error instanceof PortalSetupError
-        && (error.kind === 'conflict' || error.kind === 'notFound' || error.kind === 'invalid')
-      setProblem(stale
-        ? `${messageOf(error)} The list has been reloaded; try again.`
-        : messageOf(error))
+      const kind = error instanceof PortalSetupError ? error.kind : 'failed'
+      if (kind === 'invalid' && fieldErrors(messageOf(error)).media !== undefined) {
+        setProblem(`${messageOf(error)} Use Edit on that resource to remove or replace the `
+          + 'attachment.')
+      } else if (kind === 'conflict' || kind === 'notFound' || kind === 'invalid') {
+        setProblem(`${messageOf(error)} The list has been reloaded; try again.`)
+      } else {
+        setProblem(messageOf(error))
+      }
     } finally {
       void reload().catch(() => undefined)
       busy.current = false
@@ -109,7 +116,10 @@ export function ResourcesManager() {
       from: orderOf(rows),
     }
     void run(
-      async () => setList(await reorderResources(next.map(r => r.id))),
+      async () => {
+        const reordered = await reorderResources(next.map(r => r.id))
+        await updateList(() => reordered)
+      },
       `Moved ${row.title} to position ${index + delta + 1} of ${rows.length}.`,
     )
   }
@@ -119,7 +129,7 @@ export function ResourcesManager() {
       async () => {
         const saved = await updateResource(
           row.id, toWrite({ ...draftOf(row), visible: !row.visible }, row.version))
-        setList(rows.map(r => (r.id === saved.id ? saved : r)))
+        await updateList(list => list.map(r => (r.id === saved.id ? saved : r)))
       },
       `${row.title} is now ${row.visible ? 'hidden from' : 'visible to'} participants.`,
     )
@@ -134,25 +144,25 @@ export function ResourcesManager() {
     setDeleteBusy(true)
     setDeleteErrors([])
     /** The row is gone: drop it, close the dialog and move to its neighbour. */
-    const remove = (): void => {
+    const remove = async (): Promise<void> => {
       const index = rows.findIndex(r => r.id === row.id)
       const neighbour = rows[index + 1] ?? rows[index - 1]
       focusAfter.current = {
         targets: neighbour ? [`resource-edit-${neighbour.id}`] : ['resource-add'],
         from: orderOf(rows),
       }
-      setList(rows.filter(r => r.id !== row.id))
+      await updateList(list => list.filter(r => r.id !== row.id))
       setDeleting(null)
       void reload().catch(() => undefined)
     }
     try {
       await deleteResource(row.id)
-      remove()
+      await remove()
       setProblem(null)
       setAnnounce(`Deleted ${row.title}.`)
     } catch (error) {
       if (error instanceof PortalSetupError && error.kind === 'notFound') {
-        remove()
+        await remove()
         setAnnounce('')
         setProblem(`${row.title} was already deleted. The list has been reloaded.`)
       } else {
@@ -164,7 +174,29 @@ export function ResourcesManager() {
     }
   }
 
+  const openEditor = (resource: StaffResource | null): void => {
+    setAnnounce('')
+    setProblem(null)
+    sessions.current += 1
+    currentSession.current = sessions.current
+    setOpen({ resource, session: sessions.current })
+  }
+
+  const saved = (session: number, row: StaffResource, created: boolean): void => {
+    const from = orderOf(rows)
+    void updateList(list => (list.some(r => r.id === row.id)
+      ? list.map(r => (r.id === row.id ? row : r))
+      : [...list, row])).then(reload).catch(() => undefined)
+    setProblem(null)
+    setAnnounce(`Saved ${row.title}.`)
+    // Cancelled, or another resource opened, while this save ran: leave that editor alone.
+    if (currentSession.current !== session) return
+    // A new row is not on screen yet, so wait for the list to change.
+    close(`resource-edit-${row.id}`, created ? from : undefined)
+  }
+
   const close = (focusId: string, from?: string): void => {
+    currentSession.current = null
     focusAfter.current = {
       targets: [focusId, 'resource-add'],
       ...(from !== undefined ? { from } : {}),
@@ -193,11 +225,7 @@ export function ResourcesManager() {
           testId="resource-add"
           disabled={!query.data || full || open !== null}
           {...(full ? { describedBy: 'resource-full' } : {})}
-          onClick={() => {
-            setAnnounce('')
-            setProblem(null)
-            setOpen({ resource: null })
-          }}
+          onClick={() => openEditor(null)}
         />
       </Box>
       <Box sx={{ fontSize: 12, color: 'text.secondary' }}>
@@ -232,19 +260,10 @@ export function ResourcesManager() {
 
       {open !== null ? (
         <ResourceEditor
-          key={open.resource?.id ?? 'new'}
+          key={open.session}
           resource={open.resource}
           reload={reload}
-          onSaved={(saved, created) => {
-            setList(created
-              ? [...rows, saved]
-              : rows.map(r => (r.id === saved.id ? saved : r)))
-            void reload().catch(() => undefined)
-            setProblem(null)
-            setAnnounce(`Saved ${saved.title}.`)
-            // A new row is not on screen yet, so wait for the list to change.
-            close(`resource-edit-${saved.id}`, created ? orderOf(rows) : undefined)
-          }}
+          onSaved={(row, created) => saved(open.session, row, created)}
           onCancel={() => close(open.resource ? `resource-edit-${open.resource.id}` : 'resource-add')}
         />
       ) : null}
@@ -283,9 +302,8 @@ export function ResourcesManager() {
               disabled={open !== null}
               testId={`resource-edit-${row.id}`}
               onClick={() => {
-                setAnnounce('')
-                setProblem(null)
-                setOpen({ resource: row })
+                // A running command is about to change versions; the button stays focusable.
+                if (!busy.current) openEditor(row)
               }}
             />
             <ContentButton

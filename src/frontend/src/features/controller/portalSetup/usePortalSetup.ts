@@ -27,12 +27,16 @@ export function usePortalConfig() {
   const query = useQuery({ queryKey, queryFn: getPortalConfig, staleTime: 0 })
   return {
     query,
-    /** Adopts a server answer (the PUT response) without another read. */
-    setConfig: (config: PortalConfigStaffDto): void => {
+    /** Adopts a server answer (the PUT response); an older read in flight cannot undo it. */
+    setConfig: async (config: PortalConfigStaffDto): Promise<void> => {
+      await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, config)
     },
-    /** A fresh read for reload-and-reapply; rejects when it fails. */
-    reload: () => client.fetchQuery({ queryKey, queryFn: getPortalConfig, staleTime: 0 }),
+    /** A fresh read for reload-and-reapply, never an older one in flight; rejects on failure. */
+    reload: async () => {
+      await client.cancelQueries({ queryKey })
+      return client.fetchQuery({ queryKey, queryFn: getPortalConfig, staleTime: 0 })
+    },
   }
 }
 
@@ -43,10 +47,17 @@ export function usePortalResources() {
   const query = useQuery({ queryKey, queryFn: listResources, staleTime: 0 })
   return {
     query,
-    setList: (rows: readonly StaffResource[]): void => {
-      client.setQueryData(queryKey, rows)
+    /** Writes a command's result into the list; an older read in flight cannot undo it. */
+    updateList: async (
+      change: (rows: readonly StaffResource[]) => readonly StaffResource[],
+    ): Promise<void> => {
+      await client.cancelQueries({ queryKey })
+      client.setQueryData<readonly StaffResource[]>(queryKey, rows => change(rows ?? []))
     },
-    reload: () => client.fetchQuery({ queryKey, queryFn: listResources, staleTime: 0 }),
+    reload: async () => {
+      await client.cancelQueries({ queryKey })
+      return client.fetchQuery({ queryKey, queryFn: listResources, staleTime: 0 })
+    },
   }
 }
 

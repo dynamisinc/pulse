@@ -42,6 +42,7 @@ export function ImageField({
 }: ImageFieldProps) {
   const labelId = useId()
   const input = useRef<HTMLInputElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   const upload = useMediaUpload()
   const [refused, setRefused] = useState<string | null>(null)
   const busy = upload.state === 'uploading'
@@ -70,6 +71,7 @@ export function ImageField({
 
   return (
     <Box
+      ref={root}
       role="group"
       aria-labelledby={labelId}
       aria-describedby={describedBy}
@@ -120,6 +122,8 @@ export function ImageField({
             icon={faTrash}
             testId={`${testId}-remove`}
             onClick={() => {
+              // Remove goes away with the image, so move focus first.
+              root.current?.querySelector<HTMLElement>(`[data-testid="${testId}-choose"]`)?.focus()
               upload.cancel()
               setRefused(null)
               onChange(null, null)

@@ -9,7 +9,7 @@
  * which lays the user's own changes over the latest version; they then press Save again.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -42,9 +42,20 @@ import { useEnabledChannelIds, usePortalConfig } from './usePortalSetup'
 interface Editing {
   readonly base: PortalConfigStaffDto
   readonly draft: SettingsDraft
+  /** After reload-and-reapply: the fields someone else had also changed. */
+  readonly reapplied?: readonly string[]
 }
 
 type Problem = { readonly kind: 'error' | 'conflict'; readonly message: string } | null
+
+const LOGO_UNUSABLE = 'This logo image can no longer be used. Remove or replace it, then save.'
+
+function reappliedMessage(overlapping: readonly string[]): string {
+  const also = overlapping.length === 0
+    ? ''
+    : ` Also changed by someone else, showing yours: ${overlapping.join(', ')}.`
+  return `Loaded the latest settings and reapplied your changes.${also} Review, then save.`
+}
 
 const SECTION_HEADING = { m: 0, fontSize: 16, fontWeight: 800 } as const
 const SECTION = { display: 'flex', flexDirection: 'column', gap: 1.5 } as const
@@ -57,6 +68,8 @@ export function PortalSettingsForm() {
   const [announce, setAnnounce] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [logoError, setLogoError] = useState(false)
+  const logoErrorId = useId()
   const form = useRef<HTMLFormElement>(null)
   const busy = useRef(false)
   // The version a save is based on. Set as soon as a save answers, so a press that lands before
@@ -99,11 +112,13 @@ export function PortalSettingsForm() {
   const cityBlank = draft.cityName.trim() === ''
   const change = (part: Partial<SettingsDraft>): void => {
     setAnnounce('')
-    setEditing(current => current && { ...current, draft: { ...current.draft, ...part } })
+    setEditing(current => current
+      && { base: current.base, draft: { ...current.draft, ...part } })
   }
 
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
+    setEditing(current => current && { base: current.base, draft: current.draft })
     if (busy.current) {
       setAnnounce('Still saving…')
       return
@@ -125,13 +140,14 @@ export function PortalSettingsForm() {
     busy.current = true
     setSaving(true)
     setProblem(null)
+    setLogoError(false)
     setAnnounce('')
     const sent = draft
     const from = baseRef.current ?? base
     try {
       const saved = await putPortalConfig(toRequest(sent, from))
       baseRef.current = saved
-      setConfig(saved)
+      await setConfig(saved)
       // Anything typed while the save ran stays, laid over the saved version.
       setEditing(current => current && {
         base: saved,
@@ -139,6 +155,12 @@ export function PortalSettingsForm() {
       })
       setAnnounce('Portal settings saved.')
     } catch (error) {
+      if (messageOf(error).includes('logoMediaId')) {
+        // The stored asset no longer resolves: say so at the logo, where it can be fixed.
+        setLogoError(true)
+        form.current?.querySelector<HTMLElement>('[data-testid="logo-field-choose"]')?.focus()
+        return
+      }
       setProblem(isConflict(error)
         ? { kind: 'conflict', message: 'These settings were changed by someone else. Your edits are still here.' }
         : { kind: 'error', message: messageOf(error) })
@@ -153,13 +175,14 @@ export function PortalSettingsForm() {
     busy.current = true
     try {
       const latest = await reload()
-      const next = reapply(draft, base, latest)
-      setEditing({ base: latest, draft: next.draft })
+      // Over the draft as it is NOW: whatever was typed while the read ran is kept.
+      setEditing(current => {
+        if (!current) return current
+        const next = reapply(current.draft, current.base, latest)
+        return { base: latest, draft: next.draft, reapplied: next.overlapping }
+      })
       setProblem(null)
-      setAnnounce(next.overlapping.length === 0
-        ? 'Loaded the latest settings and reapplied your changes. Review, then save.'
-        : 'Loaded the latest settings and reapplied your changes. Also changed by someone else, '
-          + `showing yours: ${next.overlapping.join(', ')}. Review, then save.`)
+      setAnnounce('')
       form.current?.querySelector<HTMLElement>('[data-testid="settings-save"]')?.focus()
     } catch (error) {
       setProblem({ kind: 'conflict', message: `The latest settings could not be loaded. ${messageOf(error)}` })
@@ -225,9 +248,24 @@ export function PortalSettingsForm() {
           mediaId={draft.logoMediaId}
           url={draft.logoUrl}
           alt="Current portal logo"
-          onChange={(logoMediaId, logoUrl) => change({ logoMediaId, logoUrl })}
+          {...(logoError ? { describedBy: logoErrorId } : {})}
+          onChange={(logoMediaId, logoUrl) => {
+            setLogoError(false)
+            change({ logoMediaId, logoUrl })
+          }}
           onBusyChange={setUploading}
         />
+        {logoError ? (
+          <Box
+            id={logoErrorId}
+            role="alert"
+            data-testid="logo-error"
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 13, fontWeight: 700 }}
+          >
+            <FontAwesomeIcon icon={faCircleExclamation} aria-hidden="true" />
+            {LOGO_UNUSABLE}
+          </Box>
+        ) : null}
       </Box>
 
       <Box component="section" aria-labelledby="portal-modules-heading" sx={SECTION}>
@@ -281,7 +319,9 @@ export function PortalSettingsForm() {
           <FontAwesomeIcon icon={dirty ? faPen : faCircleCheck} aria-hidden="true" />
           {dirty ? 'Unsaved changes' : 'No unsaved changes'}
         </Box>
-        <Box role="status" data-testid="settings-announce" sx={{ fontSize: 13 }}>{announce}</Box>
+        <Box role="status" data-testid="settings-announce" sx={{ fontSize: 13 }}>
+          {editing.reapplied ? reappliedMessage(editing.reapplied) : announce}
+        </Box>
       </Box>
     </Box>
   )

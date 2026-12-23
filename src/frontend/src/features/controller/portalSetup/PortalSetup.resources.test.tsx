@@ -27,6 +27,27 @@ afterEach(() => vi.restoreAllMocks())
 const FIRST = 'mock-resource-1'
 const SECOND = 'mock-resource-2'
 
+/** Holds the next matching request until the returned function is called. */
+function holdNext(method: 'get' | 'put', url: string): () => void {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const real = api[method].bind(api) as (...args: unknown[]) => Promise<never>
+  let held = false
+  vi.spyOn(api, method).mockImplementation((async (...args: unknown[]) => {
+    if (!held && args[0] === url) {
+      held = true
+      await gate
+    }
+    return real(...args)
+  }) as never)
+  return () => release()
+}
+
+const refusal = (status: number, detail: string) => Object.assign(new Error(String(status)), {
+  isAxiosError: true,
+  response: { status, data: { detail } },
+})
+
 const field = (label: RegExp) => within(screen.getByTestId('resource-editor'))
   .getByRole('textbox', { name: label }) as HTMLInputElement
 const type = (label: RegExp, value: string) =>
@@ -154,6 +175,8 @@ describe('the Resources shelf', () => {
   })
 
   it('keeps a stored attachment id whose media could not be signed', async () => {
+    // The mock supplies `mediaAssetId`. The real API sends it only once the backend change on
+    // `claude/portal04-resource-media-id` merges.
     const stored = { media: null, mediaAssetId: 'asset-9' }
     editPortalSetupMockResource(FIRST, stored)
     const put = vi.spyOn(api, 'put')
@@ -233,6 +256,93 @@ describe('the Resources shelf', () => {
     await waitFor(() => expect(body).toHaveAccessibleDescription(/The body is too long\./))
     expect(screen.getByRole('button', { name: 'Upload image: Image (optional)' }))
       .toHaveAccessibleDescription('The media asset is not usable.')
+  })
+
+  it('keeps what is typed while Reload and reapply is running', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    type(/^Title/, 'My title')
+    editPortalSetupMockResource(FIRST, { visible: false })
+    saveResource()
+    await screen.findByTestId('resource-recover')
+    const release = holdNext('get', '/portal/resources')
+    fireEvent.click(screen.getByTestId('resource-recover'))
+    type(/^Summary/, 'typed during the reload')
+    release()
+    await waitFor(() => expect(screen.getByTestId('resource-announce'))
+      .toHaveTextContent('reapplied your changes'))
+    expect(field(/^Summary/).value).toBe('typed during the reload')
+    expect(field(/^Title/).value).toBe('My title')
+  })
+
+  it('leaves another editor alone when a cancelled editor\'s save answers late', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    type(/^Title/, 'Saved late')
+    const release = holdNext('put', `/portal/resources/${FIRST}`)
+    saveResource()
+    fireEvent.click(screen.getByTestId('resource-cancel'))
+    fireEvent.click(screen.getByTestId(`resource-edit-${SECOND}`))
+    type(/^Title/, 'Still typing')
+    release()
+    await screen.findByText('Saved Saved late.')
+    await waitFor(() => expect(titles()).toContain('Saved late'))
+    expect(field(/^Title/).value).toBe('Still typing')
+  })
+
+  it('ignores Edit while a row command runs, without disabling the button', async () => {
+    await open()
+    const release = holdNext('put', `/portal/resources/${FIRST}`)
+    fireEvent.click(screen.getByTestId(`resource-toggle-${FIRST}`))
+    const edit = screen.getByTestId(`resource-edit-${SECOND}`)
+    expect(edit).toBeEnabled()
+    fireEvent.click(edit)
+    expect(screen.queryByTestId('resource-editor')).not.toBeInTheDocument()
+    release()
+    await screen.findByText('Participant quick-start guide is now hidden from participants.')
+    fireEvent.click(edit)
+    expect(screen.getByTestId('resource-editor')).toBeInTheDocument()
+  })
+
+  it('focuses the choose button when the image is removed', async () => {
+    editPortalSetupMockResource(FIRST, { media: mediaFixture({ role: 'inline' }) })
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    fireEvent.click(screen.getByTestId('resource-image-remove'))
+    expect(screen.getByTestId('resource-image-choose')).toHaveFocus()
+  })
+
+  it('keeps focus in the form on "Keep as a new resource"', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    await api.delete(`/portal/resources/${FIRST}`, { adapter: portalSetupMockAdapter })
+    saveResource()
+    fireEvent.click(await screen.findByTestId('resource-recover'))
+    expect(field(/^Title/)).toHaveFocus()
+  })
+
+  it('puts an unusable stored attachment\'s refusal beside the attachment', async () => {
+    const detail = 'The media asset is not usable: it must be an image uploaded to this exercise.'
+    editPortalSetupMockResource(FIRST, { media: null, mediaAssetId: 'gone' } as object)
+    vi.spyOn(api, 'put').mockRejectedValueOnce(refusal(400, detail))
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    saveResource()
+    const beside = await screen.findByTestId('resource-media-error')
+    expect(beside).toHaveTextContent(`${detail} Remove or replace the attachment, then save.`)
+    expect(beside).toHaveAttribute('role', 'alert')
+    expect(screen.queryByTestId('resource-problem')).not.toBeInTheDocument()
+    expect(screen.getByTestId('resource-image-choose')).toHaveFocus()
+    fireEvent.click(screen.getByTestId('resource-image-remove'))
+    expect(screen.queryByTestId('resource-media-error')).not.toBeInTheDocument()
+  })
+
+  it('points a refused hide at Edit when the attachment is the problem', async () => {
+    vi.spyOn(api, 'put').mockRejectedValueOnce(refusal(400, 'The media asset is not usable.'))
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-toggle-${FIRST}`))
+    expect(await screen.findByTestId('resources-problem'))
+      .toHaveTextContent('Use Edit on that resource to remove or replace the attachment.')
   })
 
   it('reloads and says so when a row action is stale', async () => {
