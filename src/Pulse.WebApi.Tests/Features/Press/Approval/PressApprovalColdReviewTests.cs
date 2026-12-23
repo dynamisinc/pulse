@@ -499,6 +499,57 @@ public sealed class PressApprovalColdReviewTests
         decision.Errors.Should().Equal(PressApprovalService.SelfApprovalMessage);
     }
 
+    [Fact]
+    public async Task AStaffConsoleEditPastTheApprovalMark_AsTheStaffUserTheirPersonIs_CountsAsWriting()
+    {
+        // SG-B: the post-approval branch of "own" matches the approver's person id too.
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.Press.AddAuthorAsync(world.ExerciseId, world.Counsel, SecondApprover, "Sam Ortiz", role: EnrollmentRoles.Participant);
+        var person = await GivePersonAsync(world, ApprovalWorld.Approver);
+        var draft = await world.DraftAsync();
+        (await world.PublishAsync(Author, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+        await ApprovedButRefusedAsync(world, draft.Id);
+
+        // After the approval, a staff-console edit as the staff user their person is (a revision past the mark), then a resubmit.
+        await AddRevisionAsync(world, draft.Id, person.ToString(), FunnelHarness.WallStart.AddMinutes(5), number: 95);
+        using (var scope = world.Press.InA())
+        {
+            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            item.Headline = "Shelters open at FOUR county schools";
+            item.Version++;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var view = await world.AuthorViewAsync(draft.Id);
+        (await world.PublishAsync(Author, draft.Id, view.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+
+        var decision = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
+
+        decision.Outcome.Should().Be(PressApprovalOutcome.Forbidden, "they edited it in the staff console after the approval");
+        decision.Errors.Should().Equal(PressApprovalService.SelfApprovalMessage);
+        (await world.ApproveAsync(SecondApprover, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Ok);
+    }
+
+    [Fact]
+    public async Task ASystemLapseRow_NamesNoOne_EvenWhenAnAccountsActingIdIsLiterallySystem()
+    {
+        // SG-A: a participant account whose acting id is "system" is never credited with the gate's lapse row.
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.Press.AddAuthorAsync(world.ExerciseId, world.Org, PressApprovalVocabulary.SystemActingHumanId, "Sneaky Sam");
+        var (draft, _) = await world.SubmittedAsync();
+        await SwitchApprovalWithoutASaveAsync(world, enabled: false);
+        var paused = new TestGate(ContentPublishGateDecision.Hold("Writes are paused."));
+        world.Press.Funnel.Gates.Add(paused);
+        var view = await world.AuthorViewAsync(draft.Id);
+        (await world.PublishAsync(Author, draft.Id, view.Version)).Outcome.Should().Be(ReleasePublishOutcome.Conflict);
+        world.Press.Funnel.Gates.Remove(paused);
+
+        var staffAudit = (await world.WithServiceAsync(s => s.StaffAuditAsync(Guid.Parse(draft.Id)))).Value!;
+
+        staffAudit[^1].ActorKind.Should().Be(PressApprovalVocabulary.ActorSystem);
+        staffAudit[^1].ActorDisplayName.Should().BeNull("a system row names no one");
+    }
+
     // ---- story 10 cold review: approve and return name the request the approver reviewed ----
 
     [Fact]
@@ -545,6 +596,31 @@ public sealed class PressApprovalColdReviewTests
         trail.Count(e => e.Kind == PressApprovalVocabulary.KindReturned).Should().Be(1);
         (await world.ReturnAsync(ApprovalWorld.Approver, draft.Id, "Fix the phone number.", approvalId: resubmitted)).Outcome
             .Should().Be(PressApprovalOutcome.Ok);
+    }
+
+    [Fact]
+    public async Task AnApproveOrAReturn_NamingNoRequestOfThisRelease_Is400_AndWritesNothing()
+    {
+        // SG-D: a request of ANOTHER release, or no request at all, is a client fault (400); an EARLIER request of this release
+        // is the 409 above.
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+        var (other, otherRequest) = await world.SubmittedAsync();
+        var id = Guid.Parse(draft.Id);
+
+        foreach (var named in new[] { otherRequest, Guid.NewGuid().ToString() })
+        {
+            var approve = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id, approvalId: named);
+            var returned = await world.ReturnAsync(ApprovalWorld.Approver, draft.Id, "Fix the phone number.", approvalId: named);
+
+            approve.Outcome.Should().Be(PressApprovalOutcome.Invalid);
+            approve.Errors.Should().Equal(PressApprovalService.UnknownApprovalMessage);
+            returned.Outcome.Should().Be(PressApprovalOutcome.Invalid);
+            returned.Errors.Should().Equal(PressApprovalService.UnknownApprovalMessage);
+        }
+
+        (await world.TrailAsync(draft.Id)).Should().ContainSingle("a refused decision records nothing");
+        (await world.TrailAsync(other.Id)).Should().ContainSingle("the other release is untouched");
     }
 
     [Theory]
@@ -697,6 +773,17 @@ public sealed class PressApprovalColdReviewTests
         var held = await world.PublishAsync(Author, draft.Id, view.Version, crossPostText: "NEVER SEEN");
         held.Outcome.Should().Be(ReleasePublishOutcome.Held, string.Join("; ", held.Errors));
         return held.Value!.ApprovalId!;
+    }
+
+    /// <summary>Gives <paramref name="humanId"/>'s enrollment a person (the staff user id their staff-console edits carry).</summary>
+    private static async Task<Guid> GivePersonAsync(ApprovalWorld world, string humanId)
+    {
+        using var scope = world.Press.InA();
+        var enrollmentId = await scope.Db.Accounts.Where(a => a.ActingHumanId == humanId).Select(a => a.EnrollmentId).SingleAsync();
+        var enrollment = await scope.Db.Enrollments.SingleAsync(e => e.Id == enrollmentId);
+        enrollment.PersonId = Guid.NewGuid();
+        await scope.Db.SaveChangesAsync();
+        return enrollment.PersonId.Value;
     }
 
     private static async Task<int> RevisionCountAsync(ApprovalWorld world, string id)

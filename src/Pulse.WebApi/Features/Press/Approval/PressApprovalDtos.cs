@@ -392,8 +392,8 @@ public sealed record PressApproveRequest
     public int? Version { get; init; }
 
     /// <summary>
-    /// REQUIRED: the request the approver reviewed (the detail's <c>approval.approvalId</c>). Missing or malformed is a 400; a
-    /// request that is no longer the release's open one (returned and resubmitted since) is a 409. A return does not bump the
+    /// REQUIRED: the request the approver reviewed (the detail's <c>approval.approvalId</c>). Missing, malformed, or not a request
+    /// of this release is a 400; an earlier request of this release (returned and resubmitted since) is a 409. A return does not bump the
     /// version, so only this names the timing and cross-post the approver saw.
     /// </summary>
     [JsonPropertyName("approvalId")]
@@ -412,8 +412,8 @@ public sealed record PressReturnRequest
     public int? Version { get; init; }
 
     /// <summary>
-    /// REQUIRED: the request the approver reviewed (the detail's <c>approval.approvalId</c>), as on approve. Missing or malformed
-    /// is a 400; a request that is no longer the release's open one is a 409.
+    /// REQUIRED: the request the approver reviewed (the detail's <c>approval.approvalId</c>), as on approve. Missing, malformed,
+    /// or not a request of this release is a 400; an earlier request of this release is a 409.
     /// </summary>
     [JsonPropertyName("approvalId")]
     public string? ApprovalId { get; init; }

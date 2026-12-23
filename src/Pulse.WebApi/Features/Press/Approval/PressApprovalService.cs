@@ -69,6 +69,11 @@ public sealed partial class PressApprovalService
     public const string ApprovalIdRequiredMessage = "Send the approvalId of the request you reviewed.";
 
     /// <summary>
+    /// The 400 when the <c>approvalId</c> names no request of this release at all (re-review SG-D): a client fault, not a race.
+    /// </summary>
+    public const string UnknownApprovalMessage = "That approvalId is not a request for this release.";
+
+    /// <summary>
     /// The 409 when the request the approver reviewed is no longer the release's open one: it was returned and the author
     /// resubmitted it (perhaps with another timing or cross-post at the same version). Nothing is written.
     /// </summary>
@@ -391,6 +396,11 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, ApprovalIdRequiredMessage);
         }
 
+        if (!IsRequestOf(routed, reviewed))
+        {
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, UnknownApprovalMessage);
+        }
+
         if (WhyNotActionable(routed, request.Version, reviewed) is { } refusal)
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
@@ -504,6 +514,11 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, ApprovalIdRequiredMessage);
         }
 
+        if (!IsRequestOf(routed, reviewed))
+        {
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, UnknownApprovalMessage);
+        }
+
         if (WhyNotActionable(routed, request.Version, reviewed) is { } refusal)
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
@@ -610,7 +625,8 @@ public sealed partial class PressApprovalService
                 Kind = e.Kind,
                 OrgPersonaId = e.OrgPersonaId.ToString(),
                 ActingHumanId = e.ActingHumanId,
-                ActorDisplayName = names.GetValueOrDefault(e.ActingHumanId),
+                // SG-A: a system row names no one, even if some account's acting id is literally "system".
+                ActorDisplayName = e.ActorKind == PressApprovalVocabulary.ActorSystem ? null : names.GetValueOrDefault(e.ActingHumanId),
                 ActorKind = e.ActorKind,
                 ScenarioTime = PressApprovalJson.Iso(e.ScenarioTime),
                 WallClock = PressApprovalJson.Iso(e.WallClock),
@@ -787,6 +803,10 @@ public sealed partial class PressApprovalService
         RequestedByHumanId = Requester(pending),
         ReleaseVersion = item.Version,
     };
+
+    /// <summary>Whether <paramref name="approvalId"/> is a request on this release's trail (any, open or earlier; SG-D).</summary>
+    private static bool IsRequestOf(RoutedRequest routed, Guid approvalId) =>
+        routed.Trail.Any(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested && e.Id == approvalId);
 
     /// <summary>
     /// 409 reasons: nothing is waiting (the latest request is decided or closed, or the release left draft); the request the
