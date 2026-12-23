@@ -63,14 +63,28 @@ internal sealed record PressProbeTargets(
         _ => PressCaller.Controller,
     };
 
+    /// <summary>
+    /// THE target decision: which kind of release a route is probed against. <see cref="ReleaseFor"/> and
+    /// <see cref="FreshFor"/> both map this, so a new route flag (e.g. story 06's pending approval) is one edit here plus
+    /// one arm in each map.
+    /// </summary>
+    /// <param name="route">The route.</param>
+    /// <returns>The kind.</returns>
+    public static PressTargetKind KindFor(PressRoute route)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        return route.IsBySlug ? PressTargetKind.BySlug : route.NeedsRevision ? PressTargetKind.Revised : PressTargetKind.Draft;
+    }
+
     /// <summary>The release a route addresses (by id or by slug).</summary>
     /// <param name="route">The route.</param>
     /// <returns>The release.</returns>
-    public ReleaseAuthorDto ReleaseFor(PressRoute route)
+    public ReleaseAuthorDto ReleaseFor(PressRoute route) => KindFor(route) switch
     {
-        ArgumentNullException.ThrowIfNull(route);
-        return route.IsBySlug ? Published : route.NeedsRevision ? Revised : Draft;
-    }
+        PressTargetKind.BySlug => Published,
+        PressTargetKind.Revised => Revised,
+        _ => Draft,
+    };
 
     /// <summary>The probe for <paramref name="route"/> against these targets.</summary>
     /// <param name="route">The route.</param>
@@ -104,14 +118,18 @@ internal sealed record PressProbeTargets(
     /// <returns>The probe.</returns>
     public async Task<PressProbe> FreshFor(PressRoute route)
     {
-        ArgumentNullException.ThrowIfNull(route);
-        if (route.IsBySlug)
+        var kind = KindFor(route);
+        if (kind == PressTargetKind.BySlug)
         {
             return For(route);
         }
 
         using var author = await World.ClientAsync(PressCaller.PioGranted);
-        var release = route.NeedsRevision ? await World.RevisedReleaseAsync(author) : await World.CreateDraftAsync(author);
+        var release = kind switch
+        {
+            PressTargetKind.Revised => await World.RevisedReleaseAsync(author),
+            _ => await World.CreateDraftAsync(author),
+        };
         return new PressProbe(release.Id, release.Version, World.Org);
     }
 
@@ -127,7 +145,8 @@ internal sealed record PressProbeTargets(
     public async Task AssertLiveAsync()
     {
         var failures = new List<string>();
-        foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Method == "GET" && (r.Target == PressRouteTarget.Release || r.IsBySlug)))
+        // A read is a GET, or a verb-less Map() under the guard's ANY key (probed with GET by SendAsync).
+        foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Method is "GET" or "ANY" && (r.Target == PressRouteTarget.Release || r.IsBySlug)))
         {
             using var caller = await World.ClientAsync(CallerFor(route.Audience));
             using var response = await SendAsync(caller, route, For(route));
@@ -139,4 +158,17 @@ internal sealed record PressProbeTargets(
 
         failures.Should().BeEmpty("the positive control: each read's own target answers its allowed caller, so a later 404 proves the door");
     }
+}
+
+/// <summary>The kind of release a route is probed against (<see cref="PressProbeTargets.KindFor"/>).</summary>
+internal enum PressTargetKind
+{
+    /// <summary>A draft (the default for an id-addressed route).</summary>
+    Draft,
+
+    /// <summary>The published release, by its public slugs.</summary>
+    BySlug,
+
+    /// <summary>A release published then revised once, so revision 1 exists.</summary>
+    Revised,
 }

@@ -65,8 +65,11 @@ internal enum PressRouteTarget
 /// <param name="Target">What the path addresses.</param>
 /// <param name="Body">The probe body for a release version, or null for no body.</param>
 /// <param name="NeedsRevision">
-/// The route reads a release's revision <c>1</c>, so its probes address a published-then-revised release (on a fresh draft
-/// even the allowed caller's answer is the 404 and the probe would prove nothing).
+/// The route reads a release's revision <c>1</c> (<see cref="PathFor"/> fills <c>{number}</c> with 1), so its probes address
+/// a published-then-revised release (on a fresh draft even the allowed caller's answer is the 404 and the probe would prove
+/// nothing). That release comes from <c>PressConformanceWorld.RevisedReleaseAsync</c>, which must stay free of autosaves:
+/// an autosave before publishing also takes a revision number, and revision 1 would no longer be the visible update.
+/// <c>PressProbeTargets.AssertLiveAsync</c> enforces it (the revisions read must answer 200).
 /// </param>
 internal sealed record PressRoute(
     string Method,
@@ -86,6 +89,10 @@ internal sealed record PressRoute(
     public bool IsParticipantFacing => Audience is PressRouteAudience.Author or PressRouteAudience.PublicRead or PressRouteAudience.Approver;
 
     /// <summary>The concrete path for <paramref name="probe"/>.</summary>
+    /// <remarks>
+    /// <c>{number}</c> is always 1: a <see cref="NeedsRevision"/> route's target is revised exactly once with no autosave, so
+    /// revision 1 is the visible update (see <see cref="NeedsRevision"/>; <c>PressProbeTargets.AssertLiveAsync</c> enforces it).
+    /// </remarks>
     /// <param name="probe">The probe's target.</param>
     /// <returns>The path.</returns>
     public string PathFor(PressProbe probe)
@@ -171,8 +178,10 @@ internal static class PressRouteRegistry
 
         // ---- Not merged yet: uncomment each line as its branch lands (the guard test names any that are missing). ----
         // Story 06 (#1001), approvals and settings. NOTE: an Approver route's Release probe must address a release that is
-        // actually PENDING APPROVAL (the gate on, the release submitted), or an allowed approver's 404/409 proves nothing —
-        // extend the probe factories in PressIsolationConformanceTests / PressAuthorizationConformanceTests when uncommenting.
+        // actually PENDING APPROVAL (the gate on, the release submitted), or an allowed approver's 404/409 proves nothing.
+        // When uncommenting, add a PressTargetKind and its flag in PressProbeTargets.KindFor, and map it in ReleaseFor and
+        // FreshFor (every suite takes its targets there). PressProbeTargets.AssertLiveAsync fails until the approver reads'
+        // targets are pending approval and their caller is a routed approver — by design.
         // new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
         // new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release),
         // new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Confirm(p)),

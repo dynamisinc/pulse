@@ -109,7 +109,11 @@ public sealed class PressLeakConformanceTests
 
         // Every registered author READ of a release, against the target the shared helper picks (Gate-3 CR-001): the
         // revisions read (#1004) gets the revised release, so revision 1 exists; a future author GET joins automatically.
-        var targets = new PressProbeTargets(world, draft, published, revised);
+        // Built from the author's CURRENT views (post-publish, post-revise), so each target's version and permalink are live.
+        ReleaseAuthorDto Current(string state) =>
+            JsonSerializer.Deserialize<ReleaseAuthorDto>(authorJson.Single(a => a.What == $"author GET ({state})").Json)!;
+        var targets = new PressProbeTargets(world, Current("draft"), Current("published"), Current("revised"));
+        targets.Published.Permalink.Should().NotBeNull("the published target is the live published release");
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Author && r.Method == "GET" && r.Target == PressRouteTarget.Release))
         {
             using var read = await SendAsync(author, route, targets.For(route));
