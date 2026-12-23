@@ -110,7 +110,9 @@ public sealed class PortalCompositionRootWiringTests
                 string.Equals(endpoint.RoutePattern.RawText, "/api/portal/config", StringComparison.OrdinalIgnoreCase)
                 && (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("PUT") ?? false));
 
-        put.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize.Should().Be(
+        var limit = put.Metadata.GetMetadata<IRequestSizeLimitMetadata>();
+        limit.Should().NotBeNull("the PUT carries a request size limit");
+        limit!.MaxRequestBodySize.Should().Be(
             PortalConfigEndpoints.MaxRequestBodyBytes, "a body over 32 KiB is refused with 413 while it is read");
         PortalConfigEndpoints.MaxRequestBodyBytes.Should().Be(32 * 1024);
     }
