@@ -325,8 +325,8 @@ public sealed class RoleMatrixTests
 
         // #529: a Cadence key can fire, so only a controller makes one. Off in this host, so a controller gets the 404. The
         // routes Cadence calls take its key and nothing else: every signed-in role is refused.
-        Probe("POST /api/staff/cadence-link", ControllerOnly);
-        Probe("DELETE /api/staff/cadence-link", ControllerOnly);
+        Probe("POST /api/staff/cadence-link/", ControllerOnly);
+        Probe("DELETE /api/staff/cadence-link/", ControllerOnly);
         Probe("POST /api/integrations/cadence/injects", KeyOnly);
         Probe("POST /api/integrations/cadence/fire", KeyOnly);
         Probe("POST /api/alerts", ControllerOnly); // channels-foundation 10: raise an in-fiction alert
