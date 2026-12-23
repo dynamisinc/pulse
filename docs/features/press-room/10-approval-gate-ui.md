@@ -9,7 +9,7 @@ The approval chain is itself evaluated, so the gate lives where the PIO and the 
 **requires a note**, and a "RETURNED FOR REVISION" banner back in the author's composer. A controller playing the approver uses this same participant view (C-1) — it is never staff console chrome.
 
 ## Acceptance Criteria
-- [ ] **Inbox.** Given the signed-in human is a routed approver, then "Approvals (n)" appears in the Wire Room header (wire-internal badge, no platform push, D4-007 #3) and lists pending releases with org, headline, author display name, and "waiting 12m" in scenario time; non-approvers see no affordance.
+- [x] **Inbox.** Given the signed-in human is a routed approver, then "Approvals (n)" appears in the Wire Room header (wire-internal badge, no platform push, D4-007 #3) and lists pending releases with org, headline, author display name, and "waiting 12m" in scenario time; non-approvers see no affordance. *(The badge is on the desk strip until story 09's header merges; see notes.)*
 - [x] **Draft-diff review (D4-007).** Given a pending release, then the review shows the release on its letterhead with changes since the last version the approver saw: removed text struck through and added text shaded **with +/− markers and text labels** (not color-only), headline/contact changes called out, and the attachment's file name and size with an "attachment replaced" note when it changed (no inline PDF preview in December).
 - [x] **Approve = one confirm.** Given the review, when "Approve & release" is chosen, then one confirm chip states org, headline and timing (now, or the author's embargo time); confirming releases it and the inbox updates live; Escape cancels with nothing sent.
 - [x] **Return requires a note (D4-007).** Given "Return for revision", then the note field is required (button disabled and reason announced until non-empty after trim), one confirm follows, and on confirm the release leaves the inbox.
@@ -43,29 +43,26 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
 - **Composer.** `returnedBanner` holds `ReturnedBanner`; a new `wireRecord` slot under the sheet holds the trail and
   follows a decision made while the sheet is open. `returnedBannerOnDraft` keeps the banner after the first saved edit
   clears `returnNote`, until the release is resubmitted.
-- **Story 06 gate 1 (head 7314f8e6).** Approve sends the reviewed `version`. A release that changes under the approver
-  (poll or 409) shows what changed and hides the decisions until it is acknowledged. The named approve refusals (content
-  changed, unreadable timing, approved but not published) are shown in the server's words, with a reload offered on
-  content changed. Participant `closed` reads "Approval request closed". A publish 409 "waiting for approval" is shown as
-  such and the panel goes to Pending approval.
+- **Story 06 contract (head 89ad2c84).** Approve sends the reviewed `version`. A release, requested timing or social post
+  that changes under the approver (poll or 409) hides the decisions until it is acknowledged. `contentChanged` hides
+  Approve and keeps Return, with the diff against this request's own submission (`baseline.outcome: "pending"`). The
+  review shows the requested timing, the exact social post as plain text (also in the approve confirm) and the org
+  letterhead. `isApprover` decides the badge, so an idle approver sees "Approvals (0)". The named approve 409s, including
+  losing a race to another decision, are shown in the server's words and the review is re-read. Participant `closed`
+  (bypass or lapse) reads "Approval request closed". The author's pending panel states the social post and its text from
+  the record, so it survives a reload; a publish that differs from what was approved is a 202 and reads "Pending
+  approval".
 - **C-1.** The view branches on no role. That a controller's decision is recorded as a controller approval is story 06.
 
 ### Not ticked
-- **Inbox.** Built, with one limit: the 06 inbox answers the same empty body for a non-approver and for an approver
-  with nothing waiting, so the badge shows only when something is waiting or there is a cancel notice ("Approvals (0)"
-  is never shown to an idle approver).
 - **Author sees the return / wire row.** The banner is done. The author's "wire row" is a row on the desk strip, not in
   story 09's list, and it follows the server state, so it goes on the first saved edit while the banner stays.
 
-### Follow-ups and contract gaps (story 06)
-- No `isApprover` on the inbox (above).
-- The author cannot read the requested cross-post after a reload (`audit.timing` has no `crossPost`, and a hold does not
-  write `payload.crossPost`): the pending panel then states the timing only.
-- Nothing tells the author that a scheduled release was refused by the runner; it is just a draft again.
-- On "content changed", the review diff compares with an earlier request, not with what was submitted this time, so an
-  edit made before the approver opened the review is not marked.
-- The review DTO has no letterhead logo or address: the paper shows the org name.
-- The attachment is name and size only; the approver cannot open it. Decide whether to add a download link.
+### Follow-ups
+- The author is not told when a release is refused at publish time (a scheduled one is just a draft again). Story 06 lists
+  this as not yet built: it needs `ReleaseAuthorDto`, the story 04 golden.
+- The approver cannot download the attached PDF: it is name and size only.
+- The pending panel names the account from the org's current pairing; the record carries the post's text, not the handle.
 - **After 09 merges (reconciliation).** Move the "Approvals (n)" badge into the Wire Room header; put the author's returned
   row into 09's list; add 09's release page to the desk announcer's allow-list in `PressChannel` (its wire and newsroom
   lists keep their own announcer, so the desk stays silent there).
@@ -73,4 +70,3 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
   `compose`.
 - Browser pass: to be done by the orchestrator. Screen-reader pass: pending. Checks so far are jsdom axe and
   stylesheet text.
-

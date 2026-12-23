@@ -64,7 +64,8 @@ now carries it); it behaves the same.
 
 ## Open items
 - **Approval hold (resolved).** Story 06 persists the timing and the cross-post and applies them on approval; story 10
-  changed the copy.
+  changed the copy. While pending, the panel states the requested social post and its text from the approval record,
+  so it survives a reload.
 - **The cross-post choice is not kept on the draft.** `ReleaseWriteRequest` has no field for it, so the checkbox starts
   unchecked and the post text is lost on reload.
 - Story 06 also has to set `ReleaseOrgDto.approvalRequired` (hard-coded false) and the `pending_approval` state.
