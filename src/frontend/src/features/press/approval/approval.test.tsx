@@ -17,7 +17,9 @@ import { seriousAxeViolations } from '@/features/channels/primitives/primitivesT
 import {
   MOCK_PENDING_RELEASE_AUTHOR,
   MOCK_RETURNED_RELEASE_AUTHOR,
+  completeApprovalMockPublish,
   pressMockAdapter,
+  setApprovalMockPublish,
   setApprovalMockViewer,
   setPressMockScenario,
 } from '../mocks'
@@ -41,6 +43,17 @@ const session = { isReadOnly: false, role: 'participant' }
 vi.mock('@/core/auth', () => ({ useSession: () => session }))
 
 installComposerHarness()
+
+/** A decision on the open request, posted straight to the mock (another approver). */
+async function decideInMock(id: string, verb: 'approve' | 'return', body: object) {
+  const config = { adapter: pressMockAdapter }
+  const { data } = await api.get<{ approval: { approvalId: string } }>(
+    `/press/approvals/${id}`, config,
+  )
+  await api.post(
+    `/press/approvals/${id}/${verb}`, { approvalId: data.approval.approvalId, ...body }, config,
+  )
+}
 
 const PENDING = MOCK_PENDING_RELEASE_AUTHOR.id
 const RETURNED = MOCK_RETURNED_RELEASE_AUTHOR.id
@@ -103,7 +116,7 @@ describe('inbox (D4-007)', () => {
     await waitFor(() => expect(get.mock.calls.some(c => c[0] === '/press/approvals')).toBe(true))
     await act(async () => {})
     expect(screen.queryByRole('link', { name: /Approvals/ })).toBeNull()
-    expect(screen.getByTestId('desk-announcer').textContent).toBe('')
+    expect(screen.getByTestId('composer-live').textContent).toBe('')
   })
 
   it('lists org, headline, author and the wait in scenario time', async () => {
@@ -265,7 +278,8 @@ describe('approve = one confirm', () => {
     expect(result.textContent).toContain('Approved. Released to the wire.')
     expect(document.activeElement).toBe(result)
     expect(decisionCalls(post).map(c => [c[0], c[1]])).toEqual([
-      [`/press/approvals/${PENDING}/approve`, { confirmed: true, version: 1 }],
+      [`/press/approvals/${PENDING}/approve`,
+        { confirmed: true, approvalId: expect.any(String), version: 1 }],
     ])
     expect(screen.queryByRole('button', { name: 'Approve & release' })).toBeNull()
     expect(await screen.findByTestId('approval-status')).toBeTruthy()
@@ -393,7 +407,8 @@ describe('a release that changed under the approver (story 06 gate 1)', () => {
     await userEvent.click(await approveButton())
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
     await waitFor(() => expect(decisionCalls(post)).toHaveLength(2))
-    expect(decisionCalls(post)[1]?.[1]).toEqual({ confirmed: true, version: 2 })
+    expect(decisionCalls(post)[1]?.[1])
+      .toEqual({ confirmed: true, approvalId: expect.any(String), version: 2 })
   })
 
   it('shows the server\u2019s content-changed message and offers to reload', async () => {
@@ -500,8 +515,11 @@ describe('a poll that changes the review', () => {
       },
     })
     await poll(client)
+    await userEvent.click(await screen.findByRole('button', { name: 'I have read the changes' }))
     expect(await approveButton()).toBeTruthy()
     expect(screen.queryByTestId('review-result')).toBeNull()
+    // The note written about the earlier request is gone.
+    expect(noteBox()).toHaveProperty('value', '')
   })
 
   it.each([403, 404])('keeps a known decision on the page after a %i', async status => {
@@ -541,7 +559,7 @@ describe('the desk strip', () => {
     await screen.findByTestId('approvals-desk')
     expect(screen.queryByTestId('desk-announcer')).toBeNull()
     wire.unmount()
-    mountAt('/press/compose')
+    mountAt('/press/approvals')
     expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
   })
 
@@ -613,7 +631,8 @@ describe('return requires a note (D4-007)', () => {
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Return to author' }))
     expect((await screen.findByTestId('review-result')).textContent).toContain('Returned to the author')
     expect(decisionCalls(post).map(c => [c[0], c[1]])).toEqual([
-      [`/press/approvals/${PENDING}/return`, { note: 'Confirm the road name.', version: 1 }],
+      [`/press/approvals/${PENDING}/return`,
+        { approvalId: expect.any(String), note: 'Confirm the road name.', version: 1 }],
     ])
     await userEvent.click(screen.getByRole('link', { name: 'All approvals' }))
     expect(await screen.findByText('Nothing is waiting for your approval.')).toBeTruthy()
@@ -658,8 +677,7 @@ describe('the author sees the return', () => {
   it('follows a decision made while the author is looking at the sheet', async () => {
     const { client } = mountAt(`/press/compose/${PENDING}`)
     await screen.findByRole('heading', { name: 'Pending approval' })
-    await api.post(`/press/approvals/${PENDING}/return`, { note: 'Add the detour.' },
-      { adapter: pressMockAdapter })
+    await decideInMock(PENDING, 'return', { note: 'Add the detour.' })
     await act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'audit'] }))
     expect((await banner()).textContent).toContain('Add the detour.')
     expect(screen.queryByRole('heading', { name: 'Pending approval' })).toBeNull()
@@ -675,8 +693,7 @@ describe('the wire record (D4-002)', () => {
     const held = await api.get<{ version: number }>(
       `/press/releases/${RETURNED}`, { adapter: pressMockAdapter },
     )
-    await api.post(`/press/approvals/${RETURNED}/approve`,
-      { confirmed: true, version: held.data.version }, { adapter: pressMockAdapter })
+    await decideInMock(RETURNED, 'approve', { confirmed: true, version: held.data.version })
     const { data } = await api.get<{ version: number }>(
       `/press/releases/${RETURNED}`, { adapter: pressMockAdapter },
     )
@@ -795,6 +812,226 @@ describe('what will go out (story 06 contract)', () => {
     await waitFor(() => expect(head.textContent).not.toContain('14 Quay Street'))
     expect(bare.length).toBeGreaterThan(0)
     expect(head.querySelector('p')?.textContent).toBeTruthy()
+  })
+})
+
+describe('never a decision on a request that was not read (re-review F2)', () => {
+  const confirmApprove = () =>
+    userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
+
+  it('sends nothing when it was returned and resubmitted under the open confirm', async () => {
+    await submit(RETURNED, { crossPost: { text: 'First words.' } })
+    const post = vi.spyOn(api, 'post')
+    mountAt(`/press/approvals/${RETURNED}`)
+    await userEvent.click(await approveButton())
+    // Another approver returns it; the author resubmits with new post text, same version.
+    await decideInMock(RETURNED, 'return', { note: 'Reword the post.' })
+    await submit(RETURNED, { crossPost: { text: 'Second words.' } })
+    post.mockClear()
+    await confirmApprove()
+    expect((await screen.findByTestId('review-problem')).textContent)
+      .toContain('Nothing was sent. Read the changes')
+    expect(decisionCalls(post)).toEqual([])
+    expect(screen.getByTestId('social-post').textContent).toContain('Second words.')
+    expect(screen.getByRole('button', { name: 'I have read the changes' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Approve & release' })).toBeNull()
+  })
+
+  it('re-reads after a 409 for a stale approvalId and asks for the new request to be read', async () => {
+    const reads = reviewReads()
+    // Superseded between the re-read and the verb: only the server can see it.
+    const post = vi.spyOn(api, 'post').mockImplementation(async () => {
+      reads.patch = data => ({
+        ...data, approval: { ...data.approval, approvalId: 'second-request' },
+      })
+      throw axiosError(409, {
+        detail: 'This release was resubmitted since you opened it. Review it again.',
+      })
+    })
+    review()
+    await userEvent.click(await approveButton())
+    await confirmApprove()
+    await waitFor(() => expect(decisionCalls(post)).toHaveLength(1))
+    expect(await screen.findByRole('button', { name: 'I have read the changes' })).toBeTruthy()
+    expect(screen.getByText(/submitted this release again/)).toBeTruthy()
+    expect(screen.getByTestId('review-problem').textContent)
+      .toContain('This release was resubmitted since you opened it. Review it again.')
+  })
+
+  it('the mock refuses a decision naming no request, or a superseded one', async () => {
+    const config = { adapter: pressMockAdapter }
+    const url = `/press/approvals/${PENDING}/approve`
+    await expect(api.post(url, { confirmed: true, version: 1 }, config))
+      .rejects.toMatchObject({ response: { status: 400 } })
+    for (const approvalId of ['old', '00000000-0000-0000-0000-000000000000']) {
+      await expect(api.post(url, { confirmed: true, version: 1, approvalId }, config))
+        .rejects.toMatchObject({ response: { status: 400 } })
+    }
+    const superseded = '11111111-1111-4111-8111-111111111111'
+    await expect(api.post(url, { confirmed: true, version: 1, approvalId: superseded }, config))
+      .rejects.toMatchObject({ response: { status: 409 } })
+  })
+})
+
+describe('changes made under the approver are always named (re-review F3)', () => {
+  const image = (id: string, alt: string) => ({
+    id, kind: 'image', role: 'attachment', url: `/m/${id}.jpg`, posterUrl: null,
+    contentType: 'image/jpeg', width: 4, height: 3, durationSec: null, alt, caption: null,
+  })
+  const BODY = '<p>Stay clear of <a href="https://a.example/one">Dock Road</a>.</p>'
+
+  it.each([
+    ['formatting only', { bodyHtml: BODY.replace('Stay clear', '<strong>Stay clear</strong>') },
+      'Formatting or links changed.'],
+    ['a link only', { bodyHtml: BODY.replace('/one', '/two') }, 'Formatting or links changed.'],
+    ['an image swap', { media: [image('two', 'A road')] }, 'Images changed'],
+    ['an alt text', { media: [image('one', 'A flooded road')] }, 'Images changed'],
+  ])('%s', async (_, change, words) => {
+    const reads = reviewReads()
+    const base = (data: ReviewBody) => ({
+      ...data, release: { ...data.release, bodyHtml: BODY, media: [image('one', 'A road')] },
+    })
+    reads.patch = base
+    const { client } = review()
+    await approveButton()
+    reads.patch = data => {
+      const read = base(data)
+      return { ...read, release: { ...read.release, ...change } }
+    }
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    const panel = await screen.findByTestId('changed-since-review')
+    expect(panel.textContent).toContain(words)
+    expect(panel.textContent).not.toContain('Nothing has changed')
+  })
+})
+
+describe('a decision made elsewhere (re-review F4)', () => {
+  it('closes the confirm, announces the status and focuses the status line', async () => {
+    const { client } = review()
+    await userEvent.click(await approveButton())
+    await decideInMock(PENDING, 'return', { note: 'Hold it.' })
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    const status = await screen.findByTestId('approval-status')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByTestId('review-live').textContent)
+      .toContain('This release has been returned to its author.')
+    await waitFor(() => expect(document.activeElement).toBe(status))
+  })
+
+  it('a refusal that takes Approve away leaves focus on what says why', async () => {
+    vi.spyOn(api, 'post').mockRejectedValue(axiosError(409, {
+      detail: 'This release has changed since it was submitted for approval.',
+    }))
+    review()
+    await userEvent.click(await approveButton())
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
+    const problem = await screen.findByTestId('review-problem')
+    await waitFor(() => expect(document.activeElement).toBe(problem))
+  })
+})
+
+describe('one activity region per page (re-review F6)', () => {
+  const polite = () => Array.from(document.querySelectorAll('[aria-live="polite"]'))
+    .map(node => node.getAttribute('data-testid'))
+
+  it.each([
+    ['review', `/press/approvals/${PENDING}`, 'review-paper', 'review-live', ['review-live']],
+    ['composer', '/press/compose', 'release-sheet', 'composer-live',
+      ['composer-live', 'autosave-live']],
+  ])('speaks new arrivals through the %s page region', async (_, path, ready, region, regions) => {
+    const { client } = mountAt(path)
+    await screen.findByTestId(ready)
+    await screen.findByTestId(region)
+    await act(async () => {})
+    expect(polite()).toEqual(regions)
+    await submit(RETURNED)
+    await act(() => client.invalidateQueries({ queryKey: approvalInboxKey('ex-1') }))
+    await waitFor(() => expect(screen.getByTestId(region).textContent)
+      .toContain('1 new release to approve'))
+  })
+})
+
+describe('the sheet keeps following a decision until the release catches up (re-review F1)', () => {
+  const follow = (client: QueryClient) =>
+    act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'follow'] }))
+  const audit = (client: QueryClient) =>
+    act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'audit'] }))
+  const released = () => screen.findByRole('heading', { name: 'Released to the wire' })
+  const approveElsewhere = async () => {
+    const { data } = await api.get<{ version: number }>(
+      `/press/releases/${PENDING}`, { adapter: pressMockAdapter },
+    )
+    await decideInMock(PENDING, 'approve', { confirmed: true, version: data.version })
+  }
+
+  it('reads again after a failed read', async () => {
+    const { client } = mountAt(`/press/compose/${PENDING}`)
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    await approveElsewhere()
+    const real = api.get.bind(api)
+    let fail = true
+    const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (url === `/press/releases/${PENDING}` && fail) {
+        fail = false
+        throw axiosError(500)
+      }
+      return real(url, config)
+    })
+    await audit(client)
+    await waitFor(() => expect(get.mock.calls.some(c => c[0] === `/press/releases/${PENDING}`))
+      .toBe(true))
+    expect(screen.getByRole('heading', { name: 'Pending approval' })).toBeTruthy()
+    await follow(client)
+    expect(await released()).toBeTruthy()
+  })
+
+  it('waits out a read that lands between the decision and the publish', async () => {
+    const { client } = mountAt(`/press/compose/${PENDING}`)
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    setApprovalMockPublish('deferred')
+    await approveElsewhere()
+    await audit(client)
+    await act(async () => {})
+    expect(screen.getByRole('heading', { name: 'Pending approval' })).toBeTruthy()
+    completeApprovalMockPublish()
+    await follow(client)
+    expect(await released()).toBeTruthy()
+  })
+
+  it('takes a refused publish as a draft with a standing approval, after a few reads', async () => {
+    const { client } = mountAt(`/press/compose/${PENDING}`)
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    setApprovalMockPublish('refused')
+    await expect(approveElsewhere()).rejects.toMatchObject({ response: { status: 409 } })
+    await audit(client)
+    for (let read = 0; read < 3; read += 1) await follow(client)
+    expect(await screen.findByTestId('standing-approval')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pending approval' }))
+      .toBeNull())
+    // The identical republish needs no new approval.
+    setApprovalMockPublish('ok')
+    const config = { adapter: pressMockAdapter }
+    const { data } = await api.get<{ version: number }>(`/press/releases/${PENDING}`, config)
+    const answer = await api.post(`/press/releases/${PENDING}/publish`,
+      { confirmed: true, version: data.version }, config)
+    expect(answer.status).toBe(200)
+  })
+
+  it('never puts the followed copy over a sheet that differs: it asks (re-review F7)', async () => {
+    const { client } = mountAt(`/press/compose/${PENDING}`)
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    await approveElsewhere()
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const response = await real<Record<string, unknown>>(url, config)
+      return url === `/press/releases/${PENDING}`
+        ? { ...response, data: { ...response.data, headline: 'Edited by staff' } } as never
+        : response as never
+    })
+    await audit(client)
+    expect(await screen.findByTestId('conflict-prompt')).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).value)
+      .toBe(MOCK_PENDING_RELEASE_AUTHOR.headline)
   })
 })
 

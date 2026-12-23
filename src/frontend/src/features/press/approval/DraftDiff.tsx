@@ -60,9 +60,10 @@ export interface DraftDiffProps {
   /** Override the heading and the "compared with" line (changes made during this review). */
   readonly title?: string
   readonly caption?: string
+  readonly imagesChanged?: boolean
 }
 
-export function DraftDiff({ diff, title, caption }: DraftDiffProps) {
+export function DraftDiff({ diff, title, caption, imagesChanged = false }: DraftDiffProps) {
   const { timeZone } = useExerciseContext()
   const titleId = useId()
   if (diff === null) {
@@ -74,7 +75,15 @@ export function DraftDiff({ diff, title, caption }: DraftDiffProps) {
   }
   const { headline, dateline, contact, document, bodyChanged, body, baseline } = diff
   const unchanged = headline === null && dateline === null && contact.length === 0
-    && document === null && !bodyChanged
+    && document === null && !bodyChanged && !imagesChanged
+  // The body differs but its words do not.
+  const formattingOnly = bodyChanged && body.every(run => run.op === 'equal')
+  // Something moved (or this panel would not be shown): never claim otherwise.
+  const emptyText = title !== undefined
+    ? 'The release was saved again. Read it before you decide.'
+    : baseline.outcome === 'pending'
+      ? 'Formatting, links or images changed.'
+      : 'Nothing has changed.'
   const since = describeTime(baseline.scenarioTime, timeZone)
   return (
     <section className={styles.diff} aria-labelledby={titleId} data-testid="draft-diff">
@@ -88,7 +97,15 @@ export function DraftDiff({ diff, title, caption }: DraftDiffProps) {
           ? `Compared with what was submitted, ${since}.`
           : `Compared with the version ${baseline.outcome === 'closed' ? 'sent' : baseline.outcome}, ${since}.`)}
       </p>
-      {unchanged ? <p className={styles.notice}>Nothing has changed.</p> : null}
+      {unchanged ? <p className={styles.notice}>{emptyText}</p> : null}
+      {imagesChanged
+        ? (
+          <div className={styles.change} data-testid="diff-images">
+            <h3 className={styles.kicker}>Images changed</h3>
+            <p>Check the images and their descriptions on the release below.</p>
+          </div>
+        )
+        : null}
       {headline === null ? null : <Change label="Headline" change={headline} />}
       {dateline === null ? null : <Change label="Dateline" change={dateline} />}
       {contact.map(c => <Change key={c.field} label={CONTACT_LABEL[c.field]} change={c} />)}
@@ -109,6 +126,7 @@ export function DraftDiff({ diff, title, caption }: DraftDiffProps) {
         ? (
           <div className={styles.change}>
             <h3 className={styles.kicker}>Body changed</h3>
+            {formattingOnly ? <p>Formatting or links changed.</p> : null}
             <p className={styles.runs} data-testid="diff-body">
               {body.map((run, at) => {
                 // The runs are positional and never reorder.

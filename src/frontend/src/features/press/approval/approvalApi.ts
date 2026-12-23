@@ -6,8 +6,8 @@
  *
  *   GET  /press/approvals                        the approver inbox
  *   GET  /press/approvals/{releaseId}            review: release, diff, audit
- *   POST /press/approvals/{releaseId}/approve    { confirmed: true, version }
- *   POST /press/approvals/{releaseId}/return     { note, version }
+ *   POST /press/approvals/{releaseId}/approve    { confirmed: true, approvalId, version }
+ *   POST /press/approvals/{releaseId}/return     { approvalId, note, version }
  *   GET  /press/releases/{id}/audit              the author org's trail
  *
  * A controller acting as approver uses exactly these (C-1): there is no staff route and no
@@ -97,8 +97,13 @@ export const fetchReleaseAudit = (
     `/press/releases/${encodeURIComponent(releaseId)}/audit`, isAuditTrail, 'wire record', signal,
   )
 
-export const approveRelease = (releaseId: string, version: number) =>
-  decide(`${approvalUrl(releaseId)}/approve`, { confirmed: true, version })
+/** `approvalId` is the request that was read (required): a superseded one is a 409. */
+export const approveRelease = (releaseId: string, approvalId: string, version: number) =>
+  decide(`${approvalUrl(releaseId)}/approve`, { confirmed: true, approvalId, version })
 
-export const returnRelease = (releaseId: string, note: string, version: number) =>
-  decide(`${approvalUrl(releaseId)}/return`, { note, version })
+export const returnRelease = (
+  releaseId: string,
+  approvalId: string,
+  note: string,
+  version: number,
+) => decide(`${approvalUrl(releaseId)}/return`, { approvalId, note, version })

@@ -62,6 +62,7 @@ import {
   isEditableState,
   type DraftFields,
 } from './draftModel'
+import { useDeskArrivals } from '../../approval/deskAnnounce'
 import { useUploadGate } from './useUploadGate'
 import { useReleaseAutosave, type AutosaveState, type FlushResult } from './useReleaseAutosave'
 import styles from './sheet.module.css'
@@ -206,6 +207,9 @@ export function ReleaseComposer({
     // (No ref: the slot context carries this, and is built during render.)
     setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
   }, [])
+
+  // Story 10: the desk's arrivals are spoken here, so the page keeps one activity region.
+  useDeskArrivals(announce)
 
   const announceSave = useCallback((text: string) => {
     saveAlternate.current = !saveAlternate.current
