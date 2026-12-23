@@ -1,0 +1,59 @@
+/**
+ * features/controller/portalSetup/usePortalSetup.ts
+ * ---------------------------------------------------------------------------
+ * React Query hooks for the portal setup console. STAFF world, no UI.
+ *
+ * Keys start with `portal-setup` and carry the active `exerciseId` (a CACHE KEY ONLY, never sent,
+ * COR-001), so an exercise switch cannot show another exercise's rows, and nothing here shares a
+ * cache entry with the participant portal's `GET /api/portal`.
+ */
+
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useExerciseContext } from '@/core/exerciseContext'
+import type { PortalConfigStaffDto, PortalResourceStaffDto } from '@/features/portal/contract'
+import { getEnabledChannelIds, getPortalConfig, listResources } from './portalSetupService'
+
+export const portalSetupKeys = {
+  config: (exerciseId: string) => ['portal-setup', exerciseId, 'config'] as const,
+  resources: (exerciseId: string) => ['portal-setup', exerciseId, 'resources'] as const,
+  channels: (exerciseId: string) => ['portal-setup', exerciseId, 'channels'] as const,
+}
+
+export function usePortalConfig() {
+  const { exerciseId } = useExerciseContext()
+  const client = useQueryClient()
+  const queryKey = portalSetupKeys.config(exerciseId)
+  const query = useQuery({ queryKey, queryFn: getPortalConfig, staleTime: 0 })
+  return {
+    query,
+    /** Adopts a server answer (the PUT response) without another read. */
+    setConfig: (config: PortalConfigStaffDto): void => {
+      client.setQueryData(queryKey, config)
+    },
+    /** A fresh read for reload-and-reapply; rejects when it fails. */
+    reload: () => client.fetchQuery({ queryKey, queryFn: getPortalConfig, staleTime: 0 }),
+  }
+}
+
+export function usePortalResources() {
+  const { exerciseId } = useExerciseContext()
+  const client = useQueryClient()
+  const queryKey = portalSetupKeys.resources(exerciseId)
+  const query = useQuery({ queryKey, queryFn: listResources, staleTime: 0 })
+  return {
+    query,
+    setList: (rows: readonly PortalResourceStaffDto[]): void => {
+      client.setQueryData(queryKey, rows)
+    },
+    reload: () => client.fetchQuery({ queryKey, queryFn: listResources, staleTime: 0 }),
+  }
+}
+
+export function useEnabledChannelIds() {
+  const { exerciseId } = useExerciseContext()
+  return useQuery({
+    queryKey: portalSetupKeys.channels(exerciseId),
+    queryFn: getEnabledChannelIds,
+    staleTime: 0,
+  })
+}

@@ -59,12 +59,14 @@ import {
   faMapLocationDot, // weather 13
   faNewspaper,
   faSliders,
+  faTableCellsLarge, // portal 16
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import type { StaffRouteRegistry } from '@/features/app-shell'
 import { ControllerConsoleRoute } from '@/features/controller'
 import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
 import { ExerciseReportPage } from '@/features/controller/report'
+import { PortalSetupRoute } from '@/features/controller/portalSetup' // portal 16
 import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
 import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
@@ -73,6 +75,7 @@ import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLib
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { isChannelOffered } from '@/core/config/offeredFeatures' // portal 16
 
 /**
  * The declared staff surfaces, in launcher/registry order.
@@ -258,6 +261,23 @@ const REGISTRY_TABLE = [
     group: 'administer',
     description: 'Reusable persona templates: create, edit, clone and archive the accounts you cast.',
   },
+  // SURFACE (exercise-portal 16, #780): the portal's masthead, modules and Resources shelf.
+  // Declared only while the Portal channel is offered (`core/config/offeredFeatures`, #936): the
+  // launcher is built from this table, so a hidden Portal means no nav item. `allowedRoles` mirrors
+  // the server's write gate (`ExerciseRoleFilter.PlannerOrController` on 03 and 04). Nobody's home
+  // page.
+  ...(isChannelOffered('portal')
+    ? [{
+      id: 'portal-setup',
+      path: '/staff/portal-setup',
+      label: 'Portal Setup',
+      icon: faTableCellsLarge,
+      element: <PortalSetupRoute />,
+      allowedRoles: ['controller', 'planner'],
+      group: 'plan',
+      description: 'Set the portal\'s masthead, modules and resources.',
+    } as const]
+    : []),
 ] as const satisfies StaffRouteRegistry
 
 /** The literal ids in the registry — usable as a telemetry/launcher key type. */
