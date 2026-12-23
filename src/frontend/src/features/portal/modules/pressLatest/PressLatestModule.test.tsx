@@ -15,6 +15,7 @@ import type { ChannelContentSummaryDto, ChannelId } from '@/features/channels'
 import type { PortalModuleId } from '../../contract'
 import {
   FakeConnection,
+  axiosError,
   retractedFrame,
   revisedFrame,
   summary,
@@ -467,6 +468,55 @@ describe('Press latest: live', () => {
     await emit('ContentRetracted', retractedFrame(release(2)))
     expect(screen.getByRole('link', { name: 'Release 3' })).toHaveFocus()
     expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('moves keyboard focus with scrolling allowed', async () => {
+    render()
+    await ready()
+    act(() => screen.getByRole('link', { name: 'Release 2' }).focus())
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await emit('ContentRetracted', retractedFrame(release(2)))
+    expect(screen.getByRole('link', { name: 'Release 3' })).toHaveFocus()
+    expect(focus).toHaveBeenCalledWith({ preventScroll: false })
+  })
+
+  it('looks for the neighbouring row only inside its own module', async () => {
+    const decoy = document.createElement('div')
+    decoy.innerHTML = '<div data-release-id="r3"><a href="/elsewhere">Decoy</a></div>'
+    document.body.prepend(decoy)
+    try {
+      render()
+      await ready()
+      act(() => screen.getByRole('link', { name: 'Release 2' }).focus())
+      await emit('ContentRetracted', retractedFrame(release(2)))
+      expect(screen.getByRole('link', { name: 'Release 3' })).toHaveFocus()
+    } finally {
+      decoy.remove()
+    }
+  })
+
+  it('does not forget shown rows while the list is unavailable after a resync', async () => {
+    render()
+    await ready()
+    const reads = get.mock.calls.length
+    act(() => connection.setState(HubConnectionState.Reconnecting))
+    act(() => connection.setState(HubConnectionState.Connected))
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
+    await act(async () => frames.tick())
+
+    const answer = get.getMockImplementation() as () => Promise<AxiosResponse>
+    get.mockImplementation(async () => { throw axiosError(404) })
+    await refetch()
+    await waitFor(() => expect(screen.queryByRole('heading')).not.toBeInTheDocument())
+
+    // A duplicate is heard while the list is away; the list returns before the rest flushes.
+    act(() => connection.emit('ContentPublished', server[0]))
+    await act(async () => frames.tickOne())
+    get.mockImplementation(answer)
+    await refetch()
+    await waitFor(() => expect(headlines()).toEqual(names(1, 2, 3)))
+    await act(async () => frames.tick())
+    expect(region()).toBeEmptyDOMElement()
   })
 
   it('forgets a row lost in a stream gap, so its later restore is announced', async () => {
