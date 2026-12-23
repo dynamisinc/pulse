@@ -61,7 +61,10 @@ public sealed record ReleaseLetterheadDto
     public ReleaseContactDto? DefaultContact { get; init; }
 }
 
-/// <summary>Who last edited a release (display name only, own org only; Q-E5-4).</summary>
+/// <summary>
+/// Who last edited a release (display name only, own org only; Q-E5-4). Also the shape of a revision's
+/// <c>revisedBy</c> (story 11).
+/// </summary>
 public sealed record ReleaseLastEditedByDto
 {
     /// <summary>The editor's display name.</summary>
@@ -140,9 +143,12 @@ public sealed record ReleaseAuthorDto
     [JsonPropertyName("version")]
     public required int Version { get; init; }
 
-    /// <summary>The participant-visible revisions (<c>update</c>/<c>correction</c>), oldest first.</summary>
+    /// <summary>
+    /// The participant-visible revisions (<c>update</c>/<c>correction</c>), oldest first, each with who revised it (story 11;
+    /// a display name, never an id). <c>GET …/revisions/{number}</c> reads the wording a revision replaced.
+    /// </summary>
     [JsonPropertyName("revisions")]
-    public IReadOnlyList<ContentRevisionDto> Revisions { get; init; } = [];
+    public IReadOnlyList<ReleaseRevisionDto> Revisions { get; init; } = [];
 }
 
 /// <summary>

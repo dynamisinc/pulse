@@ -76,7 +76,11 @@
     "ReleaseWriteRequest": [
       "orgPersonaId", "headline", "bodyHtml", "contact", "dateline", "documentMediaId", "imageMediaIds", "images", "version"
     ],
-    "ReleaseImageWriteDto": ["mediaId", "alt"]
+    "ReleaseImageWriteDto": ["mediaId", "alt"],
+    "ReleaseRevisionDto": ["number", "kind", "scenarioTime", "note", "revisedBy"],
+    "ReleaseRevisionVersionDto": [
+      "number", "kind", "scenarioTime", "note", "revisedBy", "headline", "bodyHtml", "contact", "document"
+    ]
   },
   "participantShapes": ["ReleaseParticipantPayloadDto", "ReleaseOrgRefDto", "ReleaseContactDto", "ReleaseDocumentDto"],
   "participantForbiddenKeyPatterns": [

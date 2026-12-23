@@ -82,12 +82,13 @@ public sealed class PressCompositionRootWiringTests
                 "POST /api/press/releases/{id:guid}/unschedule",
                 "POST /api/press/releases/{id:guid}/revise",
                 "POST /api/press/releases/{id:guid}/crosspost-preview",
+                "GET /api/press/releases/{id:guid}/revisions/{number:int}",
                 "GET /api/press/evaluation/releases",
                 "GET /api/press/evaluation/releases/{id:guid}",
                 "GET /api/press/evaluation/releases/{id:guid}/revisions/{number}",
                 "GET /api/press/disclosure",
             ],
-            "stories 04, 05 and 12's routes are mapped exactly once, and there is no participant retract route (Q6)");
+            "stories 04, 05, 11 and 12's routes are mapped exactly once, and there is no participant retract route (Q6)");
     }
 
     [Fact]
@@ -105,6 +106,30 @@ public sealed class PressCompositionRootWiringTests
             "until story 06 wires its PressReleaseEvent-backed reader");
         scope.ServiceProvider.GetRequiredService<IPressDisclosureSource>().Should().BeOfType<WireRoomPressDisclosureSource>();
         scope.ServiceProvider.GetRequiredService<ReleaseEvaluationService>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ProgramCs_TheRevisionRead_IsAnAuthorRead_WithNoRateLimit()
+    {
+        // Story 11: an author read like GET /api/press/releases/{id}: open in a paused world and, like the other author GETs, no
+        // rate limit, so browsing earlier versions can never spend the autosave's press-write budget (or press-confirm's).
+        using var factory = new WiringProbeFactory();
+
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Should().ContainSingle(e => e.RoutePattern.RawText == PressEndpoints.RevisionRoute).Subject;
+
+        endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().Equal("GET");
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+            .Should().BeNull("the author GETs carry no rate limit");
+        var authorView = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == PressEndpoints.ReleaseRoute
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains("GET"));
+        authorView.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+            .Should().BeNull("the control: the author view it matches has none either");
+        endpoint.Metadata.GetMetadata<Pulse.WebApi.Features.Identity.SharedAccess.ParticipantWritePauseMetadata>()
+            .Should().BeNull("a read stays open in a paused world, like the author view");
     }
 
     [Fact]
