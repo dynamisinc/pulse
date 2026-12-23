@@ -107,6 +107,8 @@ export interface ComposerProps {
   onPosted?: UseComposePostOptions['onPosted']
   /** The draft's starting text, read once on mount (channels-foundation 21). */
   initialText?: string
+  /** Keep the draft's text across remounts (the Home composer). */
+  keepDraft?: boolean
 }
 
 /** Point an optional caller ref (object or callback) at `node`. */
@@ -121,11 +123,12 @@ const RING_STROKE = 2.5
 const RING_RADIUS = RING_SIZE / 2 - RING_STROKE
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
-export function Composer({ charLimit, onPosted, initialText }: ComposerProps) {
+export function Composer({ charLimit, onPosted, initialText, keepDraft }: ComposerProps) {
   const compose = useComposePost({
     ...(charLimit !== undefined ? { charLimit } : {}),
     ...(onPosted !== undefined ? { onPosted } : {}),
     ...(initialText !== undefined ? { initialText } : {}),
+    ...(keepDraft !== undefined ? { keepDraft } : {}),
   })
 
   // COR-015 / D1-011: the composer is absent in a read-only session, never a

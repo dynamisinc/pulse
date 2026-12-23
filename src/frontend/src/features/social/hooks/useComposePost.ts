@@ -45,6 +45,11 @@
  *   Either way, on success `onPosted(view)` fires with the participant-safe view
  *   (also in LIVE mode — it used to be mock-only) and the draft clears.
  *
+ * A KEPT DRAFT (`keepDraft`, the Home composer). Leaving Social (`/alerts`, another
+ * channel) unmounts the composer, so its TEXT is mirrored in `homeDraftStore` (memory
+ * only, keyed by exercise + persona, cleared on sign-out) and restored on remount.
+ * Attachments are not kept.
+ *
  * A FAILED PUBLISH KEEPS THE DRAFT. `publishPost` rejections are no longer
  * swallowed: the text and the tray stay exactly as they were and `publishError`
  * carries an in-fiction message. What the UI may OFFER depends on what the failure
@@ -114,6 +119,7 @@ import {
   type CreatePostMedia,
   type ParticipantPostView,
 } from '@/features/social'
+import { homeDraftStore } from '../services/homeDraftStore'
 import { publishPost } from '../services/livePostActions'
 import { postStore } from '../services/postStore'
 import { narrowCreatedPost, ownPostStore } from '../services/ownPostStore'
@@ -364,6 +370,8 @@ export interface UseComposePostOptions {
    * permalink). Read once, on mount; the draft is the author's after that. Default empty.
    */
   readonly initialText?: string
+  /** Keep the draft's text across remounts (the Home composer). Default off. */
+  readonly keepDraft?: boolean
 }
 
 /** The full compose surface the composers bind to. */
@@ -437,7 +445,9 @@ let attachmentSeq = 0
  * contract; `<Composer>` and `<ReplyComposer>` are its intended consumers.
  */
 export function useComposePost(options: UseComposePostOptions = {}): UseComposePostResult {
-  const { charLimit = DEFAULT_CHAR_LIMIT, parentPostId, onPosted, initialText = '' } = options
+  const {
+    charLimit = DEFAULT_CHAR_LIMIT, parentPostId, onPosted, initialText = '', keepDraft = false,
+  } = options
   const { exerciseId, timeZone } = useExerciseContext()
   const session = useSession()
   // Read-only session OR exercise ended: every write is off (personal READ views are unaffected).
@@ -448,7 +458,12 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     endedRef.current = ended
   }, [ended])
 
-  const [text, setTextState] = useState(initialText)
+  // The kept draft's owner: none without `keepDraft` or a persona.
+  const draftPersonaId = keepDraft ? session.personaId : undefined
+
+  const [text, setTextState] = useState(() => (draftPersonaId === undefined
+    ? undefined
+    : homeDraftStore.get(exerciseId, draftPersonaId)) ?? initialText)
   const [items, setItems] = useState<readonly ComposerAttachment[]>([])
   const [mediaError, setMediaError] = useState<string | undefined>(undefined)
   const [isPublishing, setIsPublishing] = useState(false)
@@ -540,8 +555,15 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
 
   const setText = useCallback((value: string) => {
     setTextState(value)
+    if (draftPersonaId !== undefined) homeDraftStore.set(exerciseId, draftPersonaId, value)
     noteEdit()
-  }, [noteEdit])
+  }, [exerciseId, draftPersonaId, noteEdit])
+
+  // A publish that started before a remount clears the draft this composer restored.
+  useEffect(() => {
+    if (draftPersonaId === undefined) return undefined
+    return homeDraftStore.onPosted(exerciseId, draftPersonaId, () => setTextState(''))
+  }, [exerciseId, draftPersonaId])
 
   const startUpload = useCallback((item: ComposerAttachment) => {
     const controller = new AbortController()
@@ -642,6 +664,10 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       // A top-level post is the viewer's own (merged at the top of the feed, its
       // echo kept off the pill). A reply is not a feed item: the thread appends it.
       if (!isReply) ownPostStore.add(view, generation)
+      // Before the mounted check: a post that lands late still uses up its draft.
+      if (draftPersonaId !== undefined) {
+        homeDraftStore.clearPosted(exerciseId, draftPersonaId, text)
+      }
       onPostedRef.current?.(view)
       if (!mountedRef.current) return
       setTextState('')
@@ -697,6 +723,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     charLimit,
     parentPostId,
     commit,
+    draftPersonaId,
   ])
 
   return {
