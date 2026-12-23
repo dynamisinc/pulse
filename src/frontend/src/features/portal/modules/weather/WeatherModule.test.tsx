@@ -203,6 +203,7 @@ it('"See all" follows the zone when a later read names another', async () => {
   view.emit('ContentPublished', weatherItem)
   await waitFor(() => expect(seeAll())
     .toHaveAttribute('href', weatherZonePath('harbor-point')))
+  expect(screen.getByTestId(IDS.zone)).toHaveTextContent('Harbor Point')
 })
 
 describe('a re-read that stalls after a retraction', () => {
@@ -225,6 +226,18 @@ describe('a re-read that stalls after a retraction', () => {
     return { ...view, next }
   }
 
+  const rail = (view: { container: HTMLElement }) =>
+    view.container.querySelector('[data-portal-region="rail"]')
+
+  it('keeps the first-read skeleton past 8 s', async () => {
+    vi.useFakeTimers()
+    answer = deferred<WeatherSummaryDto>().promise
+    mount()
+    await advance(10_000)
+    expect(module()).toHaveAttribute('data-status', 'loading')
+    expect(screen.getByTestId('module-loading')).toBeInTheDocument()
+  })
+
   it('stays for 7.9 s, hides at 8 s with the tile mounted, and returns on ready', async () => {
     const view = await retract()
     const tile = screen.getByTestId(IDS.tile)
@@ -234,11 +247,15 @@ describe('a re-read that stalls after a retraction', () => {
     expect(module()).toBeNull()
     expect(seeAll()).toBeNull()
     expect(screen.getByTestId(IDS.tile)).toBe(tile)
+    expect(rail(view)).not.toBeVisible()
+    expect(screen.queryByText(HEADLINE)).toBeNull()
     await act(async () => view.next.resolve(CALM))
     await advance(1)
     expect(module()).not.toBeNull()
     expect(screen.getByTestId(IDS.forecast)).toBeVisible()
     expect(screen.getByTestId(IDS.tile)).toBe(tile)
+    expect(rail(view)).toBeVisible()
+    expect(screen.queryByText(HEADLINE)).toBeNull()
   })
 
   it('a read that settles in time cancels the hide', async () => {
@@ -260,7 +277,7 @@ describe('a re-read that stalls after a retraction', () => {
     answer = new Promise(() => {})
     view.emit('ContentRetracted', retraction)
     await advance(1)
-    const index = set.mock.calls.findIndex(call => call[1] === WEATHER_MODULE_STALL_MS)
+    const index = set.mock.calls.map(call => call[1]).lastIndexOf(WEATHER_MODULE_STALL_MS)
     expect(index).toBeGreaterThanOrEqual(0)
     const timer = set.mock.results[index]?.value as unknown
     view.unmount()

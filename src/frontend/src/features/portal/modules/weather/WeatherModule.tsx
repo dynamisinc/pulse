@@ -50,8 +50,9 @@ export function WeatherModule({ moduleId, trackClick, stream }: WeatherModulePro
   const onStatus = useCallback<NonNullable<WeatherWidgetTileProps['onStatus']>>(
     (status, zoneSlug) => {
       setLoading(status === 'loading')
-      if (status === 'loading') return
+      // On every report, so each re-read starts unstalled.
       setStalled(false)
+      if (status === 'loading') return
       setReport({ status: status === 'not-found' ? 'empty' : status, zoneSlug })
     },
     [],
@@ -75,7 +76,8 @@ export function WeatherModule({ moduleId, trackClick, stream }: WeatherModulePro
     <ModuleFrame
       moduleId={moduleId}
       title={WEATHER_MODULE_TITLE}
-      status={stalled ? 'empty' : report.status}
+      // `rereading` too: the timer can fire after a settle is queued but before it commits.
+      status={stalled && rereading ? 'empty' : report.status}
       seeAll={report.zoneSlug !== undefined}
       seeAllTo={report.zoneSlug === undefined ? undefined : weatherZonePath(report.zoneSlug)}
       keepMounted
