@@ -63,9 +63,12 @@ export interface ReviewActionsProps {
   readonly detail: ApprovalDetailDto
   /** The release changed under the approver and the change has not been acknowledged. */
   readonly unread: boolean
+  /** The last decision made here, held by the page so a later refusal cannot drop it. */
+  readonly decided: ApprovalDecisionDto | null
+  readonly onDecided: (decision: ApprovalDecisionDto) => void
 }
 
-export function ReviewActions({ detail, unread }: ReviewActionsProps) {
+export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActionsProps) {
   const { approval, release } = detail
   const { exerciseId, timeZone } = useExerciseContext()
   const queryClient = useQueryClient()
@@ -74,7 +77,11 @@ export function ReviewActions({ detail, unread }: ReviewActionsProps) {
   const [note, setNote] = useState('')
   const [pending, setPending] = useState<Pending | null>(null)
   const [sending, setSending] = useState(false)
-  const [done, setDone] = useState<ApprovalDecisionDto | null>(null)
+  // A resubmission is a new request: its decisions start fresh.
+  const done = decided?.approvalId === approval.approvalId ? decided : null
+  // The request the server said no longer matches what was submitted: it can only be returned.
+  const [contentChangedFor, setContentChangedFor] = useState<string | null>(null)
+  const approveOffered = contentChangedFor !== approval.approvalId
   const [problem, setProblem] = useState<string | null>(null)
   const [offerReload, setOfferReload] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -95,8 +102,15 @@ export function ReviewActions({ detail, unread }: ReviewActionsProps) {
     ? NOTE_REQUIRED_REASON
     : Array.from(trimmed).length > RETURN_NOTE_MAX ? NOTE_TOO_LONG_REASON : null
 
-  // A confirm about a copy that has since changed must not stay open.
-  if (unread && pending !== null && !sending) setPending(null)
+  // A confirm about a copy that has since changed, or once writes closed, must not stay open.
+  if ((unread || !canWrite) && pending !== null && !sending) setPending(null)
+
+  // Say why the controls went, once, as they go.
+  const [wasUnread, setWasUnread] = useState(unread)
+  if (wasUnread !== unread) {
+    setWasUnread(unread)
+    if (unread) announce(CHANGED_SINCE_REVIEW_REASON)
+  }
 
   const refresh = () => {
     for (const queryKey of [
@@ -160,7 +174,7 @@ export function ReviewActions({ detail, unread }: ReviewActionsProps) {
         ...inbox,
         pending: inbox.pending.filter(item => item.releaseId !== release.id),
       }))
-      setDone(decision)
+      onDecided(decision)
       announce(decisionText(decision, timeZone).join(' '))
       refresh()
     } catch (error) {
@@ -173,7 +187,9 @@ export function ReviewActions({ detail, unread }: ReviewActionsProps) {
           error instanceof ApprovalActionError ? error.retryAfterMs : null,
           error instanceof ApprovalActionError ? error.detail : null,
         )
-      setOfferReload(error instanceof ApprovalActionError && isContentChanged(error.detail))
+      const contentChanged = error instanceof ApprovalActionError && isContentChanged(error.detail)
+      if (contentChanged) setContentChangedFor(approval.approvalId)
+      setOfferReload(contentChanged)
       setProblem(text)
       announce(text)
       refresh()
@@ -231,7 +247,7 @@ export function ReviewActions({ detail, unread }: ReviewActionsProps) {
             ? <p className={styles.notice}>{CHANGED_SINCE_REVIEW_REASON}</p>
             : (
               <>
-                {approval.canApprove
+                {approveOffered && approval.canApprove
                   ? (
                     <button
                       type="button"
@@ -241,6 +257,9 @@ export function ReviewActions({ detail, unread }: ReviewActionsProps) {
                       {'Approve & release'}
                     </button>
                   )
+                  : null}
+                {approval.canApprove
+                  ? null
                   : <p id={ids.own} className={styles.notice}>{OWN_RELEASE_TEXT}</p>}
                 <div className={styles.returnBox}>
                   <label htmlFor={ids.note} className={styles.kicker}>

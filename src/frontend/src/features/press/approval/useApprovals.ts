@@ -35,16 +35,22 @@ export const returnedReleasesKey = (exerciseId: string) =>
   [...pressRootKey(exerciseId), 'returned'] as const
 
 /** A refusal that asking again will not cure. */
-const retry = (count: number, error: unknown) =>
-  count < 2
-  && !(error instanceof PressApiError && [401, 403, 404].includes(error.status ?? 0))
+const isDenied = (error: unknown) =>
+  error instanceof PressApiError && [401, 403, 404].includes(error.status ?? 0)
 
-export function useApprovalInbox() {
+const retry = (count: number, error: unknown) => count < 2 && !isDenied(error)
+
+/** Polling stops once the server has refused. */
+const pollEvery = (ms: number) =>
+  (query: { readonly state: { readonly error: unknown } }) =>
+    isDenied(query.state.error) ? false : ms
+
+export function useApprovalInbox(intervalMs = APPROVAL_POLL_MS) {
   const { exerciseId } = useExerciseContext()
   return useQuery({
     queryKey: approvalInboxKey(exerciseId),
     queryFn: ({ signal }) => fetchApprovalInbox(signal),
-    refetchInterval: APPROVAL_POLL_MS,
+    refetchInterval: pollEvery(intervalMs),
     refetchOnMount: 'always',
     retry,
   })
@@ -55,7 +61,7 @@ export function useApprovalReview(releaseId: string) {
   return useQuery({
     queryKey: approvalReviewKey(exerciseId, releaseId),
     queryFn: ({ signal }) => fetchApprovalDetail(releaseId, signal),
-    refetchInterval: APPROVAL_POLL_MS,
+    refetchInterval: pollEvery(APPROVAL_POLL_MS),
     refetchOnMount: 'always',
     retry,
   })
@@ -68,7 +74,7 @@ export function useReleaseAudit(releaseId: string | null, poll = false) {
     queryKey: releaseAuditKey(exerciseId, releaseId ?? ''),
     queryFn: ({ signal }) => fetchReleaseAudit(releaseId ?? '', signal),
     enabled: releaseId !== null,
-    refetchInterval: poll ? AUTHOR_POLL_MS : false,
+    refetchInterval: poll ? pollEvery(AUTHOR_POLL_MS) : false,
     retry,
   })
 }
@@ -82,7 +88,7 @@ async function fetchReturned(signal?: AbortSignal): Promise<readonly ReleaseAuth
   return data.map(readReleaseAuthorDto)
 }
 
-export function useReturnedReleases(): readonly ReleaseAuthorDto[] {
+export function useReturnedReleases(intervalMs = APPROVAL_POLL_MS): readonly ReleaseAuthorDto[] {
   const { exerciseId } = useExerciseContext()
   const membership = useReleaseOrgs()
   const member = membership.status === 'ready'
@@ -90,7 +96,7 @@ export function useReturnedReleases(): readonly ReleaseAuthorDto[] {
     queryKey: returnedReleasesKey(exerciseId),
     queryFn: ({ signal }) => fetchReturned(signal),
     enabled: member,
-    refetchInterval: APPROVAL_POLL_MS,
+    refetchInterval: pollEvery(intervalMs),
     refetchOnMount: 'always',
     retry,
   })

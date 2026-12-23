@@ -15,7 +15,7 @@ The approval chain is itself evaluated, so the gate lives where the PIO and the 
 - [x] **Return requires a note (D4-007).** Given "Return for revision", then the note field is required (button disabled and reason announced until non-empty after trim), one confirm follows, and on confirm the release leaves the inbox.
 - [ ] **Author sees the return.** Given a returned release, then the author's composer shows a "RETURNED FOR REVISION" banner (the `returnedBanner` slot of story 07) with the approver's name, scenario time and note; it stays until the author resubmits; the wire row for the author shows the same state.
 - [x] **Cancel-embargo trace (D4-002).** Given an embargo was cancelled, then approvers see an audit line in the review/inbox ("Embargo cancelled by J. Alvarez, 14:05"); the author's org sees the same trace.
-- [x] **Controller as approver (C-1).** Given a controller previewing as the participant role, then they get the identical view and their action is recorded as a controller approval; no COBRA control is rendered in this surface.
+- [x] **Controller as approver (C-1).** Given a controller previewing as the participant role, then they get the identical view and their action is recorded as a controller approval; no COBRA control is rendered in this surface. *(UI half; recording per 06.)*
 - [x] **Accessibility (NFR-001, #680).** Inbox and diff are keyboard-operable; new-pending arrivals announced in a polite live region; diff semantics exposed via `<ins>`/`<del>` plus visible labels; dialogs focus-trapped; axe clean.
 - [x] **Mobile-first, two worlds.** Review fits 360px (diff stacks), wire-room skin only, no COBRA/default MUI look.
 - [x] **No leak (XC-002).** The UI renders only fields in the approval DTO; approver-only wall-clock data is never displayed.
@@ -38,8 +38,8 @@ Stacked on story 08 (PR #993). Code: `features/press/approval/**`, mock `feature
 routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now a reserved newsroom slug, like `compose`.
 
 - **Desk strip.** `PressChannel` mounts `ApprovalsDesk` above every press page: the "Approvals (n)" badge, the author's
-  returned releases, and the polite arrival announcer. Both the inbox and an open review poll every 15 s (approvals
-  send no stream frame).
+  returned releases, and (on the composer and approval pages only) a polite arrival announcer. The inbox and an open
+  review poll every 15 s, the desk strip every 45 s (approvals send no stream frame); polling stops on 401/403/404.
 - **Composer.** `returnedBanner` holds `ReturnedBanner`; a new `wireRecord` slot under the sheet holds the trail and
   follows a decision made while the sheet is open. `returnedBannerOnDraft` keeps the banner after the first saved edit
   clears `returnNote`, until the release is resubmitted.
@@ -66,6 +66,11 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
   edit made before the approver opened the review is not marked.
 - The review DTO has no letterhead logo or address: the paper shows the org name.
 - The attachment is name and size only; the approver cannot open it. Decide whether to add a download link.
-- After 09 merges: check the desk strip over the wire masthead, and consider the returned rows inside the wire list.
-- Not looked at in a browser or with a screen reader (jsdom axe and stylesheet-text checks only).
+- **After 09 merges (reconciliation).** Move the "Approvals (n)" badge into the Wire Room header; put the author's returned
+  row into 09's list; add 09's release page to the desk announcer's allow-list in `PressChannel` (its wire and newsroom
+  lists keep their own announcer, so the desk stays silent there).
+- **Backend.** The server should reserve the `approvals` newsroom slug, together with the existing follow-up to reserve
+  `compose`.
+- Browser pass: to be done by the orchestrator. Screen-reader pass: pending. Checks so far are jsdom axe and
+  stylesheet text.
 

@@ -13,7 +13,7 @@
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faFilePdf } from '@fortawesome/free-solid-svg-icons'
@@ -23,8 +23,8 @@ import { ContentMedia, SanitizedBody } from '@/features/channels/primitives'
 import { formatBytes } from '../composer/sheet/draftModel'
 import { ApprovalFrame } from './ApprovalFrame'
 import { APPROVALS_PATH } from './approvalPath'
-import { requestedTimingText, waitingText } from './approvalText'
-import type { ApprovalDetailDto } from './approvalContract'
+import { decisionText, requestedTimingText, waitingText } from './approvalText'
+import type { ApprovalDecisionDto, ApprovalDetailDto } from './approvalContract'
 import { DraftDiff } from './DraftDiff'
 import { ReviewActions } from './ReviewActions'
 import { changesSinceReview, hasChanged } from './reviewedChanges'
@@ -42,6 +42,10 @@ function Review({ releaseId }: { readonly releaseId: string }) {
   const review = useApprovalReview(releaseId)
   const status = (review.error as { status?: unknown } | null)?.status
   const gone = status === 404 || status === 403
+  const [decided, setDecided] = useState<ApprovalDecisionDto | null>(null)
+  const { timeZone } = useExerciseContext()
+  // Once a decision is known, a later refusal must not wipe it off the page.
+  const keep = decided !== null && review.data !== undefined
 
   useEffect(() => {
     document.title = 'Review release \u00b7 The Wire Room'
@@ -57,8 +61,17 @@ function Review({ releaseId }: { readonly releaseId: string }) {
       </p>
       <main>
         <h1 className={styles.title}>Review release</h1>
-        {gone
-          ? <p role="status" className={styles.notice}>That release is not waiting for your approval.</p>
+        {gone && !keep
+          ? (
+            <>
+              {decided === null
+                ? null
+                : decisionText(decided, timeZone).map(line => <p key={line}>{line}</p>)}
+              <p role="status" className={styles.notice}>
+                That release is not waiting for your approval.
+              </p>
+            </>
+          )
           : review.data === undefined
             ? review.isError
               ? (
@@ -70,7 +83,7 @@ function Review({ releaseId }: { readonly releaseId: string }) {
                 </div>
               )
               : <p role="status" className={styles.notice}>Opening the release.</p>
-            : <Loaded detail={review.data} />}
+            : <Loaded detail={review.data} decided={decided} onDecided={setDecided} />}
       </main>
     </ApprovalFrame>
   )
@@ -82,7 +95,13 @@ const STATUS_TEXT: Readonly<Record<string, string>> = {
   closed: 'This approval request is closed.',
 }
 
-function Loaded({ detail }: { readonly detail: ApprovalDetailDto }) {
+interface LoadedProps {
+  readonly detail: ApprovalDetailDto
+  readonly decided: ApprovalDecisionDto | null
+  readonly onDecided: (decision: ApprovalDecisionDto) => void
+}
+
+function Loaded({ detail, decided, onDecided }: LoadedProps) {
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone, 15_000)
   const { approval, release, diff, audit } = detail
@@ -91,6 +110,12 @@ function Loaded({ detail }: { readonly detail: ApprovalDetailDto }) {
   // The copy this approver has read. A later, different one must be acknowledged first.
   const [reviewed, setReviewed] = useState(release)
   const changed = pending && hasChanged(reviewed, release)
+  const acknowledgeRef = useRef<HTMLButtonElement>(null)
+  const paperRef = useRef<HTMLElement>(null)
+  // The controls below are about to vanish: bring the approver to what changed.
+  useEffect(() => {
+    if (changed) acknowledgeRef.current?.focus()
+  }, [changed])
   const images = release.media.filter(m => m.kind === 'image')
   return (
     <>
@@ -112,7 +137,16 @@ function Loaded({ detail }: { readonly detail: ApprovalDetailDto }) {
               title="Changed while you were reviewing"
               caption="Compared with the copy you were reading."
             />
-            <button type="button" className={styles.secondary} onClick={() => setReviewed(release)}>
+            <button
+              ref={acknowledgeRef}
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                setReviewed(release)
+                // The button goes with the notice: keep focus on the release.
+                paperRef.current?.focus()
+              }}
+            >
               I have read the changes
             </button>
           </div>
@@ -121,7 +155,13 @@ function Loaded({ detail }: { readonly detail: ApprovalDetailDto }) {
 
       <DraftDiff diff={diff} />
 
-      <article className={styles.paper} aria-label="The release" data-testid="review-paper">
+      <article
+        ref={paperRef}
+        tabIndex={-1}
+        className={styles.paper}
+        aria-label="The release"
+        data-testid="review-paper"
+      >
         <p className={styles.letterhead}>{org.name}</p>
         {dateline === null ? null : <p className={styles.dateline}>{dateline}</p>}
         <h2 className={styles.headline}>{release.headline}</h2>
@@ -145,7 +185,7 @@ function Loaded({ detail }: { readonly detail: ApprovalDetailDto }) {
           )}
       </article>
 
-      <ReviewActions detail={detail} unread={changed} />
+      <ReviewActions detail={detail} unread={changed} decided={decided} onDecided={onDecided} />
       <WireRecord entries={audit} />
     </>
   )

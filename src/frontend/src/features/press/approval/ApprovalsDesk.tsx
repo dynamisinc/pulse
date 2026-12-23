@@ -7,10 +7,12 @@
  *  - "Approvals (n)", a wire-internal badge, only when something is routed to this person
  *    (no platform push);
  *  - the author's own returned releases ("Returned for revision"), each linking to its sheet;
- *  - the ONE polite live region that announces newly arrived requests, coalesced under burst.
+ *  - a polite live region that announces newly arrived requests, coalesced under burst.
  *
  * The first answer is the baseline: what was already waiting is not announced. `hidden` keeps
- * the announcer running on the approval pages, which show the list themselves.
+ * the announcer running on the approval pages, which show the list themselves. `silent` turns
+ * it off where the page has its own arrival announcer (story 09's wire and newsroom lists), so
+ * only one region speaks.
  *
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
@@ -21,18 +23,21 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faClipboardCheck, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { OutletSkinScope } from '@/features/channels/skin'
-import { LiveRegionAnnouncer } from '@/features/channels/primitives'
 import { composePath } from '../pages/composePath'
 import { APPROVALS_PATH } from './approvalPath'
+import { DeskAnnouncer } from './DeskAnnouncer'
 import { useApprovalInbox, useReturnedReleases } from './useApprovals'
 import styles from './approval.module.css'
 
 const WIRE_ROOM_OUTLET = { slug: 'wire-room', skinKey: 'wire-room', skinOverrides: null } as const
-const NOUN = { one: 'release to approve', other: 'releases to approve' } as const
+/** The strip polls slower than the approval pages themselves (load). */
+export const DESK_POLL_MS = 45_000
 
 export interface ApprovalsDeskProps {
   /** Announce only (the approval pages). */
   readonly hidden?: boolean
+  /** The page announces its own arrivals: mount no region here. */
+  readonly silent?: boolean
   /** The release whose sheet is open: its own row is not repeated above it. */
   readonly openReleaseId?: string | null
 }
@@ -42,9 +47,9 @@ export function ApprovalsDesk(props: ApprovalsDeskProps) {
   return <Desk key={exerciseId} {...props} />
 }
 
-function Desk({ hidden = false, openReleaseId = null }: ApprovalsDeskProps) {
-  const inbox = useApprovalInbox()
-  const returned = useReturnedReleases().filter(r => r.id !== openReleaseId)
+function Desk({ hidden = false, silent = false, openReleaseId = null }: ApprovalsDeskProps) {
+  const inbox = useApprovalInbox(DESK_POLL_MS)
+  const returned = useReturnedReleases(DESK_POLL_MS).filter(r => r.id !== openReleaseId)
   const [arrivals, setArrivals] = useState<
     { readonly seen: ReadonlySet<string> | null, readonly count: number }
   >({ seen: null, count: 0 })
@@ -66,7 +71,7 @@ function Desk({ hidden = false, openReleaseId = null }: ApprovalsDeskProps) {
   const show = !hidden && (hasInbox || returned.length > 0)
   return (
     <>
-      <LiveRegionAnnouncer arrivals={arrivals.count} noun={NOUN} />
+      {silent ? null : <DeskAnnouncer arrivals={arrivals.count} />}
       {!show
         ? null
         : (

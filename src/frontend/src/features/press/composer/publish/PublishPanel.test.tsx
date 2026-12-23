@@ -25,6 +25,7 @@ import {
   pressMockAdapter,
   setPublishMockRateLimit,
 } from '../../mocks'
+import type { ReleaseAuthorDto } from '../../contract'
 import {
   ReleaseComposer,
   type ComposerSlotContext,
@@ -536,6 +537,65 @@ describe('approval-aware', () => {
     await screen.findByRole('heading', { name: 'Pending approval' })
     expect(screen.getByTestId('publish-problem').textContent)
       .toBe('Not published: this release is waiting for approval.')
+  })
+
+  describe('after submitting here, a decision ends "Pending approval"', () => {
+    /** Submits through the panel (so it remembers the held version), then answers its context. */
+    async function submitted(readsDraft: boolean) {
+      let slot: ComposerSlotContext | null = null
+      const real = api.post.bind(api)
+      vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+        const response = await real<{ release: object }>(url, body, config)
+        if (!url.endsWith('/publish') || !readsDraft) return response
+        const release = { ...response.data.release, state: 'draft' }
+        return { ...response, data: { ...response.data, release } } as never
+      })
+      mount({
+        orgs: [MOCK_HARBOR_ORG],
+        publishPanel: context => {
+          slot = context
+          return <PublishPanel context={context} previewDebounceMs={20} />
+        },
+      })
+      await typeHeadline()
+      await openConfirm('Submit for approval')
+      await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+      await screen.findByRole('heading', { name: 'Pending approval' })
+      return () => {
+        const context = slot as ComposerSlotContext | null
+        if (context === null) throw new Error('no slot context')
+        return context
+      }
+    }
+
+    async function draftActionsAreBack() {
+      await waitFor(() =>
+        expect(screen.queryByRole('heading', { name: 'Pending approval' })).toBeNull())
+      expect(panel().getByRole('button', { name: 'Submit for approval' })).toBeTruthy()
+    }
+
+    it('returned, when the hold read as a draft', async () => {
+      const context = await submitted(true)
+      const id = context().release?.id ?? ''
+      // The mock is already pending, whatever the answer read as.
+      await api.post(`/press/approvals/${id}/return`, { note: 'Add the detour.' },
+        { adapter: pressMockAdapter })
+      const { data } = await api.get<ReleaseAuthorDto>(
+        `/press/releases/${id}`, { adapter: pressMockAdapter },
+      )
+      expect([data.state, data.version]).toEqual(['returned', context().release?.version])
+      act(() => context().adoptRelease(data))
+      await draftActionsAreBack()
+    })
+
+    it('approved but not published: a draft at the same version', async () => {
+      const context = await submitted(false)
+      const held = context().release
+      if (held === null) throw new Error('no release')
+      expect(held.state).toBe('pending_approval')
+      act(() => context().adoptRelease({ ...held, state: 'draft' }))
+      await draftActionsAreBack()
+    })
   })
 
   it('still says Pending approval when the 202 release reads as a draft', async () => {

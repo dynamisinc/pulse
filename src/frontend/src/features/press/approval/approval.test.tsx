@@ -4,7 +4,10 @@
  * returned banner and wire record, the cancelled-embargo trace, C-1, no leak, a11y.
  */
 import { describe, expect, it, vi, type MockInstance } from 'vitest'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { api } from '@/core/services/api'
@@ -26,7 +29,9 @@ import {
 } from '../composer/sheet/testing/composerTestUtils'
 import { isApprovalDetail, isApprovalInbox, isAuditTrail } from './approvalContract'
 import { waitingText } from './approvalText'
-import { approvalInboxKey } from './useApprovals'
+import { ExerciseEndedProvider } from '@/features/participant-shell/writeGate'
+import { ApprovalReview } from './ApprovalReview'
+import { approvalInboxKey, approvalReviewKey, useApprovalInbox } from './useApprovals'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -98,7 +103,7 @@ describe('inbox (D4-007)', () => {
     await waitFor(() => expect(get.mock.calls.some(c => c[0] === '/press/approvals')).toBe(true))
     await act(async () => {})
     expect(screen.queryByRole('link', { name: /Approvals/ })).toBeNull()
-    expect(screen.getByTestId('live-region-announcer').textContent).toBe('')
+    expect(screen.getByTestId('desk-announcer').textContent).toBe('')
   })
 
   it('lists org, headline, author and the wait in scenario time', async () => {
@@ -126,7 +131,7 @@ describe('inbox (D4-007)', () => {
   it('announces a new arrival politely, not what was already waiting', async () => {
     const { client } = mountAt('/press/approvals')
     await screen.findByTestId('approval-row')
-    const live = screen.getByTestId('live-region-announcer')
+    const live = screen.getByTestId('desk-announcer')
     expect(live.getAttribute('aria-live')).toBe('polite')
     expect(live.textContent).toBe('')
     await submit(RETURNED)
@@ -395,6 +400,9 @@ describe('a release that changed under the approver (story 06 gate 1)', () => {
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
     expect((await screen.findByTestId('review-problem')).textContent).toBe(message)
     const get = vi.spyOn(api, 'get')
+    // Approve is gone for this request; returning it stays.
+    expect(screen.queryByRole('button', { name: 'Approve & release' })).toBeNull()
+    expect(returnButton()).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Reload the release and its changes' }))
     await waitFor(() => expect(get.mock.calls.map(c => c[0]))
       .toContain(`/press/approvals/${PENDING}`))
@@ -422,6 +430,142 @@ describe('a release that changed under the approver (story 06 gate 1)', () => {
     mountAt(`/press/compose/${PENDING}`)
     expect((await screen.findByTestId('wire-record')).textContent)
       .toContain('Approval request closed, Dec 2, 2026, 10:00 AM EST')
+  })
+})
+
+interface ReviewBody {
+  readonly approval: Record<string, unknown>
+  readonly release: Record<string, unknown>
+}
+
+/** Lets a test change what the next reads of the review answer. */
+function reviewReads() {
+  const real = api.get.bind(api)
+  const state: { patch: ((data: ReviewBody) => object) | null, status: number | null } = {
+    patch: null, status: null,
+  }
+  vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    if (url !== `/press/approvals/${PENDING}`) return real(url, config)
+    if (state.status !== null) throw axiosError(state.status)
+    const response = await real<ReviewBody>(url, config)
+    const data = state.patch === null ? response.data : state.patch(response.data)
+    return { ...response, data } as never
+  })
+  return state
+}
+
+const newHeadline = (data: ReviewBody) =>
+  ({ ...data, release: { ...data.release, headline: 'Dock Road reopens', version: 2 } })
+
+describe('a poll that changes the review', () => {
+  const poll = (client: QueryClient) =>
+    act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+
+  it('closes an open confirm, announces why and moves focus to the change', async () => {
+    const reads = reviewReads()
+    const post = vi.spyOn(api, 'post')
+    const { client } = review()
+    await userEvent.click(await approveButton())
+    expect(dialog()).toBeTruthy()
+    reads.patch = newHeadline
+    await poll(client)
+    const acknowledge = await screen.findByRole('button', { name: 'I have read the changes' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(acknowledge))
+    expect(screen.getByTestId('review-live').textContent)
+      .toContain('This release changed while you were reviewing it.')
+    expect(screen.queryByRole('textbox', { name: /Note to the author/ })).toBeNull()
+    expect(decisionCalls(post)).toEqual([])
+    await userEvent.click(acknowledge)
+    expect(document.activeElement).toBe(screen.getByTestId('review-paper'))
+  })
+
+  it('offers fresh decisions when the release is submitted again', async () => {
+    const reads = reviewReads()
+    const { client } = review()
+    await approveButton()
+    await userEvent.type(noteBox(), 'Again please.')
+    await userEvent.click(returnButton())
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Return to author' }))
+    await screen.findByTestId('review-result')
+    reads.patch = data => ({
+      ...data,
+      approval: {
+        ...data.approval, approvalId: 'second-request', status: 'pending', canApprove: true,
+      },
+    })
+    await poll(client)
+    expect(await approveButton()).toBeTruthy()
+    expect(screen.queryByTestId('review-result')).toBeNull()
+  })
+
+  it.each([403, 404])('keeps a known decision on the page after a %i', async status => {
+    const reads = reviewReads()
+    const { client } = review()
+    await userEvent.click(await approveButton())
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
+    await screen.findByTestId('review-result')
+    reads.status = status
+    await poll(client)
+    expect(screen.getByTestId('review-result').textContent).toContain('Approved.')
+  })
+})
+
+describe('writes closing under an open confirm', () => {
+  it('closes it', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = (ended: boolean) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ExerciseEndedProvider ended={ended}>
+            <ApprovalReview releaseId={PENDING} />
+          </ExerciseEndedProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    const view = render(tree(false))
+    await userEvent.click(await approveButton())
+    view.rerender(tree(true))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('the desk strip', () => {
+  it('speaks only where the page has no arrival announcer of its own', async () => {
+    const wire = mountAt('/press')
+    await screen.findByTestId('approvals-desk')
+    expect(screen.queryByTestId('desk-announcer')).toBeNull()
+    wire.unmount()
+    mountAt('/press/compose')
+    expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
+  })
+
+  it('the mock refuses an approve that names no version', async () => {
+    await expect(api.post(`/press/approvals/${PENDING}/approve`, { confirmed: true },
+      { adapter: pressMockAdapter })).rejects.toMatchObject({ response: { status: 400 } })
+  })
+})
+
+describe('polling (NFR-002)', () => {
+  const run = async () => {
+    const client = new QueryClient()
+    const wrapper = ({ children }: { readonly children: ReactNode }) =>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const hook = renderHook(() => useApprovalInbox(20), { wrapper })
+    await new Promise(resolve => setTimeout(resolve, 250))
+    hook.unmount()
+  }
+
+  it('keeps asking while it is answered', async () => {
+    const get = vi.spyOn(api, 'get')
+    await run()
+    expect(get.mock.calls.length).toBeGreaterThan(2)
+  })
+
+  it.each([401, 403, 404])('stops after a %i', async status => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(axiosError(status))
+    await run()
+    expect(get).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -523,8 +667,11 @@ describe('the wire record (D4-002)', () => {
   it('shows a cancelled embargo to approvers and to the author\u2019s org', async () => {
     setPressMockScenario('activeNewsrooms')
     await submit(RETURNED, { scenarioTime: '2026-12-02T13:00:00-05:00' }, 'schedule')
-    await api.post(`/press/approvals/${RETURNED}/approve`, { confirmed: true },
-      { adapter: pressMockAdapter })
+    const held = await api.get<{ version: number }>(
+      `/press/releases/${RETURNED}`, { adapter: pressMockAdapter },
+    )
+    await api.post(`/press/approvals/${RETURNED}/approve`,
+      { confirmed: true, version: held.data.version }, { adapter: pressMockAdapter })
     const { data } = await api.get<{ version: number }>(
       `/press/releases/${RETURNED}`, { adapter: pressMockAdapter },
     )

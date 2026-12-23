@@ -31,7 +31,10 @@ import {
 } from './approvalContract'
 
 export class ApprovalActionError extends PressApiError {
-  /** The server's ProblemDetails `detail`: only ever MATCHED, never shown (NFR-004). */
+  /**
+   * The server's ProblemDetails `detail`. Matched only, except story 06's named approve 409s,
+   * which its contract declares participant-safe and `approvalText` shows, as text (NFR-004).
+   */
   readonly detail: string | null
 
   constructor(status: number | null, retryAfterMs: number | null, detail: string | null) {

@@ -239,6 +239,9 @@ function decide(
   const approval = summary(store, release, record)
   if (approval === null || body === null) return [400, null]
   if (verb === 'approve' && body.confirmed !== true) return [400, null]
+  if (verb === 'approve' && typeof body.version !== 'number') {
+    return problem(400, 'Send the version of the release you reviewed.')
+  }
   const note = typeof body.note === 'string' ? body.note.trim() : ''
   if (verb === 'return' && (note === '' || Array.from(note).length > 2000)) {
     return problem(400, 'A note is required: tell the author what to change.')

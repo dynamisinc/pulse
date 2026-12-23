@@ -295,7 +295,8 @@
 .primary:focus-visible,
 .secondary:focus-visible,
 .textarea:focus-visible,
-.result:focus-visible {
+.result:focus-visible,
+.paper:focus-visible {
   outline: 3px solid var(--pulse-skin-accent, #2f3e4e);
   outline-offset: 2px;
 }
