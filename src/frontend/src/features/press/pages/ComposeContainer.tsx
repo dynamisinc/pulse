@@ -4,6 +4,7 @@
  * The `/press/compose[/:releaseId]` container (press-room story 07): decides WHICH composer
  * identity is on screen, and `ComposeLoader` loads what it needs and shows the right state.
  *
+ *   ended / read-only       -> the read-only state (`useCanWrite`, the shell's write seam)
  *   orgs loading            -> in-fiction loading state
  *   no orgs (not a PIO)     -> the read-only state; the composer is NEVER mounted
  *   orgs failed             -> a retry state
@@ -23,6 +24,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { useCanWrite } from '@/features/participant-shell/writeGate'
 import { PressApiError, useRelease, useReleaseOrgs } from '../data'
 import { ADOPTED_DRAFT_STATE, composePath } from './composePath'
 import { ComposerState, ReleaseComposer, type ReleaseComposerProps } from '../composer/sheet'
@@ -92,11 +94,13 @@ function ComposeLoader({ releaseId, onCreated, slots, debounceMs }: ComposeLoade
     document.title = 'Release \u00b7 The Wire Room'
   }, [])
 
+  const canWrite = useCanWrite()
   const orgs = useReleaseOrgs()
   const release = useRelease(releaseId)
   const trail = useReleaseAudit(releaseId)
   const returnStands = trail.data?.[trail.data.length - 1]?.kind === 'returned'
 
+  if (!canWrite) return <ComposerState kind="readOnly" />
   if (orgs.status === 'loading') return <ComposerState kind="loading" />
   if (orgs.status === 'none') return <ComposerState kind="readOnly" />
   if (orgs.status === 'error') return <ComposerState kind="error" onRetry={() => void orgs.refetch()} />

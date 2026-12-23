@@ -56,6 +56,11 @@ export async function reviseRelease(
     return readActionResult(data)
   } catch (error) {
     if (error instanceof PressApiError) throw error
-    throw new ReleaseActionError(statusOf(error), retryAfterMsOf(error), currentOf(error))
+    const refused = new ReleaseActionError(
+      statusOf(error), retryAfterMsOf(error), currentOf(error),
+    )
+    // The transport failure, for the shell's ended-exercise check (`isEndedRefusal`).
+    refused.cause = error
+    throw refused
   }
 }

@@ -26,6 +26,7 @@ vi.mock('@/core/exerciseContext', () => {
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...await importOriginal<typeof import('@/core/auth/session')>(),
   useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
 }))
 
 installReadHarness()

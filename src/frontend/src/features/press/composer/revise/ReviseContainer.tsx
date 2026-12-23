@@ -5,6 +5,7 @@
  * (press-room story 11; PRS-005, Q6). Story 07's `<ReleaseComposer mode="revise">` with the
  * `RevisePanel` below the sheet; nothing is saved until the one confirmation.
  *
+ *   ended / read-only session    -> the composer's read-only state (`useCanWrite`)
  *   not a press officer          -> the composer's read-only state
  *   unknown / another org's id   -> the composer's not-found
  *   retracted                    -> not-found (there is nothing to update; no retract UI, Q6)
@@ -21,6 +22,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { useCanWrite } from '@/features/participant-shell/writeGate'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import { fetchRelease, PressApiError, useReleaseOrgs } from '../../data'
 import { pressReleaseKey, pressRootKey } from '../../data/pressKeys'
@@ -32,6 +34,7 @@ import { RELEASE_UPDATED_STATE } from './revisePath'
 
 export function ReviseContainer({ releaseId }: { readonly releaseId: string }) {
   const { exerciseId } = useExerciseContext()
+  const canWrite = useCanWrite()
   const orgs = useReleaseOrgs()
   const query = useQuery({
     queryKey: [...pressRootKey(exerciseId), 'revise', releaseId],
@@ -47,17 +50,19 @@ export function ReviseContainer({ releaseId }: { readonly releaseId: string }) {
     document.title = 'Update release \u00b7 The Wire Room'
   }, [])
 
+  if (!canWrite) return <ComposerState kind="readOnly" />
   if (orgs.status === 'loading') return <ComposerState kind="loading" />
   if (orgs.status === 'none') return <ComposerState kind="readOnly" />
   if (orgs.status === 'error') return <ComposerState kind="error" onRetry={() => void orgs.refetch()} />
-  if (query.isError) {
+  // Data wins over a later refetch error: an open sheet (and its unsent text) is never replaced.
+  if (query.data === undefined) {
+    if (!query.isError) return <ComposerState kind="loading" />
     const missing = query.error instanceof PressApiError
       && (query.error.status === 404 || query.error.status === 403)
     return missing
       ? <ComposerState kind="notFound" />
       : <ComposerState kind="error" onRetry={() => void query.refetch()} />
   }
-  if (query.data === undefined) return <ComposerState kind="loading" />
   const release = query.data
   if (!orgs.orgs.some(o => o.personaId === release.orgPersonaId) || release.state === 'retracted') {
     return <ComposerState kind="notFound" />

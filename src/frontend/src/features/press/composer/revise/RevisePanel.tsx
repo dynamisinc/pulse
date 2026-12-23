@@ -24,6 +24,11 @@ import { faPenToSquare, faTriangleExclamation } from '@fortawesome/free-solid-sv
 import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
 import { useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
+import {
+  EXERCISE_ENDED_WRITE_MESSAGE,
+  isEndedRefusal,
+  useExerciseEndedFlag,
+} from '@/features/participant-shell/writeGate'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
 import { DraftDiff } from '../../approval/DraftDiff'
 import { changesSinceReview } from '../../approval/reviewedChanges'
@@ -45,6 +50,7 @@ import { comparableRelease, comparableSheet } from './comparable'
 import { REVISION_NOTE_MAX, reviseRelease } from './reviseApi'
 import {
   HELD_IMAGE_REASON,
+  HELD_TEXT,
   IN_DOUBT_TEXT,
   NOTHING_CHANGED_REASON,
   RESOLVE_CONFLICT_REASON,
@@ -81,7 +87,14 @@ export function RevisePanel(props: RevisePanelProps) {
   const { release, fields, org } = context
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone)
-  const [confirmAt, setConfirmAt] = useState<{ time: string, opener: HTMLElement } | null>(null)
+  // The control that opened the confirmation, while it is open.
+  const [opener, setOpener] = useState<HTMLElement | null>(null)
+  const ended = useExerciseEndedFlag()
+  // Read after the request: EndEx may land while it is in flight.
+  const endedRef = useRef(ended)
+  useEffect(() => {
+    endedRef.current = ended
+  }, [ended])
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [theirs, setTheirs] = useState<ReleaseAuthorDto | null>(null)
@@ -149,7 +162,7 @@ export function RevisePanel(props: RevisePanelProps) {
     if (inFlight.current) return
     if (context.isUploading() || blockedReason(fields) !== null) return
     if (!isPageIdentityCurrent()) {
-      setConfirmAt(null)
+      setOpener(null)
       fail(IDENTITY_CHANGED_NOTE)
       return
     }
@@ -164,11 +177,17 @@ export function RevisePanel(props: RevisePanelProps) {
       onRevised(result.release)
     } catch (error) {
       const status = error instanceof PressApiError ? error.status : null
-      if (status === 409) {
+      const cause = error instanceof ReleaseActionError ? error.cause : error
+      if (isEndedRefusal(cause, endedRef.current)) {
+        fail(EXERCISE_ENDED_WRITE_MESSAGE)
+      } else if (status === 409) {
         const current = (error instanceof ReleaseActionError ? error.current : null)
           ?? await fetchRelease(release.id).catch(() => null)
         if (current === null) fail(refusalText(null))
-        else conflict(current)
+        // Same version, still published: the funnel held the write; nobody else edited.
+        else if (current.state === 'published' && current.version === release.version) {
+          fail(HELD_TEXT)
+        } else conflict(current)
       } else if (status !== null && REFUSED.has(status)) {
         fail(refusalText(status))
       } else {
@@ -180,23 +199,20 @@ export function RevisePanel(props: RevisePanelProps) {
         }
         fail(IN_DOUBT_TEXT)
       }
-      setConfirmAt(null)
+      setOpener(null)
     } finally {
       inFlight.current = false
       setSending(false)
     }
   }
 
-  const openConfirm = (opener: HTMLElement) => {
+  const openConfirm = (from: HTMLElement) => {
     if (reason !== null) {
       context.announce(reason)
       return
     }
     setProblem(null)
-    setConfirmAt({
-      time: createScenarioTimeFormatter(now.toISOString(), timeZone, () => '').time(),
-      opener,
-    })
+    setOpener(from)
   }
 
   const theirChanges = theirs === null
@@ -301,7 +317,7 @@ export function RevisePanel(props: RevisePanelProps) {
         <Link className={styles.secondary} to={backTo}>Cancel</Link>
       </div>
 
-      {confirmAt === null
+      {opener === null
         ? null
         : (
           <ConfirmReleaseSheet
@@ -311,13 +327,15 @@ export function RevisePanel(props: RevisePanelProps) {
               { label: 'You changed', value: changed.map(c => CHANGED_FIELD_LABEL[c]).join(', ') },
               { label: 'Note to readers', value: note.trim() === '' ? 'None' : note.trim() },
             ]}
-            notes={[markerNote(confirmAt.time)]}
+            notes={[markerNote(
+              createScenarioTimeFormatter(now.toISOString(), timeZone, () => '').time(),
+            )]}
             confirmLabel="Post update"
             cancelLabel="Keep editing"
             sending={sending}
-            returnFocusTo={confirmAt.opener}
+            returnFocusTo={opener}
             onConfirm={() => void send()}
-            onCancel={() => setConfirmAt(null)}
+            onCancel={() => setOpener(null)}
           />
         )}
     </section>

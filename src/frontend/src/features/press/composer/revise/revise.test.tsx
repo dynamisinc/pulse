@@ -6,10 +6,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
+import { setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
@@ -25,11 +26,18 @@ import { MOCK_HARBOR_RELEASE_CONTENT } from '../../mocks/publicFixtures'
 import { PressChannel } from '../../PressChannel'
 import { matchPressRoute } from '../../routeTable'
 import { installReadHarness, mountPress } from '../../testing/readHarness'
+import {
+  EXERCISE_ENDED_WRITE_MESSAGE,
+  ExerciseEndedProvider,
+} from '@/features/participant-shell/writeGate'
+import { ReleaseComposer } from '../sheet/ReleaseComposer'
+import { PINNED_ISO } from '../sheet/testing/composerTestUtils'
+import { RevisePanel } from './RevisePanel'
 import { fieldsFromRelease, toWriteRequest, attachedAltOf } from '../sheet/draftModel'
 import { fetchRelease } from '../../data'
 import { reviseRelease } from './reviseApi'
 import { revisePath } from './revisePath'
-import { IN_DOUBT_TEXT, NOTHING_CHANGED_REASON } from './reviseText'
+import { HELD_TEXT, IN_DOUBT_TEXT, NOTHING_CHANGED_REASON } from './reviseText'
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
@@ -38,6 +46,7 @@ vi.mock('@/core/exerciseContext', () => {
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...await importOriginal<typeof import('@/core/auth/session')>(),
   useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
 }))
 
 installReadHarness()
@@ -53,12 +62,19 @@ const controls = () => [
   ...screen.queryAllByRole('radio'), ...screen.queryAllByRole('option'),
 ].map(el => `${el.getAttribute('aria-label') ?? ''} ${el.textContent ?? ''}`)
 
+/** No retract, withdraw, correction or quiet-rewrite lever anywhere on screen (Q6). */
+const expectNoForbiddenControls = () => {
+  expect(controls().length).toBeGreaterThan(0)
+  expect(controls().filter(c => FORBIDDEN.test(c))).toEqual([])
+}
+
 const headline = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Headline' })
 const updateButton = () => screen.getByRole('button', { name: 'Update release' })
 
 async function openSheet(path = REVISE) {
   const result = mountPress(path)
   await screen.findByTestId('revise-panel')
+  expectNoForbiddenControls()
   return result
 }
 
@@ -167,6 +183,7 @@ describe('revising', () => {
     const dialog = await screen.findByRole('dialog')
     expect(dialog.textContent).toMatch(/Updated 10:05\s?AM.{1,3}marker will appear/)
     expect(dialog.textContent).not.toMatch(/2031/)
+    expectNoForbiddenControls()
     expect(dialog.contains(document.activeElement)).toBe(true)
     await userEvent.tab()
     await userEvent.tab()
@@ -224,6 +241,7 @@ describe('revising', () => {
     const prompt = await screen.findByTestId('revise-conflict')
     expect(within(prompt).getByTestId('draft-diff').textContent).toContain('Their headline')
     expect(prompt.textContent).toContain('Nothing has been overwritten')
+    expectNoForbiddenControls()
     expect(headline().value).toBe('My own headline')
     expect(updateButton().getAttribute('aria-disabled')).toBe('true')
     expect((await fetchRelease(ID)).headline).toBe('Their headline')
@@ -311,6 +329,157 @@ describe('revising', () => {
     await confirmUpdate()
     await waitFor(() => expect(router.state.location.pathname).toBe(PUBLISHED.permalink))
     expect(screen.queryByTestId('unsaved-guard')).toBeNull()
+  })
+})
+
+describe('after EndEx (the shell write gate)', () => {
+  it.each([
+    ['the permalink', PUBLISHED.permalink, 'release-paper'],
+    ['the wire', '/press', 'release-row'],
+    ['a newsroom', '/press/kestrel-county-em', 'release-row'],
+  ])('offers no update or new release on %s', async (_where, path, ready) => {
+    const get = vi.spyOn(api, 'get')
+    mountPress(path, { ended: true })
+    await screen.findAllByTestId(ready)
+    await waitFor(() => expect(get.mock.calls.some(c => c[0] === '/press/orgs')).toBe(true))
+    await new Promise(done => setTimeout(done, 20))
+    expect(screen.queryByRole('link', { name: UPDATE_LINK })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'New release' })).toBeNull()
+  })
+
+  it.each([
+    ['the revise address', REVISE],
+    ['the new-release address', '/press/compose'],
+    ['a draft address', `/press/compose/${MOCK_RETURNED_RELEASE_AUTHOR.id}`],
+  ])('shows the read-only state at %s', async (_where, path) => {
+    mountPress(path, { ended: true })
+    expect(await screen.findByTestId('composer-state-readOnly')).toBeTruthy()
+    expect(screen.queryByTestId('release-sheet')).toBeNull()
+  })
+
+  it('words a 403 refused because the exercise ended', async () => {
+    // The panel inside the real composer, without the container's gate: a POST that was in
+    // flight, or a sheet the server ended before this client heard.
+    const release = await fetchRelease(ID)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ExerciseEndedProvider ended>
+            <ReleaseComposer
+              mode="revise"
+              orgs={[MOCK_KESTREL_ORG]}
+              initialRelease={release}
+              wireRecord={context => (
+                <RevisePanel
+                  context={context}
+                  note=""
+                  onNote={() => {}}
+                  unsent={null}
+                  backTo="/press"
+                  onRevised={() => {}}
+                  onLoadTheirs={() => {}}
+                />
+              )}
+            />
+          </ExerciseEndedProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await screen.findByTestId('revise-panel')
+    await retype('Too late now')
+    vi.spyOn(api, 'post').mockRejectedValue(axiosError(403))
+    await confirmUpdate()
+    expect((await screen.findByTestId('revise-problem')).textContent)
+      .toBe(EXERCISE_ENDED_WRITE_MESSAGE)
+  })
+})
+
+describe('the fold-in cases', () => {
+  it('words a 409 at the same version as a hold, not a colleague edit', async () => {
+    await openSheet()
+    await retype('Held text')
+    vi.spyOn(api, 'post').mockRejectedValue(axiosError(409, {
+      item: MOCK_PUBLISHED_RELEASE_AUTHOR,
+    }))
+    await confirmUpdate()
+    expect((await screen.findByTestId('revise-problem')).textContent).toBe(HELD_TEXT)
+    expect(screen.queryByTestId('revise-conflict')).toBeNull()
+    expect(headline().value).toBe('Held text')
+  })
+
+  it('keeps the marker time in the open dialog current', async () => {
+    const listeners = new Set<() => void>()
+    let at = Date.parse(PINNED_ISO)
+    setExerciseClock({
+      scenarioNow: () => new Date(at),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    })
+    await openSheet()
+    await retype('Later')
+    await userEvent.click(updateButton())
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toMatch(/Updated 10:05/)
+    act(() => {
+      at += 7 * 60_000
+      listeners.forEach(listener => listener())
+    })
+    expect(dialog.textContent).toMatch(/Updated 10:12/)
+  })
+
+  it('announces the update once: the arrival flag leaves the history entry', async () => {
+    const router = createMemoryRouter(
+      [{ path: '/press/*', element: <PressChannel /> }],
+      { initialEntries: [REVISE] },
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>,
+    )
+    await screen.findByTestId('revise-panel')
+    await retype('Announced once')
+    await confirmUpdate()
+    await waitFor(() => expect(screen.getByTestId('revise-announcer').textContent)
+      .toBe('Release updated.'))
+    await waitFor(() => expect(router.state.location.state).toBeNull())
+    expect(router.state.location.pathname).toBe(PUBLISHED.permalink)
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('keeps the sheet and its text when a background re-read fails', async () => {
+    const { client } = await openSheet()
+    await retype('Still here')
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => (
+      url === `/press/releases/${ID}` ? Promise.reject(axiosError(500)) : real(url, config)
+    ))
+    await act(() => client.refetchQueries({ queryKey: ['press', 'ex-1', 'revise', ID] }))
+    expect(client.getQueryState(['press', 'ex-1', 'revise', ID])?.status).toBe('error')
+    expect(headline().value).toBe('Still here')
+    expect(screen.queryByTestId('composer-state-error')).toBeNull()
+  }, 15_000)
+
+  it('sends one update however often "Post update" is pressed', async () => {
+    await openSheet()
+    await retype('Once only')
+    let settle = () => {}
+    const held = new Promise<void>(done => { settle = done })
+    const real = api.post.bind(api)
+    const post = vi.spyOn(api, 'post').mockImplementation((url, body, config) => (
+      url.endsWith('/revise') ? held.then(() => real(url, body, config)) : real(url, body, config)
+    ))
+    await userEvent.click(updateButton())
+    const dialog = await screen.findByRole('dialog')
+    const confirm = within(dialog).getByRole('button', { name: 'Post update' })
+    await userEvent.dblClick(confirm)
+    await userEvent.click(confirm)
+    expect(post.mock.calls.filter(c => c[0].endsWith('/revise'))).toHaveLength(1)
+    settle()
+    await screen.findByRole('heading', { level: 1, name: 'Once only' })
+    expect(post.mock.calls.filter(c => c[0].endsWith('/revise'))).toHaveLength(1)
   })
 })
 

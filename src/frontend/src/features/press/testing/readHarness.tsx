@@ -15,6 +15,7 @@ import { resetContentViewTelemetry } from '@/features/channels/data/useContentVi
 import { resetTelemetryBuffer } from '@/core/telemetry'
 import type { ChannelContentDto, ChannelContentSummaryDto } from '@/features/channels/contract'
 import { installComposerHarness, renderWithProviders } from '../composer/sheet/testing/composerTestUtils'
+import { ExerciseEndedProvider } from '@/features/participant-shell/writeGate'
 import { installPressPublicMock } from '../mocks/installPressPublicMock'
 import { PressChannel } from '../PressChannel'
 import '../skin'
@@ -55,12 +56,15 @@ function Where({ goTo }: { readonly goTo?: string }) {
   )
 }
 
-export function mountPress(path: string, options: { readonly goTo?: string } = {}) {
+export function mountPress(
+  path: string,
+  options: { readonly goTo?: string, readonly ended?: boolean } = {},
+) {
   const connection = new FakeConnection()
   const frames = manualFrames()
   const stream = { connection, scheduleFrame: frames.scheduleFrame }
   const result = renderWithProviders(
-    <>
+    <ExerciseEndedProvider ended={options.ended === true}>
       <Routes>
         <Route
           path="/press/*"
@@ -68,7 +72,7 @@ export function mountPress(path: string, options: { readonly goTo?: string } = {
         />
       </Routes>
       <Where goTo={options.goTo} />
-    </>,
+    </ExerciseEndedProvider>,
     path,
   )
   const push = (event: string, payload: unknown) => {
