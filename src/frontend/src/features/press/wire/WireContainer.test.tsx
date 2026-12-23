@@ -1,0 +1,395 @@
+/**
+ * Story 09: the wire and newsrooms. AC "The wire" (PRS-010), "Org newsroom" (PRS-012),
+ * "Author-visible embargo" (wire row), live add / retract, staged empty, isolation, a11y.
+ */
+import { describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within, renderHook } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '@/core/services/api'
+import { axiosError } from '@/features/channels/data/dataTestUtils'
+import { seriousAxeViolations, pinScenarioClock } from '@/features/channels/primitives/primitivesTestUtils'
+import {
+  MOCK_EMBARGOED_RELEASE_AUTHOR,
+  MOCK_PUBLISHED_RELEASE_CONTENT,
+  setPressMockScenario,
+} from '../mocks'
+import { MOCK_PRESS_PAGE_SIZE, registerMockPublicReleases } from '../mocks/pressPublicMock'
+import { MOCK_HARBOR_RELEASE_CONTENT, MOCK_PRESS_OUTLETS } from '../mocks/publicFixtures'
+import { useListArrivals } from './useHeldArrivals'
+import { newsroomsOf } from '../shared/outlets'
+import { installReadHarness, mountPress, setScroll, summaryFrame } from '../testing/readHarness'
+
+vi.mock('@/core/exerciseContext', () => {
+  const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
+  return { useExerciseContext: () => scope, useOptionalExerciseContext: () => scope }
+})
+vi.mock('@/core/auth/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth/session')>(),
+  useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+}))
+
+installReadHarness()
+
+const EMBARGO = MOCK_EMBARGOED_RELEASE_AUTHOR
+
+async function rows() {
+  return await screen.findAllByTestId('release-row')
+}
+
+function at(all: readonly HTMLElement[], index: number): HTMLElement {
+  const found = all[index]
+  if (found === undefined) throw new Error(`no row ${index}`)
+  return found
+}
+
+const newRelease = () => summaryFrame(MOCK_PUBLISHED_RELEASE_CONTENT, {
+  id: 'live-1',
+  slug: 'live-one',
+  permalink: '/press/kestrel-county-em/live-one',
+  headline: 'Curfew lifts downtown',
+  publishedScenarioTime: '2026-12-02T15:00:00-06:00',
+})
+
+describe('the wire', () => {
+  it('lists releases newest first with letterhead, source, dek and scenario dateline', async () => {
+    mountPress('/press')
+    const all = await rows()
+    const [first, second] = [at(all, 0), at(all, 1)]
+    expect(screen.getByRole('heading', { level: 1, name: 'The Wire Room' })).toBeTruthy()
+    expect(screen.getByRole('main')).toBeTruthy()
+    expect(within(first).getByRole('link').getAttribute('href'))
+      .toBe(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
+    expect(within(first).getByText('Kestrel County EM')).toBeTruthy()
+    expect(within(first).getByText(MOCK_PUBLISHED_RELEASE_CONTENT.dek ?? '')).toBeTruthy()
+    // 14:25 in the exercise zone (COR-053); the wall clock is pinned to 2031.
+    expect(within(first).getByTestId('scenario-dateline').textContent).toMatch(/2:25/)
+    expect(first.textContent).not.toMatch(/2031/)
+    expect(within(second).getByText(MOCK_HARBOR_RELEASE_CONTENT.headline)).toBeTruthy()
+    // A silent rewrite moves only `updatedScenarioTime`: no marker on the wire.
+    expect(screen.queryByTestId('scenario-dateline-updated')).toBeNull()
+  })
+
+  it('filters by newsroom from a labelled select and keeps it in the address', async () => {
+    mountPress('/press')
+    await rows()
+    const filter = screen.getByRole('combobox', { name: 'Organization' })
+    await userEvent.selectOptions(filter, 'harbor-point-fire-rescue')
+    await waitFor(async () => expect(await rows()).toHaveLength(1))
+    expect(at(await rows(), 0).textContent).toContain('Dock Road reopens')
+    expect(screen.getByTestId('where').textContent).toBe('/press?org=harbor-point-fire-rescue')
+  })
+
+  it('reads with no exercise id in any request (XC-001)', async () => {
+    const get = vi.spyOn(api, 'get')
+    mountPress('/press')
+    await rows()
+    expect(JSON.stringify(get.mock.calls.map(c => [c[0], c[1]?.params]))).not.toContain('ex-1')
+  })
+
+  it('shows a staged empty state', async () => {
+    const { push } = mountPress('/press')
+    for (const row of [MOCK_PUBLISHED_RELEASE_CONTENT, MOCK_HARBOR_RELEASE_CONTENT]) {
+      await rows()
+      push('ContentRetracted', {
+        id: row.id, channelId: 'press', permalink: row.permalink,
+        retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+      })
+    }
+    expect((await screen.findByTestId('press-empty')).textContent).toContain('No releases yet')
+  })
+
+  it('adds a live release at the top and announces it politely', async () => {
+    const { push } = mountPress('/press')
+    await rows()
+    push('ContentPublished', newRelease())
+    await waitFor(async () => expect(await rows()).toHaveLength(3))
+    expect(at(await rows(), 0).textContent).toContain('Curfew lifts')
+    const live = screen.getByTestId('live-region-announcer')
+    expect(live.getAttribute('aria-live')).toBe('polite')
+    await waitFor(() => expect(live.textContent).toContain('1 new release'))
+  })
+
+  it('holds a live release while the reader has scrolled, then shows it on request', async () => {
+    const { push } = mountPress('/press')
+    await rows()
+    setScroll(600)
+    push('ContentPublished', newRelease())
+    const pill = await screen.findByRole('button', { name: 'Show 1 new release' })
+    expect(await rows()).toHaveLength(2)
+    await userEvent.click(pill)
+    expect(await rows()).toHaveLength(3)
+  })
+
+  it('removes a retracted row live', async () => {
+    const { push } = mountPress('/press')
+    await rows()
+    push('ContentRetracted', {
+      id: MOCK_PUBLISHED_RELEASE_CONTENT.id, channelId: 'press',
+      permalink: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+      retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+    })
+    await waitFor(async () => expect(await rows()).toHaveLength(1))
+  })
+
+  it('shows an org member their embargoed release with the SCHEDULED chip and sheet link', async () => {
+    pinScenarioClock('2026-12-03T11:41:00Z')
+    mountPress('/press')
+    const row = await screen.findByTestId('scheduled-row')
+    expect(within(row).getByTestId('scheduled-chip').textContent).toMatch(/Scheduled.*19m/)
+    expect(within(row).getByRole('link', { name: EMBARGO.headline }).getAttribute('href'))
+      .toBe(EMBARGO.permalink)
+    expect(within(row).getByRole('link', { name: /Open the release sheet/ }).getAttribute('href'))
+      .toBe(`/press/compose/${EMBARGO.id}`)
+    expect(screen.getByRole('link', { name: 'New release' })).toBeTruthy()
+  })
+
+  it('never shows a non-member the embargoed release or the composer link', async () => {
+    setPressMockScenario('noOrgs')
+    const get = vi.spyOn(api, 'get')
+    mountPress('/press')
+    await rows()
+    await waitFor(() => expect(get.mock.calls.some(c => c[0] === '/press/orgs')).toBe(true))
+    expect(screen.queryByTestId('scheduled-row')).toBeNull()
+    expect(screen.queryByText(EMBARGO.headline)).toBeNull()
+    expect(screen.queryByRole('link', { name: 'New release' })).toBeNull()
+    expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(false)
+  })
+
+  it('W-2: an unrelated release does not re-read the scheduled list', async () => {
+    const get = vi.spyOn(api, 'get')
+    const { push } = mountPress('/press')
+    await screen.findByTestId('scheduled-row')
+    const reads = () => get.mock.calls.filter(c => c[0] === '/press/releases').length
+    const before = reads()
+    push('ContentPublished', newRelease())
+    await waitFor(async () => expect(await rows()).toHaveLength(3))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(reads()).toBe(before)
+  })
+
+  it('shows a member of another org nothing of an over-returned embargo', async () => {
+    setPressMockScenario('harborOnly')
+    const get = vi.spyOn(api, 'get')
+    mountPress('/press')
+    await rows()
+    await screen.findByRole('link', { name: 'New release' })
+    await waitFor(() => expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(screen.queryByTestId('scheduled-row')).toBeNull()
+    expect(document.body.textContent).not.toContain(EMBARGO.headline)
+  })
+
+  it('pages older releases, with a readable Retry when a page fails', async () => {
+    const older = Array.from({ length: MOCK_PRESS_PAGE_SIZE }, (_, i) => ({
+      ...MOCK_PUBLISHED_RELEASE_CONTENT,
+      id: `old-${i}`,
+      slug: `old-${i}`,
+      permalink: `/press/kestrel-county-em/old-${i}`,
+      headline: `Older statement ${i}`,
+      publishedScenarioTime: '2026-12-01T09:00:00-06:00',
+    }))
+    const unregister = registerMockPublicReleases(older)
+    const real = api.get.bind(api)
+    let failures = 1
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      const cursor = (config?.params as { cursor?: string } | undefined)?.cursor
+      if (cursor !== undefined && failures-- > 0) return Promise.reject(axiosError(500))
+      return real(url, config)
+    })
+    try {
+      mountPress('/press')
+      await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE))
+      setScroll(600)
+      await userEvent.click(screen.getByRole('button', { name: 'Older releases' }))
+      expect((await screen.findByRole('alert')).textContent).toBe('Older releases did not load.')
+      expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE)
+      await userEvent.click(screen.getByRole('button', { name: 'Retry older releases' }))
+      await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE + 2))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByRole('button', { name: /older releases/i })).toBeNull()
+    } finally {
+      unregister()
+    }
+  })
+
+  it('S-1: a newsroom slugged "compose" is never linked', () => {
+    const [, kestrel] = MOCK_PRESS_OUTLETS
+    const reserved = kestrel === undefined ? [] : [kestrel, { ...kestrel, slug: 'compose' }]
+    expect(newsroomsOf(reserved).map(o => o.slug)).toEqual(['kestrel-county-em'])
+  })
+
+  it('does not bring a released-then-retracted release back as scheduled', async () => {
+    const real = api.get.bind(api)
+    let reads = 0
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      // Only the scheduled reads: story 10's desk reads the same route for returned releases.
+      if (url !== '/press/releases' || config?.params?.state !== 'scheduled') return real(url, config)
+      reads += 1
+      return reads === 1
+        ? real(url, config)
+        : Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config: {} })
+    })
+    const { push } = mountPress('/press')
+    await screen.findByTestId('scheduled-row')
+    push('ContentRetracted', {
+      id: EMBARGO.id, channelId: 'press', permalink: EMBARGO.permalink,
+      retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+    })
+    await waitFor(() => expect(screen.queryByTestId('scheduled-row')).toBeNull())
+    expect(document.body.textContent).not.toContain(EMBARGO.headline)
+  })
+
+  it('S-3: a frame during an in-flight read queues one follow-up after it', async () => {
+    const real = api.get.bind(api)
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    let reads = 0
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      // Only the scheduled reads: story 10's desk reads the same route for returned releases.
+      if (url !== '/press/releases' || config?.params?.state !== 'scheduled') return real(url, config)
+      reads += 1
+      return reads === 1
+        ? held.then(() => real(url, config))
+        : Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config: {} })
+    })
+    const { push } = mountPress('/press')
+    await rows()
+    await waitFor(() => expect(reads).toBe(1))
+    // The first read (still in flight) will answer with the release as scheduled.
+    push('ContentRetracted', {
+      id: EMBARGO.id, channelId: 'press', permalink: EMBARGO.permalink,
+      retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+    })
+    release()
+    await waitFor(() => expect(reads).toBe(2))
+    await waitFor(() => expect(screen.queryByTestId('scheduled-row')).toBeNull())
+  })
+
+  it('W-2: focus goes to the first revealed release after "Show 1 new release"', async () => {
+    const { push } = mountPress('/press')
+    await rows()
+    setScroll(600)
+    push('ContentPublished', newRelease())
+    await userEvent.click(await screen.findByRole('button', { name: 'Show 1 new release' }))
+    await waitFor(() => expect(document.activeElement)
+      .toBe(screen.getByRole('link', { name: 'Curfew lifts downtown' })))
+  })
+
+  it('is axe clean', async () => {
+    const { container } = mountPress('/press')
+    await screen.findByTestId('scheduled-row')
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+})
+
+describe('an org newsroom', () => {
+  it('shows only that org, under its letterhead, with a newsroom nav', async () => {
+    const { container } = mountPress('/press/kestrel-county-em')
+    await waitFor(async () => expect(await rows()).toHaveLength(1))
+    expect(screen.getByRole('heading', { level: 1, name: 'Kestrel County EM' })).toBeTruthy()
+    expect(screen.getByText('2200 Harbor Road, Fairhaven')).toBeTruthy()
+    const nav = screen.getByRole('navigation', { name: 'Newsrooms' })
+    expect(within(nav).getByRole('link', { name: 'Kestrel County EM' }).getAttribute('aria-current'))
+      .toBe('page')
+    expect(screen.queryByText(MOCK_HARBOR_RELEASE_CONTENT.headline)).toBeNull()
+    expect(screen.queryByTestId('scheduled-row')).toBeNull()
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+  it("W-1: does not announce another org's release on a newsroom", async () => {
+    const { push } = mountPress('/press/kestrel-county-em')
+    await rows()
+    push('ContentPublished', summaryFrame(MOCK_HARBOR_RELEASE_CONTENT, {
+      id: 'harbor-live', slug: 'harbor-live',
+      permalink: '/press/harbor-point-fire-rescue/harbor-live',
+    }))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(await rows()).toHaveLength(1)
+    expect(screen.getByTestId('live-region-announcer').textContent).toBe('')
+    // Its own release still is.
+    push('ContentPublished', newRelease())
+    await waitFor(() => expect(screen.getByTestId('live-region-announcer').textContent)
+      .toContain('1 new release'))
+  })
+
+  it('says so when an org has no release', async () => {
+    const { push } = mountPress('/press/kestrel-county-em')
+    await rows()
+    push('ContentRetracted', {
+      id: MOCK_PUBLISHED_RELEASE_CONTENT.id, channelId: 'press',
+      permalink: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+      retractedScenarioTime: '2026-12-02T16:00:00-06:00',
+    })
+    expect((await screen.findByTestId('press-empty')).textContent).toContain('has not issued')
+  })
+
+  it('an unknown or other-exercise slug is the ordinary not-found', async () => {
+    mountPress('/press/another-exercise-org')
+    expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
+  })
+
+  it('the wire-room slug is the wire', async () => {
+    mountPress('/press/wire-room')
+    expect(await screen.findByRole('heading', { level: 1, name: 'The Wire Room' })).toBeTruthy()
+    await waitFor(async () => expect(await rows()).toHaveLength(2))
+  })
+})
+
+describe('a disabled channel', () => {
+  it.each(['/press', '/press/kestrel-county-em', MOCK_PUBLISHED_RELEASE_CONTENT.permalink])(
+    'is the ordinary not-found at %s',
+    async path => {
+      const real = api.get.bind(api)
+      vi.spyOn(api, 'get').mockImplementation((url, config) => url === '/outlets'
+        ? Promise.reject(axiosError(404, { status: 404, title: 'Not Found' }))
+        : real(url, config))
+      mountPress(path)
+      expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
+    },
+  )
+})
+
+describe('focus keys on the arrival, not the path (story 07 S-4)', () => {
+  it('moves focus on "New release" after the first save adopted /press/compose/{id}', async () => {
+    mountPress('/press/compose')
+    const headline = await screen.findByRole('textbox', { name: 'Headline' })
+    await userEvent.type(headline, 'S')
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/compose\/.+/))
+    expect(document.activeElement).toBe(headline)
+    await userEvent.click(screen.getByRole('button', { name: 'go compose' }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/press/compose'))
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H1'))
+  })
+})
+
+describe('useListArrivals', () => {
+  const row = (id: string, hour: number) =>
+    ({ id, publishedScenarioTime: `2026-12-02T${hour}:00:00-06:00` })
+
+  function arrivals(first: ReturnType<typeof row>[]) {
+    return renderHook(({ items }) => useListArrivals(items, true), {
+      initialProps: { items: first },
+    })
+  }
+
+  it('does not count older pages after every listed row was retracted', () => {
+    const view = arrivals([row('b', 14), row('a', 13)])
+    view.rerender({ items: [] })
+    view.rerender({ items: [row('older-2', 11), row('older-1', 10)] })
+    expect(view.result.current).toBe(0)
+  })
+
+  it('counts a release that replaces the only row in the same batch', () => {
+    const view = arrivals([row('a', 13)])
+    view.rerender({ items: [row('b', 14)] })
+    expect(view.result.current).toBe(1)
+  })
+
+  it('counts the first release of an empty list', () => {
+    const view = arrivals([])
+    view.rerender({ items: [row('a', 13)] })
+    expect(view.result.current).toBe(1)
+  })
+})
