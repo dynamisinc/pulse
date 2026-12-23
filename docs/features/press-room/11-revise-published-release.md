@@ -47,7 +47,14 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 - A failure that may have committed (500, dropped connection) re-reads the release before saying anything, and never re-sends by itself.
 - The confirm dialog is story 08's `ConfirmReleaseSheet`, unchanged. Its buttons are 44px on touch screens and 40px with a mouse. The sheet's own controls keep story 07's sizes (36px with a mouse, 44px on touch).
 
-**Merge with story 09.** Story 10's desk is already silent on the wire, newsroom and release pages, so only story 09's announcer speaks there. Three story 09 tests now count only the `state=scheduled` reads.
+**Merge with story 10 (eb5209d3).**
+
+- The release page has one activity region: `ReleaseOwnerTools` takes the desk's arrivals through
+  `useDeskArrivals`, and also speaks a failed read of an earlier version.
+- Desk returned rows are filtered by `useCanWrite`.
+- The wire's `ReturnedRow` drops its link after EndEx.
+- Each "Load their version" keeps its own unsent list, measured from where that round started.
+- The ended text is said once: by the composer's region, or by focus moving to the notice.
 
 ## Gate 1 fold (12/22)
 
