@@ -13,7 +13,7 @@
  * Participant world, no UI.
  */
 
-import { useLayoutEffect, useMemo, useRef, type FocusEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent } from 'react'
 import type { Coalescer } from './coalescer'
 
 export function useHoldHandlers<T>(store: Coalescer<T>, revision: unknown) {
@@ -21,6 +21,8 @@ export function useHoldHandlers<T>(store: Coalescer<T>, revision: unknown) {
   const focusInside = useRef(false)
   const refocusing = useRef(false)
   const releasing = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  useEffect(() => () => clearTimeout(releasing.current), [])
 
   // A focused item that was removed (or a list that unmounted) sends no blur.
   useLayoutEffect(() => {

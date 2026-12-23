@@ -10,6 +10,7 @@
  *    read), and bounded to the newest 200;
  *  - a different scope never sees the previous one's data; a failed read is reported
  *    and retried; a result that lands after teardown is ignored.
+ * `refresh()` (exercise-portal 10): when it may replace the baseline, and how it is shared.
  * Fake timers drive the batching and the retry.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,10 +19,13 @@ import type { FeedStreamHandler, FeedStreamSource } from '../services/feedStream
 import {
   EXPLORE_ARRIVAL_BATCH_MS,
   EXPLORE_FEED_CAP,
+  EXPLORE_REFRESH_ABANDON_MS,
+  EXPLORE_REFRESH_REUSE_MS,
   EXPLORE_RETRY_MS,
   createExploreFeedStore,
   type ExploreFeedStore,
 } from './exploreFeedStore'
+import { removedPosts } from '../services/removedPosts'
 
 const SCOPE = 'ex-1|acct-1'
 
@@ -121,6 +125,7 @@ beforeEach(() => {
 
 afterEach(() => {
   store.reset()
+  removedPosts.resetForTests()
   vi.useRealTimers()
 })
 
@@ -472,5 +477,140 @@ describe('exploreFeedStore — an observer / read-only consumer never opens the 
     expect(source.starts).toBe(1)
     expect(source.handlers.size).toBe(1)
     release()
+  })
+})
+
+describe('exploreFeedStore: refresh (exercise-portal 10)', () => {
+  const at = '2033-09-04T10:00:00Z'
+  const hold = (scope = SCOPE, stream = false) => store.subscribe(scope, () => {}, { stream })
+
+  /** Subscribes and answers the initial load with `posts`. */
+  async function ready(posts: Post[], stream = false) {
+    hold(SCOPE, stream)
+    reads[0]?.resolve(posts)
+    await settle()
+  }
+
+  it('replaces the baseline of a run with no stream, and reports what it lists', async () => {
+    await ready([post('old', at)])
+    const listed = store.refresh()
+    reads[1]?.resolve([post('new', at)])
+    await expect(listed).resolves.toEqual(['new'])
+    expect(ids()).toEqual(['new'])
+  })
+
+  it('never replaces a streaming run', async () => {
+    await ready([post('held', at)], true)
+    const listed = store.refresh()
+    reads[1]?.resolve([post('other', at)])
+    await expect(listed).resolves.toEqual(['other'])
+    await settle()
+    expect(ids()).toEqual(['held'])
+  })
+
+  it('does not re-admit a post removed while the read was in flight', async () => {
+    await ready([post('x', at), post('y', at)])
+    void store.refresh()
+    removedPosts.add('x')
+    reads[1]?.resolve([post('x', at), post('y', at)])
+    await settle()
+    expect(ids()).toEqual(['y'])
+  })
+
+  it('ignores an older refresh that answers after a newer one', async () => {
+    await ready([post('a', at)])
+    void store.refresh()
+    await vi.advanceTimersByTimeAsync(EXPLORE_REFRESH_ABANDON_MS)
+    void store.refresh()
+    expect(reads).toHaveLength(3)
+    reads[2]?.resolve([post('newer', at)])
+    await settle()
+    reads[1]?.resolve([post('older', at)])
+    await settle()
+    expect(ids()).toEqual(['newer'])
+  })
+
+  it('drops a refresh that answers after the scope changed', async () => {
+    await ready([post('a', at)])
+    void store.refresh()
+    hold('ex-2|acct-2')
+    reads[2]?.resolve([post('second', at)])
+    await settle()
+    reads[1]?.resolve([post('first', at)])
+    await settle()
+    expect(store.getSnapshot('ex-2|acct-2').posts.map(p => p.id)).toEqual(['second'])
+  })
+
+  it('is not undone by the initial load answering late', async () => {
+    hold()
+    void store.refresh()
+    reads[1]?.resolve([post('current', at)])
+    await settle()
+    reads[0]?.resolve([post('current', at), post('dropped', at)])
+    await settle()
+    expect(ids()).toEqual(['current'])
+  })
+
+  it('stays ready when the initial load fails late', async () => {
+    hold()
+    void store.refresh()
+    reads[1]?.resolve([post('current', at)])
+    await settle()
+    reads[0]?.reject(new Error('slow and lost'))
+    await settle()
+    expect(store.getSnapshot(SCOPE).status).toBe('ready')
+    await vi.advanceTimersByTimeAsync(EXPLORE_RETRY_MS)
+    expect(reads).toHaveLength(2)
+  })
+})
+
+describe('exploreFeedStore: refresh is coalesced', () => {
+  const answer = async (index: number) => {
+    reads[index]?.resolve([])
+    await settle()
+  }
+
+  it('shares the pending read, and a settled one for about 2 s', async () => {
+    const first = store.refresh()
+    expect(store.refresh()).toBe(first)
+    await answer(0)
+    await vi.advanceTimersByTimeAsync(EXPLORE_REFRESH_REUSE_MS - 1)
+    expect(store.refresh()).toBe(first)
+    await vi.advanceTimersByTimeAsync(1)
+    void store.refresh()
+    expect(reads).toHaveLength(2)
+  })
+
+  it('does not reuse a failed read', async () => {
+    const failed = store.refresh()
+    failed.catch(() => {})
+    reads[0]?.reject(new Error('offline'))
+    await settle()
+    void store.refresh()
+    expect(reads).toHaveLength(2)
+  })
+
+  it('a fresh call refuses an earlier read, but shares one started in its tick', async () => {
+    void store.refresh()
+    await answer(0)
+    const fresh = store.refresh({ fresh: true })
+    expect(store.refresh({ fresh: true })).toBe(fresh)
+    expect(reads).toHaveLength(2)
+  })
+
+  it('a new scope does not join the previous scope\'s read', () => {
+    store.subscribe(SCOPE, () => {}, { stream: false })
+    void store.refresh()
+    store.subscribe('ex-2|acct-2', () => {}, { stream: false })
+    void store.refresh()
+    // load, refresh, load, refresh
+    expect(reads).toHaveLength(4)
+  })
+
+  it('reset() forgets the shared read', () => {
+    void store.refresh()
+    store.reset()
+    void store.refresh()
+    expect(reads).toHaveLength(2)
   })
 })

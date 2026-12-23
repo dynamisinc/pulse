@@ -49,6 +49,7 @@ vi.mock('../services/feedService', async importOriginal => ({
 }))
 
 const { useUnlistedPostIds } = await import('./useUnlistedPostIds')
+const { exploreFeedStore } = await import('../explore/exploreFeedStore')
 
 const listing = (...ids: string[]) => ids.map((id): Post => ({
   id,
@@ -76,6 +77,7 @@ const focus = async () => {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  exploreFeedStore.reset()
   held = ['a', 'b']
   fakes.hub.state = 'Connected'
   fakes.hub.listeners.clear()
@@ -131,6 +133,38 @@ describe('useUnlistedPostIds: when it reads', () => {
     await tick(1_000)
     await focus()
     expect(reads()).toBe(2)
+  })
+})
+
+describe('useUnlistedPostIds: shared reads', () => {
+  const mountTwo = () => renderHook(() => [useUnlistedPostIds(getIds), useUnlistedPostIds(getIds)])
+
+  it('reads once per period for two consumers, and both learn the result', async () => {
+    fakes.mount.variant = 'readOnly'
+    const view = mountTwo()
+    await tick(30_000)
+    expect(reads()).toBe(1)
+    expect(view.result.current.map(found => [...found])).toEqual([['b'], ['b']])
+    await tick(30_000)
+    expect(reads()).toBe(2)
+  })
+
+  it('shares one new read between them on reconnect', async () => {
+    mountTwo()
+    act(() => fakes.hub.emit('Disconnected'))
+    await tick(30_000)
+    expect(reads()).toBe(1)
+    act(() => fakes.hub.emit('Connected'))
+    await tick(0)
+    expect(reads()).toBe(2)
+  })
+
+  it('reads with nothing held on a mount with no stream (an exercise that starts empty)', async () => {
+    fakes.mount.variant = 'readOnly'
+    held = []
+    mount()
+    await tick(30_000)
+    expect(reads()).toBe(1)
   })
 })
 

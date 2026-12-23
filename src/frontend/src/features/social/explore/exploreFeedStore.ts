@@ -27,7 +27,17 @@
  * consumer that needs it to move may call `refresh()`: one more read, whose page REPLACES
  * the baseline (new posts appear; posts no longer listed leave). A streaming run is never
  * replaced - `refresh()` then only reports what the server lists. Nothing calls it on its
- * own, so Social's own surfaces behave as before.
+ * own. CARRY-OVER: the baseline is shared, so in a read-only session a refresh asked for by
+ * the portal also moves Social's own Trending and search, which were still pictures before.
+ * A refresh outranks the initial load: a load that answers after it is ignored.
+ *
+ * COALESCED. Callers share one read: while it is in flight, and for
+ * {@link EXPLORE_REFRESH_REUSE_MS} after it settles (a failure is not reused; a read still
+ * pending after {@link EXPLORE_REFRESH_ABANDON_MS} is no longer joined). A joiner gets a
+ * read that may have started before it asked, so it can only over-report a post as
+ * missing for a post newer than the read. `fresh` asks for a read started now (after a
+ * reconnect, an older page could still list a removed post); calls in the same tick
+ * share it.
  *
  * ONE READ, ONE CONNECTION, REF-COUNTED. However many components consume it:
  *   - the first consumer starts it (one feed read; one subscription to the app-wide
@@ -89,6 +99,11 @@ export const EXPLORE_ARRIVAL_BATCH_MS = 250
 /** How long after a failed baseline read the next attempt is made. */
 export const EXPLORE_RETRY_MS = 15_000
 
+/** How long a settled refresh is handed to further callers. */
+export const EXPLORE_REFRESH_REUSE_MS = 2_000
+/** How long a pending refresh is joined before a new read is started. */
+export const EXPLORE_REFRESH_ABANDON_MS = 10_000
+
 export type ExploreFeedStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export interface ExploreFeedSnapshot {
@@ -126,8 +141,9 @@ export interface ExploreFeedStore {
   /**
    * Reads the newest page again and resolves with the ids it lists; rejects if the read
    * fails. While the run has no stream, the page replaces the baseline (header: REFRESH).
+   * Calls are coalesced; `fresh` refuses a read started before this tick (header).
    */
-  refresh(): Promise<readonly string[]>
+  refresh(options?: { readonly fresh?: boolean }): Promise<readonly string[]>
   /** Drops everything immediately (tests, and sign-out paths that want it now). */
   reset(): void
 }
@@ -191,6 +207,18 @@ export function createExploreFeedStore(
   let batchTimer: ReturnType<typeof setTimeout> | undefined
   let retryTimer: ReturnType<typeof setTimeout> | undefined
 
+  /** The refresh further callers may join (header: COALESCED). */
+  let shared: {
+    readonly read: Promise<readonly string[]>
+    sameTick: boolean
+    expiry: ReturnType<typeof setTimeout>
+  } | undefined
+
+  function dropShared(): void {
+    if (shared !== undefined) clearTimeout(shared.expiry)
+    shared = undefined
+  }
+
   function notify(): void {
     for (const listener of [...listeners]) listener()
   }
@@ -240,10 +268,12 @@ export function createExploreFeedStore(
 
   function load(): void {
     const mine = epoch
+    const before = applied
     status = status === 'error' ? 'loading' : status
     fetchFeed()
       .then(posts => {
-        if (mine !== epoch) return
+        // Outranked: a refresh that answered first has a newer page than this.
+        if (mine !== epoch || applied > before) return
         for (const post of posts) {
           const view = toParticipantView(post)
           if (!byId.has(view.id) && !removed.has(view.id)) byId.set(view.id, view)
@@ -253,7 +283,7 @@ export function createExploreFeedStore(
         publish()
       })
       .catch((error: unknown) => {
-        if (mine !== epoch) return
+        if (mine !== epoch || applied > before) return
         status = 'error'
         failure = error
         publish()
@@ -266,6 +296,7 @@ export function createExploreFeedStore(
   }
 
   function start(scopeKey: string, stream: boolean): void {
+    dropShared()
     active = true
     key = scopeKey
     epoch += 1
@@ -293,6 +324,7 @@ export function createExploreFeedStore(
     if (!active) return
     active = false
     epoch += 1
+    dropShared()
     if (batchTimer !== undefined) clearTimeout(batchTimer)
     if (retryTimer !== undefined) clearTimeout(retryTimer)
     batchTimer = undefined
@@ -313,7 +345,7 @@ export function createExploreFeedStore(
     dirty = false
   }
 
-  function refresh(): Promise<readonly string[]> {
+  function readPage(): Promise<readonly string[]> {
     const mine = epoch
     const turn = (asked += 1)
     return fetchFeed().then(posts => {
@@ -332,6 +364,32 @@ export function createExploreFeedStore(
       }
       return posts.map(post => post.id)
     })
+  }
+
+  function refresh(options?: { readonly fresh?: boolean }): Promise<readonly string[]> {
+    if (shared !== undefined && (options?.fresh !== true || shared.sameTick)) return shared.read
+    const read = readPage()
+    dropShared()
+    const entry = { read, sameTick: true, expiry: setTimeout(() => {
+      if (shared === entry) shared = undefined
+    }, EXPLORE_REFRESH_ABANDON_MS) }
+    shared = entry
+    queueMicrotask(() => {
+      entry.sameTick = false
+    })
+    read.then(
+      () => {
+        if (shared !== entry) return
+        clearTimeout(entry.expiry)
+        entry.expiry = setTimeout(() => {
+          if (shared === entry) shared = undefined
+        }, EXPLORE_REFRESH_REUSE_MS)
+      },
+      () => {
+        if (shared === entry) dropShared()
+      },
+    )
+    return read
   }
 
   return {
@@ -365,6 +423,7 @@ export function createExploreFeedStore(
       generation += 1
       holders = 0
       listeners.clear()
+      dropShared()
       teardown()
     },
   }
