@@ -145,8 +145,67 @@ internal static class WeatherKindSupport
     /// <param name="id">The candidate content id.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The host-relative permalink, or null.</returns>
-    public static async Task<string?> PublishedProductPermalinkAsync(
-        PayloadValidationContext context, Guid id, CancellationToken cancellationToken)
+    public static Task<string?> PublishedProductPermalinkAsync(
+        PayloadValidationContext context, Guid id, CancellationToken cancellationToken) =>
+        ProductPermalinkAsync(context, id, ChannelVocabulary.StatusPublished, cancellationToken);
+
+    /// <summary>
+    /// The permalink a SCHEDULED <c>weather_product</c> in the resolved exercise will publish under (its current slug), or null
+    /// when there is none with that id (story 15: a draft or scheduled superseder may name a scheduled product).
+    /// </summary>
+    /// <param name="context">The validation context.</param>
+    /// <param name="id">The candidate content id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The host-relative permalink, or null.</returns>
+    public static Task<string?> ScheduledProductPermalinkAsync(
+        PayloadValidationContext context, Guid id, CancellationToken cancellationToken) =>
+        ProductPermalinkAsync(context, id, ChannelVocabulary.StatusScheduled, cancellationToken);
+
+    /// <summary>
+    /// True when following the supersession chain from the <c>weather_product</c> <paramref name="id"/> in the resolved exercise
+    /// (each product's <c>supersedesContentId</c>, live rows only) reaches <paramref name="other"/>: naming <paramref name="id"/>
+    /// from <paramref name="other"/> would close a loop (story 15 Gate 1, S-2 and its cold review: a loop of any length, not
+    /// only A and B naming each other). There is no hop cap (Gate 2 L-3: a cap would let a loop longer than it through): the
+    /// walk ends at a product that supersedes nothing, at one not in the exercise, or at one already visited (so a loop that does
+    /// not include <paramref name="other"/> never spins it). It is one read per product in the chain, on any write that
+    /// names a target (create, update and revise).
+    /// </summary>
+    /// <param name="context">The validation context.</param>
+    /// <param name="id">The candidate target.</param>
+    /// <param name="other">The item being validated.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the chain from <paramref name="id"/> leads back to <paramref name="other"/>.</returns>
+    public static async Task<bool> ChainReachesAsync(
+        PayloadValidationContext context, Guid id, Guid other, CancellationToken cancellationToken)
+    {
+        var visited = new HashSet<Guid>();
+        Guid? current = id;
+        while (current is { } at && visited.Add(at))
+        {
+            var json = await context.Db.ContentItems
+                .Where(c => c.Id == at && c.ExerciseId == context.ExerciseId
+                            && c.ChannelId == ChannelVocabulary.Weather && c.Kind == ChannelVocabulary.KindWeatherProduct)
+                .Select(c => c.PayloadJson)
+                .FirstOrDefaultAsync(cancellationToken);
+            current = json is not null
+                && TryParseObject(json) is { } payload
+                && payload.TryGetPropertyValue("supersedesContentId", out var node)
+                && node is JsonValue value
+                && value.GetValueKind() == JsonValueKind.String
+                && Guid.TryParse(value.GetValue<string>(), out var named)
+                    ? named
+                    : null;
+            if (current == other)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<string?> ProductPermalinkAsync(
+        PayloadValidationContext context, Guid id, string status, CancellationToken cancellationToken)
     {
         var db = context.Db;
         var row = await (
@@ -154,7 +213,7 @@ internal static class WeatherKindSupport
                 where c.Id == id && c.ExerciseId == context.ExerciseId
                       && c.ChannelId == ChannelVocabulary.Weather
                       && c.Kind == ChannelVocabulary.KindWeatherProduct
-                      && c.Status == ChannelVocabulary.StatusPublished
+                      && c.Status == status
                 join o in db.Outlets on new { Id = c.OutletId, c.ExerciseId } equals new { o.Id, o.ExerciseId }
                 select new { OutletSlug = o.Slug, c.Slug })
             .FirstOrDefaultAsync(cancellationToken);

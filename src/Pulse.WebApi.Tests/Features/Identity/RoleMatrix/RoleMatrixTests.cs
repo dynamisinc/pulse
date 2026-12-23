@@ -345,6 +345,9 @@ public sealed class RoleMatrixTests
         // weather-source 05 (#756): the issue-update helper drafts a follow-up; controller-only (story AC "Isolation and auth").
         Probe("POST /api/weather/products/{id:guid}/issue-update", ControllerOnly);
 
+        // weather-source 15 (#766): the scripted-storm sample seed drafts and schedules through the funnel; controller-only.
+        Probe("POST /api/weather/seed-sample-timeline", ControllerOnly);
+
         // channels-foundation 07 (#703): the staff content API's writes are controller-only (story AC "Staff-only").
         Probe("POST /api/content-items", ControllerOnly);
         Probe("PUT /api/content-items/{id:guid}", ControllerOnly);
