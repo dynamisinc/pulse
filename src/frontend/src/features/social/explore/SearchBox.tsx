@@ -255,7 +255,10 @@ export function SearchBox({
     if (seekingPast === null || loadingMore) return
     if (foundCount > seekingPast || !hasMore || loadMoreFailed) setSeekingPast(null)
     else loadMoreFromServer()
-  }, [seekingPast, loadingMore, loadMoreFailed, foundCount, hasMore, loadMoreFromServer])
+    // `server.pages`: a page that adds nothing can land without `loadingMore` ever rendering true.
+  }, [
+    seekingPast, loadingMore, loadMoreFailed, foundCount, hasMore, loadMoreFromServer, server.pages,
+  ])
   const loading = postsLoading || peopleLoading
   const noResults = results.posts.length === 0 && results.people.length === 0
 
