@@ -15,8 +15,8 @@ namespace Pulse.WebApi.Features.Identity.SharedAccess;
 ///   for this long so staff can announce the new one to a room of passive participants without cutting live
 ///   viewers off mid-session; once it elapses the old password stops authenticating.</description></item>
 ///   <item><description><see cref="MaxFailedAttempts"/> = 10 consecutive failed shared-login attempts trips the
-///   lockout. This is the per-credential brute-force backstop that sits BEHIND story 06's per-IP
-///   5-requests/minute rate limit (the first line of defence).</description></item>
+///   lockout. This is the per-credential brute-force backstop that sits BEHIND story 06's per-IP rate limit
+///   (<c>Authentication:RateLimits:SharedLoginPerMinute</c>, default 5; the first line of defence).</description></item>
 ///   <item><description><see cref="LockoutDuration"/> = 15 minutes. While locked, EVERY shared-login attempt is
 ///   rejected — even a correct password — until the window elapses.</description></item>
 /// </list>
@@ -38,7 +38,8 @@ namespace Pulse.WebApi.Features.Identity.SharedAccess;
 /// same count and each write back the same +1, losing an increment — so the lockout may take somewhat MORE than
 /// <see cref="MaxFailedAttempts"/> attempts to trip under concurrency. This is a marginal weakening of a
 /// defense-in-depth BACKSTOP, not an isolation/leak issue: the PRIMARY internet-facing control is story 06's
-/// per-IP <c>shared-login</c> rate limit (5/min), which already caps how fast any source can generate failures.
+/// per-IP <c>shared-login</c> rate limit, which caps how fast any source can generate failures (default 5/min; a
+/// deployment may raise it, #934), and the code is always generated (<see cref="SharedCredentialPasswordGenerator"/>).
 /// It is left as-is on purpose — a <c>RowVersion</c> token needs a schema column (frozen this phase) and an
 /// atomic <c>ExecuteUpdate</c> would break the single-<c>SaveChanges</c> unit of work the login/telemetry share
 /// (XC-004). Revisit if the concurrency-token schema opens up.

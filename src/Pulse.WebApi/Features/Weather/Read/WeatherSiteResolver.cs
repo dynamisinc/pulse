@@ -34,8 +34,9 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// </para>
 /// <para>
 /// <b>In force</b> = not superseded and not itself a <c>cancel</c> notice (a cancel clears the superseded alert and raises
-/// none, story 04). Counted and eligible for <c>top</c>: in force and <c>active</c>. The site's current group: in force and
-/// <c>active</c> or <c>pending</c>. Everything else is historic.
+/// none, story 04). The site's current group, the widget counts and <c>top</c>: in force and <c>active</c> or <c>pending</c>
+/// (Tom sign-off 2026-12-22: a pending warning already raises the alert bar, so the widget counts it; <c>top</c> ranks an
+/// active product above a pending one of the same severity). Everything else is historic.
 /// </para>
 /// </remarks>
 internal static class WeatherSiteResolver
@@ -147,13 +148,10 @@ internal static class WeatherSiteResolver
         return product.SupersededBy is null && product.Candidate.Product.Action != WeatherVocabulary.ActionCancel;
     }
 
-    /// <summary>Whether a product counts as an active alert (widget counts and <c>top</c>): in force and <c>active</c>.</summary>
-    /// <param name="product">The resolved product.</param>
-    /// <returns>True when counted.</returns>
-    public static bool IsActiveAlert(WeatherResolvedProduct product) =>
-        IsInForce(product) && product.State == WeatherVocabulary.StateActive;
-
-    /// <summary>Whether a product belongs to the site's current group: in force and <c>active</c> or <c>pending</c>.</summary>
+    /// <summary>
+    /// Whether a product belongs to the site's current group, and so counts in the widget summary: in force and <c>active</c>
+    /// or <c>pending</c>.
+    /// </summary>
     /// <param name="product">The resolved product.</param>
     /// <returns>True for the current group.</returns>
     public static bool IsCurrent(WeatherResolvedProduct product) =>
@@ -183,13 +181,17 @@ internal static class WeatherSiteResolver
         return [.. current, .. historic];
     }
 
-    /// <summary>The highest-severity active alert (warning, watch, advisory; then newest), or null.</summary>
+    /// <summary>
+    /// The top current product (<see cref="IsCurrent"/>): most severe (warning, watch, advisory), then <c>active</c> before
+    /// <c>pending</c>, then newest (<see cref="NewestFirst"/>); or null.
+    /// </summary>
     /// <param name="zoneProducts">The zone's resolved products.</param>
     /// <returns>The top product, or null.</returns>
     public static WeatherResolvedProduct? Top(IEnumerable<WeatherResolvedProduct> zoneProducts) =>
         zoneProducts
-            .Where(IsActiveAlert)
+            .Where(IsCurrent)
             .OrderBy(product => SeverityRank(product.Candidate.Product.ProductType))
+            .ThenBy(product => product.State == WeatherVocabulary.StateActive ? 0 : 1)
             .ThenBy(product => product.Candidate.Source, NewestFirst)
             .FirstOrDefault();
 

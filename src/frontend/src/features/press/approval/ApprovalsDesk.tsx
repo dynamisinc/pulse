@@ -2,7 +2,8 @@
  * features/press/approval/ApprovalsDesk.tsx
  * ---------------------------------------------------------------------------
  * THE WIRE ROOM'S DESK STRIP (press-room story 10; D4-007 #3), mounted by the press channel
- * above every press page:
+ * above every press page. On the wire itself the badge is in the header and the returned
+ * releases are in the list, so the strip shows nothing there:
  *
  *  - "Approvals (n)", a wire-internal badge, for an approver only ("(0)" when idle; the server
  *    says who is one; no platform push);
@@ -20,19 +21,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faClipboardCheck, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
+import { faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { OutletSkinScope } from '@/features/channels/skin'
 import { composePath } from '../pages/composePath'
-import { APPROVALS_PATH } from './approvalPath'
 import { DeskAnnouncer } from './DeskAnnouncer'
 import type { DeskSink } from './deskAnnounce'
-import { useApprovalInbox, useReturnedReleases } from './useApprovals'
+import { ApprovalsBadge } from './ApprovalsBadge'
+import { DESK_POLL_MS, useApprovalInbox, useReturnedReleases } from './useApprovals'
 import styles from './approval.module.css'
 
 const WIRE_ROOM_OUTLET = { slug: 'wire-room', skinKey: 'wire-room', skinOverrides: null } as const
-/** The strip polls slower than the approval pages themselves (load). */
-export const DESK_POLL_MS = 45_000
 
 export interface ApprovalsDeskProps {
   /** Announce only (the approval pages). */
@@ -71,7 +70,6 @@ function Desk({
     }
   }
 
-  const waiting = pending?.length ?? 0
   const hasInbox = inbox.data?.isApprover === true
   const show = !hidden && (hasInbox || returned.length > 0)
   return (
@@ -82,14 +80,7 @@ function Desk({
         : (
           <OutletSkinScope outlet={WIRE_ROOM_OUTLET}>
             <nav className={styles.desk} aria-label="Wire desk" data-testid="approvals-desk">
-              {hasInbox
-                ? (
-                  <Link className={styles.badge} to={APPROVALS_PATH}>
-                    <FontAwesomeIcon icon={faClipboardCheck} aria-hidden="true" />
-                    <span>{`Approvals (${waiting})`}</span>
-                  </Link>
-                )
-                : null}
+              {hasInbox ? <ApprovalsBadge /> : null}
               {returned.map(release => (
                 <Link key={release.id} className={styles.returnedRow} to={composePath(release.id)}>
                   <FontAwesomeIcon icon={faRotateLeft} aria-hidden="true" />

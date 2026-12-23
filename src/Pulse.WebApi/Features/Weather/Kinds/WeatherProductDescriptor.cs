@@ -13,7 +13,9 @@ using Pulse.WebApi.Features.Weather.Contracts;
 /// <para>
 /// <b>Validation</b> runs for every caller, including a raw API call: the closed vocabularies and bounds
 /// (<see cref="WeatherPayloadReader"/>), zone existence in the resolved exercise (<see cref="IWeatherZoneCatalog"/>), and
-/// supersession — an <c>update</c>/<c>upgrade</c>/<c>cancel</c> must name a PUBLISHED weather product of the same exercise.
+/// supersession — an <c>update</c>/<c>upgrade</c>/<c>cancel</c> must name a PUBLISHED weather product of the same exercise
+/// (or, for a draft or scheduled write, a SCHEDULED one: story 15's scripted chain, held at publish by
+/// <see cref="WeatherSupersessionPublishGate"/> until the named product is out).
 /// </para>
 /// <para>
 /// <b>Normalization.</b> A valid payload is rewritten IN PLACE to its normalized form: strings cleaned by
@@ -201,10 +203,30 @@ public sealed class WeatherProductDescriptor(IWeatherDeliveryPlanner? planner = 
             return null;
         }
 
+        // Story 15 Gate 1 (S-2): a draft or scheduled target may itself be a superseder, so refuse a link whose chain leads back
+        // to this product (a loop of any length), which the publish gate would otherwise hold forever.
+        if (context.ContentItemId is { } self
+            && await WeatherKindSupport.ChainReachesAsync(context, supersedes, self, cancellationToken))
+        {
+            errors.Add($"{Path}: cannot name a product that replaces this one");
+            return null;
+        }
+
         var permalink = await WeatherKindSupport.PublishedProductPermalinkAsync(context, supersedes, cancellationToken);
         if (permalink is not null)
         {
             return permalink;
+        }
+
+        // Story 15 (amends story 01): a write that is not going out now (a draft or a scheduled item) may also name a SCHEDULED
+        // product, so a scripted chain (a watch scheduled for hour 2, its upgrade for hour 3) can be authored in advance. The
+        // link only takes effect through publish: WeatherSupersessionPublishGate holds the superseder's publish until the
+        // product it names has been published under the permalink stamped here. A published write (a revise) still needs a
+        // published target.
+        if (context.TargetStatus != ChannelVocabulary.StatusPublished
+            && await WeatherKindSupport.ScheduledProductPermalinkAsync(context, supersedes, cancellationToken) is { } scheduled)
+        {
+            return scheduled;
         }
 
         // An edit that keeps the link it was published with stays valid even if that product was retracted since (the same

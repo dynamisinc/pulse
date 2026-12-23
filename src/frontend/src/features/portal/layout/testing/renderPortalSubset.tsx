@@ -64,7 +64,7 @@ export const STUB_MODULE_TITLES: Readonly<Record<PortalModuleId, string>> = {
   topStories: 'Top Stories',
   socialStream: 'Latest from Pulse',
   trending: 'Trending',
-  pressLatest: 'Official Releases',
+  pressLatest: 'Press Releases',
   weather: 'Weather',
 }
 

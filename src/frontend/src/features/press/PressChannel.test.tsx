@@ -43,11 +43,13 @@ function mountAt(path: string) {
 }
 
 describe('the press route table (story 09 extends it)', () => {
-  it('matches only the two composer routes', () => {
+  it('matches the read and composer routes; compose is never a newsroom', () => {
     expect(matchPressRoute('/press/compose')).toEqual({ kind: 'compose', releaseId: null })
     expect(matchPressRoute('/press/compose/abc-1')).toEqual({ kind: 'compose', releaseId: 'abc-1' })
-    expect(matchPressRoute('/press')).toEqual({ kind: 'unknown' })
-    expect(matchPressRoute('/press/wire')).toEqual({ kind: 'unknown' })
+    expect(matchPressRoute('/press')).toEqual({ kind: 'wire' })
+    expect(matchPressRoute('/press/kestrel')).toEqual({ kind: 'newsroom', outletSlug: 'kestrel' })
+    expect(matchPressRoute('/press/kestrel/a-b'))
+      .toEqual({ kind: 'release', outletSlug: 'kestrel', contentSlug: 'a-b' })
     expect(matchPressRoute('/press/compose/a/b')).toEqual({ kind: 'unknown' })
   })
 })

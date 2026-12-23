@@ -52,7 +52,7 @@ Decisions recorded here: **C-2** — every warning product raises `emergency` th
 | 12 | [Staff weather timeline panel](12-staff-timeline-panel.md) | WX-002, WX-003 | frontend | 5 | M | Not Started | #763 |
 | 13 | [Staff zone admin](13-staff-zone-admin.md) | WX-004 | frontend | 5 | S | Not Started | #764 |
 | 14 | [Weather conformance: isolation, watermark, a11y/508, fictional-NWS guard](14-weather-conformance.md) | XC-001, NFR-001/008, PDF-12 (#680), WX-001 | testing | 6 | M | Not Started | #765 |
-| 15 | [Scripted-storm sample timeline seed (stretch)](15-scripted-storm-sample-seed.md) | WX-002 | backend | 5 | S | Not Started | #766 |
+| 15 | [Scripted-storm sample timeline seed (stretch)](15-scripted-storm-sample-seed.md) | WX-002 | backend | 5 | S | Built | #766 |
 
 ## Dependencies
 **Channels foundation** (`docs/features/channels-foundation/`, story numbers prefixed `F`): F01 data model, F02 contracts, F03 outlet registry (Weather Desk outlet + `@WeatherDesk` pairing), F04 publish funnel,

@@ -24,6 +24,8 @@ import { fetchApprovalDetail, fetchApprovalInbox, fetchReleaseAudit } from './ap
 
 export const APPROVAL_POLL_MS = 15_000
 export const AUTHOR_POLL_MS = 10_000
+/** The badge and desk strip poll slower than the approval pages themselves (load). */
+export const DESK_POLL_MS = 45_000
 
 export const approvalInboxKey = (exerciseId: string) =>
   [...pressRootKey(exerciseId), 'approvals'] as const

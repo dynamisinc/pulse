@@ -51,7 +51,7 @@ Staff: `GET|PUT /api/press/settings` (approval routing; story 06/14). Publishing
 ### PC-5 Telemetry vocabulary (additions only to FC-6; the `eventType` strings are registered once by foundation story 02, FC-6b — this table owns the payloads; `channel: 'press'`, `target: { entityType: 'content_item', entityId }`, actor = the **human**, `actor.orgPersonaId` for the shared org handle)
 | `eventType` | Emitter | Payload |
 |---|---|---|
-| `press_release` (FC-6 existing) | server, funnel path (F04) | `{ kind:'release', inputPath, crossPost:boolean, embargoed:boolean, approvalRequired:boolean, draftStartedScenarioTime, draftToPublishSec, revisionCountAtPublish, orgPersonaId }` — never also `content_published` |
+| `press_release` (FC-6 existing) | server, funnel path (F04) | `{ kind:'release', inputPath, crossPost:boolean, embargoed:boolean, embargoBrokenEarly:boolean, approvalRequired:boolean, draftStartedScenarioTime, draftToPublishSec, revisionCountAtPublish, orgPersonaId }` — never also `content_published`. `embargoed`: the embargo released it (it was `scheduled` and the options came from the persisted schedule, i.e. the F05 runner). `embargoBrokenEarly`: it was `scheduled` and a human published it now (story 05's publish verb). Both false for a draft published now. **The org is `payload.orgPersonaId`**: the funnel builds this event's actor from the caller (`ContentTelemetry.Build`: `kind`, `participantId`, `actingHumanId`), which carries no persona, so the actor names no org (`actor.personaId` unset) and story 12 reads the org from the payload, not from the actor (story 05, Gate-1 W-5). The funnel's before-commit `sideEffectNotes` (F05 #817) are not on this payload; none can arise for a release (it neither owns its options nor skips a side effect). Follow-up: if a kind ever declares a payload and also produces before-commit notes, carry them, and declare the key in that kind's contract first. |
 | `press_draft_created` | server (04) | `{ orgPersonaId, inputPath }` |
 | `press_embargo_set` / `press_embargo_cancelled` | server (05) | `{ scheduledScenarioTime, orgPersonaId }` (cancel also `{ approversNotified }`) |
 | `press_approval_requested` / `press_approval_approved` / `press_approval_returned` | server (06) | `{ approvalId, approverHumanId?, noteLength?, latencySec }` |
@@ -91,6 +91,18 @@ All nine were folded into the foundation (or the platform) in the December conso
 | 13 | `ReleaseEditor` registered via `registerContentKindEditor('release', …)`: org persona picker (any org, PRS-020), contact block, PDF attachment (download link only)/body, headline; COBRA only. Publish/schedule/retract come from the F17 shell. | `features/controller/content/editors/release/**`; shared F17 shell files touched: `kindEditors.ts` (`ownsOutlet`, `onOutletChange`), `ContentEditorView.tsx`, `useDraftEditor.ts` (save message), `contentMock.ts` (org newsrooms, `mockCreateOutlet`) | the editor |
 | 14 | Approval toggle, routing (approver role/persona), per-org defaults, default off. | `features/controller/pressSettings/**` | `PressSettingsPanel` |
 | 15 | Press additions to the F20 kit + e2e + the compose→publish bench. | `Pulse.WebApi.Tests/Press/**`, `features/press/testing/**`, `e2e/press/**` | — |
+
+### Story 06 open items (from story 05's reviews)
+- **`gateNote` is not carried on `press_release`** (story 05 cold review W-2). The funnel's generic publish payload carries
+  `gateNote` (the joined `IContentPublishGate` `Allow(auditNote)` notes). For a **participant** release publish the kind's
+  `PublishTelemetryPayload` replaces that payload with the PC-5 keys, so a note from 06's publish gate is dropped there. A
+  controller publish is unaffected: it keeps the generic `content_published` payload, `gateNote` included (Q-E5-6's bypass
+  audit). Story 06 either adds a PC-5 key for it (the funnel would also have to pass the note in `PublishTelemetryFacts`,
+  an additive change to the signed-off seam) or confirms it is not needed.
+- **A funnel-level `Held` is a 409 today** (story 05 cold review S-1). `ReleasePublishService` consults
+  `IReleaseApprovalGate` itself (a hold there is the 202 with `approvalId`), but if an `IContentPublishGate` holds inside the
+  funnel, the service maps the funnel's `Held` to a 409 (TODO in `ReleasePublishService.FailedAsync`). When story 06 unifies
+  the two gates it should probably become the 202 hold, with its approval id.
 
 ## Reuse map
 - **Foundation, by name:** FC-1 vocabulary, FC-2 entities (read via F04 only; E5 never writes `ContentItem` rows), FC-3 shapes (E5's author DTOs *extend* them), FC-5 events (`ContentPublished/Revised/Retracted` drive wire updates through `useChannelStream`, F09/F15), FC-6, FC-7 (`IContentPublishService`, `IContentKindDescriptor`, `IContentPublishedObserver`, `IPairedSocialPoster`, `IContentPermalinks`), FC-8 (`registerChannel`, `OutletSkinScope`/`useOutletSkin`, primitives `ScenarioDateline`, `WatermarkSlot`, `SanitizedBody`, `ContentMedia`, `LiveRegionAnnouncer`, hooks `useContentList/useContentItem/useChannelStream`, `registerContentKindEditor`).

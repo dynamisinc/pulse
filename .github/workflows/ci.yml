@@ -59,6 +59,9 @@ jobs:
   backend:
     name: Backend (.NET / Pulse.Core)
     runs-on: ubuntu-latest
+    # A hung test host must fail the job, not hold the runner for 6 h (PR #817). A green run took ~30 min in Nov 2026
+    # and ~1 h 40 min by Dec 2026 (the Docker SQL suites grew), so the cap sits well above that.
+    timeout-minutes: 180
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -77,7 +80,8 @@ jobs:
         run: dotnet build pulse.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test pulse.slnx --configuration Release --no-build
+        # --blame-hang-timeout: a single test stuck this long aborts the run and the log names it (no dump file).
+        run: dotnet test pulse.slnx --configuration Release --no-build --blame-hang-timeout 15m --blame-hang-dump-type none
 
   infra:
     name: Infra (Bicep)

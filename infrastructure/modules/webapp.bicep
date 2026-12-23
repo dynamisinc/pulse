@@ -325,24 +325,30 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
           name: 'ForwardedHeaders__KnownNetworks__2'
           value: '192.168.0.0/16'
         }
-        // Auth rate limits for the demo (Tom, 10/16: "limits (a)", ~15-person demo). Code defaults are unchanged;
-        // only the non-default values are set here. UAT is the only environment this module deploys today; revisit
-        // per environment before production. See docs/OPERATE.md (trusted proxy / shared networks).
+        // Per-IP sign-in limits, per minute, sized for 100 people behind one venue address (#934). Everyone behind one
+        // NAT shares each bucket. Code defaults are unchanged; only the non-default values are set here. UAT is the only
+        // environment this module deploys today; revisit per environment before production. The arithmetic, and why the
+        // three guessable secrets (word, password, view-only code) get no more than 100, is in docs/OPERATE.md (trusted
+        // proxy). StaffLoginPerMinute is deliberately NOT set: it stays at the default of 10.
         {
           name: 'Authentication__RateLimits__SessionPerMinute'
-          value: '120'
+          value: '600'
+        }
+        {
+          name: 'Authentication__EasyLogin__JoinPermitPerMinute'
+          value: '200'
         }
         {
           name: 'Authentication__EasyLogin__WordPermitPerMinute'
-          value: '30'
+          value: '100'
         }
         {
           name: 'Authentication__RateLimits__ParticipantLoginPerMinute'
-          value: '30'
+          value: '100'
         }
         {
           name: 'Authentication__RateLimits__SharedLoginPerMinute'
-          value: '20'
+          value: '100'
         }
         // Authentication
         {

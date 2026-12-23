@@ -561,10 +561,7 @@ describe('writes closing under an open confirm', () => {
 
 describe('the desk strip', () => {
   it('speaks only where the page has no arrival announcer of its own', async () => {
-    const wire = mountAt('/press')
-    await screen.findByTestId('approvals-desk')
-    expect(screen.queryByTestId('desk-announcer')).toBeNull()
-    wire.unmount()
+    // The wire, newsroom and release pages are covered in `wire/WireContainer.test.tsx`.
     mountAt('/press/approvals')
     expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
   })
