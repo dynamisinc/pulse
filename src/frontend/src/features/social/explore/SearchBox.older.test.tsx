@@ -88,7 +88,8 @@ describe('SearchBox: posts older than the loaded ones', () => {
       timeout: 4000,
     }))
     await waitFor(() => expect(results()).toHaveLength(250), { timeout: 4000 })
-    expect(screen.getByTestId('search-load-older-status')).toHaveTextContent('Loaded 50 older results')
+    await waitFor(() => expect(screen.getByTestId('search-load-older-status'))
+      .toHaveTextContent('Loaded 50 older results'))
   }, 60_000)
 
   it('says "No results" only after the server has answered', async () => {

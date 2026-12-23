@@ -737,7 +737,7 @@ export function Feed({
       refreshed => {
         catchingUpRef.current = false
         if (refreshed === undefined) return
-        const known = new Set([...caughtUp(), ...ownIds])
+        const known = new Set([...caughtUp(), ...ownIds, ...shownBefore])
         loadWaitingRef.current({ ...refreshed, shownBefore, known })
       },
       () => {
