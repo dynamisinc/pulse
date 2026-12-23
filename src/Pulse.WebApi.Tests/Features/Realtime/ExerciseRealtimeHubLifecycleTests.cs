@@ -172,7 +172,7 @@ public sealed class ExerciseRealtimeHubLifecycleTests
             scope,
             new StubCurrentStaffSessionAccessor(null),
             // #390 (merged with #375): this test pins the FEED send gate; the overlay push is #651's to test.
-            new NoOpExerciseLifecycleTransitionObserver(),
+            [],
             NullLogger<ExerciseLifecycleService>.Instance,
             new ExerciseReadinessService(context, scope)); // EndEx is never readiness-gated (story 04).
 

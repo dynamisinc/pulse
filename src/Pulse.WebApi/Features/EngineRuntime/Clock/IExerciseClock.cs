@@ -32,6 +32,18 @@ public interface IExerciseClock
     void Start(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone);
 
     /// <summary>
+    /// Starts exercise <paramref name="exerciseId"/>'s clock ONLY if it has never been started (or was cleared), as one
+    /// atomic step. A running or frozen clock is left exactly as it is. Every path that starts a cold clock uses this
+    /// rather than testing and then calling <see cref="Start"/>, which replaces whatever is there: between the test and
+    /// the start, a controller's Freeze could land and be undone.
+    /// </summary>
+    /// <param name="exerciseId">The exercise whose clock to start (COR-001); must not be empty.</param>
+    /// <param name="scenarioStart">The scenario instant the clock reads as scenario minute 0, if this call starts it.</param>
+    /// <param name="timeZone">The exercise time zone the scenario instant is expressed in.</param>
+    /// <returns><c>true</c> when this call started the clock; <c>false</c> when it was already running or frozen.</returns>
+    bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone);
+
+    /// <summary>
     /// Freezes exercise <paramref name="exerciseId"/>'s scenario time (COR-052 / CTL-023): scenario time holds
     /// constant so silence windows and Delayed-auto countdowns do not accrue while frozen. Freezing an
     /// already-frozen clock is a no-op. On <see cref="Unfreeze"/> the clock resumes exactly where it stopped.

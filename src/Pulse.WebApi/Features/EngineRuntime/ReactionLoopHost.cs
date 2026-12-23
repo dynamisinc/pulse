@@ -210,7 +210,8 @@ public sealed class ReactionLoopHost : BackgroundService
     {
         if (ShouldStartClock(_exerciseClock, registration.ExerciseId))
         {
-            _exerciseClock.Start(registration.ExerciseId, registration.ScenarioStart, registration.TimeZoneInfo);
+            // Atomic: a controller's Start or Freeze that lands after the check above keeps the clock it set.
+            _exerciseClock.StartIfUnstarted(registration.ExerciseId, registration.ScenarioStart, registration.TimeZoneInfo);
         }
     }
 }

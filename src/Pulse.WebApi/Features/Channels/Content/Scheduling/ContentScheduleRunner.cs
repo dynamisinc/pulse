@@ -291,7 +291,7 @@ public sealed partial class ContentScheduleRunner : BackgroundService
 
             var running = clock.IsRunning(group.Key);
 
-            // Not live: nothing publishes. Going live (StartEx, a resume) is NOT a clock change and wakes nothing, so while
+            // Not live: nothing publishes. Going live wakes the runner only when it starts a COLD clock (engine-runtime/09), so while
             // the clock of an exercise that can still GET to live (build, staged, paused) runs, its items stay WAITING and
             // the cadence continues. A completed or archived exercise never goes live again, so it leaves the runner asleep.
             if (!ExerciseLifecycleStates.BehaviourOf(exercise.Status).ScenarioContentFires)

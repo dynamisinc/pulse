@@ -798,6 +798,9 @@ public sealed class EngineSettingsServiceTests
         public void Start(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) =>
             inner.Start(exerciseId, scenarioStart, timeZone);
 
+        public bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) =>
+            inner.StartIfUnstarted(exerciseId, scenarioStart, timeZone);
+
         public void Freeze(Guid exerciseId) => inner.Freeze(exerciseId);
 
         public void Unfreeze(Guid exerciseId) => inner.Unfreeze(exerciseId);

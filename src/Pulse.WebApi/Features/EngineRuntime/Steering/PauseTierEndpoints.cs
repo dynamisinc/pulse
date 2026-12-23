@@ -249,8 +249,8 @@ public static class PauseTierEndpoints
     /// <see cref="PauseTierRequest.TimeZone"/>). A missing row yields a <c>null</c> clock start (a Freeze then
     /// fails closed) and a <c>null</c> status (which the lifecycle gate also refuses).
     ///
-    /// <para><b>Start point.</b> <see cref="Exercise.CurrentScenarioTime"/> when configured, otherwise ONE server
-    /// wall-clock read. Note this is NOT identical to <c>EngineContentSeedService</c>, which uses its
+    /// <para><b>Start point.</b> <see cref="ColdClockStart"/>, the rule going live uses too:
+    /// <see cref="Exercise.CurrentScenarioTime"/> when configured, otherwise ONE server wall-clock read. Note this is NOT identical to <c>EngineContentSeedService</c>, which uses its
     /// wall-clock <c>now</c> unconditionally for a registration's <c>ScenarioStart</c> — the stored column is
     /// preferred here because a Freeze may be the FIRST thing that ever starts this exercise's clock.</para>
     ///
@@ -287,20 +287,13 @@ public static class PauseTierEndpoints
         // An unrecognised IANA id must not block a safety action — the zone only affects how the scenario
         // INSTANT is projected, never the minute count the engine's timers read. Fall back to UTC, but LOG it:
         // a misconfigured exercise time zone is a real data problem and must not be silent (SG-203).
-        TimeZoneInfo timeZone;
-        try
+        var start = ColdClockStart.Resolve(row.CurrentScenarioTime, row.TimeZone, DateTimeOffset.UtcNow);
+        if (start.TimeZoneFailure is { } failure)
         {
-            timeZone = TimeZoneInfo.FindSystemTimeZoneById(row.TimeZone);
-        }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            timeZone = TimeZoneInfo.Utc;
-            LogTimeZoneFallback(logger, row.TimeZone, exerciseId, ex);
+            LogTimeZoneFallback(logger, row.TimeZone, exerciseId, failure);
         }
 
-        return new ExerciseSteeringState(
-            new PauseClockStart(row.CurrentScenarioTime ?? DateTimeOffset.UtcNow, timeZone),
-            row.Status);
+        return new ExerciseSteeringState(new PauseClockStart(start.ScenarioStart, start.TimeZone), row.Status);
     }
 
     /// <summary>
