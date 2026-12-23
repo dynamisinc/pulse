@@ -8,11 +8,13 @@
  *
  * "Removed" is a pushed takedown (`useRemovedPostIds`) or a post a re-read no longer
  * lists (`useUnlistedPostIds`). The shared baseline drops a removed post, so the hook
- * remembers the tags of each post it has seen. Participant world; no UI.
+ * remembers post tags. That memory is bounded: the current baseline, plus posts carrying
+ * a tag the caller is showing. Participant world; no UI.
  */
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
+import type { ParticipantPostView } from '../types/post'
 import { useExploreBaseline } from '../explore/useExploreFeed'
 import { isVisiblePost } from '../explore/visibility'
 import { parseHashtags } from '../utils/hashtags'
@@ -23,46 +25,64 @@ function tagsOf(text: string): string[] {
   return parseHashtags(text).flatMap(token => (token.type === 'text' ? [] : [token.tag]))
 }
 
-/** The tags of every post seen: it outlives the baseline, which drops a removed post. */
-function createTagMemory() {
+/** Post tags that outlive the baseline, which drops a removed post. */
+export function createTagMemory() {
   const byId = new Map<string, readonly string[]>()
   return {
-    remember: (id: string, tags: readonly string[]) => {
-      byId.set(id, tags)
+    /** Remembers `posts`; forgets any other post that carries none of the `shown` tags. */
+    update(posts: readonly Pick<ParticipantPostView, 'id' | 'text'>[], shown: readonly string[]) {
+      const current = new Set<string>()
+      for (const post of posts) {
+        const tags = tagsOf(post.text)
+        if (tags.length === 0) continue
+        current.add(post.id)
+        byId.set(post.id, tags)
+      }
+      for (const [id, tags] of byId) {
+        if (!current.has(id) && !tags.some(tag => shown.includes(tag))) byId.delete(id)
+      }
     },
     ids: () => [...byId.keys()],
     entries: () => [...byId],
   }
 }
 
-/** Normalized tags (no `#`), as `TrendingTopic.tag`. */
-export function useRemovedOnlyHashtags(): ReadonlySet<string> {
+/**
+ * Normalized tags (no `#`), as `TrendingTopic.tag`. `getShownTags` names the tags on
+ * screen and must be stable.
+ */
+export function useRemovedOnlyHashtags(
+  getShownTags: () => readonly string[],
+): ReadonlySet<string> {
   const { exerciseId } = useExerciseContext()
   const { posts } = useExploreBaseline()
   const removed = useRemovedPostIds()
-  const seen = useMemo(() => {
+  const memory = useMemo(() => {
     void exerciseId // the memory's lifetime is the exercise's
     return createTagMemory()
   }, [exerciseId])
-  const getIds = useCallback(() => seen.ids(), [seen])
+  const getIds = useCallback(() => memory.ids(), [memory])
   const unlisted = useUnlistedPostIds(getIds)
 
+  useEffect(() => {
+    memory.update(posts, getShownTags())
+  }, [memory, posts, getShownTags])
+
+  // `memory` holds what earlier batches carried; the current one is read directly.
   return useMemo(() => {
     const isGone = (id: string) => removed.has(id) || unlisted.has(id)
     const carried = new Set<string>()
     for (const post of posts) {
-      const tags = tagsOf(post.text)
-      if (tags.length === 0) continue
-      seen.remember(post.id, tags)
-      if (isVisiblePost(post) && !isGone(post.id)) tags.forEach(tag => carried.add(tag))
+      if (!isVisiblePost(post) || isGone(post.id)) continue
+      tagsOf(post.text).forEach(tag => carried.add(tag))
     }
     const gone = new Set<string>()
-    for (const [id, tags] of seen.entries()) {
+    for (const [id, tags] of memory.entries()) {
       if (!isGone(id)) continue
       for (const tag of tags) {
         if (!carried.has(tag)) gone.add(tag)
       }
     }
     return gone
-  }, [posts, removed, unlisted, seen])
+  }, [posts, removed, unlisted, memory])
 }

@@ -23,6 +23,12 @@
  * happens so Trending and search are not blank). The stream flag is part of the
  * consumer's scope key (`useExploreFeed.ts`), so a change of it restarts cleanly.
  *
+ * REFRESH (exercise-portal story 10). A run with no stream is a still picture, so a
+ * consumer that needs it to move may call `refresh()`: one more read, whose page REPLACES
+ * the baseline (new posts appear; posts no longer listed leave). A streaming run is never
+ * replaced - `refresh()` then only reports what the server lists. Nothing calls it on its
+ * own, so Social's own surfaces behave as before.
+ *
  * ONE READ, ONE CONNECTION, REF-COUNTED. However many components consume it:
  *   - the first consumer starts it (one feed read; one subscription to the app-wide
  *     `defaultFeedStreamSource` — the ref-counted, top-level-only narrowing of the
@@ -117,6 +123,11 @@ export interface ExploreFeedStore {
   ): () => void
   /** The current snapshot for `scopeKey` (the idle snapshot for any other scope). */
   getSnapshot(scopeKey: string): ExploreFeedSnapshot
+  /**
+   * Reads the newest page again and resolves with the ids it lists; rejects if the read
+   * fails. While the run has no stream, the page replaces the baseline (header: REFRESH).
+   */
+  refresh(): Promise<readonly string[]>
   /** Drops everything immediately (tests, and sign-out paths that want it now). */
   reset(): void
 }
@@ -173,6 +184,8 @@ export function createExploreFeedStore(
   let epoch = 0 // bumped on every start/teardown: a stale async result checks it
   let dirty = false
   let streaming = false // whether THIS run subscribed to / started the arrival source
+  let asked = 0 // refresh reads started
+  let applied = 0 // the newest refresh read applied: a slower, older one is ignored
   let unsubscribeSource: (() => void) | undefined
   let unsubscribeRemoved: (() => void) | undefined
   let batchTimer: ReturnType<typeof setTimeout> | undefined
@@ -300,7 +313,29 @@ export function createExploreFeedStore(
     dirty = false
   }
 
+  function refresh(): Promise<readonly string[]> {
+    const mine = epoch
+    const turn = (asked += 1)
+    return fetchFeed().then(posts => {
+      if (mine === epoch && active && !streaming && turn > applied) {
+        applied = turn
+        byId.clear()
+        for (const post of posts) {
+          const view = toParticipantView(post)
+          if (!removed.has(view.id)) byId.set(view.id, view)
+        }
+        if (retryTimer !== undefined) clearTimeout(retryTimer)
+        retryTimer = undefined
+        status = 'ready'
+        failure = undefined
+        publish()
+      }
+      return posts.map(post => post.id)
+    })
+  }
+
   return {
+    refresh,
     subscribe(scopeKey, listener, subscribeOptions) {
       // A different session/exercise must never see the previous one's posts.
       if (active && key !== scopeKey) teardown()

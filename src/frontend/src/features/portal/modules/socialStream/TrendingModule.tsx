@@ -18,7 +18,7 @@
  * Participant world: CSS Module, no COBRA, no MUI.
  */
 
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useExerciseContext } from '@/core/exerciseContext'
 import {
   SocialBrandScope,
@@ -40,7 +40,11 @@ const TRENDING_SIZE = 5
 
 function TrendingFeed({ store }: { readonly store: Coalescer<TrendingTopic> }) {
   const { topics, loading, failed } = useTrending(TRENDING_SIZE)
-  const gone = useRemovedOnlyHashtags()
+  const shownTags = useCallback(
+    () => store.getSnapshot().slots.flatMap(topic => (topic ? [topic.tag] : [])),
+    [store],
+  )
+  const gone = useRemovedOnlyHashtags(shownTags)
   useEffect(() => {
     store.push({
       // A re-read can know of a removal the ranking has not heard of: filter it out too.
