@@ -35,6 +35,10 @@
  * LOCKED. A release that is scheduled, pending approval, published or retracted is not edited
  * here: the sheet is read-only, nothing is saved.
  *
+ * REVISE MODE (story 11, `mode="revise"`, a PUBLISHED release). The sheet is editable except
+ * the dateline, and nothing is autosaved (the autosave engine never writes a published release);
+ * the caller's `wireRecord` slot holds the one confirmed write. Leaving with changes prompts.
+ *
  * World: participant. Skin scope + CSS Module, no COBRA, no MUI components.
  */
 
@@ -113,6 +117,8 @@ export type ComposerSlot = ReactNode | ((context: ComposerSlotContext) => ReactN
 export interface ReleaseComposerProps {
   /** The orgs this human may release as (never empty). */
   readonly orgs: readonly ReleaseOrgDto[]
+  /** `revise`: update a published release (story 11). Default `compose`. */
+  readonly mode?: 'compose' | 'revise'
   /** The release being edited, or null for a new one. Read at mount; remount to replace. */
   readonly initialRelease: ReleaseAuthorDto | null
   readonly publishPanel?: ComposerSlot
@@ -146,6 +152,7 @@ function resolve(slot: ComposerSlot | undefined, context: ComposerSlotContext): 
 }
 
 export function ReleaseComposer({
+  mode = 'compose',
   orgs,
   initialRelease: initialReleaseProp,
   publishPanel,
@@ -184,7 +191,8 @@ export function ReleaseComposer({
   const uploads = useUploadGate()
   const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const release = autosave.release
-  const locked = release !== null && !isEditableState(release.state)
+  const revising = mode === 'revise' && release?.state === 'published'
+  const locked = release !== null && !isEditableState(release.state) && !revising
   const savedTime = useSavedTime(autosave.savedAt)
   const conflictRef = useRef(autosave.conflict)
   useEffect(() => {
@@ -308,10 +316,13 @@ export function ReleaseComposer({
   const theirs = autosave.conflict
   // `unsaved` alone: a conflict where the sheet IS their copy has nothing to lose.
   const stuck = autosave.unsaved
-  const guardActive = stuck || held > 0
-  const guardMessage = stuck
-    ? 'Your latest changes have not been saved. If you leave, they will be lost.'
-    : 'An image has no description yet, so it has not been saved. If you leave, it will be lost.'
+  const unsent = revising && describeChanges(fields, release, org).length > 0
+  const guardActive = stuck || held > 0 || unsent
+  const guardMessage = revising
+    ? 'Your changes have not been posted. If you leave, they will be lost.'
+    : stuck
+      ? 'Your latest changes have not been saved. If you leave, they will be lost.'
+      : 'An image has no description yet, so it has not been saved. If you leave, it will be lost.'
   const changed = theirs === null ? [] : describeChanges(fields, theirs, org)
   const theirsLocked = theirs !== null && !isEditableState(theirs.state)
 
@@ -348,7 +359,7 @@ export function ReleaseComposer({
                 }
                 onSelect={next => update({ orgPersonaId: next.personaId, contactOverride: null })}
               />
-              {locked ? null : <AutosaveStatus
+              {locked || revising ? null : <AutosaveStatus
                 state={autosave.state}
                 savedAt={autosave.savedAt}
                 note={autosave.note}
@@ -356,6 +367,16 @@ export function ReleaseComposer({
               />}
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
+            {revising
+              ? (
+                <div className={styles.note} data-testid="revise-note">
+                  <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />
+                  <span>
+                    You are updating a published release. Nothing changes until you confirm.
+                  </span>
+                </div>
+              )
+              : null}
 
             {locked
               ? (
@@ -459,7 +480,8 @@ export function ReleaseComposer({
               onBlurSave={blur}
               onAnnounce={announce}
               onUploading={uploads.report}
-              isLocked={() => !autosave.isOpenForEdit()}
+              datelineLocked={revising}
+              isLocked={() => !revising && !autosave.isOpenForEdit()}
               documentsAvailable={documentsAvailable}
             />
             {resolve(wireRecord, slotContext)}

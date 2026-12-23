@@ -18,6 +18,7 @@ import {
   type ContentMediaDto,
 } from '@/features/channels'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract'
+import { UpdateReleaseLink } from '../composer/revise/UpdateReleaseLink'
 import { ScheduledChip } from '../composer/sheet/ScheduledChip'
 import { composePath } from '../pages/composePath'
 import { Letterhead } from '../shared/Letterhead'
@@ -40,6 +41,7 @@ export function ReleaseRow({ item, logo }: ReleaseRowProps) {
       <p className={styles.meta}>
         <ScenarioDateline scenarioTime={item.publishedScenarioTime} />
       </p>
+      <UpdateReleaseLink releaseId={item.id} outletId={item.outlet.id} headline={item.headline} />
     </article>
   )
 }

@@ -163,7 +163,7 @@ describe('an embargoed permalink', () => {
     let reads = 0
     vi.spyOn(api, 'get').mockImplementation((url, config) => {
       // Only the scheduled reads: story 10's desk reads the same route for returned releases.
-      if (url !== '/press/releases' || config?.params?.state !== 'scheduled') return real(url, config)
+      if (url !== '/press/releases' || (config?.params as { state?: string } | undefined)?.state !== 'scheduled') return real(url, config)
       reads += 1
       // First: a list without it (cached). Second: held, then the real one.
       return reads === 1 ? Promise.resolve(emptyList) : held.then(() => real(url, config))

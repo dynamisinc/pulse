@@ -57,7 +57,8 @@ describe('the wire', () => {
     const [first, second] = [at(all, 0), at(all, 1)]
     expect(screen.getByRole('heading', { level: 1, name: 'The Wire Room' })).toBeTruthy()
     expect(screen.getByRole('main')).toBeTruthy()
-    expect(within(first).getByRole('link').getAttribute('href'))
+    expect(within(first).getByRole('link', { name: MOCK_PUBLISHED_RELEASE_CONTENT.headline })
+      .getAttribute('href'))
       .toBe(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
     expect(within(first).getByText('Kestrel County EM')).toBeTruthy()
     expect(within(first).getByText(MOCK_PUBLISHED_RELEASE_CONTENT.dek ?? '')).toBeTruthy()
@@ -223,7 +224,7 @@ describe('the wire', () => {
     let reads = 0
     vi.spyOn(api, 'get').mockImplementation((url, config) => {
       // Only the scheduled reads: story 10's desk reads the same route for returned releases.
-      if (url !== '/press/releases' || config?.params?.state !== 'scheduled') return real(url, config)
+      if (url !== '/press/releases' || (config?.params as { state?: string } | undefined)?.state !== 'scheduled') return real(url, config)
       reads += 1
       return reads === 1
         ? real(url, config)
@@ -248,7 +249,7 @@ describe('the wire', () => {
     let reads = 0
     vi.spyOn(api, 'get').mockImplementation((url, config) => {
       // Only the scheduled reads: story 10's desk reads the same route for returned releases.
-      if (url !== '/press/releases' || config?.params?.state !== 'scheduled') return real(url, config)
+      if (url !== '/press/releases' || (config?.params as { state?: string } | undefined)?.state !== 'scheduled') return real(url, config)
       reads += 1
       return reads === 1
         ? held.then(() => real(url, config))
