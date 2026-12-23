@@ -23,4 +23,4 @@ instant are ordered by id. The board compares the id as a string; SQL Server ord
 round on the portal.
 
 Not built: "Preview as participant" of the portal. The staff preview stage mounts only Social, and
-the portal module and mount (stories 09, 17) are not merged.
+the portal mount (story 17) is not merged.
