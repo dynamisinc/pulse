@@ -109,12 +109,13 @@ public sealed class ReactionLoopHostTests
         Guid exerciseId,
         IReadOnlyList<Storyline> storylines,
         Dictionary<string, EnginePersona> cast,
-        AutonomyLevel level = AutonomyLevel.Suggest) => new()
+        AutonomyLevel level = AutonomyLevel.Suggest,
+        DateTimeOffset? scenarioStart = null) => new()
         {
             ExerciseId = exerciseId,
             ExerciseBrief = "A fictional water-utility incident in the town of Cedar Falls.",
             TimeZone = "America/Chicago",
-            ScenarioStart = ScenarioStart,
+            ScenarioStart = scenarioStart ?? ScenarioStart,
             TimeZoneInfo = TimeZoneInfo.Utc,
             Storylines = storylines,
             PersonasByHandle = cast,
@@ -389,6 +390,43 @@ public sealed class ReactionLoopHostTests
         clock.IsFrozen(exerciseId).Should().BeTrue();
         frozenAt.Should().NotBeNull();
         clock.CurrentScenarioTime(exerciseId).Should().Be(frozenAt);
+    }
+
+    /// <summary>
+    /// A pass works from a snapshot of the loops, so the engine can be set up again between the snapshot and the start of
+    /// a cleared clock. The clock must start where the CURRENT setup says, never at the replaced one's time.
+    /// </summary>
+    [RequiresDockerFact]
+    public async Task ColdStart_WhenTheLoopWasReplacedMidPass_UsesTheCurrentRegistration()
+    {
+        var exerciseId = Guid.NewGuid();
+        await using var host = BuildHost(TimeProvider.System);
+        var clock = host.GetRequiredService<IExerciseClock>();
+        var cast = Cast("@rosa", "@marcus");
+        var registry = host.GetRequiredService<IReactionLoopRegistry>();
+        ReactionLoopRegistration Setup(DateTimeOffset start) =>
+            Registration(exerciseId, [SeededStoryline(exerciseId, "Replaced concern", cast.Keys.ToList())], cast, scenarioStart: start);
+        registry.Register(Setup(ScenarioStart));
+        var replaced = new TaskCompletionSource();
+        var racing = new StartedBehindTheCheckClock(clock, () =>
+        {
+            registry.Register(Setup(ScenarioStart.AddHours(2)));
+            replaced.SetResult();
+        });
+        using var loop = new ReactionLoopHost(
+            host.GetRequiredService<IServiceScopeFactory>(),
+            registry,
+            host.GetRequiredService<ReactionLoopDriver>(),
+            racing,
+            TimeProvider.System,
+            new ReactionLoopHostOptions { TickInterval = TimeSpan.FromMilliseconds(20) },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReactionLoopHost>.Instance);
+
+        await loop.StartAsync(CancellationToken.None);
+        await replaced.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await loop.StopAsync(CancellationToken.None); // waits for the tick that raced
+
+        clock.CurrentScenarioTime(exerciseId).Should().BeCloseTo(ScenarioStart.AddHours(2), TimeSpan.FromMinutes(1));
     }
 
     [RequiresDockerFact]

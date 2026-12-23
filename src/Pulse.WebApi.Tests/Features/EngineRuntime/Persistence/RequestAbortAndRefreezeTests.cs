@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
@@ -60,6 +61,7 @@ public sealed class RequestAbortAndRefreezeTests
             new ExerciseContext { CurrentExerciseId = exerciseId },
             new StubCurrentStaffSessionAccessor(new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = Guid.NewGuid() }),
             new ExerciseFactsReader(db),
+            new ReactionLoopRegistry(),
             new FakeTimeProvider(WallNow));
 
         var state = await service.ResetAsync(request.Token);

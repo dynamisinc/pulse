@@ -27,6 +27,8 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
 - [x] No migration.
 - [x] An engine seed that arrives after Start does not count the time since Start as silence: the starter storyline is
       seeded at the clock's current minute.
+- [x] After a runtime reset the clock never comes back at an earlier engine setup's time, whether or not the engine is
+      set up again: it restarts from the reset, by the same start rule. (Follow-up PR, stacked on the first.)
 - [x] User guide: every page that mentioned Start and the clock (controller, planner, getting started, glossary,
       troubleshooting) says that Start runs it.
 
@@ -45,12 +47,15 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
 
 - **The exercise is usually already live**, so the controller sees **End exercise**, not **Start exercise**. Start does
   not run the clock again; the engine loop does, within about 5 seconds of the clear.
-- **The clock can come back at the wrong time (existing behaviour, not changed here).** If the app has not restarted
-  since the previous engine seed, the loop still holds that seed's registration and restarts the clock at THAT seed's
-  time. The new seed registers a new start time, but the clock is already running, so it stays behind by the time since
-  the earlier seed. An app restart between the two seeds avoids it.
-- **With no engine seed** (a live exercise whose reset stops before step 2, or a bare call to the reset route), the clock
-  stays unstarted. The console offers no Start. A Freeze followed by Resume starts it.
+- **The clock restarts at the time of the reset** (or at the stored scenario time, if the exercise has one). It used to
+  come back at the time of the previous engine seed: the loop still held that seed's registration, restarted the cleared
+  clock from it, and the new seed could not correct a clock that was already running. The reset now moves the
+  registration's start on before it clears the clock (`ReactionLoopRegistration.RestartScenarioAt`), and the loop starts a
+  clock from the current registration rather than its pass's snapshot.
+- **With no new engine seed**, the old storyline carries on. The clock returning to minute 0 adds no silence to it, but it
+  keeps the silence it already had. Only a new seed starts a fresh storyline.
+- **If this server process has never engine-seeded the exercise** (or restarted since it did) and no new seed follows, the
+  clock stays unstarted. The console offers no Start. A Freeze followed by Resume starts it.
 - **If the exercise is staged** when it is reset, the engine seed starts the clock before anyone presses Start, and Start
   leaves it alone.
 
@@ -78,6 +83,10 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
 Story 03 (the clock), demo-feedback/18 (clock persistence), exercise-configuration/03 (the lifecycle transition).
 
 ## Tests
+After a reset: `Persistence/ExerciseRuntimeStateRestartTests.ResetOfALiveExercise_…` (no new setup, stored time or now,
+silence, isolation) and `ResetThenSetupAgain_…` (before and after the loop ticks);
+`ReactionLoopHostTests.ColdStart_WhenTheLoopWasReplacedMidPass_…`.
+
 In `src/Pulse.WebApi.Tests/Features/EngineRuntime`:
 - `Clock/StartClockOnLiveObserverTests`: cold start, stored instant, running and frozen clocks untouched, other states,
   isolation, time zone fallback and its warning, the Freeze race. `ReactionLoopHostTests`: the loop's race.

@@ -42,12 +42,16 @@ public sealed class RuntimeStateResetService
     private const string ControllerRole = "controller";
     private const string FallbackTimeZone = "UTC";
 
+    // How long the reset waits for the stored scenario time before it goes ahead and restarts from now (L-3).
+    private static readonly TimeSpan FactsReadLimit = TimeSpan.FromSeconds(2);
+
     private readonly PauseTierRegistry _pauseTiers;
     private readonly IExerciseRuntimeStatePersister _persister;
     private readonly IExerciseClock _clock;
     private readonly IExerciseContext _exerciseContext;
     private readonly ICurrentStaffSessionAccessor _staffSession;
     private readonly ExerciseFactsReader _exerciseFacts;
+    private readonly IReactionLoopRegistry _loops;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>Creates the reset service.</summary>
@@ -57,6 +61,7 @@ public sealed class RuntimeStateResetService
     /// <param name="exerciseContext">The server-resolved scope (COR-001).</param>
     /// <param name="staffSession">The calling staff human (event attribution, staff-side only).</param>
     /// <param name="exerciseFacts">The exercise's time zone and stored scenario instant.</param>
+    /// <param name="loops">Holds the engine's registration, whose start time the reset moves on.</param>
     /// <param name="timeProvider">The server wall clock.</param>
     public RuntimeStateResetService(
         PauseTierRegistry pauseTiers,
@@ -65,6 +70,7 @@ public sealed class RuntimeStateResetService
         IExerciseContext exerciseContext,
         ICurrentStaffSessionAccessor staffSession,
         ExerciseFactsReader exerciseFacts,
+        IReactionLoopRegistry loops,
         TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(pauseTiers);
@@ -73,6 +79,7 @@ public sealed class RuntimeStateResetService
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(staffSession);
         ArgumentNullException.ThrowIfNull(exerciseFacts);
+        ArgumentNullException.ThrowIfNull(loops);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _pauseTiers = pauseTiers;
@@ -81,6 +88,7 @@ public sealed class RuntimeStateResetService
         _exerciseContext = exerciseContext;
         _staffSession = staffSession;
         _exerciseFacts = exerciseFacts;
+        _loops = loops;
         _timeProvider = timeProvider;
     }
 
@@ -108,12 +116,18 @@ public sealed class RuntimeStateResetService
         var staff = await TryAsync(() => _staffSession.GetCurrentStaffSessionAsync(cancellationToken)).ConfigureAwait(false);
         var actingHumanId = staff?.StaffUserId.ToString() ?? "unknown-staff";
 
-        // The in-memory reset FIRST (tier, clock, overlay publish).
+        // The engine loop restarts the cleared clock within seconds, from its registration. Move that start on BEFORE the
+        // clear, by the rule Start and Freeze use, or the clock comes back at the time the engine was last set up (#654).
+        var facts = await TryReadFactsPromptlyAsync(exerciseId, cancellationToken).ConfigureAwait(false);
+        _loops.Active.FirstOrDefault(loop => loop.ExerciseId == exerciseId)
+            ?.RestartScenarioAt(ColdClockStart.ResolveInstant(facts?.StoredScenarioTime, now));
+
+        // The in-memory reset next, before any write (tier, clock, overlay publish).
         var previousTier = await _pauseTiers.ResetAsync(exerciseId, actingHumanId, cancellationToken).ConfigureAwait(false);
 
         // Best-effort facts for the event, with the existing fallbacks (scenario time, then UTC).
         // M-A: CancellationToken.None — after the in-memory reset nothing may be skipped by a request abort.
-        var facts = await TryAsync(() => _exerciseFacts.GetAsync(exerciseId, CancellationToken.None)).ConfigureAwait(false);
+        facts ??= await TryAsync(() => _exerciseFacts.GetAsync(exerciseId, CancellationToken.None)).ConfigureAwait(false);
         var scenarioTime = clockScenarioTime ?? facts?.StoredScenarioTime ?? now;
 
         var auditEvent = new TelemetryEvent
@@ -150,6 +164,21 @@ public sealed class RuntimeStateResetService
         var persisted = await _persister.DeleteAsync(exerciseId, auditEvent, CancellationToken.None).ConfigureAwait(false);
 
         return PauseTierStateDto.From(_pauseTiers, exerciseId, persisted);
+    }
+
+    /// <summary>Reads the exercise facts, giving up after <see cref="FactsReadLimit"/> so slow SQL never holds a reset up.</summary>
+    private async Task<ExerciseFacts?> TryReadFactsPromptlyAsync(Guid exerciseId, CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(FactsReadLimit);
+        try
+        {
+            return await TryAsync(() => _exerciseFacts.GetAsync(exerciseId, limit.Token)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <summary>Runs a best-effort read: any failure but cancellation yields <c>null</c> (the caller has a fallback).</summary>
