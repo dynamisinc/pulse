@@ -195,6 +195,68 @@ public sealed class ReleaseAttachmentEndpointsSqlTests
         body.Should().NotContain(mediaId, "nothing names the retracted release's PDF");
     }
 
+    [RequiresDockerFact]
+    public async Task AConsoleWrittenRelease_WithAPdf_Published_DownloadsForACitizen()
+    {
+        // Story 13's console editor writes the PDF only as payload.document and round-trips the item's media; the funnel
+        // derives the attachment row for every writer (Tom, 2026-12-23), so a staff release downloads like a PIO's.
+        var world = await WorldAsync();
+        var controller = await _seed.Moderation.SeedControllerSessionAsync(world.ExerciseId);
+        await using var host = new MediaTestHost(_seed.ConnectionString);
+        using var staff = host.CreateClientFor(world.Host, controller);
+        var pdf = MediaTestFiles.BenignPdf();
+        string mediaId;
+        using (var upload = await staff.PostAsync(
+                   new Uri("/api/media/documents", UriKind.Relative), MediaTestFiles.Form(pdf, "county-statement.pdf", "application/pdf")))
+        {
+            var uploaded = await upload.Content.ReadAsStringAsync();
+            upload.StatusCode.Should().Be(HttpStatusCode.Created, uploaded);
+            using var json = JsonDocument.Parse(uploaded);
+            mediaId = json.RootElement.GetProperty("mediaId").GetString()!;
+        }
+
+        var write = new
+        {
+            kind = ChannelVocabulary.KindRelease,
+            outletId = world.WireRoomId.ToString(),
+            headline = "County opens two more shelters",
+            bodyHtml = "<p>Two more shelters are open.</p>",
+            media = Array.Empty<object>(),
+            payload = new
+            {
+                orgPersonaId = world.Org.ToString(),
+                dateline = "FULTON COUNTY, Ga. —",
+                document = new { mediaId },
+            },
+        };
+        string id;
+        using (var created = await staff.PostAsJsonAsync("/api/content-items", write))
+        {
+            var text = await created.Content.ReadAsStringAsync();
+            created.IsSuccessStatusCode.Should().BeTrue(text);
+            using var json = JsonDocument.Parse(text);
+            id = json.RootElement.GetProperty("id").GetString()!;
+            json.RootElement.GetProperty("media").EnumerateArray()
+                .Should().ContainSingle(m => m.GetProperty("id").GetString() == mediaId, "the staff view carries the derived row");
+        }
+
+        string permalink;
+        using (var published = await staff.PostAsJsonAsync($"/api/content-items/{id}/publish", new { }))
+        {
+            var text = await published.Content.ReadAsStringAsync();
+            published.StatusCode.Should().Be(HttpStatusCode.OK, text);
+            using var json = JsonDocument.Parse(text);
+            permalink = json.RootElement.GetProperty("item").GetProperty("permalink").GetString()!;
+        }
+
+        using var citizen = host.CreateClientFor(world.Host, world.CitizenToken);
+        var (status, body) = await PermalinkAsync(citizen, permalink);
+        status.Should().Be(HttpStatusCode.OK);
+        var url = DocumentUrl(body, mediaId);
+        url.Should().NotBeNullOrEmpty("a console-written release's PDF is in media[] with a signed URL");
+        await AssertDownloadsAsAttachmentAsync(citizen, url!, pdf);
+    }
+
     private static async Task<string> UploadAsync(
         HttpClient author, byte[] pdf, string fileName = "statement.pdf", string contentType = "application/pdf")
     {
@@ -290,9 +352,9 @@ public sealed class ReleaseAttachmentEndpointsSqlTests
     private async Task<PressWorld> WorldAsync()
     {
         var (exercise, citizenToken) = await _seed.ExerciseAsync();
-        await _seed.OutletAsync(exercise.Id, ChannelVocabulary.Press, PressVocabulary.WireRoomSlug, name: "The Wire Room");
+        var wireRoom = await _seed.OutletAsync(exercise.Id, ChannelVocabulary.Press, PressVocabulary.WireRoomSlug, name: "The Wire Room");
         var (org, token) = await AddPioWithOrgAsync(exercise.Id, "Fulton County EM");
-        return new PressWorld(exercise.Id, exercise.Host, org, token, citizenToken);
+        return new PressWorld(exercise.Id, exercise.Host, org, token, citizenToken, wireRoom.Id);
     }
 
     private async Task<string> AddPioAsync(Guid exerciseId, string orgName) => (await AddPioWithOrgAsync(exerciseId, orgName)).Token;
@@ -339,5 +401,5 @@ public sealed class ReleaseAttachmentEndpointsSqlTests
         return (org, token);
     }
 
-    private sealed record PressWorld(Guid ExerciseId, string Host, Guid Org, string AuthorToken, string CitizenToken);
+    private sealed record PressWorld(Guid ExerciseId, string Host, Guid Org, string AuthorToken, string CitizenToken, Guid WireRoomId);
 }

@@ -194,6 +194,14 @@ public sealed partial class ContentPublishService
             cancellationToken);
         errors.AddRange(validation.Errors);
 
+        // D-15-1 (Tom, 2026-12-23): a kind whose attachment is its payload document gets that document as its one
+        // attachment row, derived here from the VALIDATED payload, for every writer.
+        if (errors.Count == 0 && descriptor.DerivesPayloadDocument)
+        {
+            media = await DerivePayloadDocumentAsync(
+                descriptor, payload, media, caller, existing, exerciseId, attachedMedia, errors, cancellationToken);
+        }
+
         var payloadJson = payload.ToJsonString();
         if (payloadJson.Length > MaxPayloadLength)
         {

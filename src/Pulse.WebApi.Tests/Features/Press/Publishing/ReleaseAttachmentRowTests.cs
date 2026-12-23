@@ -7,14 +7,18 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Content.Read;
+using Pulse.WebApi.Features.Channels.Content.Scheduling;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Publishing;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
+using Pulse.WebApi.Tests.Features.Press;
 using Pulse.WebApi.Tests.Features.Press.Authoring;
 using Xunit;
 using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
@@ -28,6 +32,9 @@ using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
 /// </summary>
 public sealed class ReleaseAttachmentRowTests
 {
+    /// <summary>The funnel's slot cap with a PDF attached: its derived row takes one slot.</summary>
+    private const int ImagesWithPdf = ContentPublishService.MaxMediaPerItem - 1;
+
     [Fact]
     public async Task Create_WithADocument_WritesOneAttachmentRow_AfterTheImages_AndTheAuthorViewCarriesIt()
     {
@@ -223,6 +230,64 @@ public sealed class ReleaseAttachmentRowTests
         page.Media.Should().ContainSingle(m => m.Kind == MediaKinds.Document).Which.Id.Should().Be(pdf.ToString());
     }
 
+    // ---- every writer (Tom, 2026-12-23: the funnel derives the row from payload.document) ----
+
+    [Fact]
+    public async Task AStaffScheduledRelease_WithAPdf_IsOnThePermalinkOnlyOnceTheRunnerPublishesIt()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, "human-someone-else");
+        var newsroom = await world.NewsroomOrProvisionAsync();
+        string id;
+        using (var scope = world.Press.InA())
+        {
+            var created = await scope.Funnel.CreateDraftAsync(StaffRelease(world, newsroom, pdf), FunnelHarness.Controller);
+            created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+            id = created.Item!.Id;
+            (await scope.Funnel.ScheduleAsync(
+                Guid.Parse(id), FunnelHarness.ScenarioStart.AddMinutes(30).ToString("o", System.Globalization.CultureInfo.InvariantCulture), null, FunnelHarness.Controller))
+                .Outcome.Should().Be(ContentPublishOutcome.Ok);
+        }
+
+        (await LiveRowsAsync(world, id)).Should().ContainSingle(r => r.MediaAssetId == pdf, "a staff writer may attach any document in the exercise");
+        (await PermalinkAsync(world, id)).Outcome.Should().Be(ContentReadOutcome.NotFound, "scheduled: nothing on the participant path");
+
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 45);
+        (await Runner(world).RunTickAsync()).Should().Be(1);
+
+        var page = (await PermalinkAsync(world, id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Media.Should().ContainSingle(m => m.Kind == MediaKinds.Document).Which.Id.Should().Be(pdf.ToString());
+    }
+
+    [Theory]
+    [InlineData(ChannelVocabulary.OriginEngine)]
+    [InlineData(ChannelVocabulary.OriginInject)]
+    public async Task AnEngineOrInjectRelease_WithAPdf_GetsTheRowToo(string origin)
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, "human-someone-else");
+        var newsroom = await world.NewsroomOrProvisionAsync();
+        var writer = new ContentCaller
+        {
+            Origin = origin,
+            ActingHumanId = "human-authorizer",
+            InjectId = origin == ChannelVocabulary.OriginInject ? Guid.NewGuid() : null,
+        };
+        using var scope = world.Press.InA();
+
+        var created = await scope.Funnel.CreateDraftAsync(StaffRelease(world, newsroom, pdf), writer);
+        created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+        created.Item!.Media.Should().ContainSingle(m => m.Id == pdf.ToString(), "a non-participant writer may attach any document in the exercise");
+
+        // An engine draft is published by staff (the funnel's rule); the row is already there from the draft write.
+        var published = await scope.Funnel.PublishAsync(Guid.Parse(created.Item.Id), null, FunnelHarness.Controller);
+        published.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", published.Errors));
+
+        var page = (await PermalinkAsync(world, created.Item.Id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Media.Should().ContainSingle(m => m.Kind == MediaKinds.Document).Which.Id.Should().Be(pdf.ToString());
+    }
+
     // ---- Gate 1 W-2: the PDF's row takes one of the funnel's MaxMediaPerItem slots ----
 
     [Fact]
@@ -240,14 +305,14 @@ public sealed class ReleaseAttachmentRowTests
                 DocumentMediaId = pdf.ToString(),
             });
             refused.Outcome.Should().Be(ReleaseAuthorOutcome.Invalid);
-            refused.Errors.Should().Equal(ReleaseAuthorService.DocumentImageLimitMessage);
-            ReleaseAuthorService.DocumentImageLimitMessage.Should().Contain("19", "the 400 names the limit");
+            refused.Errors.Should().Equal(ContentPublishService.PayloadDocumentMediaLimitMessage);
+            ContentPublishService.PayloadDocumentMediaLimitMessage.Should().Contain("19", "the 400 names the limit");
             (await scope.Db.ContentItems.CountAsync()).Should().Be(0, "the limit is checked before anything is written");
         }
 
         var fits = await world.CreateAsync(request: Write(world.Org) with
         {
-            Images = Entries(images.Take(ReleaseAuthorService.MaxImagesWithDocument)),
+            Images = Entries(images.Take(ImagesWithPdf)),
             DocumentMediaId = pdf.ToString(),
         });
         (await LiveRowsAsync(world, fits.Id)).Should().HaveCount(ContentPublishService.MaxMediaPerItem)
@@ -264,7 +329,7 @@ public sealed class ReleaseAttachmentRowTests
         // A PDF and 19 images, then a 20th image.
         var withPdf = await world.CreateAsync(request: Write(world.Org) with
         {
-            Images = Entries(images.Take(ReleaseAuthorService.MaxImagesWithDocument)),
+            Images = Entries(images.Take(ImagesWithPdf)),
             DocumentMediaId = pdf.ToString(),
         });
         var oneMore = await world.UpdateAsync(Author, withPdf.Id, Write(world.Org, version: withPdf.Version) with
@@ -273,7 +338,7 @@ public sealed class ReleaseAttachmentRowTests
             DocumentMediaId = pdf.ToString(),
         });
         oneMore.Outcome.Should().Be(ReleaseAuthorOutcome.Invalid);
-        oneMore.Errors.Should().Equal(ReleaseAuthorService.DocumentImageLimitMessage);
+        oneMore.Errors.Should().Equal(ContentPublishService.PayloadDocumentMediaLimitMessage);
 
         // 20 images, then a PDF.
         var full = await world.CreateAsync(request: Write(world.Org) with { Images = Entries(images) });
@@ -283,7 +348,7 @@ public sealed class ReleaseAttachmentRowTests
             DocumentMediaId = pdf.ToString(),
         });
         attach.Outcome.Should().Be(ReleaseAuthorOutcome.Invalid);
-        attach.Errors.Should().Equal(ReleaseAuthorService.DocumentImageLimitMessage);
+        attach.Errors.Should().Equal(ContentPublishService.PayloadDocumentMediaLimitMessage);
         (await LiveRowsAsync(world, full.Id)).Should().HaveCount(ContentPublishService.MaxMediaPerItem)
             .And.NotContain(r => r.MediaAssetId == pdf, "the refused attach wrote nothing");
     }
@@ -296,7 +361,7 @@ public sealed class ReleaseAttachmentRowTests
         var images = await ImagesAsync(world, ContentPublishService.MaxMediaPerItem);
         var created = await world.CreateAsync(request: Write(world.Org) with
         {
-            Images = Entries(images.Take(ReleaseAuthorService.MaxImagesWithDocument)),
+            Images = Entries(images.Take(ImagesWithPdf)),
             DocumentMediaId = pdf.ToString(),
         });
         using (var scope = world.Press.InA())
@@ -311,7 +376,7 @@ public sealed class ReleaseAttachmentRowTests
                 ContentItemId = itemId,
                 MediaAssetId = images[^1],
                 Role = ChannelVocabulary.MediaRoleInline,
-                SortOrder = ReleaseAuthorService.MaxImagesWithDocument,
+                SortOrder = ImagesWithPdf,
                 Alt = "Image 20",
             });
             await scope.Db.SaveChangesAsync();
@@ -342,6 +407,29 @@ public sealed class ReleaseAttachmentRowTests
 
     private static List<ReleaseImageWriteDto> Entries(IEnumerable<Guid> images) =>
         [.. images.Select((id, i) => new ReleaseImageWriteDto { MediaId = id.ToString(), Alt = $"Image {i + 1}" })];
+
+    private static ContentWriteRequest StaffRelease(ReleaseAuthorWorld world, Guid newsroom, Guid pdf)
+    {
+        var payload = PressHarness.Payload(world.Org);
+        payload["document"] = new System.Text.Json.Nodes.JsonObject { ["mediaId"] = pdf.ToString() };
+        return new ContentWriteRequest
+        {
+            Kind = ChannelVocabulary.KindRelease,
+            OutletId = newsroom.ToString(),
+            Headline = "County opens two more shelters",
+            BodyHtml = "<p>Two more shelters are open.</p>",
+            Payload = payload,
+        };
+    }
+
+    private static ContentScheduleRunner Runner(ReleaseAuthorWorld world) => new(
+        world.Press.Funnel.ScopeFactory,
+        new PauseTierRegistry(world.Press.Funnel.Clock, new NullPauseOverlayPublisher(), NullLogger<PauseTierRegistry>.Instance),
+        world.Press.Funnel.Clock,
+        world.Press.Funnel.Time,
+        new ContentScheduleSignal(),
+        new ContentScheduleRunnerOptions(),
+        NullLogger<ContentScheduleRunner>.Instance);
 
     private static async Task<List<ContentItemMedia>> LiveRowsAsync(ReleaseAuthorWorld world, string id)
     {

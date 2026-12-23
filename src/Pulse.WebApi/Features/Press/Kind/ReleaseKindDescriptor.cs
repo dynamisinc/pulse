@@ -166,6 +166,21 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
 
     /// <inheritdoc />
     /// <remarks>
+    /// Press defect D-15-1 (Tom, 2026-12-23): the release's PDF is the funnel's <c>attachment</c> media row, derived from
+    /// <c>payload.document</c> for every writer (PIO, staff console, inject), so the participant permalink signs it.
+    /// </remarks>
+    public bool DerivesPayloadDocument => true;
+
+    /// <inheritdoc />
+    public Guid? PayloadDocumentMediaId(JsonObject payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        return ReleasePayloadReader.Read(payload, fromStore: true, [])?.DocumentMediaId;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// A stored payload that no longer reads as a release (no org) projects to an empty object, which the client guard
     /// rejects (fail closed); text is cleaned again regardless (defense in depth).
     /// </remarks>

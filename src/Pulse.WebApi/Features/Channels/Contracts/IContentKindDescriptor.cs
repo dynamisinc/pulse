@@ -104,6 +104,28 @@ public interface IContentKindDescriptor
     /// <returns>The payload to emit, or null for the funnel's default.</returns>
     /// <remarks>Additive default interface member (null).</remarks>
     JsonObject? PublishTelemetryPayload(ContentItem item, PublishTelemetryFacts facts) => null;
+
+    /// <summary>
+    /// Whether the kind's download-only document attachment is DERIVED from its payload (press defect D-15-1; Tom's sign-off,
+    /// 2026-12-23: the funnel derives the release attachment row from <c>payload.document</c>, for every writer). When true
+    /// the funnel owns the item's <c>document</c> media rows on every create, edit and revise: any <c>document</c> entry in
+    /// the write's <c>media</c> is dropped, and the document <see cref="PayloadDocumentMediaId"/> names (if any) becomes the
+    /// one <c>attachment</c> row, after the other media. So the payload is the single source of the attachment, and a writer
+    /// that round-trips the item's media (the staff console) can never keep a stale or duplicate document row.
+    /// </summary>
+    /// <remarks>Additive default interface member (false): every other kind's media are exactly what the write sends.</remarks>
+    bool DerivesPayloadDocument => false;
+
+    /// <summary>
+    /// The document media id a VALIDATED, normalized payload attaches, or null for none. Read only when
+    /// <see cref="DerivesPayloadDocument"/> is true, on the write's payload and on the stored payload of the item being
+    /// written. Must be pure: no I/O. It is not an authorization check: the funnel resolves the id itself, in the exercise
+    /// scope, as a <c>document</c> asset, under the caller's media rules.
+    /// </summary>
+    /// <param name="payload">The validated (or stored) payload.</param>
+    /// <returns>The document's media id, or null.</returns>
+    /// <remarks>Additive default interface member (null).</remarks>
+    Guid? PayloadDocumentMediaId(JsonObject payload) => null;
 }
 
 /// <summary>What <see cref="IContentKindDescriptor.PublishTelemetryPayload"/> may read besides the item (press-room story 05).</summary>
