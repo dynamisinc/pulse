@@ -11,7 +11,8 @@
  *
  * Fails closed like the active read: an out-of-shape page errors the query and
  * yields no alerts — never a fabricated one. A failed RE-read errors too: a list
- * that may be missing the newest warning is not shown as if it were current. Kept fresh by `useAlerts()`, which
+ * that may be missing the newest warning is not shown as if it were current.
+ * Kept fresh by `useAlerts()`, which
  * marks this query stale on every `AlertsChanged` push and on a hub resync.
  *
  * World: participant. No COBRA, no UI — a pure data hook.
