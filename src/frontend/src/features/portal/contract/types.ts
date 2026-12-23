@@ -117,12 +117,18 @@ export interface PortalResourceStaffDto {
   readonly summary: string | null
   readonly bodyHtml: string | null
   readonly media: ContentMediaDto | null
+  /**
+   * The stored media asset id, set even when `media` could not be signed. Echo it on the
+   * full-replace PUT so a signing fault never erases the attachment. Optional: additive
+   * (story 16 Gate-1 W-2); older payloads and fixtures omit it. Staff-only (XC-002).
+   */
+  readonly mediaAssetId?: string | null
   readonly sortOrder: number
   readonly visible: boolean
   readonly version: number
 }
 export const PORTAL_RESOURCE_STAFF_KEYS = wireKeys<PortalResourceStaffDto>()([
-  'id', 'title', 'summary', 'bodyHtml', 'media', 'sortOrder', 'visible', 'version',
+  'id', 'title', 'summary', 'bodyHtml', 'media', 'mediaAssetId', 'sortOrder', 'visible', 'version',
 ])
 
 /** Staff `POST /api/portal/resources` and `PUT /api/portal/resources/{id}` body. */

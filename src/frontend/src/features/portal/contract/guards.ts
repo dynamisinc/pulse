@@ -131,6 +131,7 @@ export function isPortalResourceStaffDto(value: unknown): value is PortalResourc
   return (
     !!c &&
     isPortalResourceDto(c) &&
+    (c.mediaAssetId === undefined || isNullableString(c.mediaAssetId)) &&
     typeof c.sortOrder === 'number' &&
     Number.isInteger(c.sortOrder) &&
     typeof c.visible === 'boolean' &&

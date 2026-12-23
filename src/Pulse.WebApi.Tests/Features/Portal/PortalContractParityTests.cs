@@ -455,7 +455,7 @@ public partial class PortalContractParityTests
             ["PortalResourceStaffDto"] = new PortalResourceStaffDto
             {
                 Id = "r-1", Title = "Emergency contacts", Summary = "Who to call.", BodyHtml = "<p>b</p>", Media = media,
-                SortOrder = 0, Visible = false, Version = 2,
+                MediaAssetId = "m-1", SortOrder = 0, Visible = false, Version = 2,
             },
             ["PortalResourceWriteRequest"] = new PortalResourceWriteRequest
             {
@@ -491,7 +491,8 @@ public partial class PortalContractParityTests
             },
             ["PortalResourceStaffDto"] = new PortalResourceStaffDto
             {
-                Id = "r-1", Title = "T", Summary = null, BodyHtml = null, Media = null, SortOrder = 0, Visible = true, Version = 1,
+                Id = "r-1", Title = "T", Summary = null, BodyHtml = null, Media = null, MediaAssetId = null, SortOrder = 0,
+                Visible = true, Version = 1,
             },
             ["PortalResourceWriteRequest"] = new PortalResourceWriteRequest
             {

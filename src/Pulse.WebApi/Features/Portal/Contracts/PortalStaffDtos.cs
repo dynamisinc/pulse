@@ -120,6 +120,15 @@ public sealed record PortalResourceStaffDto
     [JsonPropertyName("media")]
     public ContentMediaDto? Media { get; init; }
 
+    /// <summary>
+    /// The STORED media asset id, or null; set whether or not <see cref="Media"/> could be signed, so a console that echoes
+    /// it back on the full-replace <c>PUT</c> never erases an attachment whose signing failed. Staff-only (XC-002): the
+    /// participant <see cref="PortalResourceDto"/> has no such member. Additive (story 16 Gate-1 W-2), mirroring
+    /// story 03's <c>logoMediaId</c>.
+    /// </summary>
+    [JsonPropertyName("mediaAssetId")]
+    public string? MediaAssetId { get; init; }
+
     /// <summary>The shelf position (ascending).</summary>
     [JsonPropertyName("sortOrder")]
     public required int SortOrder { get; init; }
