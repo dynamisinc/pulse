@@ -107,12 +107,15 @@ public sealed class PressLeakConformanceTests
             authorJson.Add(($"author GET ({state})", await get.Content.ReadAsStringAsync()));
         }
 
-        // Story 11 (#1004): the earlier version a visible revision replaced.
-        using (var version = await author.GetAsync(new Uri($"/api/press/releases/{revised.Id}/revisions/1", UriKind.Relative)))
+        // Every registered author READ of a release, against the target the shared helper picks (Gate-3 CR-001): the
+        // revisions read (#1004) gets the revised release, so revision 1 exists; a future author GET joins automatically.
+        var targets = new PressProbeTargets(world, draft, published, revised);
+        foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Author && r.Method == "GET" && r.Target == PressRouteTarget.Release))
         {
-            var versionBody = await version.Content.ReadAsStringAsync();
-            version.StatusCode.Should().Be(HttpStatusCode.OK, "the author reads revision 1 of their revised release: {0}", versionBody);
-            authorJson.Add(("author revision 1", versionBody));
+            using var read = await SendAsync(author, route, targets.For(route));
+            var readBody = await read.Content.ReadAsStringAsync();
+            read.StatusCode.Should().Be(HttpStatusCode.OK, "the author reads {0} of their release: {1}", route.Key, readBody);
+            authorJson.Add(($"author {route.Key}", readBody));
         }
 
         using (var list = await author.GetAsync(new Uri("/api/press/releases", UriKind.Relative)))

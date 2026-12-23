@@ -62,7 +62,9 @@ internal static class PressConformanceAssertions
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(route);
 
-        using var request = new HttpRequestMessage(new HttpMethod(route.Method), new Uri(route.PathFor(probe), UriKind.Relative));
+        // Gate-3 S-3: a verb-less Map() is registered under the guard's ANY key; it is probed with GET.
+        var method = route.Method == "ANY" ? HttpMethod.Get : new HttpMethod(route.Method);
+        using var request = new HttpRequestMessage(method, new Uri(route.PathFor(probe), UriKind.Relative));
         if (route.Target == PressRouteTarget.Upload)
         {
             request.Content = MediaTestFiles.Form(MediaTestFiles.BenignPdf(), "statement.pdf", "application/pdf");

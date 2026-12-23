@@ -111,13 +111,17 @@ public sealed class PressRouteRegistryGuardTests
     private static bool UnderAPrefix(string key) =>
         PressRouteRegistry.Prefixes.Any(prefix => (Path(key) + "/").StartsWith(prefix, StringComparison.Ordinal));
 
-    /// <summary>The names a parameter (or an [AsParameters] property) binds from the query, the route or a header.</summary>
+    /// <summary>
+    /// The names a parameter, an [AsParameters] property or a positional record's constructor parameter binds from the query,
+    /// the route, a header or the form.
+    /// </summary>
     private static IEnumerable<string> BoundNamesOf(ICustomAttributeProvider member) =>
         member.GetCustomAttributes(inherit: true).SelectMany(attribute => attribute switch
         {
             IFromQueryMetadata query => [query.Name],
             IFromRouteMetadata route => [route.Name],
             IFromHeaderMetadata header => [header.Name],
+            IFromFormMetadata form => [form.Name],
             _ => Array.Empty<string?>(),
         }).OfType<string>();
 
@@ -147,6 +151,17 @@ public sealed class PressRouteRegistryGuardTests
         if (IsNotABody(type))
         {
             yield break;
+        }
+
+        // Gate-3 W-1: a positional record's [FromHeader(Name = …)] (etc.) sits on the CONSTRUCTOR parameter, not the
+        // property, so the constructor parameters are read too (their names and their bound names).
+        foreach (var parameter in type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).SelectMany(c => c.GetParameters()))
+        {
+            if ((parameter.Name?.Contains("exercise", StringComparison.OrdinalIgnoreCase) ?? false)
+                || BoundNamesOf(parameter).Any(bound => bound.Contains("exercise", StringComparison.OrdinalIgnoreCase)))
+            {
+                yield return $"{type.Name}({parameter.Name})";
+            }
         }
 
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))

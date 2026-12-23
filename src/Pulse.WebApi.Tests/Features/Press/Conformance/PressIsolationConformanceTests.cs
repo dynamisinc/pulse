@@ -52,28 +52,25 @@ public sealed class PressIsolationConformanceTests
         using var authorA = await a.ClientAsync(PressCaller.PioGranted);
         var documentA = await PressConformanceWorld.UploadDocumentAsync(authorA);
         var imageA = await PressConformanceWorld.UploadImageAsync(authorA);
-        var draft = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A draft marker"));
-        var published = await PressConformanceWorld.PublishAsync(authorA, await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A wire marker")));
-        var (outletSlug, contentSlug) = Slugs(published);
-        var revisedA = await a.RevisedReleaseAsync(authorA, "Exercise A revised marker");
-        string[] markers = [a.ExerciseId.ToString(), draft.Id, published.Id, revisedA.Id, a.OrgName, a.Org.ToString(), "Exercise A", documentA, imageA];
+        var targets = await PressProbeTargets.CreateAsync(a, authorA, "Exercise A");
+        var (draft, published) = (targets.Draft, targets.Published);
+        var outletSlug = targets.OutletSlug;
+        string[] markers = [a.ExerciseId.ToString(), .. targets.Ids, a.OrgName, a.Org.ToString(), "Exercise A", documentA, imageA];
+
+        // Gate-3 S-1: the positive control — in exercise A each read's own target answers its allowed caller.
+        await targets.AssertLiveAsync();
 
         var failures = new List<string>();
         foreach (var route in PressRouteRegistry.Routes)
         {
             using var callerB = await b.ClientAsync(CallerFor(route.Audience));
-            var target = route.IsBySlug
-                ? new PressProbe(published.Id, published.Version, a.Org, outletSlug, contentSlug)
-                : route.NeedsRevision ? new PressProbe(revisedA.Id, revisedA.Version, a.Org) : new PressProbe(draft.Id, draft.Version, a.Org);
+            var target = targets.For(route);
             using var cross = await SendAsync(callerB, route, target);
             var crossBody = await cross.Content.ReadAsStringAsync();
 
             if (route.Target == PressRouteTarget.Release || route.IsBySlug)
             {
-                var unknownProbe = route.IsBySlug
-                    ? new PressProbe(Guid.NewGuid().ToString(), 0, b.Org, outletSlug, "no-such-release")
-                    : new PressProbe(Guid.NewGuid().ToString(), draft.Version, b.Org);
-                using var unknown = await SendAsync(callerB, route, unknownProbe);
+                using var unknown = await SendAsync(callerB, route, targets.UnknownFor(route, b.Org));
                 var unknownBody = await unknown.Content.ReadAsStringAsync();
 
                 if (cross.StatusCode != HttpStatusCode.NotFound || crossBody.Length != 0)
@@ -196,9 +193,9 @@ public sealed class PressIsolationConformanceTests
         var a = await PressConformanceWorld.SeedAsync(granted);
         var b = await PressConformanceWorld.SeedAsync(granted, authorHumanId: a.AuthorHumanId);
         using var authorA = await a.ClientAsync(PressCaller.PioGranted);
-        var draft = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A granted-pass marker"));
-        var publishedA = await PressConformanceWorld.PublishAsync(authorA, await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A granted-pass wire")));
-        var revisedA = await a.RevisedReleaseAsync(authorA, "Exercise A granted-pass revised");
+        var targets = await PressProbeTargets.CreateAsync(a, authorA, "Exercise A granted-pass");
+        var draft = targets.Draft;
+        await targets.AssertLiveAsync();
 
         // The grant layer now hands exercise A's org (and its newsroom) to everyone, as a leaky resolver would.
         var leaked = new ReleaseOrg(a.Org, await a.NewsroomIdAsync(a.Org), a.OrgName, "leaked");
@@ -228,7 +225,7 @@ public sealed class PressIsolationConformanceTests
                     failures.Add($"GET /api/press/releases{query}: exercise B's author was refused ({(int)list.StatusCode}) — the probe proves nothing");
                 }
 
-                foreach (var marker in new[] { draft.Id, publishedA.Id, revisedA.Id, "granted-pass" }.Where(m => listBody.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                foreach (var marker in targets.Ids.Append("granted-pass").Where(m => listBody.Contains(m, StringComparison.OrdinalIgnoreCase)))
                 {
                     failures.Add($"GET /api/press/releases{query}: with exercise A's org handed out, exercise B's author list names A's '{marker}'");
                 }
@@ -238,10 +235,9 @@ public sealed class PressIsolationConformanceTests
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Target == PressRouteTarget.Release))
         {
             using var pioB = await b.ClientAsync(CallerFor(route.Audience));
-            var target = route.NeedsRevision ? revisedA : draft;
-            using var cross = await SendAsync(pioB, route, new PressProbe(target.Id, target.Version, a.Org));
+            using var cross = await SendAsync(pioB, route, targets.For(route));
             var crossBody = await cross.Content.ReadAsStringAsync();
-            using var unknown = await SendAsync(pioB, route, new PressProbe(Guid.NewGuid().ToString(), draft.Version, a.Org));
+            using var unknown = await SendAsync(pioB, route, targets.UnknownFor(route, a.Org));
             var unknownBody = await unknown.Content.ReadAsStringAsync();
 
             if (cross.StatusCode != HttpStatusCode.NotFound || crossBody.Length != 0 || cross.Content.Headers.ContentType is not null)
@@ -260,7 +256,7 @@ public sealed class PressIsolationConformanceTests
         row.Status.Should().Be(ChannelVocabulary.StatusDraft);
         row.Version.Should().Be(draft.Version, "no cross-exercise write touched exercise A's draft");
         row.DeletedAt.Should().BeNull();
-        row.Headline.Should().Be("Exercise A granted-pass marker");
+        row.Headline.Should().Be("Exercise A granted-pass draft marker");
     }
 
     [Fact]
@@ -327,9 +323,12 @@ public sealed class PressIsolationConformanceTests
     {
         var world = await PressConformanceWorld.SeedAsync(host);
         using var author = await world.ClientAsync(PressCaller.PioGranted);
-        var draft = await world.CreateDraftAsync(author);
-        var published = await PressConformanceWorld.PublishAsync(author, await world.CreateDraftAsync(author));
-        var (outletSlug, contentSlug) = Slugs(published);
+        var targets = await PressProbeTargets.CreateAsync(world, author, "Disabled press");
+        var (draft, published) = (targets.Draft, targets.Published);
+
+        // Gate-3 CR-001: the positive control while press is ON — each read's own target answers its allowed caller (the
+        // revisions read gets a release that HAS a revision 1), so the "off" 404 below can only be the channel gate.
+        await targets.AssertLiveAsync();
 
         // The reference: the bare 404 of an unknown id while press is ON.
         using (var on = await world.ClientAsync(PressCaller.PioGranted))
@@ -344,10 +343,7 @@ public sealed class PressIsolationConformanceTests
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing))
         {
             using var caller = await world.ClientAsync(CallerFor(route.Audience));
-            var probe = route.IsBySlug
-                ? new PressProbe(published.Id, published.Version, world.Org, outletSlug, contentSlug)
-                : new PressProbe(draft.Id, draft.Version, world.Org);
-            using var response = await SendAsync(caller, route, probe);
+            using var response = await SendAsync(caller, route, targets.For(route));
             var body = await response.Content.ReadAsStringAsync();
             if (response.StatusCode != HttpStatusCode.NotFound || body.Length != 0 || response.Content.Headers.ContentType is not null)
             {
@@ -361,13 +357,7 @@ public sealed class PressIsolationConformanceTests
     }
 
     /// <summary>The caller of <paramref name="audience"/> a route is probed as (the one that is ALLOWED in its own exercise).</summary>
-    internal static PressCaller CallerFor(PressRouteAudience audience) => audience switch
-    {
-        PressRouteAudience.Author => PressCaller.PioGranted,
-        PressRouteAudience.PublicRead => PressCaller.Citizen,
-        PressRouteAudience.Approver => PressCaller.PioGranted,
-        _ => PressCaller.Controller,
-    };
+    internal static PressCaller CallerFor(PressRouteAudience audience) => PressProbeTargets.CallerFor(audience);
 
     /// <summary>The (newsroom, content) slugs of a published release's permalink (<c>/press/{outlet}/{slug}</c>).</summary>
     internal static (string Outlet, string Content) Slugs(ReleaseAuthorDto release)

@@ -66,27 +66,17 @@ public sealed class PressAuthorizationConformanceTests
     {
         var world = await PressConformanceWorld.SeedAsync(host);
         using var seeder = await world.ClientAsync(PressCaller.PioGranted);
-        var published = await PressConformanceWorld.PublishAsync(seeder, await world.CreateDraftAsync(seeder));
-        var (outletSlug, contentSlug) = PressIsolationConformanceTests.Slugs(published);
+        var targets = await PressProbeTargets.CreateAsync(world, seeder, "Authorization");
+        await targets.AssertLiveAsync();
 
         var failures = new List<string>();
         foreach (var route in PressRouteRegistry.Routes)
         {
             foreach (var caller in Enum.GetValues<PressCaller>())
             {
-                // A fresh draft per probe (by a fresh author session, so no rate bucket fills): a DELETE or publish by one
-                // caller never changes what the next caller sees.
-                PressProbe probe;
-                if (route.IsBySlug)
-                {
-                    probe = new PressProbe(published.Id, published.Version, world.Org, outletSlug, contentSlug);
-                }
-                else
-                {
-                    using var author = await world.ClientAsync(PressCaller.PioGranted);
-                    var draft = route.NeedsRevision ? await world.RevisedReleaseAsync(author) : await world.CreateDraftAsync(author);
-                    probe = new PressProbe(draft.Id, draft.Version, world.Org);
-                }
+                // A fresh target per probe (by a fresh author session, so no rate bucket fills): a DELETE or publish by
+                // one caller never changes what the next caller sees.
+                var probe = await targets.FreshFor(route);
 
                 using var client = await world.ClientAsync(caller);
                 using var response = await SendAsync(client, route, probe);

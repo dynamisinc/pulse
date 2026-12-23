@@ -219,12 +219,30 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         await AssertStrippedAsync(world, release.Id, revisedBody, name, "revise");
 
         // The note reached the stored revision log and the author view, stripped.
+        int revisionNumber;
         using (var authorView = await author.GetAsync(new Uri($"/api/press/releases/{release.Id}", UriKind.Relative)))
         {
             var authorViewBody = await authorView.Content.ReadAsStringAsync();
             authorView.StatusCode.Should().Be(HttpStatusCode.OK, authorViewBody);
             JsonBodyOf(authorViewBody).Should().Contain("Adds a shelter", "{0}: the revision note's prose is kept in the author view", name);
             AssertNoExecutable(authorViewBody, $"{name}: the author view after the revise (revision note)");
+
+            // The visible update's number (the autosave before publishing also numbers a revision, so it is not always 1).
+            using var json = JsonDocument.Parse(authorViewBody);
+            revisionNumber = json.RootElement.GetProperty("revisions").EnumerateArray()
+                .Where(r => r.GetProperty("kind").GetString() == "update")
+                .Select(r => r.GetProperty("number").GetInt32())
+                .Should().ContainSingle("{0}: the revise is one visible update", name).Subject;
+        }
+
+        // Gate-3 W-2: story 11's revisions read (#1004) — the earlier version the revise replaced, with its note.
+        using (var version = await author.GetAsync(new Uri($"/api/press/releases/{release.Id}/revisions/{revisionNumber}", UriKind.Relative)))
+        {
+            var versionBody = await version.Content.ReadAsStringAsync();
+            version.StatusCode.Should().Be(HttpStatusCode.OK, "{0}: the author reads revision {1} — {2}", name, revisionNumber, versionBody);
+            JsonBodyOf(versionBody).Should().Contain("Shelters are open", "{0}: the earlier version's prose survives", name);
+            JsonBodyOf(versionBody).Should().Contain("Adds a shelter", "{0}: the revision's note survives", name);
+            AssertNoExecutable(versionBody, $"{name}: the revisions read (revision {revisionNumber})");
         }
 
         using var citizen = await world.ClientAsync(PressCaller.Citizen);
