@@ -3,6 +3,10 @@ namespace Pulse.WebApi.Data.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pulse.WebApi.Data.ConnectionPool;
+using Pulse.WebApi.Features.Diagnostics;
+using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
 /// Composition-root extension for Pulse persistence — mirrors the <c>AddEngineGeneration(...)</c> idiom
@@ -22,8 +26,17 @@ public static class PersistenceServiceCollectionExtensions
 
         var connectionString = configuration.GetConnectionString("DefaultConnection");
 
-        services.AddDbContext<PulseDbContext>(options =>
-            options.UseSqlServer(connectionString));
+        var warmPoolSize = configuration.GetValue(SqlConnectionPools.SizeConfigurationKey, SqlConnectionPools.DefaultSize);
+
+        // #1013: which connection pool a context uses is decided when the context is created (see SqlConnectionPools).
+        services.AddSingleton(new SqlConnectionPools(connectionString, warmPoolSize));
+        services.AddDbContext<PulseDbContext>((provider, options) =>
+            options.UseSqlServer(provider.GetRequiredService<SqlConnectionPools>().Current));
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<SessionConnectionRegistry>();
+        services.AddHostedService<SqlPoolWarmer>();
+        services.AddHostedService<RuntimePressureReporter>();
 
         services.AddHealthChecks()
             .AddDbContextCheck<PulseDbContext>();
