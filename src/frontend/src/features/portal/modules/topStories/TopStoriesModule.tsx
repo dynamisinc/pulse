@@ -65,11 +65,20 @@ function Dateline({ story }: { readonly story: ChannelContentSummaryDto }) {
   )
 }
 
+/** Whether focus on `element` shows a focus ring (keyboard or screen reader, not a mouse). */
+function isFocusVisible(element: Element): boolean {
+  try {
+    return element.matches(':focus-visible')
+  } catch {
+    return true // No support for the selector: treat the reader as a keyboard reader.
+  }
+}
+
 /**
  * Calls `onLost` if the element is removed while it, or something in it, holds focus.
  * A layout cleanup runs before the node leaves the DOM, while focus is still there.
  */
-function useFocusLost<T extends HTMLElement>(onLost: () => void) {
+function useFocusLost<T extends HTMLElement>(onLost: (focusVisible: boolean) => void) {
   const ref = useRef<T>(null)
   const lost = useRef(onLost)
   useLayoutEffect(() => {
@@ -78,7 +87,8 @@ function useFocusLost<T extends HTMLElement>(onLost: () => void) {
   useLayoutEffect(() => {
     const node = ref.current
     return () => {
-      if (node?.contains(document.activeElement)) lost.current()
+      const focused = document.activeElement
+      if (focused && node?.contains(focused)) lost.current(isFocusVisible(focused))
     }
   }, [])
   return ref
@@ -105,12 +115,17 @@ function NewStoriesPill({ count, onActivate, onFocusLost }: {
 }
 
 function StoryCard({ moduleId, story, onFocusLost }: StoryProps & {
-  readonly onFocusLost: () => void
+  readonly onFocusLost: (storyId: string, focusVisible: boolean) => void
 }) {
-  const ref = useFocusLost<HTMLLIElement>(onFocusLost)
+  const ref = useFocusLost<HTMLLIElement>(visible => onFocusLost(story.id, visible))
   const still = storyStill(story.hero)
   return (
-    <li ref={ref} className={styles.card} data-testid="top-stories-card">
+    <li
+      ref={ref}
+      className={styles.card}
+      data-story-id={story.id}
+      data-testid="top-stories-card"
+    >
       {still && <ContentMedia media={still} showCaption={false} />}
       <p className={styles.source}>{story.outlet.name}</p>
       <h3 className={styles.cardHeadline}>
@@ -121,10 +136,19 @@ function StoryCard({ moduleId, story, onFocusLost }: StoryProps & {
   )
 }
 
+const moduleSelector = (moduleId: string) => `[data-portal-module="${CSS.escape(moduleId)}"]`
+
+/** The module's `h2`, which the frame owns: the last place to put focus. */
+function focusModuleHeading(moduleId: string, options?: FocusOptions) {
+  const heading = document.querySelector<HTMLElement>(`${moduleSelector(moduleId)} h2`)
+  heading?.setAttribute('tabindex', '-1')
+  heading?.focus(options)
+}
+
 export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesModuleProps) {
   const leadHeadingRef = useRef<HTMLHeadingElement>(null)
   // Why focus must move to the lead; honoured once the new lead has rendered.
-  const focusLead = useRef<'activated' | 'pill-lost' | 'card-lost' | null>(null)
+  const focusLead = useRef<'activated' | 'pill-lost' | null>(null)
   const { status, stories, lead, cards, pendingCount, canShowNewStories, showNewStories } =
     useTopStories({ stream })
   useLayoutEffect(() => {
@@ -133,18 +157,42 @@ export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesMod
     if (reason === null || (reason === 'activated' && canShowNewStories)) return
     focusLead.current = null
     if (leadHeadingRef.current) {
-      // Only a pill that went on its own scrolls the lead into view. A card leaves a
-      // reader who is held where they are; scrolling them to the top would apply the hold.
-      leadHeadingRef.current.focus({ preventScroll: reason !== 'pill-lost' })
+      // After activation the page is already at the top. A pill that went on its own leaves
+      // the reader wherever they were, so let focus bring the heading into view.
+      leadHeadingRef.current.focus({ preventScroll: reason === 'activated' })
       return
     }
-    // No lead (the list is being read again): the module's heading, which the frame owns.
-    const heading = document.querySelector<HTMLElement>(
-      `[data-portal-module="${CSS.escape(moduleId)}"] h2`,
-    )
-    heading?.setAttribute('tabindex', '-1')
-    heading?.focus()
+    // No lead (the list is being read again).
+    focusModuleHeading(moduleId)
   }, [moduleId, status, stories, canShowNewStories])
+
+  // A focused card that leaves hands focus to its neighbour: the next card, else the previous.
+  const lostCard = useRef<{ id: string; order: readonly string[]; visible: boolean } | null>(null)
+  const cardOrder = useRef<readonly string[]>([])
+  // Every commit: the order kept here is the one a removed card is looked up in.
+  useLayoutEffect(() => {
+    const lost = lostCard.current
+    lostCard.current = null
+    const order = cards.map(card => card.id)
+    cardOrder.current = order
+    // Only when focus really fell: never take it from something else.
+    if (!lost || (document.activeElement && document.activeElement !== document.body)) return
+    const at = lost.order.indexOf(lost.id)
+    const neighbour = [...lost.order.slice(at + 1), ...lost.order.slice(0, at).reverse()]
+      .find(id => order.includes(id))
+    // A mouse user is never scrolled; a keyboard reader gets the neighbour brought into view.
+    const options = { preventScroll: !lost.visible }
+    if (neighbour === undefined) {
+      focusModuleHeading(moduleId, options)
+      return
+    }
+    document.querySelector<HTMLElement>(
+      `${moduleSelector(moduleId)} [data-story-id="${CSS.escape(neighbour)}"] a`,
+    )?.focus(options)
+  })
+  const rememberLostCard = (id: string, visible: boolean) => {
+    lostCard.current = { id, visible, order: cardOrder.current }
+  }
   const leadStill = lead ? storyStill(lead.hero) : null
 
   return (
@@ -187,7 +235,7 @@ export function TopStoriesModule({ moduleId, trackClick, stream }: TopStoriesMod
               key={story.id}
               moduleId={moduleId}
               story={story}
-              onFocusLost={() => { focusLead.current ??= 'card-lost' }}
+              onFocusLost={rememberLostCard}
             />
           ))}
         </ul>

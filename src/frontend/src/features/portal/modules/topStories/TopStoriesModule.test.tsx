@@ -564,18 +564,69 @@ describe('Top Stories: focus', () => {
     expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
   })
 
-  it('moves to the lead, without scrolling, when the focused card is pushed out', async () => {
-    server = [1, 2, 3, 4, 5, 6, 7].map(n => story(n))
+  const link = (n: number) => screen.getByRole('link', { name: `Story ${n}` })
+  /** jsdom has no focus-visible heuristic, so the test says how the reader got there. */
+  function focusVisible(visible: boolean) {
+    const matches = Element.prototype.matches
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+      return selector === ':focus-visible' ? visible : matches.call(this, selector)
+    })
+  }
+
+  async function heldCards(count: number) {
+    server = Array.from({ length: count }, (_, index) => story(index + 1))
     render()
     await ready()
     scrollTo(600)
-    screen.getByRole('link', { name: 'Story 7' }).focus()
+  }
+
+  const retract = async (n: number) => {
+    const gone = server.find(s => s.id === `s${n}`) as ChannelContentSummaryDto
+    server = server.filter(s => s.id !== gone.id)
+    await emit('ContentRetracted', retractedFrame(gone))
+  }
+
+  it('moves to the next card, scrolling it into view for a keyboard reader', async () => {
+    await heldCards(7)
+    focusVisible(true)
+    link(3).focus()
     const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await retract(3)
+    expect(link(4)).toHaveFocus()
+    expect(focus.mock.calls).toEqual([[{ preventScroll: false }]])
+  })
+
+  it('moves to the previous card when the last one is pushed out, keeping the hold', async () => {
+    await heldCards(7)
+    focusVisible(true)
+    link(7).focus()
     await publish(story(10))
-    expect(screen.getByRole('heading', { name: 'Story 1' })).toHaveFocus()
-    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
-    // Still held: the rescue did not take the reader to the top.
+    expect(link(6)).toHaveFocus()
     expect(screen.getByTestId('top-stories-new')).toHaveTextContent('1 new story')
+    expect(headlines()[0]).toBe('Story 1')
+  })
+
+  it('moves to the module heading when no other card is left', async () => {
+    await heldCards(2)
+    link(2).focus()
+    await retract(2)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
+  })
+
+  it('does not scroll when the lost focus was not visible (a mouse reader)', async () => {
+    await heldCards(7)
+    focusVisible(false)
+    link(3).focus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    await retract(3)
+    expect(link(4)).toHaveFocus()
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+  })
+
+  it('takes no focus when the card that leaves did not have it', async () => {
+    await heldCards(7)
+    await retract(3)
+    expect(document.body).toHaveFocus()
   })
 
   it('leaves focus on a card that stays', async () => {
