@@ -49,7 +49,9 @@ export function WeatherModule({ moduleId, trackClick, stream }: WeatherModulePro
   )
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target instanceof Element && event.target.closest('a')) trackClick()
+    if (!(event.target instanceof Element)) return
+    const link = event.target.closest('a')
+    if (link && event.currentTarget.contains(link)) trackClick()
   }
 
   return (

@@ -12,8 +12,12 @@
   font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
 }
 
-/* `keepMounted`: `display: flex` above would otherwise beat the `hidden` attribute. */
+/* `keepMounted`: a class that sets `display` would otherwise beat the `hidden` attribute. */
 .frame[hidden] {
+  display: none;
+}
+
+.body[hidden] {
   display: none;
 }
 

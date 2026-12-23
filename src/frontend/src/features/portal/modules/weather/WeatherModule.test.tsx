@@ -227,6 +227,17 @@ describe('AC fail closed', () => {
     expect(screen.getByTestId(IDS.forecast)).toBeVisible()
   })
 
+  it('hides alone: another rail module keeps the rail', async () => {
+    answer = 'error'
+    const view = renderPortalSubset(['weather', 'trending'], {
+      registrations: [weatherRegistration],
+    })
+    await waitFor(() => expect(module()).toBeNull())
+    expect(screen.queryByRole('heading', { name: 'Weather' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Trending' })).toBeVisible()
+    expect(view.container.querySelector('[data-portal-region="rail"]')).toBeVisible()
+  })
+
   it('with weather disabled mounts nothing and reads nothing', async () => {
     const view = mount(['news'])
     await settled(view.queryClient)
@@ -266,6 +277,24 @@ describe('AC telemetry, a11y and layout', () => {
     fireEvent.click(screen.getByRole('link', { name: 'See all Weather' }))
     expect(view.trackClick).toHaveBeenCalledTimes(2)
     for (const call of view.trackClick.mock.calls) expect(call[0]).toBe('weather')
+  })
+
+  it('counts no click for a link outside the module\'s own content', () => {
+    answer = new Promise(() => {})
+    const trackClick = vi.fn()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <a href="#outer">
+            <WeatherModule moduleId="weather" region="rail" trackClick={trackClick} />
+          </a>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const wrapper = screen.getByTestId('module-loading').nextElementSibling?.firstElementChild
+    if (!wrapper) throw new Error('no click wrapper')
+    fireEvent.click(wrapper)
+    expect(trackClick).not.toHaveBeenCalled()
   })
 
   it.each<[string, WeatherSummaryDto]>([['forecast', CALM], ['warning', WEATHER_SUMMARY_FIXTURE]])(
