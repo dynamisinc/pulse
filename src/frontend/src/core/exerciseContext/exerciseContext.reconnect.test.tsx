@@ -16,7 +16,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AxiosError } from 'axios'
-import { act, useEffect } from 'react'
+import { act, useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { clearTokens, setTokens } from '../auth/tokenStore'
 import {
@@ -43,12 +43,14 @@ function Probe() {
   return <div data-testid="probe">{useExerciseContext().exerciseId}</div>
 }
 
-const refreshHolder: { current: () => Promise<ExerciseScope> } = {
-  current: () => Promise.reject(new Error('unset')),
-}
+const unsetRefresh = (): Promise<ExerciseScope> => Promise.reject(new Error('refresh not captured'))
+const refreshHolder: { current: () => Promise<ExerciseScope> } = { current: unsetRefresh }
 function RefreshProbe() {
   const refresh = useExerciseScopeRefresh()
-  useEffect(() => {
+  // A LAYOUT effect: it runs in the same commit that puts the probe on screen. A passive effect
+  // can still be pending when `findByTestId('probe')` returns, which left the test calling the
+  // previous test's refresh (an intermittent CI failure).
+  useLayoutEffect(() => {
     refreshHolder.current = refresh
   }, [refresh])
   return null
@@ -80,6 +82,7 @@ let consoleSpy: MockInstance<typeof console.error>
 
 beforeEach(() => {
   mockResolve.mockReset()
+  refreshHolder.current = unsetRefresh
   sessionStorage.clear()
   localStorage.clear()
   clearTokens()
@@ -215,7 +218,8 @@ describe('definite answers and signed-out pages keep today\'s behaviour', () => 
 
     mockResolve.mockRejectedValueOnce(networkError())
     await act(async () => {
-      await refreshHolder.current().catch(() => {})
+      // Asserted, not swallowed: a refresh that never reached this provider must fail HERE.
+      await expect(refreshHolder.current()).rejects.toThrow('Network Error')
     })
 
     expect(await screen.findByTestId('exercise-scope-unavailable')).toBeInTheDocument()
