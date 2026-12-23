@@ -13,6 +13,12 @@ using Pulse.WebApi.Data.Entities;
 /// <see cref="ContentPublishGateDecision.Hold"/> wins (later gates are not asked), and when all allow, every non-null
 /// <see cref="ContentPublishGateDecision.AuditNote"/> is kept, in order, in <c>payload.gateNote</c>. The <c>item</c> is
 /// the funnel's tracked instance: read-only.
+/// <para>
+/// <b>A gate must have no side effects.</b> An <c>Allow</c> is not the final word: on a publish the funnel still re-checks
+/// the item's outlet and stored payload AFTER every gate has allowed (channels-foundation story 05), and the save can lose
+/// a concurrency race, so the action may still be refused or conflict. A gate that writes, notifies or reserves anything
+/// on <c>Allow</c> would leave that behind for a publish that never happened; do it in an observer after commit instead.
+/// </para>
 /// </remarks>
 public interface IContentPublishGate
 {

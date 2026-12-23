@@ -44,7 +44,7 @@ public static class PressTelemetry
         ContentTelemetry.PressRelease,
         EmitterFunnel,
         [
-            "kind", "inputPath", "crossPost", "embargoed", "approvalRequired", "draftStartedScenarioTime",
+            "kind", "inputPath", "crossPost", "embargoed", "embargoBrokenEarly", "approvalRequired", "draftStartedScenarioTime",
             "draftToPublishSec", "revisionCountAtPublish", "orgPersonaId",
         ]);
 

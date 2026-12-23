@@ -31,6 +31,7 @@ using Pulse.WebApi.Features.WhiteNoise;             // demo-feedback 05
 using Pulse.WebApi.Features.Channels;               // channels-foundation 01
 using Pulse.WebApi.Features.Press;                  // press-room 01
 using Pulse.WebApi.Features.Weather;                // weather-source 01
+using Pulse.WebApi.Features.Portal;                 // exercise-portal 03
 using Pulse.WebApi.Features.Portal.Resources;       // exercise-portal 04
 using Pulse.WebApi.Features.News;                   // news-network 01
 using Pulse.WebApi.Features.ExerciseLifecycleAdmin;
@@ -312,6 +313,7 @@ builder.Services.AddWeather();                  // weather-source (E6): kind des
 builder.Services.AddPortalResources();          // exercise-portal 04: Resources shelf service + sanitizer profile
 builder.Services.AddPress();                    // press-room (E5): release kind, seam defaults, org newsrooms (01)
 builder.Services.AddNewsChannel();              // news-network (E4): article kind descriptor + article-rich body profile (01)
+builder.Services.AddPortal();                   // exercise-portal 03: portal config service (04 resources keep AddPortalResources above)
 
 // CORS: allow exactly the configured frontend origin (Authentication__FrontendBaseUrl — the same app
 // setting infrastructure/modules/webapp.bicep provisions for the Static Web App's URL). Fail closed
@@ -568,6 +570,7 @@ app.MapPortalResources();     // exercise-portal 04: /api/portal/resources*
 app.MapChannels();             // channels-foundation 03+ (/api/outlets*, 10: /api/alerts*; later stories add routes inside MapChannels)
 app.MapWeather();              // weather-source 02+ (/api/weather/zones*; later weather stories add routes inside MapWeather)
 app.MapPress();                // press-room 04 (/api/press/orgs, /api/press/releases*, /api/press/documents)
+app.MapPortal();               // exercise-portal 03: /api/portal, /api/portal/config (04's /api/portal/resources* is MapPortalResources above)
 
 // Demo feedback cut (#496), seam S-2. Each slice carries its own gates inside its Map extension (staff filter, plus
 // the controller-role filter on every mutation). MapPostPins() stays at TOP LEVEL on purpose: a view-only session

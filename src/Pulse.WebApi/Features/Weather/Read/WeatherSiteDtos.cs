@@ -126,15 +126,21 @@ public sealed record WeatherSummaryDto
     [JsonPropertyName("conditions")]
     public required ForecastCurrent? Conditions { get; init; }
 
-    /// <summary>How many active, in-force <c>warning</c> products name the zone (never a superseded one or a cancel notice).</summary>
+    /// <summary>
+    /// How many in-force <c>warning</c> products, <c>active</c> or <c>pending</c>, name the zone (never a superseded one or a
+    /// cancel notice). The wire name keeps "active": a pending warning is already on the alert bar (Tom sign-off 2026-12-22).
+    /// </summary>
     [JsonPropertyName("activeWarningCount")]
     public required int ActiveWarningCount { get; init; }
 
-    /// <summary>How many active, in-force products (any type) name the zone.</summary>
+    /// <summary>How many in-force products (any type), <c>active</c> or <c>pending</c>, name the zone.</summary>
     [JsonPropertyName("activeAlertCount")]
     public required int ActiveAlertCount { get; init; }
 
-    /// <summary>The highest-severity active, in-force product for the zone (warning, watch, advisory; then newest), or null.</summary>
+    /// <summary>
+    /// The top in-force product for the zone, <c>active</c> or <c>pending</c>: most severe (warning, watch, advisory), then
+    /// active before pending, then newest; or null.
+    /// </summary>
     [JsonPropertyName("top")]
     public required WeatherSummaryTopDto? Top { get; init; }
 }
@@ -165,4 +171,11 @@ public sealed record WeatherSummaryTopDto
     /// <summary>The product type (<see cref="WeatherVocabulary.ProductTypes"/>).</summary>
     [JsonPropertyName("productType")]
     public required string ProductType { get; init; }
+
+    /// <summary>
+    /// The product's state at scenario now: <c>active</c>, or <c>pending</c> (in force, effective later), so the tile can use the
+    /// site's pending wording. Additive (weather-source story 10, #761).
+    /// </summary>
+    [JsonPropertyName("state")]
+    public required string State { get; init; }
 }
