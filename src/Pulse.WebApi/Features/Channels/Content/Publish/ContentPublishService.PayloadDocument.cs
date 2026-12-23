@@ -18,15 +18,25 @@ public sealed partial class ContentPublishService
         $"With a PDF attached, an item can carry at most {MaxMediaPerItem - 1} images or other media. Remove one, or the PDF.";
 
     /// <summary>
+    /// The non-fatal note (a <see cref="ContentPublishResult.SideEffectWarnings"/> entry) when a write's <c>media</c> names a
+    /// document that is neither its payload document nor already the item's attachment row, so the funnel dropped it.
+    /// </summary>
+    public const string PayloadDocumentIgnoredMediaMessage =
+        "The media list named a PDF that payload.document does not; this kind's PDF comes only from payload.document, so it was not attached.";
+
+    private static readonly IReadOnlyDictionary<Guid, string> NoKinds = new Dictionary<Guid, string>();
+
+    /// <summary>
     /// For a kind that <see cref="IContentKindDescriptor.DerivesPayloadDocument"/>: the write's media with every
     /// <c>document</c> entry dropped and the payload's document (if any) appended as the one <c>attachment</c> row.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Isolation (COR-001).</b> The document id is resolved with an explicit <c>ExerciseId</c> predicate (on top of the
-    /// central filter) and only as a <see cref="MediaKinds.Document"/> asset. An id that is unknown, in another exercise or
-    /// not a document is a 400 (<see cref="MediaNotFoundMessage"/>, the one message that confirms nothing) and never a row.
-    /// The kind's own payload validation normally refuses such an id first; this is the funnel's own guard.
+    /// <b>Isolation (COR-001).</b> The document id is resolved through the context's central exercise query filter (the
+    /// guarantee) and only as a <see cref="MediaKinds.Document"/> asset; the explicit <c>ExerciseId</c> predicate restates the
+    /// filter as belt-and-braces (on its own it is redundant, so no test can separate it from the filter). An id that is
+    /// unknown, in another exercise or not a document is a 400 (<see cref="MediaNotFoundMessage"/>, the one message that
+    /// confirms nothing) and never a row. The kind's own payload validation normally refuses such an id first.
     /// </para>
     /// <para>
     /// <b>Writer rules (the media rules <see cref="ResolveMediaAsync"/> applies).</b> A staff, engine or inject caller may
@@ -35,6 +45,11 @@ public sealed partial class ContentPublishService
     /// is written: a participant can never turn someone else's upload into a downloadable row. (The press author service
     /// only lets a participant name their own upload or the release's current document, so this is the org-mate saving a
     /// release written before D-15-1.)
+    /// </para>
+    /// <para>
+    /// <b>Dropped media.</b> A <c>document</c> entry in the write's <c>media</c> is dropped silently when it is the payload's
+    /// document or the item's current attachment row (a staff editor round-tripping the item, including on a swap or detach);
+    /// any other is dropped with <see cref="PayloadDocumentIgnoredMediaMessage"/> as a side-effect warning on the result.
     /// </para>
     /// <para>
     /// <b>The slot cap.</b> The row takes one of <see cref="MaxMediaPerItem"/> slots: past it, the write is a 400
@@ -48,6 +63,7 @@ public sealed partial class ContentPublishService
         IContentKindDescriptor descriptor,
         JsonObject payload,
         IReadOnlyList<PreparedMedia> media,
+        IReadOnlyDictionary<Guid, string> mediaKinds,
         ContentCaller caller,
         ContentItem? existing,
         Guid exerciseId,
@@ -56,20 +72,38 @@ public sealed partial class ContentPublishService
         CancellationToken cancellationToken)
     {
         // The payload is the single source of this kind's document rows: drop any document the write's media list sends
-        // (a staff editor round-trips the item's media, derived row included).
-        var others = media;
-        if (media.Count > 0)
+        // (a staff editor round-trips the item's media, derived row included). Kinds come from ResolveMediaAsync's read.
+        bool IsDocument(PreparedMedia item) =>
+            mediaKinds.TryGetValue(item.AssetId, out var kind) && string.Equals(kind, MediaKinds.Document, StringComparison.Ordinal);
+        var others = media.Any(IsDocument) ? [.. media.Where(item => !IsDocument(item))] : media;
+        var payloadDocumentId = descriptor.PayloadDocumentMediaId(payload);
+        var errorsBefore = errors.Count;
+        var derived = await AttachPayloadDocumentAsync(
+            descriptor, payloadDocumentId, others, caller, existing, exerciseId, attachedMedia, errors, cancellationToken);
+
+        // Only a write that goes ahead carries the note (a refused one must not leave it for a later change in this scope).
+        if (errors.Count == errorsBefore)
         {
-            var ids = media.Select(item => item.AssetId).ToList();
-            var documents = await _db.MediaAssets
-                .AsNoTracking()
-                .Where(asset => ids.Contains(asset.Id) && asset.ExerciseId == exerciseId && asset.Kind == MediaKinds.Document)
-                .Select(asset => asset.Id)
-                .ToListAsync(cancellationToken);
-            others = [.. media.Where(item => !documents.Contains(item.AssetId))];
+            await NoteIgnoredDocumentsAsync(
+                [.. media.Where(IsDocument).Select(item => item.AssetId).Where(id => id != payloadDocumentId)], existing, cancellationToken);
         }
 
-        if (descriptor.PayloadDocumentMediaId(payload) is not { } documentId)
+        return derived;
+    }
+
+    /// <summary><paramref name="others"/> plus the payload document's attachment row, under the rules in the remarks above.</summary>
+    private async Task<IReadOnlyList<PreparedMedia>> AttachPayloadDocumentAsync(
+        IContentKindDescriptor descriptor,
+        Guid? payloadDocumentId,
+        IReadOnlyList<PreparedMedia> others,
+        ContentCaller caller,
+        ContentItem? existing,
+        Guid exerciseId,
+        IReadOnlySet<Guid>? attachedMedia,
+        List<string> errors,
+        CancellationToken cancellationToken)
+    {
+        if (payloadDocumentId is not { } documentId)
         {
             return others;
         }
@@ -104,6 +138,30 @@ public sealed partial class ContentPublishService
         }
 
         return [.. others, new PreparedMedia(documentId, ChannelVocabulary.MediaRoleAttachment, null)];
+    }
+
+    /// <summary>
+    /// Adds <see cref="PayloadDocumentIgnoredMediaMessage"/> when a dropped document is not the item's current attachment row
+    /// (a round-tripped row is expected and silent). Never fails the write.
+    /// </summary>
+    private async Task NoteIgnoredDocumentsAsync(IReadOnlyList<Guid> dropped, ContentItem? existing, CancellationToken cancellationToken)
+    {
+        if (dropped.Count == 0 || _notes is null)
+        {
+            return;
+        }
+
+        var current = existing is null
+            ? []
+            : await _db.ContentItemMedia
+                .AsNoTracking()
+                .Where(row => row.ContentItemId == existing.Id && dropped.Contains(row.MediaAssetId))
+                .Select(row => row.MediaAssetId)
+                .ToListAsync(cancellationToken);
+        if (dropped.Any(id => !current.Contains(id)))
+        {
+            _notes.Add(PayloadDocumentIgnoredMediaMessage);
+        }
     }
 
     /// <summary>

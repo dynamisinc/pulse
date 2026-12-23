@@ -214,6 +214,51 @@ public sealed class PayloadDocumentDerivationTests
             "a kind that does not derive keeps its media as sent and gets nothing from its payload");
     }
 
+    [Fact]
+    public async Task AMediaDocumentThePayloadDoesNotName_IsDroppedWithAWarning_ButARoundTrippedRowIsSilent()
+    {
+        using var harness = Deriving();
+        var named = await AssetAsync(harness, harness.ExerciseId, MediaKinds.Document);
+        var stray = await AssetAsync(harness, harness.ExerciseId, MediaKinds.Document);
+        using var scope = harness.InA();
+
+        // An inject template that lists a PDF in media but names another (or none) in its payload.
+        var created = await scope.Funnel.CreateDraftAsync(
+            Release(harness, named) with
+            {
+                Media = [new ContentMediaWriteRequest { MediaId = stray.ToString(), Role = ChannelVocabulary.MediaRoleAttachment }],
+            },
+            FunnelHarness.Controller);
+        created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+        created.SideEffectWarnings.Should().Equal(ContentPublishService.PayloadDocumentIgnoredMediaMessage);
+        (await RowsAsync(harness, created.Item!.Id)).Select(r => r.MediaAssetId).Should().Equal([named], "the payload alone decides");
+
+        // The staff console round-trips the current row while detaching: expected, so no warning.
+        var detached = await scope.Funnel.UpdateDraftAsync(
+            Guid.Parse(created.Item.Id),
+            Release(harness, null, version: created.Item.Version) with
+            {
+                Media = [new ContentMediaWriteRequest { MediaId = named.ToString(), Role = ChannelVocabulary.MediaRoleAttachment }],
+            },
+            FunnelHarness.Controller,
+            options: null);
+        detached.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", detached.Errors));
+        detached.SideEffectWarnings.Should().BeNull("a round-tripped attachment row is not puzzling, it is the console");
+        (await RowsAsync(harness, created.Item.Id)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AKindThatDerivesItsDocument_MustAllowDocumentMedia_OrTheHostRefusesToStart()
+    {
+        var deriving = new TestKindDescriptor("release", "press", "plain") { PayloadDocument = DocumentOf };
+
+        var act = () => ContentKindStartupCheck.Validate([deriving], new SanitizerProfileRegistry());
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*'release'*payload document*'document'*");
+        deriving.AllowedMediaKinds = new HashSet<string> { "image", "document" };
+        act.Should().NotThrow("allowing document media satisfies the rule");
+    }
+
     private static FunnelHarness Deriving()
     {
         var harness = FunnelHarness.Create();

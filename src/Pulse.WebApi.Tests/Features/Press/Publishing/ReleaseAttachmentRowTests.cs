@@ -261,6 +261,49 @@ public sealed class ReleaseAttachmentRowTests
     }
 
     [Theory]
+    [InlineData("swap")]
+    [InlineData("detach")]
+    public async Task AStaffEditOfAScheduledReleasesPdf_IsWhatTheRunnerPublishes(string edit)
+    {
+        // The runner publishes WITHOUT PrepareAsync, so the row it serves is the one the last edit derived (Gate 1 W-1).
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var pdfA = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, "human-someone-else", "a.pdf");
+        var pdfB = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, "human-someone-else", "b.pdf");
+        var newsroom = await world.NewsroomOrProvisionAsync();
+        string id;
+        using (var scope = world.Press.InA())
+        {
+            var created = await scope.Funnel.CreateDraftAsync(StaffRelease(world, newsroom, pdfA), FunnelHarness.Controller);
+            created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+            id = created.Item!.Id;
+            var scheduled = await scope.Funnel.ScheduleAsync(
+                Guid.Parse(id), FunnelHarness.ScenarioStart.AddMinutes(30).ToString("o", System.Globalization.CultureInfo.InvariantCulture), null, FunnelHarness.Controller);
+            scheduled.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", scheduled.Errors));
+            scheduled.Item!.Status.Should().Be(ChannelVocabulary.StatusScheduled);
+
+            var write = StaffRelease(world, newsroom, edit == "swap" ? pdfB : null) with { Version = scheduled.Item.Version };
+            var edited = await scope.Funnel.UpdateDraftAsync(Guid.Parse(id), write, FunnelHarness.Controller, options: null);
+            edited.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", edited.Errors));
+            edited.Item!.Status.Should().Be(ChannelVocabulary.StatusScheduled, "the edit keeps the embargo");
+        }
+
+        world.Press.Funnel.Clock.Jump(world.ExerciseId, 45);
+        (await Runner(world).RunTickAsync()).Should().Be(1);
+
+        var page = (await PermalinkAsync(world, id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        var documents = page.Media.Where(m => m.Kind == MediaKinds.Document).Select(m => m.Id).ToList();
+        if (edit == "swap")
+        {
+            documents.Should().Equal([pdfB.ToString()], "the PDF swapped while scheduled is the one published");
+        }
+        else
+        {
+            documents.Should().BeEmpty("a PDF detached while scheduled is not published");
+        }
+    }
+
+    [Theory]
     [InlineData(ChannelVocabulary.OriginEngine)]
     [InlineData(ChannelVocabulary.OriginInject)]
     public async Task AnEngineOrInjectRelease_WithAPdf_GetsTheRowToo(string origin)
@@ -408,10 +451,10 @@ public sealed class ReleaseAttachmentRowTests
     private static List<ReleaseImageWriteDto> Entries(IEnumerable<Guid> images) =>
         [.. images.Select((id, i) => new ReleaseImageWriteDto { MediaId = id.ToString(), Alt = $"Image {i + 1}" })];
 
-    private static ContentWriteRequest StaffRelease(ReleaseAuthorWorld world, Guid newsroom, Guid pdf)
+    private static ContentWriteRequest StaffRelease(ReleaseAuthorWorld world, Guid newsroom, Guid? pdf)
     {
         var payload = PressHarness.Payload(world.Org);
-        payload["document"] = new System.Text.Json.Nodes.JsonObject { ["mediaId"] = pdf.ToString() };
+        payload["document"] = pdf is { } id ? new System.Text.Json.Nodes.JsonObject { ["mediaId"] = id.ToString() } : null;
         return new ContentWriteRequest
         {
             Kind = ChannelVocabulary.KindRelease,

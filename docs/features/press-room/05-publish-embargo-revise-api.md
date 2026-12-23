@@ -15,12 +15,24 @@
 > `DerivesPayloadDocument` (false) and `PayloadDocumentMediaId(payload)` (null); only `release` opts in. For an opting kind,
 > `ContentPublishService.PrepareAsync` (create, edit, revise) drops every `document` entry from the write's `media` and
 > appends the payload's document as the one `attachment` row (`ContentPublishService.PayloadDocument.cs`). Rules:
-> - **Isolation:** the id is resolved with an explicit `ExerciseId` predicate and only as a `document` asset; unknown, another
->   exercise's or a non-document id is a 400 (`MediaNotFoundMessage`) and never a row. (The release descriptor's own
->   validation normally refuses it first, as `DocumentNotFound`.)
+> - **Isolation:** the id is resolved through the central exercise query filter (the guarantee) and only as a `document`
+>   asset; unknown, another exercise's or a non-document id is a 400 (`MediaNotFoundMessage`) and never a row. The explicit
+>   `ExerciseId` predicate in that lookup is belt-and-braces behind the filter: on its own it is redundant, and no test
+>   separates it (the cross-exercise test fails only when the filter is bypassed too). The release descriptor's own
+>   validation normally refuses such an id first, as `DocumentNotFound`.
 > - **Writers:** staff, engine and inject callers may attach any document in the exercise (the funnel's existing staff media
 >   rule). A participant's document is a row only if it is their own upload or, with `AcceptAttachedMedia`, already a row;
 >   otherwise it stays payload-only, never a row.
+> - **Dropped media and the warning (Gate 1 S-4):** a `document` entry in the write's `media` is dropped silently when it is
+>   the payload's document or the item's current attachment row (the console round-tripping, including on a swap or detach);
+>   any other adds `PayloadDocumentIgnoredMediaMessage` to the result's `SideEffectWarnings` (through `ContentPublishNotes`),
+>   so an inject template that lists a PDF in `media` is told why it was not attached. Asset kinds come from
+>   `ResolveMediaAsync`'s one read (Gate 1 S-2); the derivation adds no query for the strip.
+> - **Startup rule (Gate 1 S-3):** `ContentKindStartupCheck` refuses a kind with `DerivesPayloadDocument` whose
+>   `AllowedMediaKinds` lacks `document`.
+> - **Scheduled edits (Gate 1 W-1):** the runner publishes without `PrepareAsync`, so the row it serves is the one the last
+>   edit derived; a staff swap or detach of a scheduled release's PDF is what the runner publishes
+>   (`ReleaseAttachmentRowTests.AStaffEditOfAScheduledReleasesPdf_IsWhatTheRunnerPublishes`).
 > - **Cap:** the row takes one of `MaxMediaPerItem` (20) slots; past it a 400 (`PayloadDocumentMediaLimitMessage`), except an
 >   item written before D-15-1 whose stored payload already names the document with no row: that save keeps it payload-only.
 > - **No backfill, no data migration** (Tom): older releases heal on their next save with a free slot. A scheduled release

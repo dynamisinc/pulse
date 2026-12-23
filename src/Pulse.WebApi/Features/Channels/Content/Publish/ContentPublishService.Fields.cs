@@ -139,7 +139,7 @@ public sealed partial class ContentPublishService
             }
         }
 
-        var (heroMediaId, media) = await ResolveMediaAsync(
+        var (heroMediaId, media, mediaKinds) = await ResolveMediaAsync(
             request, descriptor, caller, exerciseId, errors, cancellationToken, attachedMedia);
 
         bool background;
@@ -194,18 +194,19 @@ public sealed partial class ContentPublishService
             cancellationToken);
         errors.AddRange(validation.Errors);
 
-        // D-15-1 (Tom, 2026-12-23): a kind whose attachment is its payload document gets that document as its one
-        // attachment row, derived here from the VALIDATED payload, for every writer.
-        if (errors.Count == 0 && descriptor.DerivesPayloadDocument)
-        {
-            media = await DerivePayloadDocumentAsync(
-                descriptor, payload, media, caller, existing, exerciseId, attachedMedia, errors, cancellationToken);
-        }
-
         var payloadJson = payload.ToJsonString();
         if (payloadJson.Length > MaxPayloadLength)
         {
             errors.Add($"payload must be at most {MaxPayloadLength} characters of JSON.");
+        }
+
+        // D-15-1 (Tom, 2026-12-23): a kind whose attachment is its payload document gets that document as its one
+        // attachment row, derived here from the VALIDATED payload, for every writer. The last check, so a note it leaves
+        // is only ever for a write that goes ahead.
+        if (errors.Count == 0 && descriptor.DerivesPayloadDocument)
+        {
+            media = await DerivePayloadDocumentAsync(
+                descriptor, payload, media, mediaKinds, caller, existing, exerciseId, attachedMedia, errors, cancellationToken);
         }
 
         if (errors.Count > 0)
@@ -291,9 +292,10 @@ public sealed partial class ContentPublishService
 
     /// <summary>
     /// Validates the hero and the media list against the CALLER's exercise (one scoped read), the participant ownership
-    /// rule shared with posts, and the kind's <see cref="IContentKindDescriptor.AllowedMediaKinds"/>.
+    /// rule shared with posts, and the kind's <see cref="IContentKindDescriptor.AllowedMediaKinds"/>. Also returns each
+    /// resolved asset's kind (so the D-15-1 derivation needs no second read).
     /// </summary>
-    private async Task<(Guid? Hero, IReadOnlyList<PreparedMedia> Media)> ResolveMediaAsync(
+    private async Task<(Guid? Hero, IReadOnlyList<PreparedMedia> Media, IReadOnlyDictionary<Guid, string> Kinds)> ResolveMediaAsync(
         ContentWriteRequest request,
         IContentKindDescriptor descriptor,
         ContentCaller caller,
@@ -306,7 +308,7 @@ public sealed partial class ContentPublishService
         if (requested.Count > MaxMediaPerItem)
         {
             errors.Add($"An item may carry at most {MaxMediaPerItem} media items.");
-            return (null, []);
+            return (null, [], NoKinds);
         }
 
         var notFound = false;
@@ -377,7 +379,7 @@ public sealed partial class ContentPublishService
         if (notFound)
         {
             errors.Add(MediaNotFoundMessage);
-            return (null, []);
+            return (null, [], NoKinds);
         }
 
         foreach (var item in media)
@@ -407,7 +409,7 @@ public sealed partial class ContentPublishService
             }
         }
 
-        return (heroId, media);
+        return (heroId, media, assets.ToDictionary(pair => pair.Key, pair => pair.Value.Kind));
     }
 
     private static void ApplyFields(ContentItem item, PreparedFields fields)
