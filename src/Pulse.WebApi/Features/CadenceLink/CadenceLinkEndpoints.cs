@@ -88,10 +88,24 @@ public static class CadenceLinkEndpoints
     private static async Task<IResult> CreateAsync(
         CadenceLinkService service,
         IOptionsSnapshot<CadenceLinkOptions> options,
-        CancellationToken cancellationToken) =>
-        !options.Value.Enabled
-            ? Results.NotFound()
-            : await service.CreateAsync(cancellationToken) is { } key ? Results.Json(key) : Results.Unauthorized();
+        CancellationToken cancellationToken)
+    {
+        if (!options.Value.Enabled)
+        {
+            return Results.NotFound();
+        }
+
+        if (await service.CreateAsync(cancellationToken) is not { } outcome)
+        {
+            return Results.Unauthorized();
+        }
+
+        return outcome.Key is { } key
+            ? Results.Json(key)
+            : Results.Problem(
+                detail: "Someone else changed the connection at the same moment. Check it and try again.",
+                statusCode: StatusCodes.Status409Conflict);
+    }
 
     // Works with the switch off, so a key can always be withdrawn.
     private static async Task<IResult> RevokeAsync(CadenceLinkService service, CancellationToken cancellationToken) =>

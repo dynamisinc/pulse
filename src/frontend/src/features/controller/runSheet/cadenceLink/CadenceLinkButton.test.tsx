@@ -61,6 +61,21 @@ describe('CadenceLinkButton', () => {
     expect(screen.queryByDisplayValue('SECRET-KEY')).not.toBeInTheDocument()
   })
 
+  it('stays open until the key has arrived', async () => {
+    vi.mocked(service.getCadenceLink).mockResolvedValue(LINKED)
+    let arrive: (key: string) => void = () => {}
+    vi.mocked(service.createCadenceKey).mockReturnValue(new Promise(resolve => { arrive = resolve }))
+    const user = userEvent.setup()
+    renderButton()
+
+    await user.click(await screen.findByRole('button', { name: /Manage the connection/ }))
+    await user.click(screen.getByRole('button', { name: 'Make a new key' }))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    arrive('SECRET-KEY')
+
+    expect(await screen.findByDisplayValue('SECRET-KEY')).toBeInTheDocument()
+  })
+
   it('disconnects', async () => {
     vi.mocked(service.getCadenceLink).mockResolvedValueOnce(LINKED).mockResolvedValue(UNLINKED)
     vi.mocked(service.revokeCadenceKey).mockResolvedValue()

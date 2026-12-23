@@ -111,6 +111,12 @@ public sealed class CadencePushService
     {
         ArgumentNullException.ThrowIfNull(inject);
 
+        // Before sending it again: what has already been published stays so, even if its persona has been archived since.
+        if (await FindAsync(inject.InjectId, cancellationToken) is { } existing && Settled(existing) is { } already)
+        {
+            return already;
+        }
+
         var pushed = await PushAsync([inject], cancellationToken);
         if (pushed.Value is not { } sent)
         {

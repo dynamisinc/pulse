@@ -100,6 +100,8 @@ function CadenceLinkDialog({ status, onChanged, onClose }: CadenceLinkDialogProp
       await onChanged()
     } catch {
       setFailure(FAILED)
+      // Someone else may have changed it at the same moment: show what is true now.
+      void onChanged()
     } finally {
       setBusy(false)
     }
@@ -125,10 +127,13 @@ function CadenceLinkDialog({ status, onChanged, onClose }: CadenceLinkDialogProp
     }
   }
 
+  // Closing early would lose a key that is shown only once, after it has already replaced the old one.
+  const close = (): void => { if (!busy) onClose() }
+
   return (
     <Dialog
       open
-      onClose={() => { if (!busy) onClose() }}
+      onClose={close}
       maxWidth="sm"
       fullWidth
       aria-labelledby={titleId}
@@ -196,7 +201,7 @@ function CadenceLinkDialog({ status, onChanged, onClose }: CadenceLinkDialogProp
             {status.linked ? 'Make a new key' : 'Make a key'}
           </CobraPrimaryButton>
         ) : null}
-        <CobraLinkButton onClick={onClose} aria-disabled={busy}>Close</CobraLinkButton>
+        <CobraLinkButton onClick={close} aria-disabled={busy}>Close</CobraLinkButton>
       </DialogActions>
     </Dialog>
   )

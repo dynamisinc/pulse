@@ -19,6 +19,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.CadenceLink;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Injects;
+using Pulse.WebApi.Features.Injects.Import;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.RoleMatrix;
 using Xunit;
@@ -203,6 +204,24 @@ public sealed class CadenceLinkTests
         (await two.PostCountAsync()).Should().Be(0);
     }
 
+    [RequiresDockerFact]
+    public async Task MakingOrRevokingKeysAtTheSameMoment_NeverErrors_AndLeavesOneConnection()
+    {
+        await using var scene = await SceneAsync();
+        var controller = scene.Controller;
+
+        var revoked = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(_ => controller.DeleteAsync(CadenceLinkEndpoints.StaffRoute)));
+        revoked.Should().OnlyContain(response => response.StatusCode == HttpStatusCode.NoContent);
+
+        var made = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(_ => controller.PostAsync(CadenceLinkEndpoints.StaffRoute, null)));
+        made.Should().OnlyContain(response => response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.Conflict);
+        made.Should().Contain(response => response.StatusCode == HttpStatusCode.OK);
+        await using var db = scene.Db();
+        (await db.CadenceLinkKeys.CountAsync()).Should().Be(1);
+    }
+
     // ---- firing ----
 
     [RequiresDockerFact]
@@ -235,6 +254,23 @@ public sealed class CadenceLinkTests
 
         (await scene.PostCountAsync()).Should().Be(1);
         (await scene.ItemsAsync()).Should().ContainSingle();
+    }
+
+    [RequiresDockerFact]
+    public async Task Firing_Again_StillSaysFired_WhenThePersonaHasBeenArchivedSince()
+    {
+        await using var scene = await SceneAsync();
+        var inject = scene.Inject();
+        (await scene.FireAsync(inject)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await using (var db = scene.Db())
+        {
+            await db.Personas.ExecuteUpdateAsync(set => set.SetProperty(persona => persona.ArchivedAt, DateTimeOffset.UtcNow));
+        }
+
+        (await scene.PushAsync(scene.Inject())).Single().Result.Should().Be(InjectImportRowStatuses.Failed);
+        (await scene.FireAsync(inject)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await scene.PostCountAsync()).Should().Be(1);
     }
 
     [RequiresDockerFact]

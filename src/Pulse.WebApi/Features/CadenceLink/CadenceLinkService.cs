@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.CadenceLink;
 
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
@@ -85,8 +86,11 @@ public sealed class CadenceLinkService
 
     /// <summary>Makes a key. An earlier one stops working.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The key, shown this once, or <c>null</c> when no exercise or staff user is resolved.</returns>
-    public async Task<CadenceLinkKeyDto?> CreateAsync(CancellationToken cancellationToken = default)
+    /// <returns>
+    /// The key, shown this once; a conflict when someone else made or removed one at the same moment; or <c>null</c> when no
+    /// exercise or staff user is resolved.
+    /// </returns>
+    public async Task<CadenceKeyOutcome?> CreateAsync(CancellationToken cancellationToken = default)
     {
         if (await ResolveAsync(cancellationToken) is not { } caller)
         {
@@ -109,8 +113,17 @@ public sealed class CadenceLinkService
         link.LastUsedAt = null;
 
         AddEvent(caller, CreatedEventType, link.Id, JsonSerializer.Serialize(new { replaced }));
-        await _dbContext.SaveChangesAsync(cancellationToken);
-        return new CadenceLinkKeyDto { Key = key };
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception is DbUpdateConcurrencyException || IsUniqueViolation(exception))
+        {
+            // Not retried: that would silently stop the key the other person has just been shown.
+            return new CadenceKeyOutcome(null);
+        }
+
+        return new CadenceKeyOutcome(new CadenceLinkKeyDto { Key = key });
     }
 
     /// <summary>Revokes the key, if there is one.</summary>
@@ -129,11 +142,21 @@ public sealed class CadenceLinkService
         {
             _dbContext.CadenceLinkKeys.Remove(link);
             AddEvent(caller, RevokedEventType, link.Id, "{}");
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Someone else revoked it at the same moment, and recorded it.
+            }
         }
 
         return true;
     }
+
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqlException { Number: 2601 or 2627 };
 
     private async Task<Caller?> ResolveAsync(CancellationToken cancellationToken)
     {
@@ -169,3 +192,7 @@ public sealed class CadenceLinkService
 
     private sealed record Caller(Guid ExerciseId, Guid StaffUserId, ExerciseFacts Facts);
 }
+
+/// <summary>The outcome of making a key.</summary>
+/// <param name="Key">The key, or <c>null</c> when someone else changed the connection at the same moment.</param>
+public sealed record CadenceKeyOutcome(CadenceLinkKeyDto? Key);
