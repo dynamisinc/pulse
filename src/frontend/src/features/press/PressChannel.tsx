@@ -68,8 +68,8 @@ export function PressChannel({ options }: PressChannelProps) {
         <ApprovalsDesk
           // The wire carries the badge in its header and returned releases in its list.
           hidden={onWire || match.kind === 'approvals' || match.kind === 'approvalReview'}
-          // Allow-list: the wire and newsroom lists announce their own arrivals.
-          silent={!['compose', 'approvals', 'approvalReview', 'release'].includes(match.kind)}
+          // Every press page speaks arrivals, in its own region when it has one (`sink`).
+          silent={match.kind === 'unknown'}
           openReleaseId={match.kind === 'compose' ? match.releaseId : null}
           sink={sink}
         />

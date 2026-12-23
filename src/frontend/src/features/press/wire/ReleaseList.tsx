@@ -23,6 +23,7 @@ import {
   type OutletDto,
   type UseContentListOptions,
 } from '@/features/channels'
+import { useDeskArrivals } from '../approval/deskAnnounce'
 import { PressErrorBody } from '../shared/PressStates'
 import styles from '../shared/press.module.css'
 import { ReleaseRow } from './ReleaseRow'
@@ -40,6 +41,14 @@ export interface ReleaseListProps {
 }
 
 const NOUN = { one: 'release', other: 'releases' } as const
+
+/** The list's one polite region; the desk's approval arrivals are spoken in it too (story 10). */
+function ListAnnouncer({ arrivals }: { readonly arrivals: number }) {
+  const [desk, setDesk] = useState('')
+  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
+  useDeskArrivals(text => setDesk(said => (said === text ? `${text}\u00a0` : text)))
+  return <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} extra={desk} />
+}
 
 export function ReleaseList({
   outletSlug, outlets, emptyTitle, emptyText, lead, stream,
@@ -66,7 +75,7 @@ export function ReleaseList({
   const leading = lead?.(new Set(list.items.map(i => i.permalink)))
   return (
     <>
-      <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} />
+      <ListAnnouncer arrivals={arrivals} />
       {heldCount === 0
         ? null
         : (

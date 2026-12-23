@@ -11,9 +11,9 @@
  *  - a polite live region that announces newly arrived requests, coalesced under burst.
  *
  * The first answer is the baseline: what was already waiting is not announced. `hidden` keeps
- * the announcer running on the approval pages, which show the list themselves. `silent` turns
- * it off where the page has its own arrival announcer (story 09's wire and newsroom lists), so
- * only one region speaks.
+ * the announcer running where the strip is not drawn (the wire and the approval pages). A page
+ * with its own polite region passes it as `sink`, so only one region speaks; `silent` turns
+ * the announcer off (not-found).
  *
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
@@ -24,6 +24,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { OutletSkinScope } from '@/features/channels/skin'
+import { WIRE_ROOM_SLUG } from '../contract/vocabulary'
 import { composePath } from '../pages/composePath'
 import { DeskAnnouncer } from './DeskAnnouncer'
 import type { DeskSink } from './deskAnnounce'
@@ -31,7 +32,7 @@ import { ApprovalsBadge } from './ApprovalsBadge'
 import { DESK_POLL_MS, useApprovalInbox, useReturnedReleases } from './useApprovals'
 import styles from './approval.module.css'
 
-const WIRE_ROOM_OUTLET = { slug: 'wire-room', skinKey: 'wire-room', skinOverrides: null } as const
+const WIRE_ROOM_OUTLET = { slug: WIRE_ROOM_SLUG, skinKey: 'wire-room', skinOverrides: null } as const
 
 export interface ApprovalsDeskProps {
   /** Announce only (the approval pages). */

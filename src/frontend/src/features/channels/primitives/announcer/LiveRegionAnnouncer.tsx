@@ -11,6 +11,8 @@
  *  - Always `aria-live="polite"`; there is deliberately no assertive mode. Emergency
  *    alerts are NOT announced here: the shell's alert bar owns that (assertive) region.
  *  - Text only and visually hidden, so nothing it says depends on colour.
+ *  - `extra` is a sentence from elsewhere on the page (the press desk's approval arrivals),
+ *    spoken through this region so the page keeps one. It is already rate limited by its source.
  *  - A count that goes DOWN (the page reset its list) is a new baseline, never an
  *    announcement.
  *
@@ -26,15 +28,25 @@ export interface LiveRegionAnnouncerProps {
   readonly arrivals: number
   /** The arriving item's noun. Default "story" / "stories". */
   readonly noun?: { readonly one: string; readonly other: string }
+  /** Another source's sentence; spoken each time the string changes. */
+  readonly extra?: string
 }
 
 const DEFAULT_NOUN = { one: 'story', other: 'stories' } as const
 
-export function LiveRegionAnnouncer({ arrivals, noun = DEFAULT_NOUN }: LiveRegionAnnouncerProps) {
+export function LiveRegionAnnouncer({
+  arrivals, noun = DEFAULT_NOUN, extra = '',
+}: LiveRegionAnnouncerProps) {
   const [message, setMessage] = useState('')
   const baseline = useRef(arrivals)
   const coalescer = useRef<ArrivalCoalescer | null>(null)
   const nounRef = useRef(noun)
+  // Adjust-state-during-render: a new outside sentence replaces what the region says.
+  const [heard, setHeard] = useState(extra)
+  if (extra !== heard) {
+    setHeard(extra)
+    if (extra !== '') setMessage(extra)
+  }
 
   useEffect(() => {
     nounRef.current = noun

@@ -45,12 +45,13 @@ export function ReleaseRow({ item, logo }: ReleaseRowProps) {
   )
 }
 
-export interface ScheduledRowProps {
+/** A row only the author sees: embargoed or returned. */
+export interface HeldRowProps {
   readonly release: ReleaseAuthorDto
   readonly org: ReleaseOrgDto
 }
 
-export function ScheduledRow({ release, org }: ScheduledRowProps) {
+export function ScheduledRow({ release, org }: HeldRowProps) {
   return (
     <article className={`${styles.row} ${styles.heldRow}`} data-testid="scheduled-row">
       <Letterhead name={org.name} logo={org.letterhead.logo} compact />
@@ -75,7 +76,7 @@ export function ScheduledRow({ release, org }: ScheduledRowProps) {
   )
 }
 
-export function ReturnedRow({ release, org }: ScheduledRowProps) {
+export function ReturnedRow({ release, org }: HeldRowProps) {
   return (
     <article className={`${styles.row} ${styles.heldRow}`} data-testid="returned-row">
       <Letterhead name={org.name} logo={org.letterhead.logo} compact />

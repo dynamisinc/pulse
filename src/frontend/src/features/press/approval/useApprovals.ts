@@ -5,7 +5,7 @@
  * inbox and an open review POLL (the fallback path, NFR-003). Every key is scoped by the
  * session's exercise (XC-001); the id is never sent.
  *
- *  - `useApprovalInbox()`      what is routed to me (empty for a non-approver).
+ *  - `useApprovalInbox()`      what is routed to me (empty for a non-approver, who is not polled).
  *  - `useApprovalReview(id)`   one release under review.
  *  - `useReleaseAudit(id)`     the author org's wire record of one release.
  *  - `useReturnedReleases()`   my orgs' releases that were returned (the author's rows).
@@ -52,8 +52,12 @@ export function useApprovalInbox(intervalMs = APPROVAL_POLL_MS) {
   return useQuery({
     queryKey: approvalInboxKey(exerciseId),
     queryFn: ({ signal }) => fetchApprovalInbox(signal),
-    refetchInterval: pollEvery(intervalMs),
+    // Not an approver: stop asking. The next mount or window focus checks again.
+    refetchInterval: query => (
+      query.state.data?.isApprover === false ? false : pollEvery(intervalMs)(query)
+    ),
     refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     retry,
   })
 }

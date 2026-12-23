@@ -151,6 +151,10 @@ async function expectOrdinaryNotFound() {
   expect((await screen.findByTestId('channel-not-found')).outerHTML).toBe(seen)
 }
 
+/** The author's RETURNED list shares the URL: only the scheduled reads count. */
+const isScheduledRead = ([url, config]: readonly unknown[]) => url === '/press/releases'
+  && (config as { params?: { state?: string } } | undefined)?.params?.state === 'scheduled'
+
 const emptyList = { data: [], status: 200, statusText: 'OK', headers: {}, config: {} }
 
 describe('an embargoed permalink', () => {
@@ -185,7 +189,7 @@ describe('an embargoed permalink', () => {
     const get = vi.spyOn(api, 'get')
     const { setHubState } = mountPress('/press/kestrel-county-em/no-such-release')
     const notFound = await screen.findByTestId('channel-not-found')
-    const reads = () => get.mock.calls.filter(c => c[0] === '/press/releases').length
+    const reads = () => get.mock.calls.filter(isScheduledRead).length
     const before = reads()
     setHubState(HubConnectionState.Reconnecting)
     setHubState(HubConnectionState.Connected)
@@ -244,7 +248,7 @@ describe('an embargoed permalink', () => {
     expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
     expect(screen.queryByText(EMBARGO.headline)).toBeNull()
     expect(screen.queryByTestId('scheduled-chip')).toBeNull()
-    expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(false)
+    expect(get.mock.calls.some(isScheduledRead)).toBe(false)
     await expectOrdinaryNotFound()
   })
 
@@ -253,7 +257,7 @@ describe('an embargoed permalink', () => {
     const get = vi.spyOn(api, 'get')
     mountPress(EMBARGO_PATH)
     expect(await screen.findByTestId('channel-not-found')).toBeTruthy()
-    expect(get.mock.calls.some(c => c[0] === '/press/releases')).toBe(true)
+    expect(get.mock.calls.some(isScheduledRead)).toBe(true)
     expect(document.body.textContent).not.toContain(EMBARGO.headline)
     expect(screen.queryByTestId('scheduled-chip')).toBeNull()
     await expectOrdinaryNotFound()

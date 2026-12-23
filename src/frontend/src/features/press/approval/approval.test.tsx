@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
@@ -36,6 +36,7 @@ import { ExerciseEndedProvider } from '@/features/participant-shell/writeGate'
 import { ApprovalReview } from './ApprovalReview'
 import {
   AUTHOR_POLL_MS,
+  DESK_POLL_MS,
   approvalInboxKey,
   approvalReviewKey,
   useApprovalInbox,
@@ -1106,6 +1107,47 @@ describe('after acknowledging (re-review W-001)', () => {
     await act(async () => {})
     expect(document.activeElement).toBe(screen.getByTestId('review-paper'))
     expect(screen.queryByTestId('review-problem')).toBeNull()
+  })
+})
+
+describe('the inbox poll (load)', () => {
+  const inboxReads = (get: MockInstance<typeof api.get>) =>
+    get.mock.calls.filter(call => call[0] === '/press/approvals').length
+  const fakeTimers = () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    })
+    vi.setSystemTime(Date.parse('2031-01-01T00:00:00Z'))
+  }
+  const intervals = (n: number) => act(() => vi.advanceTimersByTimeAsync(DESK_POLL_MS * n))
+
+  it('asks a non-approver once, and again only on window focus', async () => {
+    setApprovalMockViewer({ approver: false })
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountAt('/press/compose')
+    await screen.findByTestId('release-sheet')
+    await intervals(3)
+    expect(inboxReads(get)).toBe(1)
+    await act(async () => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await intervals(3)
+    expect(inboxReads(get)).toBe(2)
+    focusManager.setFocused(undefined)
+  })
+
+  it('keeps polling for an approver', async () => {
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountAt('/press/compose')
+    await screen.findByRole('link', { name: 'Approvals (1)' })
+    const before = inboxReads(get)
+    await intervals(1)
+    await intervals(1)
+    expect(inboxReads(get)).toBeGreaterThanOrEqual(before + 2)
   })
 })
 
