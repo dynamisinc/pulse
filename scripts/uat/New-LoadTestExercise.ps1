@@ -25,7 +25,7 @@
       4. Signs in to the NEW exercise and checks /api/exercise-context on -ExerciseHost now names it (otherwise stops).
       5. As the planner (PULSE_PLANNER_SECRET or a hidden prompt; both routes are planner-only): sets the
          participant-facing name (PUT /api/staff/exercise-settings), which the harness and teardown check, and media
-         marking on (PUT /api/staff/chrome-settings { watermarkEnabled: true }). As the controller: pause tier Freeze then Engine paused (POST
+         marking on (PUT /api/staff/chrome-settings, the whole block with watermarkEnabled: true). As the controller: pause tier Freeze then Engine paused (POST
          /api/steering/pause-tier) — entering Freeze starts the in-memory scenario clock and leaving it unfreezes it,
          which white noise needs (WhiteNoiseService.IsStopped: no noise while the clock is not running).
       6. A generated roster of -Participants participants ("Load participant 001", sign-in ltp001, …) plus -NpcCount
@@ -283,7 +283,11 @@ function Invoke-NewLoadTestExercise {
         }
         # The PUT replaces the whole block; every other field is still unset on an exercise this script made.
         Invoke-Step $load.BaseUrl PUT '/api/staff/exercise-settings' $plannerToken ([ordered]@{ name = $Name; participantName = $Name; timeZone = [string] $settings['timeZone'] }) 'The participant-facing name' | Out-Null
-        Invoke-Step $load.BaseUrl PUT '/api/staff/chrome-settings' $plannerToken ([ordered]@{ watermarkEnabled = $true }) 'Media marking' | Out-Null
+        # The chrome PUT refuses a patch: read the block, change the one field, send it all back.
+        $current = (Invoke-Step $load.BaseUrl GET '/api/staff/chrome-settings' $plannerToken $null 'Reading the chrome settings').Json
+        $chrome = [ordered]@{ chromeEnabled = [bool] $current['chromeEnabled']; watermarkEnabled = $true }
+        foreach ($field in 'topText', 'topFg', 'topBg', 'bottomText', 'bottomFg', 'bottomBg') { $chrome[$field] = $current[$field] }
+        Invoke-Step $load.BaseUrl PUT '/api/staff/chrome-settings' $plannerToken $chrome 'Media marking' | Out-Null
         Write-LoadLine PASS 'Participant-facing name set; media marking (watermark) on.'
         $session = Connect-StaffSession -BaseUrl $load.BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $exerciseId
         $token = $session.Token

@@ -82,7 +82,7 @@ function Get-JoinUrlFiles {
 function Get-UnbindCommands {
     <# The az sequence that removes the host name from the App Service: SNI binding, managed certificate, host name. Printed, never run. #>
     param([Parameter(Mandatory)] [string] $ResourceGroup, [Parameter(Mandatory)] [string] $WebAppName, [Parameter(Mandatory)] [string] $HostName)
-    "`$thumb = az webapp config ssl list --resource-group $ResourceGroup --query `"[?subjectName=='$HostName'].thumbprint | [0]`" -o tsv"
+    "`$thumb = az webapp config ssl show --resource-group $ResourceGroup --certificate-name $HostName --query thumbprint -o tsv"
     "az webapp config ssl unbind --resource-group $ResourceGroup --name $WebAppName --certificate-thumbprint `$thumb"
     "az webapp config ssl delete --resource-group $ResourceGroup --certificate-thumbprint `$thumb"
     "az webapp config hostname delete --resource-group $ResourceGroup --webapp-name $WebAppName --hostname $HostName"

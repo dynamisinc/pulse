@@ -47,6 +47,7 @@ BeforeAll {
         $fake.Routes['load.fake.test GET /health'] = @{ Status = 200; Body = 'Healthy'; Raw = $true }
         $fake.Routes['load.fake.test POST /api/auth/staff/login'] = @{ Status = 200; Body = [ordered]@{ token = $fake.Token; session = [ordered]@{ actingHumanId = 'human-1'; exerciseId = $fake.NewId } } }
         $fake.Routes['load.fake.test POST /api/auth/logout'] = @{ Status = 204; Body = $null }
+        $fake.Routes['load.fake.test GET /api/staff/chrome-settings'] = @{ Status = 200; Body = [ordered]@{ exerciseId = $fake.NewId; chromeEnabled = $true; watermarkEnabled = $false; topText = 'EXERCISE'; topFg = $null; topBg = $null; bottomText = $null; bottomFg = $null; bottomBg = $null } }
         $fake.Routes['load.fake.test PUT /api/staff/chrome-settings'] = @{ Status = 200; Body = [ordered]@{ watermarkEnabled = $true } }
         $fake.Routes['load.fake.test POST /api/steering/pause-tier'] = @{ Status = 200; Body = [ordered]@{ tier = 'engine' } }
         $fake.Routes['load.fake.test GET /api/personas'] = @{ Status = 200; Body = @($npc + $people) }
@@ -79,6 +80,9 @@ BeforeAll {
         }
         if ($u.AbsolutePath -in '/api/staff/exercise-settings', '/api/staff/chrome-settings' -and $m -eq 'PUT' -and -not $h['Authorization'].EndsWith('-planner1')) {
             return [pscustomobject]@{ StatusCode = 403; Content = ''; Headers = @{} } # planner-only (identity-auth-roles/17)
+        }
+        if ($key -eq 'load.fake.test PUT /api/staff/chrome-settings' -and $null -eq ($text | ConvertFrom-Json).chromeEnabled) {
+            return [pscustomobject]@{ StatusCode = 400; Content = '"chromeEnabled is required (send the whole chrome block, not a patch)."'; Headers = @{} }
         }
         if ($key -like 'load.fake.test * /api/staff/exercise-settings') {
             if ($m -eq 'PUT') { $fake.ParticipantName = ($text | ConvertFrom-Json).participantName }
