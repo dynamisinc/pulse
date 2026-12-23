@@ -92,10 +92,14 @@ public sealed class PressPortalRowInvariantTests
             ("the wire", await AllPagesAsync(citizen, "/api/channels/press/content")),
             ("the featured list", await AllPagesAsync(citizen, "/api/channels/press/content?featured=true")),
         };
-        foreach (var org in new[] { world.Org, world.OtherOrg })
+        foreach (var (org, expected) in new[] { (world.Org, new[] { published.Id, headlineOnly.Id, revised.Id }), (world.OtherOrg, new[] { otherPublished.Id }) })
         {
             var slug = await world.NewsroomSlugAsync(org);
-            sources.Add(($"newsroom {slug}", await AllPagesAsync(citizen, $"/api/channels/press/content?outlet={slug}")));
+            var items = await AllPagesAsync(citizen, $"/api/channels/press/content?outlet={slug}");
+
+            // Gate-2 S2: each newsroom lists exactly its own org's live releases.
+            items.Select(Id).Should().BeEquivalentTo(expected, "newsroom {0} lists exactly its org's live published releases", slug);
+            sources.Add(($"newsroom {slug}", items));
         }
 
         sources[0].Items.Select(Id).Should().BeEquivalentTo(orgOf.Keys, "the wire lists exactly the live published releases");

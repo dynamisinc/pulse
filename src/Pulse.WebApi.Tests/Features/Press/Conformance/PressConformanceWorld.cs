@@ -14,6 +14,7 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Tests.Features.Media;
 using Pulse.WebApi.Tests.Helpers;
 
 /// <summary>
@@ -117,9 +118,13 @@ internal sealed class PressConformanceWorld
     /// <summary>Seeds a world.</summary>
     /// <param name="host">The host.</param>
     /// <param name="enabledChannels">The exercise's enabled channels (press on by default).</param>
+    /// <param name="authorHumanId">
+    /// The granted author's acting human, to enroll the SAME human as a PIO in two worlds (Gate-2 W5: a human-keyed lookup
+    /// then finds the other world's rows unless its exercise filter holds). A fresh one by default.
+    /// </param>
     /// <returns>The world.</returns>
     public static async Task<PressConformanceWorld> SeedAsync(
-        PressConformanceHost host, string enabledChannels = "social,news,press,weather,portal")
+        PressConformanceHost host, string enabledChannels = "social,news,press,weather,portal", string? authorHumanId = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         var world = new PressConformanceWorld(host);
@@ -139,7 +144,7 @@ internal sealed class PressConformanceWorld
         world.OrgName = $"Fulton County EM {suffix[..6]}";
         world.OtherOrg = Guid.NewGuid();
         world.OtherOrgName = $"Atlanta Water {suffix[..6]}";
-        world.AuthorHumanId = $"human-author-{suffix}";
+        world.AuthorHumanId = authorHumanId ?? $"human-author-{suffix}";
         world.OtherAuthorHumanId = $"human-other-{suffix}";
         world.UngrantedHumanId = $"human-ungranted-{suffix}";
 
@@ -380,6 +385,57 @@ internal sealed class PressConformanceWorld
             .Where(o => o.ChannelId == ChannelVocabulary.Press && o.PairedPersonaId == orgPersonaId)
             .Select(o => o.Slug)
             .FirstAsync();
+    }
+
+    /// <summary>The stored alt text of every media row attached to a release (unfiltered).</summary>
+    /// <param name="releaseId">The release.</param>
+    /// <returns>The alts.</returns>
+    public async Task<List<string?>> RawMediaAltsAsync(string releaseId)
+    {
+        await using var read = _host.Db();
+        var id = Guid.Parse(releaseId);
+        return await read.ContentItemMedia.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.ContentItemId == id)
+            .Select(m => m.Alt)
+            .ToListAsync();
+    }
+
+    /// <summary>The id of an org's newsroom outlet (unfiltered, so another world's newsroom can be named).</summary>
+    /// <param name="orgPersonaId">The org persona.</param>
+    /// <returns>The outlet id.</returns>
+    public async Task<Guid> NewsroomIdAsync(Guid orgPersonaId)
+    {
+        await using var read = _host.Db();
+        return await read.Outlets.IgnoreQueryFilters().AsNoTracking()
+            .Where(o => o.ExerciseId == ExerciseId && o.ChannelId == ChannelVocabulary.Press && o.PairedPersonaId == orgPersonaId)
+            .Select(o => o.Id)
+            .FirstAsync();
+    }
+
+    /// <summary>Uploads a benign PDF through the press document route as <paramref name="author"/>.</summary>
+    /// <param name="author">The author's client.</param>
+    /// <returns>The media id.</returns>
+    public static Task<string> UploadDocumentAsync(HttpClient author) =>
+        UploadAsync(author, "/api/press/documents", MediaTestFiles.Form(MediaTestFiles.BenignPdf(), "shelters.pdf", "application/pdf"));
+
+    /// <summary>Uploads a JPEG through the shared media route (<c>POST /api/media</c>) as <paramref name="author"/>.</summary>
+    /// <param name="author">The author's client.</param>
+    /// <returns>The media id.</returns>
+    public static Task<string> UploadImageAsync(HttpClient author) =>
+        UploadAsync(author, "/api/media", MediaTestFiles.Form(MediaTestFiles.Jpeg(), "shelter-map.jpg", "image/jpeg"));
+
+    private static async Task<string> UploadAsync(HttpClient author, string route, MultipartFormDataContent form)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+        using (form)
+        using (var upload = await author.PostAsync(new Uri(route, UriKind.Relative), form))
+        {
+            var body = await upload.Content.ReadAsStringAsync();
+            upload.StatusCode.Should().Be(HttpStatusCode.Created, "{0}: {1}", route, body);
+            using var json = JsonDocument.Parse(body);
+            // The document route answers { mediaId }, the shared media route a MediaAssetView { id }.
+            return (json.RootElement.TryGetProperty("mediaId", out var mediaId) ? mediaId : json.RootElement.GetProperty("id")).GetString()!;
+        }
     }
 
     private static async Task<ReleaseAuthorDto> ActionReleaseAsync(HttpResponseMessage response)

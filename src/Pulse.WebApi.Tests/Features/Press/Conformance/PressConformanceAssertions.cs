@@ -27,6 +27,9 @@ internal static class PressConformanceAssertions
         "origin", "actingHumanId", "injectId", "featuredRank", "background", "exerciseId", "publishOptions", "lastError",
         "createdWallClock", "publishedWallClock", "updatedWallClock", "deletedWallClock", "wallClockTime", "emittedAt",
         "createdAt", "updatedAt", "deletedAt", "uploadedByHumanId", "blobName",
+
+        // Gate-2 W2: the tenant and identity keys — no press DTO carries one (checked 12/23).
+        "organizationId", "tenantId", "personId", "staffUserId", "enrollmentId", "principalId",
     };
 
     /// <summary>

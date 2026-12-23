@@ -44,14 +44,18 @@ public sealed class PressIsolationConformanceTests
     /// <summary>The body of <see cref="EveryRegisteredRoute_FromAnotherExercise_IsTheBare404ForIds_AndNamesNothingOfThisExercise"/>, run in-memory here and on real SQL by <see cref="PressConformanceSqlTests"/>.</summary>
     internal static async Task EveryRegisteredRoute_FromAnotherExercise_IsTheBare404ForIds_AndNamesNothingOfThisExerciseCore(PressConformanceHost host)
     {
+        // Gate-2 W5: the SAME human is exercise A's author and exercise B's PIO, so every human-keyed lookup (the org grant,
+        // the author list, the uploader's media) would find exercise A's rows unless its own exercise filter holds.
         var a = await PressConformanceWorld.SeedAsync(host);
-        var b = await PressConformanceWorld.SeedAsync(host);
+        var b = await PressConformanceWorld.SeedAsync(host, authorHumanId: a.AuthorHumanId);
 
         using var authorA = await a.ClientAsync(PressCaller.PioGranted);
+        var documentA = await PressConformanceWorld.UploadDocumentAsync(authorA);
+        var imageA = await PressConformanceWorld.UploadImageAsync(authorA);
         var draft = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A draft marker"));
         var published = await PressConformanceWorld.PublishAsync(authorA, await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A wire marker")));
         var (outletSlug, contentSlug) = Slugs(published);
-        string[] markers = [a.ExerciseId.ToString(), draft.Id, published.Id, a.OrgName, a.Org.ToString(), "Exercise A"];
+        string[] markers = [a.ExerciseId.ToString(), draft.Id, published.Id, a.OrgName, a.Org.ToString(), "Exercise A", documentA, imageA];
 
         var failures = new List<string>();
         foreach (var route in PressRouteRegistry.Routes)
@@ -93,6 +97,66 @@ public sealed class PressIsolationConformanceTests
                 {
                     failures.Add($"{route.Key}: exercise B's own caller was refused ({(int)cross.StatusCode}) — the probe proves nothing");
                 }
+
+                // Gate-2 W5: a listing filtered to exercise A's newsroom (?outlet={A's slug}) answers exactly as an unknown
+                // newsroom does, and names nothing of A.
+                if (route.Target == PressRouteTarget.Listing)
+                {
+                    using var byOutlet = await SendAsync(callerB, route, target with { Query = $"?outlet={outletSlug}" });
+                    var byOutletBody = await byOutlet.Content.ReadAsStringAsync();
+                    using var byUnknown = await SendAsync(callerB, route, target with { Query = "?outlet=no-such-newsroom" });
+                    var byUnknownBody = await byUnknown.Content.ReadAsStringAsync();
+                    if (byOutlet.StatusCode != byUnknown.StatusCode || byOutletBody != byUnknownBody)
+                    {
+                        failures.Add($"{route.Key}?outlet={{A's newsroom}}: answered {(int)byOutlet.StatusCode} '{Trim(byOutletBody)}', unlike an unknown newsroom ({(int)byUnknown.StatusCode} '{Trim(byUnknownBody)}')");
+                    }
+
+                    foreach (var marker in markers.Where(m => byOutletBody.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        failures.Add($"{route.Key}?outlet={{A's newsroom}}: names exercise A's '{marker}'");
+                    }
+                }
+            }
+        }
+
+        // Gate-2 W5: the same human, in exercise B, attaching exercise A's uploads (their OWN uploads, in the other world)
+        // gets the bare 404 an unknown media id gets — the uploader lookup's exercise filter, not the uploader check, refuses.
+        using (var sameHumanB = await b.ClientAsync(PressCaller.PioGranted))
+        {
+            var attempts = new (string What, Func<string, ReleaseWriteRequest> Write)[]
+            {
+                ("documentMediaId", id => b.Write(headline: "Exercise B borrowing a document") with { DocumentMediaId = id }),
+                ("images[].mediaId", id => b.Write(headline: "Exercise B borrowing an image") with { Images = [new ReleaseImageWriteDto { MediaId = id, Alt = "Borrowed" }] }),
+            };
+            foreach (var ((what, write), crossId) in attempts.Zip([documentA, imageA]))
+            {
+                using var cross = await sameHumanB.PostAsJsonAsync("/api/press/releases", write(crossId));
+                var crossBody = await cross.Content.ReadAsStringAsync();
+                using var unknown = await sameHumanB.PostAsJsonAsync("/api/press/releases", write(Guid.NewGuid().ToString()));
+                var unknownBody = await unknown.Content.ReadAsStringAsync();
+                if (cross.StatusCode != HttpStatusCode.NotFound || crossBody.Length != 0 || cross.StatusCode != unknown.StatusCode || crossBody != unknownBody)
+                {
+                    failures.Add($"POST /api/press/releases with exercise A's {what}: answered {(int)cross.StatusCode} '{Trim(crossBody)}' (an unknown id: {(int)unknown.StatusCode}), not the same bare 404");
+                }
+            }
+        }
+
+        // Gate-2 W5: the org-grant lookup itself. Through HTTP a leaked grant is masked downstream (the org list joins
+        // exercise-scoped outlets and personas, and every release read re-filters), so the seam is asserted directly: in
+        // exercise B the same human holds exercise B's grant only.
+        using (var scope = host.Services.CreateScope())
+        {
+            ((Pulse.WebApi.Data.ExerciseContext)scope.ServiceProvider.GetRequiredService<Pulse.WebApi.Data.IExerciseContext>()).CurrentExerciseId = b.ExerciseId;
+            var resolver = scope.ServiceProvider.GetRequiredService<IReleaseOrgResolver>().Should().BeOfType<ReleaseOrgResolver>().Subject;
+            var grants = await resolver.GrantedPersonaIdsAsync(a.AuthorHumanId);
+            if (!grants.SequenceEqual([b.Org]))
+            {
+                failures.Add($"ReleaseOrgResolver.GrantedPersonaIdsAsync in exercise B: [{string.Join(", ", grants)}], not exercise B's org alone (exercise A's org is {a.Org})");
+            }
+
+            if (await resolver.CanReleaseAsync(a.AuthorHumanId, a.Org))
+            {
+                failures.Add("ReleaseOrgResolver.CanReleaseAsync in exercise B: true for exercise A's org");
             }
         }
 
@@ -109,7 +173,9 @@ public sealed class PressIsolationConformanceTests
         (await raw.ContentItems.IgnoreQueryFilters().CountAsync(i => i.ExerciseId == a.ExerciseId))
             .Should().Be(2, "exercise B's create naming exercise A's org persona wrote nothing anywhere in A");
         (await raw.MediaAssets.IgnoreQueryFilters().CountAsync(m => m.ExerciseId == a.ExerciseId))
-            .Should().Be(0, "exercise B's upload was stamped with B's scope");
+            .Should().Be(2, "only exercise A's own two uploads are in A; exercise B's upload was stamped with B's scope");
+        (await raw.ContentItemMedia.IgnoreQueryFilters().CountAsync(m => m.MediaAssetId == Guid.Parse(imageA)))
+            .Should().Be(0, "exercise B attached nothing of exercise A's");
 
         await AuthorRoutesWithEveryOrgGranted_AnotherExercisesReleaseIsStillTheBare404Async(host);
     }
@@ -117,17 +183,24 @@ public sealed class PressIsolationConformanceTests
     /// <summary>
     /// Gate-1 CR-001: the pass above cannot tell the exercise scope from the org grant on the author routes — exercise B's
     /// PIO holds no grant for exercise A's org, so <c>CanReleaseAsync</c> alone already answers 404. This pass runs on a
-    /// sibling host (same provider) whose <see cref="IReleaseOrgResolver"/> grants EVERY org, so the only thing left between
-    /// B's PIO and A's draft is the exercise scope (the global query filter and the services' own exercise check). Every
-    /// author route addressing a release must still be the bare 404, byte-identical to an unknown id.
+    /// sibling host (same provider) whose <see cref="IReleaseOrgResolver"/> grants EVERY org and even LISTS exercise A's org
+    /// to exercise B's PIO, so the only thing left between B's PIO and A's rows is the exercise scope (the global query
+    /// filter and the services' own exercise check). Every participant-facing route addressing a release (Gate-2 S3: the
+    /// approver routes too, as they join) must still be the bare 404, byte-identical to an unknown id, and B's author list
+    /// must name nothing of A (Gate-2 W5).
     /// </summary>
     private static async Task AuthorRoutesWithEveryOrgGranted_AnotherExercisesReleaseIsStillTheBare404Async(PressConformanceHost host)
     {
         using var granted = host.Sibling(GrantAllReleaseOrgResolver.Register);
         var a = await PressConformanceWorld.SeedAsync(granted);
-        var b = await PressConformanceWorld.SeedAsync(granted);
+        var b = await PressConformanceWorld.SeedAsync(granted, authorHumanId: a.AuthorHumanId);
         using var authorA = await a.ClientAsync(PressCaller.PioGranted);
         var draft = await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A granted-pass marker"));
+        var publishedA = await PressConformanceWorld.PublishAsync(authorA, await a.CreateDraftAsync(authorA, a.Write(headline: "Exercise A granted-pass wire")));
+
+        // The grant layer now hands exercise A's org (and its newsroom) to everyone, as a leaky resolver would.
+        var leaked = new ReleaseOrg(a.Org, await a.NewsroomIdAsync(a.Org), a.OrgName, "leaked");
+        granted.Services.GetRequiredService<GrantAllOrgs>().Extra.Add(leaked);
 
         // The grant check really is out of the way: another org's PIO in exercise B reads B's author's draft (a 404 on the
         // real resolver), so a 404 below can only be the exercise scope.
@@ -140,9 +213,29 @@ public sealed class PressIsolationConformanceTests
         }
 
         var failures = new List<string>();
-        foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Author && r.Target == PressRouteTarget.Release))
+
+        // B's author list, even filtered to exercise A's org by id, lists none of A's releases.
+        using (var pioB = await b.ClientAsync(PressCaller.PioGranted))
         {
-            using var pioB = await b.ClientAsync(PressCaller.PioGranted);
+            foreach (var query in new[] { string.Empty, $"?org={a.Org}" })
+            {
+                using var list = await pioB.GetAsync(new Uri($"/api/press/releases{query}", UriKind.Relative));
+                var listBody = await list.Content.ReadAsStringAsync();
+                if (list.StatusCode != HttpStatusCode.OK)
+                {
+                    failures.Add($"GET /api/press/releases{query}: exercise B's author was refused ({(int)list.StatusCode}) — the probe proves nothing");
+                }
+
+                foreach (var marker in new[] { draft.Id, publishedA.Id, "granted-pass" }.Where(m => listBody.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                {
+                    failures.Add($"GET /api/press/releases{query}: with exercise A's org handed out, exercise B's author list names A's '{marker}'");
+                }
+            }
+        }
+
+        foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Target == PressRouteTarget.Release))
+        {
+            using var pioB = await b.ClientAsync(CallerFor(route.Audience));
             using var cross = await SendAsync(pioB, route, new PressProbe(draft.Id, draft.Version, a.Org));
             var crossBody = await cross.Content.ReadAsStringAsync();
             using var unknown = await SendAsync(pioB, route, new PressProbe(Guid.NewGuid().ToString(), draft.Version, a.Org));
@@ -288,25 +381,35 @@ public sealed class PressIsolationConformanceTests
 
 /// <summary>
 /// An <see cref="IReleaseOrgResolver"/> that grants every org persona to every human (Gate-1 CR-001): it takes the org
-/// grant out of the way so an isolation probe can only be refused by the exercise scope. The org LIST still comes from the
-/// real resolver (so a create files under a real newsroom); only <see cref="CanReleaseAsync"/> is opened.
+/// grant out of the way so an isolation probe can only be refused by the exercise scope. The org LIST is the real
+/// resolver's plus whatever the test adds to <see cref="GrantAllOrgs.Extra"/> (Gate-2 W5: another exercise's org, as a
+/// leaky grant layer would hand it out); <see cref="CanReleaseAsync"/> is opened for every org.
 /// </summary>
-internal sealed class GrantAllReleaseOrgResolver(ReleaseOrgResolver inner) : IReleaseOrgResolver
+internal sealed class GrantAllReleaseOrgResolver(ReleaseOrgResolver inner, GrantAllOrgs extra) : IReleaseOrgResolver
 {
     /// <summary>Replaces the registered resolver with this one.</summary>
     /// <param name="services">The host's services.</param>
     public static void Register(IServiceCollection services)
     {
         services.RemoveAll<IReleaseOrgResolver>();
+        services.AddSingleton<GrantAllOrgs>();
         services.AddScoped<ReleaseOrgResolver>();
-        services.AddScoped<IReleaseOrgResolver>(provider => new GrantAllReleaseOrgResolver(provider.GetRequiredService<ReleaseOrgResolver>()));
+        services.AddScoped<IReleaseOrgResolver>(provider => new GrantAllReleaseOrgResolver(
+            provider.GetRequiredService<ReleaseOrgResolver>(), provider.GetRequiredService<GrantAllOrgs>()));
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<ReleaseOrg>> ListOrgsAsync(string humanId, CancellationToken cancellationToken = default) =>
-        inner.ListOrgsAsync(humanId, cancellationToken);
+    public async Task<IReadOnlyList<ReleaseOrg>> ListOrgsAsync(string humanId, CancellationToken cancellationToken = default) =>
+        [.. await inner.ListOrgsAsync(humanId, cancellationToken), .. extra.Extra];
 
     /// <inheritdoc />
     public Task<bool> CanReleaseAsync(string humanId, Guid personaId, CancellationToken cancellationToken = default) =>
         Task.FromResult(personaId != Guid.Empty);
+}
+
+/// <summary>The extra orgs <see cref="GrantAllReleaseOrgResolver"/> lists to every human (a host singleton).</summary>
+internal sealed class GrantAllOrgs
+{
+    /// <summary>The orgs to add to every org list.</summary>
+    public List<ReleaseOrg> Extra { get; } = [];
 }

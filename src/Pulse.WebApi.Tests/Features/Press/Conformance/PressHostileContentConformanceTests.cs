@@ -182,35 +182,50 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         var world = await PressConformanceWorld.SeedAsync(host);
         using var author = await world.ClientAsync(PressCaller.PioGranted);
 
-        // Create with the paste in the body AND in every plain-text field the composer sends.
+        // Create with the paste in the body AND in every plain-text field the composer sends — headline, dateline, contact
+        // and an image's alt text. Gate-2 W4: the autosave and the revise send them hostile again, not just the create.
         var hostileText = "<script>alert('t')</script><img src=x onerror=alert(1)>Fulton";
-        using var created = await author.PostAsJsonAsync("/api/press/releases", world.Write(headline: hostileText + " shelters", bodyHtml: html) with
+        var imageId = await PressConformanceWorld.UploadImageAsync(author);
+        ReleaseWriteRequest Hostile(string headline, string body, int version) => world.Write(headline: hostileText + " " + headline, bodyHtml: body, version: version) with
         {
             Dateline = hostileText + " COUNTY, Ga. —",
             Contact = new ReleaseContactDto { Name = hostileText + " PIO", Title = "<b onclick=x>PIO</b>", Phone = "404-555-0142", Email = "pio@fulton.example" },
-        });
+            Images = [new ReleaseImageWriteDto { MediaId = imageId, Alt = hostileText + " map <a href=\"javascript:alert(4)\">of shelters</a>" }],
+        };
+
+        using var created = await author.PostAsJsonAsync("/api/press/releases", Hostile("shelters", html, version: 0));
         var createdBody = await created.Content.ReadAsStringAsync();
         created.StatusCode.Should().Be(HttpStatusCode.Created, "{0}: a hostile paste is stripped, not refused — {1}", name, createdBody);
         var release = JsonSerializer.Deserialize<ReleaseAuthorDto>(createdBody)!;
         await AssertStrippedAsync(world, release.Id, createdBody, name, "create");
 
         // Autosave the same paste over it.
-        using var saved = await author.PutAsJsonAsync($"/api/press/releases/{release.Id}", world.Write(headline: "Shelters update", bodyHtml: html, version: release.Version));
+        using var saved = await author.PutAsJsonAsync($"/api/press/releases/{release.Id}", Hostile("Shelters update", html, release.Version));
         var savedBody = await saved.Content.ReadAsStringAsync();
         saved.StatusCode.Should().Be(HttpStatusCode.OK, savedBody);
         var current = JsonSerializer.Deserialize<ReleaseAuthorDto>(savedBody)!;
         await AssertStrippedAsync(world, release.Id, savedBody, name, "autosave");
 
-        // Publish, then revise with the paste, then read the release page as a citizen.
+        // Publish, then revise with the paste (and a hostile revision note, Gate-2 W3), then read the release page as a citizen.
         var published = await PressConformanceWorld.PublishAsync(author, current);
         using var revised = await author.PostAsJsonAsync($"/api/press/releases/{release.Id}/revise", new
         {
             kind = "update",
-            fields = world.Write(headline: "Shelters update (revised)", bodyHtml: html + "<p>Revision two.</p>", version: published.Version),
+            note = hostileText + " <a href=\"javascript:alert(5)\" onclick=\"x()\">Adds a shelter</a>.",
+            fields = Hostile("Shelters update (revised)", html + "<p>Revision two.</p>", published.Version),
         });
         var revisedBody = await revised.Content.ReadAsStringAsync();
         revised.StatusCode.Should().Be(HttpStatusCode.OK, revisedBody);
         await AssertStrippedAsync(world, release.Id, revisedBody, name, "revise");
+
+        // The note reached the stored revision log and the author view, stripped.
+        using (var authorView = await author.GetAsync(new Uri($"/api/press/releases/{release.Id}", UriKind.Relative)))
+        {
+            var authorViewBody = await authorView.Content.ReadAsStringAsync();
+            authorView.StatusCode.Should().Be(HttpStatusCode.OK, authorViewBody);
+            JsonBodyOf(authorViewBody).Should().Contain("Adds a shelter", "{0}: the revision note's prose is kept in the author view", name);
+            AssertNoExecutable(authorViewBody, $"{name}: the author view after the revise (revision note)");
+        }
 
         using var citizen = await world.ClientAsync(PressCaller.Citizen);
         var (outlet, slug) = PressIsolationConformanceTests.Slugs(published);
@@ -218,6 +233,8 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         var pageBody = await page.Content.ReadAsStringAsync();
         page.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonBodyOf(pageBody).Should().Contain("Shelters are open", "{0}: the prose survives on the release page", name);
+        JsonBodyOf(pageBody).Should().Contain("Adds a shelter", "{0}: the revision note is on the release page (and scanned)", name);
+        JsonBodyOf(pageBody).Should().Contain("of shelters", "{0}: the image's alt text is on the release page (and scanned)", name);
         AssertNoExecutable(pageBody, $"{name}: the citizen's release page");
 
         // Gate-1 W-003: every other surface that renders the release — the wire and newsroom rows (whose dek is derived
@@ -335,6 +352,14 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         AssertNoExecutable(row.BodyHtml, $"{name} ({step}): the stored body");
         AssertNoExecutable(row.Headline, $"{name} ({step}): the stored headline");
         AssertNoExecutable(row.PayloadJson, $"{name} ({step}): the stored payload (dateline, contact)");
+        row.Dek.Should().NotBeNullOrWhiteSpace("{0} ({1}): the derived dek is stored", name, step);
+        AssertNoExecutable(row.Dek!, $"{name} ({step}): the stored dek");
+        row.Headline.Should().Contain("Fulton", "{0} ({1}): the hostile headline's prose is kept", name, step);
+        row.PayloadJson.Should().Contain("COUNTY, Ga.", "{0} ({1}): the hostile dateline's prose is kept", name, step);
+        var alts = await world.RawMediaAltsAsync(releaseId);
+        alts.Should().ContainSingle("{0} ({1}): the image is attached", name, step)
+            .Which.Should().Contain("of shelters", "{0} ({1}): the alt's prose is kept", name, step);
+        AssertNoExecutable(alts[0]!, $"{name} ({step}): the stored image alt");
         AssertNoExecutable(responseBody, $"{name} ({step}): the author view");
         row.BodyHtml.Should().Contain("Shelters are open", "{0} ({1}): the prose is kept, only the markup is stripped", name, step);
     }

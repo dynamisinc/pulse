@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Contracts;
-using Pulse.WebApi.Tests.Features.Media;
 using static Pulse.WebApi.Tests.Features.Press.Conformance.PressConformanceAssertions;
 
 /// <summary>
@@ -63,19 +62,32 @@ public sealed class PressLeakConformanceTests
         authorJson.Add(("schedule result", await PostAsync(author, $"/api/press/releases/{scheduled.Id}/schedule",
             new { confirmed = true, version = scheduled.Version, scenarioTime = PressConformanceWorld.FarFuture, crossPost = new { text = "Embargoed post" } })));
 
-        var documentId = await UploadAsync(author);
+        // Gate-2 W1: the published and revised releases each carry an image with alt text, so the scan sees a real
+        // ContentMediaDto (a staff field on it — blobName, uploadedByHumanId — would be caught).
+        var documentId = await PressConformanceWorld.UploadDocumentAsync(author);
+        var publishedImage = await PressConformanceWorld.UploadImageAsync(author);
         var published = await CreateAsync(
-            author, world.Write(headline: "Published release") with { DocumentMediaId = documentId }, authorJson);
+            author,
+            world.Write(headline: "Published release") with
+            {
+                DocumentMediaId = documentId,
+                Images = [new ReleaseImageWriteDto { MediaId = publishedImage, Alt = "Map of the three shelters" }],
+            },
+            authorJson);
         authorJson.Add(("publish result", await PostAsync(author, $"/api/press/releases/{published.Id}/publish",
             new { confirmed = true, version = published.Version, crossPost = new { text = "Shelters are open." } })));
 
+        var revisedImage = await PressConformanceWorld.UploadImageAsync(author);
         var revised = await CreateAsync(author, world.Write(headline: "Revised release"), authorJson);
         var revisedPublished = await PressConformanceWorld.PublishAsync(author, revised);
         authorJson.Add(("revise result", await PostAsync(author, $"/api/press/releases/{revised.Id}/revise", new
         {
             kind = ChannelVocabulary.RevisionUpdate,
             note = "Adds a fourth shelter.",
-            fields = world.Write(headline: "Revised release (updated)", version: revisedPublished.Version),
+            fields = world.Write(headline: "Revised release (updated)", version: revisedPublished.Version) with
+            {
+                Images = [new ReleaseImageWriteDto { MediaId = revisedImage, Alt = "The fourth shelter" }],
+            },
         })));
 
         var retracted = await PressConformanceWorld.PublishAsync(author, await CreateAsync(author, world.Write(headline: "Retracted release"), authorJson));
@@ -97,7 +109,10 @@ public sealed class PressLeakConformanceTests
 
         using (var list = await author.GetAsync(new Uri("/api/press/releases", UriKind.Relative)))
         {
-            authorJson.Add(("author list", await list.Content.ReadAsStringAsync()));
+            var listBody = await list.Content.ReadAsStringAsync();
+            list.StatusCode.Should().Be(HttpStatusCode.OK, "the author reads their own list: {0}", listBody);
+            listBody.Should().Contain(draft.Id, "the scanned author list carries the releases");
+            authorJson.Add(("author list", listBody));
         }
 
         // ---- A citizen's reads of every state. ----
@@ -130,6 +145,26 @@ public sealed class PressLeakConformanceTests
 
         participantJson.Select(p => p.Json).Should().Contain(
             json => json.Contains("\"document\"", StringComparison.Ordinal), "the published release's attachment is in the scanned JSON");
+
+        // Gate-2 S1: the listings scanned really carry the live releases.
+        foreach (var listing in new[] { "wire", "newsroom" })
+        {
+            var json = participantJson.Single(p => p.What == listing).Json;
+            json.Should().Contain(published.Id, "the scanned {0} carries the published release", listing);
+            json.Should().Contain(revised.Id, "the scanned {0} carries the revised release", listing);
+        }
+
+        // Gate-2 W1: each live release's page carries a media object, so the scan really reads ContentMediaDto's keys.
+        foreach (var state in new[] { "published", "revised" })
+        {
+            var media = MediaObjectsOf(participantJson.Single(p => p.What == $"permalink ({state})").Json);
+            media.Should().Contain(
+                m => m.GetProperty("kind").GetString() == "image" && m.GetProperty("alt").GetString()!.Length > 0,
+                "the {0} release page carries its image (media[] or hero) for the scan to read", state);
+        }
+
+        authorJson.Where(a => a.What.StartsWith("author GET (published", StringComparison.Ordinal) || a.What.StartsWith("author GET (revised", StringComparison.Ordinal))
+            .Should().OnlyContain(a => MediaObjectsOf(a.Json).Any(), "the author view of a live release carries its image too");
 
         // ---- The scan. ----
         var participantKeys = StaffKeys.Concat(ParticipantOnlyForbiddenKeys).ToList();
@@ -208,13 +243,35 @@ public sealed class PressLeakConformanceTests
         return body;
     }
 
-    private static async Task<string> UploadAsync(HttpClient author)
+    /// <summary>Every media object (an object with a string <c>kind</c> and a <c>url</c>) anywhere in <paramref name="json"/>.</summary>
+    private static List<JsonElement> MediaObjectsOf(string json)
     {
-        using var upload = await author.PostAsync(
-            new Uri("/api/press/documents", UriKind.Relative), MediaTestFiles.Form(MediaTestFiles.BenignPdf(), "shelters.pdf", "application/pdf"));
-        var body = await upload.Content.ReadAsStringAsync();
-        upload.StatusCode.Should().Be(HttpStatusCode.Created, body);
-        using var json = JsonDocument.Parse(body);
-        return json.RootElement.GetProperty("mediaId").GetString()!;
+        var found = new List<JsonElement>();
+        using var document = JsonDocument.Parse(json);
+        Walk(document.RootElement);
+        return found;
+
+        void Walk(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                if (element.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && element.TryGetProperty("url", out _))
+                {
+                    found.Add(element.Clone());
+                }
+
+                foreach (var property in element.EnumerateObject())
+                {
+                    Walk(property.Value);
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray())
+                {
+                    Walk(item);
+                }
+            }
+        }
     }
 }

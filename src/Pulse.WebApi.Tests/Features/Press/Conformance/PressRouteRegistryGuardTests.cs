@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
@@ -26,7 +27,7 @@ public sealed class PressRouteRegistryGuardTests
         var registered = PressRouteRegistry.Routes.Select(r => r.Key).ToList();
 
         registered.Should().OnlyHaveUniqueItems("one line per route");
-        mapped.Where(key => PressRouteRegistry.Prefixes.Any(prefix => (Path(key) + "/").StartsWith(prefix, StringComparison.Ordinal)))
+        mapped.Where(UnderAPrefix)
             .Where(key => !registered.Contains(key))
             .Should().BeEmpty(
                 "every /api/press/* and /api/channels/press/* route must be registered in PressRouteRegistry.Routes (one line) so the isolation, "
@@ -38,8 +39,11 @@ public sealed class PressRouteRegistryGuardTests
     public void NoPressRoute_TakesAnExerciseId_InItsPathQueryOrBody()
     {
         using var host = new PressConformanceHost();
+        // Every endpoint under the press prefixes plus every registered one (the link card), registered or not.
         var registered = PressRouteRegistry.Routes.Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
-        var endpoints = host.RouteEndpoints().Where(e => KeysOf(e).Any(registered.Contains)).ToList();
+        var endpoints = host.RouteEndpoints()
+            .Where(e => KeysOf(e).Any(key => registered.Contains(key) || UnderAPrefix(key)))
+            .ToList();
         endpoints.Should().NotBeEmpty();
 
         foreach (var endpoint in endpoints)
@@ -53,6 +57,13 @@ public sealed class PressRouteRegistryGuardTests
             foreach (var parameter in handler!.GetParameters().Where(p => !IsService(p)))
             {
                 parameter.Name.Should().NotContainEquivalentOf("exercise", "{0}: no exercise id in a query or route parameter", name);
+
+                // Gate-2 W6: the BOUND name, which [FromQuery(Name = "exerciseId")] (or route/header) sets apart from the
+                // CLR name. A raw HttpContext.Request.Query read inside a handler is beyond reflection: that is this
+                // guard's limit, and the isolation suite's hostile ?exerciseId= probe is its behavioral backstop.
+                BoundNamesOf(parameter).Should().NotContain(
+                    bound => bound.Contains("exercise", StringComparison.OrdinalIgnoreCase),
+                    "{0}: no parameter may bind an exercise id from the query, route or a header", name);
                 ExerciseMembersOf(parameter.ParameterType, depth: 0).Should().BeEmpty(
                     "{0}: no request body type may carry an exercise id (a client exerciseId is the COR-001 leak vector)", name);
             }
@@ -74,11 +85,19 @@ public sealed class PressRouteRegistryGuardTests
     internal static IEnumerable<string> KeysOf(RouteEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
+        // A group-mapped root (MapGroup("/x").MapGet("")) keeps a trailing slash in RawText; the key drops it.
+        var path = $"/{endpoint.RoutePattern.RawText!.Trim('/')}";
         var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [];
+        if (methods.Count == 0)
+        {
+            // Gate-2 W6: a verb-less Map() answers every method; it gets an ANY key so the guard still sees it.
+            yield return $"ANY {path}";
+            yield break;
+        }
+
         foreach (var method in methods)
         {
-            // A group-mapped root (MapGroup("/x").MapGet("")) keeps a trailing slash in RawText; the key drops it.
-            yield return $"{method} /{endpoint.RoutePattern.RawText!.Trim('/')}";
+            yield return $"{method} {path}";
         }
     }
 
@@ -88,6 +107,19 @@ public sealed class PressRouteRegistryGuardTests
         || parameter.GetCustomAttribute<Microsoft.AspNetCore.Mvc.FromServicesAttribute>() is not null
         || typeof(HttpContext).IsAssignableFrom(parameter.ParameterType)
         || parameter.ParameterType == typeof(CancellationToken);
+
+    private static bool UnderAPrefix(string key) =>
+        PressRouteRegistry.Prefixes.Any(prefix => (Path(key) + "/").StartsWith(prefix, StringComparison.Ordinal));
+
+    /// <summary>The names a parameter (or an [AsParameters] property) binds from the query, the route or a header.</summary>
+    private static IEnumerable<string> BoundNamesOf(ICustomAttributeProvider member) =>
+        member.GetCustomAttributes(inherit: true).SelectMany(attribute => attribute switch
+        {
+            IFromQueryMetadata query => [query.Name],
+            IFromRouteMetadata route => [route.Name],
+            IFromHeaderMetadata header => [header.Name],
+            _ => Array.Empty<string?>(),
+        }).OfType<string>();
 
     private static string Path(string key) => key[(key.IndexOf(' ', StringComparison.Ordinal) + 1)..];
 
@@ -121,7 +153,8 @@ public sealed class PressRouteRegistryGuardTests
         {
             var json = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
             if (property.Name.Contains("exercise", StringComparison.OrdinalIgnoreCase)
-                || json.Contains("exercise", StringComparison.OrdinalIgnoreCase))
+                || json.Contains("exercise", StringComparison.OrdinalIgnoreCase)
+                || BoundNamesOf(property).Any(bound => bound.Contains("exercise", StringComparison.OrdinalIgnoreCase)))
             {
                 yield return $"{type.Name}.{property.Name}";
             }
