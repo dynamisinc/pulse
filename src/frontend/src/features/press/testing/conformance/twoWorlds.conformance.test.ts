@@ -66,6 +66,26 @@ describe('the rules catch what they claim to', () => {
     expect(findImports(from(staff, specifier), staffBannedImports('press'))).toHaveLength(1)
   })
 
+  // Quotes are added at run time: `staffShell/twoWorldsSeparation.test.ts` reads this file's
+  // text too, and would take a literal offender written here for a real import.
+  const q = String.fromCharCode(39)
+  const tick = String.fromCharCode(96)
+
+  it.each([
+    ['a template-literal dynamic import', `import(${tick}@/theme/styledComponents${tick})`],
+    ['a glob', `import.meta.glob(${q}@/theme/**/*.ts${q})`],
+    ['a later glob array entry', `import.meta.glob([${q}./a.ts${q}, ${q}../../../theme/*.ts${q}])`],
+    ['a root-absolute glob', `import.meta.glob<string>(${q}/src/theme/*.ts${q}, { eager: true })`],
+    ['a root-absolute import', `import x from ${q}/src/theme/cobraTheme${q}`],
+  ])('participant code is caught through %s', (_name, source) => {
+    expect(findImports({ [participant]: source }, PARTICIPANT_BANNED_IMPORTS)).toHaveLength(1)
+  })
+
+  it('a glob exclusion is not an import', () => {
+    const source = "import.meta.glob(['./**/*.ts', '!./staff/**'])"
+    expect(findImports({ [participant]: source }, PARTICIPANT_BANNED_IMPORTS)).toEqual([])
+  })
+
   it('a staff editor may read the press contract', () => {
     for (const spec of ['@/features/press/contract', '../../../../press/contract/vocabulary']) {
       expect(findImports(from(staff, spec), staffBannedImports('press'))).toEqual([])

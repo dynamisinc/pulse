@@ -8,13 +8,20 @@
 
 export const PHONE_WIDTH_PX = 360
 
-/** The stylesheet without comments and without `@media (min-width: ...)` blocks (wider only). */
+const px = (value: string, unit: string): number =>
+  Number(value) * (unit === 'px' ? 1 : unit === 'ch' ? 8 : 16)
+
+/**
+ * The stylesheet without comments and without the `@media` blocks that start above 360px
+ * (`min-width` greater than the phone width). Every other block applies on a phone.
+ */
 export function phoneCss(css: string): string {
   const text = css.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
   let out = ''
   let at = 0
-  for (const match of text.matchAll(/@media[^{]*min-width[^{]*\{/g)) {
-    if (match.index < at) continue
+  const wider = /@media[^{]*min-width:\s*(\d*\.?\d+)(px|rem|em)[^{]*\{/g
+  for (const match of text.matchAll(wider)) {
+    if (match.index < at || px(match[1] ?? '0', match[2] ?? 'px') <= PHONE_WIDTH_PX) continue
     out += text.slice(at, match.index)
     let depth = 1
     let end = match.index + match[0].length
@@ -28,27 +35,39 @@ export function phoneCss(css: string): string {
   return out + text.slice(at)
 }
 
-const px = (value: string, unit: string): number =>
-  Number(value) * (unit === 'px' ? 1 : 16)
-
 /**
  * Phone-width declarations that force more than 360px: a literal `width` / `min-width` /
- * `flex-basis`, or fixed grid tracks that add up to more. `max-width` is fine.
+ * `inline-size` / `min-inline-size` / `flex-basis`, or fixed grid tracks (`repeat(n, ...)`
+ * expanded) that add up to more. `max-width` is fine. `ch` counts as about 8px.
  */
 export function wideFixedWidths(css: string): string[] {
   const found: string[] = []
   const rules = phoneCss(css)
   for (const match of rules.matchAll(
-    /(?<![-\w])(width|min-width|flex-basis):\s*(\d*\.?\d+)(px|rem|em)\b/g,
+    // eslint-disable-next-line @stylistic/max-len
+    /(?<![-\w])(width|min-width|inline-size|min-inline-size|flex-basis):\s*(\d*\.?\d+)(px|rem|em|ch)\b/g,
   )) {
     if (px(match[2] ?? '0', match[3] ?? 'px') > PHONE_WIDTH_PX) found.push(match[0])
   }
   for (const match of rules.matchAll(/(?<![-\w])grid-template-columns:\s*([^;}]+)/g)) {
     // `minmax(0, 740px)` can shrink to nothing, so it counts as nothing.
-    const tracks = (match[1] ?? '').replace(/minmax\(\s*0[^)]*\)/g, '')
-    const total = Array.from(tracks.matchAll(/(\d*\.?\d+)(px|rem|em)\b/g))
+    const tracks = (match[1] ?? '')
+      .replace(
+        /repeat\(\s*(\d+)\s*,((?:[^()]|\([^()]*\))*)\)/g,
+        (_all, count: string, track: string) => `${track} `.repeat(Number(count)),
+      )
+      .replace(/minmax\(\s*0[^)]*\)/g, '')
+    const total = Array.from(tracks.matchAll(/(\d*\.?\d+)(px|rem|em|ch)\b/g))
       .reduce((sum, t) => sum + px(t[1] ?? '0', t[2] ?? 'px'), 0)
     if (total > PHONE_WIDTH_PX) found.push(match[0])
   }
   return found
+}
+
+/** The phone-width declarations of every rule whose selector list names exactly `selector`. */
+export function declarationsFor(css: string, selector: string): string {
+  return Array.from(phoneCss(css).matchAll(/([^{}]+)\{([^{}]*)\}/g))
+    .filter(rule => (rule[1] ?? '').split(',').some(part => part.trim() === selector))
+    .map(rule => rule[2] ?? '')
+    .join('\n')
 }

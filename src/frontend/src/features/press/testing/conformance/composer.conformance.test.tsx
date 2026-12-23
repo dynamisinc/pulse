@@ -4,7 +4,7 @@
  * The scenario clock is pinned (10:05 AM CST) and the WALL clock is faked somewhere else
  * entirely, so a wall-clock stamp cannot pass for a scenario one.
  *
- * ADDING A COMPOSER STATE (story 10 returned / pending, 11 revise): one entry in
+ * ADDING A COMPOSER STATE (story 10 returned banner, 11 revise): one entry in
  * `COMPOSER_SURFACES`; it gets the axe, timestamp and chip checks.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,15 +13,29 @@ import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
-import { MOCK_KESTREL_ORG, MOCK_PUBLISHED_RELEASE_AUTHOR } from '../../mocks'
+import {
+  MOCK_HARBOR_ORG,
+  MOCK_KESTREL_ORG,
+  MOCK_PENDING_RELEASE_AUTHOR,
+  MOCK_PUBLISHED_RELEASE_AUTHOR,
+  MOCK_RETURNED_RELEASE_AUTHOR,
+} from '../../mocks'
 import { PublishPanel } from '../../composer/publish/PublishPanel'
 import { ReleaseComposer, type ReleaseComposerProps } from '../../composer/sheet/ReleaseComposer'
 import {
   installComposerHarness,
   renderWithProviders,
 } from '../../composer/sheet/testing/composerTestUtils'
+import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import { iconAndText, tabTo } from './a11y'
 import { timestampsIn } from './timestamps'
+
+describe('the runner zone', () => {
+  it('differs from the exercise zone (America/Chicago)', () => {
+    expect(new Date(Date.parse('2026-12-02T16:05:00Z')).getTimezoneOffset())
+      .toBe(RUNNER_OFFSET_MINUTES)
+  })
+})
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
@@ -158,6 +172,26 @@ const COMPOSER_SURFACES: readonly Surface[] = [
       screen.getByRole('heading', { name: 'Released to the wire' }),
       screen.getByTestId('locked-note'),
     ],
+  },
+  {
+    name: 'pending approval',
+    arrange: async () => mount({
+      orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_PENDING_RELEASE_AUTHOR,
+    }),
+    timestamps: TODAY,
+    chips: () => [
+      screen.getByRole('heading', { name: 'Pending approval' }),
+      screen.getByTestId('locked-note'),
+    ],
+  },
+  {
+    // The approver's note banner is story 10's slot: this is the sheet as it reopens.
+    name: 'returned by an approver',
+    arrange: async () => mount({
+      orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_RETURNED_RELEASE_AUTHOR,
+    }),
+    timestamps: TODAY,
+    chips: () => [autosaveChip()],
   },
   {
     name: 'reopened published release',

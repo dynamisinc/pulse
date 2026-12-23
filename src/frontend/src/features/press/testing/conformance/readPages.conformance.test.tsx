@@ -16,8 +16,16 @@ import {
 } from '../../mocks'
 import { MOCK_HARBOR_RELEASE_CONTENT } from '../../mocks/publicFixtures'
 import { installReadHarness, mountPress, summaryFrame } from '../readHarness'
+import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import { iconAndText } from './a11y'
 import { timestampsIn } from './timestamps'
+
+describe('the runner zone', () => {
+  it('differs from the exercise zone (America/Chicago)', () => {
+    expect(new Date(Date.parse('2026-12-02T16:05:00Z')).getTimezoneOffset())
+      .toBe(RUNNER_OFFSET_MINUTES)
+  })
+})
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
@@ -42,7 +50,8 @@ interface Surface {
   readonly ready: () => Promise<unknown>
   /** EVERY time-like string on the page, all scenario time. */
   readonly timestamps: readonly string[]
-  readonly chips: () => readonly Element[]
+  /** State chips on the page; omitted where there are none. */
+  readonly chips?: () => readonly Element[]
 }
 
 /** Dec 2, 2:25 PM CST: the dateline's text and its `datetime`. */
@@ -72,14 +81,12 @@ const READ_SURFACES: readonly Surface[] = [
     path: `/press/${MOCK_HARBOR_RELEASE_CONTENT.outlet.slug}`,
     ready: () => screen.findAllByTestId('release-row'),
     timestamps: HARBOR_PUBLISHED,
-    chips: () => [],
   },
   {
     name: 'release page',
     path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
     ready: () => screen.findByTestId('release-paper'),
     timestamps: KESTREL_PUBLISHED,
-    chips: () => [],
   },
   {
     name: 'release page with an update marker',
@@ -105,7 +112,7 @@ const READ_SURFACES: readonly Surface[] = [
   },
 ]
 
-describe.each(READ_SURFACES)('$name', ({ path, ready, timestamps, chips }) => {
+describe.each(READ_SURFACES)('$name', ({ path, ready, timestamps }) => {
   async function arrange() {
     mountPress(path)
     await ready()
@@ -120,12 +127,20 @@ describe.each(READ_SURFACES)('$name', ({ path, ready, timestamps, chips }) => {
     await arrange()
     expect(timestampsIn(document.body)).toEqual([...new Set(timestamps)].sort())
   })
-
-  it('marks state with an icon and words, never colour alone', async () => {
-    await arrange()
-    for (const chip of chips()) expect(iconAndText(chip)).toEqual({ icon: true, text: true })
-  })
 })
+
+describe.each(READ_SURFACES.filter(surface => surface.chips !== undefined))(
+  '$name: state chips',
+  ({ path, ready, chips }) => {
+    it('marks state with an icon and words, never colour alone', async () => {
+      mountPress(path)
+      await ready()
+      const found = chips?.() ?? []
+      expect(found.length).toBeGreaterThan(0)
+      for (const chip of found) expect(iconAndText(chip)).toEqual({ icon: true, text: true })
+    })
+  },
+)
 
 describe('live regions (NFR-001)', () => {
   it('the wire announces an arrival politely', async () => {

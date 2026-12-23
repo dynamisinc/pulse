@@ -34,8 +34,9 @@ export const FORBIDDEN_SPECIFIER_PATTERNS: RegExp[] = [
 
 /**
  * Extract every static `import ... from '<specifier>'`, SIDE-EFFECT-only
- * `import '<specifier>'`, dynamic `import('<specifier>')`, and
- * `require('<specifier>')` module specifier from a source file's text.
+ * `import '<specifier>'`, dynamic `import('<specifier>')` (quoted, or a template literal with no
+ * interpolation), `require('<specifier>')` and `import.meta.glob(...)` module specifier from a
+ * source file's text. A glob yields each of its patterns except the `!` exclusions.
  * Deliberately specifier-only (not a full parse) so it never matches prose in
  * comments that merely *mentions* "COBRA"/"theme" (see e.g. `ShellLayout.tsx`'s
  * own header comment) without an actual import.
@@ -49,6 +50,7 @@ export function extractImportSpecifiers(source: string): string[] {
     /import\s+['"]([^'"]+)['"]/g,
     /import\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
     /require\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /import\s*\(\s*`([^`$]+)`\s*\)/g,
     // Re-exports pull the module in just the same: `export { X } from '...'`,
     // `export * from '...'`, `export * as ns from '...'`, `export type { T } from '...'`.
     /export\s*(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s*from\s*['"]([^'"]+)['"]/g,
@@ -58,6 +60,15 @@ export function extractImportSpecifiers(source: string): string[] {
     for (const match of source.matchAll(pattern)) {
       const specifier = match[1]
       if (specifier !== undefined) specifiers.push(specifier)
+    }
+  }
+
+  // `import.meta.glob` pulls modules in too: one pattern, or an array of them.
+  const globs = /import\.meta\.glob(?:<[^()]*>)?\(\s*(\[[^\]]*\]|'[^']*'|"[^"]*")/g
+  for (const call of source.matchAll(globs)) {
+    for (const literal of (call[1] ?? '').matchAll(/['"]([^'"]+)['"]/g)) {
+      const specifier = literal[1]
+      if (specifier !== undefined && !specifier.startsWith('!')) specifiers.push(specifier)
     }
   }
 

@@ -84,18 +84,27 @@ const BANNED_ELEMENTS =
   'script,iframe,frame,object,embed,style,link,meta,base,form,svg,math,noscript,template'
 const URL_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'xlink:href', 'data', 'poster']
 
+export interface DetectorOptions {
+  /** No SVG at all, not even the app's icons: for author content (body, editor, saved HTML). */
+  readonly strict?: boolean
+  /** Permits the app's OWN images (a letterhead logo). Their attributes are still checked. */
+  readonly allowImage?: (image: Element) => boolean
+}
+
 /**
  * Everything under `root` that could execute or load. `<img>` is banned too (body images are
  * media records, never body markup), except ProseMirror's own cursor separator.
  */
-export function executableContent(root: Element): string[] {
+export function executableContent(root: Element, options: DetectorOptions = {}): string[] {
   const found: string[] = []
   for (const element of [root, ...root.querySelectorAll('*')]) {
     const tag = element.tagName.toLowerCase()
-    // The app's own decorative FontAwesome icons are the one permitted SVG.
-    const ownIcon = element.matches('svg.svg-inline--fa[aria-hidden="true"]')
+    // Outside author content the app's own decorative FontAwesome icons are permitted.
+    const ownIcon = options.strict !== true
+      && element.closest('svg.svg-inline--fa[aria-hidden="true"]') !== null
     if (element !== root && !ownIcon && element.matches(BANNED_ELEMENTS)) found.push(`<${tag}>`)
-    if (tag === 'img' && !element.classList.contains('ProseMirror-separator')) found.push('<img>')
+    if (tag === 'img' && !element.classList.contains('ProseMirror-separator')
+      && options.allowImage?.(element) !== true) found.push('<img>')
     for (const { name, value } of Array.from(element.attributes)) {
       if (name.startsWith('on') || name === 'srcdoc') found.push(`${tag}[${name}]`)
       // eslint-disable-next-line no-control-regex
@@ -113,5 +122,6 @@ export function executableContent(root: Element): string[] {
 
 /** The same, for an HTML string as sent on the wire (parsed inertly). */
 export function executableMarkup(html: string): string[] {
-  return executableContent(new DOMParser().parseFromString(html, 'text/html').body)
+  const body = new DOMParser().parseFromString(html, 'text/html').body
+  return executableContent(body, { strict: true })
 }

@@ -4,11 +4,11 @@
  *  - Mobile: phone-width CSS keeps `min-width: 0` / `overflow-wrap` and forces nothing over
  *    360px. jsdom cannot measure layout: the real 360px check is a BROWSER check.
  *  - Hostile content (NFR-004): no raw-HTML sink; the body renders through `SanitizedBody`.
- * New files are picked up by the globs; a new surface stylesheet joins `WRAPPING_MODULES`.
+ * New files are picked up by the globs; a new surface stylesheet joins `LAYOUT_WRAPPING`.
  */
 import { describe, expect, it } from 'vitest'
 import { readSrcFile } from '@/test/readSource'
-import { phoneCss, wideFixedWidths } from './cssRules'
+import { declarationsFor, wideFixedWidths } from './cssRules'
 import {
   findHtmlSinks,
   findWallClockReads,
@@ -29,11 +29,23 @@ const WALL_CLOCK_ALLOWED: readonly WallClockAllowance[] = []
 const STYLESHEETS = Object.keys(import.meta.glob('/src/features/press/**/*.css'))
   .map(file => file.replace(/^\/src\//, ''))
 
+const SHEET = 'features/press/composer/sheet/sheet.module.css'
+const PUBLISH = 'features/press/composer/publish/publish.module.css'
+const PAGES = 'features/press/shared/press.module.css'
+
 /** The modules that lay out the composer, the confirm sheet and the read pages. */
-const WRAPPING_MODULES = [
-  'features/press/composer/sheet/sheet.module.css',
-  'features/press/composer/publish/publish.module.css',
-  'features/press/shared/press.module.css',
+const WRAPPING_MODULES = [SHEET, PUBLISH, PAGES]
+
+/** What keeps each LAYOUT element from widening the page. */
+const LAYOUT_WRAPPING: ReadonlyArray<readonly [string, string, string]> = [
+  [SHEET, '.ground', 'overflow-wrap: anywhere'],
+  [SHEET, '.layout', 'grid-template-columns: minmax(0, 1fr)'],
+  [SHEET, '.sheetColumn', 'min-width: 0'],
+  [PUBLISH, '.panel', 'min-width: 0'],
+  [PUBLISH, '.panel', 'overflow-wrap: anywhere'],
+  [PAGES, '.ground', 'overflow-wrap: anywhere'],
+  [PAGES, '.column', 'min-width: 0'],
+  [PAGES, '.paper', 'min-width: 0'],
 ]
 
 describe('scenario time tripwire (COR-053)', () => {
@@ -44,12 +56,38 @@ describe('scenario time tripwire (COR-053)', () => {
     'const s = Date()',
     'at.toLocaleTimeString()',
     'at.toLocaleDateString("en-US")',
+    "new Intl.DateTimeFormat('en-US', { hour: 'numeric' }).format(at)",
+    'Intl.DateTimeFormat().format(at)',
+    'at.getHours()',
+    'at.getMinutes()',
+    'at.getDate()',
+    'at.getDay()',
+    'at.getMonth()',
+    'at.getFullYear()',
+    'at.toDateString()',
+    'at.toTimeString()',
   ])('catches %s', line => {
     expect(findWallClockReads({ '/src/a.ts': line })).toHaveLength(1)
   })
 
   it('leaves a given instant and a comment alone', () => {
     const source = 'const d = new Date(iso) // Date.now() is banned\n/* new Date() */'
+    expect(findWallClockReads({ '/src/a.ts': source })).toEqual([])
+  })
+
+  it('does not take comment markers inside a string for a comment', () => {
+    const source = "const g = 'a/**/*.ts'; const u = 'x //y'; Date.now() /* end */"
+    expect(findWallClockReads({ '/src/a.ts': source })).toEqual(['/src/a.ts: wall-clock-now'])
+  })
+
+  it('is not thrown off by a quote or backtick inside a regex literal', () => {
+    const source = 'const q = /[\'"`]/g\n/* Date.now() */\nat.getHours()'
+    expect(findWallClockReads({ '/src/a.ts': source })).toEqual(['/src/a.ts: local-getter'])
+  })
+
+  it('accepts a zoned formatter and the UTC getters', () => {
+    const source = "new Intl.DateTimeFormat('en-US', { timeZone: zoneOf(x), hour: 'numeric' })\n"
+      + 'at.getUTCHours(); at.getTime()'
     expect(findWallClockReads({ '/src/a.ts': source })).toEqual([])
   })
 
@@ -73,6 +111,10 @@ describe('no raw-HTML sink (NFR-004)', () => {
   it('catches a sink and leaves a read alone', () => {
     expect(findHtmlSinks({ a: 'el.innerHTML = x' })).toEqual(['a'])
     expect(findHtmlSinks({ a: '<div dangerouslySetInnerHTML={x} />' })).toEqual(['a'])
+    for (const sink of ["el['innerHTML'] = x", 'Object.assign(el, { innerHTML: x })',
+      'el.setHTMLUnsafe(x)']) {
+      expect(findHtmlSinks({ a: sink }), sink).toEqual(['a'])
+    }
     expect(findHtmlSinks({ a: 'return doc.body.innerHTML; if (el.innerHTML === "") {}' }))
       .toEqual([])
   })
@@ -100,6 +142,13 @@ describe('phone layout, from the CSS (the real 360px check is a browser check)',
     expect(wideFixedWidths('.a { max-width: 760px; width: 100% }')).toEqual([])
     expect(wideFixedWidths('@media (min-width: 960px) {\n .a { width: 700px }\n}')).toEqual([])
     expect(wideFixedWidths('@media (pointer: coarse) {\n .a { width: 700px }\n}')).toHaveLength(1)
+    expect(wideFixedWidths('@media (min-width: 320px) {\n .a { width: 700px }\n}')).toHaveLength(1)
+    expect(wideFixedWidths('.a { grid-template-columns: repeat(3, 130px) }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { grid-template-columns: repeat(3, minmax(0, 1fr)) }')).toEqual([])
+    expect(wideFixedWidths('.a { width: 46ch }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { inline-size: 400px }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { min-inline-size: 400px }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { max-inline-size: 400px }')).toEqual([])
   })
 
   it('finds every press stylesheet', () => {
@@ -113,9 +162,14 @@ describe('phone layout, from the CSS (the real 360px check is a browser check)',
     expect(wideFixedWidths(css)).toEqual([])
   })
 
-  it.each(WRAPPING_MODULES)('%s keeps min-width: 0 and overflow-wrap on a phone', file => {
-    const css = phoneCss(readSrcFile(file))
-    expect(css).toMatch(/min-width:\s*0\s*;/)
-    expect(css).toMatch(/overflow-wrap:\s*anywhere/)
+  it('reads the declarations of exactly one selector', () => {
+    const css = '.a,\n.b { min-width: 0; }\n.a-b { color: red; }\n@media (min-width: 960px) {\n'
+      + ' .a { width: 1px; }\n}'
+    expect(declarationsFor(css, '.a').trim()).toBe('min-width: 0;')
+    expect(declarationsFor(css, '.c')).toBe('')
+  })
+
+  it.each(LAYOUT_WRAPPING)('%s %s keeps %s on a phone', (file, selector, declaration) => {
+    expect(declarationsFor(readSrcFile(file), selector)).toContain(declaration)
   })
 })

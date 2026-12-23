@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { InternalAxiosRequestConfig } from 'axios'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import {
@@ -21,6 +22,7 @@ import { PublishPanel } from '../../composer/publish/PublishPanel'
 import { ReleaseComposer } from '../../composer/sheet/ReleaseComposer'
 import { renderWithProviders } from '../../composer/sheet/testing/composerTestUtils'
 import { installReadHarness, mountPress } from '../readHarness'
+import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import {
   HOSTILE_PASTE,
   PWNED,
@@ -29,6 +31,13 @@ import {
   executableMarkup,
   pasteHtml,
 } from './hostilePaste'
+
+describe('the runner zone', () => {
+  it('differs from the exercise zone (America/Chicago)', () => {
+    expect(new Date(Date.parse('2026-12-02T16:05:00Z')).getTimezoneOffset())
+      .toBe(RUNNER_OFFSET_MINUTES)
+  })
+})
 
 vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
@@ -43,6 +52,11 @@ installReadHarness()
 
 const pwned = () => (window as unknown as Record<string, unknown>)[PWNED]
 const EVERYTHING = HOSTILE_PASTE.map(([, html]) => html).join('')
+
+/** The letterhead logo is an app image from a media record, the one permitted `<img>`. */
+const ownLogo = (image: Element) => (image.getAttribute('src') ?? '').startsWith('/media/')
+const onPage = (root: Element) => executableContent(root, { allowImage: ownLogo })
+const authored = (root: Element) => executableContent(root, { strict: true })
 
 function mountComposer() {
   renderWithProviders(
@@ -73,6 +87,16 @@ describe('the detector (non-vacuity)', () => {
     )).toEqual(['<script>', 'p[onclick]', 'a[href=javascript:x]', 'p[style]', '<img>'])
   })
 
+  it('strict mode refuses even an icon; a logo passes only where it is allowed', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<svg class="svg-inline--fa" aria-hidden="true"><path/></svg>'
+      + '<img src="/media/logo">'
+    expect(onPage(root)).toEqual([])
+    expect(authored(root)).toEqual(['<svg>', '<img>'])
+    root.innerHTML = '<img src="x"><img src="/media/a" onerror="y">'
+    expect(onPage(root)).toEqual(['<img>', 'img[onerror]'])
+  })
+
   it('every payload of the corpus is executable before it is cleaned', () => {
     for (const [name, html] of HOSTILE_PASTE) {
       const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -87,7 +111,7 @@ describe.each(HOSTILE_PASTE)('pasting %s', (_name, html) => {
     const editor = mountComposer()
     pasteHtml(editor, html)
     expect(editor.textContent).toContain(SURVIVOR)
-    expect(executableContent(editor)).toEqual([])
+    expect(authored(editor)).toEqual([])
     await waitFor(() => expect(bodies().at(-1)).toContain(SURVIVOR))
     for (const sent of bodies()) {
       expect(executableMarkup(sent)).toEqual([])
@@ -105,7 +129,8 @@ describe('the release body reaches the page only through SanitizedBody', () => {
     // The marker is nowhere on the paper outside the sanitized container.
     expect(paper.textContent?.split(marker).length)
       .toBe(body.textContent?.split(marker).length)
-    expect(executableContent(body)).toEqual([])
+    expect(authored(body)).toEqual([])
+    expect(onPage(paper)).toEqual([])
     expect(pwned()).toBeUndefined()
   }
 
@@ -136,12 +161,63 @@ describe('the release body reaches the page only through SanitizedBody', () => {
     }
   })
 
+  const HOSTILE_TEXT = '<img src=x onerror="window.__pwned=1">'
+  const hostileRelease = {
+    ...MOCK_PUBLISHED_RELEASE_CONTENT,
+    id: 'hostile-row',
+    slug: 'hostile-row',
+    permalink: '/press/kestrel-county-em/hostile-row',
+    outlet: { ...MOCK_PUBLISHED_RELEASE_CONTENT.outlet, name: `Org ${HOSTILE_TEXT}` },
+    headline: `Headline ${HOSTILE_TEXT}`,
+    dek: 'Dek <script>window.__pwned=1</script>',
+    bodyHtml: EVERYTHING,
+    publishedScenarioTime: '2026-12-02T15:00:00-06:00',
+  }
+
+  it.each([
+    ['wire', '/press'],
+    ['newsroom', '/press/kestrel-county-em'],
+  ])('a stored hostile release in the %s row is text only', async (_name, path) => {
+    const unregister = registerMockPublicReleases([hostileRelease])
+    try {
+      mountPress(path)
+      const link = await screen.findByRole('link', { name: hostileRelease.headline })
+      const row = link.closest('[data-testid="release-row"]')
+      if (row === null) throw new Error('no row for the hostile release')
+      expect(row.textContent).toContain(hostileRelease.dek)
+      expect(row.textContent).toContain(hostileRelease.outlet.name)
+      expect(onPage(row)).toEqual([])
+      expect(pwned()).toBeUndefined()
+    } finally {
+      unregister()
+    }
+  })
+
+  it('a stored hostile release withdrawn to its tombstone leaves nothing behind', async () => {
+    const unregister = registerMockPublicReleases([hostileRelease])
+    try {
+      const { push } = mountPress(hostileRelease.permalink)
+      await screen.findByTestId('release-paper')
+      const { id, permalink } = hostileRelease
+      push('ContentRetracted', {
+        id, permalink, channelId: 'press', retractedScenarioTime: '2026-12-02T17:00:00-06:00',
+      })
+      const tombstone = await screen.findByTestId('release-tombstone')
+      expect(onPage(tombstone)).toEqual([])
+      expect(tombstone.textContent).not.toContain('Headline')
+      expect(tombstone.textContent).not.toContain(SURVIVOR)
+      expect(pwned()).toBeUndefined()
+    } finally {
+      unregister()
+    }
+  })
+
   it('a stored hostile body on the author\'s embargoed preview', async () => {
     const real = api.get.bind(api)
     vi.spyOn(api, 'get').mockImplementation((url, config) => url === '/press/releases'
       ? Promise.resolve({
         data: [{ ...MOCK_EMBARGOED_RELEASE_AUTHOR, bodyHtml: EVERYTHING }],
-        status: 200, statusText: 'OK', headers: {}, config: {} as never,
+        status: 200, statusText: 'OK', headers: {}, config: {} as InternalAxiosRequestConfig,
       })
       : real(url, config))
     mountPress(MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '')
@@ -162,11 +238,11 @@ describe('the release body reaches the page only through SanitizedBody', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Headline' }), '!')
     const prompt = await screen.findByTestId('conflict-prompt')
     expect(prompt.textContent).toContain(SURVIVOR)
-    expect(executableContent(prompt)).toEqual([])
+    expect(onPage(prompt)).toEqual([])
     await userEvent.click(within(prompt).getByRole('button', { name: 'Load their version' }))
     const editor = screen.getByTestId('release-body-editable')
     await waitFor(() => expect(editor.textContent).toContain(SURVIVOR))
-    expect(executableContent(editor)).toEqual([])
+    expect(authored(editor)).toEqual([])
     expect(pwned()).toBeUndefined()
   })
 })
