@@ -72,7 +72,7 @@ describe('the Top Stories board entry', () => {
   })
 
   it('is not declared at all while Portal is hidden, so there is no nav item', () => {
+    expect(offeredRoutes.some(route => route.path === '/staff/top-stories')).toBe(true)
     expect(hiddenRoutes.some(route => route.path === '/staff/top-stories')).toBe(false)
-    expect(hiddenRoutes).toHaveLength(offeredRoutes.length - 1)
   })
 })

@@ -81,6 +81,7 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
     if (plan === null || notice === null) return
     focusPlan.current = null
     const active = document.activeElement
+    // A click on unfocusable ground also leaves focus on <body>, so it reads as "lost".
     const lost = active === null || active === document.body
     if (!lost && active.getAttribute('data-testid') !== plan.pressed) return
     const usable = (testId: string): HTMLElement | null => {
@@ -120,7 +121,6 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
     <Box
       ref={rootRef}
       data-testid="top-stories-board"
-      aria-busy={busy}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: 2, maxWidth: 1100, mx: 'auto', width: '100%' }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
@@ -195,7 +195,7 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
 
       {loadFailed ? null : (
         <>
-          <Box component="section" aria-labelledby={HEADING_ID} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Box component="section" aria-labelledby={HEADING_ID} aria-busy={busy} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
             <Box
               component="h2"
               id={HEADING_ID}
@@ -280,7 +280,7 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
           </Box>
 
           {canControl ? (
-            <Box component="section" aria-labelledby="board-add-heading" data-testid="board-add" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Box component="section" aria-labelledby="board-add-heading" aria-busy={busy} data-testid="board-add" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
               <Box component="h2" id="board-add-heading" sx={HEADING_SX}>Add to Top Stories</Box>
               {!loading && board.addable.length === 0 ? (
                 <Box sx={{ fontSize: 14, color: 'text.secondary' }}>

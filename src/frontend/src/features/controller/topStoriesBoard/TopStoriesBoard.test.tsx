@@ -430,6 +430,50 @@ describe('focus', () => {
     expect(elsewhere).toHaveFocus()
   })
 
+  it('keeps the status line outside every busy region, so it is not held back', async () => {
+    const user = userEvent.setup()
+    await mount()
+    vi.spyOn(contentMock, 'feature').mockImplementationOnce(() => new Promise(() => undefined))
+    await user.click(screen.getByRole('button', { name: 'Pin: Charlie story' }))
+    await waitFor(() =>
+      expect(document.querySelector('[aria-busy="true"]')).not.toBeNull())
+    expect(notice()).toHaveAttribute('role', 'status')
+    expect(notice().closest('[aria-busy="true"]')).toBeNull()
+  })
+
+  it.each([
+    ['is still on it', false],
+    ['was lost to the body', true],
+  ])('returns to the pressed control on a refusal when focus %s', async (_, lose) => {
+    const user = userEvent.setup()
+    const rows = await contentMock.list(BOARD_FILTERS)
+    const filler = rows.find(row => row.id === charlie)
+    if (!filler) throw new Error('no filler row')
+    const full = [
+      ...rows,
+      ...Array.from(
+        { length: CONTENT_LIST_LIMIT - rows.length },
+        (_unused, index) => ({ ...filler, id: `filler-${index}`, headline: `Filler ${index}` }),
+      ),
+    ]
+    const list = vi.spyOn(contentMock, 'list').mockResolvedValue(full)
+    await mount()
+    let release: () => void = () => undefined
+    list.mockImplementationOnce(() => new Promise(resolve => {
+      release = () => resolve(full)
+    }))
+    const pressed = screen.getByRole('button', { name: 'Move down: Alpha story' })
+    await user.click(pressed)
+    expect(pressed).toHaveFocus()
+    if (lose) {
+      pressed.blur()
+      expect(document.body).toHaveFocus()
+    }
+    await act(async () => release())
+    await waitFor(() => expect(notice()).toHaveTextContent(TRUNCATED_MESSAGE))
+    expect(pressed).toHaveFocus()
+  }, 60_000)
+
   it('is not taken later when the result only shows on a later read', async () => {
     const user = userEvent.setup()
     await mount()
