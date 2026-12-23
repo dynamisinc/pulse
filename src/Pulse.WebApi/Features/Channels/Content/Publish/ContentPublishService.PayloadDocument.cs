@@ -19,7 +19,7 @@ public sealed partial class ContentPublishService
 
     /// <summary>
     /// The non-fatal note (a <see cref="ContentPublishResult.SideEffectWarnings"/> entry) when a write's <c>media</c> names a
-    /// document that is neither its payload document nor already the item's attachment row, so the funnel dropped it.
+    /// document that is neither its payload document nor one that has ever been a row on the item, so the funnel dropped it.
     /// </summary>
     public const string PayloadDocumentIgnoredMediaMessage =
         "The media list named a PDF that payload.document does not; this kind's PDF comes only from payload.document, so it was not attached.";
@@ -48,8 +48,9 @@ public sealed partial class ContentPublishService
     /// </para>
     /// <para>
     /// <b>Dropped media.</b> A <c>document</c> entry in the write's <c>media</c> is dropped silently when it is the payload's
-    /// document or the item's current attachment row (a staff editor round-tripping the item, including on a swap or detach);
-    /// any other is dropped with <see cref="PayloadDocumentIgnoredMediaMessage"/> as a side-effect warning on the result.
+    /// document or has ever been a row on the item, soft-deleted rows included (a staff editor round-tripping the item: the
+    /// console keeps the media it loaded across saves, so after a swap or detach its next save still sends the old row); any
+    /// other is dropped with <see cref="PayloadDocumentIgnoredMediaMessage"/> as a side-effect warning on the result.
     /// </para>
     /// <para>
     /// <b>The slot cap.</b> The row takes one of <see cref="MaxMediaPerItem"/> slots: past it, the write is a 400
@@ -141,9 +142,14 @@ public sealed partial class ContentPublishService
     }
 
     /// <summary>
-    /// Adds <see cref="PayloadDocumentIgnoredMediaMessage"/> when a dropped document is not the item's current attachment row
-    /// (a round-tripped row is expected and silent). Never fails the write.
+    /// Adds <see cref="PayloadDocumentIgnoredMediaMessage"/> when a dropped document has never been a row on the item (a
+    /// round-tripped row, current or soft-deleted by an earlier swap or detach, is expected and silent). Never fails the write.
     /// </summary>
+    /// <remarks>
+    /// The soft-deleted rows are read through
+    /// <see cref="Pulse.WebApi.Data.PulseDbContext.IncludingSoftDeleted{TEntity}"/>, which keeps the fail-closed exercise
+    /// predicate; only the row's asset id leaves the query, and only to decide the note.
+    /// </remarks>
     private async Task NoteIgnoredDocumentsAsync(IReadOnlyList<Guid> dropped, ContentItem? existing, CancellationToken cancellationToken)
     {
         if (dropped.Count == 0 || _notes is null)
@@ -151,14 +157,15 @@ public sealed partial class ContentPublishService
             return;
         }
 
-        var current = existing is null
+        var known = existing is null
             ? []
-            : await _db.ContentItemMedia
+            : await _db.IncludingSoftDeleted<ContentItemMedia>()
                 .AsNoTracking()
                 .Where(row => row.ContentItemId == existing.Id && dropped.Contains(row.MediaAssetId))
                 .Select(row => row.MediaAssetId)
+                .Distinct()
                 .ToListAsync(cancellationToken);
-        if (dropped.Any(id => !current.Contains(id)))
+        if (dropped.Any(id => !known.Contains(id)))
         {
             _notes.Add(PayloadDocumentIgnoredMediaMessage);
         }

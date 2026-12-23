@@ -146,6 +146,43 @@ public sealed class ReleaseAttachmentRowTests
     }
 
     [Fact]
+    public async Task APublishedReleaseWrittenBeforeTheRowExisted_AnOrgMatesReviseDoesNotTurnThePdfIntoARow_ButTheUploadersDoes()
+    {
+        using var world = await ReleaseAuthorWorld.CreateAsync();
+        var pdf = await world.Press.AddUploadAsync(world.ExerciseId, MediaKinds.Document, Author);
+        var draft = await world.CreateAsync(request: Write(world.Org) with { DocumentMediaId = pdf.ToString() });
+        var published = await PublishAsync(world, draft.Id, draft.Version);
+        published.Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        using (var scope = world.Press.InA())
+        {
+            // The shape every published release had before D-15-1: the document in the payload, no media row.
+            scope.Db.ContentItemMedia.RemoveRange(scope.Db.ContentItemMedia.Where(r => r.ContentItemId == Guid.Parse(draft.Id)));
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var mates = await ReviseAsync(
+            world,
+            draft.Id,
+            Write(world.Org, headline: "Shelters open; one more added", version: published.Value!.Release.Version) with { DocumentMediaId = pdf.ToString() },
+            OrgMate);
+
+        mates.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", mates.Errors));
+        (await LiveRowsAsync(world, draft.Id)).Should().BeEmpty(
+            "a participant's revise never turns another human's payload-only upload into a downloadable row");
+        var page = (await PermalinkAsync(world, draft.Id)).Value.Should().BeOfType<ChannelContentDto>().Subject;
+        page.Headline.Should().Be("Shelters open; one more added");
+        page.Media.Should().NotContain(m => m.Kind == MediaKinds.Document, "readers get no download from the org-mate's revise");
+
+        var authors = await ReviseAsync(
+            world,
+            draft.Id,
+            Write(world.Org, headline: "Shelters open; two more added", version: mates.Value!.Release.Version) with { DocumentMediaId = pdf.ToString() });
+
+        authors.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", authors.Errors));
+        (await LiveRowsAsync(world, draft.Id)).Should().ContainSingle(r => r.MediaAssetId == pdf, "the uploader's revise attaches it");
+    }
+
+    [Fact]
     public async Task Revise_SwappingThenDetachingTheDocument_IsWhatReadersGet()
     {
         using var world = await ReleaseAuthorWorld.CreateAsync();

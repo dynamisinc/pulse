@@ -247,6 +247,83 @@ public sealed class PayloadDocumentDerivationTests
         (await RowsAsync(harness, created.Item.Id)).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("swap")]
+    [InlineData("detach")]
+    public async Task TheConsolesSecondSave_AfterASwapOrDetach_StillSendingTheOldRow_IsSilent_AndTheRowsStayRight(string edit)
+    {
+        using var harness = Deriving();
+        var first = await AssetAsync(harness, harness.ExerciseId, MediaKinds.Document);
+        var second = await AssetAsync(harness, harness.ExerciseId, MediaKinds.Document);
+        using var scope = harness.InA();
+        var created = await scope.Funnel.CreateDraftAsync(Release(harness, first), FunnelHarness.Controller);
+        created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+        var id = Guid.Parse(created.Item!.Id);
+        Guid? payload = edit == "swap" ? second : null;
+        Guid[] expected = edit == "swap" ? [second] : [];
+
+        // The console loaded the item with the first PDF's row and, after a save, updates only its version: both saves send it.
+        var stale = new ContentMediaWriteRequest { MediaId = first.ToString(), Role = ChannelVocabulary.MediaRoleAttachment };
+        var firstSave = await scope.Funnel.UpdateDraftAsync(
+            id, Release(harness, payload, version: created.Item.Version) with { Media = [stale] }, FunnelHarness.Controller, options: null);
+        firstSave.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", firstSave.Errors));
+        firstSave.SideEffectWarnings.Should().BeNull("the first save round-trips the current row");
+        (await RowsAsync(harness, created.Item.Id)).Select(r => r.MediaAssetId).Should().Equal(expected);
+
+        var secondSave = await scope.Funnel.UpdateDraftAsync(
+            id,
+            Release(harness, payload, headline: "Shelters open.", version: firstSave.Item!.Version) with { Media = [stale] },
+            FunnelHarness.Controller,
+            options: null);
+
+        secondSave.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", secondSave.Errors));
+        secondSave.SideEffectWarnings.Should().BeNull("the old row was this item's own (now soft-deleted), so it is the console, not a stray PDF");
+        (await RowsAsync(harness, created.Item.Id)).Select(r => r.MediaAssetId).Should().Equal(
+            expected, "the stale entry is dropped again; the payload alone decides the row");
+    }
+
+    [Fact]
+    public async Task ACreateWhoseMediaNamesItsOwnPayloadPdf_IsSilent_AndWritesOneRow()
+    {
+        using var harness = Deriving();
+        var pdf = await AssetAsync(harness, harness.ExerciseId, MediaKinds.Document);
+        using var scope = harness.InA();
+
+        var created = await scope.Funnel.CreateDraftAsync(
+            Release(harness, pdf) with
+            {
+                Media = [new ContentMediaWriteRequest { MediaId = pdf.ToString(), Role = ChannelVocabulary.MediaRoleAttachment }],
+            },
+            FunnelHarness.Controller);
+
+        created.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", created.Errors));
+        created.SideEffectWarnings.Should().BeNull("media naming the payload's own PDF agrees with it; there is no item row yet to excuse it");
+        (await RowsAsync(harness, created.Item!.Id)).Select(r => r.MediaAssetId).Should().Equal([pdf], "one row, not two");
+    }
+
+    [Fact]
+    public async Task ARefusedWrite_LeavesNoNote_ForTheNextChangeInTheSameScope()
+    {
+        using var harness = Deriving();
+        var stray = await AssetAsync(harness, harness.ExerciseId, MediaKinds.Document);
+        using var scope = harness.InA();
+
+        // A stray PDF in media (which would be noted) with a payload document that does not resolve (the derivation's 400).
+        var refused = await scope.Funnel.CreateDraftAsync(
+            Release(harness, Guid.NewGuid()) with
+            {
+                Media = [new ContentMediaWriteRequest { MediaId = stray.ToString(), Role = ChannelVocabulary.MediaRoleAttachment }],
+            },
+            FunnelHarness.Controller);
+        refused.Outcome.Should().Be(ContentPublishOutcome.Invalid);
+        refused.Errors.Should().Equal(ContentPublishService.MediaNotFoundMessage);
+
+        var next = await scope.Funnel.CreateDraftAsync(Release(harness, null, headline: "Roads reopen"), FunnelHarness.Controller);
+
+        next.Outcome.Should().Be(ContentPublishOutcome.Ok, string.Join("; ", next.Errors));
+        next.SideEffectWarnings.Should().BeNull("the refused write must not leave its note for a later change in the same scope");
+    }
+
     [Fact]
     public void AKindThatDerivesItsDocument_MustAllowDocumentMedia_OrTheHostRefusesToStart()
     {

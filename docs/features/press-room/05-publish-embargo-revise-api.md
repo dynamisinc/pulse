@@ -22,12 +22,19 @@
 >   validation normally refuses such an id first, as `DocumentNotFound`.
 > - **Writers:** staff, engine and inject callers may attach any document in the exercise (the funnel's existing staff media
 >   rule). A participant's document is a row only if it is their own upload or, with `AcceptAttachedMedia`, already a row;
->   otherwise it stays payload-only, never a row.
+>   otherwise it stays payload-only, never a row, on a save or a revise
+>   (`ReleaseAttachmentRowTests.APublishedReleaseWrittenBeforeTheRowExisted_AnOrgMatesReviseDoesNotTurnThePdfIntoARow_ButTheUploadersDoes`).
 > - **Dropped media and the warning (Gate 1 S-4):** a `document` entry in the write's `media` is dropped silently when it is
->   the payload's document or the item's current attachment row (the console round-tripping, including on a swap or detach);
->   any other adds `PayloadDocumentIgnoredMediaMessage` to the result's `SideEffectWarnings` (through `ContentPublishNotes`),
->   so an inject template that lists a PDF in `media` is told why it was not attached. Asset kinds come from
->   `ResolveMediaAsync`'s one read (Gate 1 S-2); the derivation adds no query for the strip.
+>   the payload's document or has EVER been a row on the item, soft-deleted rows included (the console round-tripping: after
+>   a save it updates only `version`, so its next save after a swap or detach still sends the old row; read through
+>   `IncludingSoftDeleted`, which keeps the exercise predicate). Any other adds `PayloadDocumentIgnoredMediaMessage` to the
+>   result's `SideEffectWarnings` (through `ContentPublishNotes`). The warning reaches the API response body
+>   (`sideEffectWarnings`), so an API caller who lists a PDF in `media` can see why it was not attached; the staff
+>   console does not show warnings on create or save (it shows them on publish, schedule, revise, retract, restore,
+>   unschedule and delete). Only a write that goes ahead carries the note. Pinned by `PayloadDocumentDerivationTests`
+>   (`TheConsolesSecondSave_AfterASwapOrDetach_StillSendingTheOldRow_IsSilent_AndTheRowsStayRight`,
+>   `ACreateWhoseMediaNamesItsOwnPayloadPdf_IsSilent_AndWritesOneRow`, `ARefusedWrite_LeavesNoNote_ForTheNextChangeInTheSameScope`).
+>   Asset kinds come from `ResolveMediaAsync`'s one read (Gate 1 S-2); the derivation adds no query for the strip.
 > - **Startup rule (Gate 1 S-3):** `ContentKindStartupCheck` refuses a kind with `DerivesPayloadDocument` whose
 >   `AllowedMediaKinds` lacks `document`.
 > - **Scheduled edits (Gate 1 W-1):** the runner publishes without `PrepareAsync`, so the row it serves is the one the last
