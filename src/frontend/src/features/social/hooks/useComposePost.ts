@@ -724,7 +724,9 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     }
 
     publishingRef.current = true
-    const endPublish = draftOwner === undefined ? undefined : homeDraftStore.beginPublish(draftOwner)
+    const endPublish = draftOwner === undefined
+      ? undefined
+      : homeDraftStore.beginPublish(draftOwner)
     setIsPublishing(true)
     setPublishFailure(undefined)
     publishPost(input)

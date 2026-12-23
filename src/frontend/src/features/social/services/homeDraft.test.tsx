@@ -40,11 +40,11 @@ vi.mock('@/core/auth', async importOriginal => {
     ...actual,
     useSession: () => (identity.mocked
       ? {
-          personaId: identity.personaId,
-          accountId: identity.accountId,
-          actingHumanId: identity.actingHumanId,
-          isReadOnly: false,
-        }
+        personaId: identity.personaId,
+        accountId: identity.accountId,
+        actingHumanId: identity.actingHumanId,
+        isReadOnly: false,
+      }
       : actual.useSession()),
   }
 })
