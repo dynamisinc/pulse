@@ -31,6 +31,22 @@ function holdNextGet(answer: () => Promise<unknown>) {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
+interface Reloadable {
+  query: UseQueryResult<unknown>
+  reload: () => Promise<unknown>
+}
+
+/** Loads a hook's data, then starts a reload that will answer with today's data when released. */
+async function withStaleReload<H extends Reloadable>(hook: () => H, url: string) {
+  const view = renderHook(hook, { wrapper: createWrapper(makeQueryClient()) })
+  await waitFor(() => expect(view.result.current?.query.data).toBeDefined())
+  const stale = await api.get(url, { adapter: portalSetupMockAdapter })
+  const { get, release } = holdNextGet(async () => stale)
+  const pending = view.result.current.reload() as ReturnType<H['reload']>
+  await vi.waitFor(() => expect(get).toHaveBeenCalled())
+  return { view, release, pending }
+}
+
 /** Loads a hook's data, then starts a re-read that answers with today's data when released. */
 async function withStaleReadInFlight<T extends { query: UseQueryResult<unknown> }>(
   hook: () => T,
@@ -50,6 +66,31 @@ const resourcesInFlight = () =>
 const configInFlight = () => withStaleReadInFlight(() => usePortalConfig(), '/portal/config')
 
 describe('usePortalResources', () => {
+  it('keeps a write made while a reload was on the wire', async () => {
+    const { view, release, pending } = await withStaleReload(
+      () => usePortalResources(), '/portal/resources')
+    await act(() => view.result.current.updateList(rows => rows.slice(1)))
+    await act(async () => {
+      release()
+      expect(await pending).toHaveLength(2)
+      await settle()
+    })
+    expect(view.result.current.query.data?.map(row => row.id)).toEqual(['mock-resource-2'])
+  })
+
+  it('keeps the later of two overlapping reloads', async () => {
+    const { view, release, pending } = await withStaleReload(
+      () => usePortalResources(), '/portal/resources')
+    editPortalSetupMockResource('mock-resource-1', { summary: 'newer' })
+    await act(async () => {
+      await view.result.current.reload()
+      release()
+      await pending
+      await settle()
+    })
+    expect(view.result.current.query.data?.[0]?.summary).toBe('newer')
+  })
+
   it('keeps a written result when an older read answers afterwards', async () => {
     const { view, release } = await resourcesInFlight()
     await act(() => view.result.current.updateList(rows => rows.slice(1)))
@@ -92,6 +133,33 @@ describe('usePortalResources', () => {
 })
 
 describe('usePortalConfig', () => {
+  it('keeps a save made while a reload was on the wire', async () => {
+    const { view, release, pending } = await withStaleReload(
+      () => usePortalConfig(), '/portal/config')
+    const current = view.result.current.query.data
+    if (!current) throw new Error('no config')
+    await act(() => view.result.current.setConfig({ ...current, portalName: 'Saved' }))
+    await act(async () => {
+      release()
+      expect((await pending).portalName).toBe(current.portalName)
+      await settle()
+    })
+    expect(view.result.current.query.data?.portalName).toBe('Saved')
+  })
+
+  it('keeps the later of two overlapping reloads', async () => {
+    const { view, release, pending } = await withStaleReload(
+      () => usePortalConfig(), '/portal/config')
+    editPortalSetupMockConfig({ portalName: 'Newer' })
+    await act(async () => {
+      await view.result.current.reload()
+      release()
+      await pending
+      await settle()
+    })
+    expect(view.result.current.query.data?.portalName).toBe('Newer')
+  })
+
   it('keeps a saved config when an older read answers afterwards', async () => {
     const { view, release } = await configInFlight()
     const current = view.result.current.query.data
