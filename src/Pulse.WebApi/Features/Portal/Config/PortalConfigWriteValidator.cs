@@ -131,7 +131,7 @@ internal static partial class PortalConfigWriteValidator
     }
 
     [LoggerMessage(
-        EventId = 1,
+        EventId = 3,
         Level = LogLevel.Debug,
         Message = "Portal skinOverrides could not be serialized or validated; answered 400 (skinOverrides is not valid JSON).")]
     private static partial void LogUnreadableSkinOverrides(ILogger logger, Exception exception);
