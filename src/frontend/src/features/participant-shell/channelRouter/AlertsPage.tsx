@@ -6,8 +6,12 @@
  * so it works whichever channels are enabled.
  *
  * BACK returns to where the participant came from. On a cold load (nothing in
- * this app's history) it goes to the landing entry, so an installed app with no
- * browser chrome and a hidden channel nav is never a dead end.
+ * this app's history) it goes to the first enabled channel's home, the portal
+ * (the landing) before the others, so an installed app with no browser chrome
+ * and a hidden channel nav is never a dead end.
+ *
+ * SCROLL. Arriving by a link (PUSH) starts at the top: the window would otherwise
+ * keep the previous page's offset. Back / Forward (POP) is left to the browser.
  *
  * The column is white under any brand: `AlertsHistory`'s colours are written
  * for a light surface (NFR-001).
@@ -15,11 +19,17 @@
  * World: participant. No COBRA, no MUI.
  */
 
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, type CSSProperties } from 'react'
 import { faArrowLeft } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { useChannelTitle } from '@/features/channels/routing'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { CHANNEL_IDS } from '@/features/channels/contract'
+import {
+  channelNavPath,
+  useChannelTitle,
+  useEnabledChannels,
+  useRegisteredChannels,
+} from '@/features/channels/routing'
 import { AlertsHistory } from '../components/AlertBar/AlertsHistory'
 import { touchTargetCss } from '../components/touchTarget'
 
@@ -44,6 +54,20 @@ const backStyle: CSSProperties = {
   cursor: 'pointer',
 }
 
+/** The landing channel first (PRT-001), then catalog order. */
+const HOME_ORDER: readonly string[] = ['portal', ...CHANNEL_IDS.filter(id => id !== 'portal')]
+
+/** The home of the first enabled, registered channel; the landing entry while unknown. */
+function useFallbackHome(): string {
+  const registered = useRegisteredChannels()
+  const { isEnabled } = useEnabledChannels()
+  for (const id of HOME_ORDER) {
+    const channel = registered.find(candidate => candidate.id === id)
+    if (channel !== undefined && isEnabled(channel.id)) return channelNavPath(channel)
+  }
+  return '/'
+}
+
 const BACK_CLASS = 'pulse-alerts-page-back'
 const BACK_TOUCH_STYLES = touchTargetCss(`.${BACK_CLASS}`)
 
@@ -51,9 +75,17 @@ export function AlertsPage() {
   useChannelTitle('Alerts')
   const navigate = useNavigate()
   const { key } = useLocation()
+  const navigationType = useNavigationType()
+  const fallbackHome = useFallbackHome()
+
+  // On mount only: what brought the participant here decides it.
+  useLayoutEffect(() => {
+    if (navigationType === 'PUSH') window.scrollTo(0, 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const back = () => {
-    if (key === 'default') void navigate('/', { replace: true })
+    if (key === 'default') void navigate(fallbackHome, { replace: true })
     else void navigate(-1)
   }
 
