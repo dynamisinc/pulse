@@ -63,6 +63,7 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
 - The rest of #654 / PR #838: starting at the latest post, one "scenario now" source, the posts index (a migration).
 - Holding the clock while an exercise is staged. The engine seed still starts it there, so
   [exercise-build-golive/04](../exercise-build-golive/04-gated-go-live-startex.md) is not complete.
+- The help text in `scripts/uat/Seed-DemoNews.ps1`, which still says a demo reset leaves the clock stopped (#945).
 - Stopping the clock at EndEx (COR-054), un-staging, and the reset scripts (#945).
 
 ## Technical Notes
@@ -74,8 +75,8 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
 - Known edges, all of which exist on main for the loop or a Freeze too:
   - Bootstrap creates an exercise directly in `live`, with no transition, so its clock stays cold until an engine seed or
     a Freeze.
-  - A Start in the middle of a runtime reset can have its saved clock row deleted by that reset, so the clock runs but
-    would not survive a restart until its next change.
+  - A clock started in the middle of a runtime reset (by Start or by the engine loop) can have its saved row deleted by
+    that reset, so it runs but would not survive a restart until its next change.
   - If startup could not read an exercise's saved clock, a later `paused → live` starts a new one at now and saves it
     over the old.
 
@@ -85,7 +86,9 @@ Story 03 (the clock), demo-feedback/18 (clock persistence), exercise-configurati
 ## Tests
 After a reset: `Persistence/ExerciseRuntimeStateRestartTests.ResetOfALiveExercise_…` (no new setup, stored time or now,
 silence, isolation) and `ResetThenSetupAgain_…` (before and after the loop ticks);
-`ReactionLoopHostTests.ColdStart_WhenTheLoopWasReplacedMidPass_…`.
+`ReactionLoopHostTests.ColdStart_WhenTheLoopWasReplacedMidPass_…`;
+`RequestAbortAndRefreezeTests.AResetWhoseExerciseReadHangs_…`;
+`EngineContentSeedServiceTests.Seed_WithAStoredScenarioTime_…`.
 
 In `src/Pulse.WebApi.Tests/Features/EngineRuntime`:
 - `Clock/StartClockOnLiveObserverTests`: cold start, stored instant, running and frozen clocks untouched, other states,

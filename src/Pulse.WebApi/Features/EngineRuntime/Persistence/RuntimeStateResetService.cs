@@ -125,9 +125,7 @@ public sealed class RuntimeStateResetService
         // The in-memory reset next, before any write (tier, clock, overlay publish).
         var previousTier = await _pauseTiers.ResetAsync(exerciseId, actingHumanId, cancellationToken).ConfigureAwait(false);
 
-        // Best-effort facts for the event, with the existing fallbacks (scenario time, then UTC).
-        // M-A: CancellationToken.None — after the in-memory reset nothing may be skipped by a request abort.
-        facts ??= await TryAsync(() => _exerciseFacts.GetAsync(exerciseId, CancellationToken.None)).ConfigureAwait(false);
+        // The event uses the facts read above, with the existing fallbacks when that read failed (scenario time, then UTC).
         var scenarioTime = clockScenarioTime ?? facts?.StoredScenarioTime ?? now;
 
         var auditEvent = new TelemetryEvent
@@ -166,7 +164,7 @@ public sealed class RuntimeStateResetService
         return PauseTierStateDto.From(_pauseTiers, exerciseId, persisted);
     }
 
-    /// <summary>Reads the exercise facts, giving up after <see cref="FactsReadLimit"/> so slow SQL never holds a reset up.</summary>
+    /// <summary>Reads the exercise facts, giving up after <see cref="FactsReadLimit"/> so slow SQL cannot hold up the in-memory reset.</summary>
     private async Task<ExerciseFacts?> TryReadFactsPromptlyAsync(Guid exerciseId, CancellationToken cancellationToken)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

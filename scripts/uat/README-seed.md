@@ -328,8 +328,7 @@ compare that allowlist with the story files. News has its own routes, and its ow
 **Scenario time and the order on the page.** The server stamps a publish with the scenario clock's time when
 the clock is running. With the clock stopped it uses the exercise's stored scenario time, **the same instant for
 every article** (wall-clock time only when the exercise has none). After a demo reset the clock is running again by
-the news step, because step 2 sets up the engine, and
-the client cannot backdate an article. So:
+the news step, because step 2 sets up the engine. The client cannot backdate an article. So:
 
 - **The lead is fixed.** An outlet's page leads with its newest **featured** story, or with its newest story
   when none is featured (`news/home/homeModel.ts`). The pack features exactly one article per outlet (`n01`,
@@ -339,8 +338,8 @@ the client cannot backdate an article. So:
   all carry one time and the server breaks the tie by item id: the order is stable from one read to the next,
   but arbitrary, and different after each seed. The seed says so when it happens (`[INFO] ... tie-break`).
 - **For a natural newest-first order** (pack order, the last article newest), seed while the scenario clock is
-  running (the exercise started and not frozen): then run `Seed-DemoNews.ps1` by hand, after a
-  `Clear-DemoContent.ps1` if news is already there. The reset itself seeds with the clock running.
+  running. `Invoke-DemoReset.ps1` does. If you seed by hand, check that the exercise is started and not frozen, and run
+  `Clear-DemoContent.ps1` first if news is already there.
 - Every seeded article reads as published at seed time, while the opening feed reaches back six hours. Seed
   news on the morning of the session.
 - Someone who features another story in an outlet changes its lead (the newest featured one leads). The

@@ -8,9 +8,10 @@ namespace Pulse.WebApi.Features.EngineRuntime.Clock;
 /// </summary>
 /// <remarks>
 /// The instant is the exercise's stored scenario time when it has one, otherwise the server's wall-clock now. Nothing
-/// writes that column today, so in practice every path starts at now. Starting at the world's latest post instead (CLK-1) belongs to story 08 (#654), which changes every
-/// path together. <c>Exercise.ScheduledStartAt</c> is deliberately not used: it is a real-world planning value and does
-/// not start the clock.
+/// writes that column today, so in practice every path starts at now. Starting at the world's
+/// latest post instead (CLK-1) belongs to story 08 (#654), which changes every path together.
+/// <c>Exercise.ScheduledStartAt</c> is deliberately not used: it is a real-world planning value and does not start the
+/// clock.
 /// </remarks>
 /// <param name="ScenarioStart">The scenario instant the clock reads as minute 0.</param>
 /// <param name="TimeZone">The exercise time zone, or UTC when its id is not recognised.</param>

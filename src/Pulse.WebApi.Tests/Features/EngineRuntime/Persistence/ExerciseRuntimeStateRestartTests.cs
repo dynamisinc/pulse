@@ -383,6 +383,9 @@ public sealed class ExerciseRuntimeStateRestartTests
             await ResetAsync(process, exerciseId);
             await NudgeUntilAsync(time, () => Task.FromResult(clock.IsRunning(exerciseId)));
 
+            // A tick must MEASURE the storyline on the restarted clock before time moves on, or that time is not counted.
+            await NudgeUntilAsync(time, () => Task.FromResult(storyline.LastTickScenarioMinute < 10));
+
             clock.CurrentScenarioTime(exerciseId).Should().BeCloseTo(storedScenarioTime ? stored : resetAt, TimeSpan.FromMinutes(1));
             (clock.CurrentScenarioTime(other)!.Value - otherBefore).Should().Be(
                 time.GetUtcNow() - resetAt, "a reset of A never moves B's clock (COR-001)");
