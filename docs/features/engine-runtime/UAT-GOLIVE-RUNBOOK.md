@@ -47,7 +47,7 @@ Read the job summary. Expect **only** these changes:
 | | **Add** `ForwardedHeaders__KnownNetworks__1 = 172.16.0.0/12` | A1a (#480) |
 | | **Add** `ForwardedHeaders__KnownNetworks__2 = 192.168.0.0/16` | A1a (#480). No `KnownProxies`; `ForwardLimit` stays at the code default of 1 |
 | | `ASPNETCORE_FORWARDEDHEADERS_ENABLED = false`: **Add**, or **unchanged** if it was already set to `false` in the portal during the #597 outage | A's hotfix #616. `false` is required; never `true` (see below) |
-| | **Add** the four limiter permits from step 1b (`SessionPerMinute = 120`, `WordPermitPerMinute = 30`, `ParticipantLoginPerMinute = 30`, `SharedLoginPerMinute = 20`) | A1a (#480): single-venue permits |
+| | **Add** the four limiter permits from step 1b (`SessionPerMinute = 120`, `WordPermitPerMinute = 30`, `ParticipantLoginPerMinute = 30`, `SharedLoginPerMinute = 20`). **Now five, with higher values: see the #934 note in step 1b** | A1a (#480): single-venue permits |
 | | **Add** `Generation__Governance__TimeoutAutoSendAuthorized = false` | Phase 1 (PROVIDER-GOVERNANCE §8): timeout auto-send (swamped mode) stays off until the lead-controller gate is on main |
 | Action group and four `scheduledQueryRules` (`ag-…-provider`, errors / latency / timeouts / spend) | **Create** | #585 / #590 (alerts on in #571) |
 
@@ -81,16 +81,17 @@ run sets them, and the next infra run would overwrite any manual value anyway. T
 | `Authentication__EasyLogin__JoinPermitPerMinute` | not set; stays at the default of 30 |
 | Staff login | not set; stays at the default of 10 (smoke check 5 relies on this) |
 
-> These values are **demo-sized** (one room, a few dozen players). A 100-person StartEx on one venue's NAT needs the
-> larger set, which Session A can supply. Raise them before that exercise, not for this go-live.
+> These values were **demo-sized** (one room, a few dozen players) for this go-live. **Superseded by #934:**
+> `webapp.bicep` now sets the 100-person values, including the join limit. The current numbers are in
+> [`docs/OPERATE.md`](../../OPERATE.md) (trusted proxy); a later what-if shows those, not the ones above.
 
 ## 2. Deploy Infrastructure: for real
 
 Run it again with **`what_if = false`**. When it finishes, the job summary should show `generationProvider = AzureOpenAI` and the attested posture as `true`/`true`.
 
 **Verify step 1b:** in the Azure portal, open `app-pulse-api-uat-dynamis`, then **Settings → Environment variables**
-(**Configuration → Application settings** on older portal views). Confirm the four limiter settings from step 1b are present
-with those values. If any is missing, stop and tell Session A; do not add it by hand.
+(**Configuration → Application settings** on older portal views). Confirm the limiter settings are present
+with the "100 people" values in [`docs/OPERATE.md`](../../OPERATE.md) (trusted proxy; #934 replaced the step 1b values). If any is missing, stop and tell Session A; do not add it by hand.
 
 The app-setting change **restarts the App Service**. That clears the engine's in-memory state, including any per-exercise cut-to-Fake.
 

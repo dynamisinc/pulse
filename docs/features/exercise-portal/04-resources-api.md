@@ -1,6 +1,6 @@
 # Story: Resources API
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Complete
 **Requirements:** PRT-022, NFR-004, XC-001, XC-002, XC-010  ·  **Design decisions:** D2-007  ·  **Issue:** #770
 **Stack:** backend  ·  **World:** foundation (non-fiction content; staff write, participant read)  ·  **Wave:** 2  ·  **Effort:** M
 
