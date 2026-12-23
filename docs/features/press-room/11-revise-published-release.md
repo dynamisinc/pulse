@@ -51,7 +51,7 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 
 ## Gate 1 fold (12/22)
 
-- **After EndEx / read-only session** (`useCanWrite`): no "Update this release", no "New release", and the revise and compose addresses show the read-only state. A sheet open when EndEx lands is replaced by that state, so unsent text on it is gone (nothing could be posted). A 403 that lands while the exercise has ended is worded as such.
+- **After EndEx** (`useCanWrite`): no "Update this release", "New release", scheduled-row or preview "Open the release sheet", or desk returned row. Opening a revise or compose address says the exercise has ended. A sheet already open keeps its text (read-only, selectable), shows and announces "The exercise has ended. This can't be sent now.", disables sending and writes no autosave. A revise send that raced EndEx shows the shell's ended wording. A publish send that raced it shows story 08's own refusal line under the notice (that panel is unchanged).
 - A 409 at the same version on a still-published release is worded as a hold, not as a colleague's edit.
 - The confirm's "Updated" time follows the scenario clock while the dialog is open. "Release updated" is announced once per arrival. A failed background re-read keeps the open sheet.
 
@@ -62,5 +62,4 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 - The revise sheet's date beside "For immediate release" is today's scenario date, not the original publication date.
 - A revision of an approval-required org's release goes out without approval (approval of revisions is out of scope here).
 - Not looked at in a browser (360px layout, contrast, screen reader).
-- The read-only state's wording is about not being a press officer, which reads oddly to a press officer after EndEx.
-- Other routes into the compose sheet (the author's scheduled row and preview, the desk's returned rows) still show after EndEx; they now open the read-only state.
+- The compose publish panel could use the shell's ended wording for a 403 that raced EndEx.
