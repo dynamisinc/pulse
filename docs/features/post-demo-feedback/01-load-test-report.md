@@ -49,7 +49,7 @@ needs. The backup site and switchover stay in #526.
 - [ ] *(filled in from the 23 December runs on B1; the 100-user step must be repeated on a bigger size, after #322)* `docs/demo/LOAD-TEST-REPORT.md`: setup, the numbers per step, where it bends (first step that breaks the NFR-002
       bar or the stop rules) and why (CPU, SQL, SignalR), a **recommended SKU/scale and whether Azure SignalR Service is
       needed** for 50 / 100 / 200 participants with a cost line, and a one-slide summary.
-- [ ] *(pending)* Afterwards `Remove-LoadTestExercise.ps1` runs and `Test-DemoReady.ps1` (demo-feedback/26) passes on the demo
+- [ ] *(teardown done 23 December; `Test-DemoReady.ps1` not run)* Afterwards `Remove-LoadTestExercise.ps1` runs and `Test-DemoReady.ps1` (demo-feedback/26) passes on the demo
       exercise.
 
 ## Results (23 December 2026)

@@ -120,4 +120,7 @@ Scaling up for a day and back down costs a few dollars.
 
 - Test output: `loadtest-results/run-20261223-142147/` (40) and `run-20261223-144036/` (100 and 200), kept out of git.
 - Metrics: `scripts/uat/logs/loadtest-metrics-20261223-1416.csv` and `-1435.csv`, kept out of git.
-- Teardown: ‹pending›
+- Teardown: the exercise is archived and its sign-in link files are deleted. The test address and certificate are removed
+  from the App Service. UAT was never resized: it is still B1 with one instance, and `/health` answers normally.
+- `Test-DemoReady.ps1` was not run. The demo exercise was checked only for being live and reachable. A deploy restarted
+  the API after the test, so the demo's AI engine needs seeding again before use.
