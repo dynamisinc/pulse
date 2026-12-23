@@ -36,7 +36,7 @@ import {
 } from '../../layout'
 import { renderPortalSubset } from '../../layout/testing'
 import { weatherRegistration } from './register'
-import { WeatherModule } from './WeatherModule'
+import { WeatherModule, WEATHER_MODULE_STALL_MS } from './WeatherModule'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/Chicago' }),
@@ -72,7 +72,9 @@ beforeEach(() => {
   }) as unknown as typeof api.get)
 })
 afterEach(() => {
+  // Spies first: one laid over a fake timer would otherwise put the fake back.
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 function mount(enabled: readonly string[] = ['weather']) {
@@ -191,6 +193,78 @@ describe('AC forecast to warning swap', () => {
     answer = CALM
     view.emit('AlertsChanged', { alerts: [] })
     expect(await screen.findByTestId(IDS.forecast)).toBeInTheDocument()
+  })
+})
+
+it('"See all" follows the zone when a later read names another', async () => {
+  const view = mount()
+  await waitFor(() => expect(seeAll()).toHaveAttribute('href', ZONE_PATH))
+  answer = { ...CALM, zone: { ...ZONE, slug: 'harbor-point', name: 'Harbor Point' } }
+  view.emit('ContentPublished', weatherItem)
+  await waitFor(() => expect(seeAll())
+    .toHaveAttribute('href', weatherZonePath('harbor-point')))
+})
+
+describe('a re-read that stalls after a retraction', () => {
+  const advance = (ms: number) => act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+
+  /** A ready module, then fake timers and a retraction whose re-read does not answer. */
+  async function retract() {
+    answer = WEATHER_SUMMARY_FIXTURE
+    const view = mount()
+    await screen.findByTestId(IDS.warning)
+    await waitFor(() => expect(seeAll()).not.toBeNull())
+    vi.useFakeTimers()
+    const next = deferred<WeatherSummaryDto>()
+    answer = next.promise
+    view.emit('ContentRetracted', retraction)
+    await advance(1)
+    expect(screen.queryByText(HEADLINE)).toBeNull()
+    return { ...view, next }
+  }
+
+  it('stays for 7.9 s, hides at 8 s with the tile mounted, and returns on ready', async () => {
+    const view = await retract()
+    const tile = screen.getByTestId(IDS.tile)
+    await advance(7_899)
+    expect(module()).not.toBeNull()
+    await advance(101)
+    expect(module()).toBeNull()
+    expect(seeAll()).toBeNull()
+    expect(screen.getByTestId(IDS.tile)).toBe(tile)
+    await act(async () => view.next.resolve(CALM))
+    await advance(1)
+    expect(module()).not.toBeNull()
+    expect(screen.getByTestId(IDS.forecast)).toBeVisible()
+    expect(screen.getByTestId(IDS.tile)).toBe(tile)
+  })
+
+  it('a read that settles in time cancels the hide', async () => {
+    const view = await retract()
+    await advance(5_000)
+    await act(async () => view.next.resolve(CALM))
+    await advance(10_000)
+    expect(module()).not.toBeNull()
+  })
+
+  it('clears its timer on unmount', async () => {
+    answer = WEATHER_SUMMARY_FIXTURE
+    const view = mount()
+    await screen.findByTestId(IDS.warning)
+    await waitFor(() => expect(seeAll()).not.toBeNull())
+    vi.useFakeTimers()
+    const set = vi.spyOn(globalThis, 'setTimeout')
+    const clear = vi.spyOn(globalThis, 'clearTimeout')
+    answer = new Promise(() => {})
+    view.emit('ContentRetracted', retraction)
+    await advance(1)
+    const index = set.mock.calls.findIndex(call => call[1] === WEATHER_MODULE_STALL_MS)
+    expect(index).toBeGreaterThanOrEqual(0)
+    const timer = set.mock.results[index]?.value as unknown
+    view.unmount()
+    expect(clear).toHaveBeenCalledWith(timer)
   })
 })
 

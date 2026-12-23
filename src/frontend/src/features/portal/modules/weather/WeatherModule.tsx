@@ -12,6 +12,8 @@
  * holds the last settled state: before the first answer that is the skeleton;
  * afterwards (a retraction drops the cached summary) the frame stays put, so
  * the tile's empty live region is still there when the new content arrives.
+ * A re-read still loading after {@link WEATHER_MODULE_STALL_MS} hides the
+ * module, rather than leave a heading over an empty body, until it settles.
  * `error` and `not-found` hide the module (fail closed).
  *
  * "SEE ALL" opens the zone page the tile names, never `/weather`, which opens
@@ -21,11 +23,13 @@
  * reported from the wrapper (PC-6). World: participant; no COBRA, no MUI.
  */
 
-import { useCallback, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useState, type MouseEvent } from 'react'
 import { WeatherWidgetTile, weatherZonePath, type WeatherWidgetTileProps } from '@/features/weather'
 import { ModuleFrame, type ModuleFrameStatus, type PortalModuleProps } from '../../layout'
 
 export const WEATHER_MODULE_TITLE = 'Weather'
+/** How long a re-read may leave the frame empty before the module hides. */
+export const WEATHER_MODULE_STALL_MS = 8_000
 
 export interface WeatherModuleProps extends PortalModuleProps {
   /** Test seam: an injected stream connection (stable references). */
@@ -40,13 +44,26 @@ interface TileReport {
 export function WeatherModule({ moduleId, trackClick, stream }: WeatherModuleProps) {
   const [report, setReport] = useState<TileReport>({ status: 'loading' })
 
+  const [loading, setLoading] = useState(true)
+  const [stalled, setStalled] = useState(false)
+
   const onStatus = useCallback<NonNullable<WeatherWidgetTileProps['onStatus']>>(
     (status, zoneSlug) => {
+      setLoading(status === 'loading')
       if (status === 'loading') return
+      setStalled(false)
       setReport({ status: status === 'not-found' ? 'empty' : status, zoneSlug })
     },
     [],
   )
+
+  // Only a re-read can stall into an empty box: before the first answer there is the skeleton.
+  const rereading = loading && report.status === 'ready'
+  useEffect(() => {
+    if (!rereading) return undefined
+    const timer = setTimeout(() => setStalled(true), WEATHER_MODULE_STALL_MS)
+    return () => clearTimeout(timer)
+  }, [rereading])
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element)) return
@@ -58,7 +75,7 @@ export function WeatherModule({ moduleId, trackClick, stream }: WeatherModulePro
     <ModuleFrame
       moduleId={moduleId}
       title={WEATHER_MODULE_TITLE}
-      status={report.status}
+      status={stalled ? 'empty' : report.status}
       seeAll={report.zoneSlug !== undefined}
       seeAllTo={report.zoneSlug === undefined ? undefined : weatherZonePath(report.zoneSlug)}
       keepMounted

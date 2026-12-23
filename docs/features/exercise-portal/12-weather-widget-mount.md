@@ -29,6 +29,7 @@ Files: `features/portal/modules/weather/**` (+ `register.ts`). Imports `WeatherW
 - **One read.** The tile's `onStatus` drives the frame. It gained an optional second argument, `zoneSlug` (additive, set only while `ready`).
 - **Frame seam (additive to story 07).** `ModuleFrame` mounts children only when `ready` and always linked "See all" to the channel home, so it gained `keepMounted` and `seeAllTo`. Without `keepMounted` the tile never mounts.
 - **`loading` holds the last settled state.** A retraction drops the cached summary for one read; the frame stays `ready` (heading over the tile's empty live region) rather than flashing a skeleton and hiding that region.
+- **A stalled re-read hides the module.** After 8 s of `loading` following `ready`, the frame and "See all" hide (tile kept mounted) until the read settles. Content returning after that may not be announced.
 - **Recovery after an error** shows the module again; the content lands while the frame is hidden, so it may not be announced. Emergencies are announced by the shell's alert bar.
 - **Telemetry (PC-6).** The tile's links are plain router links, so the module reports their clicks from a wrapper.
 - The forecast face then has two links to the zone page ("See all Weather" and "Weather for {zone}").
