@@ -1,0 +1,405 @@
+/**
+ * Story 17 (#781): the portal mount, driven through the REAL router, shell (chrome, alert bar,
+ * nav), enablement guard, skin, masthead, layout and telemetry, composed as `App.tsx` composes
+ * them. Only `GET /channel-nav-config` and `GET /portal` are answered by the test (everything
+ * else passes to the app's mock adapters) and the session is supplied. The other channels are
+ * stubs; the modules are fixtures registered through `registerPortalModule`.
+ */
+import { StrictMode, useEffect } from 'react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runSessionResets } from '@/core/auth/sessionReset'
+import { api } from '@/core/services/api'
+import { ExerciseContextProvider } from '@/core/exerciseContext'
+import { getEmittedTelemetryEvents, resetTelemetryBuffer } from '@/core/telemetry'
+import { telemetryEventV0Schema } from '@/core/telemetry/schema'
+import { RouteFocusScope } from '@/features/app-shell'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import { getRegisteredChannels, registerChannel } from '@/features/channels/routing'
+import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
+import { ChannelRouter } from '@/features/participant-shell/channelRouter'
+import { ShellLayout } from '@/features/participant-shell/ShellLayout'
+import { resetPortalViewTelemetry } from './hooks/usePortalViewTelemetry'
+import { PORTAL_CHANNEL_HOME_PATHS } from './layout'
+import { PORTAL_MODULE_SUBSETS, portalForChannels } from './mocks'
+import { FIXTURE_TITLES, registerFixtureModules } from './portalTestModules'
+import './index'
+
+const session = vi.hoisted(() => ({
+  current: { accountId: 'acct-17', actingHumanId: 'human-17', isReadOnly: false },
+}))
+
+vi.mock('@/core/auth', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/auth')>()),
+  useSession: () => session.current,
+}))
+
+type Flag = 'social' | 'portal' | 'news' | 'press' | 'weather'
+
+const LABELS: Record<Flag, string> = {
+  social: 'Social', portal: 'Portal', news: 'News', press: 'Press Room', weather: 'Weather',
+}
+
+let enabled: readonly Flag[] = []
+let portalAnswer: () => Promise<unknown>
+let portalRequests: unknown[][] = []
+
+const answer = (data: unknown) => Promise.resolve({ data, status: 200 })
+
+/** The server's side of the enabled set: the module list follows it (PC-3). */
+function enable(...channels: Flag[]) {
+  enabled = channels
+  const sources = channels.filter(c => c !== 'portal') as ('social' | 'news' | 'press' | 'weather')[]
+  portalAnswer = () => answer(portalForChannels(sources))
+}
+
+const realGet = api.get.bind(api)
+
+function stubChannel(id: Exclude<Flag, 'portal'>) {
+  registerChannel({
+    id,
+    pathPrefix: id === 'social' ? '/' : `/${id}`,
+    ...(id === 'social' ? { navPath: '/home' } : {}),
+    element: <Stub id={id} />,
+    themeScope: ({ children }) => <>{children}</>,
+  })
+}
+
+function Stub({ id }: { readonly id: string }) {
+  return <section data-testid={`channel-${id}`}><h1>{id} heading</h1></section>
+}
+
+stubChannel('social')
+stubChannel('news')
+stubChannel('press')
+stubChannel('weather')
+registerFixtureModules()
+
+beforeEach(() => {
+  session.current = { accountId: 'acct-17', actingHumanId: 'human-17', isReadOnly: false }
+  enable('social', 'portal', 'news', 'press', 'weather')
+  portalRequests = []
+  resetTelemetryBuffer()
+  resetPortalViewTelemetry()
+  document.title = 'Riverbend Daily'
+  vi.spyOn(api, 'get').mockImplementation(((url: string, config?: unknown) => {
+    if (url === '/channel-nav-config') {
+      return answer({
+        channels: (Object.keys(LABELS) as Flag[]).map(id => (
+          { id, label: LABELS[id], icon: id, enabled: enabled.includes(id) }
+        )),
+        currentChannelId: 'social',
+        hideWhenSingleChannel: false,
+      })
+    }
+    if (url === '/portal') {
+      portalRequests.push([url, config])
+      return portalAnswer()
+    }
+    return realGet(url, config as never)
+  }) as typeof api.get)
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+let go: (to: string) => void = () => {}
+
+function Probe() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    go = to => { void navigate(to) }
+  }, [navigate])
+  return <output data-testid="location">{pathname}</output>
+}
+
+function mount(path: string, { strict = false } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const tree = (
+    <MemoryRouter initialEntries={[path]}>
+      <QueryClientProvider client={client}>
+        <ExerciseContextProvider>
+          <RouteFocusScope focusKey="participant" label="Participant">
+            <BrandThemeProvider>
+              <ShellLayout><ChannelRouter /></ShellLayout>
+            </BrandThemeProvider>
+          </RouteFocusScope>
+          <Probe />
+        </ExerciseContextProvider>
+      </QueryClientProvider>
+    </MemoryRouter>
+  )
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+}
+
+const h1 = () => screen.findByRole('heading', { level: 1, name: /Fairhaven\s*Today/ })
+const location = () => screen.getByTestId('location').textContent
+const content = () => screen.getByTestId('pulse-shell-content-region')
+const strip = () => screen.getByTestId('pulse-channel-nav-strip')
+const navLinks = () => within(strip()).queryAllByRole('link', { hidden: true })
+const moduleHeadings = () =>
+  within(content()).queryAllByRole('heading', { level: 2 }).map(h => h.textContent)
+const views = () => getEmittedTelemetryEvents().filter(e => e.eventType === 'portal_view')
+
+describe('registration', () => {
+  it('registers portal once at /portal with a pass-through theme scope', () => {
+    const portal = getRegisteredChannels().filter(c => c.id === 'portal')
+    expect(portal).toHaveLength(1)
+    expect(portal[0]?.pathPrefix).toBe('/portal')
+    const Scope = portal[0]?.themeScope
+    if (Scope === undefined) throw new Error('no theme scope')
+    const { container } = render(<Scope><i /></Scope>)
+    expect(container.innerHTML).toBe('<i></i>')
+  })
+
+  it('pilot mode (social only): /portal is not found, Social stays the landing', async () => {
+    enable('social')
+    mount('/portal')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(within(strip()).queryByRole('link', { name: 'Portal', hidden: true })).toBeNull()
+
+    act(() => go('/'))
+    expect(await screen.findByTestId('channel-social')).toBeInTheDocument()
+    expect(location()).toBe('/')
+    expect(portalRequests).toHaveLength(0)
+    expect(views()).toHaveLength(0)
+  })
+
+  it('an unknown path under /portal is the participant not-found', async () => {
+    mount('/portal/nothing-here')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(portalRequests).toHaveLength(0)
+  })
+})
+
+describe('landing (PRT-001)', () => {
+  it.each([
+    ['a participant', false],
+    ['a read-only session', true],
+  ])('%s lands on /portal from /', async (_name, isReadOnly) => {
+    session.current = { ...session.current, isReadOnly }
+    mount('/')
+    await h1()
+    expect(location()).toBe('/portal')
+    expect(screen.queryByTestId('channel-social')).toBeNull()
+  })
+
+  it('offers no write affordance: links only', async () => {
+    session.current = { ...session.current, isReadOnly: true }
+    mount('/portal')
+    await h1()
+    const channel = content().querySelector('[data-portal-channel]') as HTMLElement
+    expect(within(channel).queryAllByRole('button')).toHaveLength(0)
+    expect(within(channel).queryAllByRole('textbox')).toHaveLength(0)
+  })
+
+  it('a deep link wins over the landing', async () => {
+    mount('/news/newsline-7/story')
+    expect(await screen.findByTestId('channel-news')).toBeInTheDocument()
+    expect(location()).toBe('/news/newsline-7/story')
+    expect(portalRequests).toHaveLength(0)
+  })
+})
+
+describe('assembly', () => {
+  it('draws masthead, then the modules in server order, inside the frame and skin', async () => {
+    const dto = portalForChannels(['news', 'social', 'weather'])
+    portalAnswer = () => answer({ ...dto, modules: [...dto.modules].reverse() })
+    mount('/portal')
+    const heading = await h1()
+    const frame = screen.getByTestId('portal-world-state')
+    expect(frame.closest('[data-skin-scope]')).toHaveAttribute('data-skin-scope', 'portal')
+    expect(frame).toContainElement(heading)
+    const main = within(frame).getByRole('main')
+    expect(main).not.toContainElement(heading)
+    // Server order within each region (lead: top stories; rail: the rest, reversed).
+    const region = (name: string) => [...main.querySelectorAll(`[data-portal-region="${name}"] h2`)]
+      .map(h => h.textContent)
+    const expected = [...dto.modules].reverse().map(m => m.id).filter(id => id !== 'topStories')
+    expect(region('rail')).toEqual(expected.map(id => FIXTURE_TITLES[id]))
+    expect(region('lead')).toEqual([FIXTURE_TITLES.topStories])
+    expect(screen.getByTestId('portal-alerts-entry')).toHaveAttribute('href', '/alerts')
+  })
+
+  it('applies the server skin overrides inside the portal only', async () => {
+    mount('/portal')
+    await h1()
+    const scope = () => screen.getByTestId('portal-world-state').closest<HTMLElement>('[data-skin-scope]')
+    const base = scope()?.style.getPropertyValue('--pulse-skin-accent')
+    act(() => go('/news'))
+    await screen.findByTestId('channel-news')
+    portalAnswer = () => answer({
+      ...portalForChannels(['news']), skinOverrides: { palette: { accent: '#5a1a78' } },
+    })
+    act(() => go('/portal'))
+    await waitFor(() =>
+      expect(scope()?.style.getPropertyValue('--pulse-skin-accent')).toBe('#5a1a78'))
+    expect(base).not.toBe('#5a1a78')
+    expect(screen.getByTestId('pulse-shell-root').closest('[data-skin-scope]')).toBeNull()
+  })
+
+  it('shows a skeleton in the portal skin while loading: no heading, never blank', async () => {
+    portalAnswer = () => new Promise(() => {})
+    mount('/portal')
+    const skeleton = await screen.findByTestId('portal-loading')
+    expect(skeleton).toHaveAttribute('aria-busy', 'true')
+    expect(skeleton.closest('[data-skin-scope]')).toHaveAttribute('data-skin-scope', 'portal')
+    expect(within(skeleton).getByRole('status')).toHaveTextContent('Loading')
+    expect(within(content()).queryByRole('heading')).toBeNull()
+  })
+
+  it.each([
+    ['a failed read', () => Promise.reject(new Error('boom'))],
+    ['an out-of-shape body', () => answer({ masthead: { name: 'X' } })],
+    ['an HTML page', () => answer('<!doctype html>')],
+  ])('%s: a calm unavailable screen with a working retry', async (_name, failing) => {
+    portalAnswer = failing
+    const user = userEvent.setup()
+    mount('/portal')
+    const screenEl = await screen.findByTestId('portal-unavailable')
+    const heading = within(screenEl).getByRole('heading', { level: 1, name: 'Temporarily unavailable' })
+    await waitFor(() => expect(heading).toHaveFocus())
+    expect(document.title).toBe('Temporarily unavailable')
+    expect(screenEl.textContent).not.toMatch(/exercise|error|server|404|500|admin/i)
+    expect(document.querySelector('[class*="Mui"]')).toBeNull()
+    expect(await seriousAxeViolations(content())).toEqual([])
+
+    enable('social', 'portal', 'news')
+    await user.click(within(screenEl).getByRole('button', { name: 'Try again' }))
+    const ready = await h1()
+    await waitFor(() => expect(ready).toHaveFocus())
+  })
+
+  it('asks with no exercise id anywhere in the request (XC-001)', async () => {
+    mount('/portal')
+    await h1()
+    expect(portalRequests.length).toBeGreaterThan(0)
+    for (const [url, config] of portalRequests) {
+      expect(url).toBe('/portal')
+      const { params, data, headers } = config as Record<string, unknown>
+      expect([params, data, headers]).toEqual([undefined, undefined, undefined])
+    }
+  })
+})
+
+describe('chrome and nav (PRT-020/021)', () => {
+  it('has one alert bar, above the masthead, kept across a channel switch; no second nav', async () => {
+    mount('/portal')
+    const heading = await h1()
+    const bar = () => screen.getAllByTestId('pulse-alert-bar')
+    expect(bar()).toHaveLength(1)
+    expect(bar()[0]?.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(content()).not.toContainElement(bar()[0] as HTMLElement)
+    expect(content().querySelectorAll('nav, [role="navigation"]')).toHaveLength(0)
+    const persistent = bar()[0]
+
+    act(() => go('/news'))
+    await screen.findByTestId('channel-news')
+    expect(bar()).toEqual([persistent])
+  })
+
+  it('has no serious accessibility violations once assembled', async () => {
+    const { container } = mount('/portal')
+    await h1()
+    expect(await seriousAxeViolations(container)).toEqual([])
+  })
+
+  const MATRIX = PORTAL_MODULE_SUBSETS.map(subset => [subset.join(' ') || 'none', subset] as const)
+
+  it.each(MATRIX)('enabled [%s]: nav, modules, "See all" links and routes agree', async (_n, subset) => {
+    enable('portal', ...subset)
+    mount('/portal')
+    await h1()
+    await waitFor(() => expect(navLinks()).toHaveLength(subset.length + 1))
+    expect(navLinks().map(a => a.textContent).sort())
+      .toEqual(['Portal', ...subset.map(id => LABELS[id])].sort())
+
+    const expected = portalForChannels(subset).modules
+    expect(moduleHeadings().sort()).toEqual(expected.map(m => FIXTURE_TITLES[m.id]).sort())
+    const seeAll = within(content()).queryAllByRole('link', { name: /^See all/ })
+      .map(a => a.getAttribute('href'))
+    expect(seeAll.sort()).toEqual(expected.map(m => PORTAL_CHANNEL_HOME_PATHS[m.channelId]).sort())
+
+    for (const channel of ['social', 'news', 'press', 'weather'] as const) {
+      act(() => go(PORTAL_CHANNEL_HOME_PATHS[channel]))
+      const testId = subset.includes(channel) ? `channel-${channel}` : 'channel-not-found'
+      expect(await screen.findByTestId(testId)).toBeInTheDocument()
+      // No door leads back to the portal under another channel's name.
+      expect(location()).toBe(PORTAL_CHANNEL_HOME_PATHS[channel])
+    }
+  })
+})
+
+describe('focus and title', () => {
+  it('a cold landing puts focus on the h1 and names the document after the masthead', async () => {
+    mount('/')
+    const heading = await h1()
+    await waitFor(() => expect(heading).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe('Fairhaven Today'))
+  })
+
+  it('switching into the portal from the nav focuses the h1; leaving restores the title', async () => {
+    const user = userEvent.setup()
+    mount('/news')
+    await screen.findByTestId('channel-news')
+    await waitFor(() =>
+      expect(within(strip()).getByRole('link', { name: 'Portal', hidden: true })).toBeInTheDocument())
+    within(strip()).getByRole('link', { name: 'Portal', hidden: true }).focus()
+    await user.keyboard('{Enter}')
+    const heading = await h1()
+    await waitFor(() => expect(heading).toHaveFocus())
+    await waitFor(() => expect(document.title).toBe('Fairhaven Today'))
+
+    act(() => go('/news'))
+    await screen.findByTestId('channel-news')
+    await waitFor(() => expect(document.title).toBe('Riverbend Daily'))
+  })
+})
+
+describe('portal_view (XC-004, PC-6)', () => {
+  it('is emitted once per session, not again on remount or StrictMode', async () => {
+    mount('/portal', { strict: true })
+    await h1()
+    expect(views()).toHaveLength(1)
+    const [event] = views()
+    expect(telemetryEventV0Schema.safeParse(event).success).toBe(true)
+    expect(event).toMatchObject({
+      channel: 'portal',
+      actor: { kind: 'participant', participantId: 'acct-17', actingHumanId: 'human-17' },
+      target: { entityType: 'portal' },
+      timeZone: expect.any(String),
+      scenarioTime: expect.any(String),
+      wallClockTime: expect.any(String),
+    })
+    expect(event).not.toHaveProperty('payload')
+    expect(event?.target).not.toHaveProperty('entityId')
+
+    act(() => go('/news'))
+    await screen.findByTestId('channel-news')
+    act(() => go('/portal'))
+    await h1()
+    expect(views()).toHaveLength(1)
+  })
+
+  it('counts a new session again', async () => {
+    mount('/portal')
+    await h1()
+    act(() => go('/news'))
+    await screen.findByTestId('channel-news')
+    act(() => runSessionResets())
+    act(() => go('/portal'))
+    await h1()
+    expect(views()).toHaveLength(2)
+  })
+
+  it('a read-only session is a system actor with the session identity', async () => {
+    session.current = { accountId: 'ro-session', actingHumanId: 'ro-session', isReadOnly: true }
+    mount('/portal')
+    await h1()
+    expect(views().map(e => e.actor)).toEqual([{ kind: 'system', sessionId: 'ro-session' }])
+    expect(telemetryEventV0Schema.safeParse(views()[0]).success).toBe(true)
+  })
+})

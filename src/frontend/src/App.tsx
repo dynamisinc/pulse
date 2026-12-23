@@ -74,6 +74,7 @@ import { ChannelRouter } from './features/participant-shell/channelRouter'
 import './features/social/registerSocialChannel'
 import './features/news'
 import './features/weather'
+import './features/portal'
 import { STAFF_ROUTE_REGISTRY } from '@/features/staff'
 import { createRoleAwareRoutes } from './features/app-shell'
 
