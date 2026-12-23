@@ -332,36 +332,49 @@ public sealed class ReleaseEvaluationColdReviewTests
     // ---- S-3 / W-A: reader-session views and shared read-only observer views, each counted apart ----
 
     [Fact]
-    public async Task ReaderViews_AndObserverViews_AreCountedApart_StaffEngineAndPersonaRowsInNeither()
+    public async Task ReaderViews_AndObserverViews_AreCountedApart_ByTheServersSessionKind_NeverTheClientsFields()
     {
         using var world = await ReleaseAuthorWorld.CreateAsync();
         var draft = await world.CreateAsync();
+        var observer1 = SessionRow("readonly", world.ExerciseId);
+        var observer2 = SessionRow("readonly", world.ExerciseId);
+        var participant = SessionRow("participant", world.ExerciseId);
+        var staff = SessionRow("staff", world.ExerciseId);
+        var otherExerciseObserver = SessionRow("readonly", world.Press.OtherExerciseId);
         using (var scope = world.Press.InA())
         {
+            scope.Db.Sessions.AddRange(observer1, observer2, participant, staff, otherExerciseObserver);
             scope.Db.TelemetryEvents.AddRange(
                 View(world.ExerciseId, draft.Id, "participant"),
                 View(world.ExerciseId, draft.Id, "participant"),
-                // Read-only observers, as the ingest stores them (actor.kind rewritten to system, the session stamped).
+                // Read-only observers, as the ingest stores them: actor.kind rewritten to system, actor.sessionId stamped with
+                // the persisted readonly session. The payload's sessionLevel flag is the client's and is not what decides.
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload, observer1.Id.ToString()),
+                View(world.ExerciseId, draft.Id, "system", sessionId: observer1.Id.ToString()),
+                View(world.ExerciseId, draft.Id, "system", "{\"kind\":\"release\",\"sessionLevel\":false}", observer2.Id.ToString()),
+                // W-2's forgery: a PARTICIPANT session posting kind system with sessionLevel true (the ingest stamps its own
+                // session id, so it still names the participant session).
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload, participant.Id.ToString()),
+                // Not observers either: a staff session; a readonly session bound to another exercise; an unknown session; no
+                // session at all; and staff, engine and persona rows even on a real observer session.
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload, staff.Id.ToString()),
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload, otherExerciseObserver.Id.ToString()),
                 View(world.ExerciseId, draft.Id, "system", ObserverPayload),
-                View(world.ExerciseId, draft.Id, "system", ObserverPayload),
-                View(world.ExerciseId, draft.Id, "system", ObserverPayload),
-                // Not observers: a system row with no session level, or with no session; staff, engine and persona rows.
-                View(world.ExerciseId, draft.Id, "system"),
                 View(world.ExerciseId, draft.Id, "system", ObserverPayload, sessionId: null),
-                View(world.ExerciseId, draft.Id, "system", ObserverPayload, sessionId: string.Empty),
-                View(world.ExerciseId, draft.Id, "system", "{\"kind\":\"release\",\"sessionLevel\":false}"),
-                View(world.ExerciseId, draft.Id, "staff", ObserverPayload),
-                View(world.ExerciseId, draft.Id, "engine", ObserverPayload),
-                View(world.ExerciseId, draft.Id, "persona", ObserverPayload),
+                View(world.ExerciseId, draft.Id, "staff", ObserverPayload, observer1.Id.ToString()),
+                View(world.ExerciseId, draft.Id, "engine", ObserverPayload, observer1.Id.ToString()),
+                View(world.ExerciseId, draft.Id, "persona", ObserverPayload, observer1.Id.ToString()),
                 // Another exercise's observer of the same id: never A's (XC-001).
-                View(world.Press.OtherExerciseId, draft.Id, "system", ObserverPayload));
+                View(world.Press.OtherExerciseId, draft.Id, "system", ObserverPayload, otherExerciseObserver.Id.ToString()));
             await scope.Db.SaveChangesAsync();
         }
 
         var views = (await ReleaseAsync(world)).Views;
         views.SessionViews.Should().Be(2, "only participant actors are reader sessions");
         views.ObserverSessionViews.Should().Be(
-            3, "only system rows with a session and payload.sessionLevel true are observers; staff, engine and persona rows are neither");
+            3,
+            "a row is an observer's only when its stamped session is a readonly session of this exercise; a participant claiming "
+            + "system and sessionLevel is not one, and staff, engine and persona rows are neither");
     }
 
     // ---- helpers ----
@@ -398,6 +411,24 @@ public sealed class ReleaseEvaluationColdReviewTests
     {
         using var scope = world.Press.InA();
         return await call(scope.Services.GetRequiredService<ReleasePublishService>());
+    }
+
+    private static Session SessionRow(string kind, Guid exerciseId)
+    {
+        var id = Guid.NewGuid();
+        return new Session
+        {
+            Id = id,
+            TokenHash = $"hash-{id:N}",
+            Kind = kind,
+            ExerciseId = exerciseId,
+            PrincipalId = $"principal-{id:N}",
+            Role = kind == "staff" ? "controller" : "participant",
+            ActingHumanId = $"human-{id:N}",
+            IsReadOnly = kind == "readonly",
+            IssuedAt = FunnelHarness.WallStart,
+            ExpiresAt = FunnelHarness.WallStart.AddHours(8),
+        };
     }
 
     private const string ObserverPayload = "{\"kind\":\"release\",\"sessionLevel\":true}";

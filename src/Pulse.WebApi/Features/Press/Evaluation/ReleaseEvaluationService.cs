@@ -42,9 +42,15 @@ public sealed partial class ReleaseEvaluationService
 
     /// <summary>
     /// The actor kind the ingest gives a shared read-only observer's view (COR-015): its <c>participant</c> claim is rewritten
-    /// to <c>system</c>, with the session as the reach key and <c>payload.sessionLevel: true</c>.
+    /// to <c>system</c>, and <c>actor.sessionId</c> is stamped with the persisted <see cref="Session.Id"/>.
     /// </summary>
     private const string ObserverActorKind = "system";
+
+    /// <summary>
+    /// The server-authoritative <see cref="Session.Kind"/> of a shared read-only observer (identity story 06; the value
+    /// <c>TelemetryEnvelopeAuthority</c> and <c>SharedReadOnlyLoginService</c> test for).
+    /// </summary>
+    private const string ReadOnlySessionKind = "readonly";
 
     private static readonly string[] PublishEventTypes =
         [ContentTelemetry.PressRelease, ChannelTelemetryEventTypes.ContentPublished];
@@ -249,8 +255,11 @@ public sealed partial class ReleaseEvaluationService
             .ToListAsync(cancellationToken);
 
         // Shared read-only observers (COR-015, the largest reach cohort): kept apart from reader sessions, counted the same way
-        // (one per row). The sessionLevel flag lives in the opaque payload, so it is read in memory.
-        var observerViews = (await _dbContext.TelemetryEvents
+        // (one per row). Classified by the SERVER's record, never the body (fold W-2): actor.kind and payload.sessionLevel are
+        // client-supplied, but the ingest stamps actor.sessionId with the caller's persisted Session.Id, so a row counts only
+        // when that session is a readonly session bound to this exercise. A participant posting kind 'system' with
+        // sessionLevel true carries its own participant session id, and is not counted.
+        var observerCandidates = await _dbContext.TelemetryEvents
             .AsNoTracking()
             .Where(e => e.EventType == ArticleViewEventType
                 && e.Channel == PressTelemetry.Channel
@@ -258,11 +267,10 @@ public sealed partial class ReleaseEvaluationService
                 && e.Actor.SessionId != null
                 && e.Actor.SessionId != string.Empty
                 && idStrings.Contains(e.Target!.EntityId!))
-            .Select(e => new { EntityId = e.Target!.EntityId!, e.Payload })
-            .ToListAsync(cancellationToken))
-            .Where(view => TelemetryReleaseAuditReader.ReadBool(TelemetryReleaseAuditReader.TryParse(view.Payload), "sessionLevel") == true)
-            .Select(view => view.EntityId)
-            .ToList();
+            .Select(e => new { EntityId = e.Target!.EntityId!, SessionId = e.Actor.SessionId! })
+            .ToListAsync(cancellationToken);
+        var observerViews = await ReadOnlySessionViewsAsync(
+            observerCandidates.Select(view => (view.EntityId, view.SessionId)).ToList(), cancellationToken);
 
         var audit = await _audit.ReadAsync(ids, cancellationToken);
 
@@ -300,6 +308,37 @@ public sealed partial class ReleaseEvaluationService
                 .Where(e => Guid.TryParse(e.EntityId, out _))
                 .GroupBy(e => Guid.Parse(e.EntityId))
                 .ToDictionary(g => g.Key, g => g.OrderBy(e => e.WallClockTime).ToList()));
+    }
+
+    /// <summary>
+    /// The candidates' target ids whose stamped session is a <c>readonly</c> session bound to the current exercise. Sessions are
+    /// deliberately unscoped (an auth-layer record with no participant-visible content), so the exercise bound is explicit
+    /// here; only ids are read.
+    /// </summary>
+    private async Task<List<string>> ReadOnlySessionViewsAsync(
+        List<(string EntityId, string SessionId)> candidates, CancellationToken cancellationToken)
+    {
+        var sessionIds = candidates
+            .Select(view => Guid.TryParse(view.SessionId, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        if (sessionIds.Count == 0 || _exerciseContext.CurrentExerciseId is not { } scope || scope == Guid.Empty)
+        {
+            return [];
+        }
+
+        var readOnly = (await _dbContext.Sessions
+            .AsNoTracking()
+            .Where(session => sessionIds.Contains(session.Id) && session.Kind == ReadOnlySessionKind && session.ExerciseId == scope)
+            .Select(session => session.Id)
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        return candidates
+            .Where(view => Guid.TryParse(view.SessionId, out var id) && readOnly.Contains(id))
+            .Select(view => view.EntityId)
+            .ToList();
     }
 
     private static Dictionary<Guid, int> Counts(List<string> targets) => targets

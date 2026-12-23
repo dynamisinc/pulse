@@ -436,7 +436,8 @@ public sealed class ReleaseViewsDto
 
     /// <summary>
     /// The <c>article_view</c> events for the release from shared read-only observer sessions (COR-015: stored as
-    /// <c>actor.kind: system</c> with a session id and <c>payload.sessionLevel: true</c>), counted the same way as
+    /// <c>actor.kind: system</c>, with <c>actor.sessionId</c> stamped by the ingest and resolving to a <c>readonly</c> session
+    /// bound to this exercise; the client's own fields are never trusted for this), counted the same way as
     /// <see cref="SessionViews"/> and kept apart from it. Staff evaluation DTO only.
     /// </summary>
     [JsonPropertyName("observerSessionViews")]
