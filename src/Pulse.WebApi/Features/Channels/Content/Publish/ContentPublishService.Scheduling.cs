@@ -81,6 +81,7 @@ public sealed partial class ContentPublishService : IScheduledContentPublisher
         }
 
         // The schedule is cleared like an unschedule, so the error keeps the time it was due for (staff reschedule from it).
+        // The staff UI reads that time from this exact prefix (scheduleFailure.ts, #1008): change both together.
         var message = item.ScheduledScenarioTime is { } due
             ? $"Scheduled publish for {due.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)} was refused: {reason}"
             : reason;

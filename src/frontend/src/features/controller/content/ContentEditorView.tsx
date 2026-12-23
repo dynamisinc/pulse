@@ -102,6 +102,7 @@ import { PublishDialog } from './PublishDialog'
 import { RetractDialog } from './RetractDialog'
 import { ReviseDialog } from './ReviseDialog'
 import { ScheduleDialog } from './ScheduleDialog'
+import { ScheduleFailureNotice } from './ScheduleFailureNotice'
 import { SimpleConfirmDialog } from './SimpleConfirmDialog'
 import { useContentActions } from './useContentData'
 import { useDraftEditor } from './useDraftEditor'
@@ -509,6 +510,8 @@ export function ContentEditorView({
           This draft came from the engine. It publishes only when a controller publishes it.
         </Box>
       ) : null}
+
+      <ScheduleFailureNotice item={item} />
 
       {conflict ? (
         <Box
