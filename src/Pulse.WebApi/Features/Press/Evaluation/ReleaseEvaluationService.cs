@@ -1,6 +1,8 @@
 namespace Pulse.WebApi.Features.Press.Evaluation;
 
+using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
@@ -27,9 +29,15 @@ using Pulse.WebApi.Features.Press.Kind;
 /// No absolute URL is built (FC-9.3). E5 computes no EVL metric: E10 joins on <see cref="ReleaseJoinKeysDto"/>.
 /// </para>
 /// </remarks>
-public sealed class ReleaseEvaluationService
+public sealed partial class ReleaseEvaluationService
 {
     private const string ArticleViewEventType = "article_view";
+
+    /// <summary>
+    /// The only actor kind whose views count (cold review S-3): a reader session acting as itself. A staff preview, an engine
+    /// or system row, and a shared read-only observer (whose views the ingest stores as <c>system</c>, COR-015) do not.
+    /// </summary>
+    private const string ParticipantActorKind = "participant";
 
     private static readonly string[] PublishEventTypes =
         [ContentTelemetry.PressRelease, ChannelTelemetryEventTypes.ContentPublished];
@@ -164,7 +172,12 @@ public sealed class ReleaseEvaluationService
 
     private bool ScopeResolved() => _exerciseContext.CurrentExerciseId is { } scope && scope != Guid.Empty;
 
-    private IQueryable<ContentItem> Releases() => _dbContext.ContentItems
+    /// <summary>
+    /// Every release in the scope, soft-deleted ones included (cold review S-2; XC-010 keeps releases for the AAR). Through
+    /// <see cref="PulseDbContext.IncludingSoftDeleted{TEntity}"/>, which re-applies the fail-closed exercise predicate: never a
+    /// bare <c>IgnoreQueryFilters()</c>.
+    /// </summary>
+    private IQueryable<ContentItem> Releases() => _dbContext.IncludingSoftDeleted<ContentItem>()
         .AsNoTracking()
         .Where(i => i.ChannelId == ChannelVocabulary.Press && i.Kind == ChannelVocabulary.KindRelease);
 
@@ -223,6 +236,7 @@ public sealed class ReleaseEvaluationService
             .AsNoTracking()
             .Where(e => e.EventType == ArticleViewEventType
                 && e.Channel == PressTelemetry.Channel
+                && e.Actor.Kind == ParticipantActorKind
                 && idStrings.Contains(e.Target!.EntityId!))
             .Select(e => e.Target!.EntityId!)
             .ToListAsync(cancellationToken);
@@ -303,6 +317,7 @@ public sealed class ReleaseEvaluationService
             OrgName = payload?.OrgName,
             Headline = item.Headline,
             Status = item.Status,
+            Deleted = item.DeletedAt is not null,
             InputPath = payload?.InputPath,
             FirstDraft = EvaluationInstantDto.From(firstDraft.CreatedScenarioTime, firstDraft.CreatedWallClock),
             FirstAttachment = firstAttachment is { } attached ? EvaluationInstantDto.From(attached.Scenario, attached.Wall) : null,
@@ -378,7 +393,9 @@ public sealed class ReleaseEvaluationService
     /// <summary>
     /// The embargo trail: the audit seam's set/cancel entries, plus a <c>refused</c> entry for each funnel
     /// <c>content_schedule_failed</c> (the embargo came due and the runner's publish was refused; no <c>press_*</c> event is
-    /// emitted for it). A refused entry carries the time of the last embargo set before it and the funnel's staff-only reason.
+    /// emitted for it). A refused entry carries the funnel's staff-only reason and the due time the funnel itself recorded in
+    /// it (cold review W-3): a staff unschedule or reschedule emits no <c>press_embargo_*</c> event, so the last embargo set
+    /// is not a safe guess. An unreadable due time is null, never a guess.
     /// </summary>
     private static List<ReleaseEmbargoEventDto> Embargo(ReleaseAuditTrail trail, List<SignalEvent> signals)
     {
@@ -396,15 +413,15 @@ public sealed class ReleaseEvaluationService
 
         foreach (var refused in signals.Where(e => e.EventType == ChannelTelemetryEventTypes.ContentScheduleFailed))
         {
-            var due = trail.Embargo.LastOrDefault(e => e.Kind == ReleaseAuditKinds.EmbargoSet && e.WallClock <= refused.WallClockTime);
+            var reason = TelemetryReleaseAuditReader.ReadString(TelemetryReleaseAuditReader.TryParse(refused.Payload), "error");
             entries.Add((refused.WallClockTime, new ReleaseEmbargoEventDto
             {
                 Kind = ReleaseAuditKinds.EmbargoRefused,
-                ScheduledScenarioTime = due?.ScheduledScenarioTime is { } at ? EvaluationInstantDto.Iso(at) : null,
+                ScheduledScenarioTime = RefusedDueTime(reason) is { } due ? EvaluationInstantDto.Iso(due) : null,
                 At = EvaluationInstantDto.From(refused.ScenarioTime, refused.WallClockTime),
                 ActingHumanId = refused.ActingHumanId,
                 ApproversNotified = null,
-                Reason = TelemetryReleaseAuditReader.ReadString(TelemetryReleaseAuditReader.TryParse(refused.Payload), "error"),
+                Reason = reason,
             }));
         }
 
@@ -453,9 +470,10 @@ public sealed class ReleaseEvaluationService
                 revision.Kind == ChannelVocabulary.RevisionEdit ? ReleaseAttributionActions.Edited : ReleaseAttributionActions.Revised);
         }
 
+        // Cold review W-2: a restore is the funnel's content_published too (action "restore"), but it is not a publish.
         foreach (var publish in publishes)
         {
-            Add(publish.ActingHumanId, ReleaseAttributionActions.Published);
+            Add(publish.ActingHumanId, IsRestore(publish) ? ReleaseAttributionActions.Restored : ReleaseAttributionActions.Published);
         }
 
         foreach (var entry in trail.Embargo)
@@ -479,6 +497,33 @@ public sealed class ReleaseEvaluationService
             })
             .ToList();
     }
+
+    /// <summary>
+    /// The due time the funnel wrote into a refused runner publish's <c>lastError</c>
+    /// (<c>"Scheduled publish for {yyyy-MM-ddTHH:mm:ssZ} was refused: ..."</c>, <c>ContentPublishService.RecordScheduleFailureAsync</c>),
+    /// as a UTC instant; null when the text does not carry one.
+    /// </summary>
+    /// <param name="reason">The <c>content_schedule_failed</c> <c>payload.error</c>.</param>
+    /// <returns>The instant that came due, or null.</returns>
+    internal static DateTimeOffset? RefusedDueTime(string? reason) =>
+        reason is not null
+        && RefusedDuePrefix().Match(reason) is { Success: true } match
+        && DateTimeOffset.TryParseExact(
+            match.Groups["due"].Value,
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var due)
+            ? due
+            : null;
+
+    [GeneratedRegex(@"\AScheduled publish for (?<due>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) was refused: ", RegexOptions.CultureInvariant)]
+    private static partial Regex RefusedDuePrefix();
+
+    private static bool IsRestore(PublishEvent publish) =>
+        publish.EventType == ChannelTelemetryEventTypes.ContentPublished
+        && TelemetryReleaseAuditReader.ReadString(TelemetryReleaseAuditReader.TryParse(publish.Payload), "action")
+            == ContentTransitions.Restore;
 
     private sealed record PublishEvent(string EventType, string EntityId, string? ActingHumanId, string? Payload, DateTimeOffset WallClockTime);
 

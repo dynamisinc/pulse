@@ -84,6 +84,16 @@ public sealed record ReleaseApprovalDecision
 /// embargo runner's tick. It must hand its work to a queue or background worker and return; it must not call the engine, the
 /// network or anything slow before returning. Story 12's observer gives each hook a short timeout (5 s): the token is cancelled
 /// then, the observer stops waiting, and the timeout is logged. A hook that runs over loses its work, never the publish.
+/// <para>
+/// <b>Never block synchronously.</b> The timeout can only abandon a hook that has returned its <see cref="Task"/>: a hook that
+/// blocks the calling thread before returning (a <c>.Result</c>, a <c>.Wait()</c>, a <c>Thread.Sleep</c>, synchronous I/O) holds
+/// the publish until it unblocks, and no timeout can stop it.
+/// </para>
+/// <para>
+/// <b>Own scope.</b> Each hook is resolved in its own DI scope, pinned to the release's exercise, never the publish's: its
+/// <c>PulseDbContext</c> is its own, and a scoped hook gets a fresh instance per release. An abandoned hook keeps that scope
+/// until it finishes.
+/// </para>
 /// </remarks>
 public interface IReleaseReactionHook
 {

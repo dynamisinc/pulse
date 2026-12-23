@@ -46,6 +46,13 @@ public sealed class ReleaseEvaluationDto
     [JsonPropertyName("status")]
     public required string Status { get; init; }
 
+    /// <summary>
+    /// Whether the release was soft-deleted. Deleted releases stay in the evaluation record for the AAR (XC-010); they are
+    /// gone from every participant surface.
+    /// </summary>
+    [JsonPropertyName("deleted")]
+    public required bool Deleted { get; init; }
+
     /// <summary>The input path: <c>rich</c> | <c>attachment</c> | <c>both</c>.</summary>
     [JsonPropertyName("inputPath")]
     public required string? InputPath { get; init; }
@@ -396,8 +403,11 @@ public static class ReleaseAttributionActions
     /// <summary>Revised it after publish (update, correction or silent rewrite).</summary>
     public const string Revised = "revised";
 
+    /// <summary>Restored it after a retraction (staff; the funnel's <c>content_published</c> with <c>action: restore</c>).</summary>
+    public const string Restored = "restored";
+
     /// <summary>Every action, in display order.</summary>
-    public static IReadOnlyList<string> Ordered { get; } = [Drafted, Edited, Embargoed, Approval, Published, Revised];
+    public static IReadOnlyList<string> Ordered { get; } = [Drafted, Edited, Embargoed, Approval, Published, Revised, Restored];
 }
 
 /// <summary>Reader-side views of a release (F15 <c>article_view</c>), labelled session-level (NWS-030, EVL-012).</summary>

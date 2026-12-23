@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
@@ -51,6 +52,18 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
     private static readonly IReadOnlySet<string> AllowedKinds =
         new HashSet<string>(StringComparer.Ordinal) { ChannelVocabulary.MediaKindImage, ChannelVocabulary.MediaKindDocument };
 
+    private readonly ReleaseCrossPostRequests? _crossPostRequests;
+
+    /// <summary>Creates the descriptor.</summary>
+    /// <param name="crossPostRequests">
+    /// Story 12's per-scope note of whether each release publish asked for a cross-post (read by its observer to record the
+    /// outcome for staff publishes too); optional.
+    /// </param>
+    public ReleaseKindDescriptor(ReleaseCrossPostRequests? crossPostRequests = null)
+    {
+        _crossPostRequests = crossPostRequests;
+    }
+
     /// <inheritdoc />
     public string Kind => ChannelVocabulary.KindRelease;
 
@@ -84,6 +97,8 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(facts);
 
+        // Story 12 (cold review W-1): every release publish, participant or staff, notes what the funnel resolved.
+        _crossPostRequests?.Note(item.Id, facts.PairedPostRequested);
         return facts.Caller.Origin == ChannelVocabulary.OriginParticipant ? ReleasePublishTelemetry.Payload(item, facts) : null;
     }
 

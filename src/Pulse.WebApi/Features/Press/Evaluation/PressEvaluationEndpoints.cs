@@ -54,6 +54,7 @@ public static class PressEvaluationEndpoints
         services.TryAddScoped<IReleaseAuditReader, TelemetryReleaseAuditReader>();
         services.TryAddScoped<IPressDisclosureSource, WireRoomPressDisclosureSource>();
         services.TryAddScoped<ReleaseEvaluationService>();
+        services.TryAddScoped<ReleaseCrossPostRequests>();
         return services;
     }
 
