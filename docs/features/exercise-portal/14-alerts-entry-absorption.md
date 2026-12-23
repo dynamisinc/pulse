@@ -37,6 +37,7 @@ Files: `features/portal/alerts/AlertsEntry*`. Reads the shell's `useActiveAlerts
 - Shell: `ChannelRouter.alerts.test.tsx` covers the route with Social disabled (portal link, bar "Details", cold load) and enabled (Social's link, bar, Back).
 - Leaving Social for `/alerts` now unmounts Social, as any channel switch does. The Home composer's draft **text** survives (`social/services/homeDraftStore.ts`: memory only, per exercise, persona, account and acting human, cleared on sign-out and every sign-in; `homeDraft.test.tsx`). A post still sending when the participant leaves keeps the remounted composer locked until it settles, so it cannot be sent twice. If it fails, that composer shows the same banner until an edit or a new post. The Home post gives up after 240 s and counts that as unconfirmed (it may have posted).
 - **Pending PO acceptance (raised with Tom):** draft attachments, loaded feed pages and scroll position are still lost across the visit (they were kept when Social owned the route).
+- **Follow-up:** an idempotency key on `POST /api/posts`, so a resend of a post that did arrive is not a second post. The composer's lock and warnings only cover what this tab saw.
 
 ## Verification left to story 23
 - SOC-072: one headline on the bar and in Social notifications, across portal, news and social.

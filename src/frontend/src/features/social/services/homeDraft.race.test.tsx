@@ -58,11 +58,14 @@ it('clears a restored draft posted before the composer could subscribe', async (
   }
   const host = document.createElement('div')
   const root = createRoot(host)
-  startTransition(() => root.render(<><B /><Network /></>))
-  await new Promise(resolve => setTimeout(resolve, 200))
-  expect(latest?.text).toBe('')
-  expect(latest?.canPublish).toBe(false)
-  expect(publishPost).toHaveBeenCalledTimes(1)
-  root.unmount()
-  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    startTransition(() => root.render(<><B /><Network /></>))
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(latest?.text).toBe('')
+    expect(latest?.canPublish).toBe(false)
+    expect(publishPost).toHaveBeenCalledTimes(1)
+  } finally {
+    root.unmount()
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  }
 })

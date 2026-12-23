@@ -131,7 +131,7 @@ import {
   type CreatePostMedia,
   type ParticipantPostView,
 } from '@/features/social'
-import { homeDraftStore } from '../services/homeDraftStore'
+import { homeDraftStore, type HomeDraftOutcome } from '../services/homeDraftStore'
 import { publishPost } from '../services/livePostActions'
 import { postStore } from '../services/postStore'
 import { narrowCreatedPost, ownPostStore } from '../services/ownPostStore'
@@ -408,6 +408,8 @@ export interface UseComposePostResult {
   readonly isPublishing: boolean
   /** In-fiction reason the last publish failed, or `undefined`. */
   readonly publishError: string | undefined
+  /** The failed post had attachments this composer does not hold: resending would drop them. */
+  readonly mediaNotKept: boolean
   /**
    * What the last failure proves (see the module header): only 'failed' may offer
    * Retry (`publish()` again); 'refused' and 'unconfirmed' must not, or a Retry could
@@ -522,7 +524,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
   const [seenPostedCount, setSeenPostedCount] = useState(postedCount)
   if (postedCount !== seenPostedCount) {
     setSeenPostedCount(postedCount)
-    // Anything typed since is in the store: leave it.
+    // Defensive: anything typed since the post landed is in the store, so leave it.
     if (draftOwner !== undefined && homeDraftStore.get(draftOwner) === undefined) setTextState('')
   }
   const [publishFailure, setPublishFailure] = useState<PublishFailure | undefined>(undefined)
@@ -755,7 +757,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       : homeDraftStore.beginPublish(draftOwner)
     setIsPublishing(true)
     setPublishFailure(undefined)
-    let failed: PublishFailure | undefined
+    let failed: HomeDraftOutcome | undefined
     const request = draftOwner === undefined
       ? publishPost(input)
       : publishPost(input, { timeoutMs: HOME_PUBLISH_TIMEOUT_MS })
@@ -768,7 +770,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
           ? { kind: 'unconfirmed', message: publishUnconfirmedMessage(isReply) }
           : classifyPublishFailure(failure, isReply, endedRef.current)
         // Kept even if this composer is gone: the next one must say so too.
-        failed = outcome
+        failed = { ...outcome, hadMedia: media.length > 0 }
         // The draft is untouched: this is what makes Retry safe and lossless.
         if (mountedRef.current) setPublishFailure(outcome)
       })
@@ -803,6 +805,9 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     isPublishing,
     publishError: publishFailure?.message ?? keptOutcome?.message,
     publishErrorKind: publishFailure?.kind ?? keptOutcome?.kind,
+    // The instance that sent it has `publishFailure` and still holds its tray.
+    mediaNotKept: publishFailure === undefined
+      && keptOutcome?.kind === 'failed' && keptOutcome.hadMedia === true,
     posted,
     hashtags,
     mentions,

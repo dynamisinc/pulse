@@ -285,9 +285,15 @@ export function ComposerForm({
             <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
             <span>{compose.publishError}</span>
           </p>
+          {compose.mediaNotKept && (
+            <p className={styles.publishErrorText}>
+              Your photos weren't kept — add them again
+            </p>
+          )}
           {/* Retry only when nothing was created. After a refusal or an unreadable
-              2xx a Retry would be refused again / could double-post (see header). */}
-          {compose.publishErrorKind === 'failed' && !compose.isEnded && (
+              2xx a Retry would be refused again / could double-post (see header). Nor when
+              the failed post's photos were lost to a remount: it would send without them. */}
+          {compose.publishErrorKind === 'failed' && !compose.isEnded && !compose.mediaNotKept && (
             <button
               type="button"
               className={styles.retryButton}

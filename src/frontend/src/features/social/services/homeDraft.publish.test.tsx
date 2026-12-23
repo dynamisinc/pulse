@@ -14,9 +14,15 @@ import {
   publishUnconfirmedMessage,
   useComposePost,
 } from '../hooks/useComposePost'
+import { uploadPickedMedia } from '@/core/media'
+import { fakeFile, installFakeUploader } from '@/test/fakeMediaUploader'
 import { publishPost } from './livePostActions'
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
+vi.mock('@/core/media', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/media')>(),
+  uploadPickedMedia: vi.fn(),
+}))
 vi.mock('./livePostActions', async importOriginal => ({
   ...await importOriginal<typeof import('./livePostActions')>(),
   publishPost: vi.fn(),
@@ -185,5 +191,54 @@ describe('a publish that hangs', () => {
 
     expect(second.result.current.isPublishing).toBe(false)
     expect(second.result.current.publishErrorKind).toBe('unconfirmed')
+  })
+})
+
+describe('a failed post with photos, remounted', () => {
+  async function postPhotoAndLeave(text: string) {
+    const uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
+    const first = compose()
+    act(() => first.result.current.setText(text))
+    act(() => first.result.current.attachFiles([fakeFile('gate.png', 'image/png')]))
+    await act(async () => uploader.byName('gate.png').resolve())
+    const key = first.result.current.attachments[0]?.key ?? ''
+    act(() => first.result.current.setAttachmentAlt(key, 'Plant gate'))
+    act(() => first.result.current.publish())
+    expect(publishPost).toHaveBeenCalledTimes(1)
+    first.unmount()
+  }
+
+  it.each([
+    ['a photo-only post', ''],
+    ['a post with text and a photo', 'Water is over the road'],
+  ])('%s: the failed banner has no Retry and says the photos are gone', async (_label, text) => {
+    await postPhotoAndLeave(text)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrandThemeProvider><Composer keepDraft /></BrandThemeProvider>
+      </QueryClientProvider>,
+    )
+
+    await act(async () => fail(serverError()))
+
+    const banner = screen.getByTestId('composer-publish-error')
+    expect(banner).toHaveTextContent("Your photos weren't kept — add them again")
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(publishPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('a composer that never left keeps its tray and its Retry', async () => {
+    const uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
+    const view = compose()
+    act(() => view.result.current.attachFiles([fakeFile('gate.png', 'image/png')]))
+    await act(async () => uploader.byName('gate.png').resolve())
+    const key = view.result.current.attachments[0]?.key ?? ''
+    act(() => view.result.current.setAttachmentAlt(key, 'Plant gate'))
+    act(() => view.result.current.publish())
+
+    await act(async () => fail(serverError()))
+
+    expect(view.result.current.publishErrorKind).toBe('failed')
+    expect(view.result.current.mediaNotKept).toBe(false)
   })
 })

@@ -30,6 +30,8 @@ export interface HomeDraftOwner {
 export interface HomeDraftOutcome {
   readonly kind: 'failed' | 'refused' | 'unconfirmed'
   readonly message: string
+  /** The post carried attachments, which a remounted composer no longer has. */
+  readonly hadMedia?: boolean
 }
 
 const drafts = new Map<string, string>()
