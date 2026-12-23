@@ -146,7 +146,7 @@ public sealed partial class RuntimePressureReporter : BackgroundService
         /// <returns>The listener.</returns>
         public static SqlPoolCounterListener Start()
         {
-            // The cheapest first use that touches no database. At startup there is nothing idle to close.
+            // The cheapest first use that touches no database. At startup it costs one extra login at most.
             SqlConnection.ClearAllPools();
             return new SqlPoolCounterListener();
         }

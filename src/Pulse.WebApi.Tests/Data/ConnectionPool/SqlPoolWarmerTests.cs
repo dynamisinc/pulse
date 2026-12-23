@@ -77,12 +77,13 @@ public sealed class SqlPoolWarmerTests(MsSqlContainerFixture sql)
         people.ForEach(id => registry.Unregister(id, id.ToString()));
         time.Advance(SqlPoolWarmer.CoolAfter);
         await warmer.CheckAsync(CancellationToken.None);
-        // Together they reopen the whole warm pool. One alone may or may not: SqlClient's own refill can stop early.
+        // Together they reopen the whole warm pool: each holds its connection long enough for all the
+        // logins. One alone may or may not: SqlClient's own refill can stop early.
         await Task.WhenAll(stragglers.Select(async db =>
         {
             await using (db)
             {
-                await db.Database.ExecuteSqlRawAsync("WAITFOR DELAY '00:00:00.200'");
+                await db.Database.ExecuteSqlRawAsync("WAITFOR DELAY '00:00:02'");
             }
         }));
         (await SettledSessionIdsAsync(app)).Length.Should().BeGreaterThanOrEqualTo(Size);
