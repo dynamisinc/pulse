@@ -1,0 +1,102 @@
+/**
+ * Story 15 (#751) "two worlds": a lint/import gate. Press participant code imports no COBRA
+ * theme, staff styled components or MUI icons; a staff press editor imports no participant skin.
+ * Failures name the file. `press.static.test.ts` (story 07) also bans MUI component packages.
+ *
+ * ADDING A STAFF PRESS SURFACE (story 10 approval desk, 14 settings): one entry in
+ * `STAFF_PRESS_SURFACES`. New participant files under `features/press/**` are picked up alone.
+ */
+import { describe, expect, it } from 'vitest'
+import {
+  PARTICIPANT_BANNED_IMPORTS,
+  findImports,
+  staffBannedImports,
+  type Sources,
+} from './sourceRules'
+
+const PRESS = import.meta.glob(
+  ['/src/features/press/**/*.{ts,tsx}', '!/src/features/press/**/*.test.{ts,tsx}'],
+  { query: '?raw', import: 'default', eager: true },
+) as Sources
+
+const STAFF_PRESS_SURFACES: ReadonlyArray<{ name: string, sources: Sources }> = [
+  {
+    name: 'console release editor (story 13)',
+    sources: import.meta.glob(
+      [
+        '/src/features/controller/content/editors/release/**/*.{ts,tsx}',
+        '!/src/features/controller/**/*.test.{ts,tsx}',
+      ],
+      { query: '?raw', import: 'default', eager: true },
+    ) as Sources,
+  },
+]
+
+/** Every staff tree: none may pull in press participant UI, listed above or not. */
+const STAFF_TREES = import.meta.glob(
+  [
+    '/src/features/{controller,evaluator,planner,staff,staffShell}/**/*.{ts,tsx}',
+    '!/src/features/**/*.test.{ts,tsx}',
+  ],
+  { query: '?raw', import: 'default', eager: true },
+) as Sources
+
+describe('the rules catch what they claim to', () => {
+  const from = (file: string, specifier: string) => ({ [file]: `import x from '${specifier}'` })
+  const participant = '/src/features/press/wire/A.tsx'
+  const staff = '/src/features/controller/content/editors/release/A.tsx'
+
+  it.each([
+    '@/theme/styledComponents',
+    '@/theme/cobraTheme',
+    '../../../theme/CobraStyles',
+    '@mui/icons-material/Add',
+  ])('participant code may not import %s', specifier => {
+    expect(findImports(from(participant, specifier), PARTICIPANT_BANNED_IMPORTS))
+      .toEqual([`${participant}: ${specifier}`])
+  })
+
+  it.each([
+    '@/features/press/composer/sheet',
+    '../../../../press/shared/press.module.css',
+    '@/features/press',
+    '@/features/channels/skin',
+    '@/features/channels/skin/tokens/wire-room',
+  ])('a staff editor may not import %s', specifier => {
+    expect(findImports(from(staff, specifier), staffBannedImports('press'))).toHaveLength(1)
+  })
+
+  it('a staff editor may read the press contract', () => {
+    for (const spec of ['@/features/press/contract', '../../../../press/contract/vocabulary']) {
+      expect(findImports(from(staff, spec), staffBannedImports('press'))).toEqual([])
+    }
+  })
+})
+
+describe('features/press/** (participant)', () => {
+  it('scans a real set of files', () => {
+    expect(Object.keys(PRESS).length).toBeGreaterThan(40)
+  })
+
+  it('imports no COBRA theme, staff module or MUI icon', () => {
+    expect(findImports(PRESS, PARTICIPANT_BANNED_IMPORTS)).toEqual([])
+  })
+})
+
+describe.each(STAFF_PRESS_SURFACES)('$name (staff)', ({ sources }) => {
+  it('scans a real set of files', () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(3)
+  })
+
+  it('imports no participant skin or press participant module', () => {
+    expect(findImports(sources, staffBannedImports('press'))).toEqual([])
+  })
+})
+
+describe('every staff tree', () => {
+  it('imports nothing from features/press but its contract', () => {
+    expect(Object.keys(STAFF_TREES).length).toBeGreaterThan(50)
+    const banned = [/^@\/features\/press(?!\/contract(\/|$))(\/|$)/]
+    expect(findImports(STAFF_TREES, banned)).toEqual([])
+  })
+})

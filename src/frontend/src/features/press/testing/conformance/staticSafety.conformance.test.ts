@@ -1,0 +1,121 @@
+/**
+ * Story 15 (#751): the text-level tripwires over `features/press/**` and its stylesheets.
+ *  - Scenario time (COR-053): no `Date.now`, argument-less `new Date()` or `toLocale*`.
+ *  - Mobile: phone-width CSS keeps `min-width: 0` / `overflow-wrap` and forces nothing over
+ *    360px. jsdom cannot measure layout: the real 360px check is a BROWSER check.
+ *  - Hostile content (NFR-004): no raw-HTML sink; the body renders through `SanitizedBody`.
+ * New files are picked up by the globs; a new surface stylesheet joins `WRAPPING_MODULES`.
+ */
+import { describe, expect, it } from 'vitest'
+import { readSrcFile } from '@/test/readSource'
+import { phoneCss, wideFixedWidths } from './cssRules'
+import {
+  findHtmlSinks,
+  findWallClockReads,
+  staleAllowances,
+  type Sources,
+  type WallClockAllowance,
+} from './sourceRules'
+
+const PRESS = import.meta.glob(
+  ['/src/features/press/**/*.{ts,tsx}', '!/src/features/press/**/*.test.{ts,tsx}'],
+  { query: '?raw', import: 'default', eager: true },
+) as Sources
+
+/** Exemptions: `{ file, rule, reason }`. None today; keep it that way if at all possible. */
+const WALL_CLOCK_ALLOWED: readonly WallClockAllowance[] = []
+
+/** Only the NAMES come from the glob (Vitest stubs CSS content); the text is read from disk. */
+const STYLESHEETS = Object.keys(import.meta.glob('/src/features/press/**/*.css'))
+  .map(file => file.replace(/^\/src\//, ''))
+
+/** The modules that lay out the composer, the confirm sheet and the read pages. */
+const WRAPPING_MODULES = [
+  'features/press/composer/sheet/sheet.module.css',
+  'features/press/composer/publish/publish.module.css',
+  'features/press/shared/press.module.css',
+]
+
+describe('scenario time tripwire (COR-053)', () => {
+  it.each([
+    'const t = Date.now()',
+    'const d = new Date()',
+    'const d = new Date',
+    'const s = Date()',
+    'at.toLocaleTimeString()',
+    'at.toLocaleDateString("en-US")',
+  ])('catches %s', line => {
+    expect(findWallClockReads({ '/src/a.ts': line })).toHaveLength(1)
+  })
+
+  it('leaves a given instant and a comment alone', () => {
+    const source = 'const d = new Date(iso) // Date.now() is banned\n/* new Date() */'
+    expect(findWallClockReads({ '/src/a.ts': source })).toEqual([])
+  })
+
+  it('honours an allowance for its own file and rule only, and reports a stale one', () => {
+    const sources = { '/src/a.ts': 'Date.now(); new Date()' }
+    const allow: WallClockAllowance[] = [{ file: '/src/a.ts', rule: 'wall-clock-now', reason: 'why' }]
+    expect(findWallClockReads(sources, allow))
+      .toEqual(['/src/a.ts: argless-date'])
+    expect(staleAllowances({ '/src/a.ts': '' }, allow)).toEqual(['/src/a.ts: wall-clock-now'])
+  })
+
+  it('features/press/** reads no wall clock', () => {
+    expect(Object.keys(PRESS).length).toBeGreaterThan(40)
+    expect(findWallClockReads(PRESS, WALL_CLOCK_ALLOWED)).toEqual([])
+    expect(staleAllowances(PRESS, WALL_CLOCK_ALLOWED)).toEqual([])
+    expect(WALL_CLOCK_ALLOWED.filter(a => a.reason.trim() === '')).toEqual([])
+  })
+})
+
+describe('no raw-HTML sink (NFR-004)', () => {
+  it('catches a sink and leaves a read alone', () => {
+    expect(findHtmlSinks({ a: 'el.innerHTML = x' })).toEqual(['a'])
+    expect(findHtmlSinks({ a: '<div dangerouslySetInnerHTML={x} />' })).toEqual(['a'])
+    expect(findHtmlSinks({ a: 'return doc.body.innerHTML; if (el.innerHTML === "") {}' }))
+      .toEqual([])
+  })
+
+  it('features/press/** writes no markup into the DOM itself', () => {
+    // The test-only helpers (`testing/**`) hold the hostile corpus and the rule's own patterns.
+    const shipped = Object.fromEntries(
+      Object.entries(PRESS).filter(([file]) => !file.includes('/testing/')),
+    )
+    expect(findHtmlSinks(shipped)).toEqual([])
+  })
+
+  it('the one press renderer of a release body hands it to SanitizedBody', () => {
+    const paper = PRESS['/src/features/press/release/ReleasePaper.tsx'] ?? ''
+    expect(paper).toMatch(/<SanitizedBody bodyHtml=\{bodyHtml\}/)
+    expect(paper.match(/\bbodyHtml\}/g)).toHaveLength(1)
+  })
+})
+
+describe('phone layout, from the CSS (the real 360px check is a browser check)', () => {
+  it('the width rule catches a wide declaration and ignores min-width media blocks', () => {
+    expect(wideFixedWidths('.a { width: 361px }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { min-width: 30rem }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { grid-template-columns: 200px 200px }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { max-width: 760px; width: 100% }')).toEqual([])
+    expect(wideFixedWidths('@media (min-width: 960px) {\n .a { width: 700px }\n}')).toEqual([])
+    expect(wideFixedWidths('@media (pointer: coarse) {\n .a { width: 700px }\n}')).toHaveLength(1)
+  })
+
+  it('finds every press stylesheet', () => {
+    expect(STYLESHEETS).toEqual(expect.arrayContaining(WRAPPING_MODULES))
+    expect(STYLESHEETS.length).toBeGreaterThanOrEqual(WRAPPING_MODULES.length)
+  })
+
+  it.each(STYLESHEETS)('%s forces nothing wider than 360px', file => {
+    const css = readSrcFile(file)
+    expect(css.length).toBeGreaterThan(0)
+    expect(wideFixedWidths(css)).toEqual([])
+  })
+
+  it.each(WRAPPING_MODULES)('%s keeps min-width: 0 and overflow-wrap on a phone', file => {
+    const css = phoneCss(readSrcFile(file))
+    expect(css).toMatch(/min-width:\s*0\s*;/)
+    expect(css).toMatch(/overflow-wrap:\s*anywhere/)
+  })
+})

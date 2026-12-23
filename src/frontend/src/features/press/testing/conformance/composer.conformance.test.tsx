@@ -1,0 +1,302 @@
+/**
+ * Story 15 (#751): the composer sweep (stories 07 / 08) for accessibility (NFR-001) and
+ * scenario time (COR-053). Real composer, panel, confirm sheet, autosave and press mock.
+ * The scenario clock is pinned (10:05 AM CST) and the WALL clock is faked somewhere else
+ * entirely, so a wall-clock stamp cannot pass for a scenario one.
+ *
+ * ADDING A COMPOSER STATE (story 10 returned / pending, 11 revise): one entry in
+ * `COMPOSER_SURFACES`; it gets the axe, timestamp and chip checks.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { api } from '@/core/services/api'
+import { axiosError } from '@/features/channels/data/dataTestUtils'
+import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import { MOCK_KESTREL_ORG, MOCK_PUBLISHED_RELEASE_AUTHOR } from '../../mocks'
+import { PublishPanel } from '../../composer/publish/PublishPanel'
+import { ReleaseComposer, type ReleaseComposerProps } from '../../composer/sheet/ReleaseComposer'
+import {
+  installComposerHarness,
+  renderWithProviders,
+} from '../../composer/sheet/testing/composerTestUtils'
+import { iconAndText, tabTo } from './a11y'
+import { timestampsIn } from './timestamps'
+
+vi.mock('@/core/exerciseContext', () => {
+  const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
+  return { useExerciseContext: () => scope, useOptionalExerciseContext: () => scope }
+})
+
+installComposerHarness()
+
+/** Far from the pinned scenario instant in every field. */
+const WALL = '2031-07-19T23:47:00Z'
+beforeEach(() => {
+  vi.setSystemTime(Date.parse(WALL))
+})
+
+function mount(props: Partial<ReleaseComposerProps> = {}) {
+  renderWithProviders(
+    <ReleaseComposer
+      orgs={[MOCK_KESTREL_ORG]}
+      initialRelease={null}
+      debounceMs={15}
+      publishPanel={context => <PublishPanel context={context} previewDebounceMs={20} />}
+      {...props}
+    />,
+  )
+}
+
+const panel = () => within(screen.getByTestId('publish-panel'))
+const headline = () => screen.getByRole('textbox', { name: 'Headline' })
+const saved = () => waitFor(() =>
+  expect(screen.getByTestId('autosave-status').textContent).toBe('Saved at 10:05 AM'))
+
+async function writeHeadline() {
+  await userEvent.type(headline(), 'Shelters open tonight')
+  await saved()
+}
+
+async function attachPdf() {
+  await userEvent.upload(
+    screen.getByTestId('pdf-input'),
+    new File(['%PDF-1.7'], 'plan.pdf', { type: 'application/pdf' }),
+  )
+  await screen.findByTestId('attachment-chip')
+}
+
+async function chooseEmbargo() {
+  await writeHeadline()
+  await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
+}
+
+async function confirm(open: string, send: string) {
+  await userEvent.click(panel().getByRole('button', { name: open }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: send }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+
+/** The sheet's own date, and its `datetime`. */
+const TODAY = ['2026-12-02T16:05:00.000Z', 'DEC 2, 2026']
+const SAVED_AT = '10:05 AM'
+const EMBARGO_PICKER = ['2026-12-02T10:05', '2026-12-02T10:20']
+const EMBARGO_LINE = ['Dec 2, 2026', '10:20 AM']
+
+interface Surface {
+  readonly name: string
+  readonly arrange: () => Promise<void>
+  /** EVERY time-like string on the page, all scenario time. */
+  readonly timestamps: readonly string[]
+  /** State chips and notices that must be icon plus text. */
+  readonly chips: () => readonly Element[]
+}
+
+const autosaveChip = () => screen.getByTestId('autosave-status')
+
+const COMPOSER_SURFACES: readonly Surface[] = [
+  {
+    name: 'empty sheet',
+    arrange: async () => mount(),
+    timestamps: TODAY,
+    chips: () => [autosaveChip()],
+  },
+  {
+    name: 'attachment added',
+    arrange: async () => {
+      mount()
+      await writeHeadline()
+      await attachPdf()
+      await saved()
+    },
+    timestamps: [...TODAY, SAVED_AT],
+    chips: () => [autosaveChip()],
+  },
+  {
+    name: 'embargo being chosen',
+    arrange: async () => {
+      mount()
+      await chooseEmbargo()
+    },
+    timestamps: [...TODAY, SAVED_AT, ...EMBARGO_PICKER, ...EMBARGO_LINE],
+    chips: () => [autosaveChip(), screen.getByTestId('release-line')],
+  },
+  {
+    name: 'embargo confirm sheet',
+    arrange: async () => {
+      mount()
+      await chooseEmbargo()
+      await userEvent.click(panel().getByRole('button', { name: 'Schedule release' }))
+      await screen.findByRole('dialog')
+    },
+    timestamps: [...TODAY, SAVED_AT, ...EMBARGO_PICKER, ...EMBARGO_LINE],
+    chips: () => [screen.getByTestId('release-line')],
+  },
+  {
+    name: 'scheduled (embargoed)',
+    arrange: async () => {
+      mount()
+      await chooseEmbargo()
+      await confirm('Schedule release', 'Schedule release')
+      await screen.findByTestId('scheduled-chip')
+    },
+    // 'Saved at 10:05 AM' stays in the save live region.
+    timestamps: [...TODAY, SAVED_AT, ...EMBARGO_LINE, 'in 15m'],
+    chips: () => [screen.getByTestId('scheduled-chip'), screen.getByTestId('release-line')],
+  },
+  {
+    name: 'just published',
+    arrange: async () => {
+      mount()
+      await writeHeadline()
+      await confirm('Publish to the wire', 'Publish now')
+      await screen.findByRole('heading', { name: 'Released to the wire' })
+    },
+    timestamps: [...TODAY, SAVED_AT],
+    chips: () => [
+      screen.getByRole('heading', { name: 'Released to the wire' }),
+      screen.getByTestId('locked-note'),
+    ],
+  },
+  {
+    name: 'reopened published release',
+    arrange: async () => mount({ initialRelease: MOCK_PUBLISHED_RELEASE_AUTHOR }),
+    timestamps: TODAY,
+    chips: () => [screen.getByTestId('locked-note')],
+  },
+]
+
+describe('the timestamp collector (non-vacuity)', () => {
+  it('finds wall-clock, relative and attribute times', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<p>Jul 19, 2031 at 6:47\u202fPM</p><p>3h ago</p>'
+      + '<time datetime="2031-07-19T23:47:00Z">x</time>'
+    expect(timestampsIn(root))
+      .toEqual(['2031-07-19T23:47:00Z', '3h ago', '6:47 PM', 'Jul 19, 2031'])
+  })
+})
+
+describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, chips }) => {
+  it('has no serious or critical axe violations', async () => {
+    await arrange()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('shows scenario time only', async () => {
+    await arrange()
+    expect(timestampsIn(document.body)).toEqual([...new Set(timestamps)].sort())
+  })
+
+  it('marks state with an icon and words, never colour alone', async () => {
+    await arrange()
+    const found = chips()
+    expect(found.length).toBeGreaterThan(0)
+    for (const chip of found) expect(iconAndText(chip)).toEqual({ icon: true, text: true })
+  })
+})
+
+describe('live regions (NFR-001)', () => {
+  const region = (testId: string) => {
+    const node = screen.getByTestId(testId)
+    expect(node.getAttribute('role')).toBe('status')
+    expect(node.getAttribute('aria-live')).toBe('polite')
+    return node.textContent?.replace(/\u00a0/g, ' ').trim()
+  }
+
+  it('both exist, empty, before anything happens', () => {
+    mount()
+    expect(region('composer-live')).toBe('')
+    expect(region('autosave-live')).toBe('')
+  })
+
+  it('announces the first save and the attachment', async () => {
+    mount()
+    await writeHeadline()
+    await waitFor(() => expect(region('autosave-live')).toBe('Saved at 10:05 AM'))
+    await attachPdf()
+    await waitFor(() => expect(region('composer-live')).toMatch(/^Attached plan\.pdf\./))
+  })
+
+  it('announces a failed save', async () => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(axiosError(500))
+    mount()
+    await userEvent.type(headline(), 'S')
+    await waitFor(() => expect(region('autosave-live')).toMatch(/^Not saved\./))
+  })
+
+  it('announces scheduled, then the cancelled embargo', async () => {
+    mount()
+    await chooseEmbargo()
+    await confirm('Schedule release', 'Schedule release')
+    await waitFor(() => expect(region('composer-live'))
+      .toBe('Scheduled. Embargoed until Dec 2, 2026, 10:20 AM CST.'))
+    await confirm('Cancel embargo', 'Cancel embargo')
+    await waitFor(() => expect(region('composer-live'))
+      .toBe('Embargo cancelled. This release is a draft again.'))
+  })
+
+  it('announces the release to the wire', async () => {
+    mount()
+    await writeHeadline()
+    await confirm('Publish to the wire', 'Publish now')
+    await waitFor(() => expect(region('composer-live')).toMatch(/^Released to the wire\./))
+  })
+})
+
+describe('keyboard only: type, paste, headline, embargo, confirm', () => {
+  it('schedules a release without a pointer', async () => {
+    const user = userEvent.setup()
+    const post = vi.spyOn(api, 'post')
+    mount()
+
+    const dateline = screen.getByRole('textbox', { name: 'Dateline' })
+    await tabTo(user, () => dateline)
+    await user.keyboard('FAIRHAVEN, Ga.')
+    await tabTo(user, headline)
+    await user.keyboard('Shelters open tonight{Enter}')
+    const body = screen.getByTestId('release-body-editable')
+    expect(document.activeElement).toBe(body)
+    await user.paste('Two shelters are open.')
+    expect(body.textContent).toBe('Two shelters are open.')
+
+    await tabTo(user, () => panel().getByRole('radio', { name: 'Release now' }))
+    await user.keyboard('{ArrowDown}')
+    expect(panel().getByRole<HTMLInputElement>('radio', { name: /Embargo until/ }).checked)
+      .toBe(true)
+    await tabTo(user, () => panel().getByLabelText(/Embargo lifts/))
+    await saved()
+
+    const open = panel().getByRole('button', { name: 'Schedule release' })
+    await tabTo(user, () => open)
+    await user.keyboard('{Enter}')
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    const send = within(dialog).getByRole('button', { name: 'Schedule release' })
+    if (document.activeElement !== send) await tabTo(user, () => send, 4)
+    await user.keyboard('{Enter}')
+
+    const done = await screen.findByRole('heading', { name: 'Embargoed' })
+    await waitFor(() => expect(document.activeElement).toBe(done))
+    const scheduled = post.mock.calls.filter(call => call[0].endsWith('/schedule'))
+    expect(scheduled).toHaveLength(1)
+    expect(scheduled[0]?.[1]).toMatchObject({ scenarioTime: '2026-12-02T10:20:00-06:00' })
+  })
+
+  it('Escape closes the confirm sheet, sends nothing and returns focus', async () => {
+    const user = userEvent.setup()
+    const post = vi.spyOn(api, 'post')
+    mount()
+    await tabTo(user, headline)
+    await user.keyboard('Shelters open')
+    await saved()
+    const open = panel().getByRole('button', { name: 'Publish to the wire' })
+    await tabTo(user, () => open)
+    await user.keyboard('{Enter}')
+    await screen.findByRole('dialog')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(open))
+    expect(post.mock.calls.filter(call => call[0].endsWith('/publish'))).toEqual([])
+  })
+})
