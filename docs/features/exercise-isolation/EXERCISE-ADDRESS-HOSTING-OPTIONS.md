@@ -123,7 +123,8 @@ Every option gives the second exercise a different **site** address, and three t
 - **Participant links.** Join links, QR cards, link emails and password-reset links were all built from
   `Authentication__FrontendBaseUrl`. The second exercise's links would have opened the demo exercise's site.
   `Authentication__ExerciseSites` now lists exercises with their own site. Empty by default, so nothing changes. Staff
-  links keep the shared address. A bad address for a listed exercise means no links, never the wrong site.
+  links keep the shared address. A bad address for a listed exercise means no links, not links to the wrong site. A
+  mistyped exercise id does leave it on the shared site, so the runbook checks a real link.
 - **Infra parameter for that setting** (`exerciseSites`), because an infra run replaces the whole settings list.
 - **Media access** (`additionalSiteOrigins`), because blob storage allows cross-origin reads from one site address.
 

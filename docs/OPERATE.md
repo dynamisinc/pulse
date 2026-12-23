@@ -133,7 +133,9 @@ Decided by Tom on 2026-10-14 (#486, Tier-2 items 3, 4 and 7):
 - **An exercise with its own site address (#938)** is listed in `Authentication__ExerciseSites`, as comma-separated
   `<exercise id>=https://<site>` pairs (`exerciseSites` in `uat.bicepparam`). Its participants' join, card, email and
   password-reset links then open that site. Empty by default; staff links never change. A listed exercise with a bad
-  address has **no** participant links, and the API logs a warning at startup. The setting never decides which exercise
+  address has **no** participant links, and the API logs a warning at startup. A mistyped exercise **id** is worse: the
+  intended exercise keeps links to the shared site, with a warning only if the id is not a GUID. So always copy a join
+  link from the roster and check where it points. The setting never decides which exercise
   a request belongs to. Changing it restarts the API. Steps:
   [`SECOND-EXERCISE-ADDRESS-RUNBOOK.md`](features/exercise-isolation/SECOND-EXERCISE-ADDRESS-RUNBOOK.md).
 - **The reprint keys** (ASP.NET DataProtection, under `/home/ASP.NET/DataProtection-Keys` on the App

@@ -14,7 +14,7 @@ Web App linked backend, **[C]** Azure Front Door. Delete the unused ones after t
   demo exercise included. Never do it during a run or a deploy.
 - **You need** `az login` with Contributor on `rg-pulse-uat-centralus`, an org-admin staff sign-in, and database access
   for step 3 only.
-- **The code must be deployed first:** `Authentication__ExerciseSites`, and for [A] the site-to-API mapping.
+- **The API must be deployed first**, with `Authentication__ExerciseSites`. [A]'s site-to-API mapping is deployed in step 5.
 - Run `pwsh scripts/uat/Test-DemoReady.ps1` and keep the output, to compare at the end.
 
 Set these once. The commands are PowerShell.
@@ -25,7 +25,7 @@ $ZONE = '<your-uat-domain>'
 $SITE = "<second-name>.$ZONE"            # what people open
 $API  = "<second-name>-api.$ZONE"        # [A] only
 $DEMOAPI = "<demo-name>-api.$ZONE"       # [A] only: the demo exercise's new API address
-$DEMOID = '<the demo exercise id>'
+$DEMOID = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'   # check it against uat.bicepparam
 ```
 
 ## 1. DNS and certificates
@@ -51,12 +51,12 @@ Saturday". Do them for `$API` and again for `$DEMOAPI`.
 az webapp show -g $RG -n $APP --query customDomainVerificationId -o tsv
 ```
 
-Add two DNS records for each name:
+Add two DNS records for each name. In GoDaddy, enter the name **without** the zone, or it is added twice:
 
 | Type | Name | Value |
 |---|---|---|
-| CNAME | the API name | `app-pulse-api-uat-dynamis.azurewebsites.net`, directly, with no proxy in between |
-| TXT | `asuid.` + the API name | the verification id printed above |
+| CNAME | `<name>-api` | `app-pulse-api-uat-dynamis.azurewebsites.net`, directly, with no proxy in between |
+| TXT | `asuid.<name>-api` | the verification id printed above |
 
 ```powershell
 az webapp config hostname add -g $RG --webapp-name $APP --hostname $API
@@ -72,7 +72,7 @@ Expect `Healthy`, then `404` (no exercise is bound to it yet).
 
 Move the Static Web App to Standard and link the App Service. **Linking blocks the App Service's own address** until you
 delete the "Azure Static Web Apps (Linked)" sign-in provider and choose "Remove authentication". The live feed still
-needs the [A] API addresses. Write the full steps only if this option is chosen.
+needs the [A] API addresses, so the second exercise needs two names: `$SITE` and `$API`. Write the full steps only if this option is chosen.
 
 ### [C] Front Door
 
@@ -96,7 +96,9 @@ Note the new exercise id:
 $SECONDID = '<the new exercise id>'
 ```
 
-Then add its content, roster and staff as usual. Do not send any links until step 6 passes.
+Then add its content and roster as usual. **Assign `controller1`** to it as a controller: a new exercise has only its
+creator, and the step 6 script signs in as `controller1`. Move the exercise to staged or live before step 6, because
+participants are refused while it is in build. Do not send any links until step 6 passes.
 
 ## 3. [All] Give the demo exercise its new address beside the old one
 
@@ -105,6 +107,10 @@ until 12 Jan. Put the new address in `BrandedDomain`. No screen or API sets this
 
 - **[A]** the value is `$DEMOAPI`
 - **[B] / [C]** the value is the demo site's own address
+
+Enter the bare lower-case host name, with no `https://` and no slash. Use the Azure portal's Query editor on
+`sqldb-pulse-uat`, signed in as the server's Entra admin; it may ask you to allow your IP address. With `sqlcmd`, add
+`-I`, or the update fails on this table's filtered indexes.
 
 ```sql
 -- Must return no rows: a name that matches two exercises resolves to neither.
@@ -129,9 +135,11 @@ An infra run replaces the whole settings list, so a value set only by hand is lo
 ## 5. [All] Apply the settings by hand, in one restart
 
 Do this at the quiet time. One command sets both, so the API restarts once. The End lock needs the **full** list, the
-demo exercise included.
+demo exercise included. **This replaces the lock list, so a missing variable would unlock the demo exercise.** The first
+block shows an error if an id is not valid, then prints the current values. Do not run the second block after an error.
 
 ```powershell
+[guid]::Parse($DEMOID), [guid]::Parse($SECONDID), $SITE
 az webapp config appsettings list -g $RG -n $APP --query "[?name=='Lifecycle__EndLockedExerciseIds' || name=='Authentication__ExerciseSites']" -o table
 ```
 
@@ -139,7 +147,7 @@ az webapp config appsettings list -g $RG -n $APP --query "[?name=='Lifecycle__En
 az webapp config appsettings set -g $RG -n $APP -o none --settings "Authentication__ExerciseSites=$SECONDID=https://$SITE" "Lifecycle__EndLockedExerciseIds=$DEMOID,$SECONDID"
 ```
 
-If the first command shows other ids or sites, include them in the second.
+If the first block shows other ids or sites, include them in the second.
 
 Media (videos and brand icons) reads from blob storage. Until the next infra run applies `additionalSiteOrigins`, add the
 site by hand:
@@ -148,13 +156,13 @@ site by hand:
 az storage account blob-service-properties cors-rule add -g $RG --account-name stpulseuat --allowed-origins "https://$SITE" --allowed-methods GET HEAD OPTIONS --allowed-headers Range --exposed-headers Accept-Ranges Content-Length Content-Range --max-age 3600
 ```
 
-**[A]** Allow the site to call the API. Do it in the same quiet window and treat it as another restart:
+**[A]** Deploy the site with the mapping **first**: merge it, or run the Deploy Frontend workflow, and wait for it to
+finish. Without the mapping, the second site calls the old API address and would show the demo exercise. Then allow the
+site to call the API, in the same quiet window. Treat it as another restart:
 
 ```powershell
 az webapp cors add -g $RG -n $APP --allowed-origins "https://$SITE"
 ```
-
-**[A]** Then deploy the site with the mapping for both site addresses.
 
 **Why End is locked:** an ended exercise cannot be reopened, so one stray End would lose it for the demo (#941).
 
@@ -194,14 +202,22 @@ After the next infra run, repeat the first three checks to confirm the host name
 
 | Problem | Do this |
 |---|---|
-| The demo site misbehaves | **[A]** Redeploy the site with the old API address. The demo exercise then works as it does today. The second site must not be used meanwhile, because it would show the demo exercise |
-| The second exercise's links are wrong | Correct or clear `Authentication__ExerciseSites` (restarts the API). Links are built when shown, so reload the roster. Links already sent do not change |
-| The demo exercise's new address must go | `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` The old address is unaffected |
+| The demo site misbehaves | **[A]** Take the mapping out (revert its pull request, or clear its build variable) and let Deploy Frontend finish. The demo exercise then works as it does today. The second site must not be used meanwhile, because it would show the demo exercise |
+| The second exercise's links are wrong | Correct its entry in `Authentication__ExerciseSites` (restarts the API). To turn its links off, keep the id with nothing after it (`<id>=`). **Do not remove the entry:** its links would then open the demo site. Links are built when shown, so reload the roster. Links already sent do not change |
+| The demo exercise's new address must go | **[A]** First move the demo site back to the old API address (first row) and check it, because it is using the new one. Then `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` The old address keeps working |
 | **[A]** Remove the second API address | Remove the DNS records, then the TLS binding and host name from the App Service |
 | **[B]** | Unlink, then delete the sign-in provider separately. Unlinking leaves it in place |
 | **[C]** | Point the site's CNAME back at the Static Web App and wait for DNS to spread |
 
 ## Repeat for another exercise
 
-Repeat steps 1, 2 and 4 to 6 with a new name. Add to the comma-separated lists; do not replace them. An exercise keeps
-its host name for good, so use a fresh name each time.
+Repeat steps 1, 2 and 4 to 6 with a new name. Skip `$DEMOAPI` and step 3. An exercise keeps its host name for good, so
+use a fresh name each time.
+
+The step 5 command holds two exercises. For a third, **add to** what is already set, or the earlier ones lose their End
+lock and their links:
+
+- `Authentication__ExerciseSites=<second id>=https://<second site>,<third id>=https://<third site>`
+- `Lifecycle__EndLockedExerciseIds=<demo id>,<second id>,<third id>`
+
+Blob storage allows only five CORS rules, so let the infra run add later sites to the existing rule.

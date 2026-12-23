@@ -20,7 +20,7 @@ public enum LinkCardOutcome
     /// <summary>More ids than <see cref="EasyLoginOptions.MaxCardsPerRequest"/> (<c>400</c>).</summary>
     TooManyIds,
 
-    /// <summary><c>Authentication:FrontendBaseUrl</c> is not usable, so no join URL can be built (<c>409</c>).</summary>
+    /// <summary>The exercise has no usable site address (<see cref="JoinUrlBuilder"/>), so no join URL can be built (<c>409</c>).</summary>
     JoinLinksUnavailable,
 }
 
@@ -82,5 +82,5 @@ public sealed class LinkCardResult
     public static LinkCardResult JoinLinksUnavailable() => new(
         LinkCardOutcome.JoinLinksUnavailable,
         sheet: null,
-        "Join links are not configured on this server (Authentication:FrontendBaseUrl is not set), so no card can be printed.");
+        "Join links are not configured on this server for this exercise (check Authentication:FrontendBaseUrl and Authentication:ExerciseSites), so no card can be printed.");
 }

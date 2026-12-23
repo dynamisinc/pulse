@@ -20,7 +20,8 @@ using Microsoft.Extensions.Configuration;
 /// listed exercise use its own base; every other exercise, and every staff link, keeps <see cref="FrontendBaseUrlKey"/>.
 /// A listed exercise whose base is unusable, or that is listed twice with different bases, has NO links: falling back
 /// to the shared base would send its participants to another exercise's site. The setting only shapes the text of a
-/// link. It never decides which exercise a request belongs to (that is the request host, COR-001).
+/// link. An entry whose exercise id is mistyped cannot be matched to an exercise, so the intended one keeps the shared
+/// base; the startup check warns about an id that is not a GUID. It never decides which exercise a request belongs to (that is the request host, COR-001).
 /// </para>
 /// <para>
 /// <b>A join URL is a bearer credential.</b> It is returned to staff only and must never reach a log, a telemetry
@@ -128,7 +129,9 @@ public sealed class JoinUrlBuilder
                 continue;
             }
 
-            var site = parts.Length == 2 && TryNormalizeBase(parts[1], out var normalized) ? normalized : null;
+            var site = parts.Length == 2 && TryNormalizeBase(parts[1], out var normalized) && IsSecureOrLoopback(normalized)
+                ? normalized
+                : null;
             if (sites.TryGetValue(exerciseId, out var existing) && !string.Equals(existing, site, StringComparison.Ordinal))
             {
                 site = null;
@@ -143,6 +146,13 @@ public sealed class JoinUrlBuilder
         }
 
         return sites;
+    }
+
+    /// <summary>A join link is a bearer credential, so an exercise's own site must be https (loopback excepted, for local use).</summary>
+    private static bool IsSecureOrLoopback(string baseUrl)
+    {
+        var uri = new Uri(baseUrl);
+        return uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback;
     }
 
     private static bool TryNormalizeBase(string? raw, out string baseUrl)
