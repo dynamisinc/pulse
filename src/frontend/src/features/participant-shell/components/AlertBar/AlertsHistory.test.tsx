@@ -50,6 +50,8 @@ function history(overrides: Partial<AlertsHistoryResult> = {}): AlertsHistoryRes
     hasMore: false,
     isLoadingMore: false,
     loadMore: vi.fn(),
+    retry: vi.fn(),
+    isReading: false,
     ...overrides,
   }
 }

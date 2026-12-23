@@ -107,7 +107,9 @@ const TOUCH_TARGET_CLASS = 'pulse-alerts-history-hit'
 const TOUCH_TARGET_STYLES = touchTargetCss(`.${TOUCH_TARGET_CLASS}`)
 
 export function AlertsHistory() {
-  const { alerts, isLoading, isError, hasMore, isLoadingMore, loadMore } = useAlertsHistory()
+  const {
+    alerts, isLoading, isError, hasMore, isLoadingMore, loadMore, retry, isReading,
+  } = useAlertsHistory()
   const { timeZone } = useExerciseContext()
   const { format } = useScenarioTime(timeZone)
 
@@ -127,9 +129,21 @@ export function AlertsHistory() {
           Loading alerts…
         </p>
       ) : isError ? (
-        <p style={emptyStyle} data-testid="pulse-alerts-history-error">
-          Alerts can’t be shown right now.
-        </p>
+        <>
+          <p style={emptyStyle} data-testid="pulse-alerts-history-error">
+            Alerts can’t be shown right now.
+          </p>
+          <button
+            type="button"
+            onClick={retry}
+            disabled={isReading}
+            className={TOUCH_TARGET_CLASS}
+            style={loadMoreStyle}
+            data-testid="pulse-alerts-history-retry"
+          >
+            Try again
+          </button>
+        </>
       ) : alerts.length === 0 ? (
         <p style={emptyStyle} data-testid="pulse-alerts-history-empty">
           No alerts have been issued.

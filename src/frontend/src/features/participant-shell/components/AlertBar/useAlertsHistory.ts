@@ -37,6 +37,10 @@ export interface AlertsHistoryResult {
   readonly isLoadingMore: boolean
   /** Loads the next older page. */
   readonly loadMore: () => void
+  /** Reads the history again, after an error. */
+  readonly retry: () => void
+  /** True while any read of the history is in flight. */
+  readonly isReading: boolean
 }
 
 export function useAlertsHistory(): AlertsHistoryResult {
@@ -67,7 +71,10 @@ export function useAlertsHistory(): AlertsHistoryResult {
     return merged
   }, [pages])
 
-  const { fetchNextPage } = query
+  const { fetchNextPage, refetch } = query
+  const retry = useCallback(() => {
+    void refetch()
+  }, [refetch])
   const loadMore = useCallback(() => {
     void fetchNextPage()
   }, [fetchNextPage])
@@ -78,5 +85,7 @@ export function useAlertsHistory(): AlertsHistoryResult {
     hasMore: !isError && query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
     loadMore,
+    retry,
+    isReading: query.isFetching,
   }
 }

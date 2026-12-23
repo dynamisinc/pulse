@@ -110,6 +110,18 @@ describe('/alerts history and the push', () => {
     expect(screen.getByTestId('pulse-alerts-history')).toHaveTextContent(warning.message)
   })
 
+  it('"Try again" reads the history again after a failure', async () => {
+    history = () => Promise.reject(new Error('offline'))
+    mount()
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+
+    history = () => Promise.resolve(page(warning, old))
+    act(() => retry.click())
+
+    expect(await screen.findByText(warning.message)).toBeInTheDocument()
+    expect(screen.queryByTestId('pulse-alerts-history-error')).not.toBeInTheDocument()
+  })
+
   it('shows the error state, not the old list, when the re-read after a push fails', async () => {
     mount()
     expect(await screen.findByText(old.message)).toBeInTheDocument()
