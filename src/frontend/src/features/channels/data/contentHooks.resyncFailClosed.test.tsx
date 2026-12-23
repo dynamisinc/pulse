@@ -5,11 +5,10 @@
  * read begun after the reconnect succeeds. A read that succeeds keeps the rows on screen
  * throughout (NFR-002). See RECHECK in `readConfirmation.ts`.
  *
- * StrictMode; every render logged; the fake server answers with the state it had WHEN THE READ WAS
- * MADE and ignores the abort signal.
+ * Root StrictMode (effects run twice); every render logged; the fake server answers with the state
+ * it had WHEN THE READ WAS MADE and ignores the abort signal.
  */
 
-import { StrictMode, type ReactNode } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { AxiosResponse } from 'axios'
@@ -47,9 +46,6 @@ function world<T>(initial: unknown, useHook: (stream: Stream) => T) {
   const connection = new FakeConnection()
   const frames = manualFrames()
   const made = makeWrapper()
-  const Strict = ({ children }: { children: ReactNode }) => (
-    <StrictMode><made.Wrapper>{children}</made.Wrapper></StrictMode>
-  )
   const server = { hold: false, body: initial }
   const held: { resolve: () => void; reject: () => void }[] = []
   vi.spyOn(api, 'get').mockImplementation(() => {
@@ -67,7 +63,7 @@ function world<T>(initial: unknown, useHook: (stream: Stream) => T) {
     const result = useHook({ connection, scheduleFrame: frames.scheduleFrame })
     log.push(result)
     return result
-  }, { wrapper: Strict })
+  }, { wrapper: made.Wrapper, reactStrictMode: true })
   return {
     hook,
     log,

@@ -26,9 +26,13 @@
  * read confirmation as the home (`useWeatherSiteLive`) and the item hook: the cache is NOT exposed
  * until a read that STARTED AFTER this mount has succeeded, so a cancel published while the reader
  * was away can not be hidden by a cached site response. Once confirmed the data stays through
- * background refetches.
+ * background refetches, with one exception: after a STREAM GAP (RECHECK in `readConfirmation.ts`)
+ * a cancel or retraction may have been missed, so the cached standing stays only while the resync
+ * read runs. If that read FAILS it is withheld (`unavailable`, or `loading` while a newer read
+ * runs) until a read begun after the reconnect succeeds: the page never keeps saying "in effect"
+ * for a warning the alert bar has cleared.
  *
- * LIVE. A weather-channel frame (published, revised, retracted, resync) and a scenario-clock
+ * LIVE. A weather-channel frame (published, revised, retracted), a resync and a scenario-clock
  * change revalidate the read through the foundation's burst-safe window (`createRefetchScheduler`),
  * so a cancel or an upgrade published while the page is open flips the state banner with no reload.
  *
@@ -39,7 +43,7 @@
  * World: participant. No UI.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getExerciseClock } from '@/core/clock'
 import { onExerciseClockSwapped } from '@/core/clock/exerciseClock'
@@ -50,6 +54,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  type RefetchScheduler,
   type UseChannelStreamOptions,
 } from '@/features/channels/data'
 import type { WeatherSiteDto } from '../contract'
@@ -109,21 +114,32 @@ export function useWeatherProductStatus(
   const confirmation = useReadConfirmation({ queryClient, queryKey, enabled })
 
   const scheduleFrame = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
-  const scheduler = useMemo(
-    () => createRefetchScheduler(queryClient, queryKey),
-    [queryClient, queryKey],
-  )
-  useEffect(() => () => scheduler.dispose(), [scheduler])
+  // Created IN the effect: StrictMode's simulated unmount disposes it, and the re-run must make a
+  // new one (a memoised scheduler stayed disposed, so nothing revalidated in development).
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, queryKey])
+  const schedule = useCallback(() => schedulerRef.current?.schedule(), [])
 
   useChannelStream({
     channelId: 'weather',
     enabled: enabled && options.stream?.enabled !== false,
     connection: options.stream?.connection,
     scheduleFrame,
-    onPublished: scheduler.schedule,
-    onRevised: scheduler.schedule,
-    onRetracted: scheduler.schedule,
-    onResync: scheduler.schedule,
+    onPublished: schedule,
+    onRevised: schedule,
+    onRetracted: schedule,
+    onResync: () => {
+      // A cancel may have been missed: if the read below fails, the standing is withheld.
+      confirmation.recheck()
+      schedule() // joins a running read, then reads again
+    },
   })
 
   // A scenario-clock change (a jump) revalidates: a cancel that is "published" only after the
@@ -133,7 +149,7 @@ export function useWeatherProductStatus(
     let unsubscribeClock: (() => void) | undefined
     const attach = (): void => {
       unsubscribeClock?.()
-      unsubscribeClock = getExerciseClock().subscribe?.(scheduler.schedule)
+      unsubscribeClock = getExerciseClock().subscribe?.(schedule)
     }
     attach()
     const unsubscribeSwap = onExerciseClockSwapped(attach)
@@ -141,7 +157,7 @@ export function useWeatherProductStatus(
       unsubscribeSwap()
       unsubscribeClock?.()
     }
-  }, [enabled, scheduler])
+  }, [enabled, schedule])
 
   if (!enabled) return { status: 'unavailable', site: undefined, zoneSlug: undefined }
   // A bare 404 (the zone is gone) is DATA, believed only once confirmed: try the next zone.
@@ -149,9 +165,11 @@ export function useWeatherProductStatus(
     setSkip({ id: candidatesId, slugs: [...skipped, zoneSlug] })
     return { status: 'loading', site: undefined, zoneSlug: undefined }
   }
-  if (confirmation.confirmed && query.data?.status === 'found') {
+  if (confirmation.confirmed && !confirmation.recheckWithheld && query.data?.status === 'found') {
     return { status: 'ready', site: query.data.data, zoneSlug }
   }
-  if (confirmation.failed) return { status: 'unavailable', site: undefined, zoneSlug }
+  if (confirmation.failed || confirmation.recheckFailed) {
+    return { status: 'unavailable', site: undefined, zoneSlug }
+  }
   return { status: 'loading', site: undefined, zoneSlug }
 }

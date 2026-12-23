@@ -19,7 +19,7 @@
  *    window (`createRefetchScheduler`: at most one refetch per ~2 s, never cancels a running
  *    read, none while the tab is hidden). A refetch replaces `data` in place, so the page keeps
  *    its zone (it is the key) and its scroll (the DOM is patched, not remounted). A reconnect
- *    after a gap resyncs.
+ *    after a gap asks for a recheck (below) and revalidates.
  *
  * FAIL CLOSED, the Critical retraction rule. A retracted product must never show from a cached
  * site response after the reader returns. Frames only reach MOUNTED hooks, so a retraction heard
@@ -31,12 +31,18 @@
  * stream bursts (a mounted, confirmed page never drops back to loading). Cost: a return to the
  * page always passes through loading for one read.
  *
+ * A STREAM GAP under a mounted page is the one exception (RECHECK in `readConfirmation.ts`): a
+ * warning retracted while the hub was down sent no frame, so the confirmed cache may still hold
+ * it, while the alert bar has already cleared it. The site stays while the resync read runs; if
+ * that read FAILS it is withheld (`error` with retry, `loading` while a newer read runs) until a
+ * read begun after the reconnect succeeds.
+ *
  * Isolation: the exercise id is read from the host-resolved exercise context only; the fetch
  * carries at most the zone slug. A frame received under another exercise is dropped by the shared
  * stream (and its frame scheduler is exercise-bound).
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getExerciseClock } from '@/core/clock'
 import { onExerciseClockSwapped } from '@/core/clock/exerciseClock'
@@ -47,6 +53,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  type RefetchScheduler,
   type UseChannelStreamOptions,
 } from '@/features/channels/data'
 import type { WeatherSiteDto } from '@/features/weather/contract'
@@ -102,21 +109,32 @@ export function useWeatherSiteLive(
 
   // ---- live: stream frames + the scenario clock -> one burst-safe revalidation window --------
   const scheduleFrame = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
-  const scheduler = useMemo(
-    () => createRefetchScheduler(queryClient, queryKey),
-    [queryClient, queryKey],
-  )
-  useEffect(() => () => scheduler.dispose(), [scheduler])
+  // Created IN the effect: StrictMode's simulated unmount disposes it, and the re-run must make a
+  // new one (a memoised scheduler stayed disposed, so nothing revalidated in development).
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, queryKey])
+  const schedule = useCallback(() => schedulerRef.current?.schedule(), [])
 
   useChannelStream({
     channelId: 'weather',
     enabled: options.stream?.enabled,
     connection: options.stream?.connection,
     scheduleFrame,
-    onPublished: scheduler.schedule,
-    onRevised: scheduler.schedule,
-    onRetracted: scheduler.schedule,
-    onResync: scheduler.schedule,
+    onPublished: schedule,
+    onRevised: schedule,
+    onRetracted: schedule,
+    onResync: () => {
+      // Retractions may have been missed: if the read below fails, the site is withheld.
+      confirmation.recheck()
+      schedule() // joins a running read, then reads again
+    },
   })
 
   // `ScenarioClockChanged` is applied to the shared server clock, which notifies its
@@ -125,7 +143,7 @@ export function useWeatherSiteLive(
     let unsubscribeClock: (() => void) | undefined
     const attach = (): void => {
       unsubscribeClock?.()
-      unsubscribeClock = getExerciseClock().subscribe?.(scheduler.schedule)
+      unsubscribeClock = getExerciseClock().subscribe?.(schedule)
     }
     attach()
     const unsubscribeSwap = onExerciseClockSwapped(attach)
@@ -133,7 +151,7 @@ export function useWeatherSiteLive(
       unsubscribeSwap()
       unsubscribeClock?.()
     }
-  }, [scheduler])
+  }, [schedule])
 
   // ---- outcome -------------------------------------------------------------------------------
   // A bare 404 is DATA (`{ status: 'not-found' }`), and is only believed once confirmed.
@@ -158,7 +176,11 @@ export function useWeatherSiteLive(
   if (staleRemembered) return { status: 'loading', site: undefined, retry }
   // The latest confirmed read said the zone is unknown (even a zone deleted mid-visit).
   if (notFound) return { status: 'not-found', site: undefined, retry }
-  if (confirmation.confirmed && site !== undefined) return { status: 'ready', site, retry }
-  if (confirmation.failed) return { status: 'error', site: undefined, retry }
+  if (confirmation.confirmed && site !== undefined && !confirmation.recheckWithheld) {
+    return { status: 'ready', site, retry }
+  }
+  if (confirmation.failed || confirmation.recheckFailed) {
+    return { status: 'error', site: undefined, retry }
+  }
   return { status: 'loading', site: undefined, retry }
 }
