@@ -9,8 +9,9 @@
  *
  * Conventions (FC-3): camelCase keys, string ids, nullable fields (C# `T?`)
  * present and `null`, never omitted; every instant is a SCENARIO-time ISO string
- * (COR-053); every URL host-relative. Media is FC-3's `ContentMediaDto` and
- * revisions are FC-3's `ContentRevisionDto`, imported, never copied.
+ * (COR-053); every URL host-relative. Media is FC-3's `ContentMediaDto`; an
+ * author-view revision is FC-3's `ContentRevisionDto`, imported and extended
+ * with `revisedBy` (story 11), never copied.
  *
  * XC-002: the participant shapes (`ReleaseParticipantPayloadDto`,
  * `ReleaseOrgRefDto`, `ReleaseContactDto`, `ReleaseDocumentDto`) never carry
@@ -124,6 +125,49 @@ export const RELEASE_RETURN_NOTE_KEYS = wireKeys<ReleaseReturnNoteDto>()([
   'text', 'byDisplayName', 'scenarioTime',
 ])
 
+/**
+ * One visible revision (`update` / `correction`) in the author view (story 11):
+ * FC-3's `ContentRevisionDto` plus who revised it, as a display name. `revisedBy`
+ * is null when the reviser has no participant account (a staff member or
+ * controller): never an id, never a staff identity.
+ */
+export interface ReleaseRevisionDto extends ContentRevisionDto {
+  readonly revisedBy: ReleaseLastEditedByDto | null
+}
+export const RELEASE_REVISION_KEYS = wireKeys<ReleaseRevisionDto>()([
+  'number', 'kind', 'scenarioTime', 'note', 'revisedBy',
+])
+
+/**
+ * `GET /api/press/releases/{id}/revisions/{number}` (story 11): one earlier
+ * version of a release, for "Previous versions". Org members only; anyone
+ * else, any other exercise, and any number that is not a VISIBLE revision of
+ * the release is a bare 404.
+ *
+ * The sheet fields (`headline`, `bodyHtml`, `contact`, `document`) are the
+ * wording revision `number` REPLACED: each entry in `ReleaseAuthorDto.revisions`
+ * opens the wording that visible revision replaced, and the current
+ * `ReleaseAuthorDto` is the latest. `scenarioTime`, `note` and
+ * `revisedBy` describe revision `number` itself: when, why and by whom that
+ * wording was replaced.
+ */
+export interface ReleaseRevisionVersionDto {
+  readonly number: number
+  readonly kind: ContentRevisionDto['kind']
+  /** Scenario time of the revision, ISO-8601 with offset. */
+  readonly scenarioTime: string
+  readonly note: string | null
+  readonly revisedBy: ReleaseLastEditedByDto | null
+  readonly headline: string
+  /** Sanitized server-side; render only through `SanitizedBody`. Possibly empty. */
+  readonly bodyHtml: string
+  readonly contact: ReleaseContactDto | null
+  readonly document: ReleaseDocumentDto | null
+}
+export const RELEASE_REVISION_VERSION_KEYS = wireKeys<ReleaseRevisionVersionDto>()([
+  'number', 'kind', 'scenarioTime', 'note', 'revisedBy', 'headline', 'bodyHtml', 'contact', 'document',
+])
+
 /** `GET /api/press/releases[/{id}]`: the author/org-mate view of one release. */
 export interface ReleaseAuthorDto {
   readonly id: string
@@ -143,7 +187,8 @@ export interface ReleaseAuthorDto {
   readonly permalink: string | null
   /** The optimistic-concurrency version a PUT echoes back (stale = 409). */
   readonly version: number
-  readonly revisions: readonly ContentRevisionDto[]
+  /** Visible revisions, oldest first, each with its reviser (story 11). */
+  readonly revisions: readonly ReleaseRevisionDto[]
 }
 export const RELEASE_AUTHOR_KEYS = wireKeys<ReleaseAuthorDto>()([
   'id', 'orgPersonaId', 'state', 'headline', 'bodyHtml', 'payload', 'media', 'scheduledScenarioTime',
@@ -213,4 +258,6 @@ export const PRESS_WIRE_SHAPE_KEYS = {
   ReleaseAuthorDto: RELEASE_AUTHOR_KEYS,
   ReleaseWriteRequest: RELEASE_WRITE_KEYS,
   ReleaseImageWriteDto: RELEASE_IMAGE_WRITE_KEYS,
+  ReleaseRevisionDto: RELEASE_REVISION_KEYS,
+  ReleaseRevisionVersionDto: RELEASE_REVISION_VERSION_KEYS,
 } as const

@@ -95,6 +95,13 @@ describe('press wire contract (PC-1 / PC-2 / PC-5)', () => {
       )
       expect(shapeKeys('ReleaseAuthorDto').filter(isForbidden).sort()).toEqual(['orgPersonaId', 'version'])
     })
+
+    it.each(['ReleaseRevisionDto', 'ReleaseRevisionVersionDto', 'ReleaseLastEditedByDto'])(
+      '%s (story 11, read by org members) names the reviser only in fiction: no forbidden key',
+      name => {
+        expect(shapeKeys(name).filter(isForbidden)).toEqual([])
+      },
+    )
   })
 
   describe('telemetry vocabulary (PC-5)', () => {
