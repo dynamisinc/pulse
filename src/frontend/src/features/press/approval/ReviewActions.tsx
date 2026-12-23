@@ -1,0 +1,295 @@
+/**
+ * features/press/approval/ReviewActions.tsx
+ * ---------------------------------------------------------------------------
+ * THE TWO DECISIONS (press-room story 10; D4-007). "Approve & release" opens ONE confirm
+ * restating organization, headline and timing. "Return for revision" stays disabled, with the
+ * reason shown and announced, until the note has text, then opens ONE confirm. Escape and
+ * cancel send nothing.
+ *
+ * The decision carries the VERSION that was reviewed. A decision is never re-sent
+ * automatically: when the wire does not answer, the review is re-read to learn what happened.
+ * After EndEx or in a read-only session there are no controls (the shell's write gate).
+ *
+ * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
+ */
+
+import { useEffect, useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCircleCheck, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
+import { scenarioNow } from '@/core/clock'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { useCanWrite } from '@/features/participant-shell/writeGate'
+import { ConfirmReleaseSheet, type ConfirmRow } from '../composer/publish/ConfirmReleaseSheet'
+import { pressReleaseKey } from '../data'
+import { ApprovalActionError, approveRelease, fetchApprovalDetail, returnRelease } from './approvalApi'
+import {
+  RETURN_NOTE_MAX,
+  type ApprovalDecisionDto,
+  type ApprovalDetailDto,
+  type ApprovalInboxDto,
+} from './approvalContract'
+import {
+  CHANGED_SINCE_REVIEW_REASON,
+  DECISIONS_CLOSED,
+  IDENTITY_PROBLEM,
+  NOTE_REQUIRED_REASON,
+  NOTE_TOO_LONG_REASON,
+  NOTHING_SENT_PROBLEM,
+  OWN_RELEASE_TEXT,
+  STILL_UNKNOWN_PROBLEM,
+  approveTimingText,
+  decisionRefusalText,
+  decisionText,
+  isContentChanged,
+} from './approvalText'
+import {
+  approvalInboxKey,
+  approvalReviewKey,
+  releaseAuditKey,
+  returnedReleasesKey,
+} from './useApprovals'
+import styles from './approval.module.css'
+
+interface Pending {
+  readonly kind: 'approve' | 'return'
+  readonly version: number
+  readonly note: string
+  readonly rows: readonly ConfirmRow[]
+}
+
+export interface ReviewActionsProps {
+  readonly detail: ApprovalDetailDto
+  /** The release changed under the approver and the change has not been acknowledged. */
+  readonly unread: boolean
+}
+
+export function ReviewActions({ detail, unread }: ReviewActionsProps) {
+  const { approval, release } = detail
+  const { exerciseId, timeZone } = useExerciseContext()
+  const queryClient = useQueryClient()
+  const canWrite = useCanWrite()
+  const ids = { note: useId(), reason: useId(), own: useId() }
+  const [note, setNote] = useState('')
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [sending, setSending] = useState(false)
+  const [done, setDone] = useState<ApprovalDecisionDto | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [offerReload, setOfferReload] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const [trigger, setTrigger] = useState<HTMLElement | null>(null)
+  const busy = useRef(false)
+  const resultRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (done !== null && pending === null) resultRef.current?.focus()
+  }, [done, pending])
+
+  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
+  const announce = (text: string) =>
+    setAnnouncement(previous => (previous === text ? `${text}\u00a0` : text))
+
+  const trimmed = note.trim()
+  const noteReason = trimmed === ''
+    ? NOTE_REQUIRED_REASON
+    : Array.from(trimmed).length > RETURN_NOTE_MAX ? NOTE_TOO_LONG_REASON : null
+
+  // A confirm about a copy that has since changed must not stay open.
+  if (unread && pending !== null && !sending) setPending(null)
+
+  const refresh = () => {
+    for (const queryKey of [
+      approvalInboxKey(exerciseId),
+      approvalReviewKey(exerciseId, release.id),
+      releaseAuditKey(exerciseId, release.id),
+      returnedReleasesKey(exerciseId),
+    ]) void queryClient.invalidateQueries({ queryKey })
+    // The composer reads a release once: drop a cached copy the decision has outdated.
+    queryClient.removeQueries({ queryKey: pressReleaseKey(exerciseId, release.id) })
+  }
+
+  const open = (kind: Pending['kind'], opener: HTMLElement) => {
+    setProblem(null)
+    setOfferReload(false)
+    setTrigger(opener)
+    const rows: ConfirmRow[] = [
+      { label: 'Organization', value: approval.orgName },
+      { label: 'Headline', value: release.headline },
+    ]
+    if (kind === 'approve') {
+      rows.push(
+        { label: 'Timing', value: approveTimingText(approval.timing, timeZone, scenarioNow().getTime()) },
+        { label: 'Social post', value: approval.crossPost ? 'As the author asked' : 'No social post' },
+      )
+    } else {
+      rows.push({ label: 'Your note', value: trimmed })
+    }
+    setPending({ kind, version: release.version, note: trimmed, rows })
+  }
+
+  /** The answer was lost: the review says whether the decision landed. */
+  const reconcile = async (inFlight: boolean) => {
+    const current = await fetchApprovalDetail(release.id).catch(() => null)
+    if (current === null) return STILL_UNKNOWN_PROBLEM
+    const landed = current.approval.approvalId === approval.approvalId
+      && current.approval.status !== 'pending'
+    if (landed) {
+      const shown = current.approval.status === 'closed'
+        ? 'this approval request now shows as closed'
+        : `this release now shows as ${current.approval.status}`
+      return `The wire did not answer, but ${shown}.`
+    }
+    return inFlight ? STILL_UNKNOWN_PROBLEM : NOTHING_SENT_PROBLEM
+  }
+
+  const confirm = async (action: Pending) => {
+    if (busy.current) return
+    busy.current = true
+    setSending(true)
+    try {
+      if (!isPageIdentityCurrent()) {
+        setProblem(IDENTITY_PROBLEM)
+        announce(IDENTITY_PROBLEM)
+        return
+      }
+      const decision = action.kind === 'approve'
+        ? await approveRelease(release.id, action.version)
+        : await returnRelease(release.id, action.note, action.version)
+      queryClient.setQueryData<ApprovalInboxDto>(approvalInboxKey(exerciseId), inbox => inbox && ({
+        ...inbox,
+        pending: inbox.pending.filter(item => item.releaseId !== release.id),
+      }))
+      setDone(decision)
+      announce(decisionText(decision, timeZone).join(' '))
+      refresh()
+    } catch (error) {
+      const status = error instanceof ApprovalActionError ? error.status : null
+      const unknown = status === null || status === 408 || (status >= 500 && status !== 503)
+      const text = unknown
+        ? await reconcile(status === null || status === 408 || status === 502 || status === 504)
+        : decisionRefusalText(
+          status,
+          error instanceof ApprovalActionError ? error.retryAfterMs : null,
+          error instanceof ApprovalActionError ? error.detail : null,
+        )
+      setOfferReload(error instanceof ApprovalActionError && isContentChanged(error.detail))
+      setProblem(text)
+      announce(text)
+      refresh()
+    } finally {
+      busy.current = false
+      setSending(false)
+      setPending(null)
+    }
+  }
+
+  const waiting = approval.status === 'pending' && done === null
+
+  return (
+    <div className={styles.actions}>
+      <div role="status" aria-live="polite" aria-atomic="true" className={styles.srOnly} data-testid="review-live">
+        {announcement}
+      </div>
+      {done === null
+        ? null
+        : (
+          <div ref={resultRef} tabIndex={-1} className={styles.result} data-testid="review-result">
+            <FontAwesomeIcon icon={faCircleCheck} aria-hidden="true" />
+            <div>{decisionText(done, timeZone).map(line => <p key={line}>{line}</p>)}</div>
+          </div>
+        )}
+      {problem === null
+        ? null
+        : (
+          <p className={styles.problem} data-testid="review-problem">
+            <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+            <span>{problem}</span>
+          </p>
+        )}
+      {offerReload
+        ? (
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => {
+              void queryClient.invalidateQueries({
+                queryKey: approvalReviewKey(exerciseId, release.id),
+              })
+              announce('Release reloaded. Review it again.')
+            }}
+          >
+            Reload the release and its changes
+          </button>
+        )
+        : null}
+      {!waiting
+        ? null
+        : !canWrite
+          ? <p className={styles.notice}>{DECISIONS_CLOSED}</p>
+          : unread
+            ? <p className={styles.notice}>{CHANGED_SINCE_REVIEW_REASON}</p>
+            : (
+              <>
+                {approval.canApprove
+                  ? (
+                    <button
+                      type="button"
+                      className={styles.primary}
+                      onClick={event => open('approve', event.currentTarget)}
+                    >
+                      {'Approve & release'}
+                    </button>
+                  )
+                  : <p id={ids.own} className={styles.notice}>{OWN_RELEASE_TEXT}</p>}
+                <div className={styles.returnBox}>
+                  <label htmlFor={ids.note} className={styles.kicker}>
+                    Note to the author (required to return)
+                  </label>
+                  <textarea
+                    id={ids.note}
+                    className={styles.textarea}
+                    rows={4}
+                    required
+                    value={note}
+                    aria-describedby={noteReason === null ? undefined : ids.reason}
+                    onChange={event => setNote(event.target.value)}
+                  />
+                  {noteReason === null
+                    ? null
+                    : <p id={ids.reason} className={styles.hint}>{noteReason}</p>}
+                  <button
+                    type="button"
+                    className={styles.secondary}
+                    aria-disabled={noteReason !== null}
+                    aria-describedby={noteReason === null ? undefined : ids.reason}
+                    onClick={event => {
+                      if (noteReason === null) open('return', event.currentTarget)
+                      else announce(noteReason)
+                    }}
+                  >
+                    Return for revision
+                  </button>
+                </div>
+              </>
+            )}
+      {pending === null
+        ? null
+        : (
+          <ConfirmReleaseSheet
+            title={pending.kind === 'approve' ? 'Approve and release?' : 'Return for revision?'}
+            rows={pending.rows}
+            notes={pending.kind === 'approve'
+              ? ['It goes out under the author\u2019s name, as submitted.']
+              : ['The author sees your note, your name and the time.']}
+            confirmLabel={pending.kind === 'approve' ? 'Approve & release' : 'Return to author'}
+            cancelLabel="Keep reviewing"
+            sending={sending}
+            returnFocusTo={trigger}
+            onConfirm={() => void confirm(pending)}
+            onCancel={() => setPending(null)}
+          />
+        )}
+    </div>
+  )
+}

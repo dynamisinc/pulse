@@ -70,7 +70,11 @@ describe('PressChannel', () => {
 
   it('a 403 from the orgs route is the same read-only state', async () => {
     const { axiosError } = await import('@/features/channels/data/dataTestUtils')
-    vi.spyOn(api, 'get').mockRejectedValueOnce(axiosError(403))
+    // By URL: the desk strip reads the approval inbox before the composer reads its orgs.
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => (
+      url === '/press/orgs' ? Promise.reject(axiosError(403)) : real(url, config)
+    ))
     mountAt('/press/compose')
     expect(await screen.findByTestId('composer-state-readOnly')).toBeTruthy()
   })

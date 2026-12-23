@@ -10,6 +10,8 @@
  */
 
 import { ChannelNotFound } from '@/features/channels'
+import { ApprovalInbox } from './approval/ApprovalInbox'
+import { ApprovalReview } from './approval/ApprovalReview'
 import { ComposeContainer, type ComposeContainerProps } from './pages/ComposeContainer'
 import { matchPressRoute } from './routeTable'
 
@@ -24,6 +26,10 @@ export function PressRouteView({ pathname, compose }: PressRouteViewProps) {
   switch (match.kind) {
     case 'compose':
       return <ComposeContainer releaseId={match.releaseId} {...(compose ?? {})} />
+    case 'approvals':
+      return <ApprovalInbox />
+    case 'approvalReview':
+      return <ApprovalReview releaseId={match.releaseId} />
     case 'unknown':
       return <ChannelNotFound />
   }

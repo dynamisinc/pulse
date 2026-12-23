@@ -14,6 +14,7 @@ export {
   setPressMockScenario,
   withPressMock,
 } from './pressMock'
+export { resetApprovalMock, setApprovalMockViewer } from './approvalMock'
 export {
   MOCK_CROSS_POST_TOO_LONG,
   MOCK_EMBARGO_PAST,

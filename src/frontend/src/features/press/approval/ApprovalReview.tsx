@@ -1,0 +1,152 @@
+/**
+ * features/press/approval/ApprovalReview.tsx
+ * ---------------------------------------------------------------------------
+ * `/press/approvals/:releaseId` (press-room story 10; PRS-021, D4-007): the release on its
+ * letterhead, what changed since an approver last saw it, the wire record, and the two
+ * decisions (`ReviewActions`): approve (one confirm) or return with a REQUIRED note (one
+ * confirm). The same view whoever the approver is, a controller playing the role included
+ * (C-1): it renders from the DTO alone and branches on no role. No inline PDF: the attachment
+ * is its name and size.
+ *
+ * The body reaches the DOM only through `SanitizedBody` (NFR-004).
+ *
+ * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
+ */
+
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faArrowLeft, faFilePdf } from '@fortawesome/free-solid-svg-icons'
+import { useScenarioTime } from '@/core/clock'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { ContentMedia, SanitizedBody } from '@/features/channels/primitives'
+import { formatBytes } from '../composer/sheet/draftModel'
+import { ApprovalFrame } from './ApprovalFrame'
+import { APPROVALS_PATH } from './approvalPath'
+import { requestedTimingText, waitingText } from './approvalText'
+import type { ApprovalDetailDto } from './approvalContract'
+import { DraftDiff } from './DraftDiff'
+import { ReviewActions } from './ReviewActions'
+import { changesSinceReview, hasChanged } from './reviewedChanges'
+import { useApprovalReview } from './useApprovals'
+import { WireRecord } from './WireRecord'
+import styles from './approval.module.css'
+
+export function ApprovalReview({ releaseId }: { readonly releaseId: string }) {
+  const { exerciseId } = useExerciseContext()
+  // A switch of release or exercise starts clean: no note or result carries over.
+  return <Review key={`${exerciseId}/${releaseId}`} releaseId={releaseId} />
+}
+
+function Review({ releaseId }: { readonly releaseId: string }) {
+  const review = useApprovalReview(releaseId)
+  const status = (review.error as { status?: unknown } | null)?.status
+  const gone = status === 404 || status === 403
+
+  useEffect(() => {
+    document.title = 'Review release \u00b7 The Wire Room'
+  }, [])
+
+  return (
+    <ApprovalFrame>
+      <p>
+        <Link className={styles.back} to={APPROVALS_PATH}>
+          <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" />
+          <span>All approvals</span>
+        </Link>
+      </p>
+      <main>
+        <h1 className={styles.title}>Review release</h1>
+        {gone
+          ? <p role="status" className={styles.notice}>That release is not waiting for your approval.</p>
+          : review.data === undefined
+            ? review.isError
+              ? (
+                <div role="alert">
+                  <p className={styles.notice}>The release did not open.</p>
+                  <button type="button" className={styles.secondary} onClick={() => void review.refetch()}>
+                    Try again
+                  </button>
+                </div>
+              )
+              : <p role="status" className={styles.notice}>Opening the release.</p>
+            : <Loaded detail={review.data} />}
+      </main>
+    </ApprovalFrame>
+  )
+}
+
+const STATUS_TEXT: Readonly<Record<string, string>> = {
+  approved: 'This release has been approved.',
+  returned: 'This release has been returned to its author.',
+  closed: 'This approval request is closed.',
+}
+
+function Loaded({ detail }: { readonly detail: ApprovalDetailDto }) {
+  const { timeZone } = useExerciseContext()
+  const { now } = useScenarioTime(timeZone, 15_000)
+  const { approval, release, diff, audit } = detail
+  const { contact, dateline, document, org } = release.payload
+  const pending = approval.status === 'pending'
+  // The copy this approver has read. A later, different one must be acknowledged first.
+  const [reviewed, setReviewed] = useState(release)
+  const changed = pending && hasChanged(reviewed, release)
+  const images = release.media.filter(m => m.kind === 'image')
+  return (
+    <>
+      <p className={styles.meta}>
+        <span>{`Submitted by ${approval.requestedBy?.displayName ?? 'an author'}`}</span>
+        {pending
+          ? <span>{waitingText(approval.requestedScenarioTime, now.getTime())}</span>
+          : <span data-testid="approval-status">{STATUS_TEXT[approval.status]}</span>}
+      </p>
+      <p className={styles.requested}>
+        {`Requested: ${requestedTimingText(approval.timing, timeZone)}; ${approval.crossPost ? 'with a social post' : 'no social post'}`}
+      </p>
+
+      {changed
+        ? (
+          <div data-testid="changed-since-review">
+            <DraftDiff
+              diff={changesSinceReview(reviewed, release, approval.requestedScenarioTime)}
+              title="Changed while you were reviewing"
+              caption="Compared with the copy you were reading."
+            />
+            <button type="button" className={styles.secondary} onClick={() => setReviewed(release)}>
+              I have read the changes
+            </button>
+          </div>
+        )
+        : null}
+
+      <DraftDiff diff={diff} />
+
+      <article className={styles.paper} aria-label="The release" data-testid="review-paper">
+        <p className={styles.letterhead}>{org.name}</p>
+        {dateline === null ? null : <p className={styles.dateline}>{dateline}</p>}
+        <h2 className={styles.headline}>{release.headline}</h2>
+        {release.bodyHtml === '' ? null : <SanitizedBody bodyHtml={release.bodyHtml} />}
+        {images.map(media => <ContentMedia key={media.id} media={media} />)}
+        {document === null
+          ? null
+          : (
+            <p className={styles.attachment} data-testid="review-attachment">
+              <FontAwesomeIcon icon={faFilePdf} aria-hidden="true" />
+              <span>{`Attachment: ${document.fileName} (${formatBytes(document.sizeBytes)})`}</span>
+            </p>
+          )}
+        {contact === null
+          ? null
+          : (
+            <div className={styles.contact}>
+              <h3 className={styles.kicker}>Press contact</h3>
+              <p>{[contact.name, contact.title, contact.phone, contact.email].filter(Boolean).join(' \u00b7 ')}</p>
+            </div>
+          )}
+      </article>
+
+      <ReviewActions detail={detail} unread={changed} />
+      <WireRecord entries={audit} />
+    </>
+  )
+}

@@ -1,0 +1,123 @@
+/**
+ * features/press/approval/WireRecord.tsx
+ * ---------------------------------------------------------------------------
+ * THE WIRE RECORD (press-room story 10; D4-002, D4-007): the append-only trail of a release's
+ * approvals and embargo cancellations, by display name and scenario time only. Approvers see it
+ * in the review; the author's org sees the same lines under the sheet (`AuthorWireRecord`).
+ *
+ * `AuthorWireRecord` also FOLLOWS the decision: while a release waits, the record is polled;
+ * when an approver decides, the release is re-read and handed to the composer, so the sheet
+ * shows the return banner (or the released state) without a reload.
+ *
+ * World: participant. CSS Module over skin variables, no COBRA, no MUI.
+ */
+
+import { useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useExerciseContext } from '@/core/exerciseContext'
+import { fetchRelease, pressReleaseKey } from '../data'
+import type { ComposerSlotContext } from '../composer/sheet/ReleaseComposer'
+import { describeChanges } from '../composer/sheet/draftModel'
+import type { ReleaseAuditEntryDto } from './approvalContract'
+import { auditText, describeTime } from './approvalText'
+import { releaseAuditKey, returnedReleasesKey, useReleaseAudit } from './useApprovals'
+import styles from './approval.module.css'
+
+export function WireRecord({ entries }: { readonly entries: readonly ReleaseAuditEntryDto[] }) {
+  const { timeZone } = useExerciseContext()
+  if (entries.length === 0) return null
+  return (
+    <section className={styles.record} aria-label="Wire record" data-testid="wire-record">
+      <h2 className={styles.kicker}>Wire record</h2>
+      <ol className={styles.recordList}>
+        {entries.map(entry => (
+          <li key={entry.id}>
+            <span>{auditText(entry, timeZone)}</span>
+            {entry.note === null ? null : <span className={styles.recordNote}>{entry.note}</span>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+export function AuthorWireRecord({ context }: { readonly context: ComposerSlotContext }) {
+  const { release } = context
+  const { exerciseId, timeZone } = useExerciseContext()
+  const queryClient = useQueryClient()
+  const releaseId = release?.id ?? null
+  const state = release?.state ?? null
+  const version = release?.version ?? null
+  const trail = useReleaseAudit(releaseId, state === 'pending_approval')
+  const entries = trail.data ?? []
+  const latest = entries[entries.length - 1]
+
+  // A submit, a cancel or a save moved the release: its record may have moved too.
+  useEffect(() => {
+    if (releaseId === null) return
+    void queryClient.invalidateQueries({ queryKey: releaseAuditKey(exerciseId, releaseId) })
+  }, [queryClient, exerciseId, releaseId, state, version])
+
+  const contextRef = useRef(context)
+  useEffect(() => {
+    contextRef.current = context
+  })
+  const seenKind = useRef<string | null>(null)
+  const latestId = latest?.id ?? null
+  const latestKind = latest?.kind ?? null
+  const latestBy = latest?.by?.displayName ?? null
+  useEffect(() => {
+    const previous = seenKind.current
+    seenKind.current = latestKind
+    if (releaseId === null || latestKind === null || latestKind === 'approval_requested') return
+    if (state !== 'pending_approval' && previous !== 'approval_requested') return
+    let stale = false
+    void fetchRelease(releaseId).then(current => {
+      const now = contextRef.current
+      const held = now.release
+      if (stale || held === null || held.id !== current.id) return
+      if (held.state === current.state && held.version === current.version) return
+      // Never put a copy over a sheet that differs from it: ask, as for any conflict.
+      if (describeChanges(now.fields, current, now.org).length > 0) {
+        now.reportConflict(current)
+        return
+      }
+      queryClient.setQueryData(pressReleaseKey(exerciseId, current.id), current)
+      void queryClient.invalidateQueries({ queryKey: returnedReleasesKey(exerciseId) })
+      now.adoptRelease(current)
+      if (latestKind === 'returned') {
+        now.announce(`Returned for revision${latestBy === null ? '' : ` by ${latestBy}`}.`)
+      } else if (current.state === 'published') {
+        now.announce(latestKind === 'approved'
+          ? 'Approved. Released to the wire.'
+          : 'Released to the wire.')
+      } else if (current.state === 'scheduled' && latestKind === 'approved') {
+        now.announce('Approved. The embargo is set.')
+      }
+    }).catch(() => undefined)
+    return () => {
+      stale = true
+    }
+    // `state` is read, not watched: only a new record line starts a follow.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestId, releaseId])
+
+  if (release === null) return null
+  // An approval that stands on an unreleased draft (the release was refused after approval).
+  const standing = release.state === 'draft' && latest?.kind === 'approved' ? latest : null
+  return (
+    <>
+      {standing === null
+        ? null
+        : (
+          <p className={styles.notice} data-testid="standing-approval">
+            {`Approved${standing.by === null ? '' : ` by ${standing.by.displayName}`}, `
+              + `${describeTime(standing.scenarioTime, timeZone)}, but not released. The approval `
+              + 'covers the release exactly as it was approved: if anything has changed since, '
+              + 'releasing it asks for approval again.'}
+          </p>
+        )}
+      <WireRecord entries={entries} />
+    </>
+  )
+}

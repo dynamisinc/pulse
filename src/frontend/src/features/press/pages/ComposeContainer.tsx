@@ -14,7 +14,8 @@
  * `onCreated` swaps the address to `/press/compose/{id}` (replace, so Back does not return to a
  * blank sheet) while the same composer stays mounted: the loader is keyed by `epoch`, which only
  * moves when the route changes to a release THE COMPOSER DID NOT CREATE. The publish panel
- * (story 08) fills `publishPanel` by default; `slots` overrides it and adds story 10's banner.
+ * (story 08) fills `publishPanel` by default; story 10 fills `returnedBanner` and `wireRecord`;
+ * `slots` overrides any of them.
  *
  * World: participant. No COBRA, no MUI.
  */
@@ -26,8 +27,11 @@ import { PressApiError, useRelease, useReleaseOrgs } from '../data'
 import { ADOPTED_DRAFT_STATE, composePath } from './composePath'
 import { ComposerState, ReleaseComposer, type ReleaseComposerProps } from '../composer/sheet'
 import { PublishPanel } from '../composer/publish'
+import { ReturnedBanner } from '../approval/ReturnedBanner'
+import { useReleaseAudit } from '../approval/useApprovals'
+import { AuthorWireRecord } from '../approval/WireRecord'
 
-type Slots = Pick<ReleaseComposerProps, 'publishPanel' | 'returnedBanner'>
+type Slots = Pick<ReleaseComposerProps, 'publishPanel' | 'returnedBanner' | 'wireRecord'>
 
 export interface ComposeContainerProps {
   /** The `:releaseId` route param, or null for a new release. */
@@ -90,6 +94,8 @@ function ComposeLoader({ releaseId, onCreated, slots, debounceMs }: ComposeLoade
 
   const orgs = useReleaseOrgs()
   const release = useRelease(releaseId)
+  const trail = useReleaseAudit(releaseId)
+  const returnStands = trail.data?.[trail.data.length - 1]?.kind === 'returned'
 
   if (orgs.status === 'loading') return <ComposerState kind="loading" />
   if (orgs.status === 'none') return <ComposerState kind="readOnly" />
@@ -115,6 +121,9 @@ function ComposeLoader({ releaseId, onCreated, slots, debounceMs }: ComposeLoade
       initialRelease={releaseId === null ? null : (release.data ?? null)}
       onCreated={onCreated}
       publishPanel={context => <PublishPanel context={context} />}
+      returnedBanner={context => <ReturnedBanner context={context} />}
+      returnedBannerOnDraft={returnStands}
+      wireRecord={context => <AuthorWireRecord context={context} />}
       {...(slots ?? {})}
       {...(debounceMs === undefined ? {} : { debounceMs })}
     />

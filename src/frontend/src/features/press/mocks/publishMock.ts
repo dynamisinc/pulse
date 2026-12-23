@@ -12,6 +12,7 @@
 
 import { scenarioNow } from '@/core/clock'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract/types'
+import { holdForApproval, recordEmbargoCancel } from './approvalMock'
 
 export interface PublishMockStore {
   readonly orgs: readonly ReleaseOrgDto[]
@@ -96,6 +97,15 @@ export function routePublishMock(
   const embargo = typeof body.scenarioTime === 'string' ? Date.parse(body.scenarioTime) : Number.NaN
   if (verb === 'schedule' && !(embargo >= scenarioNow().getTime())) return refusal(MOCK_EMBARGO_PAST)
 
+  // Story 06: confirming again while pending is the same 202 on the same approval.
+  if (release.state === 'pending_approval' && verb !== 'unschedule'
+    && body.version === release.version) {
+    const approvalId = holdForApproval(release, {
+      action: 'publish', scheduledScenarioTime: null, crossPost: false,
+    })
+    return [202, { release, pairedPost: null, approvalId, approversNotified: null }]
+  }
+
   const legal = verb === 'unschedule'
     ? release.state === 'scheduled'
     : release.state === 'draft' || release.state === 'returned'
@@ -122,13 +132,19 @@ export function routePublishMock(
   }
 
   if (verb === 'unschedule') {
+    recordEmbargoCancel(release)
     return answer(200, { ...next, state: 'draft', scheduledScenarioTime: null }, {
       approversNotified: org?.approvalRequired ? 1 : 0,
     })
   }
   if (org?.approvalRequired) {
     // A hold is not a write: the server's gate returns before it bumps the version.
-    return answer(202, { ...release, state: 'pending_approval' }, { approvalId: crypto.randomUUID() })
+    const approvalId = holdForApproval(release, {
+      action: verb === 'schedule' ? 'schedule' : 'publish',
+      scheduledScenarioTime: verb === 'schedule' ? body.scenarioTime as string : null,
+      crossPost: typeof body.crossPost === 'object' && body.crossPost !== null,
+    })
+    return answer(202, { ...release, state: 'pending_approval' }, { approvalId })
   }
   const asked = typeof body.crossPost === 'object' && body.crossPost !== null
   if (verb === 'schedule') {

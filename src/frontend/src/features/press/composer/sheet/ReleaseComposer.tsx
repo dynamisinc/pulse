@@ -4,12 +4,14 @@
  * `<ReleaseComposer>`: THE COMPOSER (press-room story 07, #743; D4-001, D4-005, D4-006,
  * PRS-001, PRS-002, PRS-004, NFR-007). It mounts the `wire-room` skin, owns the draft's
  * fields and its ambient autosave, and renders the letterhead sheet. Stories 08, 10 and 11
- * plug into two declared SLOTS; this story renders nothing in them:
+ * plug into declared SLOTS; this story renders nothing in them:
  *
  *   publishPanel    release timing, cross-post, the confirmation sheet (story 08). On a
  *                   phone it is the sticky bottom bar, from 960px the right-hand column.
  *   returnedBanner  the approver's return note (story 10), above the sheet, shown only for
- *                   a `returned` release.
+ *                   a `returned` release (and, with `returnedBannerOnDraft`, the draft it
+ *                   becomes on the first saved edit, until it is resubmitted).
+ *   wireRecord      the release's approval trail (story 10), below the sheet.
  *
  * A slot is a node or a function of `ComposerSlotContext`: the release as last saved, the
  * sheet's fields, the org, the publish blockers (`blockedReason`: null when the headline is
@@ -115,6 +117,9 @@ export interface ReleaseComposerProps {
   readonly initialRelease: ReleaseAuthorDto | null
   readonly publishPanel?: ComposerSlot
   readonly returnedBanner?: ComposerSlot
+  readonly wireRecord?: ComposerSlot
+  /** The return still stands on a draft (the server clears it on the first saved edit). */
+  readonly returnedBannerOnDraft?: boolean
   /** Called once with the id when the first save creates the draft. */
   readonly onCreated?: (id: string) => void
   /** Hide the PDF control when the document kind is unavailable (story 02 cut). Default true. */
@@ -145,6 +150,8 @@ export function ReleaseComposer({
   initialRelease: initialReleaseProp,
   publishPanel,
   returnedBanner,
+  wireRecord,
+  returnedBannerOnDraft = false,
   onCreated,
   documentsAvailable = true,
   disclosure = CAPTURE_DISCLOSURE_DEFAULT,
@@ -294,7 +301,10 @@ export function ReleaseComposer({
     ? release.scheduledScenarioTime
     : locked ? null : chosenEmbargo
   const panel = resolve(publishPanel, slotContext)
-  const banner = release?.state === 'returned' ? resolve(returnedBanner, slotContext) : null
+  const banner = release?.state === 'returned'
+    || (release?.state === 'draft' && returnedBannerOnDraft)
+    ? resolve(returnedBanner, slotContext)
+    : null
   const theirs = autosave.conflict
   // `unsaved` alone: a conflict where the sheet IS their copy has nothing to lose.
   const stuck = autosave.unsaved
@@ -452,6 +462,7 @@ export function ReleaseComposer({
               isLocked={() => !autosave.isOpenForEdit()}
               documentsAvailable={documentsAvailable}
             />
+            {resolve(wireRecord, slotContext)}
           </div>
 
           {panel !== null && panel !== undefined && panel !== false

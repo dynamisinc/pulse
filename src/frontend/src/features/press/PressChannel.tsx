@@ -20,6 +20,8 @@ import { useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { PressRouteView, type PressRouteViewProps } from './routes'
+import { ApprovalsDesk } from './approval/ApprovalsDesk'
+import { matchPressRoute } from './routeTable'
 import { OuterThemeRoot } from './skin/OuterThemeRoot'
 import { isAdoptionOfOwnDraft } from './pages/composePath'
 import styles from './PressChannel.module.css'
@@ -49,9 +51,14 @@ export function PressChannel({ options }: PressChannelProps) {
   const [focusKey, setFocusKey] = useState(pathname)
   if (settled && !adopted && focusKey !== pathname) setFocusKey(pathname)
   useChannelSwitchFocus(scopeRef, focusKey)
+  const match = matchPressRoute(pathname)
   return (
     <OuterThemeRoot>
       <div ref={scopeRef} tabIndex={-1} data-press-channel className={styles.channel}>
+        <ApprovalsDesk
+          hidden={match.kind === 'approvals' || match.kind === 'approvalReview'}
+          openReleaseId={match.kind === 'compose' ? match.releaseId : null}
+        />
         <PressRouteView pathname={pathname} compose={options?.compose} />
       </div>
     </OuterThemeRoot>
