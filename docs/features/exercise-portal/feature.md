@@ -36,13 +36,13 @@ Parked: D2-002 visual directions (digital / print) and D2-003 layouts (band / gr
 ## Stories
 | # | Story | Requirement(s) | Stack | E3 wave | Effort | Foundation / channel deps | Status | Issue |
 |---|-------|----------------|-------|---------|--------|---------------------------|--------|-------|
-| 01 | [Portal data model: limits guard + isolation tests (schema in F01's M1)](01-portal-data-model.md) | PRT-002/003/022 (data), XC-001/010 | backend | 1 | S | F01 (M1) | Not Started | #767 |
-| 02 | [Portal wire contracts, fixtures, guards](02-portal-wire-contracts.md) | PRT-002/003/022, XC-002 | fullstack | 1 | M | F02 | Not Started | #768 |
-| 03 | [Portal config API (masthead, modules)](03-portal-config-api.md) | PRT-002, PRT-003, COR-030/066 | backend | 2 | M | F03, F08 | Not Started | #769 |
-| 04 | [Resources API](04-resources-api.md) | PRT-022, NFR-004, XC-010 | backend | 2 | M | F04, F08 | Not Started | #770 |
+| 01 | [Portal data model: limits guard + isolation tests (schema in F01's M1)](01-portal-data-model.md) | PRT-002/003/022 (data), XC-001/010 | backend | 1 | S | F01 (M1) | Complete | #767 |
+| 02 | [Portal wire contracts, fixtures, guards](02-portal-wire-contracts.md) | PRT-002/003/022, XC-002 | fullstack | 1 | M | F02 | Complete | #768 |
+| 03 | [Portal config API (masthead, modules)](03-portal-config-api.md) | PRT-002, PRT-003, COR-030/066 | backend | 2 | M | F03, F08 | In Review (PR #813) | #769 |
+| 04 | [Resources API](04-resources-api.md) | PRT-022, NFR-004, XC-010 | backend | 2 | M | F04, F08 | Complete | #770 |
 | 05 | [Display sessions: kiosk link and read-only session](05-display-sessions.md) — **Deferred (post-December, Q-35)** | PRT-040, PRT-041, NFR-009, XC-004 | backend | — | (L) | F08, PP-1 | Deferred (post-December) | — (no issue) |
-| 06 | [Portal skin, masthead and dateline](06-portal-skin-masthead.md) | PRT-002, COR-053, NFR-008 | frontend | 2 | M | F13, F14 | Not Started | #771 |
-| 07 | [Module frame, layout and clean hiding](07-module-frame-layout.md) | PRT-003, PRT-020, D2-005 | frontend | 2 | M | F08, F14 | Not Started | #772 |
+| 06 | [Portal skin, masthead and dateline](06-portal-skin-masthead.md) | PRT-002, COR-053, NFR-008 | frontend | 2 | M | F13, F14 | Complete | #771 |
+| 07 | [Module frame, layout and clean hiding](07-module-frame-layout.md) | PRT-003, PRT-020, D2-005 | frontend | 2 | M | F08, F14 | Complete | #772 |
 | 08 | [Display state and remote-control API](08-display-state-control-api.md) — **Deferred (post-December, Q-35)** | PRT-040, XC-004 | backend | — | (M) | F06 | Deferred (post-December) | — (no issue) |
 | 09 | [Top Stories module](09-top-stories-module.md) | PRT-004, PRT-006, PRT-030/031 (consumes) | frontend | 3 | L | F06, F09, F13, F14, F15 | Not Started | #773 |
 | 10 | [Social Stream and Trending modules](10-social-stream-trending.md) | PRT-005, PRT-003, NFR-002 | frontend | 3 | L | F21, F15 | Not Started | #774 |

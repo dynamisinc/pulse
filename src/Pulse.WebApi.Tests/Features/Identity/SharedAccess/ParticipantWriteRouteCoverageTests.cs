@@ -72,6 +72,11 @@ public sealed class ParticipantWriteRouteCoverageTests
         "/api/content-items",
         "/api/portal/resources",
 
+        // Portal config (exercise-portal 03): the PUT is behind the staff filter + PlannerOrController, so it is a staff
+        // write; participants only GET /api/portal. Deliberately /api/portal/config, not /api/portal, so a future
+        // participant portal write is still swept.
+        "/api/portal/config",
+
         // Operator bootstrap / seeding (ops-key gated).
         "/api/ops",
 
