@@ -184,7 +184,7 @@ public sealed class LinkCardService
             return refusal;
         }
 
-        if (!_joinUrlBuilder.IsAvailable)
+        if (!_joinUrlBuilder.IsAvailableFor(exerciseId))
         {
             return LinkCardResult.JoinLinksUnavailable();
         }

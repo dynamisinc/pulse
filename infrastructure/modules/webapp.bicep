@@ -9,6 +9,9 @@ param signalRConnectionString string = ''
 param frontendUrl string = ''
 param aspnetcoreEnvironment string = 'Production'
 
+@description('Authentication:ExerciseSites (#938): comma-separated <exercise id>=<https site address> pairs. Empty = every participant link uses frontendUrl.')
+param exerciseSites string = ''
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
 param endLockedExerciseIds string = ''
 
@@ -354,6 +357,12 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Authentication__FrontendBaseUrl'
           value: frontendUrl
+        }
+        // Participant links for an exercise with its own site address (#938). Kept here, not set by hand only, because a
+        // deployment replaces the whole app-settings list. Changing it restarts the app.
+        {
+          name: 'Authentication__ExerciseSites'
+          value: exerciseSites
         }
         // Exercise lifecycle (#941): exercises whose End is turned off. Kept here, not set by hand only, because a
         // deployment replaces the whole app-settings list. Changing it restarts the app.
