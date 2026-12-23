@@ -17,8 +17,9 @@
  * a post that fell off the end of the server's newest page is reported too. A failed read
  * reports nothing. Ids only (XC-002); participant world, no UI.
  *
- * Reads are coalesced by the store, so two consumers cost one GET per period. Joining a
- * read that started before this hook captured its ids can only over-report (fail closed).
+ * Reads are coalesced by the store, so two consumers that mount together cost one GET per
+ * period. A joined read may report a takedown one period late, as an unshared read would;
+ * a stale page never un-blanks a post.
  */
 
 import { useEffect, useState } from 'react'

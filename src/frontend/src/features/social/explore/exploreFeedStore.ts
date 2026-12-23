@@ -34,10 +34,10 @@
  * COALESCED. Callers share one read: while it is in flight, and for
  * {@link EXPLORE_REFRESH_REUSE_MS} after it settles (a failure is not reused; a read still
  * pending after {@link EXPLORE_REFRESH_ABANDON_MS} is no longer joined). A joiner gets a
- * read that may have started before it asked, so it can only over-report a post as
- * missing for a post newer than the read. `fresh` asks for a read started now (after a
- * reconnect, an older page could still list a removed post); calls in the same tick
- * share it.
+ * read that may have started before it asked: a joined read may report a takedown one
+ * period late, as an unshared read would; a stale page never un-blanks a post. `fresh`
+ * asks for a read started now (after a reconnect, an older page could still list a
+ * removed post); calls in the same tick share it.
  *
  * ONE READ, ONE CONNECTION, REF-COUNTED. However many components consume it:
  *   - the first consumer starts it (one feed read; one subscription to the app-wide

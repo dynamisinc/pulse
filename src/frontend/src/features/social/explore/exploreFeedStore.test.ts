@@ -607,6 +607,14 @@ describe('exploreFeedStore: refresh is coalesced', () => {
     expect(reads).toHaveLength(4)
   })
 
+  it('a run that starts does not join a read made while the store was inactive', () => {
+    void store.refresh()
+    store.subscribe(SCOPE, () => {}, { stream: false })
+    void store.refresh()
+    // refresh, load, refresh
+    expect(reads).toHaveLength(3)
+  })
+
   it('reset() forgets the shared read', () => {
     void store.refresh()
     store.reset()
