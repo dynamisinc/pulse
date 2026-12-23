@@ -159,7 +159,5 @@ Consolidated and de-duplicated in [`../DECEMBER-RELEASE.md`](../DECEMBER-RELEASE
 
 ## Story 06 open items (from story 08)
 
-- **A hold must persist the embargo time and the cross-post.** `ReleasePublishService` answers 202 before either
-  `scenarioTime` or `crossPost` is read, so approving would publish now with no social post. Persist both on the hold and
-  apply them on approval. Story 08's confirm sheet and panel say "Timing and the social post are decided on approval"
-  until then; change that copy when 06 keeps them.
+- **Resolved.** Story 06 persists the embargo time and the cross-post on a hold and applies them on approval; story 10
+  changed story 08's copy. Remaining contract gaps are listed in story 10's doc.
