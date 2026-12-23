@@ -31,9 +31,15 @@ import {
 } from '../composer/sheet/testing/composerTestUtils'
 import { isApprovalDetail, isApprovalInbox, isAuditTrail } from './approvalContract'
 import { waitingText } from './approvalText'
+import { APPROVED_GRACE_READS, SLOW_POLL_MS, SLOW_READS } from './WireRecord'
 import { ExerciseEndedProvider } from '@/features/participant-shell/writeGate'
 import { ApprovalReview } from './ApprovalReview'
-import { approvalInboxKey, approvalReviewKey, useApprovalInbox } from './useApprovals'
+import {
+  AUTHOR_POLL_MS,
+  approvalInboxKey,
+  approvalReviewKey,
+  useApprovalInbox,
+} from './useApprovals'
 
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
@@ -952,70 +958,118 @@ describe('one activity region per page (re-review F6)', () => {
 })
 
 describe('the sheet keeps following a decision until the release catches up (re-review F1)', () => {
-  const follow = (client: QueryClient) =>
-    act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'follow'] }))
-  const audit = (client: QueryClient) =>
-    act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'audit'] }))
-  const released = () => screen.findByRole('heading', { name: 'Released to the wire' })
-  const approveElsewhere = async () => {
-    const { data } = await api.get<{ version: number }>(
-      `/press/releases/${PENDING}`, { adapter: pressMockAdapter },
-    )
-    await decideInMock(PENDING, 'approve', { confirmed: true, version: data.version })
-  }
+  const URL = `/press/releases/${PENDING}`
+  const heading = (name: string) => screen.queryByRole('heading', { name })
+  const note = () => screen.queryByTestId('standing-approval')?.textContent ?? ''
 
-  it('reads again after a failed read', async () => {
-    const { client } = mountAt(`/press/compose/${PENDING}`)
+  /**
+   * The sheet waiting, under fake timers: every read below comes from a poll interval, never
+   * from a test invalidating a query. `reads()` counts the release reads since the decision.
+   */
+  async function waitingSheet() {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    })
+    vi.setSystemTime(Date.parse('2031-01-01T00:00:00Z'))
+    mountAt(`/press/compose/${PENDING}`)
     await screen.findByRole('heading', { name: 'Pending approval' })
-    await approveElsewhere()
     const real = api.get.bind(api)
-    let fail = true
+    const state = { failures: 0 }
     const get = vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
-      if (url === `/press/releases/${PENDING}` && fail) {
-        fail = false
+      if (url === URL && state.failures > 0) {
+        state.failures -= 1
         throw axiosError(500)
       }
       return real(url, config)
     })
-    await audit(client)
-    await waitFor(() => expect(get.mock.calls.some(c => c[0] === `/press/releases/${PENDING}`))
-      .toBe(true))
-    expect(screen.getByRole('heading', { name: 'Pending approval' })).toBeTruthy()
-    await follow(client)
-    expect(await released()).toBeTruthy()
+    const reads = () => get.mock.calls.filter(call => call[0] === URL).length
+    const approve = async () => {
+      const { data } = await api.get<{ version: number }>(URL, { adapter: pressMockAdapter })
+      await decideInMock(PENDING, 'approve', { confirmed: true, version: data.version })
+    }
+    return { state, reads, approve, clear: () => get.mockClear() }
+  }
+
+  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  /** Polls until the release has been read `n` times. */
+  async function readsReach(reads: () => number, n: number, step = AUTHOR_POLL_MS) {
+    for (let i = 0; i < 4 && reads() < n; i += 1) await tick(step)
+    await tick(50)
+    expect(reads()).toBe(n)
+  }
+
+  it('reads again after a failed read', async () => {
+    const sheet = await waitingSheet()
+    await sheet.approve()
+    sheet.clear()
+    sheet.state.failures = 1
+    await readsReach(sheet.reads, 1)
+    expect(heading('Pending approval')).toBeTruthy()
+    await readsReach(sheet.reads, 2)
+    expect(heading('Released to the wire')).toBeTruthy()
   })
 
-  it('waits out a read that lands between the decision and the publish', async () => {
-    const { client } = mountAt(`/press/compose/${PENDING}`)
-    await screen.findByRole('heading', { name: 'Pending approval' })
+  it('waits out reads that land between the decision and the publish', async () => {
+    const sheet = await waitingSheet()
     setApprovalMockPublish('deferred')
-    await approveElsewhere()
-    await audit(client)
-    await act(async () => {})
-    expect(screen.getByRole('heading', { name: 'Pending approval' })).toBeTruthy()
+    await sheet.approve()
+    sheet.clear()
+    await readsReach(sheet.reads, 1)
+    expect(heading('Pending approval')).toBeTruthy()
+    await readsReach(sheet.reads, 2)
+    expect(heading('Pending approval')).toBeTruthy()
     completeApprovalMockPublish()
-    await follow(client)
-    expect(await released()).toBeTruthy()
+    await readsReach(sheet.reads, 3)
+    expect(heading('Released to the wire')).toBeTruthy()
   })
 
-  it('takes a refused publish as a draft with a standing approval, after a few reads', async () => {
-    const { client } = mountAt(`/press/compose/${PENDING}`)
-    await screen.findByRole('heading', { name: 'Pending approval' })
+  it('adopts a publish that lands a minute later, having said it was waiting', async () => {
+    const sheet = await waitingSheet()
+    setApprovalMockPublish('deferred')
+    await sheet.approve()
+    sheet.clear()
+    for (const n of [1, 2, 3]) await readsReach(sheet.reads, n)
+    expect(heading('Pending approval')).toBeNull()
+    expect(note()).toContain('Waiting for it to publish')
+    expect(note()).not.toContain('not released')
+    await tick(SLOW_POLL_MS)
+    completeApprovalMockPublish()
+    await tick(SLOW_POLL_MS)
+    await tick(50)
+    expect(heading('Released to the wire')).toBeTruthy()
+    expect(note()).toBe('')
+  })
+
+  it('calls a refused publish not released only after about five minutes, then stops', async () => {
+    const sheet = await waitingSheet()
     setApprovalMockPublish('refused')
-    await expect(approveElsewhere()).rejects.toMatchObject({ response: { status: 409 } })
-    await audit(client)
-    for (let read = 0; read < 3; read += 1) await follow(client)
-    expect(await screen.findByTestId('standing-approval')).toBeTruthy()
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pending approval' }))
-      .toBeNull())
+    await expect(sheet.approve()).rejects.toMatchObject({ response: { status: 409 } })
+    sheet.clear()
+    for (const n of [1, 2, 3]) await readsReach(sheet.reads, n)
+    // Slower now: a fast interval brings no read.
+    await tick(AUTHOR_POLL_MS)
+    expect(sheet.reads()).toBe(3)
+    expect(note()).toContain('Waiting for it to publish')
+    for (let i = 0; i < SLOW_READS; i += 1) await tick(SLOW_POLL_MS)
+    await tick(50)
+    expect(sheet.reads()).toBe(APPROVED_GRACE_READS + SLOW_READS)
+    expect(note()).toContain('but not released')
+    await tick(SLOW_POLL_MS * 3)
+    expect(sheet.reads()).toBe(APPROVED_GRACE_READS + SLOW_READS)
     // The identical republish needs no new approval.
     setApprovalMockPublish('ok')
     const config = { adapter: pressMockAdapter }
-    const { data } = await api.get<{ version: number }>(`/press/releases/${PENDING}`, config)
-    const answer = await api.post(`/press/releases/${PENDING}/publish`,
+    const { data } = await api.get<{ version: number }>(URL, config)
+    const answer = await api.post(`${URL}/publish`,
       { confirmed: true, version: data.version }, config)
     expect(answer.status).toBe(200)
   })
+
+  const approveElsewhere = async () => {
+    const { data } = await api.get<{ version: number }>(URL, { adapter: pressMockAdapter })
+    await decideInMock(PENDING, 'approve', { confirmed: true, version: data.version })
+  }
 
   it('never puts the followed copy over a sheet that differs: it asks (re-review F7)', async () => {
     const { client } = mountAt(`/press/compose/${PENDING}`)
@@ -1028,10 +1082,33 @@ describe('the sheet keeps following a decision until the release catches up (re-
         ? { ...response, data: { ...response.data, headline: 'Edited by staff' } } as never
         : response as never
     })
-    await audit(client)
+    await act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1', 'audit'] }))
     expect(await screen.findByTestId('conflict-prompt')).toBeTruthy()
     expect((screen.getByRole('textbox', { name: 'Headline' }) as HTMLTextAreaElement).value)
       .toBe(MOCK_PENDING_RELEASE_AUTHOR.headline)
+  })
+})
+
+describe('after acknowledging (re-review W-001)', () => {
+  it('keeps focus on the release and drops the old refusal', async () => {
+    const reads = reviewReads()
+    vi.spyOn(api, 'post').mockImplementation(async () => {
+      reads.patch = data => ({
+        ...data, approval: { ...data.approval, approvalId: 'second-request' },
+      })
+      throw axiosError(409, {
+        detail: 'This release was resubmitted since you opened it. Review it again.',
+      })
+    })
+    review()
+    await userEvent.click(await approveButton())
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Approve & release' }))
+    const acknowledge = await screen.findByRole('button', { name: 'I have read the changes' })
+    await userEvent.click(acknowledge)
+    await approveButton()
+    await act(async () => {})
+    expect(document.activeElement).toBe(screen.getByTestId('review-paper'))
+    expect(screen.queryByTestId('review-problem')).toBeNull()
   })
 })
 

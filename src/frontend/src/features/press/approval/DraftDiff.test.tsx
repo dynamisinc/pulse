@@ -54,7 +54,9 @@ describe('DraftDiff', () => {
   it('says when nothing changed', () => {
     const same = { ...DIFF, headline: null, contact: [], document: null, bodyChanged: false }
     render(<DraftDiff diff={same} />)
-    expect(screen.getByText('Nothing has changed.')).toBeTruthy()
+    expect(screen.getByText(/No change to the headline, dateline, contact, document or text/))
+      .toBeTruthy()
+    expect(screen.getByText(/Check any images and their descriptions below/)).toBeTruthy()
     expect(screen.queryByTestId('diff-body')).toBeNull()
   })
 

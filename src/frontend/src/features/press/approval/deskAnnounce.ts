@@ -8,7 +8,14 @@
  * World: participant. No UI.
  */
 
-import { createContext, useContext, useEffect, useRef } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 
 export type Announce = (text: string) => void
 
@@ -16,7 +23,9 @@ export interface DeskSink {
   readonly announce: Announce
 }
 
-export const DeskSinkContext = createContext<(sink: DeskSink | null) => void>(() => undefined)
+export const DeskSinkContext = createContext<Dispatch<SetStateAction<DeskSink | null>>>(
+  () => undefined,
+)
 
 /** Route the desk's arrival sentences into this page's region while it is mounted. */
 export function useDeskArrivals(announce: Announce): void {
@@ -26,7 +35,9 @@ export function useDeskArrivals(announce: Announce): void {
     latest.current = announce
   })
   useEffect(() => {
-    setSink({ announce: text => latest.current(text) })
-    return () => setSink(null)
+    const mine: DeskSink = { announce: text => latest.current(text) }
+    setSink(mine)
+    // Only take back what is still ours: another page may have registered since.
+    return () => setSink(current => (current === mine ? null : current))
   }, [setSink])
 }

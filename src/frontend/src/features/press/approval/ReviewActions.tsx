@@ -136,6 +136,11 @@ export function ReviewActions({
   if (wasUnread !== unread) {
     setWasUnread(unread)
     if (unread) announce(CHANGED_SINCE_REVIEW_REASON)
+    else {
+      // Acknowledged: what was said about the earlier copy is over.
+      setProblem(null)
+      setOfferReload(false)
+    }
   }
 
   // Someone else decided (or it lapsed) while this page was open: say so.
@@ -157,6 +162,8 @@ export function ReviewActions({
       statusRef.current?.focus()
     } else if (trigger !== null && !trigger.isConnected) {
       problemRef.current?.focus()
+      // Once: a later change must not pull focus back to an old message.
+      setTrigger(null)
     }
   }, [approval.status, approveOffered, pending, sending, done, unread, trigger, statusRef])
 
@@ -216,7 +223,7 @@ export function ReviewActions({
     try {
       current = await fetchApprovalDetail(release.id)
     } catch (error) {
-      const status = (error as { status?: unknown }).status
+      const status = (error as { status?: unknown } | null)?.status
       return status === 403 || status === 404
         ? decisionRefusalText(404, null, null)
         : NOTHING_SENT_PROBLEM

@@ -9,7 +9,9 @@
  * when an approver decides, the release is re-read and handed to the composer, so the sheet
  * shows the return banner (or the released state) without a reload. The release is read again
  * on every poll until it has caught up with the decision: the server records a decision before
- * it publishes, and a read can fail.
+ * it publishes, and a read can fail. An approved release still reading as a draft after a few
+ * polls is shown as "waiting for it to publish" and read more slowly for about five minutes;
+ * only then is it called not released.
  *
  * World: participant. CSS Module over skin variables, no COBRA, no MUI.
  */
@@ -50,11 +52,11 @@ export function WireRecord({ entries }: { readonly entries: readonly ReleaseAudi
   )
 }
 
-/**
- * Reads of an approved release still showing as a draft before it is taken as one the publish
- * refused (rather than one not yet published).
- */
+/** Polls of an approved release still reading as a draft before the sheet shows the draft. */
 export const APPROVED_GRACE_READS = 3
+/** Then it is read this often, this many more times (about five minutes), before giving up. */
+export const SLOW_POLL_MS = 30_000
+export const SLOW_READS = 10
 
 interface Line {
   readonly id: string | null
@@ -70,7 +72,11 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
   const releaseId = release?.id ?? null
   const state = release?.state ?? null
   const version = release?.version ?? null
-  const trail = useReleaseAudit(releaseId, state === 'pending_approval')
+  const [line, setLine] = useState<Line>({ id: null, kind: null, follow: null })
+  // The decision line that has been followed to its end.
+  const [settled, setSettled] = useState<string | null>(null)
+  const following = line.follow !== null && line.follow.id !== settled
+  const trail = useReleaseAudit(releaseId, state === 'pending_approval' || following)
   const entries = trail.data ?? []
   const latest = entries[entries.length - 1]
 
@@ -86,7 +92,6 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
   })
 
   // A new decision line, on a sheet that was waiting for one, is followed.
-  const [line, setLine] = useState<Line>({ id: null, kind: null, follow: null })
   if (latest !== undefined && latest.id !== line.id) {
     const decided = latest.kind !== 'approval_requested'
       && (state === 'pending_approval' || line.kind === 'approval_requested')
@@ -95,26 +100,40 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
   const follow = line.follow
   const reads = useRef({ id: '', count: 0 })
 
-  /** Hands the read copy to the sheet. False: not caught up yet, read again. */
+  /** Puts the copy on the sheet. False: the sheet differs from it, so it asks instead. */
+  const hand = (current: ReleaseAuthorDto): boolean => {
+    const now = contextRef.current
+    // Never put a copy over a sheet that differs from it: ask, as for any conflict.
+    if (describeChanges(now.fields, current, now.org).length > 0) {
+      now.reportConflict(current)
+      return false
+    }
+    queryClient.setQueryData(pressReleaseKey(exerciseId, current.id), current)
+    void queryClient.invalidateQueries({ queryKey: returnedReleasesKey(exerciseId) })
+    now.adoptRelease(current)
+    return true
+  }
+
+  /** Takes one read of the release. False: not caught up yet, read again. */
   const apply = (entry: ReleaseAuditEntryDto, current: ReleaseAuthorDto): boolean => {
     const now = contextRef.current
     const held = now.release
     if (held === null || held.id !== current.id) return false
     if (reads.current.id !== entry.id) reads.current = { id: entry.id, count: 0 }
     reads.current.count += 1
-    const caughtUp = current.state !== 'pending_approval'
-      && (entry.kind !== 'approved' || current.state !== 'draft'
-        || reads.current.count >= APPROVED_GRACE_READS)
-    if (!caughtUp) return false
-    if (held.state === current.state && held.version === current.version) return true
-    // Never put a copy over a sheet that differs from it: ask, as for any conflict.
-    if (describeChanges(now.fields, current, now.org).length > 0) {
-      now.reportConflict(current)
-      return true
+    // The server records an approval before it publishes, so a draft may not be the end.
+    if (entry.kind === 'approved'
+      && (current.state === 'draft' || current.state === 'pending_approval')) {
+      if (current.state === 'draft' && held.state === 'pending_approval'
+        && reads.current.count >= APPROVED_GRACE_READS) {
+        if (!hand(current)) return true
+        now.announce('Approved. Waiting for it to publish.')
+      }
+      return reads.current.count >= APPROVED_GRACE_READS + SLOW_READS
     }
-    queryClient.setQueryData(pressReleaseKey(exerciseId, current.id), current)
-    void queryClient.invalidateQueries({ queryKey: returnedReleasesKey(exerciseId) })
-    now.adoptRelease(current)
+    if (current.state === 'pending_approval') return false
+    if (held.state === current.state && held.version === current.version) return true
+    if (!hand(current)) return true
     const by = entry.by === null ? '' : ` by ${entry.by.displayName}`
     if (entry.kind === 'returned') {
       now.announce(`Returned for revision${by}.`)
@@ -132,17 +151,25 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
     queryKey: [...pressRootKey(exerciseId), 'follow', releaseId, follow?.id ?? null],
     queryFn: async () => {
       if (releaseId === null || follow === null) return false
-      return apply(follow, await fetchRelease(releaseId))
+      const done = apply(follow, await fetchRelease(releaseId))
+      if (done) setSettled(follow.id)
+      return done
     },
     enabled: releaseId !== null && follow !== null,
-    refetchInterval: query => (query.state.data === true ? false : AUTHOR_POLL_MS),
+    refetchInterval: query => {
+      if (query.state.data === true) return false
+      const slow = reads.current.id === follow?.id && reads.current.count >= APPROVED_GRACE_READS
+      return slow ? SLOW_POLL_MS : AUTHOR_POLL_MS
+    },
+    refetchOnWindowFocus: false,
     staleTime: query => (query.state.data === true ? Infinity : 0),
     gcTime: 0,
     retry: false,
   })
 
   if (release === null) return null
-  // An approval that stands on an unreleased draft (the release was refused after approval).
+  // An approval that stands on an unreleased draft: not published yet, or refused.
+  const publishing = following && line.follow?.kind === 'approved'
   const standing = release.state === 'draft' && latest?.kind === 'approved' ? latest : null
   return (
     <>
@@ -151,9 +178,12 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
         : (
           <p className={styles.notice} data-testid="standing-approval">
             {`Approved${standing.by === null ? '' : ` by ${standing.by.displayName}`}, `
-              + `${describeTime(standing.scenarioTime, timeZone)}, but not released. The approval `
-              + 'covers the release, its timing and its social post exactly as approved: if any '
-              + 'of them has changed, releasing it asks for approval again.'}
+              + describeTime(standing.scenarioTime, timeZone)
+              + (publishing
+                ? '. Waiting for it to publish\u2026'
+                : ', but not released. The approval covers the release, its timing and its '
+                  + 'social post exactly as approved: if any of them has changed, releasing it '
+                  + 'asks for approval again.')}
           </p>
         )}
       <WireRecord entries={entries} />

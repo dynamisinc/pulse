@@ -83,7 +83,8 @@ export function DraftDiff({ diff, title, caption, imagesChanged = false }: Draft
     ? 'The release was saved again. Read it before you decide.'
     : baseline.outcome === 'pending'
       ? 'Formatting, links or images changed.'
-      : 'Nothing has changed.'
+      : 'No change to the headline, dateline, contact, document or text. Check any images and '
+        + 'their descriptions below.'
   const since = describeTime(baseline.scenarioTime, timeZone)
   return (
     <section className={styles.diff} aria-labelledby={titleId} data-testid="draft-diff">
