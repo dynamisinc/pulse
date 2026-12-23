@@ -8,8 +8,8 @@
  * WHAT HOLDS. Focus on a child of the list, or on the container when it is visibly
  * focused: a tap on empty list space, and the refocus after a removal, do not. React
  * events bubble out of portals, so focus inside a dialog opened from a card (the Edited
- * history) still counts as inside; a blur is therefore released a microtask later, and
- * cancelled if focus arrives.
+ * history) still counts as inside; a blur is therefore released in a later TASK, and
+ * cancelled if focus arrives (a browser runs microtasks between `focusout` and `focusin`).
  * Participant world, no UI.
  */
 
@@ -20,7 +20,7 @@ export function useHoldHandlers<T>(store: Coalescer<T>, revision: unknown) {
   const ref = useRef<HTMLDivElement>(null)
   const focusInside = useRef(false)
   const refocusing = useRef(false)
-  const releasing = useRef(false)
+  const releasing = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   // A focused item that was removed (or a list that unmounted) sends no blur.
   useLayoutEffect(() => {
@@ -45,7 +45,7 @@ export function useHoldHandlers<T>(store: Coalescer<T>, revision: unknown) {
       onPointerEnter: () => store.setHeld('pointer', true),
       onPointerLeave: () => store.setHeld('pointer', false),
       onFocus: (event: FocusEvent<HTMLDivElement>) => {
-        releasing.current = false
+        clearTimeout(releasing.current)
         focusInside.current = true
         const container = event.target === event.currentTarget
         const holds = !container ||
@@ -54,13 +54,11 @@ export function useHoldHandlers<T>(store: Coalescer<T>, revision: unknown) {
       },
       onBlur: (event: FocusEvent<HTMLDivElement>) => {
         if (event.currentTarget.contains(event.relatedTarget)) return
-        releasing.current = true
-        queueMicrotask(() => {
-          if (!releasing.current) return
-          releasing.current = false
+        clearTimeout(releasing.current)
+        releasing.current = setTimeout(() => {
           focusInside.current = false
           store.setHeld('focus', false)
-        })
+        }, 0)
       },
     }),
     [store],
