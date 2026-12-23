@@ -38,8 +38,9 @@ Stacked on story 08 (PR #993). Code: `features/press/approval/**`, mock `feature
 routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now a reserved newsroom slug, like `compose`.
 
 - **Desk strip.** `PressChannel` mounts `ApprovalsDesk` above every press page: the "Approvals (n)" badge, the author's
-  returned releases, and (on the composer, approval and release pages only) a polite arrival announcer. The inbox and an open
-  review poll every 15 s, the desk strip every 45 s (approvals send no stream frame); polling stops on 401/403/404.
+  returned releases, and a polite arrival announcer that speaks through the page's own region where it has one. The inbox and an open
+  review poll every 15 s, the desk strip every 45 s (approvals send no stream frame); polling stops on 401/403/404, and
+  for a non-approver (re-checked on mount and window focus).
 - **Composer.** `returnedBanner` holds `ReturnedBanner`; a new `wireRecord` slot under the sheet holds the trail and
   follows a decision made while the sheet is open. `returnedBannerOnDraft` keeps the banner after the first saved edit
   clears `returnNote`, until the release is resubmitted.
@@ -62,7 +63,8 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
   composer's `autosave-live` region is story 07's and stays separate.
 - **With story 09 (merged).** On the wire the "Approvals (n)" badge is in the Wire Room header and the author's returned
   releases are rows above the public list. Newsroom, release and composer pages keep the desk strip, which carries both;
-  the release page is on its announcer allow-list. A returned row follows the server state, so it goes on the first saved
+  On the wire and newsrooms, new requests are
+  announced in the release list's region. A returned row follows the server state, so it goes on the first saved
   edit while the composer's banner stays.
 - **C-1.** The view branches on no role. That a controller's decision is recorded as a controller approval is story 06.
 
@@ -72,6 +74,6 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
 - The approver cannot download the attached PDF: it is name and size only.
 - The pending panel names the account from the org's current pairing; the record carries the post's text, not the handle.
 - **Backend.** The server should reserve the `approvals` newsroom slug, together with the existing follow-up to reserve
-  `compose`.
+  `compose` (the client links neither).
 - Browser pass: to be done by the orchestrator. Screen-reader pass: pending. Checks so far are jsdom axe and
   stylesheet text.
