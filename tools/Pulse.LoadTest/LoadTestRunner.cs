@@ -648,6 +648,7 @@ internal sealed class LoadTestRunner : IDisposable
         {
             // An overloaded server may time these out just after the load stops, so each is retried while it recovers.
             var patience = interrupted ? TimeSpan.FromSeconds(45) : TimeSpan.FromMinutes(3);
+            Info(string.Create(CultureInfo.InvariantCulture, $"Turning the background load off (tries for up to {patience.TotalSeconds:0} s each; let it finish)."));
             if (_config.EngineOn) // first: it is the one that costs money
             {
                 await StopEngineAsync(api, staff, patience);
@@ -656,6 +657,11 @@ internal sealed class LoadTestRunner : IDisposable
             if (!await RetryAsync(ct => SetNoiseAsync(api, staff, "off", ct), patience, RetryEvery))
             {
                 Warn("Could not confirm noise off: run Remove-LoadTestExercise.ps1, which turns it off.");
+            }
+
+            if (_config.EngineOn) // last: nothing is left running while this waits
+            {
+                await ReadEngineUsageAsync(api, staff);
             }
         }
 
@@ -682,10 +688,20 @@ internal sealed class LoadTestRunner : IDisposable
         Info($"Closed {_participants.Count} connections and signed out.");
     }
 
-    /// <summary>Engine back to paused (no more model calls), then its usage over the run, for the summary.</summary>
+    /// <summary>Engine back to paused: no more model calls.</summary>
     private async Task StopEngineAsync(PulseApi api, PulseSession staff, TimeSpan patience)
     {
-        if (await RetryAsync(ct => api.SetPauseTierAsync(staff, "engine", ct), patience, RetryEvery))
+        var paused = await RetryAsync(async ct =>
+        {
+            var result = await api.SetPauseTierAsync(staff, "engine", ct);
+            if (!result.Success)
+            {
+                Warn($"Pausing the AI engine answered {result.Status}.");
+            }
+
+            return result;
+        }, patience, RetryEvery);
+        if (paused)
         {
             Info("  AI engine paused.");
         }
@@ -693,7 +709,11 @@ internal sealed class LoadTestRunner : IDisposable
         {
             Warn("Could not confirm the AI engine is paused, so it may still call the model: run Remove-LoadTestExercise.ps1 now, which pauses it.");
         }
+    }
 
+    /// <summary>The AI engine's usage over the run, for the summary.</summary>
+    private async Task ReadEngineUsageAsync(PulseApi api, PulseSession staff)
+    {
         var usageRead = await RetryAsync(async ct =>
         {
             var usage = await api.GetEngineUsageAsync(staff, 60, ct);
@@ -847,9 +867,9 @@ internal sealed class LoadTestRunner : IDisposable
 
     private string Describe(int step)
     {
-        var all = _log.ForStep(step);
-        var posts = SeriesSummary.From("post", all.Where(s => StopRuleEvaluator.PostMetrics.Contains(s.Metric)).ToArray());
-        var feed = SeriesSummary.From("feed", all.Where(s => s.Metric == Metrics.Feed).ToArray());
+        var (measured, _) = SplitSeries(_log.ForStep(step), _steps[step].StartedAt);
+        var posts = measured["post-all"];
+        var feed = measured.GetValueOrDefault(Metrics.Feed) ?? SeriesSummary.From(Metrics.Feed, []);
         var fan = _tracker.Summary(step);
         return string.Create(CultureInfo.InvariantCulture,
             $"POST p95 {posts.P95Ms} ms ({posts.ErrorRate:P1} errors), feed p95 {feed.P95Ms} ms, fan-out p95 {fan.LagP95Ms} ms, {fan.FramesDropped} dropped, {_counters.Reconnects(step)} reconnects.");

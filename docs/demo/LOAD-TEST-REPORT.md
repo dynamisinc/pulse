@@ -46,7 +46,7 @@ every user was in. The harness's own summary for these runs mixed in the ramp, s
 | Step outcome | not run | completed | completed | stopped after 171 s: requests failing |
 | `POST /api/posts` (all) p50 / p95 / p99 | | 163 / 504 / 1,151 | 255 / 11,125 / 14,886 | 30,002 / 30,040 / 30,065 |
 | `POST /api/posts` error rate | | 0% | 0% | 54% (52 of 96) |
-| Burst posts (controller) p95 | | 652 | 12,158 | all 42 answered calls failed; 60 more were cut off by the stop |
+| Burst posts (controller) p95 | | 652 | 12,158 | all 42 that finished timed out; 60 more were cut off by the stop |
 | `GET /api/feed` p50 / p95 / p99 | | 157 / 396 / 833 | 251 / 2,379 / 12,506 | 22,196 / 30,021 / 30,041 |
 | `GET /api/feed` error rate | | 0% | 0.05% (1 of 2,008, a 403) | 44% (449 of 1,031) |
 | Reactions p50 / p95 / p99 | | 159 / 497 / 863 | 248 / 2,308 / 7,014 | 16,819 / 30,014 / 30,025 |
@@ -81,7 +81,7 @@ the app coping with light AI use, not heavy use. The server has no price set for
 
 - **First step below the bar: 100 users.** For about 30 seconds during the burst (14:47 UTC), 104 requests took between
   5 and 21 seconds. No stop rule tripped.
-- **A second, bigger stall came with no burst running.** At 14:57, with roughly 160 to 185 users in and more joining,
+- **A second, bigger stall came with no burst running.** At 14:57, with roughly 160 to 170 users in and more joining,
   353 of 500 requests took over 5 seconds.
 - **The cause of the stalls is not known.** CPU averaged 64 to 71% around the first and 70% during the second, so it was
   not full on that measure, and a bigger server may not fix them on its own. Filed as
