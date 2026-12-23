@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Portal.Config;
 
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Outlets;
@@ -17,7 +18,7 @@ using Pulse.WebApi.Features.Portal.Data;
 /// masthead limit is <see cref="PortalVocabulary.MastheadNameMaxLength"/> characters, so a city is at most
 /// <see cref="MaxCityNameLength"/> characters (code points, as <see cref="PortalLimits"/> counts them).
 /// </remarks>
-internal static class PortalConfigWriteValidator
+internal static partial class PortalConfigWriteValidator
 {
     /// <summary>The suffix of the templated default masthead name.</summary>
     public const string DefaultNameSuffix = " Today";
@@ -40,8 +41,12 @@ internal static class PortalConfigWriteValidator
     /// <summary>Validates a write body.</summary>
     /// <param name="request">The untrusted body (null when it did not bind).</param>
     /// <param name="skinValidator">F03's public FC-3b validator.</param>
+    /// <param name="logger">Diagnostics logger for an override F03 could not handle (Debug), or null.</param>
     /// <returns>The normalized draft, or every error found.</returns>
-    public static PortalConfigParse Parse(PortalConfigWriteRequest? request, ISkinOverridesValidator skinValidator)
+    public static PortalConfigParse Parse(
+        PortalConfigWriteRequest? request,
+        ISkinOverridesValidator skinValidator,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(skinValidator);
         if (request is null)
@@ -92,7 +97,13 @@ internal static class PortalConfigWriteValidator
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 // A duplicate key (the lazily built JsonObject throws ArgumentException) or a lone surrogate (the writer
-                // throws InvalidOperationException) is a malformed body, so a 400, never a 500.
+                // throws InvalidOperationException) is a malformed body, so a 400, never a 500. Logged at Debug so a
+                // future F03 validator bug behind the same exceptions stays diagnosable.
+                if (logger is not null)
+                {
+                    LogUnreadableSkinOverrides(logger, ex);
+                }
+
                 skinOverridesJson = null;
                 errors.Add(SkinOverridesNotValidJsonMessage);
             }
@@ -118,6 +129,12 @@ internal static class PortalConfigWriteValidator
                 skinOverridesJson),
             []);
     }
+
+    [LoggerMessage(
+        EventId = 1,
+        Level = LogLevel.Debug,
+        Message = "Portal skinOverrides could not be serialized or validated; answered 400 (skinOverrides is not valid JSON).")]
+    private static partial void LogUnreadableSkinOverrides(ILogger logger, Exception exception);
 
     /// <summary>
     /// The masthead name participants see: <c>PortalName</c>, else <c>"{CityName} Today"</c>, else the neutral

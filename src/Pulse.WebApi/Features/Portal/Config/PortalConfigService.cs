@@ -162,7 +162,7 @@ public sealed partial class PortalConfigService : IPortalConfigService
             throw new ExerciseScopeViolationException("Refusing a portal config write with no resolved exercise (COR-001/XC-001).");
         }
 
-        var parse = PortalConfigWriteValidator.Parse(request, _skinValidator);
+        var parse = PortalConfigWriteValidator.Parse(request, _skinValidator, _logger);
         if (parse.Draft is not { } draft)
         {
             return Invalid(parse.Errors);

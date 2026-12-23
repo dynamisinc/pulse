@@ -125,10 +125,11 @@ public static class PortalConfigEndpoints
     /// Reads the write body INSIDE the handler, after the staff and role filters: parameter binding runs before endpoint
     /// filters, so a bound body (the contract's <c>required</c> members, a malformed or non-JSON body) would answer a
     /// refused caller with <c>400</c>/<c>415</c> instead of <c>401</c>/<c>403</c>. A missing or malformed body is
-    /// <c>null</c>, as is an unsupported <c>charset</c> (the reader throws <see cref="InvalidOperationException"/>); an
-    /// oversized one still surfaces as the server's <c>413</c>.
+    /// <c>null</c>, as is an unsupported <c>charset</c> (the reader throws an <see cref="InvalidOperationException"/>
+    /// wrapping the encoding lookup's <see cref="ArgumentException"/>; any other <see cref="InvalidOperationException"/>
+    /// is a server bug and stays a <c>500</c>); an oversized one still surfaces as the server's <c>413</c>.
     /// </summary>
-    private static async Task<PortalConfigWriteRequest?> ReadBodyAsync(
+    internal static async Task<PortalConfigWriteRequest?> ReadBodyAsync(
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
@@ -142,7 +143,7 @@ public static class PortalConfigEndpoints
             return await httpContext.Request.ReadFromJsonAsync<PortalConfigWriteRequest>(cancellationToken);
         }
         catch (Exception ex) when (ex is JsonException
-            or InvalidOperationException
+            or InvalidOperationException { InnerException: ArgumentException }
             or BadHttpRequestException { StatusCode: not StatusCodes.Status413PayloadTooLarge })
         {
             return null;
