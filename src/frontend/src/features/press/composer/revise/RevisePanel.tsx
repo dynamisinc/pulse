@@ -45,6 +45,7 @@ import {
   fieldsFromRelease,
   toWriteRequest,
 } from '../sheet/draftModel'
+import { ENDED_SHEET_TEXT } from '../sheet/endedText'
 import { IDENTITY_CHANGED_NOTE } from '../sheet/identityNote'
 import { comparableRelease, comparableSheet } from './comparable'
 import { REVISION_NOTE_MAX, reviseRelease } from './reviseApi'
@@ -136,9 +137,11 @@ export function RevisePanel(props: RevisePanelProps) {
 
   if (release === null) return null
 
-  const reason = theirs !== null
-    ? RESOLVE_CONFLICT_REASON
-    : context.blockedReason
+  const reason = ended
+    ? ENDED_SHEET_TEXT
+    : theirs !== null
+      ? RESOLVE_CONFLICT_REASON
+      : context.blockedReason
       ?? (context.uploading
         ? UPLOADING_REASON
         : context.heldImageCount > 0
@@ -161,6 +164,12 @@ export function RevisePanel(props: RevisePanelProps) {
   const send = async () => {
     if (inFlight.current) return
     if (context.isUploading() || blockedReason(fields) !== null) return
+    // Ended while the dialog was open: nothing is sent.
+    if (endedRef.current) {
+      setOpener(null)
+      context.announce(ENDED_SHEET_TEXT)
+      return
+    }
     if (!isPageIdentityCurrent()) {
       setOpener(null)
       fail(IDENTITY_CHANGED_NOTE)
@@ -290,6 +299,7 @@ export function RevisePanel(props: RevisePanelProps) {
         maxLength={REVISION_NOTE_MAX}
         placeholder="Corrected the shelter address"
         value={note}
+        readOnly={ended}
         onChange={event => onNote(event.target.value)}
       />
 

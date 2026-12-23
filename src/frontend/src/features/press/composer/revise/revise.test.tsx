@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
@@ -28,12 +28,10 @@ import { matchPressRoute } from '../../routeTable'
 import { installReadHarness, mountPress } from '../../testing/readHarness'
 import {
   EXERCISE_ENDED_WRITE_MESSAGE,
-  ExerciseEndedProvider,
 } from '@/features/participant-shell/writeGate'
-import { ReleaseComposer } from '../sheet/ReleaseComposer'
+import { ENDED_SHEET_TEXT } from '../sheet/endedText'
 import { PINNED_ISO } from '../sheet/testing/composerTestUtils'
 import { VERSION_UNAVAILABLE, VERSIONS_UNAVAILABLE } from './PreviousVersions'
-import { RevisePanel } from './RevisePanel'
 import { fieldsFromRelease, toWriteRequest, attachedAltOf } from '../sheet/draftModel'
 import { fetchRelease } from '../../data'
 import { reviseRelease } from './reviseApi'
@@ -346,47 +344,103 @@ describe('after EndEx (the shell write gate)', () => {
     ['the revise address', REVISE],
     ['the new-release address', '/press/compose'],
     ['a draft address', `/press/compose/${MOCK_RETURNED_RELEASE_AUTHOR.id}`],
-  ])('shows the read-only state at %s', async (_where, path) => {
+  ])('says the exercise has ended at %s', async (_where, path) => {
     mountPress(path, { ended: true })
-    expect(await screen.findByTestId('composer-state-readOnly')).toBeTruthy()
+    const state = await screen.findByTestId('composer-state-ended')
+    expect(state.textContent).toContain('Releases can no longer be sent or changed.')
+    expect(document.body.textContent).not.toContain('not set up to release')
     expect(screen.queryByTestId('release-sheet')).toBeNull()
   })
 
-  it('words a 403 refused because the exercise ended', async () => {
-    // The panel inside the real composer, without the container's gate: a POST that was in
-    // flight, or a sheet the server ended before this client heard.
-    const release = await fetchRelease(ID)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <ExerciseEndedProvider ended>
-            <ReleaseComposer
-              mode="revise"
-              orgs={[MOCK_KESTREL_ORG]}
-              initialRelease={release}
-              wireRecord={context => (
-                <RevisePanel
-                  context={context}
-                  note=""
-                  onNote={() => {}}
-                  unsent={null}
-                  backTo="/press"
-                  onRevised={() => {}}
-                  onLoadTheirs={() => {}}
-                />
-              )}
-            />
-          </ExerciseEndedProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-    await screen.findByTestId('revise-panel')
-    await retype('Too late now')
-    vi.spyOn(api, 'post').mockRejectedValue(axiosError(403))
+  it('keeps an open revise sheet and its text, says it cannot be sent, and sends nothing', async () => {
+    const { endExercise } = await openSheet()
+    await retype('Kept after EndEx')
+    const post = vi.spyOn(api, 'post')
+    const notice = screen.getByTestId('ended-notice')
+    expect(notice.getAttribute('aria-live')).toBe('polite')
+    expect(notice.textContent).toBe('')
+    endExercise()
+    expect(notice.textContent).toBe(ENDED_SHEET_TEXT)
+    // Text and an icon, not colour alone.
+    expect(notice.querySelector('svg')).not.toBeNull()
+    expect(headline().value).toBe('Kept after EndEx')
+    expect(headline().readOnly).toBe(true)
+    expect(headline().disabled).toBe(false)
+    expect(updateButton().getAttribute('aria-disabled')).toBe('true')
+    await userEvent.click(updateButton())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(post.mock.calls.filter(c => c[0].startsWith('/press/'))).toEqual([])
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('sends nothing from a confirm dialog that was open at EndEx', async () => {
+    const { endExercise } = await openSheet()
+    await retype('Not sent')
+    await userEvent.click(updateButton())
+    const dialog = await screen.findByRole('dialog')
+    const post = vi.spyOn(api, 'post')
+    endExercise()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Post update' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(post.mock.calls.filter(c => c[0].startsWith('/press/'))).toEqual([])
+  })
+
+  it('words the 403 of a send that raced EndEx', async () => {
+    const { endExercise } = await openSheet()
+    await retype('Raced')
+    let refuse = () => {}
+    const held = new Promise<never>((_resolve, reject) => {
+      refuse = () => reject(axiosError(403))
+    })
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation((url, body, config) => (
+      url.endsWith('/revise') ? held : real(url, body, config)
+    ))
     await confirmUpdate()
+    endExercise()
+    refuse()
     expect((await screen.findByTestId('revise-problem')).textContent)
       .toBe(EXERCISE_ENDED_WRITE_MESSAGE)
+    expect(headline().value).toBe('Raced')
+  })
+
+  it('keeps an open compose sheet, disables Send and writes no autosave', async () => {
+    const { endExercise } = mountPress(`/press/compose/${MOCK_RETURNED_RELEASE_AUTHOR.id}`)
+    await screen.findByTestId('release-sheet')
+    await retype('Typed just before the end')
+    const put = vi.spyOn(api, 'put')
+    endExercise()
+    await new Promise(done => setTimeout(done, 150))
+    expect(put).not.toHaveBeenCalled()
+    expect(headline().value).toBe('Typed just before the end')
+    expect(headline().readOnly).toBe(true)
+    expect(screen.getByTestId('ended-notice').textContent).toBe(ENDED_SHEET_TEXT)
+    const panel = screen.getByTestId('publish-panel-slot')
+    const send = within(panel).getByRole('button', { name: /Publish|Submit|Schedule release/ })
+    expect(send.matches(':disabled')).toBe(true)
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(true)
+  })
+
+  it.each([
+    ['the scheduled row on the wire', '/press', 'scheduled-row'],
+    ['the scheduled preview', MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '', 'scheduled-banner'],
+  ])('has no way into the sheet from %s', async (_where, path, ready) => {
+    const { endExercise } = mountPress(path)
+    const holder = await screen.findByTestId(ready)
+    const way = () => within(holder).queryByRole('link', { name: /Open the release sheet/ })
+    expect(way()).not.toBeNull()
+    endExercise()
+    expect(way()).toBeNull()
+  })
+
+  it('has no returned-row way into the sheet on the desk', async () => {
+    const { endExercise } = mountPress('/press/compose')
+    const name = `Returned for revision: ${MOCK_RETURNED_RELEASE_AUTHOR.headline}`
+    expect(await screen.findByRole('link', { name })).toBeTruthy()
+    endExercise()
+    expect(screen.queryByRole('link', { name })).toBeNull()
   })
 })
 

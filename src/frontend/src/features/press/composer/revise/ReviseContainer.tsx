@@ -5,7 +5,8 @@
  * (press-room story 11; PRS-005, Q6). Story 07's `<ReleaseComposer mode="revise">` with the
  * `RevisePanel` below the sheet; nothing is saved until the one confirmation.
  *
- *   ended / read-only session    -> the composer's read-only state (`useCanWrite`)
+ *   ended / read-only session    -> the ended or read-only state (`useCanWrite`), checked only
+ *                                   on OPENING: a sheet open at EndEx keeps its text
  *   not a press officer          -> the composer's read-only state
  *   unknown / another org's id   -> the composer's not-found
  *   retracted                    -> not-found (there is nothing to update; no retract UI, Q6)
@@ -22,7 +23,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
-import { useCanWrite } from '@/features/participant-shell/writeGate'
+import { useCanWrite, useExerciseEndedFlag } from '@/features/participant-shell/writeGate'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import { fetchRelease, PressApiError, useReleaseOrgs } from '../../data'
 import { pressReleaseKey, pressRootKey } from '../../data/pressKeys'
@@ -35,6 +36,8 @@ import { RELEASE_UPDATED_STATE } from './revisePath'
 export function ReviseContainer({ releaseId }: { readonly releaseId: string }) {
   const { exerciseId } = useExerciseContext()
   const canWrite = useCanWrite()
+  const ended = useExerciseEndedFlag()
+  const [opened, setOpened] = useState(false)
   const orgs = useReleaseOrgs()
   const query = useQuery({
     queryKey: [...pressRootKey(exerciseId), 'revise', releaseId],
@@ -50,7 +53,7 @@ export function ReviseContainer({ releaseId }: { readonly releaseId: string }) {
     document.title = 'Update release \u00b7 The Wire Room'
   }, [])
 
-  if (!canWrite) return <ComposerState kind="readOnly" />
+  if (!canWrite && !opened) return <ComposerState kind={ended ? 'ended' : 'readOnly'} />
   if (orgs.status === 'loading') return <ComposerState kind="loading" />
   if (orgs.status === 'none') return <ComposerState kind="readOnly" />
   if (orgs.status === 'error') return <ComposerState kind="error" onRetry={() => void orgs.refetch()} />
@@ -67,6 +70,7 @@ export function ReviseContainer({ releaseId }: { readonly releaseId: string }) {
   if (!orgs.orgs.some(o => o.personaId === release.orgPersonaId) || release.state === 'retracted') {
     return <ComposerState kind="notFound" />
   }
+  if (!opened) setOpened(true)
   return <ReviseSheet first={release} orgs={orgs.orgs} />
 }
 

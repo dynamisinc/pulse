@@ -19,6 +19,7 @@ import {
 } from '@/features/channels'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract'
 import { UpdateReleaseLink } from '../composer/revise/UpdateReleaseLink'
+import { useCanWrite } from '@/features/participant-shell/writeGate'
 import { ScheduledChip } from '../composer/sheet/ScheduledChip'
 import { composePath } from '../pages/composePath'
 import { Letterhead } from '../shared/Letterhead'
@@ -52,6 +53,8 @@ export interface ScheduledRowProps {
 }
 
 export function ScheduledRow({ release, org }: ScheduledRowProps) {
+  // The row stays readable after EndEx; only the way into the sheet goes.
+  const canWrite = useCanWrite()
   return (
     <article className={`${styles.row} ${styles.heldRow}`} data-testid="scheduled-row">
       <Letterhead name={org.name} logo={org.letterhead.logo} compact />
@@ -65,13 +68,17 @@ export function ScheduledRow({ release, org }: ScheduledRowProps) {
           ? null
           : <ScheduledChip scheduledScenarioTime={release.scheduledScenarioTime} />}
       </p>
-      <p className={styles.meta}>
-        <Link className={styles.action} to={composePath(release.id)}>
-          <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
-          <span>Open the release sheet</span>
-          <span className={styles.srOnly}>: {release.headline}</span>
-        </Link>
-      </p>
+      {canWrite
+        ? (
+          <p className={styles.meta}>
+            <Link className={styles.action} to={composePath(release.id)}>
+              <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
+              <span>Open the release sheet</span>
+              <span className={styles.srOnly}>: {release.headline}</span>
+            </Link>
+          </p>
+        )
+        : null}
     </article>
   )
 }

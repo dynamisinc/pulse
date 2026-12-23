@@ -39,6 +39,10 @@
  * the dateline, and nothing is autosaved (the autosave engine never writes a published release);
  * the caller's `wireRecord` slot holds the one confirmed write. Leaving with changes prompts.
  *
+ * EXERCISE ENDED WHILE OPEN (story 11). The sheet keeps its text, read-only (still selectable),
+ * a polite notice says it cannot be sent, the options panel is disabled and autosave writes
+ * nothing. Opening a sheet after EndEx is refused by the containers, not here.
+ *
  * World: participant. Skin scope + CSS Module, no COBRA, no MUI components.
  */
 
@@ -47,6 +51,7 @@ import { UNSAFE_DataRouterContext } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { OutletSkinScope } from '@/features/channels/skin'
+import { useExerciseEndedFlag } from '@/features/participant-shell/writeGate'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../../contract'
 import { AutosaveStatus } from './AutosaveStatus'
 import { autosaveText, useSavedTime } from './autosaveText'
@@ -54,6 +59,7 @@ import { ReleasingAsChip } from './ReleasingAsChip'
 import { ReleaseSheet } from './ReleaseSheet'
 import { ScheduledChip } from './ScheduledChip'
 import { UnsavedGuard } from './UnsavedGuard'
+import { ENDED_SHEET_TEXT } from './endedText'
 import {
   CHANGED_FIELD_LABEL,
   blankFields,
@@ -191,6 +197,7 @@ export function ReleaseComposer({
   const uploads = useUploadGate()
   const hasDataRouter = useContext(UNSAFE_DataRouterContext) !== null
   const release = autosave.release
+  const ended = useExerciseEndedFlag()
   const revising = mode === 'revise' && release?.state === 'published'
   const locked = release !== null && !isEditableState(release.state) && !revising
   const savedTime = useSavedTime(autosave.savedAt)
@@ -317,7 +324,8 @@ export function ReleaseComposer({
   // `unsaved` alone: a conflict where the sheet IS their copy has nothing to lose.
   const stuck = autosave.unsaved
   const unsent = revising && describeChanges(fields, release, org).length > 0
-  const guardActive = stuck || held > 0 || unsent
+  // A debounced edit that EndEx stopped from saving is still unsaved.
+  const guardActive = stuck || held > 0 || unsent || (ended && autosave.state === 'saving')
   const guardMessage = revising
     ? 'Your changes have not been posted. If you leave, they will be lost.'
     : stuck
@@ -347,7 +355,7 @@ export function ReleaseComposer({
                 orgs={orgs}
                 current={org}
                 disabled={
-                  locked || release !== null || lockedOrgId !== null || autosave.creating
+                  ended || locked || release !== null || lockedOrgId !== null || autosave.creating
                   || autosave.state === 'reload'
                 }
                 fixedReason={
@@ -359,7 +367,7 @@ export function ReleaseComposer({
                 }
                 onSelect={next => update({ orgPersonaId: next.personaId, contactOverride: null })}
               />
-              {locked || revising ? null : <AutosaveStatus
+              {ended || locked || revising ? null : <AutosaveStatus
                 state={autosave.state}
                 savedAt={autosave.savedAt}
                 note={autosave.note}
@@ -367,6 +375,17 @@ export function ReleaseComposer({
               />}
             </div>
             <p className={styles.help} data-testid="capture-disclosure">{disclosure}.</p>
+            {/* Mounted empty so that the arrival of the notice is announced. */}
+            <div role="status" aria-live="polite" data-testid="ended-notice">
+              {ended
+                ? (
+                  <div className={styles.note}>
+                    <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
+                    <span>{ENDED_SHEET_TEXT}</span>
+                  </div>
+                )
+                : null}
+            </div>
             {revising
               ? (
                 <div className={styles.note} data-testid="revise-note">
@@ -466,7 +485,7 @@ export function ReleaseComposer({
               org={org}
               fields={fields}
               embargoTime={embargoTime}
-              locked={locked || autosave.state === 'reload'}
+              locked={ended || locked || autosave.state === 'reload'}
               bodyKey={`${body.epoch}`}
               initialBodyHtml={body.html}
               headlineOnlyNote={note}
@@ -481,14 +500,19 @@ export function ReleaseComposer({
               onAnnounce={announce}
               onUploading={uploads.report}
               datelineLocked={revising}
-              isLocked={() => !revising && !autosave.isOpenForEdit()}
+              isLocked={() => ended || (!revising && !autosave.isOpenForEdit())}
               documentsAvailable={documentsAvailable}
             />
             {resolve(wireRecord, slotContext)}
           </div>
 
           {panel !== null && panel !== undefined && panel !== false
-            ? <aside className={styles.panel} aria-label="Release options" data-testid="publish-panel-slot">{panel}</aside>
+            ? (
+              <aside className={styles.panel} aria-label="Release options" data-testid="publish-panel-slot">
+                {/* Always present, so the panel is never remounted. Disables its Send controls. */}
+                <fieldset className={styles.plainGroup} disabled={ended}>{panel}</fieldset>
+              </aside>
+            )
             : null}
         </div>
       </div>

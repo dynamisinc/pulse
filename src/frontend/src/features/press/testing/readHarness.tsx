@@ -8,6 +8,7 @@
  */
 
 import { act } from '@testing-library/react'
+import { useState, type ReactNode } from 'react'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { FakeConnection, manualFrames } from '@/features/channels/data/dataTestUtils'
@@ -56,6 +57,16 @@ function Where({ goTo }: { readonly goTo?: string }) {
   )
 }
 
+function EndedGate({ initial, expose, children }: {
+  readonly initial: boolean
+  readonly expose: (set: (ended: boolean) => void) => void
+  readonly children: ReactNode
+}) {
+  const [ended, setEnded] = useState(initial)
+  expose(setEnded)
+  return <ExerciseEndedProvider ended={ended}>{children}</ExerciseEndedProvider>
+}
+
 export function mountPress(
   path: string,
   options: { readonly goTo?: string, readonly ended?: boolean } = {},
@@ -63,8 +74,9 @@ export function mountPress(
   const connection = new FakeConnection()
   const frames = manualFrames()
   const stream = { connection, scheduleFrame: frames.scheduleFrame }
+  let flip: (ended: boolean) => void = () => {}
   const result = renderWithProviders(
-    <ExerciseEndedProvider ended={options.ended === true}>
+    <EndedGate initial={options.ended === true} expose={set => { flip = set }}>
       <Routes>
         <Route
           path="/press/*"
@@ -72,7 +84,7 @@ export function mountPress(
         />
       </Routes>
       <Where goTo={options.goTo} />
-    </ExerciseEndedProvider>,
+    </EndedGate>,
     path,
   )
   const push = (event: string, payload: unknown) => {
@@ -87,7 +99,9 @@ export function mountPress(
       frames.tick()
     })
   }
-  return { ...result, push, setHubState }
+  /** The shell's EndEx flip, on the mounted page. */
+  const endExercise = () => act(() => flip(true))
+  return { ...result, push, setHubState, endExercise }
 }
 
 export function summaryFrame(
