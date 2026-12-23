@@ -42,15 +42,35 @@ needs. The backup site and switchover stay in #526.
 - [x] Stop rules (PDF-D4) enforced automatically, with the reason in the summary.
 - [x] Unit tests for the stats maths, the demo-exercise refusal and the stop rules.
 
-### Run and report (Saturday 10/17 AM) — pending Tom's Saturday run
+### Run and report — run on 23 December 2026 (#933)
 
-- [ ] *(pending Tom's Saturday run; the helper is built: `scripts/uat/Get-LoadTestMetrics.ps1`)* Tom runs it; `az monitor metrics` for the App Service (CPU, memory, HTTP 5xx, connections) and SQL (CPU %,
+- [x] Tom runs it; `az monitor metrics` for the App Service (CPU, memory, HTTP 5xx, connections) and SQL (CPU %,
       workers, data IO) are pulled for the window by a helper in the script.
-- [ ] *(pending Tom's Saturday run; the template with every section is in place)* `docs/demo/LOAD-TEST-REPORT.md`: setup, the numbers per step, where it bends (first step that breaks the NFR-002
+- [ ] *(filled in from the 23 December runs on B1; the 100-user step must be repeated on a bigger size, after #322)* `docs/demo/LOAD-TEST-REPORT.md`: setup, the numbers per step, where it bends (first step that breaks the NFR-002
       bar or the stop rules) and why (CPU, SQL, SignalR), a **recommended SKU/scale and whether Azure SignalR Service is
       needed** for 50 / 100 / 200 participants with a cost line, and a one-slide summary.
-- [ ] *(pending Tom's Saturday run)* Afterwards `Remove-LoadTestExercise.ps1` runs and `Test-DemoReady.ps1` (demo-feedback/26) passes on the demo
+- [ ] *(pending)* Afterwards `Remove-LoadTestExercise.ps1` runs and `Test-DemoReady.ps1` (demo-feedback/26) passes on the demo
       exercise.
+
+## Results (23 December 2026)
+
+Run on UAT's B1 server with the AI engine on. Full numbers: [`LOAD-TEST-REPORT.md`](../../demo/LOAD-TEST-REPORT.md).
+
+| Users | Result |
+|---|---|
+| 40 | Met NFR-002: posting p95 0.56 s, no errors, no lost updates |
+| 100 | Completed, but stalled for about 30 s during the burst (#1013), so it missed NFR-002 |
+| 200 | Stopped after 3 minutes: CPU at 99%, requests timing out |
+
+UAT could not be scaled up: the subscription has no App Service quota above B1 (#935).
+
+**Tooling changes for this run.** The API had moved on since October:
+
+- Creating an exercise is org-admin only, so setup uses the ops bootstrap route.
+- Settings, media marking and archiving are the planner's, so setup and teardown also sign in as the planner.
+- `GET /api/exercise-context` returns the participant-facing name, which setup now sets.
+- `--engine-on` and `-SeedEngine` run the test with the AI on. `-Resume` finishes a setup that failed part-way.
+- Known gap: `Get-LoadTestMetrics.ps1` asks for `AppConnections`, which this app does not offer.
 
 ## Build notes (10/16)
 
