@@ -45,6 +45,14 @@ interface Editing {
   readonly reapplied?: readonly string[]
 }
 
+/** Moves focus to Save after a reload, but never out of a field someone has moved on to. */
+function focusSaveUnlessElsewhere(form: HTMLElement | null): void {
+  const active = document.activeElement
+  const recover = form?.querySelector('[data-testid="resource-recover"]')
+  if (active !== document.body && active !== recover) return
+  form?.querySelector<HTMLElement>('[data-testid="resource-save"]')?.focus()
+}
+
 function reappliedMessage(overlapping: readonly string[]): string {
   const also = overlapping.length === 0
     ? ''
@@ -105,13 +113,14 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     if (busy.current) return
+    // Drop the reapplied message first, or it would hide what this press announces.
+    setEditing(current => ({ base: current.base, draft: current.draft, epoch: current.epoch }))
     if (uploading) {
       setAnnounce('Wait for the upload to finish, then save.')
       return
     }
     busy.current = true
     setSaving(true)
-    setEditing(current => ({ base: current.base, draft: current.draft, epoch: current.epoch }))
     setErrors({})
     setProblem(null)
     setAnnounce('')
@@ -180,7 +189,7 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
         })
         setProblem(null)
         setAnnounce('')
-        form.current?.querySelector<HTMLElement>('[data-testid="resource-save"]')?.focus()
+        focusSaveUnlessElsewhere(form.current)
       }
     } catch (error) {
       setProblem({ kind: 'conflict', message: `The latest version could not be loaded. ${messageOf(error)}` })

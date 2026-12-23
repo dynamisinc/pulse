@@ -175,6 +175,30 @@ describe('the masthead form', () => {
     expect(screen.getByTestId('logo-field-choose')).toHaveFocus()
   })
 
+  it('does not take focus from a field being typed in when a reload finishes', async () => {
+    await open()
+    type(/^City/, 'Mine')
+    editPortalSetupMockConfig({ portalName: 'Theirs' })
+    save()
+    fireEvent.click(await screen.findByTestId('settings-reapply'))
+    field(/^Tagline/).focus()
+    await waitFor(() => expect(field(/^Portal name/).value).toBe('Theirs'))
+    expect(field(/^Tagline/)).toHaveFocus()
+  })
+
+  it('still shows a save failure that says more than the logo refusal', async () => {
+    const detail = 'logoMediaId does not name an image in this exercise. cityName is too long.'
+    vi.spyOn(api, 'put').mockRejectedValueOnce(Object.assign(new Error('400'), {
+      isAxiosError: true,
+      response: { status: 400, data: { detail } },
+    }))
+    await open()
+    type(/^Tagline/, 'x')
+    save()
+    expect(await screen.findByTestId('settings-problem')).toHaveTextContent('cityName is too long.')
+    expect(screen.getByTestId('logo-error')).toBeInTheDocument()
+  })
+
   it('names a field both people changed, and keeps the typed value', async () => {
     await open()
     type(/^City/, 'Mine')

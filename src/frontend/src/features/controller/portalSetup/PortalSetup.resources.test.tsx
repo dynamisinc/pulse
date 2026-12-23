@@ -6,6 +6,8 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { api } from '@/core/services/api'
+import { uploadPickedMedia } from '@/core/media/uploadMedia'
+import { installFakeUploader, type FakeUploader } from '@/test/fakeMediaUploader'
 import { mediaFixture, seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { installProseMirrorPolyfills } from '../content/article/articleTestSetup'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
@@ -21,7 +23,17 @@ beforeAll(installProseMirrorPolyfills)
 // The body editor is a lazy chunk: load it once here, so a slow first import on a busy machine
 // is not charged to whichever test opens the editor first.
 beforeAll(() => import('./ResourceBodyEditor'), 120_000)
-beforeEach(resetPortalSetupMock)
+vi.mock('@/core/media/uploadMedia', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/core/media/uploadMedia')>()
+  return { ...actual, uploadPickedMedia: vi.fn() }
+})
+
+let uploader: FakeUploader
+
+beforeEach(() => {
+  resetPortalSetupMock()
+  uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
+})
 afterEach(() => vi.restoreAllMocks())
 
 const FIRST = 'mock-resource-1'
@@ -273,6 +285,40 @@ describe('the Resources shelf', () => {
       .toHaveTextContent('reapplied your changes'))
     expect(field(/^Summary/).value).toBe('typed during the reload')
     expect(field(/^Title/).value).toBe('My title')
+  })
+
+  it('says an upload is still running, over an earlier reapplied message', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    type(/^Title/, 'My title')
+    editPortalSetupMockResource(FIRST, { visible: false })
+    saveResource()
+    fireEvent.click(await screen.findByTestId('resource-recover'))
+    await waitFor(() => expect(screen.getByTestId('resource-announce'))
+      .toHaveTextContent('reapplied your changes'))
+    fireEvent.change(screen.getByTestId('resource-image-input'), {
+      target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] },
+    })
+    await waitFor(() => expect(uploader.pending).toHaveLength(1))
+    saveResource()
+    expect(screen.getByTestId('resource-announce'))
+      .toHaveTextContent('Wait for the upload to finish, then save.')
+  })
+
+  it('does not take focus from a field being typed in when a reload finishes', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    type(/^Title/, 'My title')
+    editPortalSetupMockResource(FIRST, { visible: false })
+    saveResource()
+    await screen.findByTestId('resource-recover')
+    const release = holdNext('get', '/portal/resources')
+    fireEvent.click(screen.getByTestId('resource-recover'))
+    field(/^Summary/).focus()
+    release()
+    await waitFor(() => expect(screen.getByTestId('resource-announce'))
+      .toHaveTextContent('reapplied your changes'))
+    expect(field(/^Summary/)).toHaveFocus()
   })
 
   it('leaves another editor alone when a cancelled editor\'s save answers late', async () => {

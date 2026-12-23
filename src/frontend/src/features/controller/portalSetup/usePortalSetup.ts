@@ -32,10 +32,15 @@ export function usePortalConfig() {
       await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, config)
     },
-    /** A fresh read for reload-and-reapply, never an older one in flight; rejects on failure. */
-    reload: async () => {
+    /**
+     * A fresh read for reload-and-reapply; rejects on failure. It reads directly, because a
+     * cancelled query read resolves with the old cached data. Older reads are then cancelled.
+     */
+    reload: async (): Promise<PortalConfigStaffDto> => {
+      const latest = await getPortalConfig()
       await client.cancelQueries({ queryKey })
-      return client.fetchQuery({ queryKey, queryFn: getPortalConfig, staleTime: 0 })
+      client.setQueryData(queryKey, latest)
+      return latest
     },
   }
 }
@@ -54,9 +59,12 @@ export function usePortalResources() {
       await client.cancelQueries({ queryKey })
       client.setQueryData<readonly StaffResource[]>(queryKey, rows => change(rows ?? []))
     },
-    reload: async () => {
+    /** As the config's `reload`: a read that nothing can cancel. */
+    reload: async (): Promise<readonly StaffResource[]> => {
+      const latest = await listResources()
       await client.cancelQueries({ queryKey })
-      return client.fetchQuery({ queryKey, queryFn: listResources, staleTime: 0 })
+      client.setQueryData<readonly StaffResource[]>(queryKey, latest)
+      return latest
     },
   }
 }

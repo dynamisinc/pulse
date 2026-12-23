@@ -48,6 +48,9 @@ interface Editing {
 
 type Problem = { readonly kind: 'error' | 'conflict'; readonly message: string } | null
 
+/** The server's whole refusal of a logo it can no longer resolve. */
+const LOGO_REFUSAL = 'logoMediaId does not name an image in this exercise.'
+
 const LOGO_UNUSABLE = 'This logo image can no longer be used. Remove or replace it, then save.'
 
 function reappliedMessage(overlapping: readonly string[]): string {
@@ -155,15 +158,17 @@ export function PortalSettingsForm() {
       })
       setAnnounce('Portal settings saved.')
     } catch (error) {
-      if (messageOf(error).includes('logoMediaId')) {
+      const message = messageOf(error)
+      if (message.includes('logoMediaId')) {
         // The stored asset no longer resolves: say so at the logo, where it can be fixed.
         setLogoError(true)
         form.current?.querySelector<HTMLElement>('[data-testid="logo-field-choose"]')?.focus()
-        return
+        // Anything said besides that is still shown as a save failure.
+        if (message === LOGO_REFUSAL) return
       }
       setProblem(isConflict(error)
         ? { kind: 'conflict', message: 'These settings were changed by someone else. Your edits are still here.' }
-        : { kind: 'error', message: messageOf(error) })
+        : { kind: 'error', message })
     } finally {
       busy.current = false
       setSaving(false)
@@ -183,7 +188,11 @@ export function PortalSettingsForm() {
       })
       setProblem(null)
       setAnnounce('')
-      form.current?.querySelector<HTMLElement>('[data-testid="settings-save"]')?.focus()
+      const active = document.activeElement
+      if (active === document.body
+        || active === form.current?.querySelector('[data-testid="settings-reapply"]')) {
+        form.current?.querySelector<HTMLElement>('[data-testid="settings-save"]')?.focus()
+      }
     } catch (error) {
       setProblem({ kind: 'conflict', message: `The latest settings could not be loaded. ${messageOf(error)}` })
     } finally {
