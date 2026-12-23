@@ -28,3 +28,36 @@ Stories 05 (mock until live), 07. Can run with 08, 09, 10, 12, 13, 14.
 
 ## Tests
 RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
+
+## Implementation notes
+
+### Backend read for "Previous versions" (branch `claude/press-11-revisions-read`, on story 05 c2c07c82)
+
+Story 05's author DTO had no reviser and no way to read earlier wording. This backend addition supplies both for the
+"Previous versions" AC. The full contract is in story 05's **Contracts** section.
+
+- **Reviser.** Each `ReleaseAuthorDto.revisions[]` entry is now a `ReleaseRevisionDto`, which adds
+  `revisedBy: { displayName } | null` to the FC-3 fields.
+  - The value is the display name of the reviser's participant account, the same rule as `lastEditedBy`.
+  - It is null when a staff member or controller revised (for example a staff `correction`). Render a neutral label for null, such as "the
+    newsroom", and never anything staff-shaped.
+- **Earlier wording.** `GET /api/press/releases/{id}/revisions/{number}` returns a `ReleaseRevisionVersionDto`:
+  `{ number, kind, scenarioTime, note, revisedBy, headline, bodyHtml, contact, document }`.
+  - The sheet fields are the wording revision `number` **replaced**. The current release is the latest version.
+  - The list can be built straight from `revisions[]`. Entry N reads "before the update of {scenarioTime} by
+    {revisedBy}", with the note, and opens `…/revisions/N`.
+  - `bodyHtml` is sanitized on the server. Render it only through `SanitizedBody`.
+  - Only org members can read it. Everyone else gets a bare 404, so the UI should treat a 404 as "not available", not
+    as an error to retry.
+- **Public.** Public reads are unchanged: the FC-3 marker only, with no reviser and no earlier versions.
+- **Frontend contract.**
+  - Types: `ReleaseRevisionDto` and `ReleaseRevisionVersionDto` in `features/press/contract/types.ts`.
+  - Guards: `isReleaseRevisionDto` and `isReleaseRevisionVersionDto`.
+  - Both are pinned in `pressWireContract.json`.
+- **Not in the version (by scope):** the dateline and images. Only the four sheet fields the AC names (headline, body,
+  contact, attachment) are returned.
+
+Tests: `ReleaseRevisionReadTests` (in-memory, real funnel), `ReleaseRevisionEndpointsSqlTests` (Docker, real `Program`),
+`PressCompositionRootWiringTests.ProgramCs_TheRevisionRead_IsAPressRead_OnTheAuthorReadBucket` and
+`ProgramCs_MapsThePressRoutes_Once`, `PressContractParityTests` (the two new shapes and
+`RevisionShapes_CarryNoHumanIdWallClockOrPersona`), and `pressWireContract.test.ts` / `guards.test.ts`.

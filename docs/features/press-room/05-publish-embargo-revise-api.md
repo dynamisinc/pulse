@@ -141,6 +141,31 @@ is gone). Revise carries the composer's full fields, so it has story 04's 2 MiB 
 (Gate-1 W-3). Requests and the response (`ReleaseActionResultDto { release, pairedPost, approvalId,
 approversNotified }`) are in `Features/Press/Publishing/ReleasePublishDtos.cs`.
 
+## Contracts
+
+Story 05's routes and DTOs are above (**Routes**). Story 11 (#747) adds to them, additively, on branch
+`claude/press-11-revisions-read`. Story 04's golden `pressWireContract.json`, `types.ts` + guards and
+`PressContractParityTests` are updated together:
+
+- **`ReleaseAuthorDto.revisions[]` is now `ReleaseRevisionDto`.** It has FC-3's `ContentRevisionDto` keys plus `revisedBy`:
+  `{ number, kind: "update"|"correction", scenarioTime, note: string|null, revisedBy: { displayName }|null }`.
+  `revisedBy` follows the same rule as `lastEditedBy`. It is the display name of the reviser's participant account in this
+  exercise, and null when the reviser has none (a staff member or controller). It is never an id, a staff identity or a
+  wall-clock time. The top-level `ReleaseAuthorDto` keys are unchanged. The public read keeps FC-3's `ContentRevisionDto`
+  marker, which has no reviser.
+- **`GET /api/press/releases/{id:guid}/revisions/{number:int}` → `ReleaseRevisionVersionDto`** (in
+  `Features/Press/Contracts/ReleaseRevisionDtos.cs`):
+  `{ number, kind, scenarioTime, note, revisedBy, headline, bodyHtml, contact: ReleaseContactDto|null, document:
+  ReleaseDocumentDto|null }`.
+  - The sheet fields are the wording revision `number` **replaced**, read from its `ContentItemRevision` snapshot.
+    `scenarioTime`, `note` and `revisedBy` describe the revision itself.
+  - `bodyHtml` is sanitized again on read with `rich-tables`.
+  - Access follows the author view's rule (`ResolveReleaseAsync` → `IReleaseOrgResolver`). A non-member, another org,
+    another exercise, an unknown id, and a number that is not a visible revision of this release (an `edit`, a
+    `silent_rewrite`, a deleted row) all get the one bare 404. No session is 401, staff is 403 (the press session filter).
+  - It sits on the read group, so it is open in a paused world like `GET …/releases/{id}`. It is rate-limited on
+    `press-write`, the bucket of story 05's one author read (the cross-post preview).
+
 **Confirmation and version.** `confirmed: true` is required on publish, schedule and unschedule (400 otherwise).
 `version` is required too (400 when missing, 409 when stale), so a human never publishes content they have not seen.
 Revise takes its version from `fields.version` and the funnel checks it.
