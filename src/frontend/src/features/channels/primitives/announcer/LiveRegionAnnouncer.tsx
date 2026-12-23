@@ -13,7 +13,9 @@
  *  - Text only and visually hidden, so nothing it says depends on colour.
  *  - `extra` is a sentence from elsewhere on the page (the press desk's approval arrivals),
  *    spoken through this region so the page keeps one. It is already rate limited by its source.
- *    When it and an arrival fall within one window, both are said, so neither clobbers the other.
+ *    What the region says is HELD for `HOLD_MS`: a sentence arriving meanwhile is queued (one
+ *    per source, the newest wins) and spoken afterwards, so neither source clobbers or repeats
+ *    the other. Arrivals alone are 5 s apart, so the hold never delays them.
  *  - A count that goes DOWN (the page reset its list) is a new baseline, never an
  *    announcement.
  *
@@ -22,7 +24,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ANNOUNCE_WINDOW_MS,
   arrivalMessage,
   createArrivalCoalescer,
   type ArrivalCoalescer,
@@ -40,6 +41,11 @@ export interface LiveRegionAnnouncerProps {
 
 const DEFAULT_NOUN = { one: 'story', other: 'stories' } as const
 
+/** How long a sentence stays before another may replace it. */
+export const HOLD_MS = 2_000
+
+type Source = 'extra' | 'arrivals'
+
 export function LiveRegionAnnouncer({
   arrivals, noun = DEFAULT_NOUN, extra = '',
 }: LiveRegionAnnouncerProps) {
@@ -47,23 +53,35 @@ export function LiveRegionAnnouncer({
   const baseline = useRef(arrivals)
   const coalescer = useRef<ArrivalCoalescer | null>(null)
   const nounRef = useRef(noun)
-  // What each source said within the last window.
-  const recent = useRef({ extra: '', arrivals: '' })
-  const expiry = useRef<Partial<Record<'extra' | 'arrivals', ReturnType<typeof setTimeout>>>>({})
-  const speak = useCallback((source: 'extra' | 'arrivals', said: string) => {
-    recent.current[source] = said
-    clearTimeout(expiry.current[source])
-    expiry.current[source] = setTimeout(() => {
-      recent.current[source] = ''
-    }, ANNOUNCE_WINDOW_MS)
-    const { extra: other, arrivals: own } = recent.current
-    const next = other !== '' && own !== '' ? `${other}. ${own}.` : said
+  useEffect(() => {
+    nounRef.current = noun
+  })
+
+  const queued = useRef<Partial<Record<Source, string>>>({})
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const show = useRef((next: string) => {
     // Screen readers skip a repeat of identical text: a trailing no-break space makes a change.
     setMessage(previous => (previous === next ? `${next}\u00a0` : next))
+    hold.current = setTimeout(() => {
+      hold.current = undefined
+      const { extra: other, arrivals: own } = queued.current
+      queued.current = {}
+      const parts = [other, own].filter((part): part is string => part !== undefined)
+      if (parts.length > 0) show.current(parts.length > 1 ? `${parts.join('. ')}.` : parts.join(''))
+    }, HOLD_MS)
+  })
+  const speak = useCallback((source: Source, said: string) => {
+    if (hold.current !== undefined) queued.current[source] = said
+    else show.current(said)
+  }, [])
+
+  useEffect(() => () => {
+    clearTimeout(hold.current)
+    hold.current = undefined
+    queued.current = {}
   }, [])
 
   useEffect(() => {
-    const timers = expiry.current
     const created = createArrivalCoalescer(count => {
       speak('arrivals', arrivalMessage(count, nounRef.current))
     })
@@ -71,8 +89,6 @@ export function LiveRegionAnnouncer({
     return () => {
       created.dispose()
       coalescer.current = null
-      clearTimeout(timers.extra)
-      clearTimeout(timers.arrivals)
     }
   }, [speak])
 

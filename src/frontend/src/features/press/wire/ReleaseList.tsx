@@ -92,50 +92,52 @@ export function ReleaseList({
             <span>{`Show ${heldCount} new ${heldCount === 1 ? NOUN.one : NOUN.other}`}</span>
           </button>
         )}
-      {list.status === 'loading'
-        // Not a live region of its own: the page has one.
-        ? <p className={styles.state}>Opening the wire</p>
-        : (
-          <Fragment>
-            {leading}
-            {shown.length === 0
-              ? (
-                <section className={styles.state} data-testid="press-empty">
-                  <h2 className={styles.stateTitle}>{emptyTitle}</h2>
-                  <p>{emptyText}</p>
-                </section>
-              )
-              : (
-                <ul ref={listRef} className={styles.list}>
-                  {shown.map(item => (
-                    <li key={item.id} data-release-id={item.id}>
-                      <ReleaseRow
-                        item={item}
-                        logo={outlets.find(o => o.id === item.outlet.id)?.logo ?? null}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            {list.isFetchNextPageError
-              ? <p role="alert" className={styles.loadError}>Older releases did not load.</p>
-              : null}
-            {list.hasNextPage
-              ? (
-                <button
-                  type="button"
-                  className={styles.button}
-                  disabled={list.isFetchingNextPage}
-                  onClick={() => void list.fetchNextPage()}
-                >
-                  {list.isFetchingNextPage
-                    ? 'Loading older releases'
-                    : list.isFetchNextPageError ? 'Retry older releases' : 'Older releases'}
-                </button>
-              )
-              : null}
-          </Fragment>
-        )}
+      <div aria-busy={list.status === 'loading'}>
+        {list.status === 'loading'
+          // Not a live region of its own: the page has one.
+          ? <p className={styles.state}>Opening the wire</p>
+          : (
+            <Fragment>
+              {leading}
+              {shown.length === 0
+                ? (
+                  <section className={styles.state} data-testid="press-empty">
+                    <h2 className={styles.stateTitle}>{emptyTitle}</h2>
+                    <p>{emptyText}</p>
+                  </section>
+                )
+                : (
+                  <ul ref={listRef} className={styles.list}>
+                    {shown.map(item => (
+                      <li key={item.id} data-release-id={item.id}>
+                        <ReleaseRow
+                          item={item}
+                          logo={outlets.find(o => o.id === item.outlet.id)?.logo ?? null}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              {list.isFetchNextPageError
+                ? <p role="alert" className={styles.loadError}>Older releases did not load.</p>
+                : null}
+              {list.hasNextPage
+                ? (
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={list.isFetchingNextPage}
+                    onClick={() => void list.fetchNextPage()}
+                  >
+                    {list.isFetchingNextPage
+                      ? 'Loading older releases'
+                      : list.isFetchNextPageError ? 'Retry older releases' : 'Older releases'}
+                  </button>
+                )
+                : null}
+            </Fragment>
+          )}
+      </div>
     </>
   )
 }
