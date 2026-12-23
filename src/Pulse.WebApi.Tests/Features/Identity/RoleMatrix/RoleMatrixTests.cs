@@ -345,6 +345,9 @@ public sealed class RoleMatrixTests
         // weather-source 05 (#756): the issue-update helper drafts a follow-up; controller-only (story AC "Isolation and auth").
         Probe("POST /api/weather/products/{id:guid}/issue-update", ControllerOnly);
 
+        // weather-source 15 (#766): the scripted-storm sample seed drafts and schedules through the funnel; controller-only.
+        Probe("POST /api/weather/seed-sample-timeline", ControllerOnly);
+
         // channels-foundation 07 (#703): the staff content API's writes are controller-only (story AC "Staff-only").
         Probe("POST /api/content-items", ControllerOnly);
         Probe("PUT /api/content-items/{id:guid}", ControllerOnly);
@@ -357,6 +360,15 @@ public sealed class RoleMatrixTests
         Probe("POST /api/content-items/{id:guid}/revise", ControllerOnly);
         Probe("POST /api/content-items/{id:guid}/feature", ControllerOnly);
         Probe("POST /api/content-items/feature/reorder", ControllerOnly);
+
+        // exercise-portal 03 (#769): portal config is the planner's and the controller's (story AC "Staff write"). The
+        // body is valid (it is read after the gates), and its stale version makes an admitted probe stop at the
+        // handler's 409 without writing a row.
+        Probe(
+            "PUT /api/portal/config",
+            PlannerOrController,
+            "{\"layoutKey\":\"anchor\",\"modules\":[{\"id\":\"weather\",\"enabled\":true}],\"version\":999}");
+
         Probe("DELETE /api/staff/posts/{postId:guid}", ControllerOnly);
         Probe("PUT /api/staff/noise", ControllerOnly);
         Probe("PUT /api/staff/noise/pool", ControllerOnly);

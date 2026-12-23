@@ -1,6 +1,6 @@
 # Story: Module frame, layout and clean hiding
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Complete
 **Requirements:** PRT-003, PRT-020, PRT-006, NFR-001, XC-004  ·  **Design decisions:** D2-005, D2-003 (`anchor` only)  ·  **Issue:** #772
 **Stack:** frontend  ·  **World:** participant  ·  **Wave:** 2  ·  **Effort:** M
 

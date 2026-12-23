@@ -46,6 +46,7 @@ import {
 } from '../../data'
 import {
   attachedAltOf,
+  describeChanges,
   heldImageCount,
   isEditableState,
   isMeaningful,
@@ -116,6 +117,19 @@ export interface UseReleaseAutosaveResult {
   /** Adopts the server's copy: returns it (or null) for the sheet to reload its fields from. */
   takeTheirs(): ReleaseAuthorDto | null
   adoptRelease(release: ReleaseAuthorDto): void
+  /**
+   * A publish verb answered 409: pause in `conflict` with the server's copy (story 08).
+   * The LIVE sheet is compared (typing may go on while the refused request is in flight);
+   * `rendered` is used only if nothing has been typed. A sheet that is not their copy holds
+   * text the server does not have, even when every edit was saved before they wrote over it.
+   */
+  reportConflict(
+    current: ReleaseAuthorDto,
+    rendered: DraftFields,
+    org: ReleaseOrgDto | undefined,
+  ): void
+  /** Read NOW (not at the last render): false once a locked release has been adopted. */
+  isOpenForEdit(): boolean
 }
 
 export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseReleaseAutosaveResult {
@@ -352,6 +366,7 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   const markDirty = useCallback((fields: DraftFields) => {
     fieldsRef.current = fields
     dirtyRef.current = true
+    if (stateRef.current === 'conflict') setUnsaved(true)
     if (!isOpenForEdit() || stateRef.current === 'conflict' || stateRef.current === 'reload') return
     // A failed FIRST save followed by clearing the sheet to blank: nothing is left to save.
     if (
@@ -405,6 +420,8 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     const current = conflict
     clearTimer()
     dirtyRef.current = false
+    // The sheet is about to show their copy: what was typed before is no longer the sheet.
+    fieldsRef.current = null
     setConflict(null)
     setUnsaved(false)
     if (current === null) return null
@@ -428,6 +445,23 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     setRelease(next)
   }, [])
 
+  const reportConflict = useCallback((
+    current: ReleaseAuthorDto,
+    rendered: DraftFields,
+    org: ReleaseOrgDto | undefined,
+  ) => {
+    clearTimer()
+    // Never put an older sheet back over what has been typed since that render.
+    const live = fieldsRef.current ?? rendered
+    fieldsRef.current = live
+    const differs = describeChanges(live, current, org).length > 0
+    // Nothing writes during a conflict; `keepMine` / `takeTheirs` settle this.
+    dirtyRef.current = dirtyRef.current || differs
+    setConflict(current)
+    setUnsaved(dirtyRef.current)
+    setState('conflict')
+  }, [clearTimer, setState])
+
   // Best effort on the way out (a route change, a swap of draft): save what is pending. The save
   // still happens after unmount, but `mountedRef` keeps it from navigating the person back.
   useEffect(() => {
@@ -447,8 +481,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
   useEffect(() => {
     // In `reload`, `dirtyRef` says whether the sheet holds text the server may lack (a committed
     // but unreadable create clears it unless more was typed; an unknown commit keeps it set).
+    // A conflict is the same: `dirtyRef` says whether there is anything to lose.
     const unsaved = () => (
-      stateRef.current === 'reload' ? dirtyRef.current : (dirtyRef.current || !isClean())
+      stateRef.current === 'reload' || stateRef.current === 'conflict'
+        ? dirtyRef.current
+        : (dirtyRef.current || !isClean())
     )
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       // A changed identity reloads this tab on purpose (crossTabSessionSync): never hold it up.
@@ -478,9 +515,11 @@ export function useReleaseAutosave(options: UseReleaseAutosaveOptions): UseRelea
     reloadConflict,
     takeTheirs,
     adoptRelease,
+    reportConflict,
+    isOpenForEdit,
   }), [
     state, savedAt, release, unsaved, note, conflict, markDirty, flush, retry, creating, lockedOrg,
     keepMine, reloadConflict,
-    takeTheirs, adoptRelease,
+    takeTheirs, adoptRelease, reportConflict, isOpenForEdit,
   ])
 }
