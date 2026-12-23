@@ -1,0 +1,123 @@
+/**
+ * The `/alerts` history against the live push: the record must never end up without a warning
+ * the bar is showing. Real `useAlerts` (as the bar mounts it) beside the real `AlertsHistory`,
+ * with `api` mocked and the shared hub faked.
+ */
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { HubConnectionState } from '@microsoft/signalr'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '@/core/services/api'
+import { AlertsHistory } from './AlertsHistory'
+import { useAlerts } from './useAlerts'
+import { makeQueryClient, ok, wireAlert, type FakeConnection } from './liveAlertsTestUtils'
+
+const fake = vi.hoisted(() => ({ connection: null as FakeConnection | null }))
+
+vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
+vi.mock('@/core/services/api', () => ({ api: { get: vi.fn() } }))
+vi.mock('@/core/auth/tokenStore', () => ({ getAccessToken: () => 'token' }))
+vi.mock('@/core/realtime/connection', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/core/realtime/connection')>()
+  const { createFakeConnection: create } = await import('./liveAlertsTestUtils')
+  fake.connection = create()
+  return { ...actual, realtimeConnection: fake.connection }
+})
+vi.mock('@/core/exerciseContext', () => ({
+  useExerciseContext: () => ({ exerciseId: 'ex-history', timeZone: 'UTC' }),
+}))
+
+const old = wireAlert({ id: 'old', message: 'Road closed on Main' })
+const warning = wireAlert({ id: 'new', severity: 'emergency', message: 'Evacuate Zone 1 now' })
+const page = (...alerts: unknown[]) => ok({ alerts, nextCursor: null })
+
+let history: () => Promise<unknown>
+let active: () => Promise<unknown>
+
+beforeEach(() => {
+  fake.connection?.reset()
+  history = () => Promise.resolve(page(old))
+  active = () => Promise.resolve(ok({ alerts: [old] }))
+  vi.mocked(api.get).mockReset()
+  vi.mocked(api.get).mockImplementation(
+    url => (url === '/alerts/history' ? history() : active()) as ReturnType<typeof api.get>,
+  )
+})
+
+function Bar() {
+  return <p data-testid="bar">{useAlerts().map(alert => alert.id).join()}</p>
+}
+
+function mount() {
+  return render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <MemoryRouter>
+        <Bar />
+        <AlertsHistory />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+/** A read that stays open until released, answering with what the server had when it started. */
+function held(answer: unknown) {
+  let release: () => void = () => {}
+  const promise = new Promise(resolve => {
+    release = () => resolve(answer)
+  })
+  return { promise, release: () => release() }
+}
+
+const settle = () => act(async () => {
+  await new Promise(resolve => setTimeout(resolve, 20))
+})
+
+describe('/alerts history and the push', () => {
+  it('shows a warning pushed while its first read was still open', async () => {
+    const first = held(page(old))
+    history = () => first.promise
+    mount()
+    await waitFor(() => expect(screen.getByTestId('bar')).toHaveTextContent('old'))
+
+    history = () => Promise.resolve(page(warning, old))
+    act(() => fake.connection?.emit('AlertsChanged', { alerts: [warning, old] }))
+    await settle()
+    act(() => first.release())
+    await settle()
+
+    expect(screen.getByTestId('pulse-alerts-history')).toHaveTextContent(warning.message)
+  })
+
+  it('reads both again when the hub connects while the first reads are still open', async () => {
+    const firstHistory = held(page(old))
+    const firstActive = held(ok({ alerts: [old] }))
+    history = () => firstHistory.promise
+    active = () => firstActive.promise
+    mount()
+
+    history = () => Promise.resolve(page(warning, old))
+    active = () => Promise.resolve(ok({ alerts: [warning, old] }))
+    act(() => fake.connection?.transition(HubConnectionState.Connected))
+    await settle()
+    act(() => {
+      firstHistory.release()
+      firstActive.release()
+    })
+    await settle()
+
+    expect(screen.getByTestId('bar')).toHaveTextContent('new')
+    expect(screen.getByTestId('pulse-alerts-history')).toHaveTextContent(warning.message)
+  })
+
+  it('shows the error state, not the old list, when the re-read after a push fails', async () => {
+    mount()
+    expect(await screen.findByText(old.message)).toBeInTheDocument()
+
+    history = () => Promise.reject(new Error('offline'))
+    act(() => fake.connection?.emit('AlertsChanged', { alerts: [warning, old] }))
+
+    expect(await screen.findByTestId('pulse-alerts-history-error')).toBeInTheDocument()
+    expect(screen.queryByText(old.message)).not.toBeInTheDocument()
+  })
+})

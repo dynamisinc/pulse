@@ -10,7 +10,8 @@
  * page loads can shift a row across the page boundary).
  *
  * Fails closed like the active read: an out-of-shape page errors the query and
- * yields no alerts — never a fabricated one. Kept fresh by `useAlerts()`, which
+ * yields no alerts — never a fabricated one. A failed RE-read errors too: a list
+ * that may be missing the newest warning is not shown as if it were current. Kept fresh by `useAlerts()`, which
  * marks this query stale on every `AlertsChanged` push and on a hub resync.
  *
  * World: participant. No COBRA, no UI — a pure data hook.
@@ -47,7 +48,10 @@ export function useAlertsHistory(): AlertsHistoryResult {
     getNextPageParam: lastPage => lastPage.nextCursor,
   })
 
-  const pages = query.data?.pages
+  // A failed re-read keeps the old pages in the cache; a failed "older" page
+  // does not count, the loaded list is still current.
+  const isError = (query.isError && query.data === undefined) || query.isRefetchError
+  const pages = isError ? undefined : query.data?.pages
   const alerts = useMemo(() => {
     if (pages === undefined) return []
     const seen = new Set<string>()
@@ -69,8 +73,8 @@ export function useAlertsHistory(): AlertsHistoryResult {
   return {
     alerts,
     isLoading: query.isPending,
-    isError: query.isError && pages === undefined,
-    hasMore: query.hasNextPage,
+    isError,
+    hasMore: !isError && query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
     loadMore,
   }
