@@ -152,7 +152,7 @@ public sealed class WeatherSiteContractParityTests
             State = "active",
             SupersededBy = new WeatherSupersededByDto { Permalink = "/weather/weather-desk/q", Action = "upgrade" },
         };
-        var top = new WeatherSummaryTopDto { Headline = "h", Permalink = "/weather/weather-desk/p", ProductType = "warning" };
+        var top = new WeatherSummaryTopDto { Headline = "h", Permalink = "/weather/weather-desk/p", ProductType = "warning", State = "active" };
         var summaryZone = new WeatherSummaryZoneDto { Slug = "z", Name = "Z" };
 
         return new Dictionary<string, object>

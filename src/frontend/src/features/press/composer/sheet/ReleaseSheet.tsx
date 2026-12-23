@@ -7,6 +7,7 @@
  *
  *   org letterhead (logo or monogram, name, address)        <- from `ReleaseOrgDto`, prefilled
  *   FOR IMMEDIATE RELEASE            today's date (scenario time)
+ *     (or EMBARGOED: HOLD UNTIL {scenario time}, story 08)
  *   dateline  ("KESTREL COUNTY \u2014")
  *   HEADLINE  (large, the ONLY required input)
  *   body      (rich text; Word paste first-class)
@@ -31,15 +32,17 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleInfo, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { faCircleInfo, faClock, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { formatScenarioTime, useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
 import { resolveSafeMediaUrl } from '@/core/media/player'
 import type { ReleaseContactDto, ReleaseDocumentDto, ReleaseOrgDto } from '../../contract'
 import { PRESS_LIMITS } from '../../contract'
 import { ImageAttach } from './ImageAttach'
 import { PdfAttachment } from './PdfAttachment'
 import { RichBody } from './RichBody'
+import type { UploadOwner } from './useUploadGate'
 import { NO_CONTACT, effectiveContact, monogramOf, type DraftFields, type SheetImage } from './draftModel'
 import styles from './sheet.module.css'
 
@@ -47,6 +50,8 @@ export interface ReleaseSheetProps {
   readonly org: ReleaseOrgDto
   readonly fields: DraftFields
   readonly locked: boolean
+  /** The embargo (scenario-time ISO); flips "For immediate release" (D4-003). */
+  readonly embargoTime?: string | null
   /** Remounts the body editor from `initialBodyHtml` when it changes. */
   readonly bodyKey: string
   readonly initialBodyHtml: string
@@ -65,13 +70,17 @@ export interface ReleaseSheetProps {
   readonly onAnnounce: (text: string) => void
   /** Hide the PDF control (the document kind is unavailable). */
   readonly documentsAvailable: boolean
+  /** An attach area started or finished uploading. */
+  readonly onUploading?: (owner: UploadOwner, busy: boolean) => void
+  /** Asked when an upload settles: has the release locked since the last render? */
+  readonly isLocked?: () => boolean
 }
 
 export function ReleaseSheet(props: ReleaseSheetProps) {
   const {
     org, fields, locked, bodyKey, initialBodyHtml, headlineOnlyNote, blockedReason,
     onHeadline, onDateline, onBody, onContact, onDocument, onImages, onBlurSave, onAnnounce,
-    documentsAvailable,
+    documentsAvailable, embargoTime = null, onUploading, isLocked,
   } = props
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone)
@@ -90,6 +99,9 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
   }, [fields.headline])
 
   const contact = effectiveContact(fields, org)
+  const embargo = embargoTime === null
+    ? null
+    : createScenarioTimeFormatter(embargoTime, timeZone, () => '')
   const logo = org.letterhead.logo
   const logoSrc = logo === null || logo.url === failedLogoUrl
     ? undefined
@@ -128,7 +140,16 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
       </header>
 
       <div className={styles.lineRow}>
-        <p className={styles.releaseLine}>For immediate release</p>
+        <p className={styles.releaseLine} data-testid="release-line">
+          {embargo === null
+            ? 'For immediate release'
+            : (
+              <>
+                <FontAwesomeIcon icon={faClock} aria-hidden="true" />{' '}
+                {`Embargoed \u2014 hold until ${embargo.absolute()} ${embargo.zoneName()}`}
+              </>
+            )}
+        </p>
         <time className={styles.date} dateTime={now.toISOString()}>
           {formatScenarioTime(now, timeZone, { format: 'dateline' })}
         </time>
@@ -193,6 +214,8 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
             onChange={onDocument}
             onAnnounce={onAnnounce}
             disabled={locked}
+            onBusyChange={busy => onUploading?.('pdf', busy)}
+            isLocked={isLocked}
           />
         )
         : null}
@@ -201,6 +224,8 @@ export function ReleaseSheet(props: ReleaseSheetProps) {
         onChange={onImages}
         onAnnounce={onAnnounce}
         disabled={locked}
+        onBusyChange={busy => onUploading?.('image', busy)}
+        isLocked={isLocked}
       />
 
       {headlineOnlyNote !== null

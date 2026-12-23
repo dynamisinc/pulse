@@ -1,6 +1,6 @@
 # Story: Portal wire contracts, fixtures and guards
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Review (PR #800)
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Complete
 **Requirements:** PRT-002, PRT-003, PRT-022, XC-002, XC-004 (vocabulary), COR-053  ·  **Design decisions:** Q-35 (Tom, 10/29: display contracts Deferred)  ·  **Issue:** #768
 **Stack:** fullstack  ·  **World:** foundation  ·  **Wave:** 1  ·  **Effort:** M
 
