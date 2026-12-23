@@ -17,7 +17,13 @@ import { ShellContextProvider } from '@/features/participant-shell/mountContract
 import { useComposePost } from '../hooks/useComposePost'
 import '../registerSocialChannel'
 
-const identity = vi.hoisted(() => ({ exerciseId: 'ex-a', personaId: 'persona-a', mocked: false }))
+const identity = vi.hoisted(() => ({
+  exerciseId: 'ex-a',
+  personaId: 'persona-a',
+  accountId: 'acct-a',
+  actingHumanId: 'human-a',
+  mocked: false,
+}))
 
 vi.mock('@/core/exerciseContext', async importOriginal => {
   const actual = await importOriginal<typeof import('@/core/exerciseContext')>()
@@ -33,7 +39,12 @@ vi.mock('@/core/auth', async importOriginal => {
   return {
     ...actual,
     useSession: () => (identity.mocked
-      ? { personaId: identity.personaId, isReadOnly: false, actingHumanId: 'h-1' }
+      ? {
+          personaId: identity.personaId,
+          accountId: identity.accountId,
+          actingHumanId: identity.actingHumanId,
+          isReadOnly: false,
+        }
       : actual.useSession()),
   }
 })
@@ -119,6 +130,8 @@ describe('the kept draft\'s owner', () => {
     identity.mocked = true
     identity.exerciseId = 'ex-a'
     identity.personaId = 'persona-a'
+    identity.accountId = 'acct-a'
+    identity.actingHumanId = 'human-a'
   })
 
   const compose = () => renderHook(() => useComposePost({ keepDraft: true }))
@@ -144,15 +157,28 @@ describe('the kept draft\'s owner', () => {
     expect(compose().result.current.text).toBe('mine')
   })
 
+  it.each([
+    ['another account on the same org persona', 'accountId'],
+    ['another human on the same account', 'actingHumanId'],
+  ] as const)('%s does not see it', (_label, field) => {
+    typeAndLeave('mine')
+
+    identity[field] = 'someone-else'
+    expect(compose().result.current.text).toBe('')
+  })
+
   it('a publish started before the remount clears the restored text, unless edited since', async () => {
     const { homeDraftStore } = await import('./homeDraftStore')
     typeAndLeave('sent')
     const view = compose()
     expect(view.result.current.text).toBe('sent')
 
-    act(() => homeDraftStore.clearPosted('ex-a', 'persona-a', 'something else'))
+    const owner = {
+      exerciseId: 'ex-a', personaId: 'persona-a', accountId: 'acct-a', actingHumanId: 'human-a',
+    }
+    act(() => homeDraftStore.clearPosted(owner, 'something else'))
     expect(view.result.current.text).toBe('sent')
-    act(() => homeDraftStore.clearPosted('ex-a', 'persona-a', 'sent'))
+    act(() => homeDraftStore.clearPosted(owner, 'sent'))
     expect(view.result.current.text).toBe('')
   })
 })

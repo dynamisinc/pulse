@@ -47,8 +47,10 @@
  *
  * A KEPT DRAFT (`keepDraft`, the Home composer). Leaving Social (`/alerts`, another
  * channel) unmounts the composer, so its TEXT is mirrored in `homeDraftStore` (memory
- * only, keyed by exercise + persona, cleared on sign-out) and restored on remount.
- * Attachments are not kept.
+ * only, keyed by the whole identity, cleared on every sign-out and sign-in) and
+ * restored on remount. Attachments are not kept. A publish still in flight is
+ * recorded there too: a composer mounting meanwhile starts locked and unlocks when
+ * it settles, so one draft cannot be sent twice across a remount.
  *
  * A FAILED PUBLISH KEEPS THE DRAFT. `publishPost` rejections are no longer
  * swallowed: the text and the tray stay exactly as they were and `publishError`
@@ -98,7 +100,14 @@
  * this path).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { isAxiosError } from 'axios'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { useSession } from '@/core/auth'
@@ -459,14 +468,32 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
   }, [ended])
 
   // The kept draft's owner: none without `keepDraft` or a persona.
-  const draftPersonaId = keepDraft ? session.personaId : undefined
+  const { personaId: ownPersonaId, accountId, actingHumanId } = session
+  const draftOwner = useMemo(
+    () => (keepDraft && ownPersonaId !== undefined
+      ? { exerciseId, personaId: ownPersonaId, accountId, actingHumanId }
+      : undefined),
+    [keepDraft, exerciseId, ownPersonaId, accountId, actingHumanId],
+  )
 
-  const [text, setTextState] = useState(() => (draftPersonaId === undefined
-    ? undefined
-    : homeDraftStore.get(exerciseId, draftPersonaId)) ?? initialText)
+  const [text, setTextState] = useState(
+    () => (draftOwner === undefined ? undefined : homeDraftStore.get(draftOwner)) ?? initialText,
+  )
   const [items, setItems] = useState<readonly ComposerAttachment[]>([])
   const [mediaError, setMediaError] = useState<string | undefined>(undefined)
-  const [isPublishing, setIsPublishing] = useState(false)
+  const [isSending, setIsPublishing] = useState(false)
+  // A publish this owner started from an earlier mount of the composer.
+  const subscribePublishing = useCallback(
+    (onChange: () => void) => (draftOwner === undefined
+      ? () => {}
+      : homeDraftStore.onPublishingChange(draftOwner, onChange)),
+    [draftOwner],
+  )
+  const ownerPublishing = useSyncExternalStore(
+    subscribePublishing,
+    () => draftOwner !== undefined && homeDraftStore.isPublishing(draftOwner),
+  )
+  const isPublishing = isSending || ownerPublishing
   const [publishFailure, setPublishFailure] = useState<PublishFailure | undefined>(undefined)
   const [posted, setPosted] = useState(false)
 
@@ -555,15 +582,15 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
 
   const setText = useCallback((value: string) => {
     setTextState(value)
-    if (draftPersonaId !== undefined) homeDraftStore.set(exerciseId, draftPersonaId, value)
+    if (draftOwner !== undefined) homeDraftStore.set(draftOwner, value)
     noteEdit()
-  }, [exerciseId, draftPersonaId, noteEdit])
+  }, [draftOwner, noteEdit])
 
   // A publish that started before a remount clears the draft this composer restored.
   useEffect(() => {
-    if (draftPersonaId === undefined) return undefined
-    return homeDraftStore.onPosted(exerciseId, draftPersonaId, () => setTextState(''))
-  }, [exerciseId, draftPersonaId])
+    if (draftOwner === undefined) return undefined
+    return homeDraftStore.onPosted(draftOwner, () => setTextState(''))
+  }, [draftOwner])
 
   const startUpload = useCallback((item: ComposerAttachment) => {
     const controller = new AbortController()
@@ -635,6 +662,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     const personaId = session.personaId
     if (!canWrite || personaId === undefined) return
     if (publishingRef.current) return
+    if (draftOwner !== undefined && homeDraftStore.isPublishing(draftOwner)) return
     if ([...text].length > charLimit) return
 
     const body = sanitizeText(text).trim()
@@ -665,9 +693,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       // echo kept off the pill). A reply is not a feed item: the thread appends it.
       if (!isReply) ownPostStore.add(view, generation)
       // Before the mounted check: a post that lands late still uses up its draft.
-      if (draftPersonaId !== undefined) {
-        homeDraftStore.clearPosted(exerciseId, draftPersonaId, text)
-      }
+      if (draftOwner !== undefined) homeDraftStore.clearPosted(draftOwner, text)
       onPostedRef.current?.(view)
       if (!mountedRef.current) return
       setTextState('')
@@ -698,6 +724,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     }
 
     publishingRef.current = true
+    const endPublish = draftOwner === undefined ? undefined : homeDraftStore.beginPublish(draftOwner)
     setIsPublishing(true)
     setPublishFailure(undefined)
     publishPost(input)
@@ -711,6 +738,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       })
       .finally(() => {
         publishingRef.current = false
+        endPublish?.()
         if (mountedRef.current) setIsPublishing(false)
       })
   }, [
@@ -723,7 +751,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     charLimit,
     parentPostId,
     commit,
-    draftPersonaId,
+    draftOwner,
   ])
 
   return {
