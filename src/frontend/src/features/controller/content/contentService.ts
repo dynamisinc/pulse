@@ -143,8 +143,8 @@ async function readLiveList(filters: ListFilters): Promise<ContentListRead> {
  */
 export async function readContentList(filters: ListFilters): Promise<ContentListRead> {
   if (!USE_MOCK_DATA) return readLiveList(filters)
-  const items = await contentMock.list(filters)
-  return { items, rawCount: items.length }
+  const rows = await contentMock.list(filters)
+  return { items: rows.filter(isChannelContentStaffDto), rawCount: rows.length }
 }
 
 /** The live implementation. Stateless; safe to create more than once. */

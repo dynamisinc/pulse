@@ -17,6 +17,7 @@ import {
   BOARD_FILTERS,
   TOO_MANY_PINS_MESSAGE,
   TRUNCATED_MESSAGE,
+  UNREADABLE_MESSAGE,
 } from './useTopStoriesBoard'
 
 const role = vi.hoisted(() => ({ canControl: true }))
@@ -202,11 +203,42 @@ describe('limits', () => {
     await mount()
     expect(screen.getByTestId('board-truncated')).toBeVisible()
     expect(screen.getByTestId('board-truncated')).toHaveTextContent('most recently created')
+    expect(screen.getByTestId('board-truncated'))
+      .toHaveTextContent('The Lead and the order shown here may be wrong.')
     await user.click(screen.getByRole('button', { name: 'Move down: Alpha story' }))
     await waitFor(() => expect(notice()).toHaveTextContent(TRUNCATED_MESSAGE))
     expect(reorderFeatured).not.toHaveBeenCalled()
     list.mockRestore()
   }, 60_000)
+
+  it('refuses to pin when the list is full', async () => {
+    const user = userEvent.setup()
+    const rows = await contentMock.list(BOARD_FILTERS)
+    const filler = rows.find(row => row.id === charlie)
+    if (!filler) throw new Error('no filler row')
+    vi.spyOn(contentMock, 'list').mockResolvedValue([
+      ...rows,
+      ...Array.from(
+        { length: CONTENT_LIST_LIMIT - rows.length },
+        (_, index) => ({ ...filler, id: `filler-${index}`, headline: `Filler ${index}` }),
+      ),
+    ])
+    const feature = vi.spyOn(contentMock, 'feature')
+    await mount()
+    await user.click(screen.getByTestId(`pin-${charlie}`))
+    await waitFor(() => expect(notice()).toHaveTextContent(TRUNCATED_MESSAGE))
+    expect(feature).not.toHaveBeenCalled()
+  }, 60_000)
+
+  it('refuses to reorder when a row could not be read', async () => {
+    const user = userEvent.setup()
+    const rows = await contentMock.list(BOARD_FILTERS)
+    vi.spyOn(contentMock, 'list').mockResolvedValue([...rows, {} as (typeof rows)[number]])
+    await mount()
+    await user.click(screen.getByRole('button', { name: 'Move down: Alpha story' }))
+    await waitFor(() => expect(notice()).toHaveTextContent(UNREADABLE_MESSAGE))
+    expect(reorderFeatured).not.toHaveBeenCalled()
+  })
 
   it('names the limit when the server refuses more than 50 pinned stories', async () => {
     const user = userEvent.setup()
@@ -340,6 +372,87 @@ describe('retracted items', () => {
     expect(headlines('Pinned stories')).toEqual(['Bravo story'])
     expect(screen.getByTestId('board-lead').closest('li')).toHaveTextContent('Bravo story')
   })
+})
+
+describe('focus', () => {
+  const heading = () => screen.getByTestId('board-portal-heading')
+
+  it('goes to the list heading when the refused row has gone', async () => {
+    const user = userEvent.setup()
+    await mount()
+    await contentMock.retract(charlie)
+    await user.click(screen.getByRole('button', { name: 'Pin: Charlie story' }))
+    await waitFor(() => expect(notice()).toHaveTextContent('Nothing was changed.'))
+    await waitFor(() => expect(heading()).toHaveFocus())
+  })
+
+  it('is not taken later when the result only shows on a later read', async () => {
+    const user = userEvent.setup()
+    await mount()
+    const stale = await contentMock.list(BOARD_FILTERS)
+    const real = contentMock.list
+    // The pin's own check reads truly; every re-read after it is still the old board.
+    const list = vi.spyOn(contentMock, 'list')
+      .mockImplementationOnce(real)
+      .mockResolvedValue(stale)
+    await user.click(screen.getByRole('button', { name: 'Pin: Charlie story' }))
+    await waitFor(() => expect(notice()).toHaveTextContent('Pinned "Charlie story"'))
+    await waitFor(() => expect(heading()).toHaveFocus())
+
+    const elsewhere = screen.getByRole('button', { name: 'Move down: Alpha story' })
+    elsewhere.focus()
+    list.mockRestore()
+    act(() => {
+      connection.emit('ContentRevised', {
+        id: bravo,
+        channelId: 'news',
+        permalink: stored(bravo)?.permalink,
+        updatedScenarioTime: '2026-12-02T15:00:00Z',
+        revisions: [],
+        headline: 'Bravo story',
+        dek: null,
+      })
+      frames.tick()
+    })
+    await waitFor(() => expect(headlines('Pinned stories')).toContain('Charlie story'))
+    expect(elsewhere).toHaveFocus()
+  })
+})
+
+describe('failed reads', () => {
+  it('shows only that the board could not load, with no empty-board claims', async () => {
+    vi.spyOn(contentMock, 'list').mockRejectedValue(new Error('down'))
+    renderRunSheet(<TopStoriesBoard stream={{ connection, scheduleFrame: frames.scheduleFrame }} />)
+    expect(await screen.findByTestId('board-load-failed'))
+      .toHaveTextContent('could not be loaded')
+    expect(screen.queryByText(/No pinned stories/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/No other story/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/none is published/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Participants see/)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('board-divider')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('board-add')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('board-error')).not.toBeInTheDocument()
+  })
+
+  it('says so when the outlet settings cannot be read', async () => {
+    vi.spyOn(contentMock, 'outlets').mockRejectedValue(new Error('down'))
+    await mount()
+    expect(await screen.findByTestId('board-outlets-error'))
+      .toHaveTextContent('switched-off outlet')
+  })
+
+  it('picks up a switched-off outlet on the poll', async () => {
+    const outlets = await contentMock.outlets()
+    await mount()
+    expect(screen.queryByTestId('board-hidden')).not.toBeInTheDocument()
+    vi.spyOn(contentMock, 'outlets')
+      .mockResolvedValue(outlets.map(outlet => ({ ...outlet, enabled: false })))
+    await waitFor(
+      () => expect(screen.getAllByTestId('board-hidden')[0]).toHaveTextContent('Outlet off'),
+      { timeout: 7000 },
+    )
+    expect(screen.queryByTestId('board-lead')).not.toBeInTheDocument()
+  }, 30_000)
 })
 
 describe('roles and accessibility', () => {

@@ -13,9 +13,14 @@
  *
  * STALE VIEW. The server's reorder refuses (409) a list with a retracted item or a concurrent
  * save, but it has no version of the ORDER: a list built from an old view would overwrite another
- * controller's finished change. So a reorder (and a pin, for its rank) first re-reads, and applies
- * nothing if the pinned order is no longer the one on screen. This narrows that window to one
- * round trip; it does not close it.
+ * controller's finished change. So a reorder first re-reads, and applies nothing if the pinned
+ * order is no longer the one on screen. This narrows that window to one round trip; it does not
+ * close it. A pin re-reads too, but only for the item's status and the next rank: it does NOT
+ * compare the order, so it goes ahead if others have pinned or moved stories meanwhile.
+ *
+ * PARTIAL LIST. When the read was full (the server's page limit) a pin or reorder is refused, and
+ * when rows were dropped as unreadable a reorder is refused: the server unfeatures anything a
+ * reorder does not list.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -30,6 +35,7 @@ import {
 } from '@/features/channels/data'
 import {
   CONTENT_LIST_LIMIT,
+  getContentService,
   readContentList,
   type ContentListRead,
 } from '../content/contentService'
@@ -37,9 +43,8 @@ import {
   CONTENT_POLL_MS,
   contentKeys,
   useContentActions,
-  useContentOutlets,
 } from '../content/useContentData'
-import { ContentApiError, type ContentListFilters } from '../content/types'
+import { ContentApiError, type ContentListFilters, type StaffOutletDto } from '../content/types'
 import {
   BOARD_CHANNEL,
   MAX_FEATURED_REORDER,
@@ -65,7 +70,9 @@ export const FORBIDDEN_MESSAGE = 'Nothing was changed. Only a controller can cha
 export const FAILED_MESSAGE = 'The change could not be saved. The board has been refreshed.'
 export const TRUNCATED_MESSAGE =
   `Nothing was changed. The board reads only the ${CONTENT_LIST_LIMIT} most recently created `
-  + 'published stories, so reordering could unpin an older one.'
+  + 'published stories, so pinning or reordering could displace an older one.'
+export const UNREADABLE_MESSAGE =
+  'Nothing was changed. Some stories could not be read, so reordering could unpin one of them.'
 export const TOO_MANY_PINS_MESSAGE =
   `Nothing was changed. No more than ${MAX_FEATURED_REORDER} pinned stories can be reordered. `
   + 'Unpin some, then try again.'
@@ -112,7 +119,13 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
     refetchInterval: CONTENT_POLL_MS,
     staleTime: 0,
   })
-  const outlets = useContentOutlets()
+  // Polled here only: a switched-off outlet changes what leads, and no frame says so.
+  const outlets = useQuery<StaffOutletDto[]>({
+    queryKey: [...contentKeys.outlets(exerciseId), 'board'],
+    queryFn: () => getContentService().outlets(),
+    refetchInterval: CONTENT_POLL_MS,
+    staleTime: 0,
+  })
   const actions = useContentActions()
 
   const disabledOutletIds = useMemo(
@@ -174,6 +187,9 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
     }
     try {
       await reread()
+      // React Query tells the board about new rows on a zero timer: let it, so the notice and
+      // the re-read rows reach the screen together (focus is placed on that render).
+      await new Promise(resolve => setTimeout(resolve, 0))
     } finally {
       running.current = false
       setBusy(false)
@@ -187,7 +203,8 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
   }, [reread])
 
   const pin = useCallback((item: ChannelContentStaffDto) => run(async () => {
-    const { items: rows } = await readContentList(BOARD_FILTERS)
+    const { items: rows, rawCount } = await readContentList(BOARD_FILTERS)
+    if (rawCount >= CONTENT_LIST_LIMIT) return { ok: false, text: TRUNCATED_MESSAGE }
     const current = rows.find(row => row.id === item.id)
     if (current?.status !== 'published') return { ok: false, text: STALE_BOARD_MESSAGE }
     const rank = current.featuredRank ?? buildBoard(rows).nextRank
@@ -207,6 +224,7 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
     return run(async () => {
       const { items: rows, rawCount } = await readContentList(BOARD_FILTERS)
       if (rawCount >= CONTENT_LIST_LIMIT) return { ok: false, text: TRUNCATED_MESSAGE }
+      if (rows.length < rawCount) return { ok: false, text: UNREADABLE_MESSAGE }
       const current = buildBoard(rows).pinned.map(row => row.item.id)
       if (!sameOrder(current, shown)) return { ok: false, text: STALE_BOARD_MESSAGE }
       try {
@@ -227,8 +245,12 @@ export function useTopStoriesBoard({ stream }: UseTopStoriesBoardOptions = {}) {
 
   return {
     board,
-    loading: list.isPending,
+    // `errorUpdateCount`: a retry of a read that never succeeded goes back to "pending".
+    loading: list.isPending && list.errorUpdateCount === 0,
+    loadFailed: list.data === undefined && list.errorUpdateCount > 0,
     failed: list.isError,
+    outletsUnknown: outlets.isError
+      || (outlets.data === undefined && outlets.errorUpdateCount > 0),
     truncated: (list.data?.rawCount ?? 0) >= CONTENT_LIST_LIMIT,
     busy,
     notice,
