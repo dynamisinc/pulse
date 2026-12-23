@@ -116,7 +116,11 @@ Linked tests (`tests/` = `src/Pulse.WebApi.Tests/`; Approval = `Features/Press/A
   WR-1 `.ALapsedRequest_TheAuthorsNextConfirmClosesIt_SoItDoesNotReviveEvenWithoutASave`; WR-2 (each clause mutation-checked)
   `.TheRevisionAtTheApprovalMark_CountsAsWriting_OnlyWhenAnEditOfTheirsCouldHaveFoldedIntoIt` (another writer, `update` / `correction`,
   nothing changed since); SG-4 `.AnAutosaveFoldedIntoTheirRevisionJustAfterAnApproval_StillCountsAsWriting` (story 04's real autosave);
-  SG-5 `.AnApproverWhoEditedTheReleaseInTheStaffConsole_AsTheStaffUserTheirPersonIs_CannotApproveIt`.
+  SG-5 `.AnApproverWhoEditedTheReleaseInTheStaffConsole_AsTheStaffUserTheirPersonIs_CannotApproveIt`; last round SG-A
+  `.ASystemLapseRow_NamesNoOne_EvenWhenAnAccountsActingIdIsLiterallySystem`, SG-B
+  `.AStaffConsoleEditPastTheApprovalMark_AsTheStaffUserTheirPersonIs_CountsAsWriting`,
+  `.AStaffConsoleEditAtTheApprovalMark_ThatAnEditCouldHaveFoldedInto_CountsAsWriting`, SG-D
+  `.AnApproveOrAReturn_NamingNoRequestOfThisRelease_Is400_AndWritesNothing`.
 
 ## Implementation notes (backend, 2026-12-22)
 
@@ -181,7 +185,10 @@ mark: that revision also counts when it is their `edit`, the approval came withi
 version has moved since the approval (fail-safe: at worst another approver is needed). Writing includes the staff console (re-review
 SG-5): the console records the staff user's id, which is the person's id (shared key), so a revision whose acting human is the person
 behind the approver's participant enrollment (`Enrollment.PersonId`, the mapping the controller detection uses) counts as theirs. The
-Gate-1 S-6 edge applies: an enrollment without a `PersonId` cannot be matched to a staff edit. Return stays open to them.
+Gate-1 S-6 edge applies: an enrollment without a `PersonId` cannot be matched to a staff edit. In practice the person-id match fires only
+after the person's staff enrollment in this exercise was revoked, or for unenrolled staff console access, since the
+`(ExerciseId, PersonId)` live-enrollment unique index stops one person holding a participant and a staff enrollment at once (SG-C).
+Return stays open to them.
 
 **F05 runner.** `ReleaseApprovalPublishGate` (an `IContentPublishGate`) runs at publish time, so the runner hits it. A participant-origin
 publish is held while pending, allowed on a standing approval, and held when the org requires approval and none stands (e.g. approval
@@ -207,7 +214,8 @@ one). `lastError` is never on the author DTO. The gate is side-effect free; it r
   same timing and cross-post** only when that is true: the approval is still the latest trail row, the release is still a draft, and its
   content fingerprint is the approved one. Otherwise it says the release changed afterwards, so the approval no longer covers it.
 - **The reviewed request (story 10 cold review).** Approve and return must name `approvalId`, the request the approver reviewed (400
-  `Send the approvalId of the request you reviewed.` when missing or not a GUID). A return does not bump the version, so an author could
+  `Send the approvalId of the request you reviewed.` when missing or not a GUID; 400 `That approvalId is not a request for this release.`
+  when it names no request on this release's trail, SG-D). A return does not bump the version, so an author could
   resubmit unchanged content with another timing or cross-post at the same version; if `approvalId` is not the release's open request
   the answer is a 409 `This release was resubmitted since you opened it. Review it again.` and nothing is written.
 - **Approve checks (Gate-1 W-1, S-2).** `version` is REQUIRED on approve (400 without it; 409 when stale), and the content must still be
@@ -261,8 +269,8 @@ are ISO-8601 with an offset. **Participant shapes carry display names and scenar
 |---|---|---|---|
 | `GET /api/press/approvals` | none | `PressApprovalInboxDto` | 401 no session/scope · 403 not a participant session · 404 press disabled |
 | `GET /api/press/approvals/{releaseId}` | none | `PressApprovalDetailDto` | 401 · 403 · 404 (bare; unknown, cross-exercise, never requested, or the caller is not routed for it) |
-| `POST /api/press/approvals/{releaseId}/approve` | `{ confirmed: true, version: int, approvalId: "guid" }` (`version` REQUIRED: the detail's `release.version`; `approvalId` REQUIRED: the detail's `approval.approvalId`) | `PressApprovalDecisionDto` | 400 no body / `confirmed` not `true` / `version` missing / `approvalId` missing or not a GUID ("Send the approvalId of the request you reviewed.") · 403 own release: submitted OR written by the caller (self-approval off) · 404 as above · 409 not pending (incl. losing a race to another decision), resubmitted since it was opened ("This release was resubmitted since you opened it. Review it again."), stale `version`, content changed since it was submitted, unreadable request timing, or the publish was refused |
-| `POST /api/press/approvals/{releaseId}/return` | `{ note: string, version?: int, approvalId: "guid" }` (`approvalId` REQUIRED) | `PressApprovalDecisionDto` | 400 note missing / blank after trim / over 2000 chars / `approvalId` missing or not a GUID · 404 · 409 not pending, resubmitted since it was opened, or stale `version` |
+| `POST /api/press/approvals/{releaseId}/approve` | `{ confirmed: true, version: int, approvalId: "guid" }` (`version` REQUIRED: the detail's `release.version`; `approvalId` REQUIRED: the detail's `approval.approvalId`) | `PressApprovalDecisionDto` | 400 no body / `confirmed` not `true` / `version` missing / `approvalId` missing or not a GUID ("Send the approvalId of the request you reviewed.") / `approvalId` not a request of this release ("That approvalId is not a request for this release.") · 403 own release: submitted OR written by the caller (self-approval off) · 404 as above · 409 not pending (incl. losing a race to another decision), resubmitted since it was opened ("This release was resubmitted since you opened it. Review it again."), stale `version`, content changed since it was submitted, unreadable request timing, or the publish was refused |
+| `POST /api/press/approvals/{releaseId}/return` | `{ note: string, version?: int, approvalId: "guid" }` (`approvalId` REQUIRED) | `PressApprovalDecisionDto` | 400 note missing / blank after trim / over 2000 chars / `approvalId` missing, not a GUID, or not a request of this release · 404 · 409 not pending, resubmitted since it was opened (an earlier request of this release), or stale `version` |
 | `GET /api/press/releases/{id}/audit` | none | `PressReleaseAuditEntryDto[]` (oldest first) | 401 · 403 · 404 (story 04's author visibility: the release's org only) |
 
 Approve and return ride the write group: read-only sessions 403, a paused or frozen world refused (#379), the per-account

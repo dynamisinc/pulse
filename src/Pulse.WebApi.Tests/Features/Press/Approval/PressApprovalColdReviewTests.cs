@@ -531,6 +531,31 @@ public sealed class PressApprovalColdReviewTests
     }
 
     [Fact]
+    public async Task AStaffConsoleEditAtTheApprovalMark_ThatAnEditCouldHaveFoldedInto_CountsAsWriting()
+    {
+        // SG-B, the at-mark branch: the mark revision is their staff-console edit, 30 seconds before someone else approved.
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.Press.AddAuthorAsync(world.ExerciseId, world.Counsel, SecondApprover, "Sam Ortiz", role: EnrollmentRoles.Participant);
+        var person = await GivePersonAsync(world, ApprovalWorld.Approver);
+        var draft = await world.DraftAsync();
+        await AddRevisionAsync(world, draft.Id, person.ToString(), FunnelHarness.WallStart.AddSeconds(-30));
+        (await world.PublishAsync(Author, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+        await ApprovedButRefusedAsync(world, draft.Id, SecondApprover);
+        using (var scope = world.Press.InA())
+        {
+            var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
+            item.Headline = "Shelters open at FOUR county schools";
+            item.Version++;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var view = await world.AuthorViewAsync(draft.Id);
+        (await world.PublishAsync(Author, draft.Id, view.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+
+        (await world.ApproveAsync(ApprovalWorld.Approver, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Forbidden);
+    }
+
+    [Fact]
     public async Task ASystemLapseRow_NamesNoOne_EvenWhenAnAccountsActingIdIsLiterallySystem()
     {
         // SG-A: a participant account whose acting id is "system" is never credited with the gate's lapse row.
