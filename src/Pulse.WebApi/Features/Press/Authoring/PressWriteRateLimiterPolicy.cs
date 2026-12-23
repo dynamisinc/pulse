@@ -48,15 +48,26 @@ public sealed class PressWriteRateLimiterPolicy : IRateLimiterPolicy<string>
             });
     }
 
-    private static async ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
+    private static ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken) =>
+        RejectAsync(context, RateLimitedMessage);
+
+    /// <summary>
+    /// The press rate-limit rejection (shared with story 05's <c>press-confirm</c> policy): <c>429</c> ProblemDetails with a
+    /// readable detail and <c>Retry-After</c>.
+    /// </summary>
+    /// <param name="context">The rejection context.</param>
+    /// <param name="detail">The readable 429 detail.</param>
+    /// <returns>A task completing when the response is written.</returns>
+    internal static async ValueTask RejectAsync(OnRejectedContext context, string detail)
     {
+        ArgumentNullException.ThrowIfNull(context);
         var httpContext = context.HttpContext;
         var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
             ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
             : FallbackRetryAfterSeconds;
         httpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
 
-        await Results.Problem(detail: RateLimitedMessage, statusCode: StatusCodes.Status429TooManyRequests)
+        await Results.Problem(detail: detail, statusCode: StatusCodes.Status429TooManyRequests)
             .ExecuteAsync(httpContext)
             .ConfigureAwait(false);
     }

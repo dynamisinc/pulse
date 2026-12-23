@@ -24,19 +24,23 @@ internal sealed class PressHarness : IDisposable
 {
     private readonly StaffHolder _staff = new();
 
-    public PressHarness()
+    /// <summary>Builds the harness.</summary>
+    /// <param name="realPairedPoster">Use the REAL F18 paired poster instead of the funnel harness's recording fake.</param>
+    public PressHarness(bool realPairedPoster = false)
     {
-        Funnel = FunnelHarness.Create(services =>
-        {
-            services.RemoveAll<IContentKindDescriptor>();
-            services.AddScoped<IContentKindDescriptor>(_ => new TestKindDescriptor(
-                ChannelVocabulary.KindArticle, ChannelVocabulary.News, ISanitizerProfileRegistry.RichBasic));
-            services.AddPress();
-            services.TryAddScoped<ExerciseFactsReader>();
-            services.RemoveAll<ICurrentStaffSessionAccessor>();
-            services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(
-                _staff.StaffUserId is { } staff ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = staff } : null));
-        });
+        Funnel = FunnelHarness.Create(
+            services =>
+            {
+                services.RemoveAll<IContentKindDescriptor>();
+                services.AddScoped<IContentKindDescriptor>(_ => new TestKindDescriptor(
+                    ChannelVocabulary.KindArticle, ChannelVocabulary.News, ISanitizerProfileRegistry.RichBasic));
+                services.AddPress();
+                services.TryAddScoped<ExerciseFactsReader>();
+                services.RemoveAll<ICurrentStaffSessionAccessor>();
+                services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(
+                    _staff.StaffUserId is { } staff ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = staff } : null));
+            },
+            realPairedPoster: realPairedPoster);
     }
 
     public FunnelHarness Funnel { get; }

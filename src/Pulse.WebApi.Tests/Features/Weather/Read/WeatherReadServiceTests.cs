@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Pulse.WebApi.Features.Channels.Content.Read;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Read;
 using Xunit;
 
@@ -334,7 +335,7 @@ public sealed class WeatherReadServiceTests : IDisposable
     // ---- widget summary ------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Summary_CountsActiveProducts_AndTopIsTheMostSevere_WithTheStoredHeadlineVerbatim()
+    public async Task Summary_CountsActiveAndPendingProducts_AndTopIsTheMostSevere_ActiveFirst_WithTheStoredHeadlineVerbatim()
     {
         var exercise = _harness.NewExercise();
         _harness.AddZone(exercise, "north", isDefault: true);
@@ -356,15 +357,70 @@ public sealed class WeatherReadServiceTests : IDisposable
         summary.Zone.Slug.Should().Be("north");
         summary.Zone.Name.Should().Be("Zone north");
         summary.Conditions!.TempF.Should().Be(66);
-        summary.ActiveWarningCount.Should().Be(1, "the pending warning and the other zone's warning are not counted");
-        summary.ActiveAlertCount.Should().Be(2);
+        summary.ActiveWarningCount.Should().Be(2, "the pending warning counts (Tom sign-off 2026-12-22); the other zone's does not");
+        summary.ActiveAlertCount.Should().Be(3);
         summary.Top!.Headline.Should().Be(Headline, "the stored headline, verbatim (D4-010)");
         summary.Top.ProductType.Should().Be("warning");
-        summary.Top.Permalink.Should().Be("/weather/weather-desk/tornado-warning");
+        summary.Top.Permalink.Should().Be(
+            "/weather/weather-desk/tornado-warning", "active outranks the newer pending warning of the same severity");
+        summary.Top.State.Should().Be("active");
 
         var south = (await _harness.Service(exercise, T0).GetSummaryAsync("south")).Value!;
         south.Conditions.Should().BeNull("south has no forecast");
         south.Top!.Permalink.Should().Be("/weather/weather-desk/south-warning");
+    }
+
+    [Fact]
+    public async Task APendingWarning_RaisesTheAlert_AndIsTheSummaryTop_AndCounted_SoTheTileAndTheBarAgree()
+    {
+        // Tom sign-off 2026-12-22 (weather-source story 10, #761): the bar raises a pending warning at publish, so the summary
+        // must show it, never "No active alerts" while the bar shows the warning.
+        var exercise = _harness.NewExercise();
+        _harness.AddZone(exercise, "north", isDefault: true);
+        _harness.AddItem(
+            exercise, Product, WeatherReadRows.Product("watch", ["north"], T0.AddHours(-2), T0.AddHours(3)), "active-watch", T0.AddHours(-2));
+        var pending = _harness.AddItem(
+            exercise, Product, WeatherReadRows.Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2)), "pending-warning", T0.AddMinutes(-5),
+            headline: "Tornado Warning from 3 PM");
+
+        // The converger raises for a product that is in force (WeatherSiteResolver.IsInForce, which ignores state) and whose
+        // DesiredAlert is non-null; the summary listing it as current proves the first, this proves the second.
+        var stored = WeatherAlertConverger.Read(pending.PayloadJson);
+        stored.Should().NotBeNull("the stored row reads as a product");
+        WeatherDeliveryRules.DesiredAlert(stored!, T0).Should().NotBeNull("a pending warning raises the alert bar at publish");
+
+        var summary = (await _harness.Service(exercise, T0).GetSummaryAsync(null)).Value!;
+
+        summary.Top!.Permalink.Should().Be("/weather/weather-desk/pending-warning", "a pending warning outranks an active watch");
+        summary.Top.Headline.Should().Be("Tornado Warning from 3 PM");
+        summary.Top.State.Should().Be("pending", "so the tile can use the site's pending wording");
+        summary.ActiveWarningCount.Should().Be(1);
+        summary.ActiveAlertCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Summary_NeverCountsACancelledProduct_ASupersededProduct_OrACancelNotice_EvenWhilePending()
+    {
+        var exercise = _harness.NewExercise();
+        _harness.AddZone(exercise, "north", isDefault: true);
+        const string Desk = "/weather/weather-desk/";
+        _harness.AddItem(
+            exercise, Product, WeatherReadRows.Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2)), "cancelled-warning", T0.AddHours(-2));
+        _harness.AddItem(
+            exercise, Product, WeatherReadRows.Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2), "cancel", Desk + "cancelled-warning"),
+            "the-cancel", T0.AddHours(-1));
+        _harness.AddItem(
+            exercise, Product, WeatherReadRows.Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2)), "updated-warning", T0.AddHours(-2));
+        _harness.AddItem(
+            exercise, Product, WeatherReadRows.Product("advisory", ["north"], T0.AddHours(1), T0.AddHours(3), "update", Desk + "updated-warning"),
+            "the-update", T0.AddMinutes(-30));
+
+        var summary = (await _harness.Service(exercise, T0).GetSummaryAsync(null)).Value!;
+
+        summary.ActiveWarningCount.Should().Be(0, "the cancelled and the superseded warnings are not in force; the cancel is a notice");
+        summary.ActiveAlertCount.Should().Be(1, "only the pending update counts");
+        summary.Top!.Permalink.Should().Be(Desk + "the-update");
+        summary.Top.State.Should().Be("pending");
     }
 
     [Fact]

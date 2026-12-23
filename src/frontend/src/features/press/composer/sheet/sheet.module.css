@@ -32,10 +32,11 @@
   min-width: 0;
 }
 
-/* The publish-panel slot: a sticky bottom bar on a phone, the right-hand column on a desktop. */
+/* The publish-panel slot: a sticky bottom bar on a phone (above the shell's bottom chrome, the
+   classification banner), the right-hand column on a desktop. */
 .panel {
   position: sticky;
-  bottom: 0;
+  bottom: var(--pulse-chrome-bottom, 0px);
   z-index: 3;
   box-sizing: border-box;
   margin: 0 -10px -24px;

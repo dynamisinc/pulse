@@ -58,7 +58,7 @@ by design). There are no icon keys: `components/product/severity.ts` owns the se
 ## Site, summary and zones reads (story 03 frontend half, #754)
 Plain read hooks over the shared axios client, guarded (`contract/site.ts`, `contract/zones.ts`),
 with fixtures answering in mock mode (`mocks/weatherSiteMock.ts`, same `USE_MOCK_DATA` flip as
-channels). `useWeatherSite(zone?)` (story 08), `useWeatherSummary(zone?)` (story 10) and `useZones()`
+channels). `useWeatherSite(zone?)` (story 08), `useWeatherSummary(zone?)` (story 10, live; see "Widget") and `useZones()`
 return `{ status, <data>, isFetching, error, refetch }`; `status` is `loading` | `ready` |
 `not-found` (the server's bare 404: unknown zone, disabled channel; render the not-found state) |
 `error` (network, 5xx, a 404 that carries a body, or a body that fails its guard: never rendered).
@@ -68,12 +68,10 @@ Keys are `weatherSiteKey` / `weatherSummaryKey` / `weatherZonesKey` (exercise id
 `WEATHER_SUMMARY_FIXTURE`, ...). Rules for recomputing state from `supersededBy` / `cancelled` are in
 story 03, "Rules the client mirrors".
 
-**Layering read confirmation (story 08, and story 10 for `top.headline`).** `useWeatherSite(zone?, options?)`
-and `useWeatherSummary(zone?, options?)` take `{ onRead?(signal, queryKey), refetchOnMount? }`; with no
-options they are the plain read (React Query defaults, 60 s `staleTime`: a remount inside it does not
-refetch). `onRead` runs first in every `queryFn`. **Superseded for story 08** by the "Site home" section: the
-home owns its query in `hooks/useWeatherSiteLive.ts` instead of using `useWeatherSite(zone, { onRead })`.
-The recipe below stays for story 10 (`top.headline`). `''` means the default zone.
+**Layering read confirmation.** `useWeatherSite(zone?, options?)` takes `{ onRead?(signal, queryKey),
+refetchOnMount? }`; with no options it is the plain read (React Query defaults, 60 s `staleTime`: a remount
+inside it does not refetch). The site home instead owns its query in `hooks/useWeatherSiteLive.ts` (see
+"Site home"), and `useWeatherSummary` confirms its own read (see "Widget"). `''` means the default zone.
 
 ## Site home (story 08)
 `/weather` and `/weather/zones/:zoneSlug` render `pages/WeatherSiteContainer` (data and the page seam)
@@ -89,7 +87,7 @@ over `pages/WeatherHomePage` (presentation of one `WeatherSiteDto`). Parts live 
 - Product states are recomputed from one scenario-now snapshot; `supersededBy` and `cancelled` are
   sticky; a `cancel` product is shown as a notice, never as in force.
 
-**Recipe for a cached read that must fail closed (story 10).** **`status: 'ready'` is NOT safe on its own**: it maps
+**Recipe for a cached read that must fail closed.** **`status: 'ready'` is NOT safe on its own**: it maps
 from cached data even while no read of this mount has been confirmed, so a product retracted or
 cancelled while the reader was away would show. Rendering must gate on the confirmation hook's
 `confirmed` / `failed`. The recipe, as `useContentItem` does it:
@@ -106,7 +104,11 @@ const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabl
 ```
 
 (`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
-For the widget use `useWeatherSummaryKey` / `useWeatherSummary` the same way.
+`useWeatherSummary` already applies it: its `ready` is safe to render.
+
+## Widget (story 10)
+`widget/WeatherWidgetTile` over `hooks/useWeatherSummary`: the portal tile and kiosk face. The contract
+for consumers is in `docs/features/weather-source/implementation.md`, "Widget integration contract".
 
 Site home follow-ups and calls (gate-1 fold):
 - Zone persistence is in memory per exercise (lost on reload; the deep link survives). A product call:

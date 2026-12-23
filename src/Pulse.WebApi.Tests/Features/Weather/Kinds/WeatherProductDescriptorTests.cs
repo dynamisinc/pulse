@@ -374,7 +374,6 @@ public sealed class WeatherProductDescriptorTests : IDisposable
 
     [Theory]
     [InlineData("draft")]
-    [InlineData("scheduled")]
     [InlineData("retracted")]
     public async Task Supersedes_AnUnpublishedProduct_Fails(string status)
     {
@@ -385,6 +384,93 @@ public sealed class WeatherProductDescriptorTests : IDisposable
             WeatherPayloads.Warning("upgrade", target.Id), _harness.ValidationContext(exercise));
 
         result.Errors.Should().Contain("payload.supersedesContentId: must name a published weather product in this exercise");
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("scheduled")]
+    public async Task Supersedes_AScheduledProduct_IsAccepted_ForADraftOrScheduledWrite_AndStampsItsPermalink(string targetStatus)
+    {
+        // Story 15 (amends story 01): a scripted chain is authored ahead of time; the publish gate holds it until the target is out.
+        var exercise = _harness.NewExercise();
+        var watch = await _harness.SeedAsync(exercise, "weather_product", "scheduled", WeatherPayloads.Watch());
+        var upgrade = WeatherPayloads.Warning("upgrade", watch.Id);
+
+        var result = await _descriptor.ValidatePayloadAsync(upgrade, _harness.ValidationContext(exercise, targetStatus: targetStatus));
+
+        result.IsValid.Should().BeTrue(string.Join("; ", result.Errors));
+        upgrade["supersedesPermalink"]!.GetValue<string>().Should().Be(
+            "/weather/weather-desk/tornado-watch-1", "the permalink the scheduled product will publish under");
+    }
+
+    [Fact]
+    public async Task Supersedes_AProductThatSupersedesThisOne_Fails_SoNoTwoProductLoopIsHeldForever()
+    {
+        // Story 15 Gate 1 (S-2): with scheduled targets allowed, A could name B while B names A; the publish gate would hold both.
+        var exercise = _harness.NewExercise();
+        var first = await _harness.SeedAsync(exercise, "weather_product", "scheduled", WeatherPayloads.Watch());
+        var second = await _harness.SeedAsync(
+            exercise, "weather_product", "scheduled", WeatherPayloads.Warning("upgrade", first.Id), slug: "tornado-warning-1");
+
+        var result = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("upgrade", second.Id),
+            _harness.ValidationContext(exercise, contentItemId: first.Id, targetStatus: ChannelVocabulary.StatusScheduled));
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain("payload.supersedesContentId: cannot name a product that replaces this one");
+    }
+
+    [Fact]
+    public async Task Supersedes_AChainThatLeadsBackToThisOne_Fails_AtAnyLength()
+    {
+        // Cold review of Gate 1: A <- B <- C, then A is edited to name C (A -> B -> C -> A).
+        var exercise = _harness.NewExercise();
+        var a = await _harness.SeedAsync(exercise, "weather_product", "scheduled", WeatherPayloads.Watch());
+        var b = await _harness.SeedAsync(
+            exercise, "weather_product", "scheduled", WeatherPayloads.Warning("upgrade", a.Id), slug: "tornado-warning-1");
+        var c = await _harness.SeedAsync(
+            exercise, "weather_product", "scheduled", WeatherPayloads.Warning("update", b.Id), slug: "tornado-warning-2");
+
+        var result = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("upgrade", c.Id),
+            _harness.ValidationContext(exercise, contentItemId: a.Id, targetStatus: ChannelVocabulary.StatusScheduled));
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain("payload.supersedesContentId: cannot name a product that replaces this one");
+
+        var unrelated = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("update", c.Id),
+            _harness.ValidationContext(exercise, targetStatus: ChannelVocabulary.StatusScheduled));
+        unrelated.IsValid.Should().BeTrue("a new product extending the chain closes no loop: " + string.Join("; ", unrelated.Errors));
+    }
+
+    [Fact]
+    public async Task Supersedes_AScheduledProduct_Fails_ForAPublishedWrite()
+    {
+        var exercise = _harness.NewExercise();
+        var watch = await _harness.SeedAsync(exercise, "weather_product", "scheduled", WeatherPayloads.Watch());
+
+        var result = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("upgrade", watch.Id),
+            _harness.ValidationContext(exercise, targetStatus: ChannelVocabulary.StatusPublished));
+
+        result.Errors.Should().Contain("payload.supersedesContentId: must name a published weather product in this exercise",
+            "a product already out (a revise) can only point at a product that is out too");
+    }
+
+    [Fact]
+    public async Task Supersedes_AnotherExercisesScheduledProduct_Fails()
+    {
+        var exerciseA = _harness.NewExercise();
+        var exerciseB = _harness.NewExercise();
+        var scheduledOfB = await _harness.SeedAsync(exerciseB, "weather_product", "scheduled", WeatherPayloads.Watch());
+
+        var result = await _descriptor.ValidatePayloadAsync(
+            WeatherPayloads.Warning("upgrade", scheduledOfB.Id), _harness.ValidationContext(exerciseA));
+
+        result.Errors.Should().ContainSingle().Which.Should().Be(
+            "payload.supersedesContentId: must name a published weather product in this exercise",
+            "another exercise's scheduled product is indistinguishable from an unknown id (COR-001)");
     }
 
     [Fact]
