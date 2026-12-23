@@ -13,14 +13,20 @@
  *  - Text only and visually hidden, so nothing it says depends on colour.
  *  - `extra` is a sentence from elsewhere on the page (the press desk's approval arrivals),
  *    spoken through this region so the page keeps one. It is already rate limited by its source.
+ *    When it and an arrival fall within one window, both are said, so neither clobbers the other.
  *  - A count that goes DOWN (the page reset its list) is a new baseline, never an
  *    announcement.
  *
  * Participant world: CSS Module, no COBRA, no MUI.
  */
 
-import { useEffect, useRef, useState } from 'react'
-import { arrivalMessage, createArrivalCoalescer, type ArrivalCoalescer } from './arrivalCoalescer'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ANNOUNCE_WINDOW_MS,
+  arrivalMessage,
+  createArrivalCoalescer,
+  type ArrivalCoalescer,
+} from './arrivalCoalescer'
 import styles from './LiveRegionAnnouncer.module.css'
 
 export interface LiveRegionAnnouncerProps {
@@ -41,31 +47,43 @@ export function LiveRegionAnnouncer({
   const baseline = useRef(arrivals)
   const coalescer = useRef<ArrivalCoalescer | null>(null)
   const nounRef = useRef(noun)
-  // Adjust-state-during-render: a new outside sentence replaces what the region says.
-  const [heard, setHeard] = useState(extra)
-  if (extra !== heard) {
-    setHeard(extra)
-    if (extra !== '') setMessage(extra)
-  }
+  // What each source said within the last window.
+  const recent = useRef({ extra: '', arrivals: '' })
+  const expiry = useRef<Partial<Record<'extra' | 'arrivals', ReturnType<typeof setTimeout>>>>({})
+  const speak = useCallback((source: 'extra' | 'arrivals', said: string) => {
+    recent.current[source] = said
+    clearTimeout(expiry.current[source])
+    expiry.current[source] = setTimeout(() => {
+      recent.current[source] = ''
+    }, ANNOUNCE_WINDOW_MS)
+    const { extra: other, arrivals: own } = recent.current
+    const next = other !== '' && own !== '' ? `${other}. ${own}.` : said
+    // Screen readers skip a repeat of identical text: a trailing no-break space makes a change.
+    setMessage(previous => (previous === next ? `${next}\u00a0` : next))
+  }, [])
 
   useEffect(() => {
-    nounRef.current = noun
-  })
-
-  useEffect(() => {
-    let alternate = false
+    const timers = expiry.current
     const created = createArrivalCoalescer(count => {
-      // Screen readers skip a repeat of identical text: alternate a trailing no-break space
-      // so a second "2 new stories" is still announced.
-      alternate = !alternate
-      setMessage(`${arrivalMessage(count, nounRef.current)}${alternate ? '' : ' '}`)
+      speak('arrivals', arrivalMessage(count, nounRef.current))
     })
     coalescer.current = created
     return () => {
       created.dispose()
       coalescer.current = null
+      clearTimeout(timers.extra)
+      clearTimeout(timers.arrivals)
     }
-  }, [])
+  }, [speak])
+
+  // The sentence there at mount is not news.
+  const heard = useRef(extra)
+  useEffect(() => {
+    if (extra === heard.current) return
+    heard.current = extra
+    const said = extra.trim()
+    if (said !== '') speak('extra', said)
+  }, [extra, speak])
 
   useEffect(() => {
     const delta = arrivals - baseline.current

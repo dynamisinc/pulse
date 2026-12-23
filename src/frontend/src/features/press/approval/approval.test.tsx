@@ -11,6 +11,7 @@ import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { api } from '@/core/services/api'
+import { queryClient as productionClient } from '@/core/services/queryClient'
 import * as tokenStore from '@/core/auth/tokenStore'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
@@ -37,6 +38,7 @@ import { ApprovalReview } from './ApprovalReview'
 import {
   AUTHOR_POLL_MS,
   DESK_POLL_MS,
+  NON_APPROVER_RECHECK_MS,
   approvalInboxKey,
   approvalReviewKey,
   useApprovalInbox,
@@ -1122,20 +1124,68 @@ describe('the inbox poll (load)', () => {
   }
   const intervals = (n: number) => act(() => vi.advanceTimersByTimeAsync(DESK_POLL_MS * n))
 
-  it('asks a non-approver once, and again only on window focus', async () => {
+  /** The channel under a client with the PRODUCTION query defaults (no focus refetch, 60 s). */
+  function mountLikeProduction() {
+    const defaults = productionClient.getDefaultOptions()
+    const client = new QueryClient({
+      defaultOptions: { ...defaults, queries: { ...defaults.queries, retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/press/compose']}>
+          <Routes><Route path="/press/*" element={<PressChannel />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+  const refocus = () => act(async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
+
+  it('asks a non-approver rarely, and finds them made an approver', async () => {
     setApprovalMockViewer({ approver: false })
     fakeTimers()
     const get = vi.spyOn(api, 'get')
-    mountAt('/press/compose')
+    mountLikeProduction()
     await screen.findByTestId('release-sheet')
     await intervals(3)
     expect(inboxReads(get)).toBe(1)
-    await act(async () => {
-      focusManager.setFocused(false)
-      focusManager.setFocused(true)
-    })
-    await intervals(3)
+    setApprovalMockViewer({ approver: true })
+    // Up to the slow re-check, and no further.
+    await act(() => vi.advanceTimersByTimeAsync(
+      NON_APPROVER_RECHECK_MS - 3 * DESK_POLL_MS + 1_000,
+    ))
+    expect(await screen.findByRole('link', { name: 'Approvals (1)' })).toBeTruthy()
+    const found = inboxReads(get)
+    expect(found).toBe(2)
+    await intervals(1)
+    await intervals(1)
+    expect(inboxReads(get)).toBeGreaterThanOrEqual(found + 2)
+  })
+
+  it('re-checks a non-approver on window focus', async () => {
+    setApprovalMockViewer({ approver: false })
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountLikeProduction()
+    await screen.findByTestId('release-sheet')
+    await intervals(1)
+    await refocus()
+    await intervals(1)
     expect(inboxReads(get)).toBe(2)
+    focusManager.setFocused(undefined)
+  })
+
+  it('does not re-read a fresh approver answer on a tab flip', async () => {
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountLikeProduction()
+    await screen.findByRole('link', { name: 'Approvals (1)' })
+    const before = inboxReads(get)
+    await refocus()
+    await act(async () => {})
+    expect(inboxReads(get)).toBe(before)
     focusManager.setFocused(undefined)
   })
 

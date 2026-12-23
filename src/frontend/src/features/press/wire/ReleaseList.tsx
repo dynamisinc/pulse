@@ -93,7 +93,8 @@ export function ReleaseList({
           </button>
         )}
       {list.status === 'loading'
-        ? <p role="status" className={styles.state}>Opening the wire</p>
+        // Not a live region of its own: the page has one.
+        ? <p className={styles.state}>Opening the wire</p>
         : (
           <Fragment>
             {leading}

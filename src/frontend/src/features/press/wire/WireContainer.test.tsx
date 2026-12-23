@@ -432,7 +432,9 @@ describe('the approval gate on the wire (story 10)', () => {
   })
 
   const polite = () => Array.from(
-    document.querySelectorAll('[data-press-channel] [aria-live="polite"]'),
+    document.querySelectorAll(
+      '[data-press-channel] [aria-live="polite"], [data-press-channel] [role="status"]',
+    ),
   )
 
   it.each([
@@ -493,6 +495,35 @@ describe('the approval gate on the wire (story 10)', () => {
     expect(screen.queryByTestId('returned-row')).toBeNull()
     expect(document.body.textContent).not.toContain('Not yours to see')
   })
+
+  it('keeps another org\u2019s returned release off the desk strip too', async () => {
+    setPressMockScenario('harborOnly')
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const state = (config?.params as { state?: string } | undefined)?.state
+      if (url !== '/press/releases' || state !== 'returned') return real(url, config)
+      return {
+        data: [{
+          ...RETURNED, orgPersonaId: MOCK_KESTREL_ORG.personaId, headline: 'Not yours to see',
+        }],
+      } as never
+    })
+    const { client } = mountPress('/press/compose')
+    await screen.findByTestId('release-sheet')
+    await waitFor(() => expect(client.getQueryData(['press', 'ex-1', 'returned'])).toHaveLength(1))
+    await act(async () => {})
+    expect(document.body.textContent).not.toContain('Not yours to see')
+  })
+
+  it.each(['/press', '/press/harbor-point-fire-rescue', '/press/compose'])(
+    'reads the approval inbox once at load on %s', async path => {
+      const get = vi.spyOn(api, 'get')
+      mountPress(path)
+      await screen.findByRole('link', { name: 'Approvals (1)' })
+      await act(async () => {})
+      expect(get.mock.calls.filter(c => c[0] === '/press/approvals')).toHaveLength(1)
+    },
+  )
 
   it('hides a returned release when the wire is filtered to another org', async () => {
     const get = vi.spyOn(api, 'get')

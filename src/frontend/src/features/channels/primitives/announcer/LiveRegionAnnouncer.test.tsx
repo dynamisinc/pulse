@@ -104,4 +104,38 @@ describe('LiveRegionAnnouncer', () => {
     rerender(<LiveRegionAnnouncer arrivals={2} noun={{ one: 'product', other: 'products' }} />)
     expect(text()).toBe('2 new products')
   })
+
+  it('does not speak the extra sentence it mounted with, speaks a change, ignores empty', () => {
+    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} extra="Old news" />)
+    expect(text()).toBe('')
+    rerender(<LiveRegionAnnouncer arrivals={0} extra="1 new release to approve" />)
+    expect(text()).toBe('1 new release to approve')
+    rerender(<LiveRegionAnnouncer arrivals={0} extra="" />)
+    expect(text()).toBe('1 new release to approve')
+  })
+
+  it.each([
+    ['the extra first', true],
+    ['the arrival first', false],
+  ])('says both when they fall in one window, %s', (_, extraFirst) => {
+    const noun = { one: 'release', other: 'releases' }
+    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} noun={noun} extra="" />)
+    const desk = '1 new release to approve'
+    rerender(<LiveRegionAnnouncer arrivals={extraFirst ? 0 : 3} noun={noun} extra={extraFirst ? desk : ''} />)
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    rerender(<LiveRegionAnnouncer arrivals={3} noun={noun} extra={desk} />)
+    expect(text()).toBe('1 new release to approve. 3 new releases.')
+  })
+
+  it('does not repeat an extra sentence once its window has passed', () => {
+    const { rerender } = render(<LiveRegionAnnouncer arrivals={0} extra="" />)
+    rerender(<LiveRegionAnnouncer arrivals={0} extra="1 new release to approve" />)
+    act(() => {
+      vi.advanceTimersByTime(ANNOUNCE_WINDOW_MS)
+    })
+    rerender(<LiveRegionAnnouncer arrivals={2} extra="1 new release to approve" />)
+    expect(text()).toBe('2 new stories')
+  })
 })

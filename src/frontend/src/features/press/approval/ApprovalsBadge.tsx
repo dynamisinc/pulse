@@ -16,7 +16,8 @@ import { DESK_POLL_MS, useApprovalInbox } from './useApprovals'
 import styles from './approval.module.css'
 
 export function ApprovalsBadge() {
-  const inbox = useApprovalInbox(DESK_POLL_MS)
+  // The desk strip reads the inbox on every press page: reuse its answer.
+  const inbox = useApprovalInbox(DESK_POLL_MS, { fresh: false })
   if (inbox.data?.isApprover !== true) return null
   return (
     <Link className={styles.badge} to={APPROVALS_PATH}>
