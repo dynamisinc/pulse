@@ -46,6 +46,7 @@ internal sealed record StepSummary(
     int EngineDraftsApproved,
     int EnginePostsApproved,
     IReadOnlyDictionary<string, SeriesSummary> Series,
+    IReadOnlyDictionary<string, SeriesSummary> RampSeries,
     FanOutSummary FanOut,
     long Reconnects,
     long ConnectionsClosed,
@@ -78,6 +79,12 @@ internal static class ResultWriter
             foreach (var series in step.Series.Values.OrderBy(s => s.Name, StringComparer.Ordinal))
             {
                 csv.AppendLine(Row(step.Step, step.TargetUsers, series.Name, series.Count, series.Errors, series.ErrorRate,
+                    series.P50Ms, series.P95Ms, series.P99Ms, series.MaxMs, step.StopReason));
+            }
+
+            foreach (var series in step.RampSeries.Values.OrderBy(s => s.Name, StringComparer.Ordinal))
+            {
+                csv.AppendLine(Row(step.Step, step.TargetUsers, "ramp-" + series.Name, series.Count, series.Errors, series.ErrorRate,
                     series.P50Ms, series.P95Ms, series.P99Ms, series.MaxMs, step.StopReason));
             }
 

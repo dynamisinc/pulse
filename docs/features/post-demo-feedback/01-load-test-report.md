@@ -18,7 +18,7 @@ needs. The backup site and switchover stay in #526.
 ### Setup and teardown scripts
 
 - [x] `New-LoadTestExercise.ps1`: as a controller (Tom signs in / `PULSE_STAFF_SECRET`), creates an exercise named
-      `Load test <date>` (`POST /api/org/exercises`), sets it staged/live with watermark on, imports a generated roster of
+      `Load test <date>` (`POST /api/org/exercises`; since December the ops bootstrap route, see Results), sets it staged/live with watermark on, imports a generated roster of
       N participants (`Import-Roster.ps1`, auto-created citizen personas), loads a 200-post noise pool and one valid
       20-post burst item (the validator's `MaxBurstPosts`, at the minimum 3 s gap) to exercise the burst runner, and writes the join URLs to a git-ignored local file. Never touches another exercise.
 - [x] `Remove-LoadTestExercise.ps1`: noise off, tier `engine`, lifecycle to completed then archived (story 22's route
@@ -58,9 +58,9 @@ Run on UAT's B1 server with the AI engine on. Full numbers: [`LOAD-TEST-REPORT.m
 
 | Users | Result |
 |---|---|
-| 40 | Met NFR-002: posting p95 0.56 s, no errors, no lost updates |
+| 40 | Met NFR-002: posting p95 0.5 s, no errors, no tracked update lost |
 | 100 | Completed, but stalled for about 30 s during the burst (#1013), so it missed NFR-002 |
-| 200 | Stopped after 3 minutes: CPU at 99%, requests timing out |
+| 200 | Stopped after 3 minutes: 54% of posts failed, CPU at 99%. Already stalling at about 170 users |
 
 UAT could not be scaled up: the subscription has no App Service quota above B1 (#935).
 
@@ -70,7 +70,9 @@ UAT could not be scaled up: the subscription has no App Service quota above B1 (
 - Settings, media marking and archiving are the planner's, so setup and teardown also sign in as the planner.
 - `GET /api/exercise-context` returns the participant-facing name, which setup now sets.
 - `--engine-on` and `-SeedEngine` run the test with the AI on. `-Resume` finishes a setup that failed part-way.
-- Known gap: `Get-LoadTestMetrics.ps1` asks for `AppConnections`, which this app does not offer.
+- After the run, from its reviews: the summary keeps ramp load out of each step's figures, shutdown retries until noise and
+  the AI are confirmed off, a setup that stops early can always be resumed, and the metrics script no longer asks for
+  `AppConnections`, which this app does not offer.
 
 ## Build notes (10/16)
 
@@ -113,7 +115,7 @@ Backup site, Front Door, switchover runbook (#526 remainder); scaling UAT before
 ## Technical Notes
 
 Auth: `POST /api/auth/join {token}` returns the participant session; staff via `POST /api/auth/staff/login`.
-`POST /api/posts` has no rate limit (body size only); joins are 30/min in one global bucket behind the proxy;
+`POST /api/posts` has no rate limit (body size only); joins are limited per address (default 30/min, UAT 200/min, #934);
 media upload is 30/min (the harness posts text only). Add the project to the solution only if CI builds it cleanly;
 otherwise keep it standalone under `tools/`.
 

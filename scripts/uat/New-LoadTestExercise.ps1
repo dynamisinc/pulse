@@ -15,7 +15,7 @@
          the counts are in range; the join-URL file's folder can be written.
       2. Read-only checks: GET https://<ExerciseHost>/health answers 200 (the binding reaches Pulse) and
          /api/exercise-context there answers 404 (no exercise owns that host yet). GET /api/exercise-context on -ApiHost
-         names the demo exercise, which is only ever signed in to, never changed.
+         names the demo exercise, which is only ever read: never signed in to, never changed.
          -WhatIf stops here and prints the plan: nothing is signed in, created or written.
       3. POST /api/ops/bootstrap-exercise on -ExerciseHost with the ops bootstrap secret (PULSE_BOOTSTRAP_SECRET or a
          hidden prompt): creates "Load test <yyyy-MM-dd HHmm>", LIVE, on -ExerciseHost, with -StaffUsername as controller
@@ -184,6 +184,16 @@ function Invoke-Step {
     return $response
 }
 
+function Invoke-StaffBootstrap([object] $Load, [string] $Name, [string] $Username, [string] $Role, [string] $BootstrapSecret) {
+    <# Creates the exercise for the host, or reuses it as it is, and enrolls one staff member. Returns the answer. #>
+    $answer = Invoke-PulseApi -BaseUrl $Load.BaseUrl -Method POST -Path '/api/ops/bootstrap-exercise' -BootstrapSecret $BootstrapSecret `
+        -Body ([ordered]@{ hostname = $Load.Host; exerciseName = $Name; staff = @{ username = $Username; role = $Role } })
+    if ($answer.Status -ne 200 -or $answer.Json -isnot [System.Collections.IDictionary]) {
+        throw "Bootstrapping ($Role) failed: POST /api/ops/bootstrap-exercise -> $($answer.Status) $(Get-ApiErrorText $answer) (404: the bootstrap secret was rejected)."
+    }
+    return $answer.Json
+}
+
 function Invoke-NewLoadTestExercise {
     [CmdletBinding()]
     param(
@@ -214,7 +224,7 @@ function Invoke-NewLoadTestExercise {
         Write-LoadLine PASS "$($load.Host) reaches the Pulse API."
         $existing = Get-ExerciseContext -BaseUrl $load.BaseUrl
         if ($Resume -and -not $existing.Id) { throw "-Resume: $($load.Host) resolves to no exercise (GET /api/exercise-context -> $($existing.HttpStatus)). Nothing was changed." }
-        if ($existing.Id -and -not $Resume) { throw "$($load.Host) already resolves to exercise '$(Get-PrintableText $existing.Name -Max 80)' ($($existing.Id)). Use a fresh host name; this script never reuses or touches an existing exercise. Nothing was changed." }
+        if ($existing.Id -and -not $Resume) { throw "$($load.Host) already resolves to exercise '$(Get-PrintableText $existing.Name -Max 80)' ($($existing.Id)). Use a fresh host name; this script never reuses or touches an existing exercise. (If an earlier setup of yours stopped part-way on this host, run again with -Resume.) Nothing was changed." }
         if (-not $Resume -and $existing.HttpStatus -ne 404) { throw "GET $($load.BaseUrl)/api/exercise-context -> $($existing.HttpStatus) (expected 404: no exercise yet). Nothing was changed." }
         Write-LoadLine PASS $(if ($Resume) { "$($load.Host) resolves to exercise $($existing.Id), to resume." } else { "$($load.Host) is not bound to any exercise yet." })
         $demo = Get-ExerciseContext -BaseUrl $api.BaseUrl
@@ -245,27 +255,21 @@ function Invoke-NewLoadTestExercise {
     $plannerSecret = $null
     $done = [System.Collections.Generic.List[string]]::new()
     $tempCsv = $null
+    $rosterStarted = $false
     try {
         $secret = Read-StaffSecret -StaffUsername $StaffUsername
         $plannerSecret = Read-StaffSecret -StaffUsername $PlannerUsername -Variable 'PULSE_PLANNER_SECRET'
-        if (-not $Resume -or $SeedEngine) { $bootstrapSecret = Read-BootstrapSecret }
+        $bootstrapSecret = Read-BootstrapSecret
+        # The planner comes first, in the call that creates the exercise: -Resume signs in as the planner to check the
+        # name, so an exercise this script made can always be resumed. The controller is enrolled after that check.
         if ($Resume) { $exerciseId = $existing.Id }
         else {
-          foreach ($staff in @{ username = $StaffUsername; role = 'controller' }, @{ username = $PlannerUsername; role = 'planner' }) {
-            $created = Invoke-PulseApi -BaseUrl $load.BaseUrl -Method POST -Path '/api/ops/bootstrap-exercise' -BootstrapSecret $bootstrapSecret `
-                -Body ([ordered]@{ hostname = $load.Host; exerciseName = $Name; staff = $staff })
-            if ($created.Status -ne 200 -or $created.Json -isnot [System.Collections.IDictionary]) {
-                throw "Bootstrapping ($($staff.role)) failed: POST /api/ops/bootstrap-exercise -> $($created.Status) $(Get-ApiErrorText $created) (404: the bootstrap secret was rejected)."
-            }
-            $id = [string] $created.Json['exerciseId']
-            if (-not $exerciseId) {
-                if (-not $created.Json['exerciseCreated'] -or $id -eq $demo.Id) { throw "$($load.Host) already had an exercise ($id). Stopping: this script never reuses one." }
-                $exerciseId = $id
-                $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
-            }
-            elseif ($id -ne $exerciseId) { throw "The planner enrollment landed on another exercise ($id). Stopping." }
-          }
-          Write-LoadLine PASS "Created '$Name' ($exerciseId), live; controller $StaffUsername, planner $PlannerUsername."
+            $created = Invoke-StaffBootstrap $load $Name $PlannerUsername 'planner' $bootstrapSecret
+            $id = [string] $created['exerciseId']
+            if (-not $created['exerciseCreated'] -or $id -eq $demo.Id) { throw "$($load.Host) already had an exercise ($id). Stopping: this script never reuses one." }
+            $exerciseId = $id
+            $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
+            Write-LoadLine PASS "Created '$Name' ($exerciseId), live; planner $PlannerUsername."
         }
 
         # ── 4. Planner: participant-facing name + watermark; then prove the host resolves to the exercise ───────
@@ -281,6 +285,10 @@ function Invoke-NewLoadTestExercise {
             if ($loaded.Count -gt 0) { throw "'$Name' already has its roster ($($loaded.Count) '$($script:LoadTestNpcPrefix)' personas), so -Resume cannot finish it. Nothing was changed." }
             $done.Add("exercise '$Name' ($exerciseId) on $($load.Host)")
         }
+        # Idempotent by host name, so -Resume repeats it in case that was the call that failed.
+        $enrolled = Invoke-StaffBootstrap $load $Name $StaffUsername 'controller' $bootstrapSecret
+        if ([string] $enrolled['exerciseId'] -ne $exerciseId) { throw "The controller enrollment landed on another exercise ($($enrolled['exerciseId'])). Stopping." }
+        Write-LoadLine PASS "Controller $StaffUsername enrolled."
         # The PUT replaces the whole block; every other field is still unset on an exercise this script made.
         Invoke-Step $load.BaseUrl PUT '/api/staff/exercise-settings' $plannerToken ([ordered]@{ name = $Name; participantName = $Name; timeZone = [string] $settings['timeZone'] }) 'The participant-facing name' | Out-Null
         # The chrome PUT refuses a patch: read the block, change the one field, send it all back.
@@ -305,6 +313,7 @@ function Invoke-NewLoadTestExercise {
         # ── 6. Roster ───────────────────────────────────────────────────────────────────────────────────────────
         $tempCsv = Join-Path ([IO.Path]::GetTempPath()) ('loadtest-roster-{0}.csv' -f [guid]::NewGuid().ToString('N'))
         Set-Content -LiteralPath $tempCsv -Value (New-LoadRosterCsv -Participants $Participants -NpcCount $NpcCount) -NoNewline -Encoding utf8
+        $rosterStarted = $true # -Resume refuses an exercise that has its roster, so from here teardown is the way out
         $importExit = Invoke-RosterImport -CsvPath $tempCsv -OutFile $joinFile -ExerciseHost $load.Host -StaffUsername $StaffUsername -Secret $secret
         if ($importExit -ne 0) { throw "Import-Roster.ps1 exited $importExit (see its table above)." }
         $done.Add("roster ($Participants + $NpcCount) and $joinFile")
@@ -337,7 +346,9 @@ function Invoke-NewLoadTestExercise {
     catch {
         Write-LoadLine FAIL $_.Exception.Message
         if ($done.Count -gt 0) {
-            Write-LoadLine WARN "Left behind: $($done -join '; '). Run Remove-LoadTestExercise.ps1 -ExerciseHost $($load.Host) to end it."
+            # Teardown checks the participant-facing name, which may not be set yet; -Resume needs only the planner.
+            $next = if ($rosterStarted) { "Run Remove-LoadTestExercise.ps1 -ExerciseHost $($load.Host) to end it." } else { 'Fix the cause and run the same command again with -Resume.' }
+            Write-LoadLine WARN "Left behind: $($done -join '; '). $next"
         }
         return 1
     }

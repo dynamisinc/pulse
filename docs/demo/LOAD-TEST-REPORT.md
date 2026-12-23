@@ -7,7 +7,7 @@ Runbook: [`tools/Pulse.LoadTest/README.md`](../../tools/Pulse.LoadTest/README.md
 
 **Question.** How many participants does UAT carry today, where does it bend, and what does a real exercise need?
 
-**Answer.** On its current B1 server, UAT carried 40 participants comfortably. It got through 100, but posting stalled for
+**Answer.** On its current B1 server, UAT carried 40 participants comfortably. It got through 100, but the app stalled for
 about 30 seconds. It could not carry 200. Don't run 100 people on B1: move to a bigger server and repeat the 100-user
 test on it first.
 
@@ -36,35 +36,39 @@ test on it first.
 
 ## 2. Numbers per step
 
-Latency in milliseconds. "Error" means a non-2xx answer or no answer within 30 s.
+Latency in milliseconds. "Error" means a non-2xx answer or no answer within 30 s. Request rows cover only the time when
+every user was in. The harness's own summary for these runs mixed in the ramp, so these rows were recalculated from its
+`samples.csv`.
 
 | Measure | 20 users | 40 users | 100 users | 200 users |
 |---|---|---|---|---|
 | Users joined / connected at start | not run | 40 / 40 | 100 / 100 | 200 / 200 |
-| Step outcome | not run | completed | completed | stopped after 171 s: error rate 100% |
-| `POST /api/posts` (all) p50 / p95 / p99 | | 165 / 558 / 1,136 | 235 / 10,079 / 14,661 | 5,388 / 30,020 / 30,051 |
-| `POST /api/posts` error rate | | 0% | 0% | 21.4% |
-| Burst posts (controller) p95 | | 652 | 12,158 | all 42 failed |
-| `GET /api/feed` p50 / p95 / p99 | | 158 / 398 / 798 | 236 / 1,998 / 12,103 | 5,810 / 30,014 / 30,026 |
-| `GET /api/feed` error rate | | 0% | 0.04% (1 of 2,419) | 16.8% |
-| Reactions p50 / p95 / p99 | | 159 / 514 / 839 | 227 / 1,853 / 6,470 | 4,977 / 30,004 / 30,016 |
-| Reactions error rate | | 0% | 0% | 6.8% |
+| Step outcome | not run | completed | completed | stopped after 171 s: requests failing |
+| `POST /api/posts` (all) p50 / p95 / p99 | | 163 / 504 / 1,151 | 255 / 11,125 / 14,886 | 30,002 / 30,040 / 30,065 |
+| `POST /api/posts` error rate | | 0% | 0% | 54% (52 of 96) |
+| Burst posts (controller) p95 | | 652 | 12,158 | all 42 answered calls failed; 60 more were cut off by the stop |
+| `GET /api/feed` p50 / p95 / p99 | | 157 / 396 / 833 | 251 / 2,379 / 12,506 | 22,196 / 30,021 / 30,041 |
+| `GET /api/feed` error rate | | 0% | 0.05% (1 of 2,008, a 403) | 44% (449 of 1,031) |
+| Reactions p50 / p95 / p99 | | 159 / 497 / 863 | 248 / 2,308 / 7,014 | 16,819 / 30,014 / 30,025 |
+| Reactions error rate | | 0% | 0% | 23% (74 of 319) |
 | Join p50 / p95 (ramp) | | 163 / 391 | 113 / 362 | 273 / 4,483 |
 | Join errors (429s) | | 0 | 0 | 0 |
-| Fan-out lag p50 / p95 / max | | 0.5 / 49 / 340 | 7 / 91 / 481 | 0.7 / 233 / 897 |
-| Frames delivered / late (>2 s) / dropped | | 12,784 / 0 / 0 | 46,951 / 0 / 0 | 32,009 / 0 / 0 |
+| Send to screen p50 / p95 / max * | | 162 / 562 / 1,279 | 246 / 10,790 / 21,578 | 3,021 / 18,167 / 28,223 |
+| Fan-out lag p50 / p95 / max * | | 0.5 / 49 / 340 | 7 / 91 / 481 | 0.7 / 233 / 897 |
+| Frames delivered / late (>2 s) / dropped * | | 12,784 / 0 / 0 | 46,951 / 0 / 0 | 32,009 / 0 / 0 |
 | Reconnects / closed / connect failures | | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | App Service CPU % avg / max | | 39 / 59 | 61 / 88 | 98 / 99 |
 | App Service memory % avg / max | | 82 / 84 | 83 / 85 | 87 / 89 |
 | HTTP 5xx (count) | | 0 | 0 | 0 |
-| App connections max | | not available | not available | not available |
 | SQL CPU % avg / max | | 4 / 8 | 10 / 12 | 21 / 26 |
 | SQL workers % max | | 3 | 4 | 8 |
 | SQL data IO % max | | 0 | 0 | 0 |
 
-Azure metrics are one-minute averages, so short spikes don't show. The 200-user figures cover under 3 minutes.
-"Fan-out lag" runs from when the post was accepted. It excludes the wait to be accepted, so it stays low even when
-posting is slow.
+\* These rows include the ramp, and cover only posts that the server accepted and the harness sent itself. Background,
+burst-item and AI posts were not tracked. "Send to screen" is what a participant feels: from pressing Post to the post
+showing on someone else's screen. "Fan-out lag" is only the part after the server accepts the post.
+
+Azure metrics are one-minute averages, so short spikes don't show.
 
 **NFR-002 bar** (feeds stay smooth and readable at 120 posts/min): met at 40 users. Not met at 100, because of the
 stall. Not met at 200.
@@ -76,12 +80,18 @@ the app coping with light AI use, not heavy use. The server has no price set for
 ## 3. Where it bends, and why
 
 - **First step below the bar: 100 users.** For about 30 seconds during the burst (14:47 UTC), 104 requests took between
-  5 and 21 seconds. No stop rule tripped. CPU averaged 64% in that minute and the cause is not known, so a bigger
-  server may not fix it on its own. Filed as [#1013](https://github.com/dynamisinc/pulse/issues/1013).
-- **First step to trip a stop rule: 200 users.** App Service CPU was at 99% and requests timed out after 30 s.
+  5 and 21 seconds. No stop rule tripped.
+- **A second, bigger stall came with no burst running.** At 14:57, with roughly 160 to 185 users in and more joining,
+  353 of 500 requests took over 5 seconds.
+- **The cause of the stalls is not known.** CPU averaged 64 to 71% around the first and 70% during the second, so it was
+  not full on that measure, and a bigger server may not fix them on its own. Filed as
+  [#1013](https://github.com/dynamisinc/pulse/issues/1013).
+- **First step to trip a stop rule: 200 users.** App Service CPU was at 99% and requests timed out after 30 s. The stall
+  above came first, so CPU may not be the only cause.
 - **The database was not the limit.** Its CPU peaked at 26%.
 - **Memory has little room.** B1 sat at about 80% with almost no users, and rose only slightly under load.
-- **Live updates held up.** No update was late or lost in any step.
+- **Live updates held up for posts that got through.** None of the tracked posts reached anyone late or went missing. The
+  wait was in getting a post accepted.
 - **Sign-in limits (#934): no 429s.** The limit on the day was 200 joins a minute per address. The test joined 25 a
   minute, so it did not test 100 people signing in at once.
 - **Feed reads** return at most the newest 200 posts (`FeedTake` = 200 in the deployed commit).
@@ -95,7 +105,7 @@ break both. Use a bigger instance instead.
 |---|---|---|---|---|
 | 40 | B1 | as today | $0.018 / $13 | Measured |
 | 100 | P1v3 (2 vCPU) as a starting point | as today | $0.17 / $124 | **Not tested.** B1 was not enough |
-| 200 | P2v3 (4 vCPU) as a starting point | as today | $0.34 / $248 | **Not tested.** B1 ran out of CPU |
+| 200 | P2v3 (4 vCPU) as a starting point | as today | $0.34 / $248 | **Not tested.** B1 was overloaded |
 
 Prices are Azure's retail list for Linux in Central US, December 2026, at 730 hours a month, for the App Service only.
 Scaling up for a day and back down costs a few dollars.
@@ -112,8 +122,8 @@ Scaling up for a day and back down costs a few dollars.
 > **Pulse under load (UAT, 23 Dec 2026)**
 >
 > - Tested 40, 100 and 200 simulated participants with real sign-ins, live feeds, 120 posts/min bursts and the AI on.
-> - **Carried 40 comfortably:** posting p95 0.56 s, no errors, no lost updates.
-> - **100 got through with a 30-second stall.** 200 overloaded the server.
+> - **Carried 40 comfortably:** posting p95 0.5 s, no errors, no tracked update lost.
+> - **100 got through with a 30-second stall.** 200 overloaded the server, which was already stalling on the way up.
 > - Measured on today's single small server (B1). For 100 people, move to a bigger one and test again first.
 
 ## Appendix: run artefacts

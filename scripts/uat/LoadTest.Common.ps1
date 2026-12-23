@@ -182,7 +182,7 @@ function Connect-StaffSession {
         return $result
     }
     switch ($response.Status) {
-        401 { throw "Sign-in was refused (401): '$StaffUsername' or its secret was rejected. Check -StaffUsername and PULSE_STAFF_SECRET." }
+        401 { throw "Sign-in was refused (401): '$StaffUsername' or its secret was rejected. Check that user name and its secret (PULSE_STAFF_SECRET, or PULSE_PLANNER_SECRET for the planner)." }
         403 { throw "Sign-in was refused (403): '$StaffUsername' is not assigned to exercise $ExerciseId." }
         429 { throw 'Sign-in was refused (429): too many sign-in attempts (10 a minute). Wait a minute and run again.' }
         default { throw "Sign-in failed ($($response.Status))." }

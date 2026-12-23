@@ -142,17 +142,18 @@ Describe 'New-LoadTestExercise.ps1' {
             $bodies = @($create | ForEach-Object { $_.Body | ConvertFrom-Json })
             $bodies.hostname | Should -Be @('load.fake.test', 'load.fake.test')
             $bodies[0].exerciseName | Should -Match '^Load test \d{4}-\d{2}-\d{2} \d{4}$'
-            $bodies.staff.username | Should -Be @('controller1', 'planner1')
-            $bodies.staff.role | Should -Be @('controller', 'planner')
+            $bodies.staff.username | Should -Be @('planner1', 'controller1')
+            $bodies.staff.role | Should -Be @('planner', 'controller')
             $create[0].Headers['X-Bootstrap-Secret'] | Should -Be $script:Bootstrap
             $run.Text | Should -Match 'READY'
         }
 
-        It 'resumes an exercise left at the name check, without bootstrapping again' {
+        It 'resumes an exercise left at the name check: enrolls the controller again, and creates nothing' {
             $global:SetupFake.Created = $true
             $run = Invoke-Setup -Extra @{ Resume = $true }
             $run.Code | Should -Be 0
-            @(Get-Calls 'load.fake.test' POST '/api/ops/bootstrap-exercise').Count | Should -Be 0
+            $again = @(Get-Calls 'load.fake.test' POST '/api/ops/bootstrap-exercise' | ForEach-Object { $_.Body | ConvertFrom-Json })
+            $again.staff.role | Should -Be @('controller')
             $global:SetupFake.ParticipantName | Should -Be $global:SetupFake.InternalName
             $run.Text | Should -Match ([regex]::Escape("READY — '$($global:SetupFake.InternalName)'"))
         }
@@ -313,6 +314,16 @@ Describe 'New-LoadTestExercise.ps1' {
             $run.Text | Should -Match 'Left behind: exercise'
             $run.Text | Should -Match 'Remove-LoadTestExercise.ps1 -ExerciseHost load.fake.test'
             $global:SetupFake.Calls[-1].Path | Should -Be '/api/auth/logout'
+        }
+
+        It 'a failure before the roster points to -Resume (teardown would refuse the unnamed exercise), and -Resume then finishes' {
+            $global:SetupFake.Routes['load.fake.test PUT /api/staff/chrome-settings'] = @{ Status = 500; Body = $null }
+            $run = Invoke-Setup
+            $run.Code | Should -Be 1
+            $run.Text | Should -Match 'again with -Resume'
+            $run.Text | Should -Not -Match 'Remove-LoadTestExercise.ps1'
+            $global:SetupFake.Routes['load.fake.test PUT /api/staff/chrome-settings'] = @{ Status = 200; Body = [ordered]@{ watermarkEnabled = $true } }
+            (Invoke-Setup -Extra @{ Resume = $true }).Code | Should -Be 0
         }
 
         It 'stops when Import-Roster.ps1 fails' {

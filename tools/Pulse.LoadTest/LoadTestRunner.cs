@@ -14,6 +14,7 @@ internal sealed class LoadTestRunner : IDisposable
 {
     private static readonly TimeSpan MonitorTick = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ProgressEvery = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RetryEvery = TimeSpan.FromSeconds(5);
 
     private readonly LoadTestConfig _config;
     private readonly Func<string?> _readSecret;
@@ -517,8 +518,14 @@ internal sealed class LoadTestRunner : IDisposable
         finally
         {
             await stepCts.CancelAsync();
-            await Task.WhenAll(burstItemTask.ContinueWith(_ => { }, TaskScheduler.Default), pacedTask.ContinueWith(_ => { }, TaskScheduler.Default),
-                approveTask.ContinueWith(_ => { }, TaskScheduler.Default));
+            foreach (var (name, task) in new[] { ("burst item", burstItemTask), ("paced posts", pacedTask), ("AI draft approval", approveTask) })
+            {
+                await task.ContinueWith(_ => { }, TaskScheduler.Default);
+                if (task.Exception?.GetBaseException() is { } fault)
+                {
+                    step.Event($"The {name} task ended early: {fault.GetType().Name}.");
+                }
+            }
         }
 
         return reason;
@@ -637,18 +644,16 @@ internal sealed class LoadTestRunner : IDisposable
         await _activityCts.CancelAsync(); // stop every participant loop first: no new load while shutting down
         await Task.WhenAll(_activity.Select(t => t.ContinueWith(_ => { }, TaskScheduler.Default)));
 
-        using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         if (_steps.Count > 0) // a dry run, or a stop before step 1, never touched the noise level
         {
-            try
+            // An overloaded server may time these out just after the load stops, so each is retried while it recovers.
+            var patience = interrupted ? TimeSpan.FromSeconds(45) : TimeSpan.FromMinutes(3);
+            if (_config.EngineOn) // first: it is the one that costs money
             {
-                await SetNoiseAsync(api, staff, "off", grace.Token);
-                if (_config.EngineOn)
-                {
-                    await StopEngineAsync(api, staff, grace.Token);
-                }
+                await StopEngineAsync(api, staff, patience);
             }
-            catch (OperationCanceledException)
+
+            if (!await RetryAsync(ct => SetNoiseAsync(api, staff, "off", ct), patience, RetryEvery))
             {
                 Warn("Could not confirm noise off: run Remove-LoadTestExercise.ps1, which turns it off.");
             }
@@ -667,6 +672,7 @@ internal sealed class LoadTestRunner : IDisposable
             Info($"  {left} post(s) still had frames in flight after the {limit.TotalSeconds:0} s drain: reported as unfinished.");
         }
 
+        using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         await Parallel.ForEachAsync(_participants.Values, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (p, _) =>
         {
             await p.DisposeAsync();
@@ -677,23 +683,76 @@ internal sealed class LoadTestRunner : IDisposable
     }
 
     /// <summary>Engine back to paused (no more model calls), then its usage over the run, for the summary.</summary>
-    private async Task StopEngineAsync(PulseApi api, PulseSession staff, CancellationToken ct)
+    private async Task StopEngineAsync(PulseApi api, PulseSession staff, TimeSpan patience)
     {
-        var paused = await api.SetPauseTierAsync(staff, "engine", ct);
-        if (paused.Success)
+        if (await RetryAsync(ct => api.SetPauseTierAsync(staff, "engine", ct), patience, RetryEvery))
         {
             Info("  AI engine paused.");
         }
         else
         {
-            Warn($"Pausing the AI engine answered {paused.Status}: run Remove-LoadTestExercise.ps1, which pauses it.");
+            Warn("Could not confirm the AI engine is paused, so it may still call the model: run Remove-LoadTestExercise.ps1 now, which pauses it.");
         }
 
-        var usage = await api.GetEngineUsageAsync(staff, 60, ct);
-        _engineUsage = usage.Success ? usage.Json : null;
-        if (!usage.Success)
+        var usageRead = await RetryAsync(async ct =>
         {
-            Warn($"GET /api/engine/usage answered {usage.Status}: the summary has no AI usage.");
+            var usage = await api.GetEngineUsageAsync(staff, 60, ct);
+            _engineUsage = usage.Success ? usage.Json : null;
+            return usage;
+        }, TimeSpan.FromSeconds(45), RetryEvery);
+        if (!usageRead)
+        {
+            Warn("GET /api/engine/usage did not answer: the summary has no AI usage.");
+        }
+    }
+
+    /// <summary>
+    /// Sends <paramref name="call"/> until it succeeds or <paramref name="patience"/> runs out. A refusal that a retry
+    /// cannot change (a 4xx other than 408 and 429) ends it at once. Never throws for a timeout or a network failure.
+    /// </summary>
+    internal static async Task<bool> RetryAsync(Func<CancellationToken, Task<ApiResult>> call, TimeSpan patience, TimeSpan every)
+    {
+        using var limit = new CancellationTokenSource(patience);
+        try
+        {
+            while (true)
+            {
+                var result = await call(limit.Token);
+                if (result.Success)
+                {
+                    return true;
+                }
+
+                if (result.Status is >= 400 and < 500 and not (408 or 429))
+                {
+                    return false;
+                }
+
+                await Task.Delay(every, limit.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Splits a step's samples into the measured step (requests started once every user was in) and its ramp (before
+    /// that), so load at fewer users never dilutes the step's figures. Joins happen only in the ramp and always count for
+    /// the step. A step that never started (stopped in the ramp) has only ramp figures.
+    /// </summary>
+    internal static (Dictionary<string, SeriesSummary> Measured, Dictionary<string, SeriesSummary> Ramp) SplitSeries(IReadOnlyList<RequestSample> samples, DateTimeOffset? startedAt)
+    {
+        bool InStep(RequestSample s) => s.Metric == "join" || (startedAt is { } start && s.At >= start);
+        return (Series(samples.Where(InStep).ToArray()), Series(samples.Where(s => !InStep(s)).ToArray()));
+
+        static Dictionary<string, SeriesSummary> Series(RequestSample[] part)
+        {
+            var series = part.GroupBy(s => s.Metric, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => SeriesSummary.From(g.Key, g.ToArray()), StringComparer.Ordinal);
+            series["post-all"] = SeriesSummary.From("post-all", part.Where(s => StopRuleEvaluator.PostMetrics.Contains(s.Metric)).ToArray());
+            return series;
         }
     }
 
@@ -720,11 +779,7 @@ internal sealed class LoadTestRunner : IDisposable
     {
         var steps = _steps.Select(step =>
         {
-            var samples = _log.ForStep(step.Index);
-            var series = samples.GroupBy(s => s.Metric, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => SeriesSummary.From(g.Key, g.ToArray()), StringComparer.Ordinal);
-            var posts = samples.Where(s => StopRuleEvaluator.PostMetrics.Contains(s.Metric)).ToArray();
-            series["post-all"] = SeriesSummary.From("post-all", posts);
+            var (series, ramp) = SplitSeries(_log.ForStep(step.Index), step.StartedAt);
             return new StepSummary(
                 step.Index + 1,
                 step.TargetUsers,
@@ -740,6 +795,7 @@ internal sealed class LoadTestRunner : IDisposable
                 step.EngineDraftsApproved,
                 step.EnginePostsApproved,
                 series,
+                ramp,
                 _tracker.Summary(step.Index),
                 _counters.Reconnects(step.Index),
                 _counters.ClosedCount(step.Index),

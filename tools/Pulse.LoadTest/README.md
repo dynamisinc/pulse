@@ -157,7 +157,7 @@ An App Service restart drops every SignalR connection and empties Pulse's in-mem
   users for an instant. Only the load-test exercise sees it.
 - **Sessions** are stored in the database and survive a restart.
 
-Report a restart in the report's "Deviations" row, with its time from the `events` entry.
+Report a restart in the report's "Differences from the plan", with its time from the `events` entry.
 
 ## What to watch during the run
 
@@ -173,8 +173,8 @@ Report a restart in the report's "Deviations" row, with its time from the `event
 
 | File | Contents |
 |---|---|
-| `summary.json` | Target, window, `completed`, `stopReason`, `interrupted`. Per step: users, series and fan-out figures, plus reconnects, closed connections, connect failures, and `events` (restart signs, tier re-applies, rebuilt connections) |
-| `steps.csv` | One row per step and series: count, errors, error rate, p50/p95/p99/max in ms. Also the `fan-out-lag` and `fan-out-end-to-end` rows |
+| `summary.json` | Target, window, `completed`, `stopReason`, `interrupted`. Per step: users, `series` (requests started once every user was in, plus all joins), `rampSeries` (the load while users were still joining), fan-out figures (ramp included), plus reconnects, closed connections, connect failures, and `events` (restart signs, tier re-applies, rebuilt connections) |
+| `steps.csv` | One row per step and series (`ramp-` rows are the ramp's): count, errors, error rate, p50/p95/p99/max in ms. Also the `fan-out-lag` and `fan-out-end-to-end` rows |
 | `samples.csv` | Every timed request: time, step, users, metric, latency, status |
 | `fanout-drops.csv` | Every frame that never arrived: the post, the client, and how long after that client's (re)connect it was accepted. The connect time is the one the client had when the post was sent (`clientConnectedAtSend`), so a later reconnect cannot rewrite it |
 
