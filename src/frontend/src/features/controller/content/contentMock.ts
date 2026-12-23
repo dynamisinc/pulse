@@ -423,6 +423,33 @@ export const contentMock: ContentService = {
   }),
 }
 
+/**
+ * Mock of the staff `POST /api/content-items/feature/reorder` (portal story 22): the listed items
+ * get ranks 1..n, every other featured published or retracted item of the channel leaves the slot,
+ * and nothing is applied unless every id is a published item of the channel. Mock mode only.
+ */
+export function mockReorderFeatured(ids: readonly string[], channelId: string): Promise<void> {
+  return run(() => {
+    const listed = ids.map(find)
+    const stale = listed.find(item => item.status !== 'published')
+    if (stale) throw illegal(stale, 'feature')
+    if (listed.some(item => item.channelId !== channelId)) {
+      throw invalid(`ids must all be items of the ${channelId} channel.`)
+    }
+    for (const item of items) {
+      if (item.channelId !== channelId) continue
+      if (item.status !== 'published' && item.status !== 'retracted') continue
+      const position = ids.indexOf(item.id)
+      const rank = position < 0 ? null : position + 1
+      if (rank === null && item.featuredRank === null) continue
+      item.featuredRank = rank
+      item.featured = rank !== null
+      item.version += 1
+    }
+    return undefined
+  })
+}
+
 /** TEST / DEV controls over the mock "server". Not part of the product surface. */
 export const contentMockControls = {
   /** Queues ONE failure for the next call (any method), then clears. */

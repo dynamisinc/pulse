@@ -58,6 +58,7 @@ import {
   faIdCard,
   faMapLocationDot, // weather 13
   faNewspaper,
+  faRankingStar, // portal 22
   faSliders,
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
@@ -65,6 +66,7 @@ import type { StaffRouteRegistry } from '@/features/app-shell'
 import { ControllerConsoleRoute } from '@/features/controller'
 import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
 import { ExerciseReportPage } from '@/features/controller/report'
+import { TopStoriesBoardRoute } from '@/features/controller/topStoriesBoard' // portal 22
 import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
 import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
@@ -73,6 +75,7 @@ import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLib
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { isChannelOffered } from '@/core/config/offeredFeatures' // portal 22
 
 /**
  * The declared staff surfaces, in launcher/registry order.
@@ -258,6 +261,22 @@ const REGISTRY_TABLE = [
     group: 'administer',
     description: 'Reusable persona templates: create, edit, clone and archive the accounts you cast.',
   },
+  // SURFACE #10 (exercise-portal 22, #785): order the portal's Top Stories. Declared only while the
+  // Portal channel is offered (`core/config/offeredFeatures`, #936): the launcher is built from
+  // this table, so a hidden Portal means no nav item. `featured` writes are controller-only on the
+  // server; a planner gets the board read-only (`useCanControl()`). Nobody's home page.
+  ...(isChannelOffered('portal')
+    ? [{
+      id: 'top-stories-board',
+      path: '/staff/top-stories',
+      label: 'Top Stories',
+      icon: faRankingStar,
+      element: <TopStoriesBoardRoute />,
+      allowedRoles: ['controller', 'planner'],
+      group: 'conduct',
+      description: 'See what the portal leads with, and pin or reorder news stories.',
+    } as const]
+    : []),
 ] as const satisfies StaffRouteRegistry
 
 /** The literal ids in the registry — usable as a telemetry/launcher key type. */
