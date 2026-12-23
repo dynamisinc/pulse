@@ -148,6 +148,8 @@ interface SummaryInput {
   readonly loading: boolean
   readonly postsFailed: boolean
   readonly peopleFailed: boolean
+  /** Only the loaded posts were searched. */
+  readonly olderFailed: boolean
   readonly postCount: number
   /** The server has older matches that are not loaded. */
   readonly morePosts: boolean
@@ -156,7 +158,8 @@ interface SummaryInput {
 
 /** The query-aware summary the live region announces. Empty while loading. */
 function summaryText(input: SummaryInput): string {
-  const { echoed, loading, postsFailed, peopleFailed, postCount, morePosts, peopleCount } = input
+  const { echoed, loading, postsFailed, peopleFailed, olderFailed } = input
+  const { postCount, morePosts, peopleCount } = input
   if (loading) return ''
   if (postsFailed && peopleFailed) return 'Search isn’t available right now.'
   const tail = `for “${echoed}”.`
@@ -164,7 +167,8 @@ function summaryText(input: SummaryInput): string {
   const people = plural(peopleCount, 'person', 'people')
   if (postsFailed) return `${people} ${tail} Posts aren’t available right now.`
   if (peopleFailed) return `${posts} ${tail} People aren’t available right now.`
-  if (postCount === 0 && peopleCount === 0) return `No results ${tail}`
+  if (olderFailed) return `${posts} and ${people} ${tail} Older posts couldn’t be searched.`
+  if (postCount === 0 && peopleCount === 0 && !morePosts) return `No results ${tail}`
   return `${posts} and ${people} ${tail}`
 }
 
@@ -184,6 +188,8 @@ export function SearchBox({
   const [showAll, setShowAll] = useState({ people: false, posts: false })
   // How many server pages Top ranks as one; later pages go below (`sortPages`).
   const [rankedPages, setRankedPages] = useState(1)
+  // "Load older results" was pressed with this many posts found, and none has been added yet.
+  const [seekingPast, setSeekingPast] = useState<number | null>(null)
   // Typing stays instant; matching up to 200 posts per keystroke runs at lower priority.
   const deferredQuery = useDeferredValue(query)
 
@@ -240,6 +246,16 @@ export function SearchBox({
     ),
   }), [loaded, serverPages, rankedPages, sort])
   const searching = results.query.kind !== 'empty'
+
+  // The server starts from the newest match, so its first pages may only repeat loaded posts. One
+  // press keeps going until it adds something, or there is nothing older.
+  const foundCount = results.posts.length
+  const { loadingMore, loadMoreFailed, loadMore: loadMoreFromServer } = server
+  useEffect(() => {
+    if (seekingPast === null || loadingMore) return
+    if (foundCount > seekingPast || !hasMore || loadMoreFailed) setSeekingPast(null)
+    else loadMoreFromServer()
+  }, [seekingPast, loadingMore, loadMoreFailed, foundCount, hasMore, loadMoreFromServer])
   const loading = postsLoading || peopleLoading
   const noResults = results.posts.length === 0 && results.people.length === 0
 
@@ -275,6 +291,7 @@ export function SearchBox({
       loading: loading || serverPending,
       postsFailed,
       peopleFailed,
+      olderFailed: serverFailed,
       postCount,
       morePosts: hasMore,
       peopleCount,
@@ -282,7 +299,7 @@ export function SearchBox({
     return {
       query: echoed,
       text,
-      ready: !loading && !serverPending && !postsFailed && !peopleFailed,
+      ready: !loading && serverAnswered && !peopleFailed,
       postCount,
       peopleCount,
     }
@@ -290,6 +307,8 @@ export function SearchBox({
     searching,
     loading,
     serverPending,
+    serverFailed,
+    serverAnswered,
     hasMore,
     postsFailed,
     peopleFailed,
@@ -325,9 +344,21 @@ export function SearchBox({
     })
   }, [settled, exerciseId, timeZone, session.accountId])
 
+  const [retrying, setRetrying] = useState(false)
+  const retrySearch = () => {
+    if (retrying) return
+    setRetrying(true)
+    server.refresh().then(
+      // The notice goes away with its button, so focus returns to the box.
+      answer => { if (answer !== undefined) inputRef.current?.focus({ preventScroll: true }) },
+      () => { /* the notice stays */ },
+    ).finally(() => setRetrying(false))
+  }
+
   const updateQuery = (next: string) => {
     setQuery(next)
     setRankedPages(1)
+    setSeekingPast(null)
     setShowAll(previous =>
       previous.people || previous.posts ? { people: false, posts: false } : previous,
     )
@@ -590,20 +621,23 @@ export function SearchBox({
               <button
                 type="button"
                 className={styles.showAll}
-                onClick={() => { server.refresh().catch(() => { /* the notice stays */ }) }}
+                aria-disabled={retrying}
+                onClick={retrySearch}
               >
-                Try again
+                {retrying ? 'Searching…' : 'Try again'}
               </button>
             </p>
           )}
           <LoadOlder
+            key={asked}
             // Loaded results come first: this appears once they are all shown.
             hasMore={hasMore && !loading && visiblePosts.length === results.posts.length}
-            loading={server.loadingMore}
-            failed={server.loadMoreFailed}
+            loading={loadingMore || seekingPast !== null}
+            failed={loadMoreFailed}
             onLoad={() => {
               setShowAll(previous => ({ ...previous, posts: true }))
-              server.loadMore()
+              setSeekingPast(foundCount)
+              loadMoreFromServer()
             }}
             shown={visiblePosts.length}
             noun="results"

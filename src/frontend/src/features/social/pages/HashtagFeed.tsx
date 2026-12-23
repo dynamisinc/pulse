@@ -303,6 +303,7 @@ export function HashtagFeed({
       </ul>
       {(hasMore || shown.length > 0) && (
         <LoadOlder
+          key={tag}
           hasMore={hasMore && !loading}
           loading={loadingMore}
           failed={loadMoreFailed}

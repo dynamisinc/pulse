@@ -13,6 +13,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Persona } from '@/features/personas'
 import type { PostView } from '../components/post/types'
@@ -77,12 +78,15 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetExplore()
 })
 
 /** Fails the server's half of the search too. */
 function failServerSearch() {
-  vi.spyOn(api, 'get').mockRejectedValue(new Error('boom'))
+  const real = api.get.bind(api)
+  vi.spyOn(api, 'get').mockImplementation(((url: string, config?: AxiosRequestConfig) =>
+    url === '/feed' ? Promise.reject(new Error('boom')) : real(url, config)) as typeof api.get)
 }
 
 async function search(query: string) {

@@ -756,7 +756,7 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
         )}
         {(activeTab !== 'likes' || isOwnProfile) && (
           <LoadOlder
-            key={activeTab}
+            key={`${personaId}:${activeTab}`}
             hasMore={paging.hasMore}
             loading={paging.loadingMore}
             failed={paging.loadMoreFailed}

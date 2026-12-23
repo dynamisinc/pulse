@@ -245,7 +245,7 @@ export interface RealtimeFeed {
   stop(): void
   /** The active transport mode. */
   readonly mode: FeedTransportMode
-  /** How many times the live connection has been lost (`FeedStreamSource.gaps`). */
+  /** How many times the live connection has been lost or regained (`FeedStreamSource.gaps`). */
   readonly gaps?: number
 }
 
@@ -604,7 +604,8 @@ class RealtimeFeedController implements SessionResettableFeed {
 
   private handleStateChange(state: HubConnectionState, reason?: RealtimeStateReason): void {
     if (!this.started) return
-    if (state !== HubConnectionState.Connected) this.gapCount += 1
+    // Coming back counts too: a feed read while the connection was down is itself out of date.
+    this.gapCount += 1
     switch (state) {
       case HubConnectionState.Connected:
         this.enterRealtime()

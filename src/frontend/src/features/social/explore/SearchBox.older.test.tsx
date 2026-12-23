@@ -80,6 +80,17 @@ describe('SearchBox: posts older than the loaded ones', () => {
     expect(results()).toHaveLength(52)
   }, 30_000)
 
+  it('one press keeps going past server pages that only repeat loaded posts', async () => {
+    seed(253) // The baseline holds the newest 200, so the first four server pages add nothing.
+    const user = await search('zephyr')
+    await user.click(await screen.findByRole('button', { name: /^Show all 200/ }, { timeout: 4000 }))
+    await user.click(await screen.findByRole('button', { name: 'Load older results' }, {
+      timeout: 4000,
+    }))
+    await waitFor(() => expect(results()).toHaveLength(250), { timeout: 4000 })
+    expect(screen.getByTestId('search-load-older-status')).toHaveTextContent('Loaded 50 older results')
+  }, 60_000)
+
   it('says "No results" only after the server has answered', async () => {
     let answer: (() => void) | undefined
     onlyTheServerHasThem(() => new Promise<void>(resolve => { answer = resolve }))
@@ -106,6 +117,9 @@ describe('SearchBox: posts older than the loaded ones', () => {
     expect(await screen.findByTestId('search-older-failed', {}, { timeout: 4000 }))
       .toHaveTextContent('Older posts couldn’t be searched.')
     expect(results()).toHaveLength(2)
+    await waitFor(() => expect(screen.getByTestId('search-live')).toHaveTextContent(
+      '2 posts and 0 people for “zephyr”. Older posts couldn’t be searched.',
+    ), { timeout: 4000 })
     down = false
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() =>

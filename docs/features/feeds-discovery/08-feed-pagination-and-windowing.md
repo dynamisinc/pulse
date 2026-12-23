@@ -42,6 +42,7 @@ How each view got its posts before this story:
 - [ ] **The pill composes.** Arrivals still wait behind the pill while older pages load, and a post is never shown
       twice. If posts were missed (more than 200 waited behind the pill, or the live connection dropped), tapping the
       pill reads a fresh first page instead of leaving an unreachable hole between the new posts and the old ones.
+      Older pages stay when the fresh page reaches them, and are loaded again when it does not.
 - [ ] **Take-downs.** A taken-down post leaves older pages, the hashtag page and search results at once.
 - [ ] **No scroll jump (NFR-001).** Older posts are added below the reader. Nothing above moves, and focus is not lost.
 - [ ] **Failure.** A failed older page says so in words and can be retried. What was already loaded stays.
@@ -82,6 +83,12 @@ How each view got its posts before this story:
   the raw page, not from the shown rows, so a skipped or removed post never shifts it.
 - **Two lists.** Older pages render in their own list, because the main feed list is a polite live region and would
   otherwise read out 50 posts.
+
+## Known limits
+- When the number of posts is an exact multiple of the page size, the button is offered once more, and pressing it says
+  "No older posts".
+- After a dropped connection comes back, the pill appears with the next arrival, not at once. Tapping it then reads the
+  posts that were missed.
 
 ## Dependencies
 Stories 01, 02, 04. The persona timeline cursor (persona-management 04, PR #982).

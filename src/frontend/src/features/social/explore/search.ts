@@ -130,8 +130,9 @@ export function sortPosts(posts: readonly PostView[], sort: SearchSort): PostVie
 /**
  * Orders posts loaded a page at a time without moving the ones already on screen (NFR-001). The
  * first `settled` pages are ranked together; each later page is ranked on its own and goes below.
- * Under `recent` that is simply newest first. Under `top` a popular older post does not jump in
- * above the reader; it takes its place when `settled` next catches up.
+ * Under `recent` that is newest first, with posts that share an instant kept in page order. Under
+ * `top` a popular older post does not jump in above the reader; it takes its place when `settled`
+ * next catches up.
  */
 export function sortPages(
   pages: readonly (readonly PostView[])[],
@@ -144,10 +145,9 @@ export function sortPages(
     seen.add(post.id)
     return true
   })
-  const together = sort === 'recent' ? pages.length : settled
   return [
-    ...sortPosts(unseen(pages.slice(0, together).flat()), sort),
-    ...pages.slice(together).flatMap(page => sortPosts(unseen(page), sort)),
+    ...sortPosts(unseen(pages.slice(0, settled).flat()), sort),
+    ...pages.slice(settled).flatMap(page => sortPosts(unseen(page), sort)),
   ]
 }
 
@@ -175,6 +175,7 @@ const MAX_SERVER_TERMS = 10
  */
 export function serverQuery(query: string): string {
   return query.trim().split(/\s+/).slice(0, MAX_SERVER_TERMS).join(' ').slice(0, MAX_SERVER_QUERY)
+    .replace(/[\uD800-\uDBFF]$/, '') // half an emoji cannot be sent
     .trimEnd()
 }
 

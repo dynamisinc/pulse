@@ -103,7 +103,7 @@ describe('usePostPages', () => {
     act(() => result.current.loadMore())
 
     let landed: readonly Post[] | undefined
-    act(() => { void result.current.refresh().then(page => { landed = page }) })
+    act(() => { void result.current.refresh(true).then(fresh => { landed = fresh?.page }) })
     expect(result.current.loadingMore).toBe(false)
     await act(async () => call(2).resolve([post('z')]))
     await act(async () => call(1).resolve([post('a')]))
@@ -112,6 +112,21 @@ describe('usePostPages', () => {
     expect(ids(result.current.pages)).toEqual([['z']])
     act(() => result.current.loadMore())
     expect(call(3).page.beforeId).toBe('z')
+  })
+
+  it('refresh keeps what is held only when asked to and the fresh page reaches it', async () => {
+    const { fetchPage, call } = manualFetch()
+    const { result } = renderHook(() => usePostPages(fetchPage, 2))
+    await act(async () => call(0).resolve([post('d'), post('c')]))
+    act(() => { void result.current.refresh(true) })
+    await act(async () => call(1).resolve([post('e'), post('d')]))
+    expect(ids(result.current.pages)).toEqual([['e', 'd'], ['d', 'c']])
+    act(() => result.current.loadMore())
+    expect(call(2).page.beforeId).toBe('c')
+
+    act(() => { void result.current.refresh() })
+    await act(async () => call(3).resolve([post('e'), post('d')]))
+    expect(ids(result.current.pages)).toEqual([['e', 'd']])
   })
 
   it('a failed refresh rejects and changes nothing', async () => {

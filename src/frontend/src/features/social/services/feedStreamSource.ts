@@ -80,8 +80,8 @@ export interface FeedStreamSource {
   /** The active transport mode (see {@link FeedTransportMode}). */
   readonly mode: FeedTransportMode
   /**
-   * How many times the live connection has been lost. Posts that arrived meanwhile may never be
-   * delivered, so a change means the stream has a hole. Absent: the source cannot lose posts.
+   * How many times the live connection has been lost or regained. Posts that arrived in between
+   * may never be delivered, so a change means the stream has a hole. Absent: the source cannot lose posts.
    */
   readonly gaps?: number
 }

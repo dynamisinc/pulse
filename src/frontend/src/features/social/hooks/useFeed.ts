@@ -99,11 +99,11 @@
 import { useCallback, useMemo } from 'react'
 import { useSession } from '@/core/auth'
 import { usePersonas, type UsePersonasResult } from '@/features/personas'
-import type { PostView, Post } from '@/features/social'
+import type { PostView } from '@/features/social'
 import { resolveFeed, type FeedScope } from '../services/feedService'
 import type { PostPageRequest } from '../services/postPaging'
 import { useAssembledPages } from './useAssembledPages'
-import { usePostPages } from './usePostPages'
+import { usePostPages, type UsePostPagesResult } from './usePostPages'
 
 export interface UseFeedResult {
   /** The newest page of the exercise's public posts, newest first, as participant-safe views. */
@@ -119,8 +119,8 @@ export interface UseFeedResult {
   readonly loadingMore: boolean
   readonly loadMoreFailed: boolean
   readonly loadMore: () => void
-  /** Replaces `posts` and `older` with a fresh newest page (see `usePostPages`). */
-  readonly refresh: () => Promise<readonly Post[] | undefined>
+  /** Reads a fresh newest page into `posts` (see `usePostPages`). */
+  readonly refresh: UsePostPagesResult['refresh']
 }
 
 /** Posts in the feed's first page and in each older one. */

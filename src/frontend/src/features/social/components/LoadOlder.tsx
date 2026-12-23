@@ -4,7 +4,7 @@
  * The "Load older posts" control under a paged list (feeds-discovery/08, #345; NFR-001).
  * Participant world (Pulse Social skin): plain elements + a scoped CSS Module, no COBRA, no MUI.
  *
- * Mount it once per list and leave it mounted: it owns the polite region that says how many posts
+ * Mount it once per list and leave it mounted (with a `key` for what is listed, if that changes): it owns the polite region that says how many posts
  * a press added. (The posts themselves are not announced, or a screen reader would read a page.)
  *
  * NO SCROLL JUMP. Posts are added above this control and below the reader, and nothing here
@@ -45,7 +45,10 @@ export function LoadOlder({
   const [reachedEnd, setReachedEnd] = useState(false)
   // How many posts were shown at the press, until that page settles.
   const shownAtPress = useRef<number | null>(null)
+  // Whether focus is on the button, or was when it was removed: the browser blurs it on the way
+  // out, naming no next element, so only a move to another element clears this.
   const hadFocus = useRef(false)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const endRef = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => {
@@ -61,11 +64,16 @@ export function LoadOlder({
   useLayoutEffect(() => {
     if (!reachedEnd || !hadFocus.current) return
     hadFocus.current = false
-    endRef.current?.focus({ preventScroll: true })
+    const active = document.activeElement
+    if (active === null || active === document.body) endRef.current?.focus({ preventScroll: true })
   }, [reachedEnd])
+
+  // More to load again (the list was read afresh): the end-of-list line no longer holds.
+  if (hasMore && reachedEnd) setReachedEnd(false)
 
   const press = () => {
     if (loading) return
+    hadFocus.current = document.activeElement === buttonRef.current
     shownAtPress.current = shown
     setAnnouncement('')
     onLoad()
@@ -81,12 +89,13 @@ export function LoadOlder({
       )}
       {hasMore && (
         <button
+          ref={buttonRef}
           type="button"
           className={styles.button}
           aria-disabled={loading}
           onClick={press}
           onFocus={() => { hadFocus.current = true }}
-          onBlur={event => { if (event.currentTarget.isConnected) hadFocus.current = false }}
+          onBlur={event => { if (event.relatedTarget !== null) hadFocus.current = false }}
           data-testid={testId}
         >
           {loading ? `Loading older ${noun}…` : failed ? 'Try again' : `Load older ${noun}`}

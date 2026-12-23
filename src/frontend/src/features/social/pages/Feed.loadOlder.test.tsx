@@ -167,9 +167,11 @@ describe('Feed: the pill with older pages loaded', () => {
     await user.click(await button())
     await waitFor(() => expect(shownIds()).toHaveLength(60))
 
-    act(() => seed(61, 290)) // 230 arrivals: the buffer keeps 200, so 30 were evicted.
+    // 232 arrivals: the buffer keeps 200, so 32 were evicted. The fresh page ends inside a tie,
+    // and the tied posts still waiting must go below it, not on top.
+    act(() => seed(61, 292))
     await user.click(await screen.findByTestId('new-posts-pill'))
-    await waitFor(() => expect(shownIds()).toEqual(expected(290, 241)))
+    await waitFor(() => expect(shownIds()).toEqual(expected(292, 243)))
     expect(screen.queryByTestId('new-posts-pill')).not.toBeInTheDocument()
     const loads = getEmittedTelemetryEvents()
       .filter(event => event.payload !== undefined && 'newPostsLoaded' in event.payload)
@@ -180,7 +182,7 @@ describe('Feed: the pill with older pages loaded', () => {
       await waitFor(() => expect(shownIds()).toHaveLength(shown))
     }
     await user.click(await button())
-    await waitFor(() => expect(shownIds()).toEqual(expected(290, 1)))
+    await waitFor(() => expect(shownIds()).toEqual(expected(292, 1)))
   }, 60_000)
 
   it('loads what the pill holds when the fresh read fails, and catches up on the next tap', async () => {

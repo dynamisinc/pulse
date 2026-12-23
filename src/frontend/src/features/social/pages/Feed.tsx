@@ -41,7 +41,7 @@
  * behaves correctly when it is.
  *
  * THE LIVE "NEW POSTS" PILL IS FOLLOW-AWARE UNDER `scope="following"`
- * (feeds-discovery/08, #91 — supersedes the interim "pill disabled under
+ * (#91 — supersedes the interim "pill disabled under
  * Following" build). The stream SOURCE is deliberately author-agnostic: it
  * delivers every arrival in the exercise. An earlier pass therefore switched
  * the stream off entirely for a Following mount, on the reasoning that a pill
@@ -173,10 +173,10 @@
  * posts" adds pages under it, in a second list. That list is not a live region, because the
  * first one would read 50 posts aloud; `<LoadOlder>` announces the number instead. A post is
  * shown once: the older list skips anything already above it, and taken-down posts. When the
- * stream says it missed posts (`missedPosts()`), a tap on the pill reads a fresh first page and
- * replaces everything, older pages included, so no hole is left between the new posts and the
- * old. A waiting or own post older than that page is then left to "Load older posts". If that
- * read fails, the tap loads what the pill holds, and the next tap tries again.
+ * stream says it missed posts (`missedPosts()`), a tap on the pill reads a fresh first page. If
+ * that page reaches what is already shown, it goes on top and the older pages stay. If it does
+ * not, it replaces everything, so no hole is left between the new posts and the old, and a
+ * waiting or own post older than that page is left to "Load older posts". If the read fails, the tap loads what the pill holds, and the next tap tries again.
  *
  * LOADING STATE: the "Loading posts…" line is `<FeedSkeleton>` (F0 stub -> F5
  * fills in skeleton rows); this page only decides WHEN to show it.
@@ -206,7 +206,7 @@ import { scenarioNow } from '@/core/clock'
 import { wallClockNowIso } from '@/core/time/wallClock'
 import { buildAndEmit } from '@/core/telemetry'
 import {
-  PostCard, type ParticipantPostView, type Post, type PostView,
+  PostCard, type ParticipantPostView, type PostView,
 } from '@/features/social'
 import { usePersonas, type Persona } from '@/features/personas'
 import { invalidatePersonas } from '@/features/personas/personaService'
@@ -216,6 +216,7 @@ import {
 } from '@/features/participant-shell/mountContract'
 import { compareNewestFirst, toPostView, type FeedScope } from '../services/feedService'
 import { FEED_PAGE_SIZE, useFeed } from '../hooks/useFeed'
+import type { RefreshedPage } from '../hooks/usePostPages'
 import { useFeedStream } from '../hooks/useFeedStream'
 import { useFollowedSet } from '../hooks/useFollowedSet'
 import { useOwnPosts } from '../hooks/useOwnPosts'
@@ -228,6 +229,31 @@ import { LoadOlder } from '../components/LoadOlder'
 import styles from './Feed.module.css'
 
 type CardVariant = 'full' | 'readOnly'
+
+/** A fresh first page, read because the stream had missed posts (module header, OLDER POSTS). */
+interface CatchUp extends RefreshedPage {
+  /** The ids on screen at the tap: anything else in `page` is new to the reader. */
+  readonly shownBefore: ReadonlySet<string>
+  /** The ids the client already knew of when the read began. */
+  readonly known: ReadonlySet<string>
+}
+
+/**
+ * Whether `post` sorts below a catch-up's page that replaced the feed, so "Load older posts" will
+ * reach it. On the page's
+ * oldest instant, a post that existed when the page was read and is not in it sorts below. One
+ * that arrived during the read may not, so it is not counted as below.
+ */
+function isBelowPage(
+  post: ParticipantPostView,
+  { page, keptOlder, known }: CatchUp,
+): boolean {
+  const oldest = page[page.length - 1]
+  if (keptOlder || oldest === undefined || page.length < FEED_PAGE_SIZE) return false
+  if (page.some(held => held.id === post.id)) return false
+  const diff = Date.parse(post.scenarioTime) - Date.parse(oldest.scenarioTime)
+  return diff < 0 || (diff === 0 && known.has(post.id))
+}
 
 /**
  * Sorts a copy of `views` newest-first by `scenarioTime` (COR-053), reusing the
@@ -428,7 +454,7 @@ export function Feed({
   //    before is `discard`ed below);
   //  - never buffer a post that has already been TAKEN DOWN (C5): a removal can beat the
   //    arrival, and a counted-but-removed post would promise a load that shows nothing;
-  //  - under Following, admit only accounts the reader follows (feeds-discovery/08).
+  //  - under Following, admit only accounts the reader follows (#91).
   // Stable identity - `isFollowing` and `isFollowed` are stable for the component's
   // life and `ownPostStore.has` / `removedPosts.has` are read at call time - so this
   // predicate never re-subscribes the stream, not even when the reader follows someone.
@@ -578,14 +604,8 @@ export function Feed({
    */
   const requeuedRef = useRef<Map<string, ReadonlyMap<string, Persona>>>(new Map())
 
-  /**
-   * Loads what waits behind the pill. After a catch-up, `fresh` is the first page it read and
-   * `before` the ids that were on screen at the tap (what counts as new).
-   */
-  const loadWaiting = useCallback((
-    fresh?: readonly Post[],
-    before: ReadonlySet<string> = renderedIds,
-  ) => {
+  /** Loads what waits behind the pill, on top of the page a catch-up has just read, if any. */
+  const loadWaiting = useCallback((catchUp?: CatchUp) => {
     // Guard BEFORE draining: if the persona cast has not resolved yet, do NOT
     // drain — every author resolution would fail and the drain would drop the
     // buffered posts the reader was just told about (data loss) while resetting
@@ -599,20 +619,26 @@ export function Feed({
     const waiting = loadBuffered().filter(post => !removedPosts.has(post.id))
     // After a catch-up, whatever the page holds or "Load older posts" will reach is not loaded
     // here too.
-    const isBelow = (post: { readonly id: string; readonly scenarioTime: string }) =>
-      fresh !== undefined && fresh.length >= FEED_PAGE_SIZE
-      && !fresh.some(held => held.id === post.id)
-      && Date.parse(post.scenarioTime) < Date.parse(fresh[fresh.length - 1]?.scenarioTime ?? '')
+    const isBelow = (post: ParticipantPostView) =>
+      catchUp !== undefined && isBelowPage(post, catchUp)
     const buffered = waiting.filter(post => !isBelow(post))
-    if (fresh !== undefined) {
-      setLiveViews([])
-      setOwnPostsBelow(new Set(ownPostStore.getAll().filter(isBelow).map(post => post.id)))
+    if (catchUp !== undefined) {
+      const inPage = new Set(catchUp.page.map(post => post.id))
+      setLiveViews(prev => prev.filter(view => !inPage.has(view.id) && !isBelow(view)))
+      if (!catchUp.keptOlder) {
+        setOwnPostsBelow(new Set(ownPostStore.getAll().filter(isBelow).map(post => post.id)))
+      }
     } else if (buffered.length === 0) return
 
-    const onScreen = fresh === undefined ? renderedIds : new Set(fresh.map(post => post.id))
+    const onScreen = catchUp === undefined
+      ? renderedIds
+      : new Set([
+        ...catchUp.page.map(post => post.id),
+        ...(catchUp.keptOlder ? catchUp.shownBefore : []),
+      ])
     const resolved = resolveLiveViews(buffered, personaById, onScreen)
-    const newInPage = (fresh ?? [])
-      .filter(post => !before.has(post.id) && !removedPosts.has(post.id)).length
+    const newInPage = catchUp === undefined ? 0 : catchUp.page
+      .filter(post => !catchUp.shownBefore.has(post.id) && !removedPosts.has(post.id)).length
     const newCountLoaded = resolved.length + newInPage
 
     // An UNKNOWN author is not a drop: the post's author was created after this page
@@ -646,7 +672,7 @@ export function Feed({
     // screen, or an unknown author that is back behind the pill. Don't scroll to a
     // feed that didn't change, and don't emit a load event for a load that rendered
     // nothing. Return early.
-    if (newCountLoaded === 0 && fresh === undefined) return
+    if (newCountLoaded === 0 && catchUp === undefined) return
 
     setLiveViews(prev => sortNewestFirst([...resolved, ...prev]))
 
@@ -691,13 +717,14 @@ export function Feed({
     }
     catchingUpRef.current = true
     const caughtUp = beginCatchUp()
-    const before = renderedIds
-    refresh().then(
-      page => {
+    const shownBefore = renderedIds
+    const ownIds = ownPostStore.getAll().map(post => post.id)
+    refresh(true).then(
+      refreshed => {
         catchingUpRef.current = false
-        if (page === undefined) return
-        caughtUp()
-        loadWaitingRef.current(page, before)
+        if (refreshed === undefined) return
+        const known = new Set([...caughtUp(), ...ownIds])
+        loadWaitingRef.current({ ...refreshed, shownBefore, known })
       },
       () => {
         catchingUpRef.current = false
@@ -761,7 +788,7 @@ export function Feed({
           region announces the count. HIDDEN entirely for an observer/read-only
           session (D1-011) — the one thing `streamEnabled` now gates. Under
           Following it IS shown, counting only arrivals from followed accounts
-          (feeds-discovery/08 — see the module header). For an enabled mount it
+          (#91 — see the module header). For an enabled mount it
           appears at feed-mount (count 0, empty region), so the polite region is
           present before the first arrival changes it (reliable AT
           announcement). */}

@@ -11,12 +11,12 @@
  * `fetchPage` IS THE IDENTITY of what is being read, so pass a `useCallback`. When it changes,
  * the previous posts are dropped in the same render and an answer to the old one is ignored.
  *
- * A first page that lands replaces everything and voids an older page still in flight, so pages
+ * A first page that lands replaces everything (but see `refresh`) and voids an older page still in flight, so pages
  * from two reads are never joined with a hole between them. A failed `loadMore` or `refresh`
  * leaves what is held alone.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Post } from '@/features/social'
 import { cursorAfter, type PostCursor, type PostPageRequest } from '../services/postPaging'
 
@@ -35,10 +35,18 @@ export interface UsePostPagesResult {
   readonly loadMoreFailed: boolean
   readonly loadMore: () => void
   /**
-   * Replaces everything held with a fresh first page and resolves with it, or with `undefined`
-   * when a newer read or an unmount overtook it. Rejects, changing nothing, when it fails.
+   * Reads a fresh first page and replaces everything held with it. With `keepOlder`, what is held
+   * stays below it when the two overlap, since nothing can then be missing between them; the posts
+   * they share are in both. Resolves with `undefined` when a newer read or an unmount overtook it.
+   * Rejects, changing nothing, when it fails.
    */
-  readonly refresh: () => Promise<readonly Post[] | undefined>
+  readonly refresh: (keepOlder?: boolean) => Promise<RefreshedPage | undefined>
+}
+
+export interface RefreshedPage {
+  readonly page: readonly Post[]
+  /** What was held is still there, below `page`. */
+  readonly keptOlder: boolean
 }
 
 interface State {
@@ -69,10 +77,12 @@ export function usePostPages(
 
   // Bumped whenever answers in flight stop being wanted.
   const generation = useRef(0)
+  const heldPages = useRef(state.pages)
+  useLayoutEffect(() => { heldPages.current = state.pages }, [state.pages])
   const next = useRef<{ source: FetchPostPage; cursor: PostCursor } | undefined>(undefined)
   const loadingMore = useRef(false)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (keepOlder = false) => {
     const mine = ++generation.current
     loadingMore.current = false
     setHeld(previous => (previous.more === 'loading' ? { ...previous, more: 'idle' } : previous))
@@ -80,6 +90,11 @@ export function usePostPages(
     if (mine !== generation.current) return undefined
     generation.current += 1
     loadingMore.current = false
+    const heldIds = new Set(heldPages.current.flat().map(post => post.id))
+    if (keepOlder && page.some(post => heldIds.has(post.id))) {
+      setHeld(previous => ({ ...previous, pages: [page, ...previous.pages], error: undefined }))
+      return { page, keptOlder: true }
+    }
     const cursor = cursorAfter(page, pageSize)
     next.current = cursor && { source: fetchPage, cursor }
     setHeld({
@@ -90,7 +105,7 @@ export function usePostPages(
       hasMore: cursor !== undefined,
       more: 'idle',
     })
-    return page
+    return { page, keptOlder: false }
   }, [fetchPage, pageSize])
 
   useEffect(() => {

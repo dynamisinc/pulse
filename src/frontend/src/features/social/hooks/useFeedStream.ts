@@ -29,7 +29,7 @@
  * coalesces — see `NewPostsPill`); the posts themselves stay inert in a ref
  * until the reader taps. The pill's own display caps the number to `99+`.
  *
- * SCOPE FILTERING — THE OPTIONAL `admit` PREDICATE (feeds-discovery/08, #91).
+ * SCOPE FILTERING — THE OPTIONAL `admit` PREDICATE (#91).
  * A source is deliberately author-agnostic: it delivers EVERY arrival in the
  * exercise. A Following-scoped mount must not count posts by accounts the
  * reader does not follow, so the caller may pass `admit(post) => boolean`,
@@ -112,7 +112,7 @@ export interface UseFeedStreamOptions {
    */
   readonly source?: FeedStreamSource
   /**
-   * Optional arrival filter (feeds-discovery/08). Called with each post the
+   * Optional arrival filter (#91). Called with each post the
    * source delivers; `false` drops it entirely — not buffered, not counted, not
    * remembered (see the module header). OMITTED ⇒ every arrival is admitted.
    *
@@ -155,8 +155,11 @@ export interface UseFeedStreamResult {
   requeue(posts: readonly ParticipantPostView[]): void
   /** Whether posts may have arrived that the buffer does not hold (module header). Stable. */
   missedPosts(): boolean
-  /** Call before reading the feed again; call the result when the read has landed. Stable. */
-  beginCatchUp(): () => void
+  /**
+   * Call before reading the feed again; call the result when the read has landed. It returns the
+   * ids that were already waiting when the read began. Stable.
+   */
+  beginCatchUp(): () => ReadonlySet<string>
   /** The current transport mode (informational; fallback is transparent, NFR-003). */
   readonly mode: FeedTransportMode
 }
@@ -185,9 +188,11 @@ export function useFeedStream({
   const beginCatchUp = useCallback(() => {
     const readAt = { live: source.mode === 'realtime', gaps: source.gaps ?? 0 }
     const evicted = evictedRef.current
+    const waiting = new Set(bufferedIdsRef.current)
     return () => {
       readAtRef.current = readAt
       evictedRef.current -= evicted
+      return waiting
     }
   }, [source])
 
@@ -217,7 +222,7 @@ export function useFeedStream({
     }
 
     const unsubscribe = source.subscribe(post => {
-      // Scope filter (feeds-discovery/08) FIRST, before the dedup set and the
+      // Scope filter (#91) FIRST, before the dedup set and the
       // buffer: a rejected post leaves no trace at all, so it can never inflate
       // the count the reader is shown, and a post that only becomes admissible
       // later (e.g. the reader follows its author, then it is re-delivered) is
