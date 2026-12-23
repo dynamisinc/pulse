@@ -55,7 +55,11 @@ export function useAlertsHistory(): AlertsHistoryResult {
 
   // A failed re-read keeps the old pages in the cache; a failed "older" page
   // does not count, the loaded list is still current.
-  const isError = (query.isError && query.data === undefined) || query.isRefetchError
+  // A retry with nothing cached goes back to 'pending': it is still the error state,
+  // so "Try again" stays mounted and keeps focus.
+  const retrying = query.isFetching && query.errorUpdateCount > 0
+  const isError = (query.data === undefined && (query.isError || retrying))
+    || query.isRefetchError
   const pages = isError ? undefined : query.data?.pages
   const alerts = useMemo(() => {
     if (pages === undefined) return []
@@ -80,7 +84,7 @@ export function useAlertsHistory(): AlertsHistoryResult {
   }, [fetchNextPage])
   return {
     alerts,
-    isLoading: query.isPending,
+    isLoading: query.isPending && !isError,
     isError,
     hasMore: !isError && query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,

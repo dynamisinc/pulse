@@ -116,7 +116,7 @@ export function AlertsHistory() {
   return (
     <section
       aria-labelledby="pulse-alerts-history-heading"
-      aria-busy={isLoading || isLoadingMore}
+      aria-busy={isLoading || isLoadingMore || isReading}
       style={sectionStyle}
       data-testid="pulse-alerts-history"
     >
@@ -130,18 +130,21 @@ export function AlertsHistory() {
         </p>
       ) : isError ? (
         <>
-          <p style={emptyStyle} data-testid="pulse-alerts-history-error">
+          <p style={emptyStyle} role="alert" data-testid="pulse-alerts-history-error">
             Alerts can’t be shown right now.
           </p>
           <button
             type="button"
-            onClick={retry}
-            disabled={isReading}
+            // aria-disabled, not disabled: focus stays on the button while it reads.
+            onClick={() => {
+              if (!isReading) retry()
+            }}
+            aria-disabled={isReading ? true : undefined}
             className={TOUCH_TARGET_CLASS}
             style={loadMoreStyle}
             data-testid="pulse-alerts-history-retry"
           >
-            Try again
+            {isReading ? 'Trying again…' : 'Try again'}
           </button>
         </>
       ) : alerts.length === 0 ? (

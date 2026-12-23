@@ -122,6 +122,45 @@ describe('/alerts history and the push', () => {
     expect(screen.queryByTestId('pulse-alerts-history-error')).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['the first read failed', false],
+    ['a later re-read failed', true],
+  ])('%s: "Try again" keeps focus while reading and ignores presses', async (_label, loaded) => {
+    if (!loaded) history = () => Promise.reject(new Error('offline'))
+    mount()
+    if (loaded) {
+      await screen.findByText(old.message)
+      history = () => Promise.reject(new Error('offline'))
+      act(() => fake.connection?.emit('AlertsChanged', { alerts: [warning, old] }))
+    }
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getByRole('alert')).toHaveTextContent('Alerts can’t be shown right now.')
+    let fail: () => void = () => {}
+    history = () => new Promise((_resolve, reject) => {
+      fail = () => reject(new Error('offline'))
+    })
+    const reads = () => vi.mocked(api.get).mock.calls
+      .filter(([url]) => url === '/alerts/history').length
+    const before = reads()
+
+    retry.focus()
+    act(() => retry.click())
+    await settle()
+    expect(retry).toHaveTextContent('Trying again…')
+    expect(retry).toHaveAttribute('aria-disabled', 'true')
+    expect(retry).not.toBeDisabled()
+    expect(retry).toHaveFocus()
+    expect(screen.getByTestId('pulse-alerts-history')).toHaveAttribute('aria-busy', 'true')
+    act(() => retry.click())
+    await settle()
+    expect(reads()).toBe(before + 1)
+
+    await act(async () => fail())
+    await settle()
+    expect(retry).toHaveTextContent('Try again')
+    expect(retry).toHaveFocus()
+  })
+
   it('shows the error state, not the old list, when the re-read after a push fails', async () => {
     mount()
     expect(await screen.findByText(old.message)).toBeInTheDocument()
