@@ -17,5 +17,10 @@ outlets. Controllers pin, unpin and reorder; planners read. Pin / unpin / reorde
 The registry entry exists only while the `portal` channel is offered
 (`core/config/offeredFeatures.ts`), so with Portal hidden there is no nav item and no route.
 
+**Tie-break difference.** Two stories with the same rank (or both unpinned) and the same publish
+instant are ordered by id. The board compares the id as a string; SQL Server orders
+`uniqueidentifier` by byte groups in a different sequence, so such a pair can appear the other way
+round on the portal.
+
 Not built: "Preview as participant" of the portal. The staff preview stage mounts only Social, and
 the portal module and mount (stories 09, 17) are not merged.

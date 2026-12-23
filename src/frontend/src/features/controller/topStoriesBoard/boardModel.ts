@@ -20,6 +20,9 @@ export const BOARD_CHANNEL = 'news'
 /** The portal module's size: the lead plus six cards (story 09). */
 export const PORTAL_SLOTS = 7
 
+/** The most ids `feature/reorder` accepts (`ContentPublishService.MaxFeaturedReorder`). */
+export const MAX_FEATURED_REORDER = 50
+
 export interface BoardRow {
   readonly item: ChannelContentStaffDto
   /** Among the stories participants get. */

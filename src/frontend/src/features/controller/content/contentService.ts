@@ -117,6 +117,36 @@ function expectItem(data: unknown, route: string): ChannelContentStaffDto {
   return data
 }
 
+/** A list read plus the RAW response length (malformed rows are dropped from `items`). */
+export interface ContentListRead {
+  readonly items: ChannelContentStaffDto[]
+  readonly rawCount: number
+}
+
+type ListFilters = Parameters<ContentService['list']>[0]
+
+async function readLiveList(filters: ListFilters): Promise<ContentListRead> {
+  const params: Record<string, string | number> = { limit: CONTENT_LIST_LIMIT }
+  if (filters.channel) params.channel = filters.channel
+  if (filters.status) params.status = filters.status
+  if (filters.outletId) params.outlet = filters.outletId
+  if (filters.kind) params.kind = filters.kind
+  const data = await call(() => api.get<unknown>(ITEMS, { params }))
+  if (!Array.isArray(data)) throw new Error(`Unrecognised content list from GET /api${ITEMS}`)
+  // A malformed row is dropped rather than failing the whole list (the run sheet's rule).
+  return { items: data.filter(isChannelContentStaffDto), rawCount: data.length }
+}
+
+/**
+ * The list with its raw length, for a caller that must know whether the server's page was full
+ * (`rawCount >= CONTENT_LIST_LIMIT`), which the filtered rows cannot say.
+ */
+export async function readContentList(filters: ListFilters): Promise<ContentListRead> {
+  if (!USE_MOCK_DATA) return readLiveList(filters)
+  const items = await contentMock.list(filters)
+  return { items, rawCount: items.length }
+}
+
 /** The live implementation. Stateless; safe to create more than once. */
 export function createLiveContentService(): ContentService {
   const post = async (
@@ -130,15 +160,7 @@ export function createLiveContentService(): ContentService {
 
   return {
     async list(filters) {
-      const params: Record<string, string | number> = { limit: CONTENT_LIST_LIMIT }
-      if (filters.channel) params.channel = filters.channel
-      if (filters.status) params.status = filters.status
-      if (filters.outletId) params.outlet = filters.outletId
-      if (filters.kind) params.kind = filters.kind
-      const data = await call(() => api.get<unknown>(ITEMS, { params }))
-      if (!Array.isArray(data)) throw new Error(`Unrecognised content list from GET /api${ITEMS}`)
-      // A malformed row is dropped rather than failing the whole list (the run sheet's rule).
-      return data.filter(isChannelContentStaffDto)
+      return (await readLiveList(filters)).items
     },
     async get(id) {
       return expectItem(await call(() => api.get<unknown>(itemPath(id))), `GET /api${itemPath(id)}`)

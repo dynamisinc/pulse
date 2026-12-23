@@ -3,15 +3,21 @@
  */
 import { screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import axe from 'axe-core'
 import { FakeConnection, manualFrames } from '@/features/channels/data/dataTestUtils'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { contentMock, contentMockControls, resetContentMock } from '../content/contentMock'
+import { CONTENT_LIST_LIMIT } from '../content/contentService'
 import { ContentApiError } from '../content/types'
 import { clearPublishedNews, publishStory } from './boardTestKit'
 import { reorderFeatured } from './reorderService'
 import { TopStoriesBoard } from './TopStoriesBoard'
+import {
+  BOARD_FILTERS,
+  TOO_MANY_PINS_MESSAGE,
+  TRUNCATED_MESSAGE,
+} from './useTopStoriesBoard'
 
 const role = vi.hoisted(() => ({ canControl: true }))
 vi.mock('../access', () => ({ useCanControl: () => role.canControl }))
@@ -36,6 +42,11 @@ beforeEach(async () => {
   charlie = await publishStory('Charlie story')
   connection = new FakeConnection()
   frames = manualFrames()
+})
+
+// A failed assertion must not leave a spy on the mock server for the next test.
+afterEach(() => {
+  vi.restoreAllMocks()
 })
 
 async function mount() {
@@ -170,6 +181,119 @@ describe('reorder', () => {
     await contentMock.retract(bravo)
     await expect(reorderFeatured([bravo, alpha])).rejects.toMatchObject({ status: 409 })
     expect(stored(alpha)?.featuredRank).toBe(1)
+  })
+})
+
+describe('limits', () => {
+  it('refuses to reorder when the list is full, and says the board is cut off', async () => {
+    const user = userEvent.setup()
+    const rows = await contentMock.list(BOARD_FILTERS)
+    const filler = rows.find(row => row.id === charlie)
+    if (!filler) throw new Error('no filler row')
+    const full = [
+      ...rows,
+      ...Array.from(
+        { length: CONTENT_LIST_LIMIT - rows.length },
+        (_, index) => ({ ...filler, id: `filler-${index}`, headline: `Filler ${index}` }),
+      ),
+    ]
+    expect(full).toHaveLength(CONTENT_LIST_LIMIT)
+    const list = vi.spyOn(contentMock, 'list').mockResolvedValue(full)
+    await mount()
+    expect(screen.getByTestId('board-truncated')).toBeVisible()
+    expect(screen.getByTestId('board-truncated')).toHaveTextContent('most recently created')
+    await user.click(screen.getByRole('button', { name: 'Move down: Alpha story' }))
+    await waitFor(() => expect(notice()).toHaveTextContent(TRUNCATED_MESSAGE))
+    expect(reorderFeatured).not.toHaveBeenCalled()
+    list.mockRestore()
+  }, 60_000)
+
+  it('names the limit when the server refuses more than 50 pinned stories', async () => {
+    const user = userEvent.setup()
+    for (let rank = 3; rank <= 51; rank += 1) await publishStory(`Pinned ${rank}`, { rank })
+    await mount()
+    await user.click(screen.getByTestId(`move-down-${alpha}`))
+    await waitFor(() => expect(notice()).toHaveTextContent(TOO_MANY_PINS_MESSAGE))
+    expect(reorderFeatured).toHaveBeenCalledTimes(1)
+    expect(stored(alpha)?.featuredRank).toBe(1)
+  }, 60_000)
+})
+
+describe('live frames', () => {
+  const retractedFrame = (id: string) => ({
+    id,
+    channelId: 'news',
+    permalink: stored(id)?.permalink,
+    retractedScenarioTime: '2026-12-02T15:00:00Z',
+  })
+  const revisedFrame = (id: string) => ({
+    id,
+    channelId: 'news',
+    permalink: stored(id)?.permalink,
+    updatedScenarioTime: '2026-12-02T15:00:00Z',
+    revisions: [],
+    headline: stored(id)?.headline,
+    dek: null,
+  })
+  const emit = (event: string, payload: unknown) => act(() => {
+    connection.emit(event, payload)
+    frames.tick()
+  })
+
+  it('drops a retracted row from the cache before any re-read answers', async () => {
+    await mount()
+    const stale = await contentMock.list(BOARD_FILTERS)
+    let release: () => void = () => undefined
+    // The one read after the frame still has the item, and has not answered yet.
+    const list = vi.spyOn(contentMock, 'list').mockImplementationOnce(
+      () => new Promise(resolve => {
+        release = () => resolve(stale)
+      }),
+    )
+    emit('ContentRetracted', retractedFrame(alpha))
+    await waitFor(
+      () => expect(screen.queryByText('Alpha story')).not.toBeInTheDocument(),
+      { timeout: 1000 },
+    )
+    expect(headlines('Pinned stories')).toEqual(['Bravo story'])
+    await act(async () => release())
+    list.mockRestore()
+  })
+
+  it('is not undone by a read that was already in flight', async () => {
+    await mount()
+    const stale = await contentMock.list(BOARD_FILTERS)
+    let release: () => void = () => undefined
+    const list = vi.spyOn(contentMock, 'list').mockImplementationOnce(
+      () => new Promise(resolve => {
+        release = () => resolve(stale)
+      }),
+    )
+    emit('ContentRevised', revisedFrame(bravo))
+    // Well inside the 4 s poll, so this is the frame's read.
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1), { timeout: 1000 })
+    await contentMock.retract(alpha)
+    emit('ContentRetracted', retractedFrame(alpha))
+    await waitFor(() => expect(screen.queryByText('Alpha story')).not.toBeInTheDocument())
+    // Let the released read reach the screen (React Query notifies on a timer) before looking.
+    await act(async () => {
+      release()
+      await new Promise(resolve => setTimeout(resolve, 100))
+    })
+    expect(screen.queryByText('Alpha story')).not.toBeInTheDocument()
+    list.mockRestore()
+  })
+
+  it('re-reads once at once and once more for a whole burst, leaving outlets alone', async () => {
+    await mount()
+    const list = vi.spyOn(contentMock, 'list')
+    const outlets = vi.spyOn(contentMock, 'outlets')
+    for (let index = 0; index < 20; index += 1) emit('ContentRevised', revisedFrame(bravo))
+    await act(() => new Promise(resolve => setTimeout(resolve, 1600)))
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(outlets).not.toHaveBeenCalled()
+    list.mockRestore()
+    outlets.mockRestore()
   })
 })
 

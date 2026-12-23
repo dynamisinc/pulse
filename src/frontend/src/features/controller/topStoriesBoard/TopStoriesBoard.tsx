@@ -150,7 +150,8 @@ export function TopStoriesBoard({ stream }: TopStoriesBoardProps) {
       ) : null}
       {truncated ? (
         <Box data-testid="board-truncated" sx={{ fontSize: 12, color: 'text.secondary' }}>
-          Only the newest published stories are read; older ones are not on this board.
+          The board reads only the most recently created stories, not the most recently
+          published, so some may be missing from it. Reordering is off.
         </Box>
       ) : null}
 

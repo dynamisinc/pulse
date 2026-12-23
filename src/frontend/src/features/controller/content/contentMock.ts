@@ -430,6 +430,7 @@ export const contentMock: ContentService = {
  */
 export function mockReorderFeatured(ids: readonly string[], channelId: string): Promise<void> {
   return run(() => {
+    if (ids.length > 50) throw invalid('ids may list at most 50 items.')
     const listed = ids.map(find)
     const stale = listed.find(item => item.status !== 'published')
     if (stale) throw illegal(stale, 'feature')

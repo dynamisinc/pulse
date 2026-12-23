@@ -4,14 +4,25 @@
 import { AxiosError } from 'axios'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { api } from '@/core/services/api'
+import { CONTENT_LIST_LIMIT, readContentList } from '../content/contentService'
 import { ContentApiError } from '../content/types'
 import { reorderFeatured } from './reorderService'
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
-vi.mock('@/core/services/api', () => ({ api: { post: vi.fn() } }))
+vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 
 beforeEach(() => {
   vi.mocked(api.post).mockReset()
+})
+
+describe('readContentList (live)', () => {
+  it('counts the raw response, before malformed rows are dropped', async () => {
+    const rows = Array.from({ length: CONTENT_LIST_LIMIT }, () => ({ broken: true }))
+    vi.mocked(api.get).mockResolvedValue({ data: rows })
+    const read = await readContentList({ channel: 'news', status: 'published', outletId: '', kind: '' })
+    expect(read.items).toEqual([])
+    expect(read.rawCount).toBe(CONTENT_LIST_LIMIT)
+  })
 })
 
 describe('reorderFeatured (live)', () => {
