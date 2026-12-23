@@ -119,6 +119,21 @@
   border-top: 1px solid var(--pulse-skin-rule, #c9ced4);
 }
 
+.wording {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--pulse-skin-rule, #c9ced4);
+  overflow-wrap: anywhere;
+}
+
+/* A version entry is a full-width row whose text may wrap. */
+.version .entry {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 6px 12px;
+  text-align: left;
+}
+
 .tools {
   margin: 12px 0;
   font-family: var(--pulse-skin-font-body, system-ui, sans-serif);

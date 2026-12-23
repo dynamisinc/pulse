@@ -38,7 +38,6 @@ export function ReleaseOwnerTools({ item }: { readonly item: ChannelContentDto }
       <PreviousVersions
         releaseId={item.id}
         outletId={item.outlet.id}
-        publishedScenarioTime={item.publishedScenarioTime}
         revisions={item.revisions}
       />
     </div>

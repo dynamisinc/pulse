@@ -23,6 +23,8 @@
  *                                     cross-post preview (story 08, `publishMock`)
  *   POST   /press/releases/{id}/revise  an `update` revision of a published release (story 11);
  *                                     the public mock reads follow it (`revisedPublic`)
+ *   GET    /press/releases/{id}/revisions/{number}
+ *                                     the wording that mock revision replaced (story 11)
  *
  * Writes land in an in-memory OVERLAY (drafts and edited fixtures), cleared by
  * `resetPressMockScenario` / `setPressMockScenario`, so the dev loop behaves
@@ -44,6 +46,7 @@ import type {
   ReleaseContactDto,
   ReleaseDocumentDto,
   ReleaseOrgDto,
+  ReleaseRevisionVersionDto,
 } from '../contract/types'
 import { PRESS_SCENARIOS, type PressScenarioKey } from './fixtures'
 import { auditMock, resetApprovalMock, routeApprovalMock } from './approvalMock'
@@ -67,10 +70,12 @@ interface MockOverlay {
   readonly releases: Map<string, ReleaseAuthorDto>
   readonly deleted: Set<string>
   readonly documents: Map<string, ReleaseDocumentDto>
+  /** What each mock revision replaced, by `{id}/{number}`. */
+  readonly versions: Map<string, ReleaseRevisionVersionDto>
 }
 
 function freshOverlay(): MockOverlay {
-  return { releases: new Map(), deleted: new Set(), documents: new Map() }
+  return { releases: new Map(), deleted: new Set(), documents: new Map(), versions: new Map() }
 }
 
 let overlay = freshOverlay()
@@ -328,18 +333,21 @@ function reviseRelease(id: string, body: Candidate): [number, unknown] {
   if (note !== null && note.length > 1000) return [400, null]
   const org = PRESS_SCENARIOS[activeScenario].orgs.find(o => o.personaId === current.orgPersonaId)
   const written = applyWrite(current, fields, org)
-  const revised: ReleaseAuthorDto = {
-    ...written,
-    revisions: [
-      ...current.revisions,
-      {
-        number: current.revisions.length + 1,
-        kind: 'update',
-        scenarioTime: scenarioNow().toISOString(),
-        note,
-      },
-    ],
+  const revision = {
+    number: current.revisions.length + 1,
+    kind: 'update' as const,
+    scenarioTime: scenarioNow().toISOString(),
+    note,
+    revisedBy: { displayName: 'Dana Whitfield' },
   }
+  overlay.versions.set(`${id}/${revision.number}`, {
+    ...revision,
+    headline: current.headline,
+    bodyHtml: current.bodyHtml,
+    contact: current.payload.contact,
+    document: current.payload.document,
+  })
+  const revised: ReleaseAuthorDto = { ...written, revisions: [...current.revisions, revision] }
   overlay.releases.set(id, revised)
   setRevisedPublic(revised)
   return [200, { release: revised, pairedPost: null, approvalId: null, approversNotified: null }]
@@ -401,6 +409,10 @@ function route(config: InternalAxiosRequestConfig): [number, unknown, Record<str
   if (segments.length === 4 && segments[3] === 'audit') {
     const found = method === 'get' ? readOne(segments[2] ?? '') : undefined
     return found ? [200, auditMock(found)] : [404, null]
+  }
+  if (segments.length === 5 && segments[3] === 'revisions') {
+    const version = overlay.versions.get(`${segments[2]}/${segments[4]}`)
+    return method === 'get' && version ? [200, version] : [404, null]
   }
   if (segments.length === 4 && segments[3] === 'revise') {
     const body = bodyOf(config)

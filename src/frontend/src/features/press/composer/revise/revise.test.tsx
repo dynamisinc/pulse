@@ -32,6 +32,7 @@ import {
 } from '@/features/participant-shell/writeGate'
 import { ReleaseComposer } from '../sheet/ReleaseComposer'
 import { PINNED_ISO } from '../sheet/testing/composerTestUtils'
+import { VERSION_UNAVAILABLE, VERSIONS_UNAVAILABLE } from './PreviousVersions'
 import { RevisePanel } from './RevisePanel'
 import { fieldsFromRelease, toWriteRequest, attachedAltOf } from '../sheet/draftModel'
 import { fetchRelease } from '../../data'
@@ -223,12 +224,6 @@ describe('revising', () => {
       fields: { version: MOCK_PUBLISHED_RELEASE_AUTHOR.version, dateline: 'FAIRHAVEN, Ga.' },
     })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Previous versions' }))
-    const versions = await screen.findAllByTestId('release-version')
-    expect(versions).toHaveLength(2)
-    expect(versions[0]?.textContent).toMatch(/First published.*2:25\s?PM/)
-    await waitFor(() => expect(versions[1]?.textContent).toContain('Last edited by Dana Whitfield'))
-    expect(versions[1]?.textContent).toMatch(/Updated.*10:05\s?AM/)
   })
 
   it('keeps everything on a stale version, shows their change, and loads it only when asked', async () => {
@@ -492,15 +487,99 @@ describe('previous versions', () => {
     expect(screen.queryByTestId('release-version')).toBeNull()
   })
 
-  it('names no editor when the author view cannot be read', async () => {
+  it('says so when the author view is a 404, for the list', async () => {
+    // The Harbor public release has a marker and, on the mock, no author copy.
     mountPress(MOCK_HARBOR_RELEASE_CONTENT.permalink)
     const toggle = await screen.findByRole('button', { name: 'Previous versions' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    const versions = await screen.findAllByTestId('release-version')
-    expect(versions).toHaveLength(2)
-    expect(document.body.textContent).not.toContain('Last edited by')
+    expect(await screen.findByText(VERSIONS_UNAVAILABLE)).toBeTruthy()
+    expect(screen.queryByTestId('release-version')).toBeNull()
+  })
+
+  /** Posts one revision through the UI, then opens "Previous versions". */
+  async function reviseAndOpenVersions() {
+    await openSheet()
+    await retype('County opens three emergency shelters')
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Note to readers (optional)' }), 'Third shelter',
+    )
+    await confirmUpdate()
+    await userEvent.click(await screen.findByRole('button', { name: 'Previous versions' }))
+    return screen.findAllByTestId('release-version')
+  }
+
+  const ENTRY = /^Before the update of .*10:05\s?AM by Dana Whitfield$/
+
+  it('lets a member open the wording an update replaced', async () => {
+    const versions = await reviseAndOpenVersions()
+    expect(versions).toHaveLength(1)
+    expect(versions[0]?.textContent).toContain('Third shelter')
+    expect(document.body.textContent).not.toMatch(/written by/i)
+    const entry = screen.getByRole('button', { name: ENTRY })
+    expect(screen.queryByTestId('version-wording')).toBeNull()
+    await userEvent.click(entry)
+    const wording = await screen.findByTestId('version-wording')
+    expect(entry.getAttribute('aria-expanded')).toBe('true')
+    expect(within(wording).getByRole('heading', { name: PUBLISHED.headline })).toBeTruthy()
+    expect(wording.textContent).toContain('two shelters')
+    expect(wording.textContent).toContain('shelter-locations.pdf')
+    expect(wording.textContent).toContain('Media contact: Dana Whitfield')
+    // Read-only: nothing to edit, restore or withdraw.
+    expect(within(wording).queryByRole('textbox')).toBeNull()
+    expect(within(wording).queryByRole('button')).toBeNull()
+    expectNoForbiddenControls()
+    expect(await seriousAxeViolations(document.body)).toEqual([])
+  })
+
+  it('shows a version that is a 404 as not available', async () => {
+    await reviseAndOpenVersions()
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => (
+      url.includes('/revisions/') ? Promise.reject(axiosError(404)) : real(url, config)
+    ))
+    await userEvent.click(screen.getByRole('button', { name: ENTRY }))
+    expect(await screen.findByText(VERSION_UNAVAILABLE)).toBeTruthy()
+    expect(screen.queryByTestId('version-wording')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('calls an unnamed reviser "the newsroom" and sanitizes the earlier body', async () => {
+    const revision = {
+      number: 1,
+      kind: 'update' as const,
+      scenarioTime: '2026-12-02T13:05:00-06:00',
+      note: null,
+      revisedBy: null,
+    }
+    const real = api.get.bind(api)
+    const answer = (data: unknown) => Promise.resolve(
+      { data, status: 200, statusText: 'OK', headers: {}, config: {} },
+    )
+    const harbor = MOCK_HARBOR_RELEASE_CONTENT.id
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url === `/press/releases/${harbor}`) {
+        return answer({ ...MOCK_PUBLISHED_RELEASE_AUTHOR, id: harbor, revisions: [revision] })
+      }
+      if (url === `/press/releases/${harbor}/revisions/1`) {
+        return answer({
+          ...revision,
+          headline: 'Dock Road closed',
+          bodyHtml: '<p onclick="steal()">Road closed.</p><script>steal()</script>'
+            + '<img src="x" onerror="steal()"><a href="javascript:steal()">more</a>',
+          contact: null,
+          document: null,
+        })
+      }
+      return real(url, config)
+    })
+    mountPress(MOCK_HARBOR_RELEASE_CONTENT.permalink)
+    await userEvent.click(await screen.findByRole('button', { name: 'Previous versions' }))
+    await userEvent.click(await screen.findByRole('button', { name: /by the newsroom$/ }))
+    const wording = await screen.findByTestId('version-wording')
+    expect(wording.textContent).toContain('Road closed.')
+    expect(wording.innerHTML).not.toMatch(/script|onclick|onerror|javascript:|steal/i)
   })
 })
 
@@ -522,7 +601,7 @@ describe('accessibility', () => {
   it('is axe clean on the release page with the versions open', async () => {
     const { container } = mountPress(MOCK_HARBOR_RELEASE_CONTENT.permalink)
     await userEvent.click(await screen.findByRole('button', { name: 'Previous versions' }))
-    await screen.findAllByTestId('release-version')
+    await screen.findByText(VERSIONS_UNAVAILABLE)
     expect(await seriousAxeViolations(container)).toEqual([])
   })
 

@@ -31,7 +31,10 @@ export function withRevision(item: ChannelContentDto): ChannelContentDto {
     headline: release.headline,
     bodyHtml: release.bodyHtml,
     media: release.media,
-    revisions: release.revisions,
+    // The public marker has no reviser (XC-002).
+    revisions: release.revisions.map(({ number, kind, scenarioTime, note }) => (
+      { number, kind, scenarioTime, note }
+    )),
     updatedScenarioTime: release.updatedScenarioTime,
     payload: {
       ...item.payload,
