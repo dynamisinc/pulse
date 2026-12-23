@@ -476,20 +476,66 @@ describe('approval-aware', () => {
     expect(screen.getByTestId('composer-live').textContent).toContain('Pending approval')
   })
 
-  it('does not list timing or a social post: both are decided on approval', async () => {
+  it('restates the timing and social post asked for, then shows them on the pending panel', async () => {
+    previewHandle('@HarborPointFR')
     mount({ orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }] })
     await typeHeadline()
     await userEvent.click(panel().getByRole('radio', { name: /Embargo until/ }))
     await userEvent.click(panel().getByRole('checkbox'))
+    // The handle restated is the preview's, once it has loaded.
+    await waitFor(() => expect(panel().getByTestId('crosspost-card')).toBeTruthy())
     await openConfirm('Submit for approval')
     const box = within(dialog())
-    expect(box.getByText('Timing and the social post are decided on approval.')).toBeTruthy()
-    for (const label of ['Timing', 'Social post']) expect(box.queryByText(label)).toBeNull()
-    expect(dialog().textContent).not.toContain('Embargoed until')
-    expect(dialog().textContent).not.toContain('@HarborPointFR')
+    expect(box.getByText(/^Embargoed until Dec 2, 2026, 11:20 AM EST$/)).toBeTruthy()
+    expect(dialog().textContent).toContain('@HarborPointFR')
+    expect(box.getByText('Your timing and social post choices are kept and applied if it is approved.'))
+      .toBeTruthy()
+    expect(box.getByText(/a later change needs a new approval/)).toBeTruthy()
     await userEvent.click(box.getByRole('button', { name: 'Submit for approval' }))
     await screen.findByRole('heading', { name: 'Pending approval' })
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent).toBe(
+      'Requested: embargo until Dec 2, 2026, 11:20 AM EST; social post from @HarborPointFR.',
+    ))
+    expect(panel().getByText(/a later change needs a new approval/)).toBeTruthy()
+    // The sheet itself is not embargoed until an approver says so.
     expect(releaseLine()).toBe('For immediate release')
+  })
+
+  it('restates "as soon as it is approved" and no social post', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    await openConfirm('Submit for approval')
+    expect(within(dialog()).getByText('As soon as it is approved')).toBeTruthy()
+    expect(within(dialog()).getByText('No social post')).toBeTruthy()
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved; no social post.'))
+  })
+
+  it('reads the timing from the record after a reload and claims nothing about the post', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_PENDING_RELEASE_AUTHOR })
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved.'))
+  })
+
+  it('a 409 saying it is already waiting shows that and the pending panel', async () => {
+    mount({ orgs: [MOCK_HARBOR_ORG] })
+    await typeHeadline()
+    const real = api.post.bind(api)
+    vi.spyOn(api, 'post').mockImplementation(async (url, body, config) => {
+      if (!url.endsWith('/publish')) return real(url, body, config)
+      const id = url.split('/')[3] ?? ''
+      const { data } = await api.get<object>(`/press/releases/${id}`, { adapter: pressMockAdapter })
+      throw axiosError(409, {
+        detail: 'Not published: this release is waiting for approval.',
+        item: { ...data, state: 'pending_approval' },
+      })
+    })
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.getByTestId('publish-problem').textContent)
+      .toBe('Not published: this release is waiting for approval.')
   })
 
   it('still says Pending approval when the 202 release reads as a draft', async () => {
