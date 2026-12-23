@@ -7,6 +7,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 
@@ -48,6 +49,8 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
     private readonly IPairedSocialPoster? _pairedPoster;
     private readonly TimeProvider _time;
     private readonly ReleaseCrossPostRequests? _crossPostRequests;
+    private readonly ReleaseReactionHookRegistrations _hookRegistrations;
+    private readonly ExerciseFactsReader _exerciseFacts;
 
     /// <summary>How long one hook may run before the observer stops waiting for it.</summary>
     public static readonly TimeSpan DefaultHookTimeout = TimeSpan.FromSeconds(5);
@@ -60,6 +63,14 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
     /// <param name="exerciseContext">The ambient, server-resolved exercise scope.</param>
     /// <param name="dbContext">The request's exercise-scoped unit of work (read only here).</param>
     /// <param name="logger">Diagnostics (ids only, never content).</param>
+    /// <param name="hookRegistrations">
+    /// The hooks' registrations (cold review S-a): how many to run, counted without a scope, and how to build one alone when
+    /// another hook's constructor throws.
+    /// </param>
+    /// <param name="exerciseFacts">
+    /// The shared read of the release's exercise row, by the server-resolved scope: its organization pins each hook scope's
+    /// tenant (W-B), as <c>ContentScheduleRunner</c> pins its per-item scopes.
+    /// </param>
     /// <param name="pairedPoster">
     /// The funnel's paired poster, if one is registered (the funnel takes it the same optional way). Only its presence is
     /// read: none registered is the funnel's "no paired poster" skip.
@@ -71,6 +82,8 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         IExerciseContext exerciseContext,
         PulseDbContext dbContext,
         ILogger<PressReleaseObserver> logger,
+        ReleaseReactionHookRegistrations hookRegistrations,
+        ExerciseFactsReader exerciseFacts,
         IPairedSocialPoster? pairedPoster = null,
         TimeProvider? timeProvider = null,
         ReleaseCrossPostRequests? crossPostRequests = null)
@@ -79,6 +92,10 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         ArgumentNullException.ThrowIfNull(exerciseContext);
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(hookRegistrations);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
+        _hookRegistrations = hookRegistrations;
+        _exerciseFacts = exerciseFacts;
         _scopeFactory = scopeFactory;
         _exerciseContext = exerciseContext;
         _dbContext = dbContext;
@@ -140,11 +157,24 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
 
         await RecordCrossPostOutcomeAsync(item, published, facts);
 
-        int hookCount;
+        var hookCount = _hookRegistrations.Count;
+        if (hookCount == 0)
+        {
+            return;
+        }
+
+        // W-B: each hook scope is pinned to the release's exercise AND its tenant. The exercise row is read once, by the
+        // server-resolved scope checked above (never a client id); no row means no tenant to pin, so no hook runs.
+        Guid organizationId;
         try
         {
-            await using var probe = _scopeFactory.CreateAsyncScope();
-            hookCount = probe.ServiceProvider.GetServices<IReleaseReactionHook>().Count();
+            if (await _exerciseFacts.GetAsync(item.ExerciseId, CancellationToken.None) is not { } exercise)
+            {
+                LogHookScopeUnavailable(item.Id);
+                return;
+            }
+
+            organizationId = exercise.OrganizationId;
         }
 #pragma warning disable CA1031 // The publish has committed; the reaction hooks are best effort (PRS-022).
         catch (Exception ex)
@@ -156,7 +186,7 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
 
         for (var index = 0; index < hookCount; index++)
         {
-            await RunHookAsync(index, item.ExerciseId, published);
+            await RunHookAsync(index, item.ExerciseId, organizationId, published);
         }
     }
 
@@ -266,28 +296,42 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
             .AnyAsync(CancellationToken.None);
 
     /// <summary>
-    /// Runs the <paramref name="index"/>-th hook in its own DI scope, pinned to the release's exercise, under
-    /// <see cref="HookTimeout"/>. The hook's token is cancelled at the timeout, and the wait is abandoned then even if the hook
-    /// ignores it; a timeout or a fault is logged and never escapes. An abandoned hook keeps its own scope until it finishes,
-    /// and never the publish's.
+    /// Runs the <paramref name="index"/>-th hook in its own DI scope, pinned to the release's exercise and its organization,
+    /// under <see cref="HookTimeout"/>. The hook's token is cancelled at the timeout, and the wait is abandoned then even if the
+    /// hook ignores it; a timeout or a fault is logged and never escapes. An abandoned hook keeps its own scope until it
+    /// finishes, and never the publish's. When the container cannot build the hooks (one constructor throws), this hook is
+    /// built alone from its registration, so only the throwing hook is skipped (cold review S-a).
     /// </summary>
-    private async Task RunHookAsync(int index, Guid exerciseId, ReleasePublishedEvent published)
+    private async Task RunHookAsync(int index, Guid exerciseId, Guid organizationId, ReleasePublishedEvent published)
     {
         var scope = _scopeFactory.CreateAsyncScope();
         var disposeNow = true;
-        var hookName = $"hook #{index}";
+        var hookName = _hookRegistrations.NameOf(index);
+        IReleaseReactionHook? builtHook = null;
         using var timeout = new CancellationTokenSource(HookTimeout);
         try
         {
-            // COR-001: the hook's scope sees exactly the release's exercise; an unsettable context means no hook runs.
-            if (scope.ServiceProvider.GetRequiredService<IExerciseContext>() is not ExerciseContext hookContext)
+            // COR-001: the hook's scope sees exactly the release's exercise and tenant, set BEFORE anything is resolved that
+            // captures them; an unsettable context means the hook does not run.
+            if (!TryPinScope(scope.ServiceProvider, exerciseId, organizationId))
             {
                 LogHookScopeUnavailable(published.ContentItemId);
                 return;
             }
 
-            hookContext.CurrentExerciseId = exerciseId;
-            var hook = scope.ServiceProvider.GetServices<IReleaseReactionHook>().ElementAt(index);
+            IReleaseReactionHook hook;
+            try
+            {
+                hook = scope.ServiceProvider.GetServices<IReleaseReactionHook>().ElementAt(index);
+            }
+#pragma warning disable CA1031 // Another hook's constructor threw: build this one alone, so only that hook is lost.
+            catch (Exception)
+            {
+                (hook, var built) = _hookRegistrations.Create(index, scope.ServiceProvider);
+                builtHook = built ? hook : null;
+            }
+#pragma warning restore CA1031
+
             hookName = hook.GetType().Name;
             var running = hook.OnReleasePublishedAsync(published, timeout.Token);
             try
@@ -300,7 +344,7 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
                 await CancelQuietlyAsync(timeout);
                 LogHookTimedOut(hookName, published.ContentItemId, HookTimeout.TotalSeconds);
                 disposeNow = false;
-                _ = DisposeWhenDoneAsync(running, scope);
+                _ = DisposeWhenDoneAsync(running, builtHook, scope);
             }
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -317,13 +361,39 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         {
             if (disposeNow)
             {
+                await DisposeBuiltQuietlyAsync(builtHook);
                 await scope.DisposeAsync();
             }
         }
     }
 
+    /// <summary>
+    /// Pins a hook scope as <c>ContentScheduleRunner.CreateExerciseScope</c> pins its per-item scopes: the exercise (which
+    /// must be settable), then the organization when an organization context is registered (which, if so, must be settable).
+    /// </summary>
+    /// <returns>False when a registered context cannot be set (the hook must not run).</returns>
+    private static bool TryPinScope(IServiceProvider services, Guid exerciseId, Guid organizationId)
+    {
+        if (services.GetRequiredService<IExerciseContext>() is not ExerciseContext exerciseContext)
+        {
+            return false;
+        }
+
+        exerciseContext.CurrentExerciseId = exerciseId;
+        switch (services.GetService<IOrganizationContext>())
+        {
+            case OrganizationContext organizationContext:
+                organizationContext.CurrentOrganizationId = organizationId;
+                return true;
+            case null:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Disposes an abandoned hook's scope once the hook finally finishes (a hook that never finishes keeps it).</summary>
-    private static async Task DisposeWhenDoneAsync(Task running, AsyncServiceScope scope)
+    private static async Task DisposeWhenDoneAsync(Task running, IReleaseReactionHook? builtHook, AsyncServiceScope scope)
     {
         try
         {
@@ -336,8 +406,31 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
 #pragma warning restore CA1031
         finally
         {
+            await DisposeBuiltQuietlyAsync(builtHook);
             await scope.DisposeAsync();
         }
+    }
+
+    /// <summary>Disposes a hook the observer built itself (the container disposes the ones it built); a fault is ignored.</summary>
+    private static async Task DisposeBuiltQuietlyAsync(IReleaseReactionHook? builtHook)
+    {
+        try
+        {
+            switch (builtHook)
+            {
+                case IAsyncDisposable asyncDisposable:
+                    await asyncDisposable.DisposeAsync();
+                    break;
+                case IDisposable disposable:
+                    disposable.Dispose();
+                    break;
+            }
+        }
+#pragma warning disable CA1031 // Disposing a best-effort hook must not escape into the publish.
+        catch (Exception)
+        {
+        }
+#pragma warning restore CA1031
     }
 
     /// <summary>Cancels <paramref name="timeout"/>; a throwing cancellation callback registered by a hook is ignored.</summary>
@@ -442,7 +535,7 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
     [LoggerMessage(
         EventId = 7487,
         Level = LogLevel.Error,
-        Message = "Release reaction hooks skipped for item {ItemId}: a hook scope's exercise context is not settable (COR-001).")]
+        Message = "Release reaction hook(s) skipped for item {ItemId}: a hook scope cannot be pinned to the release's exercise and organization (COR-001).")]
     private partial void LogHookScopeUnavailable(Guid itemId);
 
     [LoggerMessage(

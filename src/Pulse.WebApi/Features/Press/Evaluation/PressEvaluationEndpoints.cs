@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 
@@ -56,6 +57,11 @@ public static class PressEvaluationEndpoints
         services.TryAddScoped<IPressDisclosureSource, WireRoomPressDisclosureSource>();
         services.TryAddScoped<ReleaseEvaluationService>();
         services.TryAddScoped<ReleaseCrossPostRequests>();
+
+        // The hooks' registrations (cold review S-a: counted without a scope; a throwing constructor skips only its own hook),
+        // and the shared read of the release's exercise row for each hook scope's tenant (W-B).
+        services.TryAddSingleton(new ReleaseReactionHookRegistrations(services));
+        services.TryAddScoped<ExerciseFactsReader>();
         return services;
     }
 

@@ -90,9 +90,14 @@ public sealed record ReleaseApprovalDecision
 /// the publish until it unblocks, and no timeout can stop it.
 /// </para>
 /// <para>
-/// <b>Own scope.</b> Each hook is resolved in its own DI scope, pinned to the release's exercise, never the publish's: its
-/// <c>PulseDbContext</c> is its own, and a scoped hook gets a fresh instance per release. An abandoned hook keeps that scope
-/// until it finishes.
+/// <b>Own scope.</b> Each hook is resolved in its own DI scope, pinned to the release's exercise and that exercise's
+/// organization, never the publish's: its <c>PulseDbContext</c> is its own, and a scoped hook gets a fresh instance per release.
+/// An abandoned hook keeps that scope until it finishes.
+/// </para>
+/// <para>
+/// <b>Register it scoped.</b> A hook whose constructor throws is skipped on its own: the observer then builds each of the
+/// other hooks from its registration, afresh in its scope. Keep anything that must outlive one publish (a queue) in a
+/// separate singleton service the hook depends on, not in the hook.
 /// </para>
 /// </remarks>
 public interface IReleaseReactionHook

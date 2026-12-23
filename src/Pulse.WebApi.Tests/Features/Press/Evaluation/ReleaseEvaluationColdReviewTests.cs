@@ -27,7 +27,9 @@ using static Pulse.WebApi.Tests.Features.Press.Evaluation.ReleaseCrossPostAndRef
 /// <see cref="Pulse.WebApi.Features.Channels.Content.Scheduling.ContentScheduleRunner"/> ticks (EF in-memory): the cross-post
 /// outcome for a STAFF schedule (W-1), a restore attributed as a restore (W-2), a refused entry's due time from the funnel's
 /// own record (W-3), the "no paired persona" skip and the observer's pending-changes guard (W-4), hooks in their own scope
-/// (S-1), soft-deleted releases kept for the AAR without loosening the scope (S-2), and participant-only view counts (S-3).
+/// pinned to the exercise and its organization (S-1, W-B), a throwing hook constructor skipping only itself (S-a),
+/// soft-deleted releases kept for the AAR without loosening the scope (S-2), and reader-session views kept apart from
+/// shared read-only observer views (S-3, W-A).
 /// </summary>
 public sealed class ReleaseEvaluationColdReviewTests
 {
@@ -226,10 +228,10 @@ public sealed class ReleaseEvaluationColdReviewTests
         (await world.Press.Funnel.ItemAsync(draft.Id)).Headline.Should().Be(headline, "and that write was never flushed");
     }
 
-    // ---- S-1: each hook in its own scope, pinned to the release's exercise ----
+    // ---- S-1 / W-B: each hook in its own scope, pinned to the release's exercise and that exercise's organization ----
 
     [Fact]
-    public async Task EachHook_RunsInItsOwnScope_PinnedToTheReleasesExercise_NeverThePublishsDbContext()
+    public async Task EachHook_RunsInItsOwnScope_PinnedToTheReleasesExerciseAndOrganization_NeverThePublishsDbContext()
     {
         var sink = new ScopeSink();
         using var world = await ReleaseAuthorWorld.CreateAsync(configure: services =>
@@ -239,6 +241,7 @@ public sealed class ReleaseEvaluationColdReviewTests
         });
         var first = await world.CreateAsync();
         var second = await world.CreateAsync();
+        var exerciseOrg = await MoveExerciseToANewOrganizationAsync(world);
 
         PulseDbContext publishDb;
         using (var scope = world.Press.InA())
@@ -254,7 +257,42 @@ public sealed class ReleaseEvaluationColdReviewTests
         sink.Calls.Should().HaveCount(2);
         sink.Calls.Should().OnlyContain(c => !ReferenceEquals(c.Db, publishDb), "a hook never shares the publish's PulseDbContext");
         sink.Calls.Should().OnlyContain(c => c.ExerciseId == world.ExerciseId, "the hook's scope is pinned to the release's exercise");
+        sink.Calls.Should().OnlyContain(
+            c => c.OrganizationId == exerciseOrg,
+            "the hook's scope is pinned to the exercise's own organization, read from its row, not the harness's default tenant");
         ReferenceEquals(sink.Calls[0].Hook, sink.Calls[1].Hook).Should().BeFalse("a scoped hook is fresh per release");
+    }
+
+    // ---- S-a: a hook whose constructor throws skips only itself ----
+
+    [Fact]
+    public async Task AHookWhoseConstructorThrows_IsSkippedAlone_TheOthersStillRunInTheirPinnedScopes()
+    {
+        var sink = new ScopeSink();
+        using var world = await ReleaseAuthorWorld.CreateAsync(configure: services =>
+        {
+            services.AddSingleton(sink);
+            services.AddScoped<IReleaseReactionHook, ScopeProbeHook>();
+            services.AddScoped<IReleaseReactionHook, ThrowingConstructorHook>();
+            services.AddScoped<IReleaseReactionHook>(provider => new ScopeProbeHook(
+                sink,
+                provider.GetRequiredService<PulseDbContext>(),
+                provider.GetRequiredService<IExerciseContext>(),
+                provider.GetRequiredService<IOrganizationContext>()));
+        });
+        var draft = await world.CreateAsync();
+        var exerciseOrg = await MoveExerciseToANewOrganizationAsync(world);
+
+        using (var scope = world.Press.InA())
+        {
+            (await scope.Services.GetRequiredService<ReleasePublishService>()
+                .PublishAsync(Author, Guid.Parse(draft.Id), new ReleasePublishRequest { Confirmed = true, Version = draft.Version }))
+                .Outcome.Should().Be(ReleasePublishOutcome.Ok, "a throwing hook never fails the publish");
+        }
+
+        sink.Calls.Should().HaveCount(2, "the type-registered and the factory-registered hooks both ran; only the throwing one was lost");
+        sink.Calls.Should().OnlyContain(c => c.ExerciseId == world.ExerciseId && c.OrganizationId == exerciseOrg, "each still in its pinned scope");
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusPublished);
     }
 
     // ---- S-2: soft-deleted releases stay in the record, inside the scope ----
@@ -291,10 +329,10 @@ public sealed class ReleaseEvaluationColdReviewTests
         }
     }
 
-    // ---- S-3: only a reader session's own views count ----
+    // ---- S-3 / W-A: reader-session views and shared read-only observer views, each counted apart ----
 
     [Fact]
-    public async Task OnlyParticipantActorViews_AreCounted()
+    public async Task ReaderViews_AndObserverViews_AreCountedApart_StaffEngineAndPersonaRowsInNeither()
     {
         using var world = await ReleaseAuthorWorld.CreateAsync();
         var draft = await world.CreateAsync();
@@ -303,13 +341,27 @@ public sealed class ReleaseEvaluationColdReviewTests
             scope.Db.TelemetryEvents.AddRange(
                 View(world.ExerciseId, draft.Id, "participant"),
                 View(world.ExerciseId, draft.Id, "participant"),
+                // Read-only observers, as the ingest stores them (actor.kind rewritten to system, the session stamped).
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload),
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload),
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload),
+                // Not observers: a system row with no session level, or with no session; staff, engine and persona rows.
                 View(world.ExerciseId, draft.Id, "system"),
-                View(world.ExerciseId, draft.Id, "engine"),
-                View(world.ExerciseId, draft.Id, "persona"));
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload, sessionId: null),
+                View(world.ExerciseId, draft.Id, "system", ObserverPayload, sessionId: string.Empty),
+                View(world.ExerciseId, draft.Id, "system", "{\"kind\":\"release\",\"sessionLevel\":false}"),
+                View(world.ExerciseId, draft.Id, "staff", ObserverPayload),
+                View(world.ExerciseId, draft.Id, "engine", ObserverPayload),
+                View(world.ExerciseId, draft.Id, "persona", ObserverPayload),
+                // Another exercise's observer of the same id: never A's (XC-001).
+                View(world.Press.OtherExerciseId, draft.Id, "system", ObserverPayload));
             await scope.Db.SaveChangesAsync();
         }
 
-        (await ReleaseAsync(world)).Views.SessionViews.Should().Be(2, "staff previews, system and engine rows are not reader views");
+        var views = (await ReleaseAsync(world)).Views;
+        views.SessionViews.Should().Be(2, "only participant actors are reader sessions");
+        views.ObserverSessionViews.Should().Be(
+            3, "only system rows with a session and payload.sessionLevel true are observers; staff, engine and persona rows are neither");
     }
 
     // ---- helpers ----
@@ -348,7 +400,24 @@ public sealed class ReleaseEvaluationColdReviewTests
         return await call(scope.Services.GetRequiredService<ReleasePublishService>());
     }
 
-    private static TelemetryEvent View(Guid exerciseId, string itemId, string actorKind) => new()
+    private const string ObserverPayload = "{\"kind\":\"release\",\"sessionLevel\":true}";
+
+    /// <summary>
+    /// Moves exercise A to a fresh organization (only its row: the harness's request scopes keep the default tenant), so a
+    /// hook scope's organization can only match it by being pinned from the exercise's row.
+    /// </summary>
+    private static async Task<Guid> MoveExerciseToANewOrganizationAsync(ReleaseAuthorWorld world)
+    {
+        var organizationId = Guid.NewGuid();
+        using var scope = world.Press.InA();
+        var exercise = await scope.Db.Exercises.SingleAsync(e => e.Id == world.ExerciseId);
+        exercise.OrganizationId = organizationId;
+        await scope.Db.SaveChangesAsync();
+        return organizationId;
+    }
+
+    private static TelemetryEvent View(
+        Guid exerciseId, string itemId, string actorKind, string payload = "{\"kind\":\"release\"}", string? sessionId = "default") => new()
     {
         EventId = Guid.NewGuid().ToString(),
         ExerciseId = exerciseId,
@@ -356,26 +425,42 @@ public sealed class ReleaseEvaluationColdReviewTests
         Channel = ChannelVocabulary.Press,
         Actor = actorKind == "participant"
             ? new TelemetryActor { Kind = actorKind, ParticipantId = $"acct-{Guid.NewGuid():N}" }
-            : new TelemetryActor { Kind = actorKind, SessionId = Guid.NewGuid().ToString(), PersonaId = Guid.NewGuid().ToString() },
+            : new TelemetryActor
+            {
+                Kind = actorKind,
+                SessionId = sessionId == "default" ? Guid.NewGuid().ToString() : sessionId,
+                // The envelope guard needs a reach key: a session-less row carries a participant id instead.
+                ParticipantId = string.IsNullOrEmpty(sessionId) ? $"acct-{Guid.NewGuid():N}" : null,
+                PersonaId = Guid.NewGuid().ToString(),
+            },
         WallClockTime = FunnelHarness.WallStart,
         ScenarioTime = FunnelHarness.ScenarioStart,
         TimeZone = "UTC",
         Target = new TelemetryTarget { EntityType = "content_item", EntityId = itemId },
-        Payload = "{\"kind\":\"release\"}",
+        Payload = payload,
         EmittedAt = FunnelHarness.WallStart,
     };
 
     private sealed class ScopeSink
     {
-        public List<(object Hook, PulseDbContext Db, Guid? ExerciseId)> Calls { get; } = [];
+        public List<(object Hook, PulseDbContext Db, Guid? ExerciseId, Guid? OrganizationId)> Calls { get; } = [];
     }
 
-    private sealed class ScopeProbeHook(ScopeSink sink, PulseDbContext db, IExerciseContext exerciseContext) : IReleaseReactionHook
+    private sealed class ScopeProbeHook(
+        ScopeSink sink, PulseDbContext db, IExerciseContext exerciseContext, IOrganizationContext organizationContext) : IReleaseReactionHook
     {
         public Task OnReleasePublishedAsync(ReleasePublishedEvent published, CancellationToken cancellationToken = default)
         {
-            sink.Calls.Add((this, db, exerciseContext.CurrentExerciseId));
+            sink.Calls.Add((this, db, exerciseContext.CurrentExerciseId, organizationContext.CurrentOrganizationId));
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class ThrowingConstructorHook : IReleaseReactionHook
+    {
+        public ThrowingConstructorHook() => throw new InvalidOperationException("a broken hook constructor");
+
+        public Task OnReleasePublishedAsync(ReleasePublishedEvent published, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 }

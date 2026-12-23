@@ -427,9 +427,20 @@ public sealed class ReleaseViewsDto
     [JsonPropertyName("label")]
     public string Label { get; init; } = SessionLevelLabel;
 
-    /// <summary>The <c>article_view</c> events for the release (the client sends one per session and item).</summary>
+    /// <summary>
+    /// The <c>article_view</c> events for the release from reader sessions acting as themselves (participant actors; the
+    /// client sends one per session and item).
+    /// </summary>
     [JsonPropertyName("sessionViews")]
     public required int SessionViews { get; init; }
+
+    /// <summary>
+    /// The <c>article_view</c> events for the release from shared read-only observer sessions (COR-015: stored as
+    /// <c>actor.kind: system</c> with a session id and <c>payload.sessionLevel: true</c>), counted the same way as
+    /// <see cref="SessionViews"/> and kept apart from it. Staff evaluation DTO only.
+    /// </summary>
+    [JsonPropertyName("observerSessionViews")]
+    public required int ObserverSessionViews { get; init; }
 }
 
 /// <summary>The keys E10 joins a release on (EVL-010): E10 owns the expected response and every metric.</summary>

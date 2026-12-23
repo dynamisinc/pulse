@@ -34,10 +34,17 @@ public sealed partial class ReleaseEvaluationService
     private const string ArticleViewEventType = "article_view";
 
     /// <summary>
-    /// The only actor kind whose views count (cold review S-3): a reader session acting as itself. A staff preview, an engine
-    /// or system row, and a shared read-only observer (whose views the ingest stores as <c>system</c>, COR-015) do not.
+    /// The actor kind whose views count as <c>sessionViews</c> (cold review S-3): a reader session acting as itself. A staff
+    /// preview, an engine, persona or system row does not; a shared read-only observer (stored as <c>system</c>, COR-015) is
+    /// counted apart, as <c>observerSessionViews</c> (W-A).
     /// </summary>
     private const string ParticipantActorKind = "participant";
+
+    /// <summary>
+    /// The actor kind the ingest gives a shared read-only observer's view (COR-015): its <c>participant</c> claim is rewritten
+    /// to <c>system</c>, with the session as the reach key and <c>payload.sessionLevel: true</c>.
+    /// </summary>
+    private const string ObserverActorKind = "system";
 
     private static readonly string[] PublishEventTypes =
         [ContentTelemetry.PressRelease, ChannelTelemetryEventTypes.ContentPublished];
@@ -241,6 +248,22 @@ public sealed partial class ReleaseEvaluationService
             .Select(e => e.Target!.EntityId!)
             .ToListAsync(cancellationToken);
 
+        // Shared read-only observers (COR-015, the largest reach cohort): kept apart from reader sessions, counted the same way
+        // (one per row). The sessionLevel flag lives in the opaque payload, so it is read in memory.
+        var observerViews = (await _dbContext.TelemetryEvents
+            .AsNoTracking()
+            .Where(e => e.EventType == ArticleViewEventType
+                && e.Channel == PressTelemetry.Channel
+                && e.Actor.Kind == ObserverActorKind
+                && e.Actor.SessionId != null
+                && e.Actor.SessionId != string.Empty
+                && idStrings.Contains(e.Target!.EntityId!))
+            .Select(e => new { EntityId = e.Target!.EntityId!, e.Payload })
+            .ToListAsync(cancellationToken))
+            .Where(view => TelemetryReleaseAuditReader.ReadBool(TelemetryReleaseAuditReader.TryParse(view.Payload), "sessionLevel") == true)
+            .Select(view => view.EntityId)
+            .ToList();
+
         var audit = await _audit.ReadAsync(ids, cancellationToken);
 
         var humans = items.Select(i => i.ActingHumanId)
@@ -269,10 +292,8 @@ public sealed partial class ReleaseEvaluationService
                 .Where(e => Guid.TryParse(e.EntityId, out _))
                 .GroupBy(e => Guid.Parse(e.EntityId))
                 .ToDictionary(g => g.Key, g => g.OrderBy(e => e.WallClockTime).ToList()),
-            viewTargets
-                .Where(target => Guid.TryParse(target, out _))
-                .GroupBy(target => Guid.Parse(target))
-                .ToDictionary(g => g.Key, g => g.Count()),
+            Counts(viewTargets),
+            Counts(observerViews),
             audit,
             names,
             signals
@@ -280,6 +301,11 @@ public sealed partial class ReleaseEvaluationService
                 .GroupBy(e => Guid.Parse(e.EntityId))
                 .ToDictionary(g => g.Key, g => g.OrderBy(e => e.WallClockTime).ToList()));
     }
+
+    private static Dictionary<Guid, int> Counts(List<string> targets) => targets
+        .Where(target => Guid.TryParse(target, out _))
+        .GroupBy(target => Guid.Parse(target))
+        .ToDictionary(g => g.Key, g => g.Count());
 
     private static ReleaseEvaluationDto Project(ContentItem item, ReleaseFacts facts)
     {
@@ -332,7 +358,11 @@ public sealed partial class ReleaseEvaluationService
             Approvals = approvals,
             CrossPost = CrossPost(item, lastRelease, signals),
             Attribution = Attribution(item, revisions, publishes, trail, facts.Names),
-            Views = new ReleaseViewsDto { SessionViews = facts.Views.GetValueOrDefault(item.Id) },
+            Views = new ReleaseViewsDto
+            {
+                SessionViews = facts.Views.GetValueOrDefault(item.Id),
+                ObserverSessionViews = facts.ObserverViews.GetValueOrDefault(item.Id),
+            },
             JoinKeys = JoinKeys(item, orgPersonaId, published, approvalLatency),
         };
     }
@@ -534,12 +564,13 @@ public sealed partial class ReleaseEvaluationService
         Dictionary<Guid, List<ContentItemRevision>> Revisions,
         Dictionary<Guid, List<PublishEvent>> Publishes,
         Dictionary<Guid, int> Views,
+        Dictionary<Guid, int> ObserverViews,
         IReadOnlyDictionary<Guid, ReleaseAuditTrail> Audit,
         IReadOnlyDictionary<string, string?> Names,
         Dictionary<Guid, List<SignalEvent>> Signals)
     {
         public static ReleaseFacts Empty { get; } =
-            new([], [], [], new Dictionary<Guid, ReleaseAuditTrail>(), new Dictionary<string, string?>(), []);
+            new([], [], [], [], new Dictionary<Guid, ReleaseAuditTrail>(), new Dictionary<string, string?>(), []);
 
         public List<SignalEvent> SignalsOf(Guid id) => Signals.TryGetValue(id, out var list) ? list : [];
 
