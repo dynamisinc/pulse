@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Tests.Features.EngineRuntime.Clock;
 
 using System.Threading;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
@@ -19,6 +20,7 @@ public sealed class StartClockOnLiveObserverTests
 
     private readonly ManualTimeProvider _time = new(Now);
     private readonly ExerciseClockService _clock;
+    private readonly List<(LogLevel Level, string Message)> _logs = [];
 
     public StartClockOnLiveObserverTests() => _clock = new ExerciseClockService(_time);
 
@@ -121,6 +123,8 @@ public sealed class StartClockOnLiveObserverTests
         await NotifyAsync(exercise);
 
         _clock.CurrentScenarioTime(exercise.Id)!.Value.Offset.Should().Be(TimeSpan.Zero);
+        _logs.Should().ContainSingle(entry => entry.Level == LogLevel.Warning)
+            .Which.Message.Should().Contain(exercise.Id.ToString(), "the bad zone must be findable");
     }
 
     [Fact]
@@ -155,7 +159,7 @@ public sealed class StartClockOnLiveObserverTests
     }
 
     private Task NotifyAsync(Exercise exercise) =>
-        new StartClockOnLiveObserver(_clock, _time, NullLogger<StartClockOnLiveObserver>.Instance)
+        new StartClockOnLiveObserver(_clock, _time, new RecordingLogger(_logs))
             .OnTransitionedAsync(exercise, ExerciseLifecycleStates.Staged, CancellationToken.None);
 
     private static Exercise ExerciseIn(string status, string timeZone = "UTC") => new()
@@ -167,39 +171,15 @@ public sealed class StartClockOnLiveObserverTests
         Status = status,
     };
 
-    /// <summary>Reads as cold once, then lets another path start the clock before the caller acts on that read.</summary>
-    private sealed class StartedBehindTheCheckClock(IExerciseClock inner, Action startBehind) : IExerciseClock
+    private sealed class RecordingLogger(List<(LogLevel Level, string Message)> entries) : ILogger<StartClockOnLiveObserver>
     {
-        private bool _raced;
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
 
-        public bool IsRunning(Guid exerciseId) => inner.IsRunning(exerciseId);
+        public bool IsEnabled(LogLevel logLevel) => true;
 
-        public bool IsFrozen(Guid exerciseId)
-        {
-            var frozen = inner.IsFrozen(exerciseId);
-            if (!_raced)
-            {
-                _raced = true;
-                startBehind();
-            }
-
-            return frozen;
-        }
-
-        public void Start(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) =>
-            inner.Start(exerciseId, scenarioStart, timeZone);
-
-        public bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone) =>
-            inner.StartIfUnstarted(exerciseId, scenarioStart, timeZone);
-
-        public void Freeze(Guid exerciseId) => inner.Freeze(exerciseId);
-
-        public void Unfreeze(Guid exerciseId) => inner.Unfreeze(exerciseId);
-
-        public void Jump(Guid exerciseId, int scenarioMinutes) => inner.Jump(exerciseId, scenarioMinutes);
-
-        public int CurrentScenarioMinute(Guid exerciseId) => inner.CurrentScenarioMinute(exerciseId);
-
-        public DateTimeOffset? CurrentScenarioTime(Guid exerciseId) => inner.CurrentScenarioTime(exerciseId);
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            entries.Add((logLevel, formatter(state, exception)));
     }
 }

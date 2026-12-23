@@ -948,10 +948,10 @@ Directly under the checklist, while the exercise is still being built, you will 
 > (controllers still can), so finish your setup first. Staging does not lock your content: you can still
 > edit the run sheet and personas afterwards.
 >
-> **Known gap:** the confirmation's line about the clock is not accurate today. The scenario clock is driven by
-> the AI engine, not by staging or by **Start exercise**. It runs from the moment Dynamis operations set the
-> engine up for the exercise, so it can already be running while the exercise is staged, and a controller's
-> **Start exercise** does not start it. See
+> **Known gap:** the confirmation's line about the clock is not always accurate. A controller's **Start
+> exercise** runs the scenario clock, but so does setting up the AI engine, which Dynamis operations do. If the
+> engine is set up first, the clock is already running while the exercise is staged, and Start leaves it as it
+> is. See
 > [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 
 ---

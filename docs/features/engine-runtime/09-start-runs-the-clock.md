@@ -25,7 +25,10 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
 - [x] The transition still answers 200 if a notification after it fails, and one failing observer does not stop the
       others.
 - [x] No migration.
-- [x] User guide: `controller-guide.md`, `glossary.md` and `troubleshooting.md` say that Start runs the clock.
+- [x] An engine seed that arrives after Start does not count the time since Start as silence: the starter storyline is
+      seeded at the clock's current minute.
+- [x] User guide: every page that mentioned Start and the clock (controller, planner, getting started, glossary,
+      troubleshooting) says that Start runs it.
 
 ## Decisions
 - **Start time is "now", not the world's latest post.** Story 08's CLK-1 would start a cold clock at the latest
@@ -63,6 +66,13 @@ rest of it. Story 08 (`08-cold-clock-seed-and-scenario-now.md`, on the branch of
   floor is gone. #659 can add its session revoke the same way.
 - The clock start happens in memory after the transition commits. If the process dies between the two, the exercise is
   live with a cold clock; Freeze then Resume starts it.
+- Known edges, all of which exist on main for the loop or a Freeze too:
+  - Bootstrap creates an exercise directly in `live`, with no transition, so its clock stays cold until an engine seed or
+    a Freeze.
+  - A Start in the middle of a runtime reset can have its saved clock row deleted by that reset, so the clock runs but
+    would not survive a restart until its next change.
+  - If startup could not read an exercise's saved clock, a later `paused → live` starts a new one at now and saves it
+    over the old.
 
 ## Dependencies
 Story 03 (the clock), demo-feedback/18 (clock persistence), exercise-configuration/03 (the lifecycle transition).
@@ -70,7 +80,8 @@ Story 03 (the clock), demo-feedback/18 (clock persistence), exercise-configurati
 ## Tests
 In `src/Pulse.WebApi.Tests/Features/EngineRuntime`:
 - `Clock/StartClockOnLiveObserverTests`: cold start, stored instant, running and frozen clocks untouched, other states,
-  isolation, time zone fallback, the Freeze race.
+  isolation, time zone fallback and its warning, the Freeze race. `ReactionLoopHostTests`: the loop's race.
+- `../Ops/EngineContentSeed/EngineContentSeedServiceTests.Seed_AfterStartRanTheClock_…`.
 - `Persistence/RuntimeStateResetEndpointTests`: `Start_OnAnExerciseThatWasNeverEngineSeeded_…`,
   `Start_WhenTheClockAlreadyRuns_…`, `AfterARuntimeReset_…`, over the real endpoint and SQL.
 - `Steering/SteeringCompositionRootWiringTests` and `PauseOverlayCompositionTests`: both observers are wired in

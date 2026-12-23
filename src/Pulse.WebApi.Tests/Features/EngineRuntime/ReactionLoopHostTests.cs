@@ -354,6 +354,43 @@ public sealed class ReactionLoopHostTests
             "the loop must not demand more than ~6 review decisions per scenario minute (CTL-034) even with 8 blown storylines");
     }
 
+    /// <summary>engine-runtime/09: a Freeze that lands between the loop's cold check and its start is never undone.</summary>
+    [RequiresDockerFact]
+    public async Task FirstTick_RacingAFreeze_NeverRestartsOrUnfreezesTheClock()
+    {
+        var exerciseId = Guid.NewGuid();
+        await using var host = BuildHost(TimeProvider.System);
+        var clock = host.GetRequiredService<IExerciseClock>();
+        DateTimeOffset? frozenAt = null;
+        var raced = new TaskCompletionSource();
+        var racing = new StartedBehindTheCheckClock(clock, () =>
+        {
+            clock.Start(exerciseId, ScenarioStart.AddDays(1), TimeZoneInfo.Utc);
+            clock.Freeze(exerciseId);
+            frozenAt = clock.CurrentScenarioTime(exerciseId);
+            raced.SetResult();
+        });
+        var cast = Cast("@rosa", "@marcus");
+        var registry = host.GetRequiredService<IReactionLoopRegistry>();
+        registry.Register(Registration(exerciseId, [SeededStoryline(exerciseId, "Racing concern", cast.Keys.ToList())], cast));
+        using var loop = new ReactionLoopHost(
+            host.GetRequiredService<IServiceScopeFactory>(),
+            registry,
+            host.GetRequiredService<ReactionLoopDriver>(),
+            racing,
+            TimeProvider.System,
+            new ReactionLoopHostOptions { TickInterval = TimeSpan.FromMilliseconds(20) },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReactionLoopHost>.Instance);
+
+        await loop.StartAsync(CancellationToken.None);
+        await raced.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await loop.StopAsync(CancellationToken.None); // waits for the tick that raced
+
+        clock.IsFrozen(exerciseId).Should().BeTrue();
+        frozenAt.Should().NotBeNull();
+        clock.CurrentScenarioTime(exerciseId).Should().Be(frozenAt);
+    }
+
     [RequiresDockerFact]
     public async Task HostedService_DrivesTheLoop_AndAFrozenExerciseIsSkipped()
     {
