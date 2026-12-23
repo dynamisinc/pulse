@@ -23,8 +23,10 @@
  *  - `isDefaultFor ⊆ allowedRoles`, and each staff role is the default of at
  *    most one entry AND at least one entry (a role with no default has no home
  *    page and fails closed to `/login`);
- *  - `allowedRoles` is the ONLY gate. Do not add a second visibility check in a
- *    launcher or a surface — it will drift from routing.
+ *  - `allowedRoles` is the ONLY role gate. Do not add a second visibility check in a
+ *    launcher or a surface — it will drift from routing;
+ *  - a surface that belongs to a channel is named in `CHANNEL_ROUTE_IDS`, and the build leaves it
+ *    out while that channel is not offered (`core/config/offeredFeatures`, #936).
  *
  * ## `allowedRoles` includes `orgAdmin` (COR-076)
  * The four roles that may appear in `allowedRoles` are controller, evaluator,
@@ -59,12 +61,14 @@ import {
   faMapLocationDot, // weather 13
   faNewspaper,
   faSliders,
+  faStamp, // press 14
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import type { StaffRouteRegistry } from '@/features/app-shell'
 import { ControllerConsoleRoute } from '@/features/controller'
 import { CONTENT_AUTHORING_ROUTE, ContentAuthoringRoute } from '@/features/controller/content'
 import { ExerciseReportPage } from '@/features/controller/report'
+import { PressApprovalRoute } from '@/features/controller/pressSettings' // press 14
 import { EvaluatorDashboardRoute } from '@/features/evaluator'
 import { ExerciseManagementRoute } from '@/features/exerciseLifecycleAdmin'
 import { OrgDirectoryRoute } from '@/features/orgDirectory' // #574
@@ -73,6 +77,7 @@ import { PersonaLibraryRoute, PERSONA_LIBRARY_PATH } from '@/features/personaLib
 import { PlannerWorkspaceRoute } from '@/features/planner'
 import { WeatherZoneAdminRoute } from '@/features/weather/staff/zones'
 import { USE_MOCK_DATA } from '@/core/config/mockData'
+import { isChannelOffered } from '@/core/config/offeredFeatures'
 
 /**
  * The declared staff surfaces, in launcher/registry order.
@@ -233,6 +238,20 @@ const REGISTRY_TABLE = [
     group: 'conduct',
     description: 'Add, rename, reorder and remove the zones weather products are issued for.',
   },
+  {
+    // SURFACE #10 (press-room 14, #750): the press approval-gate settings. Listed only while the
+    // Press channel is offered (see `buildStaffRouteRegistry`). `allowedRoles` mirrors story 06's
+    // `GET /api/press/settings` (controller, planner, evaluator); only a controller may PUT, and
+    // the others get the view-only rendering. Nobody's home page.
+    id: 'press-approval',
+    path: '/staff/press-approval',
+    label: 'Press Approval',
+    icon: faStamp,
+    element: <PressApprovalRoute />,
+    allowedRoles: ['controller', 'evaluator', 'planner'],
+    group: 'conduct',
+    description: 'Whether participant press releases need approval, and who approves them.',
+  },
   { // #574 org people directory (org admin only)
     id: 'org-people-directory',
     path: '/staff/people',
@@ -270,11 +289,19 @@ export type StaffRouteId = (typeof REGISTRY_TABLE)[number]['id']
  */
 const MOCK_ONLY_ROUTE_IDS: readonly string[] = ['evaluator-dashboard']
 
-/** The registry for a build: every entry in mock mode, minus the mock-only ones otherwise. */
+/** Surfaces that belong to a channel, left out while that channel is switched out of staff UI. */
+const CHANNEL_ROUTE_IDS: Partial<Record<StaffRouteId, string>> = { 'press-approval': 'press' }
+
+/**
+ * The registry for a build: every entry in mock mode, minus the mock-only ones otherwise, and
+ * minus the surfaces of a channel that is not offered (#936, `core/config/offeredFeatures`).
+ */
 export function buildStaffRouteRegistry(useMockData: boolean): StaffRouteRegistry {
-  return useMockData
-    ? REGISTRY_TABLE
-    : REGISTRY_TABLE.filter(entry => !MOCK_ONLY_ROUTE_IDS.includes(entry.id))
+  return REGISTRY_TABLE.filter(entry => {
+    const channel = CHANNEL_ROUTE_IDS[entry.id]
+    if (channel !== undefined && !isChannelOffered(channel)) return false
+    return useMockData || !MOCK_ONLY_ROUTE_IDS.includes(entry.id)
+  })
 }
 
 /**
