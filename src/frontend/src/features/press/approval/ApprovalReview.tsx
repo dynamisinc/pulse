@@ -24,9 +24,14 @@ import { formatBytes } from '../composer/sheet/draftModel'
 import { ApprovalFrame } from './ApprovalFrame'
 import { APPROVALS_PATH } from './approvalPath'
 import { decisionText, requestedTimingText, waitingText } from './approvalText'
-import type { ApprovalDecisionDto, ApprovalDetailDto } from './approvalContract'
+import type {
+  ApprovalDecisionDto,
+  ApprovalDetailDto,
+  ApprovalSummaryDto,
+} from './approvalContract'
 import { DraftDiff } from './DraftDiff'
 import { ReviewActions } from './ReviewActions'
+import { ReviewLetterhead } from './ReviewLetterhead'
 import { changesSinceReview, hasChanged } from './reviewedChanges'
 import { useApprovalReview } from './useApprovals'
 import { WireRecord } from './WireRecord'
@@ -95,6 +100,11 @@ const STATUS_TEXT: Readonly<Record<string, string>> = {
   closed: 'This approval request is closed.',
 }
 
+/** What goes out besides the content: a change here must be read before deciding, too. */
+const askedFor = (a: ApprovalSummaryDto) => JSON.stringify(
+  [a.timing.action, a.timing.scheduledScenarioTime, a.crossPost, a.crossPostText],
+)
+
 interface LoadedProps {
   readonly detail: ApprovalDetailDto
   readonly decided: ApprovalDecisionDto | null
@@ -108,8 +118,9 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
   const { contact, dateline, document, org } = release.payload
   const pending = approval.status === 'pending'
   // The copy this approver has read. A later, different one must be acknowledged first.
-  const [reviewed, setReviewed] = useState(release)
-  const changed = pending && hasChanged(reviewed, release)
+  const [reviewed, setReviewed] = useState({ release, asked: askedFor(approval) })
+  const contentMoved = hasChanged(reviewed.release, release)
+  const changed = pending && (contentMoved || reviewed.asked !== askedFor(approval))
   const acknowledgeRef = useRef<HTMLButtonElement>(null)
   const paperRef = useRef<HTMLElement>(null)
   // The controls below are about to vanish: bring the approver to what changed.
@@ -128,21 +139,40 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
       <p className={styles.requested}>
         {`Requested: ${requestedTimingText(approval.timing, timeZone)}; ${approval.crossPost ? 'with a social post' : 'no social post'}`}
       </p>
+      {approval.crossPost && approval.crossPostText !== null
+        ? (
+          <section className={styles.socialPost} data-testid="social-post" aria-label="Social post">
+            <h2 className={styles.kicker}>Social post, exactly as written</h2>
+            <p className={styles.socialText}>{approval.crossPostText}</p>
+          </section>
+        )
+        : null}
 
       {changed
         ? (
           <div data-testid="changed-since-review">
-            <DraftDiff
-              diff={changesSinceReview(reviewed, release, approval.requestedScenarioTime)}
-              title="Changed while you were reviewing"
-              caption="Compared with the copy you were reading."
-            />
+            {contentMoved
+              ? (
+                <DraftDiff
+                  diff={changesSinceReview(
+                    reviewed.release, release, approval.requestedScenarioTime,
+                  )}
+                  title="Changed while you were reviewing"
+                  caption="Compared with the copy you were reading."
+                />
+              )
+              : (
+                <p className={styles.notice}>
+                  The requested timing or social post changed while you were reviewing. Read them
+                  above.
+                </p>
+              )}
             <button
               ref={acknowledgeRef}
               type="button"
               className={styles.secondary}
               onClick={() => {
-                setReviewed(release)
+                setReviewed({ release, asked: askedFor(approval) })
                 // The button goes with the notice: keep focus on the release.
                 paperRef.current?.focus()
               }}
@@ -162,7 +192,7 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
         aria-label="The release"
         data-testid="review-paper"
       >
-        <p className={styles.letterhead}>{org.name}</p>
+        <ReviewLetterhead name={org.name} letterhead={release.letterhead} />
         {dateline === null ? null : <p className={styles.dateline}>{dateline}</p>}
         <h2 className={styles.headline}>{release.headline}</h2>
         {release.bodyHtml === '' ? null : <SanitizedBody bodyHtml={release.bodyHtml} />}

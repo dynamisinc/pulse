@@ -28,7 +28,10 @@ export function waitingText(requestedIso: string, now: number): string {
 }
 
 /** What the author asked for. */
-export function requestedTimingText(timing: ApprovalTimingDto, timeZone: string): string {
+export function requestedTimingText(
+  timing: Pick<ApprovalTimingDto, 'action' | 'scheduledScenarioTime'>,
+  timeZone: string,
+): string {
   return timing.action === 'schedule' && timing.scheduledScenarioTime !== null
     ? `embargo until ${describeTime(timing.scheduledScenarioTime, timeZone)}`
     : 'release as soon as it is approved'
@@ -49,10 +52,13 @@ export function approveTimingText(
 
 export const CHANGED_SINCE_REVIEW_REASON =
   'This release changed while you were reviewing it. Read the changes before you decide.'
+export const CHANGED_SINCE_SUBMITTED =
+  'This release has changed since it was submitted, so it can only be returned.'
 export const NOTE_REQUIRED_REASON = 'Write a note to the author first. A return needs a note.'
 export const NOTE_TOO_LONG_REASON = 'Shorten the note to 2000 characters or fewer.'
 export const DECISIONS_CLOSED = 'Decisions cannot be made right now. You can still read the release.'
-export const OWN_RELEASE_TEXT = 'You submitted this release, so another approver must approve it.'
+export const OWN_RELEASE_TEXT =
+  'You submitted or wrote this release, so another approver must approve it.'
 export const STILL_UNKNOWN_PROBLEM =
   'The wire did not answer, so this may or may not have gone through. Check the release before you try again.'
 export const NOTHING_SENT_PROBLEM = 'The wire did not answer. Nothing was sent. Try again.'
@@ -70,6 +76,8 @@ const SHOWN_409: readonly string[] = [
   CONTENT_CHANGED,
   'This request\'s publishing time cannot be read',
   'The release was approved, but it could not be published',
+  // Another decision got there first.
+  'This release is no longer waiting for approval.',
 ]
 
 export const isContentChanged = (detail: string | null): boolean =>
@@ -84,7 +92,7 @@ export function decisionRefusalText(
     case 400:
       return 'The wire could not accept this. Check the note, then try again. Nothing was sent.'
     case 403:
-      return detail?.startsWith('You submitted this release')
+      return detail?.startsWith('You submitted')
         ? `${OWN_RELEASE_TEXT} Nothing was sent.`
         : 'Your account cannot do this right now. Nothing was sent.'
     case 401:

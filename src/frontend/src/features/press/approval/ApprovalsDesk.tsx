@@ -4,8 +4,8 @@
  * THE WIRE ROOM'S DESK STRIP (press-room story 10; D4-007 #3), mounted by the press channel
  * above every press page:
  *
- *  - "Approvals (n)", a wire-internal badge, only when something is routed to this person
- *    (no platform push);
+ *  - "Approvals (n)", a wire-internal badge, for an approver only ("(0)" when idle; the server
+ *    says who is one; no platform push);
  *  - the author's own returned releases ("Returned for revision"), each linking to its sheet;
  *  - a polite live region that announces newly arrived requests, coalesced under burst.
  *
@@ -67,7 +67,7 @@ function Desk({ hidden = false, silent = false, openReleaseId = null }: Approval
   }
 
   const waiting = pending?.length ?? 0
-  const hasInbox = waiting > 0 || (inbox.data?.notices.length ?? 0) > 0
+  const hasInbox = inbox.data?.isApprover === true
   const show = !hidden && (hasInbox || returned.length > 0)
   return (
     <>

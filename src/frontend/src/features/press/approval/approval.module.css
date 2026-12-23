@@ -21,7 +21,6 @@
 
 .title,
 .headline,
-.letterhead,
 .rowHeadline,
 .sectionTitle {
   font-family: var(--pulse-skin-font-hed, serif);
@@ -100,14 +99,6 @@
 .recordNote {
   display: block;
   white-space: pre-wrap;
-}
-
-.letterhead {
-  margin: 0 0 8px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--pulse-skin-accent, #2f3e4e);
-  font-size: 1.125rem;
-  font-weight: 700;
 }
 
 .dateline {
@@ -319,4 +310,17 @@
   .secondary {
     width: auto;
   }
+}
+
+/* The social post an approver is signing off: its line breaks as typed. */
+.socialPost {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--pulse-skin-accent, #2f3e4e);
+}
+
+.socialText {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

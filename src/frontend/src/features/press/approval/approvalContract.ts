@@ -17,9 +17,11 @@ import {
 } from '@/features/channels/contract'
 import {
   isReleaseDocumentDto,
+  isReleaseLetterheadDto,
   isReleaseParticipantPayload,
   isReleaseState,
   type ReleaseDocumentDto,
+  type ReleaseLetterheadDto,
   type ReleaseParticipantPayloadDto,
   type ReleaseState,
 } from '../contract'
@@ -31,6 +33,9 @@ export interface ApprovalPersonDto {
 export interface ApprovalTimingDto {
   readonly action: 'publish' | 'schedule'
   readonly scheduledScenarioTime: string | null
+  readonly crossPost: boolean
+  /** The EXACT text the social post would carry (plain text), null without one. */
+  readonly crossPostText: string | null
 }
 
 /** `closed`: closed another way. A participant answer never says why. */
@@ -47,6 +52,7 @@ export interface ApprovalSummaryDto {
   readonly requestedScenarioTime: string
   readonly timing: ApprovalTimingDto
   readonly crossPost: boolean
+  readonly crossPostText: string | null
   readonly version: number
   readonly canApprove: boolean
 }
@@ -64,6 +70,8 @@ export interface ApprovalNoticeDto {
 export interface ApprovalInboxDto {
   readonly pending: readonly ApprovalSummaryDto[]
   readonly notices: readonly ApprovalNoticeDto[]
+  /** False: show no approvals UI at all. */
+  readonly isApprover: boolean
 }
 
 export type AuditKind =
@@ -88,6 +96,7 @@ export interface ApprovalReleaseDto {
   readonly payload: ReleaseParticipantPayloadDto
   readonly media: readonly ContentMediaDto[]
   readonly version: number
+  readonly letterhead: ReleaseLetterheadDto | null
 }
 
 export type DiffOp = 'equal' | 'removed' | 'added'
@@ -110,7 +119,8 @@ export interface ContactChangeDto extends TextChangeDto {
 
 export interface ReleaseDiffDto {
   readonly baseline: {
-    readonly outcome: 'approved' | 'returned' | 'closed'
+    /** `pending`: compared with what THIS request submitted (`contentChanged`). */
+    readonly outcome: 'approved' | 'returned' | 'closed' | 'pending'
     readonly scenarioTime: string
   }
   readonly headline: TextChangeDto | null
@@ -128,6 +138,8 @@ export interface ApprovalDetailDto {
   readonly approval: ApprovalSummaryDto
   readonly release: ApprovalReleaseDto
   readonly diff: ReleaseDiffDto | null
+  /** The release is no longer what this request submitted: it can only be returned. */
+  readonly contentChanged: boolean
   readonly audit: readonly ReleaseAuditEntryDto[]
 }
 
@@ -163,6 +175,7 @@ const isTiming = (v: unknown) => {
   const c = rec(v)
   return !!c && oneOf(c.action, ['publish', 'schedule'])
     && orNull(c.scheduledScenarioTime, isIsoScenarioTime)
+    && typeof c.crossPost === 'boolean' && nullableStr(c.crossPostText)
 }
 
 const isSummary = (v: unknown) => {
@@ -171,7 +184,7 @@ const isSummary = (v: unknown) => {
     && str(c.headline)
     && oneOf(c.status, ['pending', 'approved', 'returned', 'closed'])
     && orNull(c.requestedBy, isPerson) && isIsoScenarioTime(c.requestedScenarioTime)
-    && isTiming(c.timing) && typeof c.crossPost === 'boolean'
+    && isTiming(c.timing) && typeof c.crossPost === 'boolean' && nullableStr(c.crossPostText)
     && typeof c.version === 'number' && typeof c.canApprove === 'boolean'
 }
 
@@ -184,6 +197,7 @@ const isNotice = (v: unknown) => {
 export function isApprovalInbox(v: unknown): v is ApprovalInboxDto {
   const c = rec(v)
   return !!c && arrayOf(c.pending, isSummary) && arrayOf(c.notices, isNotice)
+    && typeof c.isApprover === 'boolean'
 }
 
 const isAuditEntry = (v: unknown) => {
@@ -202,7 +216,7 @@ const isRelease = (v: unknown) => {
   const c = rec(v)
   return !!c && id(c.id) && isReleaseState(c.state) && str(c.headline) && str(c.bodyHtml)
     && isReleaseParticipantPayload(c.payload) && arrayOf(c.media, isContentMediaDto)
-    && typeof c.version === 'number'
+    && typeof c.version === 'number' && orNull(c.letterhead, isReleaseLetterheadDto)
 }
 
 const isChange = (v: unknown) => {
@@ -218,7 +232,7 @@ const isDiff = (v: unknown) => {
   const baseline = rec(c?.baseline)
   const document = c?.document
   return !!c && !!baseline
-    && oneOf(baseline.outcome, ['approved', 'returned', 'closed'])
+    && oneOf(baseline.outcome, ['approved', 'returned', 'closed', 'pending'])
     && isIsoScenarioTime(baseline.scenarioTime)
     && orNull(c.headline, isChange) && orNull(c.dateline, isChange)
     && arrayOf(c.contact, isContactChange)
@@ -237,6 +251,7 @@ const isDiff = (v: unknown) => {
 export function isApprovalDetail(v: unknown): v is ApprovalDetailDto {
   const c = rec(v)
   return !!c && isSummary(c.approval) && isRelease(c.release) && orNull(c.diff, isDiff)
+    && typeof c.contentChanged === 'boolean'
     && arrayOf(c.audit, isAuditEntry)
 }
 

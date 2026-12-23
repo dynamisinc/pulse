@@ -27,6 +27,12 @@ export interface ApprovalMockStore {
 interface Timing {
   readonly action: 'publish' | 'schedule'
   readonly scheduledScenarioTime: string | null
+  readonly crossPost: boolean
+  readonly crossPostText: string | null
+}
+
+const PLAIN_NOW: Timing = {
+  action: 'publish', scheduledScenarioTime: null, crossPost: false, crossPostText: null,
 }
 
 interface Entry {
@@ -41,7 +47,6 @@ interface Entry {
 interface Record_ {
   readonly trail: Entry[]
   approvalId: string
-  crossPost: boolean
   snapshot: ReleaseAuthorDto
   previous: { readonly release: ReleaseAuthorDto, readonly entry: Entry } | null
 }
@@ -88,7 +93,7 @@ function recordOf(release: ReleaseAuthorDto): Record_ | undefined {
   const requested = entry(
     'approval_requested', release.lastEditedBy?.displayName ?? null,
     release.updatedScenarioTime ?? SEEDED_AT,
-    { timing: { action: 'publish', scheduledScenarioTime: null } },
+    { timing: PLAIN_NOW },
   )
   const trail = [requested]
   const note = release.returnNote
@@ -96,7 +101,7 @@ function recordOf(release: ReleaseAuthorDto): Record_ | undefined {
     trail.push(entry('returned', note.byDisplayName, note.scenarioTime, { note: note.text }))
   }
   const seeded: Record_ = {
-    trail, approvalId: requested.id, crossPost: false, snapshot: release, previous: null,
+    trail, approvalId: requested.id, snapshot: release, previous: null,
   }
   records.set(release.id, seeded)
   return seeded
@@ -105,20 +110,19 @@ function recordOf(release: ReleaseAuthorDto): Record_ | undefined {
 /** A publish / schedule by an org with approval on: the approval id (the same while pending). */
 export function holdForApproval(
   release: ReleaseAuthorDto,
-  asked: Timing & { readonly crossPost: boolean },
+  asked: Timing,
 ): string {
   const existing = recordOf(release)
   if (existing?.trail[existing.trail.length - 1]?.kind === 'approval_requested') {
     return existing.approvalId
   }
   const requested = entry('approval_requested', 'Dana Whitfield', now(), {
-    timing: { action: asked.action, scheduledScenarioTime: asked.scheduledScenarioTime },
+    timing: asked,
   })
   const last = existing?.trail[existing.trail.length - 1]
   records.set(release.id, {
     trail: [...(existing?.trail ?? []), requested],
     approvalId: requested.id,
-    crossPost: asked.crossPost,
     snapshot: structuredClone(release),
     previous: existing && last ? { release: existing.snapshot, entry: last } : null,
   })
@@ -133,7 +137,6 @@ export function recordEmbargoCancel(release: ReleaseAuthorDto): void {
     records.set(release.id, {
       trail: [cancelled],
       approvalId: cancelled.id,
-      crossPost: false,
       snapshot: release,
       previous: null,
     })
@@ -160,8 +163,9 @@ function summary(store: ApprovalMockStore, release: ReleaseAuthorDto, record: Re
     status,
     requestedBy: request.by,
     requestedScenarioTime: request.scenarioTime,
-    timing: request.timing ?? { action: 'publish', scheduledScenarioTime: null },
-    crossPost: record.crossPost,
+    timing: request.timing ?? PLAIN_NOW,
+    crossPost: request.timing?.crossPost ?? false,
+    crossPostText: request.timing?.crossPostText ?? null,
     version: release.version,
     canApprove: status === 'pending' && viewer.canApprove,
   }
@@ -172,8 +176,19 @@ const change = (before: string | null, after: string | null) =>
 
 const plain = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 
+const content = (r: ReleaseAuthorDto) => JSON.stringify([
+  r.headline, r.bodyHtml, r.payload.dateline, r.payload.contact, r.payload.document, r.media,
+])
+
+/** The release is no longer what this request submitted. */
+const contentChanged = (release: ReleaseAuthorDto, record: Record_) =>
+  content(release) !== content(record.snapshot)
+
 function diffOf(release: ReleaseAuthorDto, record: Record_) {
-  const previous = record.previous
+  const request = [...record.trail].reverse().find(e => e.kind === 'approval_requested')
+  const previous = contentChanged(release, record) && request
+    ? { release: record.snapshot, entry: { ...request, kind: 'pending' as const } }
+    : record.previous
   if (previous === null) return null
   const before = previous.release
   const contact = (['name', 'title', 'phone', 'email'] as const).flatMap(field => {
@@ -220,8 +235,10 @@ function detail(store: ApprovalMockStore, release: ReleaseAuthorDto, record: Rec
       },
       media: release.media,
       version: release.version,
+      letterhead: orgOf(store, release)?.letterhead ?? null,
     },
     diff: diffOf(release, record),
+    contentChanged: contentChanged(release, record),
     audit: record.trail,
   }
 }
@@ -271,7 +288,10 @@ function decide(
     return [200, { ...decision, decision: 'returned', releaseState: 'returned' }]
   }
   if (!viewer.canApprove) {
-    return problem(403, 'You submitted this release, so another approver must approve it.')
+    return problem(403, 'You submitted or wrote this release, so another approver must approve it.')
+  }
+  if (contentChanged(release, record)) {
+    return problem(409, 'This release has changed since it was submitted for approval.')
   }
   record.trail.push(entry('approved', APPROVER, at))
   const when = approval.timing.scheduledScenarioTime
@@ -308,7 +328,7 @@ export function routeApprovalMock(
   const [, releaseId, verb] = segments
   if (releaseId === undefined) {
     if (method !== 'get') return [404, null]
-    if (!viewer.approver) return [200, { pending: [], notices: [] }]
+    if (!viewer.approver) return [200, { pending: [], notices: [], isApprover: false }]
     const pending = store.releases()
       .filter(r => r.state === 'pending_approval')
       .flatMap(release => {
@@ -333,7 +353,7 @@ export function routeApprovalMock(
         }]
         : []
     })
-    return [200, { pending, notices: cancelled.slice(0, 20) }]
+    return [200, { pending, notices: cancelled.slice(0, 20), isApprover: true }]
   }
   const release = store.read(releaseId)
   const record = release && recordOf(release)

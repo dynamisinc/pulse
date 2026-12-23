@@ -576,7 +576,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const postOutcome = lostLine
     ?? (outcome?.pairedPost ? pairedPostText(outcome.pairedPost, outcome.handle) : null)
 
-  const requestedLine = (): string | null => {
+  /** The timing and social post being waited on: the record's after a reload. */
+  const requestedNow = (): { line: string, postText: string | null } | null => {
     const latest = trail.data?.[trail.data.length - 1]
     const recorded = latest?.kind === 'approval_requested' ? latest.timing : null
     const here = requested !== null && requested.releaseId === release?.id ? requested : null
@@ -585,25 +586,42 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       scheduledScenarioTime: here.embargoIso,
     })
     if (timing === null) return null
-    // The server does not tell the author which social post was asked for after a reload.
-    const post = here?.post === undefined
+    // undefined: not known here (two requests differed, and the record has not answered).
+    const asked = recorded === null
+      ? here?.post
+      : recorded.crossPost
+        ? { handle: here?.post?.handle ?? org.pairedHandle, text: recorded.crossPostText }
+        : null
+    const post = asked === undefined
       ? ''
-      : here.post === null
+      : asked === null
         ? '; no social post'
-        : here.post.handle === null
+        : asked.handle === null
           ? '; the social post will be skipped'
-          : `; social post from ${here.post.handle}`
-    return `Requested: ${requestedTimingText(timing, timeZone)}${post}.`
+          : `; social post from ${asked.handle}`
+    return {
+      line: `Requested: ${requestedTimingText(timing, timeZone)}${post}.`,
+      postText: asked?.handle ? asked.text : null,
+    }
   }
 
   let content
   if (waitingForApproval) {
-    const asked = requestedLine()
+    const asked = requestedNow()
     content = (
       <>
         {heading(faHourglassHalf, 'Pending approval')}
         <p className={styles.hint}>It is not public yet. An approver has to release it.</p>
-        {asked === null ? null : <p className={styles.hint} data-testid="requested-line">{asked}</p>}
+        {asked === null
+          ? null
+          : <p className={styles.hint} data-testid="requested-line">{asked.line}</p>}
+        {asked === null || asked.postText === null
+          ? null
+          : (
+            <p className={styles.hint} data-testid="requested-post">
+              {`Social post text: ${asked.postText}`}
+            </p>
+          )}
         <p className={styles.hint}>{CHANGE_NEEDS_APPROVAL_NOTE}</p>
       </>
     )

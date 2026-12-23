@@ -113,8 +113,8 @@ export function AuthorWireRecord({ context }: { readonly context: ComposerSlotCo
           <p className={styles.notice} data-testid="standing-approval">
             {`Approved${standing.by === null ? '' : ` by ${standing.by.displayName}`}, `
               + `${describeTime(standing.scenarioTime, timeZone)}, but not released. The approval `
-              + 'covers the release exactly as it was approved: if anything has changed since, '
-              + 'releasing it asks for approval again.'}
+              + 'covers the release, its timing and its social post exactly as approved: if any '
+              + 'of them has changed, releasing it asks for approval again.'}
           </p>
         )}
       <WireRecord entries={entries} />

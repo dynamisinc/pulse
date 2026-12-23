@@ -292,7 +292,8 @@ describe('approve = one confirm', () => {
   })
 
   it.each([
-    [409, 'This release is no longer waiting for approval.', /already decided/],
+    [409, 'This release is no longer waiting for approval.', /no longer waiting for approval/],
+    [409, 'Row 42 conflict.', /already decided/],
     [
       409,
       'The release was approved, but it could not be published. The author can publish it '
@@ -311,7 +312,11 @@ describe('approve = one confirm', () => {
         + 'the author so they can submit it again.',
       /publishing time cannot be read/,
     ],
-    [403, 'You submitted this release, so another approver must approve it.', /You submitted this release/],
+    [
+      403,
+      'You submitted or wrote this release, so another approver must approve it.',
+      /You submitted or wrote this release/,
+    ],
     [423, '', /paused right now/],
     [429, '', /faster than the wire allows/],
     [404, '', /no longer waiting for you/],
@@ -708,9 +713,95 @@ describe('the wire record (D4-002)', () => {
   })
 })
 
+describe('what will go out (story 06 contract)', () => {
+  const POST = 'Road closed at Dock Road.\nUse Pier Street.'
+
+  it('shows an idle approver "Approvals (0)"', async () => {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) =>
+      url === '/press/approvals'
+        ? { data: { pending: [], notices: [], isApprover: true } } as never
+        : real(url, config))
+    mountAt('/press/compose')
+    expect(await screen.findByRole('link', { name: 'Approvals (0)' })).toBeTruthy()
+  })
+
+  it('shows the exact social post text on the review and in the confirm', async () => {
+    await submit(RETURNED, { crossPost: { text: POST } })
+    mountAt(`/press/approvals/${RETURNED}`)
+    const section = await screen.findByTestId('social-post')
+    expect(section.querySelector('p')?.textContent).toBe(POST)
+    await userEvent.click(await approveButton())
+    expect(dialog().textContent).toContain('Use Pier Street.')
+  })
+
+  it('asks for a re-read when only the social post changes', async () => {
+    const reads = reviewReads()
+    const { client } = review()
+    await approveButton()
+    reads.patch = data => ({
+      ...data,
+      approval: { ...data.approval, crossPost: true, crossPostText: '<b>New words</b>' },
+    })
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    await screen.findByRole('button', { name: 'I have read the changes' })
+    expect(screen.queryByRole('button', { name: 'Approve & release' })).toBeNull()
+    // Rendered as text, never as markup.
+    expect(screen.getByTestId('social-post').querySelector('b')).toBeNull()
+    expect(screen.getByTestId('social-post').textContent).toContain('<b>New words</b>')
+  })
+
+  it('offers only Return when the content changed since it was submitted', async () => {
+    const reads = reviewReads()
+    const { client } = review()
+    await userEvent.click(await approveButton())
+    reads.patch = data => ({
+      ...data,
+      contentChanged: true,
+      diff: {
+        baseline: { approvalId: 'a', outcome: 'pending', scenarioTime: '2026-12-02T09:53:00-06:00' },
+        headline: { before: 'Old', after: 'New' },
+        dateline: null,
+        contact: [],
+        document: null,
+        bodyChanged: false,
+        body: [],
+      },
+    })
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    expect(await screen.findByText(/it can only be returned/)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve & release' })).toBeNull()
+    expect(returnButton()).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Changed since it was submitted' })).toBeTruthy()
+  })
+
+  it('puts the release on the org letterhead, or its name alone', async () => {
+    const reads = reviewReads()
+    const { client } = review()
+    const head = await screen.findByTestId('review-letterhead')
+    const bare = head.textContent ?? ''
+    reads.patch = data => ({
+      ...data,
+      release: {
+        ...data.release,
+        letterhead: { logo: null, address: '14 Quay Street', defaultContact: null },
+      },
+    })
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    await waitFor(() => expect(head.textContent).toContain('14 Quay Street'))
+    reads.patch = data => ({ ...data, release: { ...data.release, letterhead: null } })
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    await waitFor(() => expect(head.textContent).not.toContain('14 Quay Street'))
+    expect(bare.length).toBeGreaterThan(0)
+    expect(head.querySelector('p')?.textContent).toBeTruthy()
+  })
+})
+
 describe('guards fail closed', () => {
   it('rejects out-of-shape bodies', () => {
     expect(isApprovalInbox({ pending: [] })).toBe(false)
+    expect(isApprovalInbox({ pending: [], notices: [] })).toBe(false)
     expect(isApprovalInbox({ pending: [{ approvalId: 'a' }], notices: [] })).toBe(false)
     expect(isApprovalDetail({ approval: null })).toBe(false)
     expect(isAuditTrail([{ id: 'a', kind: 'deleted' }])).toBe(false)

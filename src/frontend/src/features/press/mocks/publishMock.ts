@@ -20,6 +20,13 @@ export interface PublishMockStore {
   write(release: ReleaseAuthorDto): void
 }
 
+/** As the server: the author's text, or the headline when they gave none. */
+function askedPost(value: unknown, headline: string) {
+  if (typeof value !== 'object' || value === null) return { crossPost: false, crossPostText: null }
+  const text = 'text' in value && typeof value.text === 'string' ? value.text.trim() : ''
+  return { crossPost: true, crossPostText: text || headline }
+}
+
 export type PublishMockVerb = 'publish' | 'schedule' | 'unschedule' | 'crosspost-preview'
 
 /** `[status, body, response headers]`. */
@@ -101,7 +108,7 @@ export function routePublishMock(
   if (release.state === 'pending_approval' && verb !== 'unschedule'
     && body.version === release.version) {
     const approvalId = holdForApproval(release, {
-      action: 'publish', scheduledScenarioTime: null, crossPost: false,
+      action: 'publish', scheduledScenarioTime: null, crossPost: false, crossPostText: null,
     })
     return [202, { release, pairedPost: null, approvalId, approversNotified: null }]
   }
@@ -142,7 +149,7 @@ export function routePublishMock(
     const approvalId = holdForApproval(release, {
       action: verb === 'schedule' ? 'schedule' : 'publish',
       scheduledScenarioTime: verb === 'schedule' ? body.scenarioTime as string : null,
-      crossPost: typeof body.crossPost === 'object' && body.crossPost !== null,
+      ...askedPost(body.crossPost, release.headline),
     })
     return answer(202, { ...release, state: 'pending_approval' }, { approvalId })
   }

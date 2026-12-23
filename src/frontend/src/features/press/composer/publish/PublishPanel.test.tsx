@@ -513,10 +513,61 @@ describe('approval-aware', () => {
       .toBe('Requested: release as soon as it is approved; no social post.'))
   })
 
-  it('reads the timing from the record after a reload and claims nothing about the post', async () => {
+  it('reads the timing and post choice from the record after a reload', async () => {
     mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_PENDING_RELEASE_AUTHOR })
     await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
-      .toBe('Requested: release as soon as it is approved.'))
+      .toBe('Requested: release as soon as it is approved; no social post.'))
+    expect(screen.queryByTestId('requested-post')).toBeNull()
+  })
+
+  it('is held again, not refused, when the timing differs from what was approved', async () => {
+    const id = MOCK_PENDING_RELEASE_AUTHOR.id
+    const call = (path: string, body: object) =>
+      api.post(path, body, { adapter: pressMockAdapter })
+    const read = async () => (await api.get<ReleaseAuthorDto>(
+      `/press/releases/${id}`, { adapter: pressMockAdapter },
+    )).data
+    await call(`/press/approvals/${id}/return`, { note: 'Add the time.' })
+    await call(`/press/releases/${id}/schedule`, {
+      confirmed: true, version: (await read()).version,
+      scenarioTime: '2026-12-02T12:00:00-05:00',
+    })
+    await call(`/press/approvals/${id}/approve`, {
+      confirmed: true, version: (await read()).version,
+    })
+    await call(`/press/releases/${id}/unschedule`, {
+      confirmed: true, version: (await read()).version,
+    })
+    mount({ orgs: [MOCK_HARBOR_ORG], initialRelease: await read() })
+    await openConfirm('Submit for approval')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Submit for approval' }))
+    await screen.findByRole('heading', { name: 'Pending approval' })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('states the social post and its text from the record after a reload', async () => {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (!url.endsWith('/audit')) return real(url, config)
+      return {
+        data: [{
+          id: 'a1', kind: 'approval_requested', by: null,
+          scenarioTime: '2026-12-02T09:53:00-06:00', note: null,
+          timing: {
+            action: 'publish', scheduledScenarioTime: null,
+            crossPost: true, crossPostText: 'Shelter open at the armory.',
+          },
+        }],
+      } as never
+    })
+    mount({
+      orgs: [{ ...MOCK_HARBOR_ORG, pairedHandle: '@HarborPointFR' }],
+      initialRelease: MOCK_PENDING_RELEASE_AUTHOR,
+    })
+    await waitFor(() => expect(screen.getByTestId('requested-line').textContent)
+      .toBe('Requested: release as soon as it is approved; social post from @HarborPointFR.'))
+    expect(screen.getByTestId('requested-post').textContent)
+      .toBe('Social post text: Shelter open at the armory.')
   })
 
   it('a 409 saying it is already waiting shows that and the pending panel', async () => {

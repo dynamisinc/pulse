@@ -32,6 +32,7 @@ import {
 } from './approvalContract'
 import {
   CHANGED_SINCE_REVIEW_REASON,
+  CHANGED_SINCE_SUBMITTED,
   DECISIONS_CLOSED,
   IDENTITY_PROBLEM,
   NOTE_REQUIRED_REASON,
@@ -81,7 +82,7 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
   const done = decided?.approvalId === approval.approvalId ? decided : null
   // The request the server said no longer matches what was submitted: it can only be returned.
   const [contentChangedFor, setContentChangedFor] = useState<string | null>(null)
-  const approveOffered = contentChangedFor !== approval.approvalId
+  const approveOffered = !detail.contentChanged && contentChangedFor !== approval.approvalId
   const [problem, setProblem] = useState<string | null>(null)
   const [offerReload, setOfferReload] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -103,7 +104,10 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
     : Array.from(trimmed).length > RETURN_NOTE_MAX ? NOTE_TOO_LONG_REASON : null
 
   // A confirm about a copy that has since changed, or once writes closed, must not stay open.
-  if ((unread || !canWrite) && pending !== null && !sending) setPending(null)
+  if (pending !== null && !sending
+    && (unread || !canWrite || (pending.kind === 'approve' && !approveOffered))) {
+    setPending(null)
+  }
 
   // Say why the controls went, once, as they go.
   const [wasUnread, setWasUnread] = useState(unread)
@@ -134,7 +138,12 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
     if (kind === 'approve') {
       rows.push(
         { label: 'Timing', value: approveTimingText(approval.timing, timeZone, scenarioNow().getTime()) },
-        { label: 'Social post', value: approval.crossPost ? 'As the author asked' : 'No social post' },
+        {
+          label: 'Social post',
+          value: approval.crossPost
+            ? approval.crossPostText ?? 'As the author asked'
+            : 'No social post',
+        },
       )
     } else {
       rows.push({ label: 'Your note', value: trimmed })
@@ -247,6 +256,9 @@ export function ReviewActions({ detail, unread, decided, onDecided }: ReviewActi
             ? <p className={styles.notice}>{CHANGED_SINCE_REVIEW_REASON}</p>
             : (
               <>
+                {detail.contentChanged
+                  ? <p className={styles.notice}>{CHANGED_SINCE_SUBMITTED}</p>
+                  : null}
                 {approveOffered && approval.canApprove
                   ? (
                     <button

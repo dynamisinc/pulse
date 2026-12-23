@@ -78,9 +78,15 @@ export function DraftDiff({ diff, title, caption }: DraftDiffProps) {
   const since = describeTime(baseline.scenarioTime, timeZone)
   return (
     <section className={styles.diff} aria-labelledby={titleId} data-testid="draft-diff">
-      <h2 id={titleId} className={styles.sectionTitle}>{title ?? 'Changes since the last version seen'}</h2>
+      <h2 id={titleId} className={styles.sectionTitle}>
+        {title ?? (baseline.outcome === 'pending'
+          ? 'Changed since it was submitted'
+          : 'Changes since the last version seen')}
+      </h2>
       <p className={styles.hint}>
-        {caption ?? `Compared with the version ${baseline.outcome === 'closed' ? 'sent' : baseline.outcome}, ${since}.`}
+        {caption ?? (baseline.outcome === 'pending'
+          ? `Compared with what was submitted, ${since}.`
+          : `Compared with the version ${baseline.outcome === 'closed' ? 'sent' : baseline.outcome}, ${since}.`)}
       </p>
       {unchanged ? <p className={styles.notice}>Nothing has changed.</p> : null}
       {headline === null ? null : <Change label="Headline" change={headline} />}
