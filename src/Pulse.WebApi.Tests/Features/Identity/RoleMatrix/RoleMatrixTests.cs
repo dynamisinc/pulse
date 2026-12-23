@@ -345,6 +345,9 @@ public sealed class RoleMatrixTests
         // weather-source 05 (#756): the issue-update helper drafts a follow-up; controller-only (story AC "Isolation and auth").
         Probe("POST /api/weather/products/{id:guid}/issue-update", ControllerOnly);
 
+        // weather-source 15 (#766): the scripted-storm sample seed drafts and schedules through the funnel; controller-only.
+        Probe("POST /api/weather/seed-sample-timeline", ControllerOnly);
+
         // channels-foundation 07 (#703): the staff content API's writes are controller-only (story AC "Staff-only").
         Probe("POST /api/content-items", ControllerOnly);
         Probe("PUT /api/content-items/{id:guid}", ControllerOnly);
@@ -419,6 +422,14 @@ public sealed class RoleMatrixTests
         Probe("PUT /api/press/releases/{id:guid}", ParticipantSim);
         Probe("DELETE /api/press/releases/{id:guid}", ParticipantSim);
         Probe("POST /api/press/documents", ParticipantSim);
+
+        // press-room story 05: the publish verbs and the cross-post preview (a read over POST, mapped on the write group).
+        // Same order: the press session filter, then the channel gate (the bare 404); the org grant is the handler's.
+        Probe("POST /api/press/releases/{id:guid}/publish", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/schedule", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/unschedule", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/revise", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/crosspost-preview", ParticipantSim);
 
         return rows;
     }

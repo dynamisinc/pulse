@@ -211,6 +211,11 @@ describe('site guards fail closed', () => {
     expect(isWeatherSummaryDto({ ...s, activeWarningCount: 5 })).toBe(false)
     expect(isWeatherSummaryDto({ ...s, top: { ...s.top, productType: 'emergency' } })).toBe(false)
     expect(isWeatherSummaryDto({ ...s, top: undefined })).toBe(false)
+    // top.state is additive and optional, but never a non-current state.
+    expect(isWeatherSummaryDto({ ...s, top: { ...s.top, state: 'pending' } })).toBe(true)
+    expect(isWeatherSummaryDto({ ...s, top: { ...s.top, state: undefined } })).toBe(true)
+    expect(isWeatherSummaryDto({ ...s, top: { ...s.top, state: 'expired' } })).toBe(false)
+    expect(isWeatherSummaryDto({ ...s, top: { ...s.top, state: 'cancelled' } })).toBe(false)
     expect(isWeatherSummaryDto({ ...s, zone: { slug: 'Bad Slug', name: 'x' } })).toBe(false)
   })
 })

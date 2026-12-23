@@ -85,6 +85,14 @@ public sealed record ReviseOptions
     /// <c>revisions[]</c> entry is added. Defaults to <c>true</c>; there is no fully-invisible option beyond this.
     /// </summary>
     public bool TouchUpdatedStamp { get; init; } = true;
+
+    /// <summary>
+    /// When true, a PARTICIPANT caller may keep (re-send) media already attached to the item even when another human
+    /// uploaded it, exactly as <see cref="DraftUpdateOptions.AcceptAttachedMedia"/> does for a draft (press-room story 05:
+    /// an org-mate revising a published release). A media id NOT already attached must still be the caller's own upload.
+    /// False (the default) applies the own-uploads rule to every id.
+    /// </summary>
+    public bool AcceptAttachedMedia { get; init; }
 }
 
 /// <summary>

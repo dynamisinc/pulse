@@ -1,0 +1,180 @@
+/* features/portal/modules/socialStream/SocialStream.module.css
+ * The Pulse rail on the portal (story 10): Pulse's own light look (D2-006), inside the
+ * portal frame. Never a COBRA or stock-MUI look. No fixed widths (320 px). */
+
+.panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e5e8ea;
+  border-radius: 14px;
+  background: #fff;
+  color: #0e1518;
+  font-family: 'Figtree Variable', 'Figtree', system-ui, sans-serif;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid #e5e8ea;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.mark {
+  color: var(--pulse-ac, #1e3a5f);
+}
+
+.pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid #7b8993;
+  border-radius: 999px;
+  background: #fff;
+  color: #0e1518;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pause:focus-visible,
+.chip:focus-visible {
+  outline: 3px solid var(--pulse-ac, #1e3a5f);
+  outline-offset: 2px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* FIXED FOOTPRINT: every slot is one height, filled or not (NFR-002). */
+.slot {
+  box-sizing: border-box;
+  height: 9rem;
+  overflow: hidden;
+  border-bottom: 1px solid #e5e8ea;
+}
+
+.slot:last-child {
+  border-bottom: none;
+}
+
+.slot article {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+.slot article p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A second class beats `.slot article p` for the note below the card. */
+.slot .attachment {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 16px 0 66px;
+  color: #61707a;
+  font-size: 13px;
+}
+
+.attachmentLabel {
+  overflow: hidden;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fade {
+  animation: excerptFade 200ms ease-in;
+}
+
+@keyframes excerptFade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade {
+    animation: none;
+  }
+}
+
+/* NFR-001: Social's author and "Edited" targets grow to 44 px on touch, without moving
+ * anything (they are overlays / cancelled by negative margin). */
+@media (pointer: coarse) {
+  .slot [data-testid='post-author-target'] {
+    top: -12px;
+    bottom: -12px;
+    min-width: 44px;
+  }
+
+  .slot [data-testid='post-edited'] {
+    min-width: 44px;
+    margin-block: -12px;
+    padding-block: 12px;
+  }
+}
+
+.region:focus-visible {
+  outline: 3px solid var(--pulse-ac, #1e3a5f);
+  outline-offset: -3px;
+}
+
+/* One chip per row: a blanked chip keeps its row, so nothing else moves. */
+.chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  list-style: none;
+}
+
+.chipItem {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 0 14px;
+  border: 1px solid #7b8993;
+  border-radius: 999px;
+  background: #f3f5f6;
+  color: #0e1518;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}

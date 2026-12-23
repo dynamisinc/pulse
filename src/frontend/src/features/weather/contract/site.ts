@@ -110,22 +110,37 @@ export interface WeatherSummaryZoneDto {
 }
 export const WEATHER_SUMMARY_ZONE_KEYS = wireKeys<WeatherSummaryZoneDto>()(['slug', 'name'])
 
-/** The highest-severity active product; `headline` is the stored string verbatim (D4-010). */
+/**
+ * The top in-force product, active or pending: most severe, then active before
+ * pending, then newest (Tom sign-off 2026-12-22). `headline` is the stored
+ * string verbatim (D4-010).
+ */
 export interface WeatherSummaryTopDto {
   readonly headline: string
   readonly permalink: string
   readonly productType: WeatherProductType
+  /**
+   * `pending` = in force, effective later (use the site's pending wording).
+   * Additive (story 10, #761): the server always sends it; absent reads as active.
+   */
+  readonly state?: WeatherSummaryTopState
 }
 export const WEATHER_SUMMARY_TOP_KEYS = wireKeys<WeatherSummaryTopDto>()([
   'headline',
   'permalink',
   'productType',
+  'state',
 ])
+
+/** The states a summary `top` can carry: only in-force products count. */
+export type WeatherSummaryTopState = Extract<WeatherProductState, 'active' | 'pending'>
 
 export interface WeatherSummaryDto {
   readonly zone: WeatherSummaryZoneDto
   readonly conditions: ForecastCurrent | null
+  /** In-force warnings, active OR pending (the wire name keeps "active"). */
   readonly activeWarningCount: number
+  /** In-force products of any type, active OR pending. */
   readonly activeAlertCount: number
   readonly top: WeatherSummaryTopDto | null
 }
@@ -278,6 +293,7 @@ export function isWeatherSummaryDto(value: unknown): value is WeatherSummaryDto 
     !!top &&
     isNonEmptyText(top.headline, 10_000) &&
     isWeatherPermalink(top.permalink) &&
-    isWeatherProductType(top.productType)
+    isWeatherProductType(top.productType) &&
+    (top.state === undefined || top.state === 'active' || top.state === 'pending')
   )
 }

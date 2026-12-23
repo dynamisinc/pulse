@@ -378,16 +378,34 @@ export const WEATHER_SITE_NO_CLOCK_FIXTURE: WeatherSiteDto = {
   ),
 }
 
-/** The default zone's summary: one warning, three alerts (warning, watch, advisory), `top` set. */
+/**
+ * The default zone's summary: one warning; four alerts in effect or pending (warning, watch,
+ * advisory, pending wind advisory); `top` set.
+ */
 export const WEATHER_SUMMARY_FIXTURE: WeatherSummaryDto = {
   zone: { slug: NORTH, name: 'Northern Kestrel County' },
   conditions,
   activeWarningCount: 1,
-  activeAlertCount: 3,
+  activeAlertCount: 4,
   top: {
     headline: WEATHER_SITE_WARNING_PRODUCT.summary.headline,
     permalink: WEATHER_SITE_WARNING_PRODUCT.summary.permalink,
     productType: 'warning',
+    state: 'active',
+  },
+}
+
+/** A pending warning alone: in force, effective later, already on the alert bar (D-03-12). */
+export const WEATHER_SUMMARY_PENDING_FIXTURE: WeatherSummaryDto = {
+  zone: { slug: NORTH, name: 'Northern Kestrel County' },
+  conditions,
+  activeWarningCount: 1,
+  activeAlertCount: 1,
+  top: {
+    headline: 'Tornado Warning for Northern Kestrel County from 10 AM',
+    permalink: link('tornado-warning-3'),
+    productType: 'warning',
+    state: 'pending',
   },
 }
 
