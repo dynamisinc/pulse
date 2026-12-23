@@ -59,7 +59,7 @@ function PortalPage({ portal }: { readonly portal: PortalDto }) {
 
 function PortalHome({ scopeRef }: { readonly scopeRef: RefObject<HTMLElement | null> }) {
   const { data, isError, refetch } = usePortal()
-  usePortalViewTelemetry()
+  usePortalViewTelemetry({ enabled: data !== undefined })
   const view = data !== undefined ? 'ready' : isError ? 'unavailable' : 'loading'
   useFocusOnSettle(scopeRef, view)
 

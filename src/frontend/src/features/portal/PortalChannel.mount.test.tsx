@@ -25,7 +25,7 @@ import { ShellLayout } from '@/features/participant-shell/ShellLayout'
 import { resetPortalViewTelemetry } from './hooks/usePortalViewTelemetry'
 import { PORTAL_CHANNEL_HOME_PATHS } from './layout'
 import { PORTAL_MODULE_SUBSETS, portalForChannels } from './mocks'
-import { FIXTURE_TITLES, registerFixtureModules } from './portalTestModules'
+import { FIXTURE_TITLES, registerFixtureModules } from './layout/testing'
 import './index'
 
 const session = vi.hoisted(() => ({
@@ -360,6 +360,26 @@ describe('focus and title', () => {
 })
 
 describe('portal_view (XC-004, PC-6)', () => {
+  it('counts nothing while loading', async () => {
+    portalAnswer = () => new Promise(() => {})
+    mount('/portal')
+    await screen.findByTestId('portal-loading')
+    expect(views()).toHaveLength(0)
+  })
+
+  it('counts nothing for an unavailable read, then exactly one once a retry shows the page', async () => {
+    portalAnswer = () => Promise.reject(new Error('boom'))
+    const user = userEvent.setup()
+    mount('/portal')
+    const unavailable = await screen.findByTestId('portal-unavailable')
+    expect(views()).toHaveLength(0)
+
+    enable('social', 'portal', 'news')
+    await user.click(within(unavailable).getByRole('button', { name: 'Try again' }))
+    await h1()
+    await waitFor(() => expect(views()).toHaveLength(1))
+  })
+
   it('is emitted once per session, not again on remount or StrictMode', async () => {
     mount('/portal', { strict: true })
     await h1()

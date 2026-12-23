@@ -1,7 +1,10 @@
 /**
  * features/portal/hooks/usePortalViewTelemetry.ts
  * ---------------------------------------------------------------------------
- * PC-6 `portal_view` (exercise-portal story 17, #781; XC-004): ONE per session.
+ * PC-6 `portal_view` (exercise-portal story 17, #781; XC-004): ONE per session,
+ * once the page exists (`enabled`). The skeleton and the unavailable screen are
+ * not a view and do not use up the session's one. A session is counted only when
+ * the event was built, so a failed build is tried again on the next mount.
  * The set of who has been counted lives at module level, so remounting the
  * portal (a channel switch and back, StrictMode's double effect) emits nothing
  * more; a session reset (sign-out, any sign-in) clears it.
@@ -35,15 +38,20 @@ export function resetPortalViewTelemetry(): void {
 
 registerSessionReset(resetPortalViewTelemetry, import.meta.hot)
 
-export function usePortalViewTelemetry(): void {
+export interface PortalViewTelemetryOptions {
+  /** `true` once the participant has the portal page in front of them. */
+  readonly enabled: boolean
+}
+
+export function usePortalViewTelemetry({ enabled }: PortalViewTelemetryOptions): void {
   const { exerciseId, timeZone } = useExerciseContext()
   const { accountId, actingHumanId, isReadOnly } = useSession()
 
   useEffect(() => {
+    if (!enabled) return
     const key = `${exerciseId}|${accountId}`
     if (viewed.has(key)) return
-    viewed.add(key)
-    buildAndEmit({
+    const event = buildAndEmit({
       exerciseId,
       eventType: 'portal_view',
       channel: 'portal',
@@ -55,5 +63,6 @@ export function usePortalViewTelemetry(): void {
       timeZone,
       target: { entityType: 'portal' },
     })
-  }, [exerciseId, timeZone, accountId, actingHumanId, isReadOnly])
+    if (event !== null) viewed.add(key)
+  }, [enabled, exerciseId, timeZone, accountId, actingHumanId, isReadOnly])
 }

@@ -18,7 +18,7 @@ Assembles the portal: registers the `portal` channel with F12's router, fetches 
 - [x] **Chrome and nav (PRT-020/021).** Given the portal, then compliance chrome and the single alert bar frame it (shell-owned, unchanged), the shell strip is the cross-channel nav, and the portal adds no second nav; module "See all →" links appear only for enabled channels; the nav, the module list and the routes agree (an integration test over the enabled-set matrix).
   - `PortalChannel.mount.test.tsx` "one alert bar ... no second nav" and the matrix over all 16 source-channel subsets (nav, module headings, "See all" hrefs, every channel route). Compliance chrome is the shell's and untouched.
 - [x] **Telemetry (XC-004).** Given the portal is mounted, then one `portal_view` is emitted per session per mount (actor incl. the human behind a shared org account, scenario + wall time, channel `portal`); remounts within the session do not re-emit; read-only sessions emit through the existing envelope rules.
-  - `PortalChannel.mount.test.tsx` "portal_view": once under StrictMode and remounts, again after a session reset, read-only as `system` + `sessionId`.
+  - `PortalChannel.mount.test.tsx` "portal_view": once under StrictMode and remounts, again after a session reset, read-only as `system` + `sessionId`; nothing while loading or unavailable, exactly one once a retry shows the page. `hooks/usePortalViewTelemetry.test.tsx`: a failed build does not use up the view.
 - [ ] **Live updates (PRT-006).** Given the page is open, then new content, retractions, alerts and the clock all update the visible modules without refresh (verified by a stream-driven integration test across 09-14); a reconnect converges to the server state.
   - **Partly, by design.** `PortalChannel.live.test.tsx`: publish, retraction, alert (mood, bar, entry count), clock and reconnect reach the open page through a fixture module on the real `useContentList`. The real modules 09-12 are on other branches; "across 09-14" is story 23.
 - [x] **Focus, title, two worlds.** Given a route change into the portal, then focus moves to the `h1` and `document.title` is the masthead name; a static import test asserts no COBRA and no default MUI look anywhere under `features/portal/` outside tests.
@@ -36,14 +36,25 @@ Files: `features/portal/PortalChannel.tsx`, `features/portal/hooks/usePortal.ts*
 03, 06, 07, 13, 14, F08, F12, F15, modules 09-12 (via the registration seam; fixtures otherwise). Can run with 18, 19, 21, 22.
 
 ## Build notes
-- **Files** (`features/portal/`): `index.ts`, `PortalChannel.tsx`, `PortalStates.tsx`, `PortalChannel.module.css`, `hooks/{usePortal, usePortalViewTelemetry, useFocusOnSettle}.ts`; test-only `portalTestModules.tsx`. `App.tsx` gained one line, `import './features/portal'`.
+- **Files** (`features/portal/`): `index.ts`, `PortalChannel.tsx`, `PortalStates.tsx`, `PortalChannel.module.css`, `hooks/{usePortal, usePortalViewTelemetry, useFocusOnSettle}.ts`; test-only `layout/testing/portalFixtureModules.tsx`. `App.tsx` gained one line, `import './features/portal'`.
 - **Registration AC amended:** `themeScope` is the pass-through `PortalThemeScope`, not `PortalSkinScope`. The router renders a theme scope with no props, so a `PortalSkinScope` there would drop the server's `skinOverrides`. The page mounts `PortalSkinScope` itself once it has the DTO. Loading and unavailable use the default portal tokens.
 - **Seam for story 15:** `/portal/resources/*` is not built. It is matched in `PortalChannel` before the not-found and must mount **outside** `PortalSkinScope` (D2-007). Its link goes in `PortalLayout`'s `after` slot when `hasResources`.
 - **Module registrations:** `modules/index.ts` (orchestrator-owned) does not exist on this branch. When it does, `features/portal/index.ts` needs `import './modules'`, or no module reaches the app bundle. Until then the page is masthead only.
-- **Telemetry:** `portal_view` is deduplicated per exercise + account in module memory and cleared by `registerSessionReset`. A full page reload counts again.
+- **Telemetry:** `portal_view` is emitted once the page has its data, and is deduplicated per exercise + account in module memory and cleared by `registerSessionReset`. A full page reload counts again.
 - **Focus:** a channel switch is the router's `useChannelSwitchFocus`; `useFocusOnSettle` moves to the `h1` when data lands and focus is on `body` or on a scope containing the portal (the `/` landing).
 - **Watermark (NFR-008, D2-008):** 17 draws no hero, so it adds no slot. The masthead keeps 06's slot for a `hero`, and the lead hero's chip is story 09's.
 - **Live config:** there is no push for the portal config. `GET /portal` is re-read on every mount; a changed masthead or a newly enabled module appears on the next visit (a disabled channel's module drops live, 07).
+
+## Browser check (mock dev server)
+Temporary edits; revert them all afterwards.
+1. `participant-shell/channelNavConfig.ts`, `MOCK_CHANNEL_NAV_CONFIG`: `enabled: true` for `portal` (and `news`, `press`, `weather` for the full nav).
+2. `core/auth/mockSession.ts` stays `participant`; set `isReadOnly: true` to check read-only.
+3. For modules before 09-12 are registered, add to `features/portal/index.ts` (import the file, not the `testing` index, which pulls in Testing Library):
+   ```ts
+   import { registerFixtureModules } from './layout/testing/portalFixtureModules'
+   registerFixtureModules()
+   ```
+4. `npm --prefix src/frontend run dev`, open `http://localhost:5198/`: it redirects to `/portal`. Check 320 px too.
 
 ## Deviations
 1. **Social "See all" (07's `layout/channelHome.ts`):** was `/`, which is the landing entry and so returned to the portal. Now `/home`, the same path as the shell nav. Found by the enabled-set matrix.
