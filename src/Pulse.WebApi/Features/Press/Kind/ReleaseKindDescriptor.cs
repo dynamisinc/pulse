@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Contracts;
-using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Channels.Enablement;
 using Pulse.WebApi.Features.Press.Authoring;
+using Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>
 /// Press-room story 12 (#748): the evaluator read model routes (staff) and the composer's capture disclosure (participant),

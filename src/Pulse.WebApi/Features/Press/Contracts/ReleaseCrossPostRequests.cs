@@ -1,10 +1,10 @@
-namespace Pulse.WebApi.Features.Press.Evaluation;
+namespace Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>
 /// Whether each release publish in this unit of work asked for a cross-post, as the funnel resolved it (press-room story 12,
 /// #748, cold review W-1). Scoped. <c>ReleaseKindDescriptor.PublishTelemetryPayload</c> notes the funnel's
 /// <c>PublishTelemetryFacts.PairedPostRequested</c> for EVERY release publish (participant or staff, call options or the
-/// persisted ones replayed by the runner), and <see cref="PressReleaseObserver"/> reads it in the same scope after the side
+/// persisted ones replayed by the runner), and <c>PressReleaseObserver</c> (Press.Evaluation) reads it in the same scope after the side
 /// effects ran. A staff publish's <c>content_published</c> payload does not say, so without this a staff publish or
 /// schedule would record no cross-post outcome.
 /// </summary>
