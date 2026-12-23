@@ -41,6 +41,8 @@ export interface AlertsHistoryResult {
   readonly retry: () => void
   /** True while any read of the history is in flight. */
   readonly isReading: boolean
+  /** How many reads have failed, so a repeated failure can be announced again. */
+  readonly errorCount: number
 }
 
 export function useAlertsHistory(): AlertsHistoryResult {
@@ -91,5 +93,6 @@ export function useAlertsHistory(): AlertsHistoryResult {
     loadMore,
     retry,
     isReading: query.isFetching,
+    errorCount: query.errorUpdateCount,
   }
 }

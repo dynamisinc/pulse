@@ -327,3 +327,40 @@ describe('useAlerts — disposed with a frame queued', () => {
     expect(reader.result.current.map(alert => alert.id)).toEqual(['newer'])
   })
 })
+
+describe('useAlerts — disposed while cancelling', () => {
+  it.each([
+    ['a good frame', { alerts: [] }],
+    ['a malformed frame', { nonsense: true }],
+  ])('%s: the cancelled read is read again for the other reader', async (_label, frame) => {
+    const old = wireAlert({ id: 'old' })
+    const newer = wireAlert({ id: 'newer' })
+    mockGet.mockResolvedValue(ok({ alerts: [old] }))
+    const client = makeQueryClient()
+    const bar = renderHook(() => useAlerts(), { wrapper: makeWrapper(client) })
+    const reader = renderHook(() => useActiveAlerts(), { wrapper: makeWrapper(client) })
+    await waitFor(() => expect(reader.result.current).toHaveLength(1))
+
+    let signal: AbortSignal | undefined
+    mockGet.mockClear()
+    mockGet.mockImplementationOnce((_url, config) => {
+      signal = config?.signal as AbortSignal
+      return new Promise(() => {}) as ReturnType<typeof api.get>
+    })
+    mockGet.mockImplementation(
+      () => Promise.resolve(ok({ alerts: [newer] })) as ReturnType<typeof api.get>,
+    )
+    act(() => {
+      void client.refetchQueries({ queryKey: KEY, exact: true })
+    })
+    connection().emit('AlertsChanged', frame)
+    // Unmount between the cancel and the step after it.
+    for (let i = 0; i < 20 && signal?.aborted !== true; i += 1) await Promise.resolve()
+    expect(signal?.aborted).toBe(true)
+    bar.unmount()
+    await flush()
+    await flush()
+
+    expect(reader.result.current.map(alert => alert.id)).toEqual(['newer'])
+  })
+})

@@ -155,10 +155,32 @@ describe('/alerts history and the push', () => {
     await settle()
     expect(reads()).toBe(before + 1)
 
+    const announced = screen.getByRole('alert')
     await act(async () => fail())
     await settle()
+    // A new node, so the same words are announced again.
+    expect(screen.getByRole('alert')).not.toBe(announced)
     expect(retry).toHaveTextContent('Try again')
     expect(retry).toHaveFocus()
+  })
+
+  it('never says none were issued while an empty list is being read again', async () => {
+    history = () => Promise.resolve(page())
+    active = () => Promise.resolve(ok({ alerts: [] }))
+    mount()
+    expect(await screen.findByTestId('pulse-alerts-history-empty')).toBeInTheDocument()
+
+    const reread = held(page(warning))
+    history = () => reread.promise
+    act(() => fake.connection?.emit('AlertsChanged', { alerts: [warning] }))
+    await settle()
+
+    expect(screen.getByTestId('bar')).toHaveTextContent('new')
+    expect(screen.queryByTestId('pulse-alerts-history-empty')).not.toBeInTheDocument()
+    expect(screen.getByTestId('pulse-alerts-history-loading')).toBeInTheDocument()
+    act(() => reread.release())
+    await settle()
+    expect(screen.getByTestId('pulse-alerts-history')).toHaveTextContent(warning.message)
   })
 
   it('shows the error state, not the old list, when the re-read after a push fails', async () => {

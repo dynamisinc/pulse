@@ -108,7 +108,7 @@ const TOUCH_TARGET_STYLES = touchTargetCss(`.${TOUCH_TARGET_CLASS}`)
 
 export function AlertsHistory() {
   const {
-    alerts, isLoading, isError, hasMore, isLoadingMore, loadMore, retry, isReading,
+    alerts, isLoading, isError, hasMore, isLoadingMore, loadMore, retry, isReading, errorCount,
   } = useAlertsHistory()
   const { timeZone } = useExerciseContext()
   const { format } = useScenarioTime(timeZone)
@@ -124,13 +124,20 @@ export function AlertsHistory() {
       <h1 id="pulse-alerts-history-heading" style={headingStyle}>
         Alerts
       </h1>
-      {isLoading ? (
+      {/* An empty list still being read is not "none issued": the bar may be showing one. */}
+      {isLoading || (!isError && isReading && alerts.length === 0) ? (
         <p style={emptyStyle} data-testid="pulse-alerts-history-loading">
           Loading alerts…
         </p>
       ) : isError ? (
         <>
-          <p style={emptyStyle} role="alert" data-testid="pulse-alerts-history-error">
+          {/* Keyed by the failure count: a new failure is a new alert, announced again. */}
+          <p
+            key={errorCount}
+            style={emptyStyle}
+            role="alert"
+            data-testid="pulse-alerts-history-error"
+          >
             Alerts can’t be shown right now.
           </p>
           <button
