@@ -10,10 +10,12 @@
  * newsroom". The body goes through `SanitizedBody` only (NFR-004); an attachment is named,
  * not linked (the version carries no URL).
  *
+ * No live region of its own: a failure is spoken through the page's one region (`onAnnounce`).
+ *
  * World: participant. Scenario time only (COR-053). No COBRA, no MUI.
  */
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faClockRotateLeft, faFilePdf } from '@fortawesome/free-solid-svg-icons'
@@ -31,19 +33,25 @@ import styles from './revise.module.css'
 export const UNNAMED_REVISER = 'the newsroom'
 export const VERSIONS_UNAVAILABLE = 'Earlier versions are not available.'
 export const VERSION_UNAVAILABLE = 'That earlier version is not available.'
+const LIST_FAILED = 'Earlier versions did not load.'
+const VERSION_FAILED = 'That earlier version did not load.'
 
 export interface PreviousVersionsProps {
   readonly releaseId: string
   readonly outletId: string
   /** The public markers: when there are none, there is nothing earlier to show. */
   readonly revisions: readonly ContentRevisionDto[]
+  /** Speaks in the page's polite region. */
+  readonly onAnnounce: (text: string) => void
 }
 
 const isMissing = (error: unknown) => error instanceof PressApiError && error.status === 404
 
 const retry = (count: number, error: unknown) => count < 2 && !isMissing(error)
 
-export function PreviousVersions({ releaseId, outletId, revisions }: PreviousVersionsProps) {
+export function PreviousVersions({
+  releaseId, outletId, revisions, onAnnounce,
+}: PreviousVersionsProps) {
   const membership = useReleaseOrgs()
   const [open, setOpen] = useState(false)
   const panelId = useId()
@@ -66,17 +74,25 @@ export function PreviousVersions({ releaseId, outletId, revisions }: PreviousVer
         <span>Previous versions</span>
       </button>
       {open
-        ? <VersionList id={panelId} releaseId={releaseId} latest={revisions.length} />
+        ? (
+          <VersionList
+            id={panelId}
+            releaseId={releaseId}
+            latest={revisions.length}
+            onAnnounce={onAnnounce}
+          />
+        )
         : null}
     </div>
   )
 }
 
-function VersionList({ id, releaseId, latest }: {
+function VersionList({ id, releaseId, latest, onAnnounce }: {
   readonly id: string
   readonly releaseId: string
   /** How many markers the page shows: a new one re-reads the list. */
   readonly latest: number
+  readonly onAnnounce: (text: string) => void
 }) {
   const { exerciseId } = useExerciseContext()
   const query = useQuery({
@@ -84,13 +100,19 @@ function VersionList({ id, releaseId, latest }: {
     queryFn: ({ signal }) => fetchRelease(releaseId, signal),
     retry,
   })
+  useSpokenFailure(query, VERSIONS_UNAVAILABLE, LIST_FAILED, onAnnounce)
   return (
-    <div id={id}>
+    <div id={id} aria-busy={query.isPending}>
       {query.data !== undefined
         ? (
           <ol className={styles.versions} aria-label="Previous versions of this release">
             {query.data.revisions.map(revision => (
-              <VersionEntry key={revision.number} releaseId={releaseId} revision={revision} />
+              <VersionEntry
+                key={revision.number}
+                releaseId={releaseId}
+                revision={revision}
+                onAnnounce={onAnnounce}
+              />
             ))}
           </ol>
         )
@@ -99,13 +121,26 @@ function VersionList({ id, releaseId, latest }: {
             <Unread
               missing={isMissing(query.error)}
               gone={VERSIONS_UNAVAILABLE}
-              failed="Earlier versions did not load."
+              failed={LIST_FAILED}
               onRetry={() => void query.refetch()}
             />
           )
-          : <p role="status" className={styles.hint}>Opening earlier versions</p>}
+          : <p className={styles.hint}>Opening earlier versions</p>}
     </div>
   )
+}
+
+/** Says a failed read once, each time it fails. */
+function useSpokenFailure(
+  query: { readonly isError: boolean, readonly error: unknown },
+  gone: string,
+  failed: string,
+  onAnnounce: (text: string) => void,
+) {
+  const said = query.isError ? (isMissing(query.error) ? gone : failed) : null
+  useEffect(() => {
+    if (said !== null) onAnnounce(said)
+  }, [said, onAnnounce])
 }
 
 function Unread({ missing, gone, failed, onRetry }: {
@@ -116,7 +151,7 @@ function Unread({ missing, gone, failed, onRetry }: {
 }) {
   return (
     <>
-      <p role="status" className={styles.hint}>{missing ? gone : failed}</p>
+      <p className={styles.hint}>{missing ? gone : failed}</p>
       {missing
         ? null
         : <button type="button" className={styles.secondary} onClick={onRetry}>Try again</button>}
@@ -124,9 +159,10 @@ function Unread({ missing, gone, failed, onRetry }: {
   )
 }
 
-function VersionEntry({ releaseId, revision }: {
+function VersionEntry({ releaseId, revision, onAnnounce }: {
   readonly releaseId: string
   readonly revision: ReleaseRevisionDto
+  readonly onAnnounce: (text: string) => void
 }) {
   const { timeZone } = useExerciseContext()
   const [open, setOpen] = useState(false)
@@ -151,16 +187,24 @@ function VersionEntry({ releaseId, revision }: {
       </button>
       {revision.note === null ? null : <p className={styles.hint}>{revision.note}</p>}
       {open
-        ? <VersionWording id={panelId} releaseId={releaseId} number={revision.number} />
+        ? (
+          <VersionWording
+            id={panelId}
+            releaseId={releaseId}
+            number={revision.number}
+            onAnnounce={onAnnounce}
+          />
+        )
         : null}
     </li>
   )
 }
 
-function VersionWording({ id, releaseId, number }: {
+function VersionWording({ id, releaseId, number, onAnnounce }: {
   readonly id: string
   readonly releaseId: string
   readonly number: number
+  readonly onAnnounce: (text: string) => void
 }) {
   const { exerciseId } = useExerciseContext()
   const query = useQuery({
@@ -170,20 +214,21 @@ function VersionWording({ id, releaseId, number }: {
     staleTime: Infinity,
     retry,
   })
+  useSpokenFailure(query, VERSION_UNAVAILABLE, VERSION_FAILED, onAnnounce)
   const version = query.data
   if (version === undefined) {
     return (
-      <div id={id}>
+      <div id={id} aria-busy={query.isPending}>
         {query.isError
           ? (
             <Unread
               missing={isMissing(query.error)}
               gone={VERSION_UNAVAILABLE}
-              failed="That earlier version did not load."
+              failed={VERSION_FAILED}
               onRetry={() => void query.refetch()}
             />
           )
-          : <p role="status" className={styles.hint}>Opening that version</p>}
+          : <p className={styles.hint}>Opening that version</p>}
       </div>
     )
   }

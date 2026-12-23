@@ -151,7 +151,11 @@ describe('what a conflict lists', () => {
     const phone = screen.getByRole('textbox', { name: 'Contact phone' })
     await userEvent.clear(phone)
     await userEvent.type(phone, '555-0199')
-    await colleagueRevises({ headline: 'First colleague headline' })
+    // A field the author never touches: round 2 must not list it as theirs to re-apply.
+    await colleagueRevises({
+      headline: 'First colleague headline',
+      bodyHtml: html => `${html}<p>Colleague paragraph</p>`,
+    })
     await confirmUpdate()
     await loadTheirs()
     await retype('My second headline')
@@ -167,6 +171,8 @@ describe('what a conflict lists', () => {
     expect(earlier?.textContent).not.toContain('Headline changed')
     expect(latest?.textContent).toContain('My second headline')
     expect(latest?.textContent).not.toContain('Contact phone changed')
+    expect(latest?.textContent).not.toContain('Body changed')
+    expect(latest?.textContent).not.toContain('Colleague paragraph')
   }, 15_000)
 
   it('lists an unsent image and its description when nothing else changed', async () => {
@@ -367,9 +373,9 @@ describe('a publish confirm open at EndEx', () => {
     await userEvent.click(confirmButton())
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(post.mock.calls.filter(c => VERB.test(c[0]))).toEqual([])
-    // Spoken once: a repeat would carry the alternating no-break space.
-    expect(screen.getByTestId('composer-live').textContent).toBe(ENDED_SHEET_TEXT)
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('ended-notice')))
+    // Said once: by focus reaching the note, not by the live region as well.
+    expect(live()).not.toContain(ENDED_SHEET_TEXT)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('note')))
     expect(screen.queryByTestId('publish-problem')).toBeNull()
   })
 

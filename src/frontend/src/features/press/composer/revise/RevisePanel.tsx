@@ -300,11 +300,11 @@ export function RevisePanel(props: RevisePanelProps) {
         ? null
         : (
           <div data-testid="revise-unsent">
-            {listedRounds(unsent, org).map((round, at, rounds) => (
+            {listedRounds(unsent, org).map(round => (
               <ChangeList
                 key={round.round}
                 level={3}
-                title={at === rounds.length - 1
+                title={round.round === unsent.length - 1
                   ? 'Your changes that were not sent'
                   : 'Your earlier changes that were not sent'}
                 caption="Compared with the version you started from. Copy anything you still need."

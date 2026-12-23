@@ -243,15 +243,21 @@ export function ReleaseComposer({
   }, [noticeFocus])
 
   // EndEx disables the panel: a keyboard user inside it is moved to what says why.
-  const focusedAtEnd = useRef(false)
+  const saidByFocus = useRef(false)
   useLayoutEffect(() => {
-    focusedAtEnd.current = ended && panelRef.current?.contains(document.activeElement) === true
-    if (focusedAtEnd.current) endedNoticeRef.current?.focus()
+    if (!ended) {
+      saidByFocus.current = false
+      return
+    }
+    const inPanel = panelRef.current?.contains(document.activeElement) === true
+    // With a confirm open, focus moves (and the words are read) when it closes.
+    saidByFocus.current = inPanel || document.activeElement?.closest('[role="dialog"]') != null
+    if (inPanel) endedNoticeRef.current?.focus()
   }, [ended])
 
-  // Said once: by the focused notice above, else by the page's one activity region.
+  // Said once: by focus (above, or when the confirm closes), else by the page's one region.
   useEffect(() => {
-    if (ended && !focusedAtEnd.current) announce(ENDED_SHEET_TEXT)
+    if (ended && !saidByFocus.current) announce(ENDED_SHEET_TEXT)
   }, [ended, announce])
 
   const announceSave = useCallback((text: string) => {

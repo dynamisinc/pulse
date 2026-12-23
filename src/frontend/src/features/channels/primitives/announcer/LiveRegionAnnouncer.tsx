@@ -37,6 +37,8 @@ export interface LiveRegionAnnouncerProps {
   readonly noun?: { readonly one: string; readonly other: string }
   /** Another source's sentence; spoken each time the string changes. */
   readonly extra?: string
+  /** For a page whose one region has its own name. */
+  readonly testId?: string
 }
 
 const DEFAULT_NOUN = { one: 'story', other: 'stories' } as const
@@ -47,7 +49,7 @@ export const HOLD_MS = 2_000
 type Source = 'extra' | 'arrivals'
 
 export function LiveRegionAnnouncer({
-  arrivals, noun = DEFAULT_NOUN, extra = '',
+  arrivals, noun = DEFAULT_NOUN, extra = '', testId = 'live-region-announcer',
 }: LiveRegionAnnouncerProps) {
   const [message, setMessage] = useState('')
   const baseline = useRef(arrivals)
@@ -113,7 +115,7 @@ export function LiveRegionAnnouncer({
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      data-testid="live-region-announcer"
+      data-testid={testId}
     >
       {message}
     </div>

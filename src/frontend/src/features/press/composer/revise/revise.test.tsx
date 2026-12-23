@@ -9,7 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
+import { HOLD_MS } from '@/features/channels/primitives/announcer/LiveRegionAnnouncer'
+import { DeskSinkContext, type DeskSink } from '../../approval/deskAnnounce'
 import { setExerciseClock } from '@/core/clock'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
@@ -34,8 +36,9 @@ import { PINNED_ISO } from '../sheet/testing/composerTestUtils'
 import { VERSION_UNAVAILABLE, VERSIONS_UNAVAILABLE } from './PreviousVersions'
 import { fieldsFromRelease, toWriteRequest, attachedAltOf } from '../sheet/draftModel'
 import { fetchRelease } from '../../data'
+import { ReleaseOwnerTools } from './ReleaseOwnerTools'
 import { reviseRelease } from './reviseApi'
-import { revisePath } from './revisePath'
+import { RELEASE_UPDATED_STATE, revisePath } from './revisePath'
 import { HELD_TEXT, IN_DOUBT_TEXT, NOTHING_CHANGED_REASON } from './reviseText'
 
 vi.mock('@/core/exerciseContext', () => {
@@ -449,15 +452,6 @@ describe('after EndEx (the shell write gate)', () => {
     expect(row.textContent).toContain(MOCK_RETURNED_RELEASE_AUTHOR.headline)
   })
 
-  it('keeps one activity region on the release page', async () => {
-    mountPress(PUBLISHED.permalink)
-    await screen.findByRole('link', { name: UPDATE_LINK })
-    await waitFor(() => expect(
-      Array.from(document.querySelectorAll('[aria-live="polite"]'))
-        .map(node => node.getAttribute('data-testid')),
-    ).toEqual(['revise-announcer']))
-  })
-
   it('has no returned-row way into the sheet on the desk', async () => {
     const { endExercise } = mountPress('/press/compose')
     const name = `Returned for revision: ${MOCK_RETURNED_RELEASE_AUTHOR.headline}`
@@ -571,7 +565,7 @@ describe('previous versions', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(await screen.findByText(VERSIONS_UNAVAILABLE)).toBeTruthy()
+    expect(await screen.findByText(VERSIONS_UNAVAILABLE, { selector: 'p' })).toBeTruthy()
     expect(screen.queryByTestId('release-version')).toBeNull()
   })
 
@@ -610,6 +604,40 @@ describe('previous versions', () => {
     expect(await seriousAxeViolations(document.body)).toEqual([])
   })
 
+  it('keeps one activity region on the release page, with a version open', async () => {
+    await reviseAndOpenVersions()
+    await userEvent.click(screen.getByRole('button', { name: ENTRY }))
+    await screen.findByTestId('version-wording')
+    const regions = document.querySelectorAll('[aria-live], [role="status"], [role="alert"]')
+    expect(Array.from(regions, node => node.getAttribute('data-testid')))
+      .toEqual(['revise-announcer'])
+  })
+
+  it('holds "Release updated." before a desk sentence may replace it', async () => {
+    const sinks: DeskSink[] = []
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <DeskSinkContext.Provider
+          value={next => { if (typeof next !== 'function' && next !== null) sinks.push(next) }}
+        >
+          <MemoryRouter
+            initialEntries={[{ pathname: PUBLISHED.permalink, state: RELEASE_UPDATED_STATE }]}
+          >
+            <ReleaseOwnerTools item={PUBLISHED} />
+          </MemoryRouter>
+        </DeskSinkContext.Provider>
+      </QueryClientProvider>,
+    )
+    const region = screen.getByTestId('revise-announcer')
+    await waitFor(() => expect(region.textContent).toBe('Release updated.'))
+    act(() => sinks[0]?.announce('1 new release to approve'))
+    expect(region.textContent).toBe('Release updated.')
+    await waitFor(() => expect(region.textContent).toBe('1 new release to approve'), {
+      timeout: HOLD_MS + 2_000,
+    })
+  }, 15_000)
+
   it('shows a version that is a 404 as not available', async () => {
     await reviseAndOpenVersions()
     const real = api.get.bind(api)
@@ -617,9 +645,11 @@ describe('previous versions', () => {
       url.includes('/revisions/') ? Promise.reject(axiosError(404)) : real(url, config)
     ))
     await userEvent.click(screen.getByRole('button', { name: ENTRY }))
-    expect(await screen.findByText(VERSION_UNAVAILABLE)).toBeTruthy()
+    expect(await screen.findByText(VERSION_UNAVAILABLE, { selector: 'p' })).toBeTruthy()
     expect(screen.queryByTestId('version-wording')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    await waitFor(() => expect(screen.getByTestId('revise-announcer').textContent)
+      .toContain(VERSION_UNAVAILABLE), { timeout: HOLD_MS + 2_000 })
   })
 
   it('calls an unnamed reviser "the newsroom" and sanitizes the earlier body', async () => {
@@ -678,7 +708,7 @@ describe('accessibility', () => {
   it('is axe clean on the release page with the versions open', async () => {
     const { container } = mountPress(MOCK_HARBOR_RELEASE_CONTENT.permalink)
     await userEvent.click(await screen.findByRole('button', { name: 'Previous versions' }))
-    await screen.findByText(VERSIONS_UNAVAILABLE)
+    await screen.findByText(VERSIONS_UNAVAILABLE, { selector: 'p' })
     expect(await seriousAxeViolations(container)).toEqual([])
   })
 
