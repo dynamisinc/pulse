@@ -64,10 +64,18 @@ public sealed class ParticipantWriteRouteCoverageTests
         // weather is staff-authored only, D4-011 #9). Deliberately /api/weather/products, not /api/weather.
         "/api/weather/products",
 
+        // Weather story 15: the scripted-storm sample seed (staff filter + controllerOnly); staff authoring, not a participant write.
+        "/api/weather/seed-sample-timeline",
+
         // Staff content authoring (channels-foundation 07, every write controllerOnly) and the portal resources shelf
         // (exercise-portal 04, writes behind the staff filter + PlannerOrController; its GETs are the participant reads).
         "/api/content-items",
         "/api/portal/resources",
+
+        // Portal config (exercise-portal 03): the PUT is behind the staff filter + PlannerOrController, so it is a staff
+        // write; participants only GET /api/portal. Deliberately /api/portal/config, not /api/portal, so a future
+        // participant portal write is still swept.
+        "/api/portal/config",
 
         // Press-room story 06: the approval settings (PressStaffFilter, controller only; a participant session is 403). Only
         // the settings route: approve / return are participant writes and carry the marker. Deliberately /api/press/settings,

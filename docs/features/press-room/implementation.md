@@ -172,3 +172,10 @@ Consolidated and de-duplicated in [`../DECEMBER-RELEASE.md`](../DECEMBER-RELEASE
 | Q-E5-7 | Approver-notification on embargo cancel / approval request: wire-internal inbox badge only (D4-007 #3), or also a platform notification? | Wire-internal only; platform push is the parked "reach beyond the wire" item. |
 | Q-E5-8 | Is a headline-only release (no body, no PDF) publishable? D4-001 says headline is the only required input. | Yes, with a non-blocking composer note. |
 | Q-E5-9 | Can a participant delete a **scheduled** (embargoed) release outright, or must they "cancel embargo" (returns to draft, notifies approvers, audit trace) first? | Cancel first, then delete the draft. |
+
+## Story 06 open items (from story 08)
+
+- **A hold must persist the embargo time and the cross-post.** `ReleasePublishService` answers 202 before either
+  `scenarioTime` or `crossPost` is read, so approving would publish now with no social post. Persist both on the hold and
+  apply them on approval. Story 08's confirm sheet and panel say "Timing and the social post are decided on approval"
+  until then; change that copy when 06 keeps them.

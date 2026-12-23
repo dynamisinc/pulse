@@ -226,6 +226,27 @@ export const CHANGED_FIELD_LABEL: Readonly<Record<ChangedField, string>> = {
   images: 'the images',
 }
 
+/**
+ * Alt text as the server would keep it. APPROXIMATES its `PostSanitizer` (tags stripped,
+ * trimmed); it does not reproduce entity handling.
+ */
+const plainAlt = (alt: string) => alt.replace(/<[^>]*>/g, '').trim()
+
+/**
+ * A different set of images (order is the server's: it lists described ones first), or a
+ * description typed here that they do not hold. A blank alt here is never "typed work".
+ */
+function imagesDiffer(mine: readonly SheetImage[], theirs: readonly SheetImage[]): boolean {
+  const saved = new Map(theirs.map(image => [image.mediaId, plainAlt(image.alt)]))
+  const ids = new Set(mine.map(image => image.mediaId))
+  if (ids.size !== saved.size) return true
+  return mine.some(image => {
+    const theirAlt = saved.get(image.mediaId)
+    const alt = plainAlt(image.alt)
+    return theirAlt === undefined || (alt !== '' && alt !== theirAlt)
+  })
+}
+
 /** The sheet fields where `mine` and the server's `theirs` disagree. */
 export function describeChanges(
   mine: DraftFields,
@@ -239,8 +260,7 @@ export function describeChanges(
   if (mine.dateline.trim() !== other.dateline.trim()) changed.push('dateline')
   if (!sameContact(effectiveContactOrNull(mine, org), effectiveContactOrNull(other, org))) changed.push('contact')
   if ((mine.document?.mediaId ?? null) !== (other.document?.mediaId ?? null)) changed.push('attachment')
-  const ids = (f: DraftFields) => f.images.map(i => i.mediaId).join(',')
-  if (ids(mine) !== ids(other)) changed.push('images')
+  if (imagesDiffer(mine.images, other.images)) changed.push('images')
   return changed
 }
 
