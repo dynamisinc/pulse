@@ -38,8 +38,9 @@ This story is the tests.
 
 ### Frontend safety suites, first round (#751)
 Vitest only, no production code changed. Covers the surfaces on `main`: composer (07/08), wire,
-newsroom and release page (09), console release editor (13). The story stays In Progress: the backend suites,
-the Playwright bench and e2e, and the surfaces from 10, 11 and 14 are not built.
+newsroom and release page (09), console release editor (13) and, for the import gate only, console
+approval settings (14). The story stays In Progress: the backend suites,
+the Playwright bench and e2e, and the surfaces from 10 and 11 are not built.
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 
@@ -58,7 +59,7 @@ the Playwright bench and e2e, and the surfaces from 10, 11 and 14 are not built.
 **Adding a surface.** One entry each:
 - composer state (10 returned banner, 11 revise): `COMPOSER_SURFACES`;
 - page (10 approval inbox / review, 11 previous versions): `READ_SURFACES`;
-- staff screen (10 approval desk, 14 approval settings): `STAFF_PRESS_SURFACES`;
+- staff screen (10 approval desk): `STAFF_PRESS_SURFACES`;
 - a new stylesheet is scanned automatically; add its layout selectors to `LAYOUT_WRAPPING` if it
   lays out a page.
 

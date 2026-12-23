@@ -3,7 +3,7 @@
  * theme, staff styled components or MUI icons; a staff press editor imports no participant skin.
  * Failures name the file. `press.static.test.ts` (story 07) also bans MUI component packages.
  *
- * ADDING A STAFF PRESS SURFACE (story 10 approval desk, 14 settings): one entry in
+ * ADDING A STAFF PRESS SURFACE (story 10 approval desk): one entry in
  * `STAFF_PRESS_SURFACES`. New participant files under `features/press/**` are picked up alone.
  */
 import { describe, expect, it } from 'vitest'
@@ -25,6 +25,16 @@ const STAFF_PRESS_SURFACES: ReadonlyArray<{ name: string, sources: Sources }> = 
     sources: import.meta.glob(
       [
         '/src/features/controller/content/editors/release/**/*.{ts,tsx}',
+        '!/src/features/controller/**/*.test.{ts,tsx}',
+      ],
+      { query: '?raw', import: 'default', eager: true },
+    ) as Sources,
+  },
+  {
+    name: 'console approval settings (story 14)',
+    sources: import.meta.glob(
+      [
+        '/src/features/controller/pressSettings/**/*.{ts,tsx}',
         '!/src/features/controller/**/*.test.{ts,tsx}',
       ],
       { query: '?raw', import: 'default', eager: true },
