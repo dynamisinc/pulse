@@ -13,8 +13,7 @@
  *    Social's (PRT-001).
  *
  * MODULE REGISTRATIONS (orchestrator-owned): `./modules/index.ts` imports each
- * module story's `register.ts`; import it from here (`import './modules'`)
- * when the first one lands.
+ * module story's `register.ts`, and is imported here once, for its side effect.
  *
  * `createElement` rather than JSX keeps this file a plain `index.ts`.
  *
@@ -24,6 +23,7 @@
 import { createElement } from 'react'
 import { registerChannel } from '@/features/channels/routing'
 import { PortalChannel, PortalThemeScope } from './PortalChannel'
+import './modules'
 
 registerChannel({
   id: 'portal',

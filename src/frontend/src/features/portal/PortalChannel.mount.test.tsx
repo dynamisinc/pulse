@@ -28,6 +28,10 @@ import { PORTAL_MODULE_SUBSETS, portalForChannels } from './mocks'
 import { FIXTURE_TITLES, registerFixtureModules } from './layout/testing'
 import './index'
 
+// The real module registrations (`./modules`, orchestrator-owned) are left out: this suite drives
+// the mount with fixture modules registered below. `modules/registrations.test.ts` covers the wiring.
+vi.mock('./modules', () => ({}))
+
 const session = vi.hoisted(() => ({
   current: { accountId: 'acct-17', actingHumanId: 'human-17', isReadOnly: false },
 }))
