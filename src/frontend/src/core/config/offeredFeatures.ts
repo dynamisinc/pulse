@@ -12,9 +12,9 @@
  *    tab or Press label. Participants were already kept out of a switched-off channel by the
  *    server and the participant router.
  *  - Weather: offered (its stories have landed), so it is not listed below.
- *  - Scheduled publish: hidden until the scheduled-publish runner (#701 / PR #817) merges, because
- *    without it a scheduled item never goes live. Unschedule stays, so anything already scheduled
- *    can be undone.
+ *  - Scheduled publish: offered since the scheduled-publish runner (#701 / PR #817) merged, so it
+ *    has no switch below that hides it. An item publishes when a live exercise's scenario clock
+ *    reaches its scheduled time.
  *
  * Callers ask through the two functions, never the constants, so a later server-driven flag
  * system can replace the inside of this file without touching a page. Tests that need a switch in
@@ -26,7 +26,7 @@
 const HIDDEN_CHANNELS: readonly string[] = ['portal', 'press']
 
 /** Whether staff may schedule content to publish at a scenario time. */
-const SCHEDULED_PUBLISH_OFFERED = false
+const SCHEDULED_PUBLISH_OFFERED = true
 
 /**
  * Whether the staff UI offers `channelId` (its settings checkbox, its content kinds, its evaluator
