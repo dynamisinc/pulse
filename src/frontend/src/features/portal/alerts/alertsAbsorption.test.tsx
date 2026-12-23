@@ -85,9 +85,9 @@ beforeEach(() => {
 
 afterEach(() => resetExerciseClock())
 
-function mount() {
+function mount(client = makeQueryClient()) {
   return render(
-    <QueryClientProvider client={makeQueryClient()}>
+    <QueryClientProvider client={client}>
       <ShellContextProvider value={{ variant: 'full', scenarioNow: new Date(NOW) }}>
         <MemoryRouter initialEntries={['/portal']}>
           <AlertBar />
@@ -145,6 +145,19 @@ describe('AlertsEntry (story 14)', () => {
     expect(entry()).toHaveAccessibleName('Alerts')
     expect(entry().textContent).toBe('Alerts')
     expect(state()).toBe('normal')
+  })
+
+  it('a cold load with nothing active settles to "Alerts" and normal', async () => {
+    serverActive = []
+    const client = makeQueryClient()
+    mount(client)
+    await waitFor(() => expect(
+      client.getQueryCache().findAll().map(query => query.state.data),
+    ).toContainEqual([]))
+
+    expect(entry().textContent).toBe('Alerts')
+    expect(state()).toBe('normal')
+    expect(bar().getAttribute('data-alert-treatment')).toBe('none')
   })
 
   it('a late joiner sees the bar, the count and the history path', async () => {
