@@ -15,18 +15,22 @@ using Pulse.WebApi.Features.Press.Kind;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Decision.</b> A release already pending is held again on the SAME approval (nothing written; the first confirm's timing
-/// and cross-post stand). A release whose approval still stands (latest row <c>approved</c>, content unchanged) passes. An org
-/// that does not require approval passes. Otherwise the release is held: ONE <c>approval_requested</c> row (the routing snapshot,
-/// the author's intent, the content snapshot for the next diff) and ONE <c>press_approval_requested</c> event, in one save.
+/// <b>Decision.</b> An org that does not require approval passes; an open request of such an org has lapsed and does not hold
+/// (Gate-1 W-1). A release already pending is held again on the SAME approval (nothing written; the first confirm's timing and
+/// cross-post stand). A release whose approval still covers this publish passes: latest row <c>approved</c>, content unchanged,
+/// AND the same intent (action, embargo instant, cross-post decision and its exact text; cold review CR-2). Otherwise the release
+/// is held: ONE <c>approval_requested</c> row (the routing snapshot, the author's intent, the content snapshot for the next diff)
+/// and ONE <c>press_approval_requested</c> event, in one save.
 /// </para>
 /// <para>
 /// <b>A hold never changes the release</b>: no funnel call, no <c>Version</c> bump (story 08 reads <c>pending_approval</c> at
 /// the version it sent as its own submission). The approvers' notice is the inbox itself (D4-007 #3, wire-internal).
 /// </para>
 /// <para>
-/// <b>Concurrency.</b> Two confirms racing to hold the same release collide on the trail's unique
-/// <c>(ExerciseId, ContentItemId, Sequence)</c>: the loser re-reads and is held on the winner's approval.
+/// <b>Concurrency (cold review CR-1).</b> The request's slot comes from the same trail read the decision was made on, so two
+/// confirms racing to hold the same release compute the same slot and collide on the unique
+/// <c>(ExerciseId, ContentItemId, Sequence)</c> index (a pre-save check catches a slot already taken). The loser re-evaluates
+/// once, so it is held on the winner's approval.
 /// </para>
 /// </remarks>
 public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
@@ -91,21 +95,15 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
             throw new InvalidOperationException("The release approval gate was asked about a release outside the resolved scope.");
         }
 
-        var latest = await _trail.LatestAsync(release.Id, cancellationToken);
-        if (latest is { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } pending })
-        {
-            return ReleaseApprovalDecision.Hold(pending);
-        }
+        return await DecideAsync(release, humanId, intent, retryOnLostRace: true, cancellationToken);
+    }
 
-        if (latest is { Kind: PressApprovalVocabulary.KindApproved, Fingerprint: { } approved }
-            && string.Equals(approved, await ReleaseContentSnapshot.FingerprintAsync(_db, release, cancellationToken), StringComparison.Ordinal))
-        {
-            return ReleaseApprovalDecision.Pass;
-        }
-
+    private async Task<ReleaseApprovalDecision> DecideAsync(
+        ContentItem release, string humanId, ReleaseApprovalIntent intent, bool retryOnLostRace, CancellationToken cancellationToken)
+    {
         var org = ReleasePayloadReader.TryParseObject(release.PayloadJson) is { } payload
-            && ReleasePayloadReader.Read(payload, fromStore: true, []) is { } read
-                ? read.OrgPersonaId
+            && ReleasePayloadReader.Read(payload, fromStore: true, []) is { } readPayload
+                ? readPayload.OrgPersonaId
                 : (Guid?)null;
         if (org is null)
         {
@@ -115,6 +113,22 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
 
         var (required, routing) = await _settings.EffectiveAsync(org.Value, cancellationToken);
         if (!required)
+        {
+            // Not required (any open request of this org has lapsed: Gate-1 W-1).
+            return ReleaseApprovalDecision.Pass;
+        }
+
+        // ONE read decides, and the slot a new request takes comes from it (CR-1).
+        var trail = await _trail.ReadTrailAsync(release.Id, cancellationToken);
+        var latest = trail.Latest;
+        if (latest is { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } pending })
+        {
+            return ReleaseApprovalDecision.Hold(pending);
+        }
+
+        if (latest is { Kind: PressApprovalVocabulary.KindApproved, Fingerprint: { } approved }
+            && string.Equals(approved, await ReleaseContentSnapshot.FingerprintAsync(_db, release, cancellationToken), StringComparison.Ordinal)
+            && await CoversAsync(latest, release, intent, cancellationToken))
         {
             return ReleaseApprovalDecision.Pass;
         }
@@ -126,15 +140,40 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
             LogHeldWithoutRoute(release.Id, org.Value);
         }
 
-        return await RequestAsync(release, org.Value, humanId, intent, routing, cancellationToken);
+        var held = await RequestAsync(release, org.Value, humanId, intent, routing, trail.NextSequence, cancellationToken);
+        if (held is not null)
+        {
+            return held;
+        }
+
+        // Lost the slot to a concurrent write: decide once more on the trail as it is now (normally: held on the winner's).
+        return retryOnLostRace
+            ? await DecideAsync(release, humanId, intent, retryOnLostRace: false, cancellationToken)
+            : throw new InvalidOperationException($"The approval request for release {release.Id} lost two races in a row.");
     }
 
-    private async Task<ReleaseApprovalDecision> RequestAsync(
+    /// <summary>Whether the approved row's intent covers this publish or schedule exactly (CR-2).</summary>
+    private async Task<bool> CoversAsync(PressReleaseEvent approved, ContentItem release, ReleaseApprovalIntent intent, CancellationToken cancellationToken)
+    {
+        var terms = ReleaseIntentTerms.FromStored(PressApprovalJson.Read<StoredIntent>(approved.IntentJson), release.Headline);
+        var requested = ReleaseIntentTerms.FromRequest(intent, release.Headline);
+        if (terms is null || requested is null)
+        {
+            return false;
+        }
+
+        var now = terms.Embargo is null ? DateTimeOffset.MinValue : (await _clock.NowAsync(release.ExerciseId, cancellationToken)).ScenarioTime;
+        return ReleaseIntentTerms.Covers(terms, requested, now);
+    }
+
+    /// <summary>Writes the request at <paramref name="sequence"/>; null when another write took that slot first (nothing kept).</summary>
+    private async Task<ReleaseApprovalDecision?> RequestAsync(
         ContentItem release,
         Guid org,
         string humanId,
         ReleaseApprovalIntent intent,
         PressApprovalRouting? routing,
+        int sequence,
         CancellationToken cancellationToken)
     {
         var time = await _clock.NowAsync(release.ExerciseId, cancellationToken);
@@ -146,7 +185,7 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
             ExerciseId = release.ExerciseId,
             ContentItemId = release.Id,
             ApprovalId = approvalId,
-            Sequence = await _trail.NextSequenceAsync(release.Id, cancellationToken),
+            Sequence = sequence,
             Kind = PressApprovalVocabulary.KindApprovalRequested,
             OrgPersonaId = org,
             ActingHumanId = humanId,
@@ -173,6 +212,11 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
             new PressApprovalFacts(approvalId, LatencySec: 0),
             caller,
             time);
+        if (await _trail.SlotTakenAsync(release.Id, sequence, cancellationToken))
+        {
+            return null;
+        }
+
         _db.PressReleaseEvents.Add(row);
         _db.TelemetryEvents.Add(telemetry);
 
@@ -182,15 +226,9 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
         }
         catch (DbUpdateException ex) when (PressApprovalJson.IsUniqueViolation(ex))
         {
-            // A racing confirm took the position first: drop ours, and wait on theirs when it is a pending request.
+            // A racing write took the slot first: drop ours; the caller decides again on the trail as it is now.
             DetachStaged(row, telemetry);
-            var winner = await _trail.LatestAsync(release.Id, cancellationToken);
-            if (winner is { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } theirs })
-            {
-                return ReleaseApprovalDecision.Hold(theirs);
-            }
-
-            throw;
+            return null;
         }
 
         return ReleaseApprovalDecision.Hold(approvalId);

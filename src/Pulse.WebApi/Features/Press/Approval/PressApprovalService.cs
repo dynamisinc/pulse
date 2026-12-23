@@ -1,6 +1,8 @@
 namespace Pulse.WebApi.Features.Press.Approval;
 
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
@@ -10,6 +12,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
+using Pulse.WebApi.Features.Press.Outlets;
 using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
@@ -80,14 +83,15 @@ public sealed partial class PressApprovalService
         "This request's publishing time cannot be read, so it cannot be approved. Return it to the author so they can submit it again.";
 
     /// <summary>The 403 when the submitter tries to approve their own release.</summary>
-    public const string SelfApprovalMessage = "You submitted this release, so another approver must approve it.";
+    public const string SelfApprovalMessage = "You submitted or wrote this release, so another approver must approve it.";
 
     /// <summary>
     /// Prefixes the funnel's reasons when the approval committed but the publish was refused, and the approval still covers the
     /// release as it is now (still a draft, content unchanged, no later trail row).
     /// </summary>
     public const string PublishRefusedMessage =
-        "The release was approved, but it could not be published. The author can publish it without a new approval:";
+        "The release was approved, but it could not be published. The author can publish it without a new approval by " +
+        "confirming the same timing and cross-post:";
 
     /// <summary>
     /// Prefixes the funnel's reasons when the approval committed but the publish was refused and the approval no longer covers
@@ -171,11 +175,31 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Ok(new PressApprovalInboxDto());
         }
 
-        // Open requests: a release's latest row is its request.
+        // Open requests: a release's latest row is its request. Only the columns the inbox reads (never the content snapshot).
         var requests = await _db.PressReleaseEvents
             .AsNoTracking()
             .Where(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested
                 && e.Sequence == _db.PressReleaseEvents.Where(x => x.ContentItemId == e.ContentItemId).Max(x => x.Sequence))
+            .Select(e => new PressReleaseEvent
+            {
+                Id = e.Id,
+                ExerciseId = e.ExerciseId,
+                ContentItemId = e.ContentItemId,
+                ApprovalId = e.ApprovalId,
+                Sequence = e.Sequence,
+                Kind = e.Kind,
+                OrgPersonaId = e.OrgPersonaId,
+                ActingHumanId = e.ActingHumanId,
+                ActorKind = e.ActorKind,
+                ScenarioTime = e.ScenarioTime,
+                WallClock = e.WallClock,
+                RequestedScenarioTime = e.RequestedScenarioTime,
+                RequestedWallClock = e.RequestedWallClock,
+                RequestedByHumanId = e.RequestedByHumanId,
+                ReleaseVersion = e.ReleaseVersion,
+                IntentJson = e.IntentJson,
+                RoutingJson = e.RoutingJson,
+            })
             .ToListAsync(cancellationToken);
         var routed = requests
             .Select(r => (Request: r, Routing: PressApprovalJson.Read<PressApprovalRouting>(r.RoutingJson)))
@@ -223,7 +247,7 @@ public sealed partial class PressApprovalService
         foreach (var (request, routing) in open)
         {
             var item = drafts[request.ContentItemId];
-            var canApprove = await CanApproveAsync(identity, routing, request, PressApprovalVocabulary.StatusPending, item, cancellationToken);
+            var canApprove = await CanApproveAsync(identity, routing, request, PressApprovalVocabulary.StatusPending, item, trail: null, cancellationToken);
             pending.Add(Summary(request, item, PressApprovalVocabulary.StatusPending, orgNames, names, canApprove));
         }
 
@@ -239,7 +263,9 @@ public sealed partial class PressApprovalService
             ScenarioTime = PressApprovalJson.Iso(c.ScenarioTime),
         }).ToList();
 
-        return PressApprovalResult.Ok(new PressApprovalInboxDto { Pending = pending, Notices = notices });
+        var isApprover = routed.Count > 0
+            || (await _settings.RoutesInEffectAsync(cancellationToken)).Any(route => identity.Qualifies(route));
+        return PressApprovalResult.Ok(new PressApprovalInboxDto { Pending = pending, Notices = notices, IsApprover = isApprover });
     }
 
     /// <summary><c>GET /api/press/approvals/{releaseId}</c>: the release under review, its draft diff and its audit trail.</summary>
@@ -260,12 +286,12 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDetailDto>(PressApprovalOutcome.NotFound);
         }
 
-        var (request, routing, identity, item, trail) = routed;
+        var (request, routing, identity, item, trail, _) = routed;
         var status = StatusOf(request, trail);
         var names = await PressHumanNames.ResolveAsync(
             _db, trail.Select(e => e.ActingHumanId).Append(Requester(request)), cancellationToken);
         var orgNames = await OrgNamesAsync([item], cancellationToken);
-        var canApprove = await CanApproveAsync(identity, routing, request, status, item, cancellationToken);
+        var canApprove = await CanApproveAsync(identity, routing, request, status, item, trail, cancellationToken);
         var payload = ReleasePayloadReader.TryParseObject(item.PayloadJson) is { } json
             ? ReleasePayloadReader.Read(json, fromStore: true, [])
             : null;
@@ -277,6 +303,10 @@ public sealed partial class PressApprovalService
 
         var staff = await _projector.ToStaffAsync(item, cancellationToken);
         var approval = await _trail.ReadAsync([item.Id], cancellationToken);
+        var current = await ReleaseContentSnapshot.BuildAsync(_db, item, cancellationToken);
+        var contentChanged = request.SnapshotJson is null
+            || !string.Equals(
+                ReleaseContentSnapshot.Fingerprint(current), ReleaseContentSnapshot.Fingerprint(request.SnapshotJson), StringComparison.Ordinal);
         return PressApprovalResult.Ok(new PressApprovalDetailDto
         {
             Approval = Summary(request, item, status, orgNames, names, canApprove),
@@ -299,8 +329,10 @@ public sealed partial class PressApprovalService
                 },
                 Media = staff.Media,
                 Version = item.Version,
+                Letterhead = await LetterheadAsync(payload.OrgOutletId, cancellationToken),
             },
-            Diff = await DiffAsync(request, trail, item, cancellationToken),
+            Diff = Diff(request, trail, current, contentChanged),
+            ContentChanged = contentChanged,
             Audit = trail.Select(e => AuditEntry(e, names)).ToList(),
         });
     }
@@ -344,8 +376,8 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
         }
 
-        var (pending, routing, identity, item, _) = routed;
-        if (string.Equals(Requester(pending), humanId, StringComparison.Ordinal) && !await SelfApprovalAllowedAsync(routing, humanId, cancellationToken))
+        var (pending, routing, identity, item, trail, _) = routed;
+        if (await IsOwnAsync(humanId, pending, item, trail, cancellationToken) && !await SelfApprovalAllowedAsync(routing, humanId, cancellationToken))
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Forbidden, SelfApprovalMessage);
         }
@@ -370,9 +402,13 @@ public sealed partial class PressApprovalService
 
         var time = await _clock.NowAsync(exerciseId, cancellationToken);
         var row = DecisionRow(pending, item, PressApprovalVocabulary.KindApproved, humanId, identity, time);
-        row.Sequence = await _trail.NextSequenceAsync(item.Id, cancellationToken);
+        row.Sequence = routed.NextSequence;
         row.SnapshotJson = snapshot;
         row.Fingerprint = fingerprint;
+
+        // CR-2: the approval covers the author's intent too (timing, cross-post and its text); a publish that rides it must
+        // match it exactly.
+        row.IntentJson = pending.IntentJson;
         var facts = new PressApprovalFacts(pending.Id, LatencySeconds(pending, time), ApproverHumanId: humanId);
         if (!await CommitDecisionAsync(row, ChannelTelemetryEventTypes.PressApprovalApproved, facts, humanId, time, cancellationToken))
         {
@@ -444,10 +480,10 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
         }
 
-        var (pending, _, identity, item, _) = routed;
+        var (pending, _, identity, item, _, _) = routed;
         var time = await _clock.NowAsync(exerciseId, cancellationToken);
         var row = DecisionRow(pending, item, PressApprovalVocabulary.KindReturned, humanId, identity, time);
-        row.Sequence = await _trail.NextSequenceAsync(item.Id, cancellationToken);
+        row.Sequence = routed.NextSequence;
         row.Note = note;
         var facts = new PressApprovalFacts(pending.Id, LatencySeconds(pending, time), ApproverHumanId: humanId, NoteLength: noteLength);
         if (!await CommitDecisionAsync(row, ChannelTelemetryEventTypes.PressApprovalReturned, facts, humanId, time, cancellationToken))
@@ -554,7 +590,7 @@ public sealed partial class PressApprovalService
                 RequestedByHumanId = e.RequestedByHumanId,
                 ReleaseVersion = e.ReleaseVersion,
                 Note = e.Note,
-                Timing = intent is null ? null : Timing(intent),
+                Timing = intent is null ? null : Timing(intent, SnapshotHeadline(e.SnapshotJson)),
                 CrossPost = intent?.CrossPost,
                 Routing = PressApprovalJson.Read<PressApprovalRouting>(e.RoutingJson)?.ToDto(),
             };
@@ -578,13 +614,45 @@ public sealed partial class PressApprovalService
     private static PressPersonRefDto? Person(IReadOnlyDictionary<string, string> names, string? humanId) =>
         humanId is not null && names.TryGetValue(humanId, out var name) ? new PressPersonRefDto { DisplayName = name } : null;
 
-    private static PressApprovalTimingDto Timing(StoredIntent? intent) => new()
+    /// <summary>
+    /// The requested timing and cross-post. <paramref name="headline"/> is the headline the cross-post falls back to (the
+    /// release's at the request), so <c>crossPostText</c> is exactly what would be posted.
+    /// </summary>
+    private static PressApprovalTimingDto Timing(StoredIntent? intent, string? headline) => new()
     {
         Action = intent?.Action == ReleaseApprovalIntent.ActionSchedule ? ReleaseApprovalIntent.ActionSchedule : ReleaseApprovalIntent.ActionPublish,
         ScheduledScenarioTime = intent?.Action == ReleaseApprovalIntent.ActionSchedule
             ? TryParseInstant(intent.ScenarioTime, out var at) ? PressApprovalJson.Iso(at) : intent.ScenarioTime
             : null,
+        CrossPost = intent?.CrossPost ?? false,
+        CrossPostText = CrossPostTextOf(intent, headline),
     };
+
+    /// <summary>The exact cross-post text of <paramref name="intent"/> (its text, or the headline fallback), or null when none.</summary>
+    private static string? CrossPostTextOf(StoredIntent? intent, string? headline) =>
+        intent is { CrossPost: true }
+            ? headline is null
+                ? (string.IsNullOrWhiteSpace(intent.CrossPostText) ? null : intent.CrossPostText.Trim())
+                : ReleaseIntentTerms.EffectiveText(intent.CrossPostText, headline)
+            : null;
+
+    /// <summary>The headline of a stored content snapshot, or null when there is none.</summary>
+    private static string? SnapshotHeadline(string? snapshotJson)
+    {
+        if (string.IsNullOrWhiteSpace(snapshotJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonNode.Parse(snapshotJson)?["headline"]?.GetValue<string>();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Reads a request's stored intent into what approve applies: the embargo (a schedule's time) and the cross-post. False
@@ -609,6 +677,10 @@ public sealed partial class PressApprovalService
         crossPost = intent.CrossPost ? new ReleaseCrossPostRequest { Text = intent.CrossPostText } : null;
         return true;
     }
+
+    /// <summary>A row the participant world shows as an actor-less <c>closed</c>: a staff bypass or a lapse.</summary>
+    private static bool IsStaffClosure(PressReleaseEvent e) =>
+        e.Kind is PressApprovalVocabulary.KindBypassed or PressApprovalVocabulary.KindClosed;
 
     /// <summary>The participant-facing approval status: a staff bypass reads <c>closed</c> (Gate-1 S-3).</summary>
     private static string ParticipantStatus(string status) =>
@@ -644,8 +716,9 @@ public sealed partial class PressApprovalService
             Status = ParticipantStatus(status),
             RequestedBy = Person(names, Requester(request)),
             RequestedScenarioTime = PressApprovalJson.Iso(request.RequestedScenarioTime ?? request.ScenarioTime),
-            Timing = Timing(intent),
+            Timing = Timing(intent, item.Headline),
             CrossPost = intent?.CrossPost ?? false,
+            CrossPostText = CrossPostTextOf(intent, item.Headline),
             Version = item.Version,
             CanApprove = canApprove,
         };
@@ -658,11 +731,13 @@ public sealed partial class PressApprovalService
     private static PressReleaseAuditEntryDto AuditEntry(PressReleaseEvent e, IReadOnlyDictionary<string, string> names) => new()
     {
         Id = e.Id.ToString(),
-        Kind = e.Kind == PressApprovalVocabulary.KindBypassed ? PressApprovalVocabulary.AuditKindClosed : e.Kind,
-        By = e.Kind == PressApprovalVocabulary.KindBypassed ? null : Person(names, e.ActingHumanId),
+        Kind = IsStaffClosure(e) ? PressApprovalVocabulary.AuditKindClosed : e.Kind,
+        By = IsStaffClosure(e) ? null : Person(names, e.ActingHumanId),
         ScenarioTime = PressApprovalJson.Iso(e.ScenarioTime),
         Note = e.Kind == PressApprovalVocabulary.KindReturned ? e.Note : null,
-        Timing = e.Kind == PressApprovalVocabulary.KindApprovalRequested ? Timing(PressApprovalJson.Read<StoredIntent>(e.IntentJson)) : null,
+        Timing = e.Kind == PressApprovalVocabulary.KindApprovalRequested
+            ? Timing(PressApprovalJson.Read<StoredIntent>(e.IntentJson), SnapshotHeadline(e.SnapshotJson))
+            : null,
     };
 
     private static PressReleaseEvent DecisionRow(
@@ -706,7 +781,8 @@ public sealed partial class PressApprovalService
             return null;
         }
 
-        var trail = await _trail.TrailAsync(releaseId, cancellationToken);
+        var read = await _trail.ReadTrailAsync(releaseId, cancellationToken);
+        var trail = read.Live;
         var request = trail.LastOrDefault(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested);
         var routing = PressApprovalJson.Read<PressApprovalRouting>(request?.RoutingJson);
         if (request is null || routing is null)
@@ -723,7 +799,7 @@ public sealed partial class PressApprovalService
         var item = await _db.ContentItems
             .AsNoTracking()
             .FirstOrDefaultAsync(i => i.Id == releaseId && i.Kind == ChannelVocabulary.KindRelease, cancellationToken);
-        return item is null ? null : new RoutedRequest(request, routing, identity, item, trail);
+        return item is null ? null : new RoutedRequest(request, routing, identity, item, trail, read.NextSequence);
     }
 
     private async Task<bool> CanApproveAsync(
@@ -732,12 +808,41 @@ public sealed partial class PressApprovalService
         PressReleaseEvent request,
         string status,
         ContentItem item,
+        IReadOnlyList<PressReleaseEvent>? trail,
         CancellationToken cancellationToken) =>
         status == PressApprovalVocabulary.StatusPending
         && string.Equals(item.Status, ChannelVocabulary.StatusDraft, StringComparison.Ordinal)
         && identity.Qualifies(routing)
-        && (!string.Equals(Requester(request), identity.HumanId, StringComparison.Ordinal)
+        && (!await IsOwnAsync(identity.HumanId, request, item, trail ?? await _trail.TrailAsync(item.Id, cancellationToken), cancellationToken)
             || await SelfApprovalAllowedAsync(routing, identity.HumanId, cancellationToken));
+
+    /// <summary>
+    /// Whether the release is <paramref name="humanId"/>'s own for the self-approval rule (cold review W-2): they submitted
+    /// this request, OR they wrote any revision since the previous approval or request (the release's creation counts as
+    /// writing when there was none). "Own" means submitted or written.
+    /// </summary>
+    private async Task<bool> IsOwnAsync(
+        string humanId, PressReleaseEvent request, ContentItem item, IReadOnlyList<PressReleaseEvent> trail, CancellationToken cancellationToken)
+    {
+        if (string.Equals(Requester(request), humanId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var boundary = trail.LastOrDefault(e => e.Sequence < request.Sequence
+            && e.Kind is PressApprovalVocabulary.KindApproved or PressApprovalVocabulary.KindApprovalRequested);
+        if (boundary is null && string.Equals(item.ActingHumanId, humanId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var since = boundary?.WallClock;
+        return await _db.ContentItemRevisions
+            .AsNoTracking()
+            .AnyAsync(
+                r => r.ContentItemId == item.Id && r.ActingHumanId == humanId && (since == null || r.WallClock > since),
+                cancellationToken);
+    }
 
     /// <summary>Self-approval: only with the routing's flag on AND when the submitter is the ONLY routed approver.</summary>
     private async Task<bool> SelfApprovalAllowedAsync(PressApprovalRouting? routing, string humanId, CancellationToken cancellationToken)
@@ -791,29 +896,52 @@ public sealed partial class PressApprovalService
     }
 
     /// <summary>
-    /// The draft diff: the release now against the content of the most recent EARLIER request (what an approver last saw);
-    /// null on the first approval.
+    /// The draft diff of <paramref name="current"/>. When the content changed since THIS request was submitted, against this
+    /// request's own snapshot (what the approver is being asked about; story 10 gap 3). Otherwise against the content of the most
+    /// recent EARLIER request (what an approver last saw); null on a first request.
     /// </summary>
-    private async Task<PressReleaseDiffDto?> DiffAsync(
-        PressReleaseEvent request, IReadOnlyList<PressReleaseEvent> trail, ContentItem item, CancellationToken cancellationToken)
+    private static PressReleaseDiffDto? Diff(
+        PressReleaseEvent request, IReadOnlyList<PressReleaseEvent> trail, string current, bool contentChanged)
     {
-        var baseline = trail.LastOrDefault(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested
-            && e.Sequence < request.Sequence
-            && e.SnapshotJson is not null);
+        var baseline = contentChanged && request.SnapshotJson is not null
+            ? request
+            : trail.LastOrDefault(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested
+                && e.Sequence < request.Sequence
+                && e.SnapshotJson is not null);
         if (baseline is null)
         {
             return null;
         }
 
-        var current = await ReleaseContentSnapshot.BuildAsync(_db, item, cancellationToken);
+        var outcome = StatusOf(baseline, trail);
         return ReleaseDiff.Compute(baseline.SnapshotJson!, current, new PressDiffBaselineDto
         {
             ApprovalId = baseline.Id.ToString(),
-            Outcome = StatusOf(baseline, trail) is var outcome && outcome == PressApprovalVocabulary.StatusPending
-                ? PressApprovalVocabulary.StatusClosed
-                : ParticipantStatus(outcome),
+            Outcome = ReferenceEquals(baseline, request) || outcome != PressApprovalVocabulary.StatusPending
+                ? ParticipantStatus(outcome)
+                : PressApprovalVocabulary.StatusClosed,
             ScenarioTime = PressApprovalJson.Iso(baseline.RequestedScenarioTime ?? baseline.ScenarioTime),
         });
+    }
+
+    /// <summary>The org letterhead (story 04's shape: logo, address, contact) of the release's newsroom, or null.</summary>
+    private async Task<ReleaseLetterheadDto?> LetterheadAsync(Guid? newsroomId, CancellationToken cancellationToken)
+    {
+        if (newsroomId is not { } id)
+        {
+            return null;
+        }
+
+        var newsroom = await _db.Outlets
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.Id == id && o.ChannelId == ChannelVocabulary.Press, cancellationToken);
+        if (newsroom is null)
+        {
+            return null;
+        }
+
+        var logos = await _authors.SignLogosAsync([newsroom], cancellationToken);
+        return PressLetterhead.Read(newsroom.SkinOverridesJson, logos.GetValueOrDefault(newsroom.Id));
     }
 
     /// <summary>
@@ -826,6 +954,14 @@ public sealed partial class PressApprovalService
         var caller = new ContentCaller { Origin = ChannelVocabulary.OriginParticipant, ActingHumanId = humanId };
         var telemetry = PressTelemetry.ForApproval(
             eventType, new PressEventTarget(row.ExerciseId, row.ContentItemId, row.OrgPersonaId), facts, caller, time);
+
+        // CR-1: the slot came from the read that found the request pending. If anything took it since, another decision won:
+        // nothing of this one is written. The unique (ExerciseId, ContentItemId, Sequence) index decides a true race below.
+        if (await _trail.SlotTakenAsync(row.ContentItemId, row.Sequence, cancellationToken))
+        {
+            LogDecisionRace(row.ContentItemId, row.Kind);
+            return false;
+        }
 
         await using var transaction = _db.Database.IsRelational()
             ? await _db.Database.BeginTransactionAsync(cancellationToken)
@@ -893,10 +1029,12 @@ public sealed partial class PressApprovalService
     private partial void LogIntentUnreadable(Guid releaseId, Guid approvalId);
 
     /// <summary>A release's latest request the caller is routed for, with what the routes need.</summary>
+    /// <param name="NextSequence">The slot a decision takes, from the SAME read that found the request pending (CR-1).</param>
     private sealed record RoutedRequest(
         PressReleaseEvent Request,
         PressApprovalRouting Routing,
         PressApproverIdentity Identity,
         ContentItem Item,
-        IReadOnlyList<PressReleaseEvent> Trail);
+        IReadOnlyList<PressReleaseEvent> Trail,
+        int NextSequence);
 }

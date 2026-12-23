@@ -14,9 +14,11 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// org. Implements story 05's <see cref="IPressApprovalSettings"/>; the staff GET/PUT live here too. Scoped.
 /// </summary>
 /// <remarks>
-/// Staff-world: the routes are controller-only (<see cref="PressStaffFilter"/>). The ONLY participant-visible consequence is the
-/// boolean <c>ReleaseOrgDto.approvalRequired</c>. A save bumps <see cref="PressApprovalSettings.Version"/> (the concurrency
-/// token; stale = 409) and emits one <c>steering_action</c> (<c>action: press_approval_settings</c>) in the same unit of work.
+/// Staff-world: the routes are controller-only (<see cref="PressStaffFilter"/>). The participant-visible consequences are the
+/// boolean <c>ReleaseOrgDto.approvalRequired</c> and, when a save stops requiring approval for an org, the lapse of that org's
+/// open requests: the save writes one <c>closed</c> row per open request (Gate-1 W-1), in the same unit of work. A save bumps
+/// <see cref="PressApprovalSettings.Version"/> (the concurrency token; stale = 409) and emits one <c>steering_action</c>
+/// (<c>action: press_approval_settings</c>, with <c>closedApprovals</c>) in the same unit of work.
 /// </remarks>
 public sealed class PressApprovalSettingsService : IPressApprovalSettings
 {
@@ -41,6 +43,10 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
 
     /// <summary>The 400 for too many overrides.</summary>
     public static readonly string TooManyOrgsMessage = $"At most {PressApprovalVocabulary.MaxOrgOverrides} org overrides.";
+
+    /// <summary>The 400 when the exercise switch is on without a default approver (Gate-1 W-1).</summary>
+    public const string DefaultApproverRequiredMessage =
+        "Turning approval on needs a default approver, so every release that waits has someone who can approve it.";
 
     /// <summary>The 400 when an approval-required org has no approver.</summary>
     public const string ApproverRequiredMessage =
@@ -100,7 +106,7 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
     /// <param name="orgPersonaIds">The organization personas.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The orgs that need approval.</returns>
-    internal async Task<IReadOnlySet<Guid>> RequiredOrgsAsync(IEnumerable<Guid> orgPersonaIds, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlySet<Guid>> RequiredOrgsAsync(IEnumerable<Guid> orgPersonaIds, CancellationToken cancellationToken = default)
     {
         var row = await LiveRowAsync(tracked: false, cancellationToken);
         if (row is null)
@@ -110,6 +116,38 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
 
         var overrides = Overrides(row);
         return orgPersonaIds.Where(org => Effective(row, overrides, org).Required).ToHashSet();
+    }
+
+    /// <summary>
+    /// The approver routes in effect (the inbox's <c>isApprover</c>): the default route and every override route, when approval
+    /// is on for the exercise or any org override requires it; empty otherwise.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The routes.</returns>
+    internal async Task<IReadOnlyList<PressApprovalRouting>> RoutesInEffectAsync(CancellationToken cancellationToken = default)
+    {
+        var row = await LiveRowAsync(tracked: false, cancellationToken);
+        if (row is null)
+        {
+            return [];
+        }
+
+        var overrides = Overrides(row);
+        if (!row.Enabled && !overrides.Any(o => o.Required == true))
+        {
+            return [];
+        }
+
+        var routes = new List<PressApprovalRouting>();
+        if (row.DefaultApproverRole is not null || row.DefaultApproverPersonaId is not null)
+        {
+            routes.Add(new PressApprovalRouting(row.DefaultApproverRole, row.DefaultApproverPersonaId, row.AllowSelfApproval));
+        }
+
+        routes.AddRange(overrides
+            .Where(o => o.ApproverRole is not null || o.ApproverPersonaId is not null)
+            .Select(o => new PressApprovalRouting(o.ApproverRole, o.ApproverPersonaId, row.AllowSelfApproval)));
+        return routes;
     }
 
     /// <summary><c>GET /api/press/settings</c>.</summary>
@@ -180,7 +218,8 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         row.Version = version + 1;
         row.UpdatedWallClock = time.WallClock;
         row.UpdatedByStaffUserId = staffUserId;
-        _db.TelemetryEvents.Add(SettingsEvent(row, staffUserId, time));
+        var closed = await CloseLapsedRequestsAsync(row, validated.Overrides, staffUserId, time, cancellationToken);
+        _db.TelemetryEvents.Add(SettingsEvent(row, staffUserId, time, closed));
 
         try
         {
@@ -214,7 +253,7 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
     private static List<StoredOrgOverride> Overrides(PressApprovalSettings row) =>
         PressApprovalJson.Read<List<StoredOrgOverride>>(row.OrgOverridesJson) ?? [];
 
-    private static TelemetryEvent SettingsEvent(PressApprovalSettings row, Guid staffUserId, ContentEventTime time) => new()
+    private static TelemetryEvent SettingsEvent(PressApprovalSettings row, Guid staffUserId, ContentEventTime time, int closedApprovals) => new()
     {
         EventId = Guid.NewGuid().ToString(),
         SchemaVersion = "v0",
@@ -232,11 +271,61 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
             ["action"] = SettingsAction,
             ["version"] = row.Version,
             ["enabled"] = row.Enabled,
+            ["closedApprovals"] = closedApprovals,
         }.ToJsonString(),
         EmittedAt = time.WallClock,
     };
 
     private Guid? Scope() => _exerciseContext.CurrentExerciseId is { } scope && scope != Guid.Empty ? scope : null;
+
+    /// <summary>
+    /// Stages one <c>closed</c> row (staff actor) for every OPEN request whose org the new settings no longer require approval
+    /// for (Gate-1 W-1), so no release stays behind a hold nobody needs. Each slot comes from the same read that found the
+    /// request open; a racing decision collides on the unique sequence and the whole save is a 409.
+    /// </summary>
+    /// <returns>How many requests it closed.</returns>
+    private async Task<int> CloseLapsedRequestsAsync(
+        PressApprovalSettings row, IReadOnlyList<StoredOrgOverride> overrides, Guid staffUserId, ContentEventTime time, CancellationToken cancellationToken)
+    {
+        var rows = await _db.IncludingSoftDeleted<PressReleaseEvent>()
+            .AsNoTracking()
+            .Where(e => _db.PressReleaseEvents.Any(open => open.ContentItemId == e.ContentItemId
+                && open.Kind == PressApprovalVocabulary.KindApprovalRequested))
+            .Select(e => new { e.Id, e.ContentItemId, e.Sequence, e.Kind, e.DeletedAt, e.OrgPersonaId, e.RequestedScenarioTime, e.RequestedWallClock, e.RequestedByHumanId, e.ReleaseVersion })
+            .ToListAsync(cancellationToken);
+        var closed = 0;
+        foreach (var trail in rows.GroupBy(r => r.ContentItemId))
+        {
+            var latest = trail.Where(r => r.DeletedAt is null).MaxBy(r => r.Sequence);
+            if (latest is null || latest.Kind != PressApprovalVocabulary.KindApprovalRequested
+                || Effective(row, overrides, latest.OrgPersonaId).Required)
+            {
+                continue;
+            }
+
+            _db.PressReleaseEvents.Add(new PressReleaseEvent
+            {
+                Id = Guid.NewGuid(),
+                ExerciseId = row.ExerciseId,
+                ContentItemId = latest.ContentItemId,
+                ApprovalId = latest.Id,
+                Sequence = trail.Max(r => r.Sequence) + 1,
+                Kind = PressApprovalVocabulary.KindClosed,
+                OrgPersonaId = latest.OrgPersonaId,
+                ActingHumanId = staffUserId.ToString(),
+                ActorKind = PressApprovalVocabulary.ActorStaff,
+                ScenarioTime = time.ScenarioTime,
+                WallClock = time.WallClock,
+                RequestedScenarioTime = latest.RequestedScenarioTime,
+                RequestedWallClock = latest.RequestedWallClock,
+                RequestedByHumanId = latest.RequestedByHumanId,
+                ReleaseVersion = latest.ReleaseVersion,
+            });
+            closed++;
+        }
+
+        return closed;
+    }
 
     private Task<PressApprovalSettings?> LiveRowAsync(bool tracked, CancellationToken cancellationToken)
     {
@@ -327,9 +416,9 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
 
         var enabled = request.Enabled == true;
         var hasDefault = defaultRoute is not null;
-        if (enabled && !hasDefault && await PublishingOrgsWithoutOverrideAsync(orgIds, cancellationToken))
+        if (enabled && !hasDefault)
         {
-            return (ApproverRequiredMessage, null, []);
+            return (DefaultApproverRequiredMessage, null, []);
         }
 
         if (overrides.Any(o => (o.Required ?? enabled) && o.ApproverRole is null && o.ApproverPersonaId is null && !hasDefault))
@@ -338,16 +427,6 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         }
 
         return (null, defaultRoute, overrides);
-    }
-
-    /// <summary>
-    /// Whether an exercise switched on with no default approver would leave a publishing org (one without an override) with
-    /// no approver. With no publishing org yet it still would: the next org to appear would need one.
-    /// </summary>
-    private async Task<bool> PublishingOrgsWithoutOverrideAsync(IReadOnlyCollection<Guid> overridden, CancellationToken cancellationToken)
-    {
-        var orgs = await PublishingOrgsAsync(cancellationToken);
-        return orgs.Count == 0 || orgs.Keys.Any(org => !overridden.Contains(org));
     }
 
     /// <summary>The publishing orgs: the personas paired with a press newsroom under The Wire Room, by newsroom name.</summary>
@@ -363,6 +442,43 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
             .Select(o => new { PersonaId = o.PairedPersonaId!.Value, o.Name })
             .ToListAsync(cancellationToken);
         return rows.DistinctBy(r => r.PersonaId).ToDictionary(r => r.PersonaId, r => r.Name);
+    }
+
+    /// <summary>
+    /// Per org (story 14, exercise-scoped by the central filter): open requests, and participant-scheduled releases with no
+    /// standing approval row (the latest trail row is not <c>approved</c>). Two queries plus one trail read.
+    /// </summary>
+    private async Task<(Dictionary<Guid, int> Pending, Dictionary<Guid, int> Scheduled)> CountsAsync(CancellationToken cancellationToken)
+    {
+        var pending = await _db.PressReleaseEvents
+            .AsNoTracking()
+            .Where(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested
+                && e.Sequence == _db.PressReleaseEvents.Where(x => x.ContentItemId == e.ContentItemId).Max(x => x.Sequence))
+            .GroupBy(e => e.OrgPersonaId)
+            .Select(g => new { Org = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Org, g => g.Count, cancellationToken);
+
+        var scheduled = await _db.ContentItems
+            .AsNoTracking()
+            .Where(i => i.Kind == ChannelVocabulary.KindRelease
+                && i.Status == ChannelVocabulary.StatusScheduled
+                && i.Origin == ChannelVocabulary.OriginParticipant
+                && !_db.PressReleaseEvents.Any(e => e.ContentItemId == i.Id
+                    && e.Kind == PressApprovalVocabulary.KindApproved
+                    && e.Sequence == _db.PressReleaseEvents.Where(x => x.ContentItemId == i.Id).Max(x => x.Sequence)))
+            .Select(i => i.PayloadJson)
+            .ToListAsync(cancellationToken);
+        var scheduledCounts = new Dictionary<Guid, int>();
+        foreach (var json in scheduled)
+        {
+            if (Kind.ReleasePayloadReader.TryParseObject(json) is { } payload
+                && Kind.ReleasePayloadReader.Read(payload, fromStore: true, []) is { } release)
+            {
+                scheduledCounts[release.OrgPersonaId] = scheduledCounts.GetValueOrDefault(release.OrgPersonaId) + 1;
+            }
+        }
+
+        return (pending, scheduledCounts);
     }
 
     private async Task<PressApprovalSettingsDto> ToDtoAsync(PressApprovalSettings? row, CancellationToken cancellationToken)
@@ -382,6 +498,7 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
             }
         }
 
+        var (pendingCounts, scheduledCounts) = await CountsAsync(cancellationToken);
         var orgs = names
             .OrderBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
             .ThenBy(pair => pair.Key)
@@ -399,6 +516,8 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
                         : new PressApproverRouteDto { Role = over.ApproverRole, PersonaId = over.ApproverPersonaId?.ToString() },
                     EffectiveRequired = effective.Item1,
                     EffectiveApprover = effective.Item2?.ToDto(),
+                    PendingCount = pendingCounts.GetValueOrDefault(pair.Key),
+                    ScheduledCount = scheduledCounts.GetValueOrDefault(pair.Key),
                 };
             })
             .ToList();

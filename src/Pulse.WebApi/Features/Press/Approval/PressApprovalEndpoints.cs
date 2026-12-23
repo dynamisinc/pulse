@@ -30,7 +30,7 @@ public static class PressApprovalEndpoints
     /// <summary>The author org's audit trail of a release.</summary>
     public const string AuthorAuditRoute = "/api/press/releases/{id:guid}/audit";
 
-    /// <summary>The approval settings (controller).</summary>
+    /// <summary>The approval settings (GET: controller, planner, evaluator; PUT: controller).</summary>
     public const string SettingsRoute = "/api/press/settings";
 
     /// <summary>The full audit trail of a release (any assigned staff).</summary>
@@ -58,9 +58,11 @@ public static class PressApprovalEndpoints
         writes.MapPost(ApproveRoute, ApproveAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
         writes.MapPost(ReturnRoute, ReturnAsync).RequireRateLimiting(PressConfirmRateLimiterPolicy.PolicyName);
 
-        var controller = endpoints.MapGroup(string.Empty).AddEndpointFilter(new PressStaffFilter(requireController: true));
-        controller.MapGet(SettingsRoute, GetSettingsAsync);
-        controller.MapPut(SettingsRoute, PutSettingsAsync);
+        // Story 14: the console reads the settings as any of controller / planner / evaluator; only a controller writes them.
+        endpoints.MapGroup(string.Empty).AddEndpointFilter(new PressStaffFilter(PressStaffFilter.SettingsReaderRoles))
+            .MapGet(SettingsRoute, GetSettingsAsync);
+        endpoints.MapGroup(string.Empty).AddEndpointFilter(new PressStaffFilter(requireController: true))
+            .MapPut(SettingsRoute, PutSettingsAsync);
 
         var staff = endpoints.MapGroup(string.Empty).AddEndpointFilter(new PressStaffFilter(requireController: false));
         staff.MapGet(StaffAuditRoute, StaffAuditAsync);

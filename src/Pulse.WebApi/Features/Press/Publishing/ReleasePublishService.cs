@@ -572,8 +572,10 @@ public sealed partial class ReleasePublishService
     /// <summary>
     /// Story 06: applies what the author confirmed, once an approver has approved it (D4-007): publish now, or embargo until
     /// <paramref name="embargo"/>, with the cross-post the author asked for, AS THE AUTHOR (participant origin, the
-    /// requester's acting human). The approval gate is not consulted again: the funnel's publish-time approval gate checks the
-    /// approval stands for this exact content. An embargo time already reached publishes now (<c>embargoLapsed</c>).
+    /// requester's acting human). The release approval gate is not consulted again; the caller passes exactly the approved
+    /// intent. The funnel's publish-time approval gate re-checks that the approval stands for this exact content and that the
+    /// action fits the approved one (it cannot see this call's cross-post). An embargo time already reached publishes now
+    /// (<c>embargoLapsed</c>).
     /// </summary>
     /// <param name="authorHumanId">The human who confirmed (the approval request's requester).</param>
     /// <param name="releaseId">The release.</param>

@@ -13,6 +13,9 @@ using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Press.Approval;
+using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Publishing;
+using Pulse.WebApi.Tests.Features.Press.Authoring;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
 using Xunit;
 
@@ -73,7 +76,8 @@ public sealed class PressApprovalSettingsTests
         { "unknownPersona", PressApprovalSettingsService.RouteMessage },
         { "unknownOrg", PressApprovalSettingsService.OrgMessage },
         { "duplicateOrg", PressApprovalSettingsService.OrgMessage },
-        { "enabledWithoutApprover", PressApprovalSettingsService.ApproverRequiredMessage },
+        { "enabledWithoutApprover", PressApprovalSettingsService.DefaultApproverRequiredMessage },
+        { "enabledWithOnlyOrgApprovers", PressApprovalSettingsService.DefaultApproverRequiredMessage },
         { "orgRequiredWithoutApprover", PressApprovalSettingsService.ApproverRequiredMessage },
     };
 
@@ -96,6 +100,12 @@ public sealed class PressApprovalSettingsTests
                 new PressApproverRouteDto { PersonaId = counsel },
                 [new PressApprovalOrgSettingWrite { OrgPersonaId = org }, new PressApprovalOrgSettingWrite { OrgPersonaId = org }]),
             "enabledWithoutApprover" => new PressApprovalSettingsWriteRequest { Enabled = true, Version = 0 },
+            "enabledWithOnlyOrgApprovers" => new PressApprovalSettingsWriteRequest
+            {
+                Enabled = true,
+                Orgs = [new PressApprovalOrgSettingWrite { OrgPersonaId = org, Approver = new PressApproverRouteDto { PersonaId = counsel } }],
+                Version = 0,
+            },
             "orgRequiredWithoutApprover" => new PressApprovalSettingsWriteRequest
             {
                 Enabled = false, Orgs = [new PressApprovalOrgSettingWrite { OrgPersonaId = org, Required = true }], Version = 0,
@@ -138,6 +148,43 @@ public sealed class PressApprovalSettingsTests
         (await RunAsync(world, "staff", staffUser, requireController: false)).Should().Be(StatusCodes.Status200OK, "any assigned staff reads the audit");
     }
 
+    [Theory]
+    [InlineData(EnrollmentRoles.Controller, true)]
+    [InlineData(EnrollmentRoles.Planner, true)]
+    [InlineData(EnrollmentRoles.Evaluator, true)]
+    public async Task TheSettingsRead_AdmitsControllerPlannerAndEvaluator_ButTheWriteOnlyAController(string role, bool reads)
+    {
+        using var world = await ApprovalWorld.CreateAsync(enabled: false);
+        var staffUser = Guid.NewGuid();
+        await AddStaffAsync(world, staffUser, role);
+
+        (await RunAsync(world, "staff", staffUser, requireController: false, roles: PressStaffFilter.SettingsReaderRoles))
+            .Should().Be(reads ? StatusCodes.Status200OK : StatusCodes.Status403Forbidden);
+        (await RunAsync(world, "staff", staffUser, requireController: true))
+            .Should().Be(role == EnrollmentRoles.Controller ? StatusCodes.Status200OK : StatusCodes.Status403Forbidden, "only a controller writes");
+        (await RunAsync(world, "participant", staffUserId: null, requireController: false, roles: PressStaffFilter.SettingsReaderRoles))
+            .Should().Be(StatusCodes.Status403Forbidden, "participants never read the settings");
+        (await RunAsync(world, null, staffUserId: null, requireController: false, roles: PressStaffFilter.SettingsReaderRoles))
+            .Should().Be(StatusCodes.Status401Unauthorized);
+    }
+
+    [Fact]
+    public async Task TheSettings_CountEachOrgsPendingAndUnapprovedScheduledReleases()
+    {
+        using var world = await ApprovalWorld.CreateAsync(enabled: false);
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var scheduled = await world.DraftAsync("Scheduled before approval");
+        (await world.ScheduleAsync(ReleaseAuthorWorld.Author, scheduled.Id, scheduled.Version, FunnelHarness.ScenarioStart.AddHours(1)))
+            .Outcome.Should().Be(ReleasePublishOutcome.Ok);
+        await world.RouteAsync(new PressApproverRouteDto { PersonaId = world.Counsel.ToString() });
+        await world.SubmittedAsync();
+
+        var org = (await world.SettingsAsync()).Orgs.Single(o => o.OrgPersonaId == world.Org.ToString());
+
+        org.PendingCount.Should().Be(1);
+        org.ScheduledCount.Should().Be(1, "scheduled without an approval: the runner would hold it");
+    }
+
     [Fact]
     public async Task TheStaffFilter_AdmitsAnAssignedController_AndRemembersTheStaffUser()
     {
@@ -166,7 +213,8 @@ public sealed class PressApprovalSettingsTests
     }
 
     /// <summary>Runs the filter in a request scope; 200 when it calls through (and the staff user was remembered).</summary>
-    private static async Task<int> RunAsync(ApprovalWorld world, string? kind, Guid? staffUserId, bool requireController)
+    private static async Task<int> RunAsync(
+        ApprovalWorld world, string? kind, Guid? staffUserId, bool requireController, IReadOnlyList<string>? roles = null)
     {
         world.Press.StaffUserId = kind == "staff" ? staffUserId : null;
         using var scope = world.Press.InA();
@@ -185,7 +233,8 @@ public sealed class PressApprovalSettingsTests
             });
         }
 
-        var result = await new PressStaffFilter(requireController).InvokeAsync(
+        var filter = roles is null ? new PressStaffFilter(requireController) : new PressStaffFilter(roles);
+        var result = await filter.InvokeAsync(
             new DefaultEndpointFilterInvocationContext(context),
             _ => ValueTask.FromResult<object?>(Results.Ok()));
         if (result is IStatusCodeHttpResult { StatusCode: { } status })

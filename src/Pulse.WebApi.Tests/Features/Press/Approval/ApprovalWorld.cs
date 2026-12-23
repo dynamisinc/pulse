@@ -9,7 +9,11 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Content.Publish;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Channels.Content.Scheduling;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
 using Pulse.WebApi.Features.Press.Approval;
@@ -149,6 +153,51 @@ internal sealed class ApprovalWorld : IDisposable
         var reviewed = version ?? (await Press.Funnel.ItemAsync(id)).Version;
         return await WithServiceAsync(s => s.ApproveAsync(human, Guid.Parse(id), new PressApproveRequest { Confirmed = true, Version = reviewed }));
     }
+
+    /// <summary>
+    /// CR-1: runs <paramref name="act"/> on an approval service whose clock read first runs <paramref name="interleave"/> (a
+    /// competing write between the decision's trail read and its save).
+    /// </summary>
+    public async Task<T> InterleavedAsync<T>(Func<Task> interleave, Func<PressApprovalService, Task<T>> act)
+    {
+        using var scope = Press.InA();
+        var sp = scope.Services;
+        var service = new PressApprovalService(
+            sp.GetRequiredService<PulseDbContext>(),
+            sp.GetRequiredService<IExerciseContext>(),
+            sp.GetRequiredService<PressReleaseTrail>(),
+            sp.GetRequiredService<PressApproverDirectory>(),
+            sp.GetRequiredService<PressApprovalSettingsService>(),
+            Clock(sp, interleave),
+            sp.GetRequiredService<ReleaseAuthorService>(),
+            sp.GetRequiredService<ReleasePublishService>(),
+            sp.GetRequiredService<ContentProjector>(),
+            NullLogger<PressApprovalService>.Instance);
+        return await act(service);
+    }
+
+    /// <summary>CR-1: the release approval gate (the author's confirm) with the same interleaving clock.</summary>
+    public async Task<ReleaseApprovalDecision> InterleavedConfirmAsync(string id, Func<Task> interleave)
+    {
+        using var scope = Press.InA();
+        var sp = scope.Services;
+        var gate = new ReleaseApprovalGate(
+            sp.GetRequiredService<PulseDbContext>(),
+            sp.GetRequiredService<IExerciseContext>(),
+            sp.GetRequiredService<PressReleaseTrail>(),
+            sp.GetRequiredService<PressApprovalSettingsService>(),
+            sp.GetRequiredService<PressApproverDirectory>(),
+            Clock(sp, interleave),
+            NullLogger<ReleaseApprovalGate>.Instance);
+        var release = await scope.Db.ContentItems.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(id));
+        return await gate.EvaluateAsync(release, ReleaseAuthorWorld.Author, ReleaseApprovalIntent.PublishNow);
+    }
+
+    private static InterleavingClock Clock(IServiceProvider sp, Func<Task> interleave) => new(
+        sp.GetRequiredService<IExerciseClock>(),
+        sp.GetRequiredService<ExerciseFactsReader>(),
+        sp.GetRequiredService<TimeProvider>(),
+        new InterleaveHook { Action = interleave });
 
     public Task<PressApprovalResult<PressApprovalDecisionDto>> ReturnAsync(string human, string id, string? note, int? version = null) =>
         WithServiceAsync(s => s.ReturnAsync(human, Guid.Parse(id), new PressReturnRequest { Note = note, Version = version }));

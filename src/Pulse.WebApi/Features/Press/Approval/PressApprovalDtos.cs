@@ -31,6 +31,17 @@ public sealed record PressApprovalTimingDto
     /// <summary>The requested embargo time (scenario time, ISO-8601 with offset) for a schedule, else null.</summary>
     [JsonPropertyName("scheduledScenarioTime")]
     public string? ScheduledScenarioTime { get; init; }
+
+    /// <summary>Whether the author asked for a cross-post (additive, cold review).</summary>
+    [JsonPropertyName("crossPost")]
+    public bool CrossPost { get; init; }
+
+    /// <summary>
+    /// The EXACT text the cross-post would carry (the author's text, or the headline the poster uses when they gave none), or
+    /// null when no cross-post was asked for (additive, cold review CR-2). Plain text: render as text.
+    /// </summary>
+    [JsonPropertyName("crossPostText")]
+    public string? CrossPostText { get; init; }
 }
 
 /// <summary>One approval as the approver sees it in the inbox (and at the top of the review).</summary>
@@ -78,6 +89,14 @@ public sealed record PressApprovalSummaryDto
     /// <summary>Whether the author asked for a cross-post; made on approval.</summary>
     [JsonPropertyName("crossPost")]
     public required bool CrossPost { get; init; }
+
+    /// <summary>
+    /// The EXACT text that would be posted on approval (the author's text, or the headline fallback), or null when no cross-post
+    /// was asked for (additive, cold review CR-2a). The approval covers this text: a later publish with other text needs a new
+    /// approval. Plain text: render as text.
+    /// </summary>
+    [JsonPropertyName("crossPostText")]
+    public string? CrossPostText { get; init; }
 
     /// <summary>The release version the request was made at.</summary>
     [JsonPropertyName("version")]
@@ -137,6 +156,13 @@ public sealed record PressApprovalInboxDto
     /// <summary>Recent embargo cancellations on the caller's routed orgs, newest first.</summary>
     [JsonPropertyName("notices")]
     public IReadOnlyList<PressApprovalNoticeDto> Notices { get; init; } = [];
+
+    /// <summary>
+    /// Whether the caller is an approver at all (additive, story 10): routed by the settings in effect, or routed for a pending
+    /// request. True with an empty list is an idle approver ("Approvals (0)"); false means show nothing.
+    /// </summary>
+    [JsonPropertyName("isApprover")]
+    public bool IsApprover { get; init; }
 }
 
 /// <summary>The release under review, participant-safe (the public payload projection; no author-only keys).</summary>
@@ -169,6 +195,13 @@ public sealed record PressApprovalReleaseDto
     /// <summary>The current release version (send it back on approve/return to refuse a stale decision).</summary>
     [JsonPropertyName("version")]
     public required int Version { get; init; }
+
+    /// <summary>
+    /// The org's letterhead, exactly as the author view has it (logo, <c>ext.press</c> address and contact), or null when the
+    /// org's newsroom cannot be read (additive, story 10).
+    /// </summary>
+    [JsonPropertyName("letterhead")]
+    public ReleaseLetterheadDto? Letterhead { get; init; }
 }
 
 /// <summary>A before/after pair of a single text field.</summary>
@@ -233,7 +266,11 @@ public sealed record PressDiffBaselineDto
     [JsonPropertyName("approvalId")]
     public required string ApprovalId { get; init; }
 
-    /// <summary>How it ended (<c>approved</c>, <c>returned</c> or <c>closed</c>; a staff bypass reads <c>closed</c>).</summary>
+    /// <summary>
+    /// How it ended (<c>approved</c>, <c>returned</c> or <c>closed</c>; a staff bypass or a lapse reads <c>closed</c>), or
+    /// <c>pending</c> when the baseline is THIS request (the content changed since it was submitted; see
+    /// <see cref="PressApprovalDetailDto.ContentChanged"/>).
+    /// </summary>
     [JsonPropertyName("outcome")]
     public required string Outcome { get; init; }
 
@@ -320,9 +357,20 @@ public sealed record PressApprovalDetailDto
     [JsonPropertyName("release")]
     public required PressApprovalReleaseDto Release { get; init; }
 
-    /// <summary>The diff against the content an approver last saw, or null on the first approval.</summary>
+    /// <summary>
+    /// The diff, or null. When the content changed since THIS request was submitted, it is against this request's snapshot
+    /// (<see cref="ContentChanged"/>); otherwise against the most recent earlier request's (what an approver last saw); null on a
+    /// first request whose content is unchanged.
+    /// </summary>
     [JsonPropertyName("diff")]
     public PressReleaseDiffDto? Diff { get; init; }
+
+    /// <summary>
+    /// Whether the release's content is no longer what was submitted on this request (a staff edit or restore while pending).
+    /// Approve then answers 409; return it to the author (additive, story 10).
+    /// </summary>
+    [JsonPropertyName("contentChanged")]
+    public bool ContentChanged { get; init; }
 
     /// <summary>The release's audit trail, oldest first.</summary>
     [JsonPropertyName("audit")]
@@ -433,6 +481,21 @@ public sealed record PressApprovalOrgSettingDto
     /// <summary>The approver route in effect, or null.</summary>
     [JsonPropertyName("effectiveApprover")]
     public PressApproverRouteDto? EffectiveApprover { get; init; }
+
+    /// <summary>
+    /// Open approval requests of this org's releases (additive, story 14). Turning approval off for the org closes them
+    /// (they lapse and the releases can publish).
+    /// </summary>
+    [JsonPropertyName("pendingCount")]
+    public int PendingCount { get; init; }
+
+    /// <summary>
+    /// This org's participant-scheduled releases, not yet published, with no standing approval (additive, story 14): the ones the
+    /// F05 runner would hold if approval is on for the org when they come due. A release whose approval was later voided by an
+    /// edit is not counted here, though it would be held too.
+    /// </summary>
+    [JsonPropertyName("scheduledCount")]
+    public int ScheduledCount { get; init; }
 }
 
 /// <summary><c>GET|PUT /api/press/settings</c> (staff, controller): the per-exercise approval routing (D4-007 sign-off #1).</summary>

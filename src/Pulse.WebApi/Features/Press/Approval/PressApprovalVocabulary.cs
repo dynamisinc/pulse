@@ -23,9 +23,15 @@ public static class PressApprovalVocabulary
     /// <summary>Row kind: staff published a pending release, bypassing the approval (Q-E5-6); closes the approval.</summary>
     public const string KindBypassed = "bypassed";
 
+    /// <summary>
+    /// Row kind: an open request lapsed because its org no longer requires approval (the exercise switch turned off or the
+    /// org exempted; Gate-1 W-1). Written by the settings save that caused it; closes the approval.
+    /// </summary>
+    public const string KindClosed = "closed";
+
     /// <summary>Every row kind, in lifecycle order.</summary>
     public static IReadOnlyList<string> Kinds { get; } =
-        [KindApprovalRequested, KindApproved, KindReturned, KindEmbargoCancelled, KindBypassed];
+        [KindApprovalRequested, KindApproved, KindReturned, KindEmbargoCancelled, KindBypassed, KindClosed];
 
     /// <summary>Actor kind: a participant acting through the participant routes.</summary>
     public const string ActorParticipant = "participant";
@@ -55,8 +61,8 @@ public static class PressApprovalVocabulary
     public const string StatusClosed = "closed";
 
     /// <summary>
-    /// The participant audit kind a <see cref="KindBypassed"/> row is shown as (Gate-1 S-3): an in-fiction "closed", with no
-    /// actor. Only the staff audit shows <c>bypassed</c> (Q-E5-6 product follow-up).
+    /// The participant audit kind a <see cref="KindBypassed"/> or <see cref="KindClosed"/> row is shown as (Gate-1 S-3): an
+    /// in-fiction "closed", with no actor. Only the staff audit shows <c>bypassed</c> (Q-E5-6 product follow-up).
     /// </summary>
     public const string AuditKindClosed = "closed";
 

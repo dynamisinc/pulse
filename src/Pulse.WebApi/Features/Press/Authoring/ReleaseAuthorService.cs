@@ -241,14 +241,8 @@ public sealed partial class ReleaseAuthorService
             .ToListAsync(cancellationToken);
         var logos = await SignLogosAsync(newsrooms, cancellationToken);
         var byId = newsrooms.ToDictionary(outlet => outlet.Id);
-        var required = new HashSet<Guid>();
-        foreach (var org in orgs.Where(org => byId.ContainsKey(org.OutletId)).Select(org => org.PersonaId).Distinct())
-        {
-            if (await _approvalSettings.IsApprovalRequiredAsync(org, cancellationToken))
-            {
-                required.Add(org);
-            }
-        }
+        var required = await _approvalSettings.RequiredOrgsAsync(
+            orgs.Where(org => byId.ContainsKey(org.OutletId)).Select(org => org.PersonaId).Distinct().ToList(), cancellationToken);
 
         return ReleaseAuthorResult.Ok<IReadOnlyList<ReleaseOrgDto>>(orgs
             .Where(org => byId.ContainsKey(org.OutletId))
@@ -1119,8 +1113,11 @@ public sealed partial class ReleaseAuthorService
         return new ContentEventTime(now, scenario, timeZone);
     }
 
-    /// <summary>Signs the newsrooms' logos; a storage fault degrades to logo-less letterheads, never a failed read.</summary>
-    private async Task<IReadOnlyDictionary<Guid, ContentMediaDto>> SignLogosAsync(
+    /// <summary>
+    /// Signs the newsrooms' logos; a storage fault degrades to logo-less letterheads, never a failed read. Story 06's approval
+    /// review reuses it for the org letterhead.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<Guid, ContentMediaDto>> SignLogosAsync(
         IReadOnlyCollection<Outlet> newsrooms, CancellationToken cancellationToken)
     {
         var mediaIds = newsrooms.Select(outlet => outlet.LogoMediaId).OfType<Guid>().Distinct().ToList();

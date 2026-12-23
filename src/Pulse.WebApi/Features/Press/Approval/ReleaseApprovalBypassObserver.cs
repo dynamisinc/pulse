@@ -1,5 +1,6 @@
 namespace Pulse.WebApi.Features.Press.Approval;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
@@ -87,10 +88,17 @@ public sealed partial class ReleaseApprovalBypassObserver : IContentPublishedObs
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<PulseDbContext>();
         var trail = services.GetRequiredService<PressReleaseTrail>();
-        var latest = await trail.LatestAsync(item.Id, CancellationToken.None);
+        // ONE read decides, and the slot comes from it (cold review CR-1): a decision that lands in between takes the slot.
+        var read = await trail.ReadTrailAsync(item.Id, CancellationToken.None);
+        var latest = read.Latest;
         if (latest is not { Kind: PressApprovalVocabulary.KindApprovalRequested } || latest.ApprovalId != bypass.ApprovalId)
         {
             // Decided or closed since the gate looked (an approver acted first): nothing is pending to close.
+            return;
+        }
+
+        if (await trail.SlotTakenAsync(item.Id, read.NextSequence, CancellationToken.None))
+        {
             return;
         }
 
@@ -101,7 +109,7 @@ public sealed partial class ReleaseApprovalBypassObserver : IContentPublishedObs
             ExerciseId = item.ExerciseId,
             ContentItemId = item.Id,
             ApprovalId = bypass.ApprovalId,
-            Sequence = await trail.NextSequenceAsync(item.Id, CancellationToken.None),
+            Sequence = read.NextSequence,
             Kind = PressApprovalVocabulary.KindBypassed,
             OrgPersonaId = latest.OrgPersonaId,
             ActingHumanId = bypass.ActingHumanId,
@@ -113,8 +121,22 @@ public sealed partial class ReleaseApprovalBypassObserver : IContentPublishedObs
             RequestedByHumanId = latest.RequestedByHumanId,
             ReleaseVersion = item.Version,
         });
-        await db.SaveChangesAsync(CancellationToken.None);
+        try
+        {
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (DbUpdateException ex) when (PressApprovalJson.IsUniqueViolation(ex))
+        {
+            // A concurrent decision took the slot: it closed (or decided) the approval; nothing to add.
+            LogLostRace(item.Id, bypass.ApprovalId);
+        }
     }
+
+    [LoggerMessage(
+        EventId = 3,
+        Level = LogLevel.Information,
+        Message = "The bypass audit row of release {ReleaseId} (approval {ApprovalId}) lost its slot to a concurrent decision.")]
+    private partial void LogLostRace(Guid releaseId, Guid approvalId);
 
     [LoggerMessage(
         EventId = 1,

@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Press.Approval;
 
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -8,8 +9,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Features.EngineRuntime.Clock;
+using Pulse.WebApi.Features.Identity.EasyLogin;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -81,6 +88,34 @@ public sealed class PressApprovalEndpointsSqlTests
             .Should().Be(1);
         (await read.TelemetryEvents.CountAsync(e => e.EventType == ContentTelemetry.PressRelease && e.Target!.EntityId == target))
             .Should().Be(1);
+    }
+
+    [RequiresDockerFact]
+    public async Task AReturnLandingInsideAnInFlightApprove_OnSqlServer_LeavesOneDecision_AndNothingPublished()
+    {
+        var world = await WorldAsync();
+        var hook = new InterleaveHook();
+        using var factory = new ApprovalApiFactory(_seed.ConnectionString, hook);
+        using var author = factory.Client(world.Host, world.AuthorToken);
+        using var approver = factory.Client(world.Host, world.ApproverToken);
+        using var returner = factory.Client(world.Host, world.ApproverToken);
+        var (releaseId, version) = await CreateAsync(author, world.Org);
+        (await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version }))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        // Armed only now: the approve's clock read (after its trail read, before its save) runs a return to completion.
+        hook.Action = async () =>
+            (await returner.PostAsJsonAsync($"/api/press/approvals/{releaseId}/return", new { note = "Fix the phone number.", version }))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version });
+
+        approved.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+        var kinds = await read.PressReleaseEvents.Where(e => e.ContentItemId == releaseId).OrderBy(e => e.Sequence).Select(e => e.Kind).ToListAsync();
+        kinds.Should().Equal("approval_requested", "returned");
+        (await read.ContentItems.SingleAsync(i => i.Id == releaseId)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+        var target = releaseId.ToString();
+        (await read.TelemetryEvents.CountAsync(e => e.EventType == ContentTelemetry.PressRelease && e.Target!.EntityId == target)).Should().Be(0);
     }
 
     [RequiresDockerFact]
@@ -208,8 +243,25 @@ public sealed class PressApprovalEndpointsSqlTests
     {
         private const string ConnectionStringEnvVar = "ConnectionStrings__DefaultConnection";
 
-        public ApprovalApiFactory(string connectionString) =>
+        private readonly InterleaveHook? _hook;
+
+        public ApprovalApiFactory(string connectionString, InterleaveHook? hook = null)
+        {
+            _hook = hook;
             Environment.SetEnvironmentVariable(ConnectionStringEnvVar, connectionString);
+        }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            if (_hook is { } hook)
+            {
+                builder.ConfigureTestServices(services => services.AddScoped<PressApprovalClock>(sp => new InterleavingClock(
+                    sp.GetRequiredService<IExerciseClock>(),
+                    sp.GetRequiredService<ExerciseFactsReader>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    hook)));
+            }
+        }
 
         public HttpClient Client(string host, string? token)
         {

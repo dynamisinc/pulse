@@ -11,18 +11,25 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// </summary>
 /// <remarks>
 /// <b>The latest row decides.</b> A release's approval phase is its highest-<c>Sequence</c> live row: a request is pending, a
-/// return is returned, an approval is approved, and an embargo cancel or a staff bypass closes whatever was open.
+/// return is returned, an approval is approved, and an embargo cancel, a staff bypass or a lapse (<c>closed</c>) closes
+/// whatever was open. One exception (Gate-1 W-1): an open request of an org that no longer requires approval reads as no
+/// approval at all (it lapsed), so a release is never stuck behind a hold nobody needs; the settings save that caused it
+/// normally writes the <c>closed</c> row too.
 /// </remarks>
 public sealed class PressReleaseTrail : IReleaseApprovalStates
 {
     private readonly PulseDbContext _db;
+    private readonly PressApprovalSettingsService _settings;
 
     /// <summary>Creates the reader.</summary>
     /// <param name="db">The exercise-scoped unit of work.</param>
-    public PressReleaseTrail(PulseDbContext db)
+    /// <param name="settings">The approval routing (whether an open request has lapsed).</param>
+    public PressReleaseTrail(PulseDbContext db, PressApprovalSettingsService settings)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(settings);
         _db = db;
+        _settings = settings;
     }
 
     /// <summary>The release's latest live row, or null when it has none.</summary>
@@ -79,8 +86,47 @@ public sealed class PressReleaseTrail : IReleaseApprovalStates
                 e => e.Id == approvalId && e.Kind == PressApprovalVocabulary.KindApprovalRequested, cancellationToken);
 
     /// <summary>
-    /// The next free <c>Sequence</c> of the release: one past the highest row, soft-deleted rows included (the unique index
-    /// covers them), and past any row already staged on this context.
+    /// ONE read of a release's trail that a write decides on (cold review CR-1): the live rows (oldest first) AND the slot the
+    /// write must take, derived from that same read: one past the highest row, soft-deleted rows included (the unique index
+    /// covers them), and past any row already staged on this context. Two writers that decided on the same state therefore
+    /// compute the same slot, and the unique <c>(ExerciseId, ContentItemId, Sequence)</c> index rejects the loser.
+    /// </summary>
+    /// <param name="releaseId">The release.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The read.</returns>
+    public async Task<PressTrailRead> ReadTrailAsync(Guid releaseId, CancellationToken cancellationToken = default)
+    {
+        var rows = await _db.IncludingSoftDeleted<PressReleaseEvent>()
+            .AsNoTracking()
+            .Where(e => e.ContentItemId == releaseId)
+            .OrderBy(e => e.Sequence)
+            .ToListAsync(cancellationToken);
+        var staged = _db.ChangeTracker.Entries<PressReleaseEvent>()
+            .Where(entry => entry.State == EntityState.Added && entry.Entity.ContentItemId == releaseId)
+            .Select(entry => entry.Entity.Sequence)
+            .DefaultIfEmpty(0)
+            .Max();
+        var highest = rows.Count == 0 ? 0 : rows[^1].Sequence;
+        return new PressTrailRead(rows.Where(r => r.DeletedAt is null).ToList(), Math.Max(highest, staged) + 1);
+    }
+
+    /// <summary>
+    /// Whether any row (soft-deleted included) already sits at or past <paramref name="sequence"/>: another write took the slot
+    /// since the read. Checked just before a save; the unique index is what decides a true race (the EF in-memory provider does
+    /// not enforce it, so this check is also what the in-memory tests exercise).
+    /// </summary>
+    /// <param name="releaseId">The release.</param>
+    /// <param name="sequence">The slot the write read.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the slot is gone.</returns>
+    public Task<bool> SlotTakenAsync(Guid releaseId, int sequence, CancellationToken cancellationToken = default) =>
+        _db.IncludingSoftDeleted<PressReleaseEvent>()
+            .AsNoTracking()
+            .AnyAsync(e => e.ContentItemId == releaseId && e.Sequence >= sequence, cancellationToken);
+
+    /// <summary>
+    /// The next free <c>Sequence</c> of the release, read on its own. Only for a row no decision depends on (the embargo-cancel
+    /// audit row story 05 stages); a decision uses <see cref="ReadTrailAsync"/>.
     /// </summary>
     /// <param name="releaseId">The release.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -116,7 +162,13 @@ public sealed class PressReleaseTrail : IReleaseApprovalStates
             _db,
             latest.Values.Where(r => r.Kind == PressApprovalVocabulary.KindReturned).Select(r => r.ActingHumanId),
             cancellationToken);
-        return latest.ToDictionary(pair => pair.Key, pair => StateOf(pair.Value, names));
+        var open = latest.Values.Where(r => r.Kind == PressApprovalVocabulary.KindApprovalRequested).Select(r => r.OrgPersonaId).ToList();
+        var required = open.Count == 0 ? (IReadOnlySet<Guid>)new HashSet<Guid>() : await _settings.RequiredOrgsAsync(open, cancellationToken);
+        return latest.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Kind == PressApprovalVocabulary.KindApprovalRequested && !required.Contains(pair.Value.OrgPersonaId)
+                ? ReleaseApprovalState.None
+                : StateOf(pair.Value, names));
     }
 
     /// <summary>The approval state a latest row means (participant-safe: display name and scenario time only).</summary>
@@ -142,4 +194,13 @@ public sealed class PressReleaseTrail : IReleaseApprovalStates
                 }),
             _ => ReleaseApprovalState.None,
         };
+}
+
+/// <summary>One read of a release's trail and the slot a write decided on it must take (cold review CR-1).</summary>
+/// <param name="Live">The live rows, oldest first.</param>
+/// <param name="NextSequence">The slot: one past every row of the read, soft-deleted and staged included.</param>
+public sealed record PressTrailRead(IReadOnlyList<PressReleaseEvent> Live, int NextSequence)
+{
+    /// <summary>The latest live row, or null.</summary>
+    public PressReleaseEvent? Latest => Live.Count == 0 ? null : Live[^1];
 }

@@ -19,7 +19,8 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// The one clock read of an approval action (COR-053): the native scenario clock, then the stored scenario instant, then the
 /// wall clock, exactly as stories 04 and 05 read it. Scoped.
 /// </summary>
-public sealed class PressApprovalClock
+/// <remarks>Not sealed, and <see cref="NowAsync"/> is virtual, only so a test can interleave a competing write at this read.</remarks>
+public class PressApprovalClock
 {
     private const string FallbackTimeZone = "UTC";
 
@@ -45,7 +46,7 @@ public sealed class PressApprovalClock
     /// <param name="exerciseId">The resolved exercise.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Wall clock, scenario time and time zone.</returns>
-    public async Task<ContentEventTime> NowAsync(Guid exerciseId, CancellationToken cancellationToken = default)
+    public virtual async Task<ContentEventTime> NowAsync(Guid exerciseId, CancellationToken cancellationToken = default)
     {
         var facts = await _facts.GetAsync(exerciseId, cancellationToken);
         var now = _time.GetUtcNow();
@@ -95,8 +96,9 @@ internal static class PressHumanNames
 
 /// <summary>
 /// The release content as the approval sees it: the <c>ContentItemRevision</c> snapshot shape (headline, dek, body, media,
-/// payload) and its SHA-256. An approval holds only while the release's fingerprint equals the approved one, so an edit after
-/// an approval (by anyone) always needs a new one; a publish or schedule never changes it.
+/// payload) and its SHA-256. An approval holds only while the release's fingerprint equals the approved one (and the intent
+/// matches, <see cref="ReleaseIntentTerms"/>), so an edit after an approval (by anyone) always needs a new one; a publish or
+/// schedule never changes the fingerprint.
 /// </summary>
 internal static class ReleaseContentSnapshot
 {
@@ -159,6 +161,99 @@ internal sealed record StoredIntent(
     [property: JsonPropertyName("scenarioTime")] string? ScenarioTime,
     [property: JsonPropertyName("crossPost")] bool CrossPost,
     [property: JsonPropertyName("crossPostText")] string? CrossPostText);
+
+/// <summary>
+/// What an approval covers besides the content (cold review CR-2): the action, the embargo instant of a schedule, whether a
+/// cross-post goes out, and its EFFECTIVE text (the stored text, or the headline the poster would use). A publish or schedule
+/// that rides an approval must match these exactly; otherwise it needs a new approval.
+/// </summary>
+/// <param name="Action"><c>publish</c> or <c>schedule</c>.</param>
+/// <param name="Embargo">The embargo instant of a schedule, else null.</param>
+/// <param name="CrossPost">Whether a cross-post goes out.</param>
+/// <param name="CrossPostText">The text that would be posted (null when no cross-post).</param>
+internal sealed record ReleaseIntentTerms(string Action, DateTimeOffset? Embargo, bool CrossPost, string? CrossPostText)
+{
+    /// <summary>The terms of a stored intent; null when it is missing, names an unknown action, or a schedule time does not parse.</summary>
+    public static ReleaseIntentTerms? FromStored(StoredIntent? intent, string headline)
+    {
+        if (intent is null || !TryAction(intent.Action, intent.ScenarioTime, out var embargo))
+        {
+            return null;
+        }
+
+        return new(intent.Action, embargo, intent.CrossPost, intent.CrossPost ? EffectiveText(intent.CrossPostText, headline) : null);
+    }
+
+    /// <summary>The terms an author's publish or schedule asks for; null when its schedule time does not parse.</summary>
+    public static ReleaseIntentTerms? FromRequest(ReleaseApprovalIntent intent, string headline)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        if (!TryAction(intent.Action, intent.ScenarioTime, out var embargo))
+        {
+            return null;
+        }
+
+        return new(intent.Action, embargo, intent.CrossPost, intent.CrossPost ? EffectiveText(intent.CrossPostText, headline) : null);
+    }
+
+    /// <summary>The terms a SCHEDULED release will publish with (the F05 runner): its time and its persisted options.</summary>
+    public static ReleaseIntentTerms? FromScheduled(ContentItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.ScheduledScenarioTime is not { } at)
+        {
+            return null;
+        }
+
+        var post = PublishOptionsResolver.Deserialize(item.PublishOptionsJson)?.PairedPost;
+        return new(ReleaseApprovalIntent.ActionSchedule, at, post is not null, post is null ? null : post.Text ?? item.Headline);
+    }
+
+    /// <summary>The text a cross-post would carry: the requested text, or what the poster uses for none (D4-004).</summary>
+    public static string EffectiveText(string? text, string headline) =>
+        Publishing.ReleasePublishService.CrossPostText(text, headline) ?? headline;
+
+    /// <summary>
+    /// Whether an approval of <paramref name="approved"/> covers <paramref name="requested"/>: the same cross-post decision and
+    /// text, and the same action and embargo instant. A schedule whose embargo has already passed at <paramref name="now"/> is
+    /// also covered by a publish now (approve applies such an intent as a publish, <c>embargoLapsed</c>).
+    /// </summary>
+    public static bool Covers(ReleaseIntentTerms? approved, ReleaseIntentTerms? requested, DateTimeOffset now)
+    {
+        if (approved is null || requested is null
+            || approved.CrossPost != requested.CrossPost
+            || !string.Equals(approved.CrossPostText, requested.CrossPostText, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (string.Equals(approved.Action, requested.Action, StringComparison.Ordinal) && approved.Embargo == requested.Embargo)
+        {
+            return true;
+        }
+
+        return approved is { Action: ReleaseApprovalIntent.ActionSchedule, Embargo: { } until }
+            && until <= now
+            && requested.Action == ReleaseApprovalIntent.ActionPublish;
+    }
+
+    private static bool TryAction(string? action, string? scenarioTime, out DateTimeOffset? embargo)
+    {
+        embargo = null;
+        switch (action)
+        {
+            case ReleaseApprovalIntent.ActionPublish:
+                return true;
+            case ReleaseApprovalIntent.ActionSchedule
+                when !string.IsNullOrWhiteSpace(scenarioTime)
+                    && DateTimeOffset.TryParse(scenarioTime, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at):
+                embargo = at;
+                return true;
+            default:
+                return false;
+        }
+    }
+}
 
 /// <summary>One per-org override (stored in <c>PressApprovalSettings.OrgOverridesJson</c>).</summary>
 /// <param name="OrgPersonaId">The organization persona.</param>

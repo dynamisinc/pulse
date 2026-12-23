@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 
 /// <summary>
@@ -59,10 +60,20 @@ public sealed record PressPendingBypass(Guid ApprovalId, string ActingHumanId);
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Participant caller</b> (a press route, or the runner acting as the participant who scheduled): a pending release is
-/// held; a release with a valid approval (latest row <c>approved</c>, content fingerprint unchanged) is allowed; otherwise an
-/// org that requires approval is held. So an approval that no longer stands (an edit, an embargo cancel, approval switched on
-/// after scheduling) never lets the runner publish; the runner returns such an item to draft with a staff-visible error.
+/// <b>Participant caller</b> (a press route, or the runner acting as the participant who scheduled): an org that does not
+/// require approval is allowed (an open request of it has lapsed; Gate-1 W-1). Otherwise a pending release is held; a release
+/// whose approval covers this action (latest row <c>approved</c>, content fingerprint unchanged, and the action consistent with
+/// the approved intent, see below) is allowed; anything else is held. So an approval that no longer stands (an edit, an embargo
+/// cancel, approval switched on after scheduling, a different time or cross-post) never lets the runner publish; the runner
+/// returns such an item to draft with a staff-visible error.
+/// </para>
+/// <para>
+/// <b>What this gate can check of the intent (cold review CR-2).</b> The funnel does not show a gate the call's publish options.
+/// For the RUNNER's publish of a scheduled release it compares everything: the scheduled instant and the persisted cross-post
+/// (decision and exact text) against the approved intent. For a schedule it requires an approved schedule. For a publish of a
+/// draft it requires an approved publish, or an approved schedule (approve applies a lapsed embargo as a publish now); the exact
+/// time and cross-post of those two are checked before the funnel by <see cref="ReleaseApprovalGate"/> (the author's verbs) or
+/// are the approved intent itself (approve's apply).
 /// </para>
 /// <para>
 /// <b>Staff, inject or engine caller</b>: always allowed (controller authority, Q-E5-6); a publish of a PENDING release is
@@ -100,8 +111,8 @@ public sealed partial class ReleaseApprovalPublishGate : IContentPublishGate
     /// content changed after it, or the embargo it carried was cancelled). Worded for the 409 and the runner's <c>lastError</c>.
     /// </summary>
     public const string ApprovalRequiredReason =
-        "Not published: approval is required for this organization's releases and no approval covers this content. " +
-        "The author must submit it for approval again.";
+        "Not published: approval is required for this organization's releases and no approval covers this content, timing " +
+        "and cross-post. The author must submit it for approval again.";
 
     private readonly PulseDbContext _db;
     private readonly PressReleaseTrail _trail;
@@ -150,6 +161,22 @@ public sealed partial class ReleaseApprovalPublishGate : IContentPublishGate
         var latest = await _trail.LatestAsync(item.Id, cancellationToken);
         var pending = latest is { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } };
 
+        var org = ReleasePayloadReader.TryParseObject(item.PayloadJson) is { } payload
+            && ReleasePayloadReader.Read(payload, fromStore: true, []) is { } release
+                ? release.OrgPersonaId
+                : (Guid?)null;
+        if (org is null)
+        {
+            // Unreadable payload: the funnel's payload re-check refuses it; this gate has nothing to add.
+            return ContentPublishGateDecision.Allow();
+        }
+
+        if (!await _settings.IsApprovalRequiredAsync(org.Value, cancellationToken))
+        {
+            // Not required: nothing holds, and an open request of this org has lapsed (Gate-1 W-1; no bypass to audit).
+            return ContentPublishGateDecision.Allow();
+        }
+
         if (!string.Equals(context.Origin, ChannelVocabulary.OriginParticipant, StringComparison.Ordinal))
         {
             if (!pending)
@@ -171,29 +198,43 @@ public sealed partial class ReleaseApprovalPublishGate : IContentPublishGate
         }
 
         if (latest is { Kind: PressApprovalVocabulary.KindApproved, Fingerprint: { } approved }
-            && string.Equals(approved, await ReleaseContentSnapshot.FingerprintAsync(_db, item, cancellationToken), StringComparison.Ordinal))
+            && string.Equals(approved, await ReleaseContentSnapshot.FingerprintAsync(_db, item, cancellationToken), StringComparison.Ordinal)
+            && IntentConsistent(latest, item, context))
         {
             _ledger.MarkApproved(item.Id);
             return ContentPublishGateDecision.Allow();
         }
 
-        var org = ReleasePayloadReader.TryParseObject(item.PayloadJson) is { } payload
-            && ReleasePayloadReader.Read(payload, fromStore: true, []) is { } release
-                ? release.OrgPersonaId
-                : (Guid?)null;
-        if (org is null)
+        LogHeldWithoutApproval(item.Id, context.Action);
+        return ContentPublishGateDecision.Hold(ApprovalRequiredReason);
+    }
+
+    /// <summary>Whether this action is consistent with the approved intent, as far as a gate can see (class remarks).</summary>
+    private static bool IntentConsistent(PressReleaseEvent approved, ContentItem item, PublishContext context)
+    {
+        var terms = ReleaseIntentTerms.FromStored(PressApprovalJson.Read<StoredIntent>(approved.IntentJson), item.Headline);
+        if (terms is null)
         {
-            // Unreadable payload: the funnel's payload re-check refuses it; this gate has nothing to add.
-            return ContentPublishGateDecision.Allow();
+            return false;
         }
 
-        if (await _settings.IsApprovalRequiredAsync(org.Value, cancellationToken))
+        if (string.Equals(context.Action, PublishContext.Schedule, StringComparison.Ordinal))
         {
-            LogHeldWithoutApproval(item.Id, context.Action);
-            return ContentPublishGateDecision.Hold(ApprovalRequiredReason);
+            return terms.Action == ReleaseApprovalIntent.ActionSchedule;
         }
 
-        return ContentPublishGateDecision.Allow();
+        if (string.Equals(item.Status, ChannelVocabulary.StatusScheduled, StringComparison.Ordinal))
+        {
+            // The runner: the scheduled instant and the persisted cross-post must be exactly the approved ones.
+            var scheduled = ReleaseIntentTerms.FromScheduled(item);
+            return scheduled is not null
+                && terms.Action == ReleaseApprovalIntent.ActionSchedule
+                && terms.Embargo == scheduled.Embargo
+                && terms.CrossPost == scheduled.CrossPost
+                && string.Equals(terms.CrossPostText, scheduled.CrossPostText, StringComparison.Ordinal);
+        }
+
+        return true;
     }
 
     [LoggerMessage(
