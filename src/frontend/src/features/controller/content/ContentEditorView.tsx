@@ -745,9 +745,8 @@ export function ContentEditorView({
                   onClick={() => void open({ type: 'publish' })}
                 />
               ) : null}
-              {/* Schedule is switched out until the scheduled-publish runner ships (#936): without
-                  it nothing goes live at the chosen time. Unschedule stays, so a scheduled item
-                  can always be taken back. */}
+              {/* Schedule can be switched out in core/config/offeredFeatures (#936). Unschedule is
+                  never switched out, so a scheduled item can always be taken back. */}
               {isScheduledPublishOffered() && (item === null || allowed.canSchedule) ? (
                 <ContentButton
                   icon={faCalendarCheck}
