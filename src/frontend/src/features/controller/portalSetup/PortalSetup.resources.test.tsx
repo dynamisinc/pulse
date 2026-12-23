@@ -18,6 +18,9 @@ import {
 } from './portalSetupMock'
 
 beforeAll(installProseMirrorPolyfills)
+// The body editor is a lazy chunk: load it once here, so a slow first import on a busy machine
+// is not charged to whichever test opens the editor first.
+beforeAll(() => import('./ResourceBodyEditor'), 120_000)
 beforeEach(resetPortalSetupMock)
 afterEach(() => vi.restoreAllMocks())
 
