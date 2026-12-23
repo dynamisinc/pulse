@@ -75,6 +75,29 @@ public sealed class PressReleaseTrail : IReleaseApprovalStates
             .OrderBy(e => e.Sequence)
             .ToListAsync(cancellationToken);
 
+    /// <summary>The live rows of each release, oldest first, in one query (re-review S-5: the inbox's batch read).</summary>
+    /// <param name="releaseIds">The releases.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Release id to its rows (untracked); a release with none reads as empty.</returns>
+    public async Task<ILookup<Guid, PressReleaseEvent>> TrailsAsync(
+        IReadOnlyCollection<Guid> releaseIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(releaseIds);
+        if (releaseIds.Count == 0)
+        {
+            return Array.Empty<PressReleaseEvent>().ToLookup(e => e.ContentItemId);
+        }
+
+        var ids = releaseIds.Distinct().ToList();
+        var rows = await _db.PressReleaseEvents
+            .AsNoTracking()
+            .Where(e => ids.Contains(e.ContentItemId))
+            .OrderBy(e => e.ContentItemId)
+            .ThenBy(e => e.Sequence)
+            .ToListAsync(cancellationToken);
+        return rows.ToLookup(e => e.ContentItemId);
+    }
+
     /// <summary>The request row of <paramref name="approvalId"/>, or null.</summary>
     /// <param name="approvalId">The approval.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

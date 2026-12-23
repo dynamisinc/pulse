@@ -243,11 +243,16 @@ public sealed partial class PressApprovalService
             cancellationToken);
         var orgNames = await OrgNamesAsync(open.Select(r => drafts[r.Request.ContentItemId]).Concat(noticeItems.Values), cancellationToken);
 
+        // Re-review S-5: the "own" rule's trails and revisions for every open item in two queries, not two per item.
+        var openIds = open.Select(r => r.Request.ContentItemId).ToList();
+        var trails = await _trail.TrailsAsync(openIds, cancellationToken);
+        var revisions = await RevisionFactsAsync(openIds, cancellationToken);
         var pending = new List<PressApprovalSummaryDto>(open.Count);
         foreach (var (request, routing) in open)
         {
             var item = drafts[request.ContentItemId];
-            var canApprove = await CanApproveAsync(identity, routing, request, PressApprovalVocabulary.StatusPending, item, trail: null, cancellationToken);
+            var canApprove = await CanApproveAsync(
+                identity, routing, request, PressApprovalVocabulary.StatusPending, item, trails[item.Id].ToList(), [.. revisions[item.Id]], cancellationToken);
             pending.Add(Summary(request, item, PressApprovalVocabulary.StatusPending, orgNames, names, canApprove));
         }
 
@@ -291,7 +296,8 @@ public sealed partial class PressApprovalService
         var names = await PressHumanNames.ResolveAsync(
             _db, trail.Select(e => e.ActingHumanId).Append(Requester(request)), cancellationToken);
         var orgNames = await OrgNamesAsync([item], cancellationToken);
-        var canApprove = await CanApproveAsync(identity, routing, request, status, item, trail, cancellationToken);
+        var canApprove = await CanApproveAsync(
+            identity, routing, request, status, item, trail, [.. (await RevisionFactsAsync([item.Id], cancellationToken))[item.Id]], cancellationToken);
         var payload = ReleasePayloadReader.TryParseObject(item.PayloadJson) is { } json
             ? ReleasePayloadReader.Read(json, fromStore: true, [])
             : null;
@@ -377,7 +383,8 @@ public sealed partial class PressApprovalService
         }
 
         var (pending, routing, identity, item, trail, _) = routed;
-        if (await IsOwnAsync(humanId, pending, item, trail, cancellationToken) && !await SelfApprovalAllowedAsync(routing, humanId, cancellationToken))
+        var revisions = (await RevisionFactsAsync([item.Id], cancellationToken))[item.Id];
+        if (IsOwn(humanId, pending, item, trail, [.. revisions]) && !await SelfApprovalAllowedAsync(routing, humanId, cancellationToken))
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Forbidden, SelfApprovalMessage);
         }
@@ -407,8 +414,11 @@ public sealed partial class PressApprovalService
         row.Fingerprint = fingerprint;
 
         // CR-2: the approval covers the author's intent too (timing, cross-post and its text); a publish that rides it must
-        // match it exactly.
-        row.IntentJson = pending.IntentJson;
+        // match it exactly. Re-review W-1: it also records the revision high-water mark, the boundary of "own" next time.
+        row.IntentJson = PressApprovalJson.Write(PressApprovalJson.Read<StoredIntent>(pending.IntentJson)! with
+        {
+            RevisionHighWater = revisions.Select(r => r.Number).DefaultIfEmpty(0).Max(),
+        });
         var facts = new PressApprovalFacts(pending.Id, LatencySeconds(pending, time), ApproverHumanId: humanId);
         if (!await CommitDecisionAsync(row, ChannelTelemetryEventTypes.PressApprovalApproved, facts, humanId, time, cancellationToken))
         {
@@ -808,40 +818,74 @@ public sealed partial class PressApprovalService
         PressReleaseEvent request,
         string status,
         ContentItem item,
-        IReadOnlyList<PressReleaseEvent>? trail,
+        IReadOnlyList<PressReleaseEvent> trail,
+        IReadOnlyList<RevisionFact> revisions,
         CancellationToken cancellationToken) =>
         status == PressApprovalVocabulary.StatusPending
         && string.Equals(item.Status, ChannelVocabulary.StatusDraft, StringComparison.Ordinal)
         && identity.Qualifies(routing)
-        && (!await IsOwnAsync(identity.HumanId, request, item, trail ?? await _trail.TrailAsync(item.Id, cancellationToken), cancellationToken)
+        && (!IsOwn(identity.HumanId, request, item, trail, revisions)
             || await SelfApprovalAllowedAsync(routing, identity.HumanId, cancellationToken));
 
+    /// <summary>The authorship facts of every revision of <paramref name="itemIds"/>, in one query (re-review S-5).</summary>
+    private async Task<ILookup<Guid, RevisionFact>> RevisionFactsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken)
+    {
+        if (itemIds.Count == 0)
+        {
+            return Array.Empty<RevisionFact>().ToLookup(r => r.ContentItemId);
+        }
+
+        var ids = itemIds.Distinct().ToList();
+        var rows = await _db.ContentItemRevisions
+            .AsNoTracking()
+            .Where(r => ids.Contains(r.ContentItemId))
+            .Select(r => new RevisionFact(r.ContentItemId, r.Number, r.Kind, r.ActingHumanId, r.WallClock))
+            .ToListAsync(cancellationToken);
+        return rows.ToLookup(r => r.ContentItemId);
+    }
+
     /// <summary>
-    /// Whether the release is <paramref name="humanId"/>'s own for the self-approval rule (cold review W-2): they submitted
-    /// this request, OR they wrote any revision since the previous approval or request (the release's creation counts as
-    /// writing when there was none). "Own" means submitted or written.
+    /// Whether the release is <paramref name="humanId"/>'s own for the self-approval rule (cold review W-2, re-review W-1):
+    /// they submitted this request, OR they wrote any of the content since the release was last APPROVED. A return and a
+    /// resubmit never reset it (only an approval does). With no approval before this request, the release's creation and
+    /// every revision count. After one, a revision numbered past the approval's stored high-water mark counts (numbers, not
+    /// wall clocks: story 04's edit coalescing folds an edit into an earlier revision without a new timestamp).
     /// </summary>
-    private async Task<bool> IsOwnAsync(
-        string humanId, PressReleaseEvent request, ContentItem item, IReadOnlyList<PressReleaseEvent> trail, CancellationToken cancellationToken)
+    /// <remarks>
+    /// <b>Coalescing.</b> Story 04 folds a same-human edit made within <see cref="ReleaseAuthorService.EditCoalescingWindow"/>
+    /// of the latest <c>edit</c> revision into that revision, writing no new one. So an edit made just AFTER an approval can
+    /// hide inside the revision AT the mark. That is the only place it can hide (a fold goes into the latest revision only),
+    /// so the mark revision also counts when it is this human's <c>edit</c>, the approval landed inside the window after it,
+    /// and the release has changed since the approval (this request's version is not the approved one). Fail-safe: at worst
+    /// another approver is needed.
+    /// </remarks>
+    private static bool IsOwn(
+        string humanId, PressReleaseEvent request, ContentItem item, IReadOnlyList<PressReleaseEvent> trail, IReadOnlyList<RevisionFact> revisions)
     {
         if (string.Equals(Requester(request), humanId, StringComparison.Ordinal))
         {
             return true;
         }
 
-        var boundary = trail.LastOrDefault(e => e.Sequence < request.Sequence
-            && e.Kind is PressApprovalVocabulary.KindApproved or PressApprovalVocabulary.KindApprovalRequested);
-        if (boundary is null && string.Equals(item.ActingHumanId, humanId, StringComparison.Ordinal))
+        var boundary = trail.LastOrDefault(e => e.Sequence < request.Sequence && e.Kind == PressApprovalVocabulary.KindApproved);
+        if (boundary is null || PressApprovalJson.Read<StoredIntent>(boundary.IntentJson)?.RevisionHighWater is not { } mark)
+        {
+            // Never approved (or an approval without a mark, read fail-safe): the creation and every revision count.
+            return string.Equals(item.ActingHumanId, humanId, StringComparison.Ordinal)
+                || revisions.Any(r => string.Equals(r.ActingHumanId, humanId, StringComparison.Ordinal));
+        }
+
+        if (revisions.Any(r => r.Number > mark && string.Equals(r.ActingHumanId, humanId, StringComparison.Ordinal)))
         {
             return true;
         }
 
-        var since = boundary?.WallClock;
-        return await _db.ContentItemRevisions
-            .AsNoTracking()
-            .AnyAsync(
-                r => r.ContentItemId == item.Id && r.ActingHumanId == humanId && (since == null || r.WallClock > since),
-                cancellationToken);
+        var atMark = revisions.FirstOrDefault(r => r.Number == mark);
+        return atMark is not null
+            && string.Equals(atMark.Kind, ChannelVocabulary.RevisionEdit, StringComparison.Ordinal)
+            && string.Equals(atMark.ActingHumanId, humanId, StringComparison.Ordinal)
+            && boundary.WallClock - atMark.WallClock < ReleaseAuthorService.EditCoalescingWindow
+            && request.ReleaseVersion != boundary.ReleaseVersion;
     }
 
     /// <summary>Self-approval: only with the routing's flag on AND when the submitter is the ONLY routed approver.</summary>
@@ -1030,6 +1074,9 @@ public sealed partial class PressApprovalService
 
     /// <summary>A release's latest request the caller is routed for, with what the routes need.</summary>
     /// <param name="NextSequence">The slot a decision takes, from the SAME read that found the request pending (CR-1).</param>
+    /// <summary>One revision's authorship facts (the "own" rule; never the snapshot).</summary>
+    private sealed record RevisionFact(Guid ContentItemId, int Number, string Kind, string ActingHumanId, DateTimeOffset WallClock);
+
     private sealed record RoutedRequest(
         PressReleaseEvent Request,
         PressApprovalRouting Routing,

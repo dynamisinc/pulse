@@ -156,11 +156,16 @@ internal sealed record PressApprovalRouting(
 /// <param name="ScenarioTime">The embargo time for a schedule.</param>
 /// <param name="CrossPost">Whether a cross-post was asked for.</param>
 /// <param name="CrossPostText">The cross-post text, or null.</param>
+/// <param name="RevisionHighWater">
+/// On an APPROVED row only (re-review W-1): the release's highest <c>ContentItemRevision.Number</c> when it was approved, the
+/// boundary of "own" for the next request's self-approval check. Null (and not written) on a request.
+/// </param>
 internal sealed record StoredIntent(
     [property: JsonPropertyName("action")] string Action,
     [property: JsonPropertyName("scenarioTime")] string? ScenarioTime,
     [property: JsonPropertyName("crossPost")] bool CrossPost,
-    [property: JsonPropertyName("crossPostText")] string? CrossPostText);
+    [property: JsonPropertyName("crossPostText")] string? CrossPostText,
+    [property: JsonPropertyName("revisionHighWater"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RevisionHighWater = null);
 
 /// <summary>
 /// What an approval covers besides the content (cold review CR-2): the action, the embargo instant of a schedule, whether a
