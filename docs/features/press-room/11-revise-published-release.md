@@ -14,7 +14,7 @@ This story is the author-side surface; the verb is story 05.
 - [ ] **Visible marker, preserved history.** _(Partly met: see "Contract gap".)_ Given a revision, then the release page shows "Updated {scenario time}" with the note (story 09) and the author/org members can open "Previous versions" listing each prior version with scenario time and who revised (display name); the public sees only the marker.
 - [x] **No silent levers.** Participants cannot choose `correction` or `silent_rewrite`; the UI offers only the labelled "update".
 - [x] **Conflicts.** Given a stale version (a colleague revised meanwhile), then a non-destructive reload prompt shows the diff; nothing is overwritten.
-- [x] **Accessibility and mobile.** Dialog focus-trapped, keyboard-operable, announcements polite, ≥ 44px targets, works at 360px; axe clean.
+- [ ] **Accessibility and mobile.** _(Partly met: the confirm dialog's buttons are 40px and the sheet's controls 36px with a mouse (44px on touch); these are story 08 and 07 sizes reused unchanged. 360px not yet looked at in a browser.)_ Dialog focus-trapped, keyboard-operable, announcements polite, ≥ 44px targets, works at 360px; axe clean.
 - [x] **Two worlds.** wire-room skin; no COBRA/default MUI look.
 
 ## Out of Scope
@@ -49,6 +49,12 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 
 **Merge with story 09.** Story 10's desk is already silent on the wire, newsroom and release pages, so only story 09's announcer speaks there. Three story 09 tests now count only the `state=scheduled` reads.
 
+## Gate 1 fold (12/22)
+
+- **After EndEx / read-only session** (`useCanWrite`): no "Update this release", no "New release", and the revise and compose addresses show the read-only state. A sheet open when EndEx lands is replaced by that state, so unsent text on it is gone (nothing could be posted). A 403 that lands while the exercise has ended is worded as such.
+- A 409 at the same version on a still-published release is worded as a hold, not as a colleague's edit.
+- The confirm's "Updated" time follows the scenario clock while the dialog is open. "Release updated" is announced once per arrival. A failed background re-read keeps the open sheet.
+
 ## Follow-ups
 - Server: the org-only prior-versions read above; then add the wording and per-version names to "Previous versions".
 - The update link is offered for any published release on a newsroom the person releases for. A release with no author view (for example one filed from the console) opens the not-found state.
@@ -56,3 +62,5 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 - The revise sheet's date beside "For immediate release" is today's scenario date, not the original publication date.
 - A revision of an approval-required org's release goes out without approval (approval of revisions is out of scope here).
 - Not looked at in a browser (360px layout, contrast, screen reader).
+- The read-only state's wording is about not being a press officer, which reads oddly to a press officer after EndEx.
+- Other routes into the compose sheet (the author's scheduled row and preview, the desk's returned rows) still show after EndEx; they now open the read-only state.
