@@ -9,6 +9,7 @@ using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Seed;
 using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 
@@ -43,6 +44,10 @@ public static class WeatherServiceCollectionExtensions
         // registers one, so restore is unchanged for them). A retracted product whose zone was deleted stays retracted.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentRestoreGate, WeatherZonePublishGate>());
 
+        // Story 15 (amends story 01): a draft or scheduled superseder may name a SCHEDULED product (the scripted chain); this
+        // gate holds its PUBLISH until the product it names has gone out under the stamped permalink. After the zone gate.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IContentPublishGate, WeatherSupersessionPublishGate>());
+
         // Story 02: the zone model. The catalog backs story 01's zone validation; the service backs /api/weather/zones*.
         // Both scoped, over the request's PulseDbContext. ExerciseFactsReader is AddChannels()'s too (TryAdd: no double).
         services.TryAddScoped<IWeatherZoneCatalog, WeatherZoneCatalog>();
@@ -68,6 +73,9 @@ public static class WeatherServiceCollectionExtensions
         // Story 05: the staff timeline read and the issue-update helper (which drafts through the funnel, AddChannels()'s).
         services.TryAddScoped<WeatherTimelineService>();
         services.TryAddScoped<WeatherIssueUpdateService>();
+
+        // Story 15: the scripted-storm sample seed (drafts and schedules through the funnel; the zone through story 02's service).
+        services.TryAddScoped<WeatherSampleSeedService>();
         return services;
     }
 }

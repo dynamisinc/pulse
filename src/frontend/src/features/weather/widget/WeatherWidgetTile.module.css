@@ -1,0 +1,132 @@
+/*
+ * features/weather/widget/WeatherWidgetTile.module.css
+ * Skin custom properties with Weather Desk token values as fallbacks, so the tile reads correctly
+ * in any participant scope (portal, kiosk) or none. Mobile-first: full width at 320 px.
+ */
+
+.tile {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: calc(var(--pulse-skin-space, 8px) * 2);
+  border: 1px solid var(--pulse-skin-rule, #d6dbe0);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-surface, #f0f3f6);
+  color: var(--pulse-skin-text, #1b2733);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The empty live region held while the tile re-reads: no box. */
+.blank {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.zone {
+  margin: 0 0 var(--pulse-skin-space, 8px);
+  font-weight: 700;
+}
+
+.conditions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pulse-skin-space, 8px) * 1.5);
+}
+
+.temp {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.condition {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pulse-skin-space, 8px);
+}
+
+.line {
+  margin: var(--pulse-skin-space, 8px) 0 0;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: var(--pulse-skin-space, 8px);
+  margin: var(--pulse-skin-space, 8px) 0 0;
+  font-weight: 700;
+}
+
+.headline {
+  margin: var(--pulse-skin-space, 8px) 0 0;
+  font-family: var(--pulse-skin-font-hed, system-ui, sans-serif);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-transform: none;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--pulse-skin-link, #1a4480);
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 3px solid var(--pulse-skin-text, #1b2733);
+  outline-offset: 2px;
+}
+
+/* Kiosk board: read from across a room, 1920x1080. */
+.display {
+  padding: 48px;
+}
+
+.display .zone {
+  margin-bottom: 24px;
+  font-size: 2.5rem;
+}
+
+.display .temp {
+  font-size: 9rem;
+}
+
+.display .condition {
+  font-size: 3.5rem;
+}
+
+.display .chip {
+  gap: 16px;
+  padding: 8px 24px;
+  font-size: 2.25rem;
+}
+
+.display .headline {
+  margin-top: 32px;
+  font-size: 4.5rem;
+  line-height: 1.15;
+}
+
+.display .state {
+  gap: 16px;
+  margin-top: 32px;
+  font-size: 2.5rem;
+}
+
+.display .line {
+  margin-top: 32px;
+  font-size: 2.5rem;
+}
+
+@media (forced-colors: active) {
+  .tile:not(.blank) {
+    border-color: CanvasText;
+  }
+}

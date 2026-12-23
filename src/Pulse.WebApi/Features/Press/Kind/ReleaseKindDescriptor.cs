@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Contracts;
+using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
 /// The <c>release</c> kind (press-room story 01, #738; PRS-010, PRS-001, FC-7) on channel <c>press</c>: a news release
@@ -64,6 +65,27 @@ public sealed class ReleaseKindDescriptor : IContentKindDescriptor
 
     /// <inheritdoc />
     public PublishAlertOptions? DefaultAlertMapping => null;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Press-room story 05 (PRS-013, D4-004): the PIO decides the cross-post, so a participant's <c>pairedPost</c> is taken
+    /// (and persisted for an embargo, FC-7a). Story 05's publish service always sends explicit options, so a stale persisted
+    /// decision is never replayed by a publish-now.
+    /// </remarks>
+    public bool AcceptsParticipantPairedPost => true;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Press-room story 05: a PARTICIPANT publish of a release is <c>press_release</c> (FC-6), and its payload is PC-5's
+    /// (<see cref="ReleasePublishTelemetry"/>). A staff publish keeps the funnel's <c>content_published</c> payload.
+    /// </remarks>
+    public JsonObject? PublishTelemetryPayload(ContentItem item, PublishTelemetryFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(facts);
+
+        return facts.Caller.Origin == ChannelVocabulary.OriginParticipant ? ReleasePublishTelemetry.Payload(item, facts) : null;
+    }
 
     /// <inheritdoc />
     public async Task<PayloadValidationResult> ValidatePayloadAsync(

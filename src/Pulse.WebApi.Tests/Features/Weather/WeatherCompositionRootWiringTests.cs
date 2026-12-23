@@ -18,6 +18,7 @@ using Pulse.WebApi.Features.Weather.Contracts;
 using Pulse.WebApi.Features.Weather.Delivery;
 using Pulse.WebApi.Features.Weather.Kinds;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Seed;
 using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 using Pulse.WebApi.Tests.Data;
@@ -31,8 +32,9 @@ using Pulse.WebApi.Tests.Features.Weather.Kinds;
 /// read service resolves and its <c>/api/weather/{site,summary}</c> routes are mapped once and refuse an anonymous caller.
 /// Story 04's delivery planner is wired into the product kind and its lifecycle observer is registered.
 /// Story 05's timeline service and helper resolve and its <c>/api/weather/timeline</c> and
-/// <c>/api/weather/products/{id}/issue-update</c> routes are mapped once and refuse an anonymous caller. Later weather backend
-/// stories (15) extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
+/// <c>/api/weather/products/{id}/issue-update</c> routes are mapped once and refuse an anonymous caller.
+/// Story 15's sample seed service resolves, its supersession gate is registered, and <c>/api/weather/seed-sample-timeline</c>
+/// is mapped once and refuses an anonymous caller. Later weather backend stories extend this file as they fill <c>AddWeather()</c> / <c>MapWeather()</c>.
 /// </summary>
 public sealed class WeatherCompositionRootWiringTests
 {
@@ -79,10 +81,11 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().Equal(typeof(WeatherAlertReconcileSweeper));
         services.Count(d => d.ServiceType == typeof(WeatherTimelineService)).Should().Be(1);
         services.Count(d => d.ServiceType == typeof(WeatherIssueUpdateService)).Should().Be(1);
+        services.Count(d => d.ServiceType == typeof(WeatherSampleSeedService)).Should().Be(1);
         services.Where(d => d.ServiceType == typeof(IContentPublishGate)).Select(d => d.ImplementationType)
             .Should().Equal(
-                [typeof(WeatherWarningIbwPublishGate), typeof(WeatherZonePublishGate)],
-                "story 05 Gate 1 M-1's IBW gate, then story 13's live-zone gate, each registered once, in that order");
+                [typeof(WeatherWarningIbwPublishGate), typeof(WeatherZonePublishGate), typeof(WeatherSupersessionPublishGate)],
+                "story 05 Gate 1 M-1's IBW gate, story 13's live-zone gate, then story 15's supersession gate, each once, in that order");
         services.Where(d => d.ServiceType == typeof(IContentRestoreGate)).Select(d => d.ImplementationType)
             .Should().Equal([typeof(WeatherZonePublishGate)], "story 13's live-zone check on restore, registered once");
         services.Where(d => d.ServiceType != typeof(WeatherAlertLifecycleGate) && d.ServiceType != typeof(IHostedService))
@@ -250,6 +253,46 @@ public sealed class WeatherCompositionRootWiringTests
             .Should().ContainSingle("a weather item is published or scheduled only while its zones are live (story 13 H-2)");
         scope.ServiceProvider.GetServices<IContentRestoreGate>().OfType<WeatherZonePublishGate>()
             .Should().ContainSingle("a weather item is restored only while its zones are live (story 13 cold review)");
+        scope.ServiceProvider.GetServices<IContentPublishGate>().OfType<WeatherSupersessionPublishGate>()
+            .Should().ContainSingle("a superseder publishes only after the product it names (story 15)");
+    }
+
+    [Fact]
+    public void ProgramCs_ResolvesTheSampleSeedService_Scoped()
+    {
+        using var factory = new WiringProbeFactory();
+        using var scopeA = factory.Services.CreateScope();
+        using var scopeB = factory.Services.CreateScope();
+
+        var seed = scopeA.ServiceProvider.GetRequiredService<WeatherSampleSeedService>();
+
+        seed.Should().NotBeSameAs(scopeB.ServiceProvider.GetRequiredService<WeatherSampleSeedService>(), "scoped, like the funnel it calls");
+    }
+
+    [Fact]
+    public void ProgramCs_MapsTheSampleSeedRoute_ExactlyOnce_AsAPost()
+    {
+        using var factory = new WiringProbeFactory();
+        var dataSource = factory.Services.GetRequiredService<EndpointDataSource>();
+
+        dataSource.Endpoints
+            .OfType<RouteEndpoint>()
+            .Count(endpoint =>
+                string.Equals(endpoint.RoutePattern.RawText, WeatherSampleSeedEndpoints.SeedRoute, StringComparison.OrdinalIgnoreCase)
+                && (endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("POST") ?? false))
+            .Should().Be(1, "POST {0} must be wired exactly once (MapWeather -> MapWeatherSampleSeed)", WeatherSampleSeedEndpoints.SeedRoute);
+    }
+
+    [Fact]
+    public async Task AnAnonymousCallToTheSampleSeedRoute_IsRefused_NeverA404()
+    {
+        using var factory = new WiringProbeFactory();
+        using var client = factory.CreateClient();
+
+        using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(new Uri(WeatherSampleSeedEndpoints.SeedRoute, UriKind.Relative), content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the staff filter refuses a participant or anonymous caller (an unwired route would 404)");
     }
 
     /// <summary>Story 05: the staff timeline and issue-update routes, mapped by <c>MapWeather()</c>.</summary>

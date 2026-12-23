@@ -39,7 +39,7 @@
  * World: participant. No UI.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getExerciseClock } from '@/core/clock'
 import { onExerciseClockSwapped } from '@/core/clock/exerciseClock'
@@ -50,6 +50,7 @@ import {
   useChannelStream,
   useExerciseBoundFrames,
   useReadConfirmation,
+  type RefetchScheduler,
   type UseChannelStreamOptions,
 } from '@/features/channels/data'
 import type { WeatherSiteDto } from '../contract'
@@ -109,21 +110,28 @@ export function useWeatherProductStatus(
   const confirmation = useReadConfirmation({ queryClient, queryKey, enabled })
 
   const scheduleFrame = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
-  const scheduler = useMemo(
-    () => createRefetchScheduler(queryClient, queryKey),
-    [queryClient, queryKey],
-  )
-  useEffect(() => () => scheduler.dispose(), [scheduler])
+  // Held in a ref and built in an effect, so StrictMode's setup/cleanup/setup never leaves a
+  // disposed scheduler behind.
+  const schedulerRef = useRef<RefetchScheduler | null>(null)
+  const schedule = useCallback(() => schedulerRef.current?.schedule(), [])
+  useEffect(() => {
+    const scheduler = createRefetchScheduler(queryClient, queryKey)
+    schedulerRef.current = scheduler
+    return () => {
+      scheduler.dispose()
+      schedulerRef.current = null
+    }
+  }, [queryClient, queryKey])
 
   useChannelStream({
     channelId: 'weather',
     enabled: enabled && options.stream?.enabled !== false,
     connection: options.stream?.connection,
     scheduleFrame,
-    onPublished: scheduler.schedule,
-    onRevised: scheduler.schedule,
-    onRetracted: scheduler.schedule,
-    onResync: scheduler.schedule,
+    onPublished: schedule,
+    onRevised: schedule,
+    onRetracted: schedule,
+    onResync: schedule,
   })
 
   // A scenario-clock change (a jump) revalidates: a cancel that is "published" only after the
@@ -133,7 +141,7 @@ export function useWeatherProductStatus(
     let unsubscribeClock: (() => void) | undefined
     const attach = (): void => {
       unsubscribeClock?.()
-      unsubscribeClock = getExerciseClock().subscribe?.(scheduler.schedule)
+      unsubscribeClock = getExerciseClock().subscribe?.(schedule)
     }
     attach()
     const unsubscribeSwap = onExerciseClockSwapped(attach)
@@ -141,7 +149,7 @@ export function useWeatherProductStatus(
       unsubscribeSwap()
       unsubscribeClock?.()
     }
-  }, [enabled, scheduler])
+  }, [enabled, schedule])
 
   if (!enabled) return { status: 'unavailable', site: undefined, zoneSlug: undefined }
   // A bare 404 (the zone is gone) is DATA, believed only once confirmed: try the next zone.

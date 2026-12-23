@@ -670,3 +670,32 @@ describe('W-1 / W-6: the leave guard', () => {
     )
   })
 })
+
+describe('story 08: a refused publish where only an image description differs', () => {
+  it('counts as unsaved, so leaving warns', async () => {
+    const image = {
+      id: 'media-1', kind: 'image' as const, url: '/mock-media/a.jpg', width: 1, height: 1,
+      alt: 'Map north',
+      role: 'inline' as const, posterUrl: null, contentType: 'image/jpeg', durationSec: null, caption: null,
+    }
+    const mine = { ...MOCK_RETURNED_RELEASE_AUTHOR, media: [image] }
+    let context: ComposerSlotContext | null = null
+    renderWithProviders(
+      <ReleaseComposer
+        orgs={[MOCK_HARBOR_ORG]}
+        initialRelease={mine}
+        publishPanel={next => {
+          context = next
+          return null
+        }}
+      />,
+    )
+    act(() => (context as unknown as ComposerSlotContext).reportConflict({
+      ...mine, version: mine.version + 1, media: [{ ...image, alt: 'Map south' }],
+    }))
+    await screen.findByTestId('conflict-prompt')
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(true)
+  })
+})

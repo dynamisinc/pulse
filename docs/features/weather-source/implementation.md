@@ -100,6 +100,25 @@ All eight were folded into the foundation (or the platform) in the December cons
 | FU-8 | Single Weather Desk outlet; idempotent default outlets | **F03** AC: exactly one `weather-desk` outlet, "add default outlets" idempotent. |
 Cross-channel request **R-W1** (portal) is applied in story 10 (`size='display'`, no links, no `aria-live`, any participant scope).
 
+## Widget integration contract (story 10, for exercise-portal 12 and the kiosk 19)
+Import from `@/features/weather` (which re-exports `features/weather/widget/index.ts`).
+
+| Export | Shape |
+|---|---|
+| `WeatherWidgetTile` | `{ zone?: string; size?: 'standard' \| 'display'; onStatus?(status); stream? }`. `size` defaults to `standard`; `stream` is for tests. |
+| `useWeatherSummary(zone?, { stream?, onRead? })` | `{ status: 'loading' \| 'ready' \| 'not-found' \| 'error', summary, isFetching, error, refetch }`; `summary` only when `ready`. |
+| `WEATHER_WIDGET_TEST_IDS` | `tile`, `forecast`, `warning`, `zone`, `temperature`, `noAlerts`, `link`, `headline`, `count`, `pending` (the chip keeps `weather-severity-chip`). |
+| `WEATHER_SUMMARY_REVALIDATE_MS` | 30 000. |
+
+- **Host needs:** the session's exercise context, the app's React Query client, and (for `standard`) a router. Nothing else is passed in; no exercise id is ever a prop or a request field.
+- **The tile draws nothing** while unconfirmed, on an error, on a malformed body or on a 404 (`weather` disabled); a `standard` tile that has shown content keeps an empty, box-less live region while re-reading or after a failed read. A module that wants to hide its frame and heading passes `onStatus` (no second hook instance): it is called with `loading`, `ready`, `not-found` or `error` on mount and on each change. Hide the frame visually and keep the tile mounted, since an unmounted tile reports nothing. `loading` recurs for one read after a retraction.
+- **Live region:** `standard` is `aria-live="polite"`; the host adds none. `display` has no live region, link or focusable element.
+- **Wording:** the count reads "N alert(s) in effect or pending"; a pending `top` adds "PENDING" with a clock icon (the site panel's wording), with no countdown, in both sizes. The forecast face reads "No active alerts for {zone}".
+- **Links:** forecast face to the named zone's page (`/weather/zones/{slug}`); warning face's headline to the product permalink.
+- **In force** is the server's answer (same loader, resolver and scenario clock as the site). The client computes no expiry; it re-reads on weather content frames, clock changes, `AlertsChanged`, resync and every 30 s. A retraction drops the cached summary at once.
+- **Pending products (closed, Tom sign-off 2026-12-22: summary top/counts include pending, active outranks pending).** `top` and the counts include in-force `pending` products as well as `active` ones (story 03 D-03-12), so a pending warning that is already on the alert bar is never "No active alerts" on the tile. `top` is most severe, then active before pending, then newest, and carries `state` (`active` | `pending`, additive) so the tile can use the site's pending wording.
+- **Known limit (gate-1 W-1):** the tile and the site can disagree about onset and expiry for up to about 30 s: the site recomputes from the windows it holds, and the tile learns at its next read. Follow-up: a server frame at product state transitions.
+
 ## Slip candidates (December scope guard)
 Ordered by what to cut first if December tightens. None are on the critical path of "a warning authored, scheduled, firing the bar + post, readable on the site".
 1. **15 Sample seed** (stretch, demo convenience).
