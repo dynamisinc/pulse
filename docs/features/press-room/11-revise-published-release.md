@@ -43,7 +43,8 @@ Story 05's author DTO had no reviser and no way to read earlier wording. This ba
     newsroom", and never anything staff-shaped.
 - **Earlier wording.** `GET /api/press/releases/{id}/revisions/{number}` returns a `ReleaseRevisionVersionDto`:
   `{ number, kind, scenarioTime, note, revisedBy, headline, bodyHtml, contact, document }`.
-  - The sheet fields are the wording revision `number` **replaced**. The current release is the latest version.
+  - The sheet fields are the wording revision `number` **replaced** (the wording each visible revision replaced). The
+    current release is the latest version.
   - The list can be built straight from `revisions[]`. Entry N reads "before the update of {scenarioTime} by
     {revisedBy}", with the note, and opens `…/revisions/N`.
   - `bodyHtml` is sanitized on the server. Render it only through `SanitizedBody`.
@@ -58,6 +59,8 @@ Story 05's author DTO had no reviser and no way to read earlier wording. This ba
   revision of ANY kind. A staff `silent_rewrite` therefore turns it null (a staff human has no participant account) while
   no visible revision explains the change. Basing it on the latest non-silent revision would change Q-E5-4's rule, so the
   behaviour is unchanged here (Gate-1 S-2).
+- **Not in the version:** a previous version's `document` is metadata only (`mediaId`, `fileName`, `sizeBytes`) with
+  no signed URL, so the UI can show the file name and size but cannot link to or download that earlier file.
 - **Not in the version (by scope):** the dateline and images. Only the four sheet fields the AC names (headline, body,
   contact, attachment) are returned.
 

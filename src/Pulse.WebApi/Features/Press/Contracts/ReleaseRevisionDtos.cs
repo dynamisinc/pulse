@@ -44,8 +44,8 @@ public sealed record ReleaseRevisionDto
 /// <summary>
 /// <c>GET /api/press/releases/{id}/revisions/{number}</c> (story 11): one earlier version of a release, read from the snapshot
 /// revision <see cref="Number"/> stored. The sheet fields (<see cref="Headline"/>, <see cref="BodyHtml"/>,
-/// <see cref="Contact"/>, <see cref="Document"/>) are the wording revision <see cref="Number"/> REPLACED, so the visible
-/// revisions' versions together are every earlier published version. <see cref="ScenarioTime"/>, <see cref="Note"/> and
+/// <see cref="Contact"/>, <see cref="Document"/>) are the wording revision <see cref="Number"/> REPLACED: one version per
+/// visible revision, the wording each visible revision replaced. <see cref="ScenarioTime"/>, <see cref="Note"/> and
 /// <see cref="RevisedBy"/> describe revision <see cref="Number"/> itself (when it replaced that wording, why, and by whom).
 /// </summary>
 public sealed record ReleaseRevisionVersionDto

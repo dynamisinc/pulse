@@ -126,10 +126,20 @@ public sealed class ReleaseRevisionReadTests
 
         var silent = await SeedRevisionAsync(world, draft.Id, ChannelVocabulary.RevisionSilentRewrite, "human-ctl", visible: false);
         var deleted = await SeedRevisionAsync(world, draft.Id, ChannelVocabulary.RevisionUpdate, Author, visible: true, deleted: true);
+
+        // A staff revise with touchUpdatedStamp: false writes an update that is NOT visible: only the Visible filter refuses it.
+        var hiddenUpdate = await SeedRevisionAsync(world, draft.Id, ChannelVocabulary.RevisionUpdate, "human-ctl", visible: false);
+
+        // A visible row of a staff-only kind: only the participant-kind check refuses it.
+        var visibleSilent = await SeedRevisionAsync(world, draft.Id, ChannelVocabulary.RevisionSilentRewrite, "human-ctl", visible: true);
         var visible = await SeedRevisionAsync(world, draft.Id, ChannelVocabulary.RevisionUpdate, Author, visible: true);
 
         (await GetRevisionAsync(world, Author, draft.Id, silent)).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound, "a quiet rewrite stays quiet");
         (await GetRevisionAsync(world, Author, draft.Id, deleted)).Outcome.Should().Be(ReleaseAuthorOutcome.NotFound);
+        (await GetRevisionAsync(world, Author, draft.Id, hiddenUpdate)).Outcome
+            .Should().Be(ReleaseAuthorOutcome.NotFound, "an update that is not visible is not a published version (XC-002)");
+        (await GetRevisionAsync(world, Author, draft.Id, visibleSilent)).Outcome
+            .Should().Be(ReleaseAuthorOutcome.NotFound, "a silent_rewrite is never readable, even if flagged visible");
         (await GetRevisionAsync(world, Author, other.Id, visible)).Outcome
             .Should().Be(ReleaseAuthorOutcome.NotFound, "a revision number of another release");
         foreach (var number in new[] { 0, -1, 999 })
