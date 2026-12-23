@@ -521,6 +521,44 @@ public class TelemetryEnvelopeAuthorityTests
     }
 
     [Theory]
+    [InlineData("\uFF50ress_embargo_set")] // full-width p: CI_AS compares it equal to press_embargo_set
+    [InlineData("press_release\0")] // trailing NUL
+    [InlineData("press_release\u2D00")] // trailing U+2D00, ignored by the collation
+    [InlineData("content_\u200Bscheduled")] // zero-width space
+    [InlineData("press_release\t")] // a tab
+    [InlineData("content_scheduled\n")] // a newline ($ would let this through; \z does not)
+    [InlineData("press_r\u00E9lease")] // a non-ASCII letter
+    [InlineData("press release")] // a space
+    public void ALookalikeEventType_IsRefusedWith400_ByTheAsciiGrammar_BeforeTheSetCheck(string eventType)
+    {
+        // Cold review C-1: SQL_Latin1_General_CP1_CI_AS treats these as equal to the real server-owned type in = and IN
+        // (verified on LocalDB), so an in-memory set check alone would let a session forge press_release / press_embargo_*
+        // / content_scheduled rows. Refused for every session kind, staff included.
+        ServerOwnedTelemetryEventTypes.IsWellFormed(eventType).Should().BeFalse();
+        foreach (var identity in new[] { Participant(), Staff(), ReadOnly() })
+        {
+            var request = Envelope();
+            request.EventType = eventType;
+
+            var result = TelemetryEnvelopeAuthority.Apply(request, identity, SessionExercise);
+
+            result.IsResolved.Should().BeFalse();
+            result.RejectionStatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        }
+    }
+
+    [Theory]
+    [InlineData("article_view")]
+    [InlineData("engine.reviewed")]
+    [InlineData("staff-action")]
+    [InlineData("steering_action")]
+    [InlineData("Login2")]
+    public void EveryShapeOfClientEventType_FitsTheGrammar(string eventType)
+    {
+        ServerOwnedTelemetryEventTypes.IsWellFormed(eventType).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("article_view", "press")]
     [InlineData("article_view", "news")]
     [InlineData("content_dwell", "news")]

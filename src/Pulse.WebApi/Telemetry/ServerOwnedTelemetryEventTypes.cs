@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Telemetry;
 
 using System.Collections.Frozen;
+using System.Text.RegularExpressions;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Contracts;
@@ -35,8 +36,14 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// check would leave exactly that gap open.
 /// </para>
 /// </remarks>
-public static class ServerOwnedTelemetryEventTypes
+public static partial class ServerOwnedTelemetryEventTypes
 {
+    /// <summary>
+    /// The strict ASCII grammar every <c>eventType</c> must match at HTTP ingress: letters, digits, <c>_</c>, <c>.</c> and
+    /// <c>-</c>, nothing else (<c>^[A-Za-z0-9_.\-]+\z</c>).
+    /// </summary>
+    public const string EventTypePattern = @"^[A-Za-z0-9_.\-]+\z";
+
     /// <summary>The server-owned types, for listing and tests. Membership checks go through <see cref="Contains"/>.</summary>
     public static FrozenSet<string> All { get; } = new[]
     {
@@ -71,6 +78,17 @@ public static class ServerOwnedTelemetryEventTypes
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Whether <paramref name="eventType"/> fits <see cref="EventTypePattern"/>. The set check below is not enough on its own:
+    /// the <c>SQL_Latin1_General_CP1_CI_AS</c> collation compares as equal strings that no .NET comparison treats as equal
+    /// (full-width letters, a trailing NUL, ignorable code points such as U+2D00 or a zero-width space), so a lookalike would
+    /// pass an in-memory check and still match a read model's <c>EventType == "press_release"</c> filter. Every type any
+    /// client, the e2e suite or the load test emits fits the grammar.
+    /// </summary>
+    /// <param name="eventType">The envelope's <c>eventType</c>, as the client sent it.</param>
+    /// <returns><c>true</c> when it is plain ASCII of the allowed characters.</returns>
+    public static bool IsWellFormed(string eventType) => EventTypeGrammar().IsMatch(eventType);
+
+    /// <summary>
     /// Whether <paramref name="eventType"/> names a server-owned type, compared case-insensitively after trimming
     /// surrounding whitespace (see the class remarks for why).
     /// </summary>
@@ -78,4 +96,7 @@ public static class ServerOwnedTelemetryEventTypes
     /// <returns><c>true</c> when an HTTP client must not write this type.</returns>
     public static bool Contains(string? eventType) =>
         eventType is not null && All.Contains(eventType.Trim());
+
+    [GeneratedRegex(EventTypePattern, RegexOptions.CultureInvariant)]
+    private static partial Regex EventTypeGrammar();
 }

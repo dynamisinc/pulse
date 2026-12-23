@@ -137,6 +137,18 @@ public static class TelemetryEnvelopeAuthority
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(identity);
 
+        // press-room story 12 (#748, cold review C-1): the type must be plain ASCII first. The CI_AS collation equates
+        // lookalikes (a full-width letter, a trailing NUL, an ignorable code point) with the real string in = and IN, so
+        // without this a "\uFF50ress_release" would pass the set check below and still be read as press_release. This also
+        // closes the older content_scheduled forgery that ScheduledByReader trusts to decide who the F05 runner acts as.
+        // An absent or empty type is Validate()'s shape error, not this one.
+        if (!string.IsNullOrEmpty(request.EventType) && !ServerOwnedTelemetryEventTypes.IsWellFormed(request.EventType))
+        {
+            return TelemetryAuthorityResolution.Rejected(
+                StatusCodes.Status400BadRequest,
+                "The eventType must contain only ASCII letters, digits, '_', '.' and '-'.");
+        }
+
         // press-room story 12 (#748, Gate 1 W-1): a server-owned eventType is never written over HTTP, by ANY
         // session kind, staff included. These rows are the evaluation record (press drafting, embargo and approval
         // history; publish attribution), written in-process by the server slices and the content-publish funnel.
