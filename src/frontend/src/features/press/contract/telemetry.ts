@@ -31,8 +31,8 @@ export const PRESS_TELEMETRY_SHAPES = [
   {
     eventType: 'press_release', emitter: 'funnel',
     payloadKeys: [
-      'kind', 'inputPath', 'crossPost', 'embargoed', 'approvalRequired', 'draftStartedScenarioTime',
-      'draftToPublishSec', 'revisionCountAtPublish', 'orgPersonaId',
+      'kind', 'inputPath', 'crossPost', 'embargoed', 'embargoBrokenEarly', 'approvalRequired',
+      'draftStartedScenarioTime', 'draftToPublishSec', 'revisionCountAtPublish', 'orgPersonaId',
     ],
   },
   { eventType: 'press_draft_created', emitter: 'server', payloadKeys: ['orgPersonaId', 'inputPath'] },

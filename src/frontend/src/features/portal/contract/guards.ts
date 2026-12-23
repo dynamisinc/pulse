@@ -117,6 +117,7 @@ export function isPortalConfigStaffDto(value: unknown): value is PortalConfigSta
     isNullableString(c.cityName) &&
     isNullableString(c.tagline) &&
     isNullableMedia(c.logo) &&
+    (c.logoMediaId === undefined || isNullableString(c.logoMediaId)) &&
     isPortalLayoutKey(c.layoutKey) &&
     isArrayOf(c.modules, isPortalModuleSettingDto) &&
     hasUniqueIds(c.modules) &&

@@ -165,14 +165,14 @@ public sealed class WeatherReadService
                 : ContentReadResult.NotFound<WeatherSummaryDto>();
         }
 
-        var active = snapshot.ZoneProducts.Where(WeatherSiteResolver.IsActiveAlert).ToList();
-        var top = WeatherSiteResolver.Top(active);
+        var current = snapshot.ZoneProducts.Where(WeatherSiteResolver.IsCurrent).ToList();
+        var top = WeatherSiteResolver.Top(current);
         return ContentReadResult.Ok(new WeatherSummaryDto
         {
             Zone = new WeatherSummaryZoneDto { Slug = snapshot.Zone.Slug, Name = snapshot.Zone.Name },
             Conditions = snapshot.Forecast?.Forecast.Current,
-            ActiveWarningCount = active.Count(product => product.Candidate.Product.ProductType == WeatherVocabulary.ProductWarning),
-            ActiveAlertCount = active.Count,
+            ActiveWarningCount = current.Count(product => product.Candidate.Product.ProductType == WeatherVocabulary.ProductWarning),
+            ActiveAlertCount = current.Count,
             Top = top is null
                 ? null
                 : new WeatherSummaryTopDto
@@ -180,6 +180,7 @@ public sealed class WeatherReadService
                     Headline = top.Candidate.Source.Item.Headline,
                     Permalink = top.Candidate.Source.Permalink,
                     ProductType = top.Candidate.Product.ProductType,
+                    State = top.State,
                 },
         });
     }

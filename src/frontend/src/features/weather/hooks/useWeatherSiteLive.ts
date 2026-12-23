@@ -110,9 +110,10 @@ export function useWeatherSiteLive(
 
   // ---- live: stream frames + the scenario clock -> one burst-safe revalidation window --------
   const scheduleFrame = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
-  // Created IN the effect: StrictMode's simulated unmount disposes it, and the re-run must make a
-  // new one (a memoised scheduler stayed disposed, so nothing revalidated in development).
+  // Held in a ref and built in an effect, so StrictMode's setup/cleanup/setup never leaves a
+  // disposed scheduler behind.
   const schedulerRef = useRef<RefetchScheduler | null>(null)
+  const schedule = useCallback(() => schedulerRef.current?.schedule(), [])
   useEffect(() => {
     const scheduler = createRefetchScheduler(queryClient, queryKey)
     schedulerRef.current = scheduler
@@ -121,7 +122,6 @@ export function useWeatherSiteLive(
       schedulerRef.current = null
     }
   }, [queryClient, queryKey])
-  const schedule = useCallback(() => schedulerRef.current?.schedule(), [])
 
   useChannelStream({
     channelId: 'weather',
