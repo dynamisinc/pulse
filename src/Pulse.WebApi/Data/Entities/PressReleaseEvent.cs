@@ -64,7 +64,10 @@ public sealed class PressReleaseEvent : IExerciseScoped, ISoftDeletable
     /// <summary>The human who acted (COR-018). Staff-only.</summary>
     public required string ActingHumanId { get; set; }
 
-    /// <summary><c>participant</c>, <c>controller</c> (a controller through the participant route, C-1) or <c>staff</c>. Staff-only.</summary>
+    /// <summary>
+    /// <c>participant</c>, <c>controller</c> (a controller through the participant route, C-1), <c>staff</c>, or <c>system</c> (a
+    /// lapse the release approval gate recorded; <see cref="ActingHumanId"/> is then the sentinel <c>"system"</c>). Staff-only.
+    /// </summary>
     public required string ActorKind { get; set; }
 
     /// <summary>When it happened, in scenario time (COR-053).</summary>
@@ -85,7 +88,7 @@ public sealed class PressReleaseEvent : IExerciseScoped, ISoftDeletable
     /// <summary>The release's <c>Version</c> when the row was written (a hold and a return never change it).</summary>
     public int ReleaseVersion { get; set; }
 
-    /// <summary>The return note (sanitized plain text), else null.</summary>
+    /// <summary>The return note (sanitized plain text), the fixed note of a system lapse row, else null.</summary>
     public string? Note { get; set; }
 
     /// <summary>

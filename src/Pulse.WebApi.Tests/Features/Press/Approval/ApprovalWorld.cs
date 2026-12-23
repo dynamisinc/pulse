@@ -147,12 +147,21 @@ internal sealed class ApprovalWorld : IDisposable
         return await act(scope.Services.GetRequiredService<PressApprovalService>());
     }
 
-    /// <summary>Approves, naming <paramref name="version"/>, or the release's current version (what a review would show).</summary>
-    public async Task<PressApprovalResult<PressApprovalDecisionDto>> ApproveAsync(string human, string id, int? version = null)
+    /// <summary>
+    /// Approves, naming <paramref name="version"/> and <paramref name="approvalId"/>, or the release's current version and its
+    /// latest request (what a review opened now would show).
+    /// </summary>
+    public async Task<PressApprovalResult<PressApprovalDecisionDto>> ApproveAsync(string human, string id, int? version = null, string? approvalId = null)
     {
         var reviewed = version ?? (await Press.Funnel.ItemAsync(id)).Version;
-        return await WithServiceAsync(s => s.ApproveAsync(human, Guid.Parse(id), new PressApproveRequest { Confirmed = true, Version = reviewed }));
+        var request = approvalId ?? await OpenRequestIdAsync(id);
+        return await WithServiceAsync(s => s.ApproveAsync(
+            human, Guid.Parse(id), new PressApproveRequest { Confirmed = true, Version = reviewed, ApprovalId = request }));
     }
+
+    /// <summary>The id of the release's latest approval request (what a review opened now names), or null when it has none.</summary>
+    public async Task<string?> OpenRequestIdAsync(string id) =>
+        (await TrailAsync(id)).LastOrDefault(e => e.Kind == PressApprovalVocabulary.KindApprovalRequested)?.Id.ToString();
 
     /// <summary>
     /// CR-1: runs <paramref name="act"/> on an approval service whose clock read first runs <paramref name="interleave"/> (a
@@ -199,8 +208,14 @@ internal sealed class ApprovalWorld : IDisposable
         sp.GetRequiredService<TimeProvider>(),
         new InterleaveHook { Action = interleave });
 
-    public Task<PressApprovalResult<PressApprovalDecisionDto>> ReturnAsync(string human, string id, string? note, int? version = null) =>
-        WithServiceAsync(s => s.ReturnAsync(human, Guid.Parse(id), new PressReturnRequest { Note = note, Version = version }));
+    /// <summary>Returns, naming <paramref name="approvalId"/> or the release's latest request.</summary>
+    public async Task<PressApprovalResult<PressApprovalDecisionDto>> ReturnAsync(
+        string human, string id, string? note, int? version = null, string? approvalId = null)
+    {
+        var request = approvalId ?? await OpenRequestIdAsync(id);
+        return await WithServiceAsync(s => s.ReturnAsync(
+            human, Guid.Parse(id), new PressReturnRequest { Note = note, Version = version, ApprovalId = request }));
+    }
 
     public Task<PressApprovalResult<PressApprovalDetailDto>> DetailAsync(string human, string id, Guid? exerciseId = null) =>
         WithServiceAsync(s => s.DetailAsync(human, Guid.Parse(id)), exerciseId);

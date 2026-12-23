@@ -390,6 +390,14 @@ public sealed record PressApproveRequest
     /// </summary>
     [JsonPropertyName("version")]
     public int? Version { get; init; }
+
+    /// <summary>
+    /// REQUIRED: the request the approver reviewed (the detail's <c>approval.approvalId</c>). Missing or malformed is a 400; a
+    /// request that is no longer the release's open one (returned and resubmitted since) is a 409. A return does not bump the
+    /// version, so only this names the timing and cross-post the approver saw.
+    /// </summary>
+    [JsonPropertyName("approvalId")]
+    public string? ApprovalId { get; init; }
 }
 
 /// <summary><c>POST /api/press/approvals/{releaseId}/return</c>.</summary>
@@ -402,6 +410,13 @@ public sealed record PressReturnRequest
     /// <summary>Optional: the release version the approver reviewed; when sent and stale, 409.</summary>
     [JsonPropertyName("version")]
     public int? Version { get; init; }
+
+    /// <summary>
+    /// REQUIRED: the request the approver reviewed (the detail's <c>approval.approvalId</c>), as on approve. Missing or malformed
+    /// is a 400; a request that is no longer the release's open one is a 409.
+    /// </summary>
+    [JsonPropertyName("approvalId")]
+    public string? ApprovalId { get; init; }
 }
 
 /// <summary>The answer of approve and return.</summary>
@@ -593,7 +608,10 @@ public sealed record PressStaffAuditEntryDto
     [JsonPropertyName("actorDisplayName")]
     public string? ActorDisplayName { get; init; }
 
-    /// <summary><c>participant</c>, <c>controller</c> (a controller through the participant route, C-1) or <c>staff</c>.</summary>
+    /// <summary>
+    /// <c>participant</c>, <c>controller</c> (a controller through the participant route, C-1), <c>staff</c>, or <c>system</c> (a
+    /// lapse the gate recorded; <c>actingHumanId</c> is the sentinel <c>"system"</c> and <c>actorDisplayName</c> is null).
+    /// </summary>
     [JsonPropertyName("actorKind")]
     public required string ActorKind { get; init; }
 

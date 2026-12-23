@@ -30,7 +30,7 @@ public sealed class PressApprovalIsolationTests
     public async Task EveryApprovalRoute_FromAnotherExercise_IsTheBare404_AndTheInboxIsEmpty()
     {
         using var world = await ApprovalWorld.CreateAsync();
-        var (draft, _) = await world.SubmittedAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
         var other = world.Press.OtherExerciseId;
 
         // The same human id holds the approver persona's role in exercise B too: still nothing of exercise A.
@@ -39,9 +39,9 @@ public sealed class PressApprovalIsolationTests
         var id = Guid.Parse(draft.Id);
 
         (await world.DetailAsync(ApprovalWorld.Approver, draft.Id, other)).Outcome.Should().Be(PressApprovalOutcome.NotFound);
-        (await world.WithServiceAsync(s => s.ApproveAsync(ApprovalWorld.Approver, id, new PressApproveRequest { Confirmed = true }), other))
+        (await world.WithServiceAsync(s => s.ApproveAsync(ApprovalWorld.Approver, id, new PressApproveRequest { Confirmed = true, Version = draft.Version, ApprovalId = approvalId }), other))
             .Outcome.Should().Be(PressApprovalOutcome.NotFound);
-        (await world.WithServiceAsync(s => s.ReturnAsync(ApprovalWorld.Approver, id, new PressReturnRequest { Note = "x" }), other))
+        (await world.WithServiceAsync(s => s.ReturnAsync(ApprovalWorld.Approver, id, new PressReturnRequest { Note = "x", ApprovalId = approvalId }), other))
             .Outcome.Should().Be(PressApprovalOutcome.NotFound);
         (await world.WithServiceAsync(s => s.AuthorAuditAsync(Author, id), other)).Outcome.Should().Be(PressApprovalOutcome.NotFound);
         (await world.WithServiceAsync(s => s.StaffAuditAsync(id), other)).Outcome.Should().Be(PressApprovalOutcome.NotFound);

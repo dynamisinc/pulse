@@ -11,6 +11,7 @@ using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Press.Approval;
+using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Publishing;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -25,18 +26,20 @@ public sealed class PressApprovalColdReviewTests
 {
     private const string SecondApprover = "human-approver-2";
 
+    private const string ThirdPio = "human-pio-3";
+
     // ---- CR-1: one decision per request, whatever interleaves ----
 
     [Fact]
     public async Task AReturnLandingInsideAnInFlightApprove_Wins_AndTheReturnedReleaseNeverPublishes()
     {
         using var world = await ApprovalWorld.CreateAsync();
-        var (draft, _) = await world.SubmittedAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
 
         var approve = await world.InterleavedAsync(
             async () => (await world.ReturnAsync(ApprovalWorld.Approver, draft.Id, "Fix the phone number.")).Outcome
                 .Should().Be(PressApprovalOutcome.Ok),
-            s => s.ApproveAsync(ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressApproveRequest { Confirmed = true, Version = draft.Version }));
+            s => s.ApproveAsync(ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressApproveRequest { Confirmed = true, Version = draft.Version, ApprovalId = approvalId }));
 
         approve.Outcome.Should().Be(PressApprovalOutcome.Conflict);
         approve.Errors.Should().Equal(PressApprovalService.NotPendingMessage);
@@ -51,11 +54,11 @@ public sealed class PressApprovalColdReviewTests
     public async Task AnApproveLandingInsideAnInFlightReturn_Wins_AndTheReturnRecordsNothing()
     {
         using var world = await ApprovalWorld.CreateAsync();
-        var (draft, _) = await world.SubmittedAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
 
         var returned = await world.InterleavedAsync(
             async () => (await world.ApproveAsync(ApprovalWorld.Approver, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Ok),
-            s => s.ReturnAsync(ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressReturnRequest { Note = "Too late." }));
+            s => s.ReturnAsync(ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressReturnRequest { Note = "Too late.", ApprovalId = approvalId }));
 
         returned.Outcome.Should().Be(PressApprovalOutcome.Conflict);
         (await world.TrailAsync(draft.Id)).Select(e => e.Kind).Should().Equal(
@@ -67,11 +70,11 @@ public sealed class PressApprovalColdReviewTests
     public async Task TwoConcurrentApproves_RecordOneDecision_AndPublishOnce()
     {
         using var world = await ApprovalWorld.CreateAsync();
-        var (draft, _) = await world.SubmittedAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
 
         var second = await world.InterleavedAsync(
             async () => (await world.ApproveAsync(ApprovalWorld.Approver, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Ok),
-            s => s.ApproveAsync(ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressApproveRequest { Confirmed = true, Version = draft.Version }));
+            s => s.ApproveAsync(ApprovalWorld.Approver, Guid.Parse(draft.Id), new PressApproveRequest { Confirmed = true, Version = draft.Version, ApprovalId = approvalId }));
 
         second.Outcome.Should().Be(PressApprovalOutcome.Conflict);
         (await world.TrailAsync(draft.Id)).Count(e => e.Kind == PressApprovalVocabulary.KindApproved).Should().Be(1);
@@ -340,8 +343,17 @@ public sealed class PressApprovalColdReviewTests
         var closed = (await world.TrailAsync(draft.Id)).Last();
         closed.Kind.Should().Be(PressApprovalVocabulary.KindClosed);
         closed.ApprovalId.Should().Be(Guid.Parse(approvalId));
-        closed.ActorKind.Should().Be(PressApprovalVocabulary.ActorStaff, "the lapse is the settings editor's doing");
-        closed.ActingHumanId.Should().Be(world.StaffUserId.ToString());
+        closed.ActorKind.Should().Be(PressApprovalVocabulary.ActorSystem, "no human closed it (re-review WR-1)");
+        closed.ActingHumanId.Should().Be(PressApprovalVocabulary.SystemActingHumanId);
+        closed.Note.Should().Be(PressApprovalVocabulary.LapsedNote);
+        var staffAudit = (await world.WithServiceAsync(s => s.StaffAuditAsync(Guid.Parse(draft.Id)))).Value!;
+        staffAudit[^1].ActorKind.Should().Be(PressApprovalVocabulary.ActorSystem);
+        staffAudit[^1].ActorDisplayName.Should().BeNull("the system has no name");
+        staffAudit[^1].Note.Should().Be(PressApprovalVocabulary.LapsedNote);
+        var authorAudit = (await world.WithServiceAsync(s => s.AuthorAuditAsync(Author, Guid.Parse(draft.Id)))).Value!;
+        authorAudit[^1].Kind.Should().Be(PressApprovalVocabulary.AuditKindClosed);
+        authorAudit[^1].By.Should().BeNull();
+        authorAudit[^1].Note.Should().BeNull("a participant reads a note on a return only");
 
         await SwitchApprovalWithoutASaveAsync(world, enabled: true);
         (await world.AuthorViewAsync(draft.Id)).State.Should().Be(PressVocabulary.StateDraft, "the lapsed request stays closed");
@@ -379,46 +391,183 @@ public sealed class PressApprovalColdReviewTests
     }
 
     [Theory]
-    [InlineData(30, false)]
-    [InlineData(300, true)]
-    public async Task AnEditCoalescedIntoTheRevisionAtTheApprovalMark_StillCountsAsWriting(int secondsBeforeApproval, bool canApprove)
+    [InlineData(30, ApprovalWorld.Approver, ChannelVocabulary.RevisionEdit, true, false)] // their edit could have folded in
+    [InlineData(300, ApprovalWorld.Approver, ChannelVocabulary.RevisionEdit, true, true)] // outside the 60-second window
+    [InlineData(30, OrgMate, ChannelVocabulary.RevisionEdit, true, true)] // WR-2: someone else wrote the mark revision
+    [InlineData(30, ApprovalWorld.Approver, ChannelVocabulary.RevisionUpdate, true, true)] // WR-2: only an edit folds
+    [InlineData(30, ApprovalWorld.Approver, ChannelVocabulary.RevisionCorrection, true, true)]
+    [InlineData(30, ApprovalWorld.Approver, ChannelVocabulary.RevisionEdit, false, true)] // WR-2: nothing changed since
+    public async Task TheRevisionAtTheApprovalMark_CountsAsWriting_OnlyWhenAnEditOfTheirsCouldHaveFoldedIntoIt(
+        int secondsBeforeApproval, string markAuthor, string markKind, bool changedSince, bool canApprove)
     {
         using var world = await ApprovalWorld.CreateAsync();
+        world.Press.Funnel.Clock.Start(world.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
         await world.Press.AddAuthorAsync(world.ExerciseId, world.Counsel, SecondApprover, "Sam Ortiz", role: EnrollmentRoles.Participant);
         var draft = await world.DraftAsync();
 
-        // The approver's edit is the latest revision when someone ELSE approves (the publish is refused, so it stays a draft).
-        await AddRevisionAsync(world, draft.Id, ApprovalWorld.Approver, FunnelHarness.WallStart.AddSeconds(-secondsBeforeApproval));
+        // The mark revision is the latest when someone ELSE approves (the publish is refused, so it stays a draft).
+        await AddRevisionAsync(world, draft.Id, markAuthor, FunnelHarness.WallStart.AddSeconds(-secondsBeforeApproval), kind: markKind);
         (await world.PublishAsync(Author, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
-        var paused = new TestGate(ContentPublishGateDecision.Hold("Writes are paused."));
-        world.Press.Funnel.Gates.Add(paused);
-        (await world.ApproveAsync(SecondApprover, draft.Id)).Errors.Should().StartWith(PressApprovalService.PublishRefusedMessage);
-        world.Press.Funnel.Gates.Remove(paused);
+        await ApprovedButRefusedAsync(world, draft.Id, SecondApprover);
 
-        // Then the approver edits again: inside story 04's 60-second window this folds into their revision (no new number,
-        // no new timestamp); outside it, it would have written a new revision, so the mark revision was approved as is.
-        using (var scope = world.Press.InA())
+        if (changedSince)
         {
+            // An edit that wrote no revision: inside story 04's 60-second window, a same-human edit folds into the latest
+            // edit revision (no new number, no new time).
+            using var scope = world.Press.InA();
             var item = await scope.Db.ContentItems.SingleAsync(i => i.Id == Guid.Parse(draft.Id));
             item.Headline = "Shelters open at FOUR county schools";
             item.Version++;
             await scope.Db.SaveChangesAsync();
         }
 
+        // Resubmitted: after the edit as a publish; with no edit, as a schedule (another timing, at the SAME version).
         var view = await world.AuthorViewAsync(draft.Id);
-        (await world.PublishAsync(Author, draft.Id, view.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held, "the content changed");
+        var resubmitted = changedSince
+            ? await world.PublishAsync(Author, draft.Id, view.Version)
+            : await world.ScheduleAsync(Author, draft.Id, view.Version, FunnelHarness.ScenarioStart.AddHours(2));
+        resubmitted.Outcome.Should().Be(ReleasePublishOutcome.Held, "the approval does not cover it");
+        if (!changedSince)
+        {
+            view.Version.Should().Be(draft.Version, "nothing edited it since the approval");
+        }
 
         var decision = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
 
         if (canApprove)
         {
-            decision.Outcome.Should().Be(PressApprovalOutcome.Ok, "their only revision was approved by someone else and could not have absorbed an edit");
+            decision.Outcome.Should().Be(PressApprovalOutcome.Ok, "no edit of theirs can hide in the mark revision");
         }
         else
         {
             decision.Outcome.Should().Be(PressApprovalOutcome.Forbidden, "an edit coalesced into the mark revision is hidden behind its earlier number and time");
             decision.Errors.Should().Equal(PressApprovalService.SelfApprovalMessage);
         }
+    }
+
+    [Fact]
+    public async Task AnAutosaveFoldedIntoTheirRevisionJustAfterAnApproval_StillCountsAsWriting()
+    {
+        // Story 04's REAL autosave coalescing (SG-4): the PIOs approve each other (route: role pio).
+        using var world = await ApprovalWorld.CreateAsync(enabled: false);
+        await world.Press.AddAuthorAsync(world.ExerciseId, world.Org, ThirdPio, "Casey Lin");
+        await world.RouteAsync(new PressApproverRouteDto { Role = EnrollmentRoles.Pio });
+        var draft = await world.DraftAsync();
+
+        // OrgMate edits (a revision of theirs), the author submits, a third PIO approves; the publish is refused.
+        var edited = await world.World.UpdateAsync(OrgMate, draft.Id, Write(world.Org, "Shelters open at three county schools tonight", version: draft.Version));
+        edited.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, string.Join("; ", edited.Errors));
+        (await world.PublishAsync(Author, draft.Id, edited.Value!.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+        await ApprovedButRefusedAsync(world, draft.Id, ThirdPio);
+        var revisionsAtApproval = await RevisionCountAsync(world, draft.Id);
+
+        // 20 seconds later OrgMate edits again: the autosave folds it into their revision, writing none.
+        world.Press.Funnel.Time.Advance(TimeSpan.FromSeconds(20));
+        var current = await world.AuthorViewAsync(draft.Id);
+        var folded = await world.World.UpdateAsync(OrgMate, draft.Id, Write(world.Org, "Shelters are FULL, stay home", version: current.Version));
+        folded.Outcome.Should().Be(ReleaseAuthorOutcome.Ok, string.Join("; ", folded.Errors));
+        (await RevisionCountAsync(world, draft.Id)).Should().Be(revisionsAtApproval, "the edit coalesced into the earlier revision");
+
+        (await world.PublishAsync(Author, draft.Id, folded.Value!.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+        var decision = await world.ApproveAsync(OrgMate, draft.Id);
+
+        decision.Outcome.Should().Be(PressApprovalOutcome.Forbidden, "OrgMate wrote words no one else has approved");
+        decision.Errors.Should().Equal(PressApprovalService.SelfApprovalMessage);
+        (await world.ApproveAsync(ThirdPio, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Ok);
+    }
+
+    [Fact]
+    public async Task AnApproverWhoEditedTheReleaseInTheStaffConsole_AsTheStaffUserTheirPersonIs_CannotApproveIt()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var person = Guid.NewGuid();
+        using (var scope = world.Press.InA())
+        {
+            var enrollment = await scope.Db.Enrollments.SingleAsync(e => e.PersonaId == world.Counsel);
+            enrollment.PersonId = person;
+            await scope.Db.SaveChangesAsync();
+        }
+
+        // The staff console writes the staff user's id, which is the person's id (shared key), as the revision's acting human.
+        var draft = await world.DraftAsync();
+        await AddRevisionAsync(world, draft.Id, person.ToString(), FunnelHarness.WallStart.AddMinutes(-1));
+        (await world.PublishAsync(Author, draft.Id, draft.Version)).Outcome.Should().Be(ReleasePublishOutcome.Held);
+
+        var decision = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id);
+
+        decision.Outcome.Should().Be(PressApprovalOutcome.Forbidden, "their staff-console edit is their writing too (SG-5)");
+        decision.Errors.Should().Equal(PressApprovalService.SelfApprovalMessage);
+    }
+
+    // ---- story 10 cold review: approve and return name the request the approver reviewed ----
+
+    [Fact]
+    public async Task AnApproveOfARequestThatWasReturnedAndResubmitted_Is409_AndNothingIsPosted()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.Press.AddAuthorAsync(world.ExerciseId, world.Counsel, SecondApprover, "Sam Ortiz", role: EnrollmentRoles.Participant);
+        var (draft, reviewed) = await world.SubmittedAsync(crossPostText: "Shelters are open tonight.");
+        var opened = (await world.DetailAsync(ApprovalWorld.Approver, draft.Id)).Value!;
+        opened.Approval.ApprovalId.Should().Be(reviewed);
+        var resubmitted = await ReturnedAndResubmittedUnseenAsync(world, draft);
+
+        var approve = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id, version: opened.Release.Version, approvalId: reviewed);
+
+        approve.Outcome.Should().Be(PressApprovalOutcome.Conflict, "the approver never saw the resubmitted cross-post");
+        approve.Errors.Should().Equal(PressApprovalService.ResubmittedMessage);
+        var last = (await world.TrailAsync(draft.Id)).Last();
+        last.Kind.Should().Be(PressApprovalVocabulary.KindApprovalRequested);
+        last.Id.Should().Be(Guid.Parse(resubmitted));
+        world.Press.Funnel.PairedPoster!.Posts.Should().BeEmpty();
+        (await world.Press.Funnel.ItemAsync(draft.Id)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+        (await world.EventsForAsync(draft.Id)).Should().NotContain(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved);
+
+        // Opened again, the new request is approvable: the approver has now seen what goes out.
+        var again = await world.ApproveAsync(ApprovalWorld.Approver, draft.Id, approvalId: resubmitted);
+        again.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", again.Errors));
+        world.Press.Funnel.PairedPoster!.Posts.Should().ContainSingle().Which.Text.Should().Be("NEVER SEEN");
+    }
+
+    [Fact]
+    public async Task AReturnOfARequestThatWasReturnedAndResubmitted_Is409_AndRecordsNothing()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.Press.AddAuthorAsync(world.ExerciseId, world.Counsel, SecondApprover, "Sam Ortiz", role: EnrollmentRoles.Participant);
+        var (draft, reviewed) = await world.SubmittedAsync(crossPostText: "Shelters are open tonight.");
+        var resubmitted = await ReturnedAndResubmittedUnseenAsync(world, draft);
+
+        var returned = await world.ReturnAsync(ApprovalWorld.Approver, draft.Id, "Fix the phone number.", approvalId: reviewed);
+
+        returned.Outcome.Should().Be(PressApprovalOutcome.Conflict);
+        returned.Errors.Should().Equal(PressApprovalService.ResubmittedMessage);
+        var trail = await world.TrailAsync(draft.Id);
+        trail.Last().Id.Should().Be(Guid.Parse(resubmitted), "nothing was recorded");
+        trail.Count(e => e.Kind == PressApprovalVocabulary.KindReturned).Should().Be(1);
+        (await world.ReturnAsync(ApprovalWorld.Approver, draft.Id, "Fix the phone number.", approvalId: resubmitted)).Outcome
+            .Should().Be(PressApprovalOutcome.Ok);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-guid")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task AnApproveOrAReturn_WithoutAValidApprovalId_Is400_AndWritesNothing(string? approvalId)
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+        var id = Guid.Parse(draft.Id);
+
+        var approve = await world.WithServiceAsync(s => s.ApproveAsync(
+            ApprovalWorld.Approver, id, new PressApproveRequest { Confirmed = true, Version = draft.Version, ApprovalId = approvalId }));
+        var returned = await world.WithServiceAsync(s => s.ReturnAsync(
+            ApprovalWorld.Approver, id, new PressReturnRequest { Note = "Fix the phone number.", ApprovalId = approvalId }));
+
+        approve.Outcome.Should().Be(PressApprovalOutcome.Invalid);
+        approve.Errors.Should().Equal(PressApprovalService.ApprovalIdRequiredMessage);
+        returned.Outcome.Should().Be(PressApprovalOutcome.Invalid);
+        returned.Errors.Should().Equal(PressApprovalService.ApprovalIdRequiredMessage);
+        (await world.TrailAsync(draft.Id)).Should().ContainSingle("a refused decision records nothing");
     }
 
     [Fact]
@@ -528,12 +677,32 @@ public sealed class PressApprovalColdReviewTests
     }
 
     /// <summary>Approves the open request while the funnel refuses the publish, so the release stays a draft on a standing approval.</summary>
-    private static async Task ApprovedButRefusedAsync(ApprovalWorld world, string id)
+    private static async Task ApprovedButRefusedAsync(ApprovalWorld world, string id, string approver = ApprovalWorld.Approver)
     {
         var paused = new TestGate(ContentPublishGateDecision.Hold("Writes are paused."));
         world.Press.Funnel.Gates.Add(paused);
-        (await world.ApproveAsync(ApprovalWorld.Approver, id)).Errors.Should().StartWith(PressApprovalService.PublishRefusedMessage);
+        (await world.ApproveAsync(approver, id)).Errors.Should().StartWith(PressApprovalService.PublishRefusedMessage);
         world.Press.Funnel.Gates.Remove(paused);
+    }
+
+    /// <summary>
+    /// The story 10 reviewer's sequence: another approver returns the request, and the author resubmits it with NO content edit
+    /// (the version does not move) but a new cross-post text. Returns the new request's id.
+    /// </summary>
+    private static async Task<string> ReturnedAndResubmittedUnseenAsync(ApprovalWorld world, ReleaseAuthorDto draft)
+    {
+        (await world.ReturnAsync(SecondApprover, draft.Id, "Check the cross-post.")).Outcome.Should().Be(PressApprovalOutcome.Ok);
+        var view = await world.AuthorViewAsync(draft.Id);
+        view.Version.Should().Be(draft.Version, "a return does not bump the version");
+        var held = await world.PublishAsync(Author, draft.Id, view.Version, crossPostText: "NEVER SEEN");
+        held.Outcome.Should().Be(ReleasePublishOutcome.Held, string.Join("; ", held.Errors));
+        return held.Value!.ApprovalId!;
+    }
+
+    private static async Task<int> RevisionCountAsync(ApprovalWorld world, string id)
+    {
+        using var scope = world.Press.InA();
+        return await scope.Db.ContentItemRevisions.CountAsync(r => r.ContentItemId == Guid.Parse(id));
     }
 
     /// <summary>Flips the exercise switch in the store WITHOUT a settings save (no closing pass: a lapse the save missed).</summary>
@@ -551,7 +720,8 @@ public sealed class PressApprovalColdReviewTests
         (await scope.Funnel.UnscheduleAsync(Guid.Parse(id), FunnelHarness.Controller)).Outcome.Should().Be(ContentPublishOutcome.Ok);
     }
 
-    private static async Task AddRevisionAsync(ApprovalWorld world, string id, string humanId, DateTimeOffset wallClock, int number = 90)
+    private static async Task AddRevisionAsync(
+        ApprovalWorld world, string id, string humanId, DateTimeOffset wallClock, int number = 90, string kind = ChannelVocabulary.RevisionEdit)
     {
         using var scope = world.Press.InA();
         scope.Db.ContentItemRevisions.Add(new ContentItemRevision
@@ -560,7 +730,7 @@ public sealed class PressApprovalColdReviewTests
             ExerciseId = world.ExerciseId,
             ContentItemId = Guid.Parse(id),
             Number = number,
-            Kind = ChannelVocabulary.RevisionEdit,
+            Kind = kind,
             ScenarioTime = FunnelHarness.ScenarioStart,
             WallClock = wallClock,
             ActingHumanId = humanId,

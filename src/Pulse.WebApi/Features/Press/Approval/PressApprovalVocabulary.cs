@@ -45,6 +45,18 @@ public static class PressApprovalVocabulary
     /// <summary>Actor kind: a staff action through a staff route (the Q-E5-6 bypass).</summary>
     public const string ActorStaff = "staff";
 
+    /// <summary>
+    /// Actor kind: the system, not a human (re-review WR-1): a lapse the release approval gate records when an author confirms
+    /// a release whose open request no longer needs approval. Its <c>ActingHumanId</c> is <see cref="SystemActingHumanId"/>.
+    /// </summary>
+    public const string ActorSystem = "system";
+
+    /// <summary>The sentinel acting-human id of an <see cref="ActorSystem"/> row (no human; the staff audit shows no name).</summary>
+    public const string SystemActingHumanId = "system";
+
+    /// <summary>The note on a lapse row the gate records (staff audit only; participant views carry a note on returns only).</summary>
+    public const string LapsedNote = "Lapsed: approval no longer required";
+
     /// <summary>The approval summary status while waiting.</summary>
     public const string StatusPending = "pending";
 

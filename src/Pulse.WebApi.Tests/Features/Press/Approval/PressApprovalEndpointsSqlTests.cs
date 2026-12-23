@@ -72,7 +72,7 @@ public sealed class PressApprovalEndpointsSqlTests
         AssertNoStaffFields(inbox);
         (await author.GetAsync($"/api/press/approvals/{releaseId}")).StatusCode.Should().Be(HttpStatusCode.NotFound, "the author is not routed");
 
-        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version });
+        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version, approvalId });
         approved.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await approved.Content.ReadAsStringAsync();
         AssertNoStaffFields(body);
@@ -100,14 +100,13 @@ public sealed class PressApprovalEndpointsSqlTests
         using var approver = factory.Client(world.Host, world.ApproverToken);
         using var returner = factory.Client(world.Host, world.ApproverToken);
         var (releaseId, version) = await CreateAsync(author, world.Org);
-        (await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version }))
-            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var approvalId = await HeldAsync(author, releaseId, version);
 
         // Armed only now: the approve's clock read (after its trail read, before its save) runs a return to completion.
         hook.Action = async () =>
-            (await returner.PostAsJsonAsync($"/api/press/approvals/{releaseId}/return", new { note = "Fix the phone number.", version }))
+            (await returner.PostAsJsonAsync($"/api/press/approvals/{releaseId}/return", new { note = "Fix the phone number.", version, approvalId }))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
-        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version });
+        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version, approvalId });
 
         approved.StatusCode.Should().Be(HttpStatusCode.Conflict);
         await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
@@ -129,13 +128,12 @@ public sealed class PressApprovalEndpointsSqlTests
         using var author = factory.Client(world.Host, world.AuthorToken);
         using var approver = factory.Client(world.Host, world.ApproverToken);
         var (releaseId, version) = await CreateAsync(author, world.Org);
-        (await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version }))
-            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var approvalId = await HeldAsync(author, releaseId, version);
 
         // A return commits at the approve's slot between its SlotTakenAsync check and its insert (another connection).
         thief.Steal = (_, staged) => CompeteAsync(staged, PressApprovalVocabulary.KindReturned);
         thief.Kind = PressApprovalVocabulary.KindApproved;
-        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version });
+        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version, approvalId });
 
         thief.Fired.Should().Be(1, "the interleave ran inside the approve's save");
         approved.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -158,8 +156,7 @@ public sealed class PressApprovalEndpointsSqlTests
         using var factory = new ApprovalApiFactory(_seed.ConnectionString, thief: thief);
         using var author = factory.Client(world.Host, world.AuthorToken);
         var (releaseId, version) = await CreateAsync(author, world.Org);
-        (await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version }))
-            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+        await HeldAsync(author, releaseId, version);
 
         // Switching approval off closes the open request; a return lands in that closing row's slot first.
         thief.Steal = (_, staged) => CompeteAsync(staged, PressApprovalVocabulary.KindReturned);
@@ -199,11 +196,11 @@ public sealed class PressApprovalEndpointsSqlTests
         using var author = factory.Client(world.Host, world.AuthorToken);
         using var approver = factory.Client(world.Host, world.ApproverToken);
         var (releaseId, version) = await CreateAsync(author, world.Org);
-        (await author.PostAsJsonAsync(
-                $"/api/press/releases/{releaseId}/schedule",
-                new { confirmed = true, version, scenarioTime = "2099-01-01T00:00:00Z" }))
-            .StatusCode.Should().Be(HttpStatusCode.Accepted);
-        (await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version }))
+        var schedule = await author.PostAsJsonAsync(
+            $"/api/press/releases/{releaseId}/schedule", new { confirmed = true, version, scenarioTime = "2099-01-01T00:00:00Z" });
+        schedule.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var approvalId = await ApprovalIdOfAsync(schedule);
+        (await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version, approvalId }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         int scheduledVersion;
         await using (var check = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId }))
@@ -297,6 +294,20 @@ public sealed class PressApprovalEndpointsSqlTests
             Note = kind == PressApprovalVocabulary.KindReturned ? "Fix the phone number." : null,
         });
         await other.SaveChangesAsync();
+    }
+
+    /// <summary>Submits the release for approval (202) and returns the request's id.</summary>
+    private static async Task<string> HeldAsync(HttpClient author, Guid releaseId, int version)
+    {
+        var held = await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version });
+        held.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        return await ApprovalIdOfAsync(held);
+    }
+
+    private static async Task<string> ApprovalIdOfAsync(HttpResponseMessage held)
+    {
+        using var json = JsonDocument.Parse(await held.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("approvalId").GetString()!;
     }
 
     private static async Task<string[]> ErrorsAsync(HttpResponseMessage response)

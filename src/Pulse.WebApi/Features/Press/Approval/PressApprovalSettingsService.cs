@@ -38,7 +38,7 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
     /// The 409 when the save's closing pass collided with an approval decision on one of the releases it closed (re-review
     /// S-2): the settings are fine, a decision simply landed first.
     /// </summary>
-    public const string DecisionCollisionMessage = "An approval decision landed while you were saving. Try again.";
+    public const string DecisionCollisionMessage = "Something changed while you were saving. Try again.";
 
     /// <summary>The 400 for a malformed route.</summary>
     public const string RouteMessage =
@@ -169,15 +169,6 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
 
         return routes;
     }
-
-    /// <summary>
-    /// The staff user whose settings change made an open request lapse (the last editor of the settings in force), or null
-    /// when there is no settings row or it records no editor. A lapse found later is closed in their name (re-review S-3).
-    /// </summary>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The staff user id, or null.</returns>
-    internal async Task<Guid?> LastEditorAsync(CancellationToken cancellationToken = default) =>
-        (await LiveRowAsync(tracked: false, cancellationToken))?.UpdatedByStaffUserId;
 
     /// <summary><c>GET /api/press/settings</c>.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>

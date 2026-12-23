@@ -65,7 +65,10 @@ public sealed class PressApproverDirectory
             humanId,
             participant.Select(e => e.Role).ToHashSet(StringComparer.Ordinal),
             participant.Select(e => e.PersonaId).OfType<Guid>().ToHashSet(),
-            isController);
+            isController)
+        {
+            PersonIds = personIds.ToHashSet(),
+        };
     }
 
     /// <summary>The humans who qualify for <paramref name="routing"/> in the resolved exercise.</summary>
@@ -114,6 +117,20 @@ public sealed record PressApproverIdentity(string HumanId, IReadOnlySet<string> 
 {
     /// <summary>A human with nothing in the exercise.</summary>
     public static PressApproverIdentity Nobody { get; } = new(string.Empty, new HashSet<string>(), new HashSet<Guid>(), false);
+
+    /// <summary>
+    /// The person(s) behind this human's participant enrollments (the mapping the controller detection uses). A person with a
+    /// staff facet shares its id with the <c>StaffUser</c>, and the staff console writes that id as a revision's acting human,
+    /// so these ids name this human's staff-console edits too (re-review SG-5). Empty for a person-less participant.
+    /// </summary>
+    public IReadOnlySet<Guid> PersonIds { get; init; } = new HashSet<Guid>();
+
+    /// <summary>
+    /// Every acting-human id that is this human: the session's <see cref="HumanId"/> and each of <see cref="PersonIds"/> as a
+    /// staff user id (the "own" rule's authorship match).
+    /// </summary>
+    internal IReadOnlySet<string> AuthorIds =>
+        PersonIds.Select(id => id.ToString()).Append(HumanId).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The actor kind a row records for this human acting through a participant route.</summary>
     public string ActorKind => IsController ? PressApprovalVocabulary.ActorController : PressApprovalVocabulary.ActorParticipant;

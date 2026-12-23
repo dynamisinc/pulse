@@ -65,6 +65,15 @@ public sealed partial class PressApprovalService
     /// <summary>The 400 when an approve does not name the version the approver reviewed (Gate-1 W-1).</summary>
     public const string VersionRequiredMessage = "Send the version of the release you reviewed.";
 
+    /// <summary>The 400 when an approve or return does not name the request the approver reviewed (a valid <c>approvalId</c>).</summary>
+    public const string ApprovalIdRequiredMessage = "Send the approvalId of the request you reviewed.";
+
+    /// <summary>
+    /// The 409 when the request the approver reviewed is no longer the release's open one: it was returned and the author
+    /// resubmitted it (perhaps with another timing or cross-post at the same version). Nothing is written.
+    /// </summary>
+    public const string ResubmittedMessage = "This release was resubmitted since you opened it. Review it again.";
+
     /// <summary>The 409 when the version sent is stale.</summary>
     public const string StaleVersionMessage = "This release has changed since you opened it. Reload it and try again.";
 
@@ -377,14 +386,19 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, VersionRequiredMessage);
         }
 
-        if (WhyNotActionable(routed, request.Version) is { } refusal)
+        if (!Guid.TryParse(request.ApprovalId, out var reviewed) || reviewed == Guid.Empty)
+        {
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, ApprovalIdRequiredMessage);
+        }
+
+        if (WhyNotActionable(routed, request.Version, reviewed) is { } refusal)
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
         }
 
         var (pending, routing, identity, item, trail, _) = routed;
         var revisions = (await RevisionFactsAsync([item.Id], cancellationToken))[item.Id];
-        if (IsOwn(humanId, pending, item, trail, [.. revisions]) && !await SelfApprovalAllowedAsync(routing, humanId, cancellationToken))
+        if (IsOwn(identity, pending, item, trail, [.. revisions]) && !await SelfApprovalAllowedAsync(routing, humanId, cancellationToken))
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Forbidden, SelfApprovalMessage);
         }
@@ -485,7 +499,12 @@ public sealed partial class PressApprovalService
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, NoteTooLongMessage);
         }
 
-        if (WhyNotActionable(routed, request.Version) is { } refusal)
+        if (!Guid.TryParse(request.ApprovalId, out var reviewed) || reviewed == Guid.Empty)
+        {
+            return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Invalid, ApprovalIdRequiredMessage);
+        }
+
+        if (WhyNotActionable(routed, request.Version, reviewed) is { } refusal)
         {
             return PressApprovalResult.Refused<PressApprovalDecisionDto>(PressApprovalOutcome.Conflict, refusal);
         }
@@ -769,13 +788,21 @@ public sealed partial class PressApprovalService
         ReleaseVersion = item.Version,
     };
 
-    /// <summary>409 reasons: the request is no longer the open one, the release left draft, or the version sent is stale.</summary>
-    private static string? WhyNotActionable(RoutedRequest routed, int? version)
+    /// <summary>
+    /// 409 reasons: nothing is waiting (the latest request is decided or closed, or the release left draft); the request the
+    /// approver reviewed is not the open one (resubmitted since; story 10 cold review); or the version sent is stale.
+    /// </summary>
+    private static string? WhyNotActionable(RoutedRequest routed, int? version, Guid reviewedApprovalId)
     {
         if (StatusOf(routed.Request, routed.Trail) != PressApprovalVocabulary.StatusPending
             || !string.Equals(routed.Item.Status, ChannelVocabulary.StatusDraft, StringComparison.Ordinal))
         {
             return NotPendingMessage;
+        }
+
+        if (routed.Request.Id != reviewedApprovalId)
+        {
+            return ResubmittedMessage;
         }
 
         return version is { } sent && sent != routed.Item.Version ? StaleVersionMessage : null;
@@ -824,7 +851,7 @@ public sealed partial class PressApprovalService
         status == PressApprovalVocabulary.StatusPending
         && string.Equals(item.Status, ChannelVocabulary.StatusDraft, StringComparison.Ordinal)
         && identity.Qualifies(routing)
-        && (!IsOwn(identity.HumanId, request, item, trail, revisions)
+        && (!IsOwn(identity, request, item, trail, revisions)
             || await SelfApprovalAllowedAsync(routing, identity.HumanId, cancellationToken));
 
     /// <summary>The authorship facts of every revision of <paramref name="itemIds"/>, in one query (re-review S-5).</summary>
@@ -845,8 +872,9 @@ public sealed partial class PressApprovalService
     }
 
     /// <summary>
-    /// Whether the release is <paramref name="humanId"/>'s own for the self-approval rule (cold review W-2, re-review W-1):
-    /// they submitted this request, OR they wrote any of the content since the release was last APPROVED. A return and a
+    /// Whether the release is <paramref name="approver"/>'s own for the self-approval rule (cold review W-2, re-review W-1):
+    /// they submitted this request, OR they wrote any of the content since the release was last APPROVED, through the
+    /// participant routes or (re-review SG-5) in the staff console as the staff user their person is. A return and a
     /// resubmit never reset it (only an approval does). With no approval before this request, the release's creation and
     /// every revision count. After one, a revision numbered past the approval's stored high-water mark counts (numbers, not
     /// wall clocks: story 04's edit coalescing folds an edit into an earlier revision without a new timestamp).
@@ -860,22 +888,27 @@ public sealed partial class PressApprovalService
     /// another approver is needed.
     /// </remarks>
     private static bool IsOwn(
-        string humanId, PressReleaseEvent request, ContentItem item, IReadOnlyList<PressReleaseEvent> trail, IReadOnlyList<RevisionFact> revisions)
+        PressApproverIdentity approver,
+        PressReleaseEvent request,
+        ContentItem item,
+        IReadOnlyList<PressReleaseEvent> trail,
+        IReadOnlyList<RevisionFact> revisions)
     {
-        if (string.Equals(Requester(request), humanId, StringComparison.Ordinal))
+        if (string.Equals(Requester(request), approver.HumanId, StringComparison.Ordinal))
         {
             return true;
         }
 
+        // The approver's participant id, and their person id as a staff user (an edit in the staff console; SG-5).
+        var me = approver.AuthorIds;
         var boundary = trail.LastOrDefault(e => e.Sequence < request.Sequence && e.Kind == PressApprovalVocabulary.KindApproved);
         if (boundary is null || PressApprovalJson.Read<StoredIntent>(boundary.IntentJson)?.RevisionHighWater is not { } mark)
         {
             // Never approved (or an approval without a mark, read fail-safe): the creation and every revision count.
-            return string.Equals(item.ActingHumanId, humanId, StringComparison.Ordinal)
-                || revisions.Any(r => string.Equals(r.ActingHumanId, humanId, StringComparison.Ordinal));
+            return me.Contains(item.ActingHumanId) || revisions.Any(r => me.Contains(r.ActingHumanId));
         }
 
-        if (revisions.Any(r => r.Number > mark && string.Equals(r.ActingHumanId, humanId, StringComparison.Ordinal)))
+        if (revisions.Any(r => r.Number > mark && me.Contains(r.ActingHumanId)))
         {
             return true;
         }
@@ -883,7 +916,7 @@ public sealed partial class PressApprovalService
         var atMark = revisions.FirstOrDefault(r => r.Number == mark);
         return atMark is not null
             && string.Equals(atMark.Kind, ChannelVocabulary.RevisionEdit, StringComparison.Ordinal)
-            && string.Equals(atMark.ActingHumanId, humanId, StringComparison.Ordinal)
+            && me.Contains(atMark.ActingHumanId)
             && boundary.WallClock - atMark.WallClock < ReleaseAuthorService.EditCoalescingWindow
             && request.ReleaseVersion != boundary.ReleaseVersion;
     }
@@ -1072,11 +1105,11 @@ public sealed partial class PressApprovalService
         Message = "Approval request {ApprovalId} of release {ReleaseId} carries an intent that cannot be read; the approve was refused.")]
     private partial void LogIntentUnreadable(Guid releaseId, Guid approvalId);
 
-    /// <summary>A release's latest request the caller is routed for, with what the routes need.</summary>
-    /// <param name="NextSequence">The slot a decision takes, from the SAME read that found the request pending (CR-1).</param>
     /// <summary>One revision's authorship facts (the "own" rule; never the snapshot).</summary>
     private sealed record RevisionFact(Guid ContentItemId, int Number, string Kind, string ActingHumanId, DateTimeOffset WallClock);
 
+    /// <summary>A release's latest request the caller is routed for, with what the routes need.</summary>
+    /// <param name="NextSequence">The slot a decision takes, from the SAME read that found the request pending (CR-1).</param>
     private sealed record RoutedRequest(
         PressReleaseEvent Request,
         PressApprovalRouting Routing,

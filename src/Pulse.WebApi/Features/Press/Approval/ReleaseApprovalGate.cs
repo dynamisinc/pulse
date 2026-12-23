@@ -156,17 +156,16 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
 
     /// <summary>
     /// Re-review S-3: when the release's latest row is an open request of an org that no longer requires approval (a lapse the
-    /// settings save's closing pass missed), writes the <c>closed</c> row the save would have written, in the name of the staff
-    /// user whose settings change caused it (staff actor). Bookkeeping only: no telemetry of its own (the settings change was
-    /// the event; the author's action emits its own). A lost slot means another write already moved the trail on: nothing to
-    /// add. Nothing is written without a settings editor to attribute it to; the trail reader's backstop still reads it as
-    /// lapsed.
+    /// settings save's closing pass missed), writes a <c>closed</c> row so the request cannot revive. The SYSTEM is its actor
+    /// (re-review WR-1: <see cref="PressApprovalVocabulary.ActorSystem"/>, no human is credited with an act they never took),
+    /// with <see cref="PressApprovalVocabulary.LapsedNote"/>. Bookkeeping only: no telemetry of its own (the settings change
+    /// was the event; the author's action emits its own), and it is not counted in a settings save's <c>closedApprovals</c>.
+    /// A lost slot means another write already moved the trail on: nothing to add.
     /// </summary>
     private async Task CloseLapsedAsync(ContentItem release, CancellationToken cancellationToken)
     {
         var read = await _trail.ReadTrailAsync(release.Id, cancellationToken);
-        if (read.Latest is not { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } approvalId } open
-            || await _settings.LastEditorAsync(cancellationToken) is not { } staffUserId)
+        if (read.Latest is not { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } approvalId } open)
         {
             return;
         }
@@ -181,8 +180,9 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
             Sequence = read.NextSequence,
             Kind = PressApprovalVocabulary.KindClosed,
             OrgPersonaId = open.OrgPersonaId,
-            ActingHumanId = staffUserId.ToString(),
-            ActorKind = PressApprovalVocabulary.ActorStaff,
+            ActingHumanId = PressApprovalVocabulary.SystemActingHumanId,
+            ActorKind = PressApprovalVocabulary.ActorSystem,
+            Note = PressApprovalVocabulary.LapsedNote,
             ScenarioTime = time.ScenarioTime,
             WallClock = time.WallClock,
             RequestedScenarioTime = open.RequestedScenarioTime,
