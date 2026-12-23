@@ -23,6 +23,8 @@ import {
   isReleaseOrgRefDto,
   isReleaseParticipantPayload,
   isReleaseReturnNoteDto,
+  isReleaseRevisionDto,
+  isReleaseRevisionVersionDto,
 } from './guards'
 import { STAFF_ONLY_PAYLOAD_KEYS } from './vocabulary'
 
@@ -157,5 +159,56 @@ describe('press guards: the write-request image (story 04)', () => {
     ['not an object', 'm-1'],
   ])('rejects %s', (_, value) => {
     expect(isReleaseImageWriteDto(value)).toBe(false)
+  })
+})
+
+describe('press guards: revisions and an earlier version (story 11)', () => {
+  const revision = {
+    number: 3,
+    kind: 'update',
+    scenarioTime: '2033-09-04T10:00:00-04:00',
+    note: 'Adds a fourth shelter.',
+    revisedBy: { displayName: 'Sam Okafor' },
+  }
+  const version = {
+    ...revision,
+    headline: 'Shelters open at three county schools',
+    bodyHtml: '<p>Three shelters are open.</p>',
+    contact: { name: 'Jordan Alvarez', title: null, phone: '404-555-0142', email: null },
+    document: { mediaId: 'm-2', fileName: 'shelters.pdf', sizeBytes: 91000 },
+  }
+
+  it('accepts a revision with a reviser, and with a null reviser (a staff revision)', () => {
+    expect(isReleaseRevisionDto(revision)).toBe(true)
+    expect(isReleaseRevisionDto({ ...revision, revisedBy: null })).toBe(true)
+  })
+
+  it('accepts an author DTO whose revisions carry revisedBy', () => {
+    const dto = { ...clone(MOCK_PUBLISHED_RELEASE_AUTHOR), revisions: [revision] }
+    expect(isReleaseAuthorDto(dto)).toBe(true)
+  })
+
+  it('accepts an earlier version, with and without contact, document and reviser', () => {
+    expect(isReleaseRevisionVersionDto(version)).toBe(true)
+    const bare = { ...version, contact: null, document: null, revisedBy: null, note: null }
+    expect(isReleaseRevisionVersionDto(bare)).toBe(true)
+  })
+
+  it.each([
+    ['a missing revisedBy', { number: 3, kind: 'update', scenarioTime: revision.scenarioTime, note: null }],
+    ['a staff-only kind', { ...revision, kind: 'silent_rewrite' }],
+    ['a reviser that is an id, not a name', { ...revision, revisedBy: 'human-mate' }],
+    ['a wall-clock-free but non-ISO time', { ...revision, scenarioTime: '10:00' }],
+  ])('rejects a revision with %s', (_, value) => {
+    expect(isReleaseRevisionDto(value)).toBe(false)
+  })
+
+  it.each([
+    ['an edit kind', { ...version, kind: 'edit' }],
+    ['a missing body', { ...version, bodyHtml: undefined }],
+    ['a malformed document', { ...version, document: { mediaId: 'm-2' } }],
+    ['a contact without a name', { ...version, contact: { name: '', title: null, phone: null, email: null } }],
+  ])('rejects an earlier version with %s', (_, value) => {
+    expect(isReleaseRevisionVersionDto(value)).toBe(false)
   })
 })

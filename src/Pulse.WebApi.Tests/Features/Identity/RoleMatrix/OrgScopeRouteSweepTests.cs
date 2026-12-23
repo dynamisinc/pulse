@@ -320,6 +320,8 @@ public sealed class OrgScopeRouteSweepTests
     /// <summary>
     /// The probe path, with the world's REAL ids where the route names a resource this sweep seeds; any other id is a
     /// random GUID / placeholder, reported via <c>AllIdsReal = false</c> (then a 404 is not accepted as a refusal).
+    /// An <c>:int</c>-constrained value gets <c>1</c> (press-room story 11's revision number): a text placeholder would fail
+    /// the route constraint, so no endpoint would match and routing's 404 would never reach the route's own refusal.
     /// </summary>
     private static (string Path, bool AllIdsReal) Path(string pattern, RoleMatrixWorld world, SeededIds ids)
     {
@@ -335,6 +337,7 @@ public sealed class OrgScopeRouteSweepTests
 
         var allIdsReal = !path.Contains('{', StringComparison.Ordinal);
         path = Regex.Replace(path, @"\{[^}:]+:guid\}", _ => Guid.NewGuid().ToString());
+        path = Regex.Replace(path, @"\{[^}:]+:int\}", "1");
         path = Regex.Replace(path, @"\{\*\*?[^}]+\}", "sweep-probe");
         return (Regex.Replace(path, @"\{[^}]+\}", "sweep-probe"), allIdsReal);
     }
