@@ -2,10 +2,14 @@
  * The kept Home draft must never be sent twice: the LIVE publish is held open while the
  * composer unmounts (a visit to `/alerts`) and remounts.
  */
-import { act, renderHook } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render, renderHook, screen } from '@testing-library/react'
+import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { runSessionResets } from '@/core/auth/sessionReset'
-import { useComposePost } from '../hooks/useComposePost'
+import { BrandThemeProvider } from '@/features/participant-shell/BrandThemeProvider'
+import { Composer } from '../components/Composer'
+import { publishUnconfirmedMessage, useComposePost } from '../hooks/useComposePost'
 import { publishPost } from './livePostActions'
 
 vi.mock('@/core/config/mockData', () => ({ USE_MOCK_DATA: false }))
@@ -23,6 +27,11 @@ vi.mock('@/core/auth', () => ({
 }))
 
 let fail: (reason: unknown) => void = () => {}
+
+/** A 500: nothing was created, so this is a plain 'failed'. */
+const serverError = () => new AxiosError('down', 'ERR_BAD_RESPONSE', undefined, undefined, {
+  status: 500, statusText: 'Server Error', data: {}, headers: {}, config: {} as never,
+})
 
 beforeEach(() => {
   runSessionResets()
@@ -52,7 +61,7 @@ describe('a publish in flight across a remount', () => {
     act(() => second.result.current.publish())
     expect(publishPost).toHaveBeenCalledTimes(1)
 
-    await act(async () => fail(new Error('offline')))
+    await act(async () => fail(serverError()))
 
     expect(second.result.current.isPublishing).toBe(false)
     expect(second.result.current.canPublish).toBe(true)
@@ -73,5 +82,64 @@ describe('a publish in flight across a remount', () => {
     await act(async () => failFirst(new Error('late')))
 
     expect(next.result.current.isPublishing).toBe(true)
+  })
+})
+
+describe('a publish that settles unconfirmed after a remount', () => {
+  // An unreadable 2xx (`publishPost` throws a plain Error): the post may already exist.
+  const settleUnconfirmed = () => act(async () => fail(new Error('connection lost')))
+  const warning = publishUnconfirmedMessage(false)
+
+  it('shows the warning banner on the remounted composer, having sent once', async () => {
+    postAndLeave()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrandThemeProvider><Composer keepDraft /></BrandThemeProvider>
+      </QueryClientProvider>,
+    )
+    expect(screen.queryByTestId('composer-publish-error')).not.toBeInTheDocument()
+
+    await settleUnconfirmed()
+
+    expect(screen.getByTestId('composer-publish-error')).toHaveTextContent(warning)
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(publishPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows it to a composer mounted after it settled, until an edit', async () => {
+    postAndLeave()
+    await settleUnconfirmed()
+
+    const second = compose()
+    expect(second.result.current.publishErrorKind).toBe('unconfirmed')
+    expect(second.result.current.publishError).toBe(warning)
+    act(() => second.result.current.setText('Water is over the road now'))
+    expect(second.result.current.publishError).toBeUndefined()
+    second.unmount()
+
+    expect(compose().result.current.publishError).toBeUndefined()
+  })
+
+  it('a new publish drops it', async () => {
+    postAndLeave()
+    await settleUnconfirmed()
+
+    const second = compose()
+    act(() => second.result.current.publish())
+
+    expect(second.result.current.publishError).toBeUndefined()
+  })
+
+  it('a session reset drops it, and a late settle does not restore it', async () => {
+    postAndLeave()
+    await settleUnconfirmed()
+    act(() => runSessionResets())
+    expect(compose().result.current.publishError).toBeUndefined()
+
+    postAndLeave()
+    const late = fail
+    act(() => runSessionResets())
+    await act(async () => late(new Error('connection lost')))
+    expect(compose().result.current.publishError).toBeUndefined()
   })
 })
