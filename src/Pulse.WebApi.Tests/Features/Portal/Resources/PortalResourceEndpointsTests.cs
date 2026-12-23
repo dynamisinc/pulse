@@ -392,9 +392,43 @@ public sealed class PortalResourceEndpointsTests
             var response = await host.GetAsync(path);
             response.StatusCode.Should().Be(HttpStatusCode.OK);
             var json = await response.Content.ReadAsStringAsync();
+            json.Should().Contain(row.Id.ToString(), "{0} must serve the row, so the XC-002 checks below are not vacuous", path);
             json.Should().NotContain("mediaAssetId", "XC-002: {0} is the participant shape; the stored id is staff-only", path);
             json.Should().NotContain(image.ToString(), "{0} names no unsigned attachment to a participant", path);
         }
+    }
+
+    [RequiresDockerFact]
+    public async Task ASignerFault_AConsoleHideEchoingTheReadMediaAssetId_KeepsTheAttachment()
+    {
+        // The bug end to end (story 16 Gate-1 W-2): with the signer down, the console reads the row and writes it back by
+        // full replace (here: a hide), echoing mediaAssetId and version. The stored attachment must survive.
+        await using var host = await PortalResourceTestHost.StartAsync(
+            _fixture.ConnectionString!,
+            configureServices: services => services.AddScoped<IMediaUrlSigner>(
+                _ => new ThrowingMediaUrlSigner(new InvalidOperationException("storage unavailable"))));
+        var (exerciseId, staff) = await host.SeedExerciseAsync();
+        var image = await host.AddMediaAssetAsync(exerciseId);
+        var row = await host.AddResourceAsync(exerciseId, "Quick-start guide", sortOrder: 1, mediaAssetId: image);
+        host.ActAs(exerciseId, staff);
+
+        var read = (await (await host.GetAsync($"{Route}/{row.Id}")).Content.ReadFromJsonAsync<WireStaffResource>())!;
+        read.Media.Should().BeNull("the signer is down");
+
+        var response = await host.PutAsync(row.Id, PortalResourceTestHost.Body(
+            title: read.Title,
+            summary: read.Summary,
+            bodyHtml: read.BodyHtml,
+            mediaAssetId: read.MediaAssetId,
+            visible: false,
+            version: read.Version));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "a hide during a signing fault is an ordinary edit");
+        (await response.Content.ReadFromJsonAsync<WireStaffResource>())!.MediaAssetId.Should().Be(image.ToString());
+        await using var db = host.Db(exerciseId);
+        var stored = await db.PortalResources.AsNoTracking().SingleAsync(r => r.Id == row.Id);
+        stored.MediaAssetId.Should().Be(image, "echoing the read's mediaAssetId keeps the attachment");
+        stored.Visible.Should().BeFalse();
     }
 
     // ---- AC "Participant read" ----------------------------------------------------------------------
