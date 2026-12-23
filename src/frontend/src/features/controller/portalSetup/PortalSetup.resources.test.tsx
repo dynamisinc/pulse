@@ -6,13 +6,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { api } from '@/core/services/api'
-import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
+import { mediaFixture, seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import { installProseMirrorPolyfills } from '../content/article/articleTestSetup'
 import { renderRunSheet } from '../runSheet/runSheetTestHarness'
 import { PortalSetup } from './PortalSetup'
 import {
   editPortalSetupMockResource,
   fillPortalSetupMockShelf,
+  portalSetupMockAdapter,
   resetPortalSetupMock,
 } from './portalSetupMock'
 
@@ -108,9 +109,7 @@ describe('the Resources shelf', () => {
     const view = await open()
     fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
     type(/^Title/, 'Still wanted')
-    await api.delete(`/portal/resources/${FIRST}`, {
-      adapter: (await import('./portalSetupMock')).portalSetupMockAdapter,
-    })
+    await api.delete(`/portal/resources/${FIRST}`, { adapter: portalSetupMockAdapter })
     saveResource()
     expect(await screen.findByTestId('resource-problem')).toHaveTextContent('deleted by someone else')
     fireEvent.click(screen.getByTestId('resource-recover'))
@@ -140,6 +139,97 @@ describe('the Resources shelf', () => {
     await waitFor(() => expect(row).toHaveTextContent('Hidden'))
     expect(put.mock.calls[0]?.[1]).toMatchObject({ visible: false, version: 1 })
     expect(put.mock.calls[0]?.[1]).toHaveProperty('title', 'Participant quick-start guide')
+  })
+
+  it('keeps the attachment when hiding a resource that has one', async () => {
+    editPortalSetupMockResource(FIRST, { media: mediaFixture({ id: 'asset-7', role: 'inline' }) })
+    const put = vi.spyOn(api, 'put')
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-toggle-${FIRST}`))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect(put.mock.calls[0]?.[1]).toMatchObject({ visible: false, mediaAssetId: 'asset-7' })
+  })
+
+  it('keeps a stored attachment id whose media could not be signed', async () => {
+    const stored = { media: null, mediaAssetId: 'asset-9' }
+    editPortalSetupMockResource(FIRST, stored)
+    const put = vi.spyOn(api, 'put')
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-toggle-${FIRST}`))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect(put.mock.calls[0]?.[1]).toMatchObject({ mediaAssetId: 'asset-9' })
+    await waitFor(() =>
+      expect(screen.getByTestId(`resource-row-${FIRST}`)).toHaveTextContent('Hidden'))
+    fireEvent.click(screen.getByTestId(`resource-edit-${FIRST}`))
+    expect(screen.getByTestId('resource-image')).toHaveTextContent('preview is unavailable')
+  })
+
+  it('keeps focus on the moved row across two Move down presses', async () => {
+    fillPortalSetupMockShelf(3)
+    await open()
+    const down = screen.getByTestId(`resource-down-${FIRST}`)
+    down.focus()
+    fireEvent.click(down)
+    await screen.findByText('Moved Participant quick-start guide to position 2 of 3.')
+    await waitFor(() => expect(screen.getByTestId(`resource-down-${FIRST}`)).toHaveFocus())
+
+    fireEvent.click(document.activeElement as HTMLElement)
+    await screen.findByText('Moved Participant quick-start guide to position 3 of 3.')
+    // At the end, Move down is off, so focus goes to the same row's Move up.
+    await waitFor(() => expect(screen.getByTestId(`resource-up-${FIRST}`)).toHaveFocus())
+    expect(titles()).toEqual(['Ground rules', 'Resource 3', 'Participant quick-start guide'])
+  })
+
+  it('shows a retryable message, with no recover button, when Add hits a busy shelf', async () => {
+    const post = vi.spyOn(api, 'post').mockRejectedValueOnce(Object.assign(new Error('409'), {
+      isAxiosError: true,
+      response: { status: 409, data: { detail: 'busy' } },
+    }))
+    await open()
+    fireEvent.click(screen.getByTestId('resource-add'))
+    type(/^Title/, 'Maps')
+    saveResource()
+    expect(await screen.findByTestId('resource-problem')).toHaveTextContent('try again in a moment')
+    expect(screen.queryByTestId('resource-recover')).not.toBeInTheDocument()
+    expect(field(/^Title/).value).toBe('Maps')
+    saveResource()
+    await screen.findByText('Saved Maps.')
+    expect(post).toHaveBeenCalledTimes(2)
+  })
+
+  it('reloads the list when the resource to delete is already gone', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-delete-${FIRST}`))
+    await api.delete(`/portal/resources/${FIRST}`, { adapter: portalSetupMockAdapter })
+    fireEvent.click(await screen.findByTestId('resource-delete-dialog-confirm'))
+    expect(await screen.findByTestId('resources-problem')).toHaveTextContent('already deleted')
+    await waitFor(() => expect(titles()).toEqual(['Ground rules']))
+    expect(screen.queryByTestId('resource-delete-dialog')).not.toBeInTheDocument()
+  })
+
+  it('moves focus to the neighbouring row after a delete', async () => {
+    await open()
+    fireEvent.click(screen.getByTestId(`resource-delete-${FIRST}`))
+    fireEvent.click(await screen.findByTestId('resource-delete-dialog-confirm'))
+    await waitFor(() => expect(titles()).toEqual(['Ground rules']))
+    await waitFor(() => expect(screen.getByTestId(`resource-edit-${SECOND}`)).toHaveFocus())
+  })
+
+  it('links a body or image refusal to its control', async () => {
+    const detail = 'The body is too long. The media asset is not usable.'
+    vi.spyOn(api, 'post').mockRejectedValueOnce(Object.assign(new Error('400'), {
+      isAxiosError: true,
+      response: { status: 400, data: { detail } },
+    }))
+    await open()
+    fireEvent.click(screen.getByTestId('resource-add'))
+    const body = await screen.findByRole('textbox', { name: 'Body' })
+    type(/^Title/, 'Maps')
+    saveResource()
+    await screen.findByTestId('resource-problem')
+    await waitFor(() => expect(body).toHaveAccessibleDescription(/The body is too long\./))
+    expect(screen.getByRole('button', { name: 'Upload image: Image (optional)' }))
+      .toHaveAccessibleDescription('The media asset is not usable.')
   })
 
   it('reloads and says so when a row action is stale', async () => {

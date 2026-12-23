@@ -10,8 +10,9 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
-import type { PortalConfigStaffDto, PortalResourceStaffDto } from '@/features/portal/contract'
+import type { PortalConfigStaffDto } from '@/features/portal/contract'
 import { getEnabledChannelIds, getPortalConfig, listResources } from './portalSetupService'
+import type { StaffResource } from './types'
 
 export const portalSetupKeys = {
   config: (exerciseId: string) => ['portal-setup', exerciseId, 'config'] as const,
@@ -42,7 +43,7 @@ export function usePortalResources() {
   const query = useQuery({ queryKey, queryFn: listResources, staleTime: 0 })
   return {
     query,
-    setList: (rows: readonly PortalResourceStaffDto[]): void => {
+    setList: (rows: readonly StaffResource[]): void => {
       client.setQueryData(queryKey, rows)
     },
     reload: () => client.fetchQuery({ queryKey, queryFn: listResources, staleTime: 0 }),

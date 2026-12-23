@@ -40,14 +40,21 @@ const CHANNEL_LABELS = {
   weather: 'Weather',
 } as const
 
+/** Which channels are on: not yet known, not readable, or the enabled ids. */
+export type ChannelStatus =
+  | { readonly state: 'pending' }
+  | { readonly state: 'error' }
+  | { readonly state: 'ready'; readonly enabled: readonly string[] }
+
 export interface ModuleRowsProps {
   readonly modules: readonly PortalModuleSettingDto[]
-  /** The exercise's enabled channel ids; `null` when they could not be read. */
-  readonly enabledChannels: readonly string[] | null
+  readonly channels: ChannelStatus
   readonly onChange: (modules: readonly PortalModuleSettingDto[]) => void
 }
 
-export function ModuleRows({ modules, enabledChannels, onChange }: ModuleRowsProps) {
+export function ModuleRows({ modules, channels, onChange }: ModuleRowsProps) {
+  const pending = channels.state === 'pending'
+  const enabledChannels = channels.state === 'ready' ? channels.enabled : null
   const root = useRef<HTMLDivElement>(null)
   const focusAfter = useRef<{ id: PortalModuleId; direction: 'up' | 'down' } | null>(null)
   const [announce, setAnnounce] = useState('')
@@ -79,7 +86,10 @@ export function ModuleRows({ modules, enabledChannels, onChange }: ModuleRowsPro
 
   return (
     <Box ref={root}>
-      {enabledChannels === null ? (
+      {pending ? (
+        <Box sx={{ fontSize: 13, mb: 1 }}>Checking channel status…</Box>
+      ) : null}
+      {channels.state === 'error' ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 13, mb: 1 }}>
           <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
           Channel status could not be checked. A module shown as on may be hidden from
@@ -98,6 +108,7 @@ export function ModuleRows({ modules, enabledChannels, onChange }: ModuleRowsPro
           const reason = `${CHANNEL_LABELS[channel]} channel is off`
           const reasonId = `module-reason-${module.id}`
           const shown = module.enabled && !off
+          const locked = off || pending
           return (
             <Box
               component="li"
@@ -122,7 +133,7 @@ export function ModuleRows({ modules, enabledChannels, onChange }: ModuleRowsPro
                 control={(
                   <Switch
                     checked={module.enabled}
-                    disabled={off}
+                    disabled={locked}
                     onChange={(_, enabled) => onChange(
                       modules.map(m => (m.id === module.id ? { ...m, enabled } : m)),
                     )}
@@ -140,17 +151,21 @@ export function ModuleRows({ modules, enabledChannels, onChange }: ModuleRowsPro
                 component="span"
                 sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 12, fontWeight: 700, flex: 1 }}
               >
-                <FontAwesomeIcon
-                  icon={off ? faTriangleExclamation : shown ? faCircleCheck : faCircleMinus}
-                  aria-hidden="true"
-                />
-                {off ? <span id={reasonId}>{reason}</span> : shown ? 'Shown' : 'Hidden'}
+                {pending ? null : (
+                  <>
+                    <FontAwesomeIcon
+                      icon={off ? faTriangleExclamation : shown ? faCircleCheck : faCircleMinus}
+                      aria-hidden="true"
+                    />
+                    {off ? <span id={reasonId}>{reason}</span> : shown ? 'Shown' : 'Hidden'}
+                  </>
+                )}
               </Box>
               <ContentButton
                 label="Move up"
                 ariaLabel={`Move up: ${label}`}
                 icon={faArrowUp}
-                disabled={off || index === 0}
+                disabled={locked || index === 0}
                 testId={`module-up-${module.id}`}
                 onClick={() => move(index, -1)}
               />
@@ -158,7 +173,7 @@ export function ModuleRows({ modules, enabledChannels, onChange }: ModuleRowsPro
                 label="Move down"
                 ariaLabel={`Move down: ${label}`}
                 icon={faArrowDown}
-                disabled={off || index === modules.length - 1}
+                disabled={locked || index === modules.length - 1}
                 testId={`module-down-${module.id}`}
                 onClick={() => move(index, 1)}
               />

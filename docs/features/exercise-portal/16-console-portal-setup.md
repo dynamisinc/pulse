@@ -41,7 +41,7 @@ Files: `features/controller/portalSetup/**`. COBRA only; React Query against the
 
 ## Follow-ups (not built)
 - Preview host for the portal in `staffShell` (with 22).
-- **API (04), additive:** `PortalResourceStaffDto` has `media` but no `mediaAssetId`. When signing a media URL fails, `media` is `null`, so any full-replace `PUT` (edit, hide, show) removes the attachment. Story 03 solved the same thing for the logo with `logoMediaId`.
+- **API (04), additive (separate backend PR):** `PortalResourceStaffDto` needs `mediaAssetId`. The console already reads `mediaAssetId ?? media.id`, so the fix works fully only once the backend field lands. Until then, a media URL signing fault still returns `media: null` and the next edit, hide or show removes the attachment. That PR should also move the field from the console's local `StaffResource` type into the PC-3 type and `portalWireContract.json` (the C# parity test reads that file, so it cannot be added from the client alone).
 - **API:** resource writes emit no telemetry or audit event (04 logs them only), and `DELETE` carries no `version`.
 - Authored alt text for resource images (Tom accepted title-as-alt for January).
 - A leave-page guard for unsaved changes (not in the ACs).

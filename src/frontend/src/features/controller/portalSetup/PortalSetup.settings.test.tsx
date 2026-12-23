@@ -71,6 +71,36 @@ describe('the masthead form', () => {
     expect(put.mock.calls[1]?.[1]).toMatchObject({ version: 2 })
   })
 
+  it('echoes the stored layout overrides byte for byte', async () => {
+    const skinOverrides = { color: { accent: '#123456' }, ext: { portal: { band: 2 } } }
+    editPortalSetupMockConfig({ skinOverrides })
+    const put = vi.spyOn(api, 'put')
+    await open()
+    type(/^Tagline/, 'x')
+    save()
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    const sent = put.mock.calls[0]?.[1] as { skinOverrides: unknown }
+    expect(JSON.stringify(sent.skinOverrides)).toBe(JSON.stringify(skinOverrides))
+  })
+
+  it('says it is still saving when Save is pressed again, and sends once', async () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const real = api.put.bind(api)
+    const put = vi.spyOn(api, 'put').mockImplementationOnce(async (...args) => {
+      await gate
+      return real(...args)
+    })
+    await open()
+    type(/^Tagline/, 'x')
+    save()
+    save()
+    expect(screen.getByTestId('settings-announce')).toHaveTextContent('Still saving…')
+    release()
+    await screen.findByText('Portal settings saved.')
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the live default name, and says in words when no city is set', async () => {
     await open()
     expect(screen.getByText('Default name from the city: "Atlanta Today"')).toBeInTheDocument()
@@ -232,6 +262,40 @@ describe('the modules', () => {
     await waitFor(() => expect(put).toHaveBeenCalled())
     expect((put.mock.calls[0]?.[1] as { modules: unknown[] }).modules)
       .toContainEqual({ id: 'pressLatest', enabled: true })
+  })
+
+  it('holds the rows while channel status is loading, without calling it a failure', async () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (url === '/channel-nav-config') await gate
+      return real(url, config)
+    })
+    await open()
+    expect(screen.getByText('Checking channel status…')).toBeInTheDocument()
+    expect(screen.queryByText(/could not be checked/)).not.toBeInTheDocument()
+    for (const toggle of screen.getAllByRole('switch', { name: /^Show / })) {
+      expect(toggle).toBeDisabled()
+    }
+    for (const move of screen.getAllByRole('button', { name: /^Move (up|down): (Top|Weather)/ })) {
+      expect(move).toBeDisabled()
+    }
+    release()
+    await screen.findByText('Press Room channel is off')
+    expect(screen.queryByText('Checking channel status…')).not.toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Show Weather' })).toBeEnabled()
+  })
+
+  it('says channel status could not be checked only when the read fails', async () => {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      if (url === '/channel-nav-config') throw new Error('offline')
+      return real(url, config)
+    })
+    await open()
+    expect(await screen.findByText(/Channel status could not be checked/)).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Show Press Room' })).toBeEnabled()
   })
 
   it('reads channel status from the server list', async () => {

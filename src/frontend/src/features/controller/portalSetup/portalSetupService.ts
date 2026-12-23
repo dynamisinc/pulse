@@ -26,11 +26,10 @@ import {
   isPortalResourceStaffList,
   type PortalConfigStaffDto,
   type PortalConfigWriteRequest,
-  type PortalResourceStaffDto,
   type PortalResourceWriteRequest,
 } from '@/features/portal/contract'
 import { portalSetupMockAdapter } from './portalSetupMock'
-import { PortalSetupError, type PortalSetupErrorKind } from './types'
+import { PortalSetupError, type PortalSetupErrorKind, type StaffResource } from './types'
 
 const CONFIG = '/portal/config'
 const RESOURCES = '/portal/resources'
@@ -89,6 +88,19 @@ async function call<T>(
   return data
 }
 
+function isStoredMediaId(row: object): boolean {
+  const { mediaAssetId } = row as { mediaAssetId?: unknown }
+  return mediaAssetId === undefined || mediaAssetId === null || typeof mediaAssetId === 'string'
+}
+
+function isStaffResource(value: unknown): value is StaffResource {
+  return isPortalResourceStaffDto(value) && isStoredMediaId(value)
+}
+
+function isStaffResourceList(value: unknown): value is readonly StaffResource[] {
+  return isPortalResourceStaffList(value) && value.every(isStoredMediaId)
+}
+
 export function getPortalConfig(): Promise<PortalConfigStaffDto> {
   return call(() => api.get<unknown>(CONFIG, transport()), isPortalConfigStaffDto)
 }
@@ -97,20 +109,20 @@ export function putPortalConfig(body: PortalConfigWriteRequest): Promise<PortalC
   return call(() => api.put<unknown>(CONFIG, body, transport()), isPortalConfigStaffDto)
 }
 
-export function listResources(): Promise<readonly PortalResourceStaffDto[]> {
-  return call(() => api.get<unknown>(RESOURCES, transport()), isPortalResourceStaffList)
+export function listResources(): Promise<readonly StaffResource[]> {
+  return call(() => api.get<unknown>(RESOURCES, transport()), isStaffResourceList)
 }
 
-export function createResource(body: PortalResourceWriteRequest): Promise<PortalResourceStaffDto> {
-  return call(() => api.post<unknown>(RESOURCES, body, transport()), isPortalResourceStaffDto)
+export function createResource(body: PortalResourceWriteRequest): Promise<StaffResource> {
+  return call(() => api.post<unknown>(RESOURCES, body, transport()), isStaffResource)
 }
 
 export function updateResource(
   id: string,
   body: PortalResourceWriteRequest,
-): Promise<PortalResourceStaffDto> {
+): Promise<StaffResource> {
   const url = `${RESOURCES}/${encodeURIComponent(id)}`
-  return call(() => api.put<unknown>(url, body, transport()), isPortalResourceStaffDto)
+  return call(() => api.put<unknown>(url, body, transport()), isStaffResource)
 }
 
 export async function deleteResource(id: string): Promise<void> {
@@ -123,10 +135,10 @@ export async function deleteResource(id: string): Promise<void> {
 
 export function reorderResources(
   orderedIds: readonly string[],
-): Promise<readonly PortalResourceStaffDto[]> {
+): Promise<readonly StaffResource[]> {
   return call(
     () => api.post<unknown>(`${RESOURCES}/reorder`, { orderedIds }, transport()),
-    isPortalResourceStaffList,
+    isStaffResourceList,
   )
 }
 

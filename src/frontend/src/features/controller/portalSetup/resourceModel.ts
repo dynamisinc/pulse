@@ -6,10 +6,8 @@
  * STAFF world, no UI.
  */
 
-import type {
-  PortalResourceStaffDto,
-  PortalResourceWriteRequest,
-} from '@/features/portal/contract'
+import type { PortalResourceWriteRequest } from '@/features/portal/contract'
+import type { StaffResource } from './types'
 
 export interface ResourceDraft {
   readonly title: string
@@ -32,12 +30,12 @@ export const EMPTY_DRAFT: ResourceDraft = {
   visible: true,
 }
 
-export function draftOf(row: PortalResourceStaffDto): ResourceDraft {
+export function draftOf(row: StaffResource): ResourceDraft {
   return {
     title: row.title,
     summary: row.summary ?? '',
     bodyHtml: row.bodyHtml ?? '',
-    mediaAssetId: row.media?.id ?? null,
+    mediaAssetId: row.mediaAssetId ?? row.media?.id ?? null,
     mediaUrl: row.media?.url ?? null,
     mediaKind: row.media?.kind ?? null,
     visible: row.visible,
@@ -66,8 +64,8 @@ const FIELDS = [
 /** The user's own changes laid over a newer row; fields both changed keep theirs and are named. */
 export function reapplyResource(
   draft: ResourceDraft,
-  oldRow: PortalResourceStaffDto,
-  newRow: PortalResourceStaffDto,
+  oldRow: StaffResource,
+  newRow: StaffResource,
 ): { draft: ResourceDraft; overlapping: string[] } {
   const before = draftOf(oldRow)
   let next = draftOf(newRow)

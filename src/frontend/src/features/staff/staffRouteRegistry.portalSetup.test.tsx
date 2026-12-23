@@ -71,6 +71,24 @@ describe('the portal setup entry', () => {
     expect(entry?.isDefaultFor).toBeUndefined()
   })
 
+  it('sends a typed URL to the role\'s own surface while Portal is hidden', () => {
+    render(
+      <MemoryRouter initialEntries={['/staff/portal-setup']}>
+        <Routes>
+          <Route path="/staff/console" element={<div data-testid="default-surface" />} />
+          <Route
+            path="*"
+            element={(
+              <StaffRouteTree routes={hiddenRoutes} role="controller" defaultPath="/staff/console" />
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('default-surface')).toBeInTheDocument()
+    expect(screen.queryByTestId('stub-portal-setup')).not.toBeInTheDocument()
+  })
+
   it('is not declared at all while Portal is hidden, so there is no nav item', () => {
     expect(hiddenRoutes.some(route => route.path === '/staff/portal-setup')).toBe(false)
     expect(hiddenRoutes).toHaveLength(offeredRoutes.length - 1)

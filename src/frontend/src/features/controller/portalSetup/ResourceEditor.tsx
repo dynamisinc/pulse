@@ -7,7 +7,7 @@
  * new resource. STAFF world. Resources are out-of-fiction text: nothing here renders them as HTML.
  */
 
-import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Suspense, lazy, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Box, FormControlLabel, Switch } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -17,7 +17,6 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraLinkButton, CobraPrimaryButton, CobraTextField } from '@/theme/styledComponents'
-import type { PortalResourceStaffDto } from '@/features/portal/contract'
 import { ContentButton } from '../content/ContentButton'
 import { COARSE_TARGET_SX } from '../consoleTouch'
 import { ImageField } from './ImageField'
@@ -31,16 +30,16 @@ import {
   type ResourceDraft,
   type ResourceFieldErrors,
 } from './resourceModel'
-import { PortalSetupError, messageOf } from './types'
+import { PortalSetupError, messageOf, type StaffResource } from './types'
 
 const ResourceBodyEditor = lazy(() => import('./ResourceBodyEditor'))
 
 export interface ResourceEditorProps {
   /** The resource being edited, or `null` to add one. */
-  readonly resource: PortalResourceStaffDto | null
+  readonly resource: StaffResource | null
   /** A fresh read of the shelf (reload-and-reapply). */
-  readonly reload: () => Promise<readonly PortalResourceStaffDto[]>
-  readonly onSaved: (saved: PortalResourceStaffDto, created: boolean) => void
+  readonly reload: () => Promise<readonly StaffResource[]>
+  readonly onSaved: (saved: StaffResource, created: boolean) => void
   readonly onCancel: () => void
 }
 
@@ -60,6 +59,8 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
   const [uploading, setUploading] = useState(false)
   const busy = useRef(false)
   const form = useRef<HTMLFormElement>(null)
+  const bodyErrorId = useId()
+  const mediaErrorId = useId()
 
   useEffect(() => {
     form.current?.querySelector<HTMLInputElement>('[name="title"]')?.focus()
@@ -96,7 +97,14 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
       return
     } catch (error) {
       const kind = error instanceof PortalSetupError ? error.kind : 'failed'
-      if (kind === 'conflict') {
+      if (kind === 'conflict' && base === null) {
+        // Nothing to reload for a new resource: the shelf was busy, so Save again.
+        setProblem({
+          kind: 'error',
+          message: 'The shelf is being changed by someone else. Your text is still here; '
+            + 'try again in a moment.',
+        })
+      } else if (kind === 'conflict') {
         setProblem({ kind: 'conflict', message: `${messageOf(error)} Your text is still here.` })
       } else if (kind === 'notFound') {
         setProblem({ kind: 'gone', message: 'This resource was deleted by someone else. Your text is still here.' })
@@ -184,9 +192,10 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
           key={epoch}
           html={draft.bodyHtml}
           onHtmlChange={bodyHtml => change({ bodyHtml })}
+          {...(errors.body ? { errorId: bodyErrorId } : {})}
         />
       </Suspense>
-      {errors.body ? <Box sx={{ fontSize: 13 }}>{errors.body}</Box> : null}
+      {errors.body ? <Box id={bodyErrorId} sx={{ fontSize: 13 }}>{errors.body}</Box> : null}
       <ImageField
         label="Image (optional)"
         testId="resource-image"
@@ -194,10 +203,11 @@ export function ResourceEditor({ resource, reload, onSaved, onCancel }: Resource
         url={draft.mediaUrl}
         alt={draft.title}
         {...(isDocument ? { fileNote: 'A PDF is attached.' } : {})}
+        {...(errors.media ? { describedBy: mediaErrorId } : {})}
         onChange={(mediaAssetId, mediaUrl) => change({ mediaAssetId, mediaUrl, mediaKind: null })}
         onBusyChange={setUploading}
       />
-      {errors.media ? <Box sx={{ fontSize: 13 }}>{errors.media}</Box> : null}
+      {errors.media ? <Box id={mediaErrorId} sx={{ fontSize: 13 }}>{errors.media}</Box> : null}
       <FormControlLabel
         label="Visible to participants"
         control={(

@@ -24,36 +24,47 @@ import {
   faRotateRight,
   faTrash,
 } from '@fortawesome/free-solid-svg-icons'
-import { PORTAL_LIMITS, type PortalResourceStaffDto } from '@/features/portal/contract'
+import { PORTAL_LIMITS } from '@/features/portal/contract'
 import { ContentButton } from '../content/ContentButton'
 import { ContentDialog } from '../content/ContentDialog'
 import { ResourceEditor } from './ResourceEditor'
 import { deleteResource, reorderResources, updateResource } from './portalSetupService'
 import { draftOf, toWrite } from './resourceModel'
 import { moved } from './settingsModel'
-import { PortalSetupError, messageOf } from './types'
+import { PortalSetupError, messageOf, type StaffResource } from './types'
 import { usePortalResources } from './usePortalSetup'
 
-type Open = { readonly resource: PortalResourceStaffDto | null } | null
+type Open = { readonly resource: StaffResource | null } | null
+
+/** Where focus goes next. With `from`, not before the rows differ from that order. */
+interface FocusPlan {
+  readonly targets: readonly string[]
+  readonly from?: string
+}
+
+const orderOf = (list: readonly StaffResource[]) => list.map(row => row.id).join()
 
 export function ResourcesManager() {
   const { query, setList, reload } = usePortalResources()
   const rows = [...(query.data ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)
   const [open, setOpen] = useState<Open>(null)
-  const [deleting, setDeleting] = useState<PortalResourceStaffDto | null>(null)
+  const [deleting, setDeleting] = useState<StaffResource | null>(null)
   const [deleteErrors, setDeleteErrors] = useState<readonly string[]>([])
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [announce, setAnnounce] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const busy = useRef(false)
   const root = useRef<HTMLElement>(null)
-  const focusAfter = useRef<readonly string[] | null>(null)
+  const focusAfter = useRef<FocusPlan | null>(null)
 
-  // Focus lands on the first of the wanted controls that is there and usable.
+  // Focus lands on the first of the wanted controls that is there and usable. A new list reaches
+  // the screen a render or more after the command answers, and re-inserting a row drops its focus,
+  // so a plan made against an order waits for that order to change.
   useLayoutEffect(() => {
-    const wanted = focusAfter.current
-    if (!wanted || open !== null || deleting !== null) return
-    for (const testId of wanted) {
+    const plan = focusAfter.current
+    if (!plan || open !== null || deleting !== null) return
+    if (plan.from !== undefined && plan.from === orderOf(rows)) return
+    for (const testId of plan.targets) {
       const target = root.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
       if (target && !target.matches(':disabled')) {
         focusAfter.current = null
@@ -75,6 +86,7 @@ export function ResourcesManager() {
       await command()
       setAnnounce(done)
     } catch (error) {
+      focusAfter.current = null
       const stale = error instanceof PortalSetupError
         && (error.kind === 'conflict' || error.kind === 'notFound' || error.kind === 'invalid')
       setProblem(stale
@@ -92,14 +104,17 @@ export function ResourcesManager() {
     if (!row || next === rows || busy.current) return
     const way = delta === -1 ? 'up' : 'down'
     const other = delta === -1 ? 'down' : 'up'
-    focusAfter.current = [`resource-${way}-${row.id}`, `resource-${other}-${row.id}`]
+    focusAfter.current = {
+      targets: [`resource-${way}-${row.id}`, `resource-${other}-${row.id}`],
+      from: orderOf(rows),
+    }
     void run(
       async () => setList(await reorderResources(next.map(r => r.id))),
       `Moved ${row.title} to position ${index + delta + 1} of ${rows.length}.`,
     )
   }
 
-  const toggle = (row: PortalResourceStaffDto): void => {
+  const toggle = (row: StaffResource): void => {
     void run(
       async () => {
         const saved = await updateResource(
@@ -110,28 +125,50 @@ export function ResourcesManager() {
     )
   }
 
-  const confirmDelete = async (row: PortalResourceStaffDto): Promise<void> => {
+  const confirmDelete = async (row: StaffResource): Promise<void> => {
+    if (busy.current) {
+      setDeleteErrors(['Another change is still saving. Try again in a moment.'])
+      return
+    }
+    busy.current = true
     setDeleteBusy(true)
     setDeleteErrors([])
-    try {
-      await deleteResource(row.id)
+    /** The row is gone: drop it, close the dialog and move to its neighbour. */
+    const remove = (): void => {
       const index = rows.findIndex(r => r.id === row.id)
       const neighbour = rows[index + 1] ?? rows[index - 1]
-      focusAfter.current = neighbour ? [`resource-edit-${neighbour.id}`] : ['resource-add']
+      focusAfter.current = {
+        targets: neighbour ? [`resource-edit-${neighbour.id}`] : ['resource-add'],
+        from: orderOf(rows),
+      }
       setList(rows.filter(r => r.id !== row.id))
       setDeleting(null)
+      void reload().catch(() => undefined)
+    }
+    try {
+      await deleteResource(row.id)
+      remove()
       setProblem(null)
       setAnnounce(`Deleted ${row.title}.`)
-      void reload().catch(() => undefined)
     } catch (error) {
-      setDeleteErrors([messageOf(error)])
+      if (error instanceof PortalSetupError && error.kind === 'notFound') {
+        remove()
+        setAnnounce('')
+        setProblem(`${row.title} was already deleted. The list has been reloaded.`)
+      } else {
+        setDeleteErrors([messageOf(error)])
+      }
     } finally {
+      busy.current = false
       setDeleteBusy(false)
     }
   }
 
-  const close = (focusId: string): void => {
-    focusAfter.current = [focusId, 'resource-add']
+  const close = (focusId: string, from?: string): void => {
+    focusAfter.current = {
+      targets: [focusId, 'resource-add'],
+      ...(from !== undefined ? { from } : {}),
+    }
     setOpen(null)
   }
 
@@ -205,7 +242,8 @@ export function ResourcesManager() {
             void reload().catch(() => undefined)
             setProblem(null)
             setAnnounce(`Saved ${saved.title}.`)
-            close(`resource-edit-${saved.id}`)
+            // A new row is not on screen yet, so wait for the list to change.
+            close(`resource-edit-${saved.id}`, created ? orderOf(rows) : undefined)
           }}
           onCancel={() => close(open.resource ? `resource-edit-${open.resource.id}` : 'resource-add')}
         />

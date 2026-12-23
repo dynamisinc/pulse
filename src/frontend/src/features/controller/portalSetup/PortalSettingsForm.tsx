@@ -9,7 +9,7 @@
  * which lays the user's own changes over the latest version; they then press Save again.
  */
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Box } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -59,6 +59,12 @@ export function PortalSettingsForm() {
   const [uploading, setUploading] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   const busy = useRef(false)
+  // The version a save is based on. Set as soon as a save answers, so a press that lands before
+  // the next render cannot send the old one.
+  const baseRef = useRef<PortalConfigStaffDto | null>(null)
+  useLayoutEffect(() => {
+    baseRef.current = editing?.base ?? null
+  }, [editing?.base])
 
   // Adopt the first read, and a newer version only while nothing has been changed.
   const data = query.data
@@ -98,7 +104,10 @@ export function PortalSettingsForm() {
 
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (busy.current) return
+    if (busy.current) {
+      setAnnounce('Still saving…')
+      return
+    }
     if (uploading) {
       setAnnounce('Wait for the upload to finish, then save.')
       return
@@ -118,13 +127,15 @@ export function PortalSettingsForm() {
     setProblem(null)
     setAnnounce('')
     const sent = draft
+    const from = baseRef.current ?? base
     try {
-      const saved = await putPortalConfig(toRequest(sent, base))
+      const saved = await putPortalConfig(toRequest(sent, from))
+      baseRef.current = saved
       setConfig(saved)
       // Anything typed while the save ran stays, laid over the saved version.
       setEditing(current => current && {
         base: saved,
-        draft: reapply(current.draft, { ...base, ...asConfig(sent) }, saved).draft,
+        draft: reapply(current.draft, { ...from, ...asConfig(sent) }, saved).draft,
       })
       setAnnounce('Portal settings saved.')
     } catch (error) {
@@ -223,7 +234,9 @@ export function PortalSettingsForm() {
         <Box component="h2" id="portal-modules-heading" sx={SECTION_HEADING}>Modules</Box>
         <ModuleRows
           modules={draft.modules}
-          enabledChannels={channels.data ?? null}
+          channels={channels.data
+            ? { state: 'ready', enabled: channels.data }
+            : { state: channels.isError ? 'error' : 'pending' }}
           onChange={modules => change({ modules })}
         />
       </Box>

@@ -6,6 +6,15 @@
  * guards only), never re-declared here. STAFF world.
  */
 
+import type { PortalResourceStaffDto } from '@/features/portal/contract'
+
+/**
+ * A staff resource row as this console reads it. `mediaAssetId` is the STORED attachment id,
+ * present even when `media` could not be signed. The API does not send it yet (story 04); a
+ * separate backend change adds it, with the PC-3 type and golden file. Optional until then.
+ */
+export type StaffResource = PortalResourceStaffDto & { readonly mediaAssetId?: string | null }
+
 export type PortalSetupErrorKind =
   | 'invalid'
   | 'conflict'

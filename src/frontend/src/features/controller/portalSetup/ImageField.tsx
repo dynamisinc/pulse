@@ -28,6 +28,8 @@ export interface ImageFieldProps {
   readonly alt: string
   /** Shown instead of a thumbnail for a non-image attachment (a PDF). */
   readonly fileNote?: string
+  /** Id of an error about this field, linked to the group and its choose button. */
+  readonly describedBy?: string
   readonly onChange: (mediaId: string | null, url: string | null) => void
   /** True while an upload is running, so the owner can hold its Save. */
   readonly onBusyChange: (busy: boolean) => void
@@ -36,7 +38,7 @@ export interface ImageFieldProps {
 const NOT_AN_IMAGE = 'Choose an image file (PNG, JPEG, GIF or WebP).'
 
 export function ImageField({
-  label, testId, mediaId, url, alt, fileNote, onChange, onBusyChange,
+  label, testId, mediaId, url, alt, fileNote, describedBy, onChange, onBusyChange,
 }: ImageFieldProps) {
   const labelId = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -70,6 +72,7 @@ export function ImageField({
     <Box
       role="group"
       aria-labelledby={labelId}
+      aria-describedby={describedBy}
       data-testid={testId}
       sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}
     >
@@ -105,6 +108,7 @@ export function ImageField({
           ariaLabel={mediaId === null ? `Upload image: ${label}` : `Replace image: ${label}`}
           icon={mediaId === null ? faUpload : faImage}
           testId={`${testId}-choose`}
+          {...(describedBy ? { describedBy } : {})}
           onClick={() => {
             if (!busy) input.current?.click()
           }}
