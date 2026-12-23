@@ -87,10 +87,10 @@ public sealed class PressCompositionRootWiringTests
     }
 
     [Fact]
-    public void ProgramCs_TheRevisionRead_IsAPressRead_OnTheAuthorReadBucket()
+    public void ProgramCs_TheRevisionRead_IsAnAuthorRead_WithNoRateLimit()
     {
-        // Story 11: an author read (open in a paused world, like GET /api/press/releases/{id}), rate-limited on press-write, the
-        // bucket of story 05's one author read (the cross-post preview); never on press-confirm, so it cannot 429 a publish.
+        // Story 11: an author read like GET /api/press/releases/{id}: open in a paused world and, like the other author GETs, no
+        // rate limit, so browsing earlier versions can never spend the autosave's press-write budget (or press-confirm's).
         using var factory = new WiringProbeFactory();
 
         var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
@@ -98,8 +98,14 @@ public sealed class PressCompositionRootWiringTests
             .Should().ContainSingle(e => e.RoutePattern.RawText == PressEndpoints.RevisionRoute).Subject;
 
         endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().Equal("GET");
-        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()!.PolicyName
-            .Should().Be(PressWriteRateLimiterPolicy.PolicyName);
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+            .Should().BeNull("the author GETs carry no rate limit");
+        var authorView = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == PressEndpoints.ReleaseRoute
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains("GET"));
+        authorView.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+            .Should().BeNull("the control: the author view it matches has none either");
         endpoint.Metadata.GetMetadata<Pulse.WebApi.Features.Identity.SharedAccess.ParticipantWritePauseMetadata>()
             .Should().BeNull("a read stays open in a paused world, like the author view");
     }

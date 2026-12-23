@@ -163,8 +163,8 @@ Story 05's routes and DTOs are above (**Routes**). Story 11 (#747) adds to them,
   - Access follows the author view's rule (`ResolveReleaseAsync` → `IReleaseOrgResolver`). A non-member, another org,
     another exercise, an unknown id, and a number that is not a visible revision of this release (an `edit`, a
     `silent_rewrite`, a deleted row) all get the one bare 404. No session is 401, staff is 403 (the press session filter).
-  - It sits on the read group, so it is open in a paused world like `GET …/releases/{id}`. It is rate-limited on
-    `press-write`, the bucket of story 05's one author read (the cross-post preview).
+  - It sits on the read group, so it is open in a paused world like `GET …/releases/{id}`. Like the other author GETs,
+    it has no rate limit, so browsing earlier versions can never spend the autosave's `press-write` budget.
 
 **Confirmation and version.** `confirmed: true` is required on publish, schedule and unschedule (400 otherwise).
 `version` is required too (400 when missing, 409 when stale), so a human never publishes content they have not seen.

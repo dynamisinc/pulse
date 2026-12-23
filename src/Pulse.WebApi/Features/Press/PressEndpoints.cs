@@ -100,9 +100,9 @@ public static class PressEndpoints
         press.MapGet(ReleasesRoute, ListAsync);
         press.MapGet(ReleaseRoute, GetAsync);
 
-        // Story 11: a read, so it stays open in a paused world like the author view, but it rides story 05's one author read
-        // bucket (press-write, the cross-post preview's), per account.
-        press.MapGet(RevisionRoute, GetRevisionAsync).RequireRateLimiting(PressWriteRateLimiterPolicy.PolicyName);
+        // Story 11: an author read like GET /api/press/releases/{id}: open in a paused world and, like the other author GETs,
+        // no rate limit, so browsing earlier versions can never spend the autosave's press-write budget.
+        press.MapGet(RevisionRoute, GetRevisionAsync);
 
         var writes = press
             .MapGroup(string.Empty)

@@ -58,6 +58,6 @@ Story 05's author DTO had no reviser and no way to read earlier wording. This ba
   contact, attachment) are returned.
 
 Tests: `ReleaseRevisionReadTests` (in-memory, real funnel), `ReleaseRevisionEndpointsSqlTests` (Docker, real `Program`),
-`PressCompositionRootWiringTests.ProgramCs_TheRevisionRead_IsAPressRead_OnTheAuthorReadBucket` and
+`PressCompositionRootWiringTests.ProgramCs_TheRevisionRead_IsAnAuthorRead_WithNoRateLimit` and
 `ProgramCs_MapsThePressRoutes_Once`, `PressContractParityTests` (the two new shapes and
 `RevisionShapes_CarryNoHumanIdWallClockOrPersona`), and `pressWireContract.test.ts` / `guards.test.ts`.
