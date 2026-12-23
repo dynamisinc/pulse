@@ -59,7 +59,7 @@
  * which meant a LIVE `/feed` response was silently thrown away and every
  * participant feed rendered the in-memory mock store regardless of what the
  * backend actually persisted). There is no separate "read the store after the
- * fact" step any more: `setRawPosts(posts)` uses the array `resolveFeed()`
+ * fact" step any more: `usePostPages` holds the array `resolveFeed()`
  * resolved with, so this works identically in both modes — mock mode's
  * adapter happens to source that array from `postStore.getPosts()`; live
  * mode's response comes straight off the wire. Consumers of this hook never
@@ -77,6 +77,11 @@
  * (AC1/AC2). This hook owns ONLY the frozen baseline; the pill layer owns
  * everything that arrives afterwards.
  *
+ * PAGED (feeds-discovery/08, #345). The baseline is the newest {@link FEED_PAGE_SIZE} posts;
+ * `loadMore()` adds the next page to `older`, below the reader. `refresh()` swaps in a fresh
+ * newest page, for when the pill knows it missed posts. Both happen only on a press, so the
+ * stream stays frozen.
+ *
  * XC-002 is unchanged: `assembleFeedView`/`toParticipantView` stay the sole
  * narrowing, so the baseline's provenance is stripped on read.
  *
@@ -91,20 +96,37 @@
  * binds the exercise, query scoping is server-side.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useSession } from '@/core/auth'
 import { usePersonas, type UsePersonasResult } from '@/features/personas'
 import type { PostView, Post } from '@/features/social'
-import { resolveFeed, assembleFeedView, type FeedScope } from '../services/feedService'
+import { resolveFeed, type FeedScope } from '../services/feedService'
+import type { PostPageRequest } from '../services/postPaging'
+import { useAssembledPages } from './useAssembledPages'
+import { usePostPages } from './usePostPages'
 
 export interface UseFeedResult {
-  /** The exercise's public posts, newest-first, as participant-safe views. */
+  /** The newest page of the exercise's public posts, newest first, as participant-safe views. */
   readonly posts: readonly PostView[]
+  /** The older pages the reader has loaded, below `posts`. */
+  readonly older: readonly PostView[]
   /** True until BOTH the posts and the persona cast have resolved. */
   readonly loading: boolean
   /** First error from either read, or `undefined`. */
   readonly error: unknown
+  /** True while an older page can still be asked for. */
+  readonly hasMore: boolean
+  readonly loadingMore: boolean
+  readonly loadMoreFailed: boolean
+  readonly loadMore: () => void
+  /** Replaces `posts` and `older` with a fresh newest page (see `usePostPages`). */
+  readonly refresh: () => Promise<readonly Post[] | undefined>
 }
+
+/** Posts in the feed's first page and in each older one. */
+export const FEED_PAGE_SIZE = 50
+
+const NO_POSTS: readonly PostView[] = []
 
 /**
  * The persona cast a feed is converged against: the exact shape `usePersonas()` returns
@@ -136,10 +158,6 @@ export function useFeed(scope: FeedScope = 'all'): UseFeedResult {
  */
 export function useFeedWithCast(scope: FeedScope, cast: FeedCast): UseFeedResult {
   const { personas, loading: personasLoading, error: personasError } = cast
-  const [rawPosts, setRawPosts] = useState<readonly Post[]>([])
-  const [postsLoading, setPostsLoading] = useState(true)
-  const [postsError, setPostsError] = useState<unknown>(undefined)
-
   const session = useSession()
 
   // COR-015 (WR-005 fold): the SAME `!isReadOnly && personaId !== undefined`
@@ -150,49 +168,26 @@ export function useFeedWithCast(scope: FeedScope, cast: FeedCast): UseFeedResult
   const canUseFollowing = !session.isReadOnly && session.personaId !== undefined
   const effectiveScope: FeedScope = scope === 'following' && !canUseFollowing ? 'all' : scope
 
-  useEffect(() => {
-    let cancelled = false
-    setPostsLoading(true)
-    resolveFeed(effectiveScope)
-      .then(posts => {
-        if (cancelled) return
-        // Freeze the baseline at exactly what `resolveFeed()` resolved with —
-        // the mock adapter's `postStore` snapshot in mock mode, the live
-        // `GET /api/feed` response in live mode. There is intentionally NO
-        // separate re-read of any store and NO subscription: posts that arrive
-        // AFTER this are the pill's to buffer (feeds-discovery/04), never this
-        // hook's to insert — the reading stream stays frozen.
-        setRawPosts(posts)
-        setPostsError(undefined)
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return
-        setPostsError(err)
-      })
-      .finally(() => {
-        if (!cancelled) setPostsLoading(false)
-      })
-
-    return () => {
-      cancelled = true
-    }
-    // Re-resolves (and re-freezes a fresh baseline) whenever the EFFECTIVE
-    // scope changes — switching All Posts <-> Following is a re-fetch against
-    // the same seam, not a mount-once concern (story 01's original effect
-    // only ever ran once because `scope` was fixed at `'all'`). Depending on
-    // `effectiveScope` (not the raw `scope` prop) means a session transition
-    // that flips `canUseFollowing` (rare — a session doesn't change read-only
-    // mid-mount in practice) still re-resolves correctly.
-  }, [effectiveScope])
-
-  const posts = useMemo(
-    () => assembleFeedView(rawPosts, personas),
-    [rawPosts, personas],
+  // A change of scope is a change of source: `usePostPages` drops the old posts and reads again.
+  const fetchPage = useCallback(
+    (page: PostPageRequest) => resolveFeed(effectiveScope, { page }),
+    [effectiveScope],
   )
+  const {
+    pages, loading, error, hasMore, loadingMore, loadMoreFailed, loadMore, refresh,
+  } = usePostPages(fetchPage, FEED_PAGE_SIZE)
+  const views = useAssembledPages(pages, personas)
+  const older = useMemo(() => views.slice(1).flat(), [views])
 
   return {
-    posts,
-    loading: postsLoading || personasLoading,
-    error: postsError ?? personasError,
+    posts: views[0] ?? NO_POSTS,
+    older,
+    loading: loading || personasLoading,
+    error: error ?? personasError,
+    hasMore,
+    loadingMore,
+    loadMoreFailed,
+    loadMore,
+    refresh,
   }
 }

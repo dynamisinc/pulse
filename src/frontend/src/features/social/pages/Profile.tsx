@@ -18,19 +18,21 @@
  *  - Renders four REAL tabs (demo-polish F5), each over the exercise-scoped
  *    post set, cards through the keystone `<PostCard>`:
  *      Posts            authored, top-level            (`usePersonaTimeline()`, paged)
- *      Posts & replies  authored, replies included     (`resolveFeed('all',
- *                       { includeReplies: true })` via `useFeedWithReplies`, DP-5)
+ *      Posts & replies  authored, replies included     (the same timeline with
+ *                       `includeReplies`, paged, DP-5)
  *      Media            authored posts that carry media, as a thumbnail grid
  *                       (F2's `<MediaTabGrid>`; a card list is not used here)
- *      Likes            OWN profile only: the posts the viewer has liked
- *                       (`viewer.liked` on the includeReplies set). Anyone
+ *      Likes            OWN profile only: the posts the viewer has liked, paged
+ *                       (`resolveFeed` with `likedByMe`: the server uses the
+ *                       session's persona, and no persona id is sent). Anyone
  *                       else's profile says "Likes are private." — never fake
  *                       entries (D1-012).
  *    Replies/Likes are fetched lazily, the first time one of those tabs opens.
  *  - BACKDATED HISTORY (persona-management story 04, #56). Posts and Media read the persona's own
  *    timeline from `GET /api/personas/{id}/posts` (keyset paged, newest scenario time first) rather
  *    than filtering the newest feed posts, so history older than the feed window is not lost. The
- *    first page loads with the profile; "Load older posts" (Posts and Media tabs) fetches the next.
+ *    first page loads with the profile; "Load older posts" fetches the next. All four tabs have it
+ *    (feeds-discovery/08).
  *    Cards show a post older than ~7 days as an absolute scenario date (`formatScenarioTime`).
  *  - Forwards `onOpenThread` / `onHashtagOpen` (and, optionally, `onOpenProfile`)
  *    to every card, and wires Reply to open the thread (see REPLY below).
@@ -136,6 +138,7 @@ import {
 } from '@/features/social'
 import { FollowButton } from '../components/FollowButton'
 import { FeedSkeleton } from '../components/FeedSkeleton'
+import { LoadOlder } from '../components/LoadOlder'
 import { ProfileSkeleton } from '../components/ProfileSkeleton'
 import { ExerciseBands } from '../components/media/ExerciseBands'
 import { MediaTabGrid } from '../components/media/MediaTabGrid'
@@ -146,7 +149,11 @@ import {
   affordancesAvailable,
 } from '@/features/participant-shell/mountContract'
 import { usePersonaTimeline } from '../hooks/usePersonaTimeline'
-import { useFeedWithReplies } from '../hooks/useFeedWithReplies'
+import { useVisiblePages } from '../hooks/useAssembledPages'
+import { usePostPages } from '../hooks/usePostPages'
+import { resolveFeed } from '../services/feedService'
+import { resolvePersonaPosts, TIMELINE_PAGE_SIZE } from '../services/personaPostsService'
+import type { PostPageRequest } from '../services/postPaging'
 import { useSocialDirectory } from '../layout/socialDirectory'
 import { safeImageUrl } from '../utils/safeImageUrl'
 import styles from './Profile.module.css'
@@ -174,6 +181,10 @@ const PROFILE_TABS: readonly ProfileTabSpec[] = [
   { id: 'media', label: 'Media' },
   { id: 'likes', label: 'Likes' },
 ]
+
+/** One page of the posts the viewer likes, replies included (the own-profile Likes tab). */
+const fetchLikedPage = (page: PostPageRequest) =>
+  resolveFeed('all', { includeReplies: true, likedByMe: true, page })
 
 interface ProfilePostListProps {
   readonly posts: readonly PostView[]
@@ -270,26 +281,10 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
     error: postsError,
     hasMore: hasOlderPosts,
     loadingMore: loadingOlderPosts,
+    loadMoreFailed: olderPostsFailed,
     loadMore: loadOlderPosts,
   } = usePersonaTimeline(personaId, personas)
   const { format } = useScenarioTime(timeZone)
-
-  // "Load older posts" announces how many it added (polite live region; S-4). `heldBeforeLoad` is
-  // the post count at the press; the announcement is made when that page has landed.
-  const [olderAnnouncement, setOlderAnnouncement] = useState('')
-  const heldBeforeLoad = useRef<number | null>(null)
-  const postCount = posts.length
-  useEffect(() => {
-    if (loadingOlderPosts || heldBeforeLoad.current === null) return
-    const added = postCount - heldBeforeLoad.current
-    heldBeforeLoad.current = null
-    if (added > 0) setOlderAnnouncement(`Loaded ${added} older ${added === 1 ? 'post' : 'posts'}`)
-  }, [loadingOlderPosts, postCount])
-  const onLoadOlder = () => {
-    heldBeforeLoad.current = postCount
-    setOlderAnnouncement('')
-    loadOlderPosts()
-  }
 
   // WR-003 (COR-015/D1-011): mirrors `<Feed>` exactly — the shell variant
   // decides whether every `<PostCard>` this page renders gets the interactive
@@ -330,22 +325,22 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
     [authoredPosts],
   )
 
-  // "Posts & replies" and the own-profile "Likes" read the includeReplies superset
-  // (DP-5), fetched lazily the first time one of those tabs is open and refreshed on
-  // each return to one, so a like made on another tab is reflected.
-  const repliesFeedActive = activeTab === 'replies' || (activeTab === 'likes' && isOwnProfile)
-  const {
-    posts: allPostsWithReplies,
-    loading: repliesLoading,
-    error: repliesError,
-  } = useFeedWithReplies(repliesFeedActive, personas)
-  const authoredWithReplies = useMemo(
-    () => allPostsWithReplies.filter(p => p.author.id === personaId),
-    [allPostsWithReplies, personaId],
+  // "Posts & replies" and the own-profile "Likes" are read when their tab opens and again on each
+  // return to it, so a like made on another tab is reflected.
+  const fetchRepliesPage = useCallback(
+    (page: PostPageRequest) => resolvePersonaPosts(personaId, { ...page, includeReplies: true }),
+    [personaId],
   )
+  const replies = usePostPages(fetchRepliesPage, TIMELINE_PAGE_SIZE, activeTab === 'replies')
+  const likes = usePostPages(
+    fetchLikedPage, TIMELINE_PAGE_SIZE, activeTab === 'likes' && isOwnProfile,
+  )
+  const replyPages = useVisiblePages(replies.pages, personas)
+  const likedPages = useVisiblePages(likes.pages, personas)
+  const authoredWithReplies = useMemo(() => replyPages.flat(), [replyPages])
   const likedPosts = useMemo(
-    () => (isOwnProfile ? allPostsWithReplies.filter(p => p.viewer?.liked === true) : []),
-    [allPostsWithReplies, isOwnProfile],
+    () => (isOwnProfile ? likedPages.flat() : []),
+    [likedPages, isOwnProfile],
   )
 
   // Banner photo: the persona's `bannerUrl` over the accent-tint fallback. Tracks the
@@ -536,7 +531,7 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
   // What each LIST tab shows. (Media renders a thumbnail grid and Likes may be the
   // private state, so those two are handled in the panel below; their entries here
   // supply the data + empty copy they fall back on.)
-  const repliesUnavailable = repliesError !== undefined && authoredWithReplies.length === 0
+  const repliesUnavailable = replies.error !== undefined && authoredWithReplies.length === 0
   const tabContent: Record<ProfileTabId, {
     readonly posts: readonly PostView[]
     readonly loading: boolean
@@ -549,7 +544,7 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
     },
     replies: {
       posts: authoredWithReplies,
-      loading: repliesLoading,
+      loading: replies.loading,
       emptyLabel: repliesUnavailable
         ? 'Posts aren’t available right now.'
         : 'No posts or replies yet.',
@@ -557,13 +552,21 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
     media: { posts: mediaPosts, loading: postsLoading, emptyLabel: 'No media yet.' },
     likes: {
       posts: likedPosts,
-      loading: repliesLoading,
-      emptyLabel: repliesError !== undefined && likedPosts.length === 0
+      loading: likes.loading,
+      emptyLabel: likes.error !== undefined && likedPosts.length === 0
         ? 'Posts aren’t available right now.'
         : 'You haven’t liked any posts yet.',
     },
   }
   const activeContent = tabContent[activeTab]
+  // Posts and Media are two views of one timeline, so either one's button loads it.
+  const timeline = {
+    hasMore: hasOlderPosts,
+    loadingMore: loadingOlderPosts,
+    loadMoreFailed: olderPostsFailed,
+    loadMore: loadOlderPosts,
+  }
+  const paging = activeTab === 'replies' ? replies : activeTab === 'likes' ? likes : timeline
 
   // Roving arrow-key navigation across the tablist (NFR-001 keyboard support). Selection
   // follows focus, and focus MOVES to the newly selected tab: without the `.focus()` the
@@ -751,21 +754,18 @@ export function Profile({ personaId, onOpenThread, onHashtagOpen, onOpenProfile 
             onOpenProfile={onOpenProfile}
           />
         )}
-        {/* Polite live region: announces how many older posts a "Load older posts" press added. */}
-        <div role="status" aria-live="polite" className={styles.srOnly} data-testid="profile-older-status">
-          {olderAnnouncement}
-        </div>
-        {(activeTab === 'posts' || activeTab === 'media') && hasOlderPosts ? (
-          <button
-            type="button"
-            className={styles.loadMore}
-            disabled={loadingOlderPosts}
-            onClick={onLoadOlder}
-            data-testid="profile-load-older"
-          >
-            {loadingOlderPosts ? 'Loading older posts…' : 'Load older posts'}
-          </button>
-        ) : null}
+        {(activeTab !== 'likes' || isOwnProfile) && (
+          <LoadOlder
+            key={activeTab}
+            hasMore={paging.hasMore}
+            loading={paging.loadingMore}
+            failed={paging.loadMoreFailed}
+            onLoad={paging.loadMore}
+            // Media counts the posts looked through: an older page may hold no pictures.
+            shown={activeTab === 'media' ? posts.length : activeContent.posts.length}
+            testId="profile-load-older"
+          />
+        )}
       </div>
     </section>
   )

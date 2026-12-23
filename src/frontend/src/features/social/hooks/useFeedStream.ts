@@ -68,6 +68,14 @@
  * buffered since the drain), the id set and `newCount` follow, and the cap still evicts the
  * oldest. The pill's number therefore stays equal to what a drain would return, exactly.
  *
+ * POSTS THE STREAM NEVER DELIVERED (feeds-discovery/08, #345). The buffer is not always all of
+ * what arrived: it evicts past its cap, and posts published while the live connection was down
+ * (or not up yet) are not replayed. Loading only the buffer would then leave a hole between the
+ * new posts and the feed below, which "Load older posts" could not reach, since that starts from
+ * the bottom. `missedPosts()` says when that may be so, and `<Feed>` reads a fresh first page
+ * instead. `beginCatchUp()` is called before that read and returns what to call once it lands, so
+ * anything missed DURING the read still counts.
+ *
  * ISOLATION (COR-001) / XC-002. The hook adds no `exerciseId` and never widens
  * a post's shape — it moves already-narrowed `ParticipantPostView`s from the
  * source into a buffer and back out. Both guarantees are inherited from the
@@ -145,6 +153,10 @@ export interface UseFeedStreamResult {
    * buffered are ignored; the cap still applies (oldest evicted). Stable identity.
    */
   requeue(posts: readonly ParticipantPostView[]): void
+  /** Whether posts may have arrived that the buffer does not hold (module header). Stable. */
+  missedPosts(): boolean
+  /** Call before reading the feed again; call the result when the read has landed. Stable. */
+  beginCatchUp(): () => void
   /** The current transport mode (informational; fallback is transparent, NFR-003). */
   readonly mode: FeedTransportMode
 }
@@ -164,6 +176,30 @@ export function useFeedStream({
   const bufferRef = useRef<ParticipantPostView[]>([])
   const bufferedIdsRef = useRef<Set<string>>(new Set())
   const [newCount, setNewCount] = useState(0)
+
+  // What the stream had missed when the feed was last read: evictions since then, and the state
+  // of the live connection at that moment.
+  const evictedRef = useRef(0)
+  const readAtRef = useRef({ live: true, gaps: 0 })
+
+  const beginCatchUp = useCallback(() => {
+    const readAt = { live: source.mode === 'realtime', gaps: source.gaps ?? 0 }
+    const evicted = evictedRef.current
+    return () => {
+      readAtRef.current = readAt
+      evictedRef.current -= evicted
+    }
+  }, [source])
+
+  const missedPosts = useCallback(() =>
+    evictedRef.current > 0 ||
+    !readAtRef.current.live ||
+    readAtRef.current.gaps !== (source.gaps ?? 0), [source])
+
+  // The feed's first read is issued in this same commit, before the source is started below.
+  useEffect(() => {
+    if (enabled) beginCatchUp()()
+  }, [enabled, beginCatchUp])
 
   useEffect(() => {
     if (!enabled) {
@@ -198,6 +234,7 @@ export function useFeedStream({
 
       // Bounded ring (SOC-071): evict the oldest to admit the newest once full.
       if (buffer.length > FEED_STREAM_BUFFER_CAP) {
+        evictedRef.current += 1
         const evicted = buffer.shift()
         if (evicted !== undefined) bufferedIdsRef.current.delete(evicted.id)
       }
@@ -251,6 +288,7 @@ export function useFeedStream({
     let next = [...returning, ...bufferRef.current]
     for (const post of returning) bufferedIdsRef.current.add(post.id)
     if (next.length > FEED_STREAM_BUFFER_CAP) {
+      evictedRef.current += next.length - FEED_STREAM_BUFFER_CAP
       for (const evicted of next.slice(0, next.length - FEED_STREAM_BUFFER_CAP)) {
         bufferedIdsRef.current.delete(evicted.id)
       }
@@ -265,6 +303,8 @@ export function useFeedStream({
     loadBuffered,
     discard,
     requeue,
+    missedPosts,
+    beginCatchUp,
     mode: source.mode,
   }
 }

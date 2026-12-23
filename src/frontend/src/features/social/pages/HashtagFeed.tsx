@@ -8,21 +8,22 @@
  * Module — NO COBRA, NO themed MUI, FontAwesome-only.
  *
  * WHAT IT DOES
- *  - Reads the exercise's All Posts feed (`useFeed()`, the same participant-safe,
- *    exercise-scoped read the main feed uses) and keeps the posts whose text carries
- *    the tag (`extractHashtags`, the one definition of "what a hashtag is"). Each one
+ *  - Reads the posts carrying the tag from the server, a page at a time (`useTagFeed()`,
+ *    feeds-discovery/08), so older ones are reachable through "Load older posts". The server
+ *    matches as `extractHashtags` does, and the page checks with it once more. Each post
  *    renders through the keystone `<PostCard>` — identical card, identical
  *    scenario-time rendering, live like/repost — so this page is filtering and
  *    presentation only.
  *  - HEADER: the tag as authors write it (`#WaterIssues`, the casing used most — the
  *    URL key is lowercase) and a post count ("16 posts"), shown once the posts have
- *    loaded, never a premature "0 posts". The `tag` prop may be any URL-ish form
- *    (`WaterIssues`, `#waterissues`, `%23waterissues`); `tagKey` normalizes it.
+ *    loaded, never a premature "0 posts". While older ones remain it reads "100+ posts".
+ *    The `tag` prop may be any URL-ish form (`WaterIssues`, `#waterissues`, `%23waterissues`); `tagKey` normalizes it.
  *  - TABS (WAI-ARIA tabs pattern, NFR-001): unique `id` + `aria-controls`, a panel
  *    labelled by the active tab, and a roving tabindex (Arrow/Home/End) so only the
  *    active tab is in the natural Tab order — mirroring `Profile.tsx`. Tab state is
- *    local. Both orders come from `../explore/search`'s `sortPosts`, shared with
- *    Explore's search toggle; "Top" ties break newest-first.
+ *    local. Both orders come from `../explore/search`'s `sortPages`, shared with
+ *    Explore's search toggle; "Top" ties break newest-first. An older page is ranked below
+ *    what is shown, and joins the overall ranking the next time Top is chosen.
  *  - EMPTY / ERROR: an honest text state with an icon ("No posts with #tag yet."), and
  *    a separate message when the posts could not be read (an outage is not an empty
  *    hashtag). A soft-deleted post is neither listed nor counted.
@@ -35,9 +36,8 @@
  *  - IDS: the heading, the tabs and the panel get `useId()`-based ids, so two instances
  *    of the page (or a page beside another tablist) never collide on a static id.
  *
- * ISOLATION (COR-001): `useFeed()` takes no client `exerciseId`; filtering happens
- * over that already-scoped set. SCENARIO TIME (COR-053): this page renders no
- * timestamp itself; each card does. Wall-clock is read once for the telemetry
+ * ISOLATION (COR-001): `useTagFeed()` sends the tag and no `exerciseId`; the session scopes it.
+ * SCENARIO TIME (COR-053): this page renders no timestamp itself; each card does. Wall-clock is read once for the telemetry
  * envelope only, never rendered.
  *
  * VARIANT (COR-015 / D1-011): cards render `full` or `readOnly` per the shell mount
@@ -61,11 +61,12 @@ import {
   useShellContext,
   affordancesAvailable,
 } from '@/features/participant-shell/mountContract'
-import { useFeed } from '../hooks/useFeed'
+import { LoadOlder } from '../components/LoadOlder'
+import { useTagFeed } from '../hooks/useTagFeed'
 import { normalizeHashtagParam } from '../layout/socialNavigation'
 import { requestReplyFocus } from '../services/replyIntent'
 import { extractHashtags } from '../utils/hashtags'
-import { sortPosts } from '../explore/search'
+import { sortPages } from '../explore/search'
 import { pickDisplayCasing } from '../explore/trending'
 import { isVisiblePost } from '../explore/visibility'
 import styles from './HashtagFeed.module.css'
@@ -157,9 +158,9 @@ function tagKey(raw: string): string {
   return normalizeHashtagParam(decoded) ?? decoded.replace(/^#+/, '').toLowerCase()
 }
 
-/** "1 post" / "16 posts". */
-function postCountLabel(count: number): string {
-  return `${count.toLocaleString('en-US')} ${count === 1 ? 'post' : 'posts'}`
+/** "1 post" / "16 posts", or "100+ posts" while older ones have not been loaded. */
+function postCountLabel(count: number, more: boolean): string {
+  return `${count.toLocaleString('en-US')}${more ? '+' : ''} ${count === 1 && !more ? 'post' : 'posts'}`
 }
 
 export function HashtagFeed({
@@ -175,22 +176,36 @@ export function HashtagFeed({
   const { exerciseId, timeZone } = useExerciseContext()
   const session = useSession()
   const { variant } = useShellContext()
-  const { posts, loading, error } = useFeed()
+  const {
+    pages, loading, error, hasMore, loadingMore, loadMoreFailed, loadMore,
+  } = useTagFeed(tag)
 
   const cardVariant: CardVariant = affordancesAvailable(variant) ? 'full' : 'readOnly'
 
   // Local tab state — defaults to chronological "Recent".
   const [tab, setTab] = useState<HashtagTab>('recent')
+  // How many of this tag's pages Top ranks as one (module header, TABS).
+  const [ranked, setRanked] = useState({ tag, pages: 1 })
+  const selectTab = (next: HashtagTab) => {
+    setTab(next)
+    setRanked({ tag, pages: pages.length })
+  }
 
-  // Posts carrying this hashtag, already exercise-scoped by `useFeed` (a
-  // soft-deleted post would never count). `sortPosts` (shared with Explore's
+  // Posts carrying this hashtag, already exercise-scoped by the read (a
+  // soft-deleted post would never count). `sortPages` (shared with Explore's
   // search toggle) gives both orders: 'recent' = scenario time descending,
   // 'top' = engagement descending with newest-first as the tiebreak.
-  const matched = useMemo(
-    () => posts.filter(post => isVisiblePost(post) && extractHashtags(post.text).includes(tag)),
-    [posts, tag],
+  const matchedPages = useMemo(
+    () => pages.map(page =>
+      page.filter(post => isVisiblePost(post) && extractHashtags(post.text).includes(tag))),
+    [pages, tag],
   )
-  const shown = useMemo(() => sortPosts(matched, tab), [matched, tab])
+  const matched = useMemo(() => matchedPages.flat(), [matchedPages])
+  const rankedPages = ranked.tag === tag ? Math.max(ranked.pages, 1) : 1
+  const shown = useMemo(
+    () => sortPages(matchedPages, rankedPages, tab),
+    [matchedPages, rankedPages, tab],
+  )
   // How the tag reads on the page: the casing authors use most (`#WaterIssues`), else
   // the routing key.
   const label = useMemo(() => pickDisplayCasing(matched, tag) ?? `#${tag}`, [matched, tag])
@@ -225,7 +240,7 @@ export function HashtagFeed({
     })
   }, [tag, exerciseId, timeZone, session.accountId])
 
-  const isEmpty = !loading && error === undefined && matched.length === 0
+  const isEmpty = !loading && error === undefined && matched.length === 0 && !hasMore
 
   // Roving tabindex (NFR-001): Arrow/Home/End moves selection between the two
   // tabs — mirroring Profile.tsx's tablist — so only the active tab sits in the
@@ -233,7 +248,7 @@ export function HashtagFeed({
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
-    setTab(current => (current === 'recent' ? 'top' : 'recent'))
+    selectTab(tab === 'recent' ? 'top' : 'recent')
   }
 
   return (
@@ -243,7 +258,7 @@ export function HashtagFeed({
         {/* The count appears once the posts are in (never a premature "0 posts"). */}
         {!loading && error === undefined && (
           <p className={styles.subtitle} data-testid="hashtag-post-count">
-            {postCountLabel(matched.length)}
+            {postCountLabel(matched.length, hasMore)}
           </p>
         )}
       </header>
@@ -254,7 +269,7 @@ export function HashtagFeed({
           id="recent"
           label="Recent"
           active={tab === 'recent'}
-          onSelect={setTab}
+          onSelect={selectTab}
           onKeyDown={handleTabKeyDown}
         />
         <TabButton
@@ -262,7 +277,7 @@ export function HashtagFeed({
           id="top"
           label="Top"
           active={tab === 'top'}
-          onSelect={setTab}
+          onSelect={selectTab}
           onKeyDown={handleTabKeyDown}
         />
       </div>
@@ -286,6 +301,16 @@ export function HashtagFeed({
           />
         ))}
       </ul>
+      {(hasMore || shown.length > 0) && (
+        <LoadOlder
+          hasMore={hasMore && !loading}
+          loading={loadingMore}
+          failed={loadMoreFailed}
+          onLoad={loadMore}
+          shown={shown.length}
+          testId="hashtag-load-older"
+        />
+      )}
 
       {loading && matched.length === 0 && (
         <p className={styles.state} role="status">Loading posts…</p>

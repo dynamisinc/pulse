@@ -79,6 +79,11 @@ export interface FeedStreamSource {
   stop(): void
   /** The active transport mode (see {@link FeedTransportMode}). */
   readonly mode: FeedTransportMode
+  /**
+   * How many times the live connection has been lost. Posts that arrived meanwhile may never be
+   * delivered, so a change means the stream has a hole. Absent: the source cannot lose posts.
+   */
+  readonly gaps?: number
 }
 
 /**
@@ -99,6 +104,9 @@ export function makeRealtimeArrivalSource(feed: RealtimeFeed = realtimeFeed): Fe
     stop: () => feed.stop(),
     get mode() {
       return feed.mode
+    },
+    get gaps() {
+      return feed.gaps ?? 0
     },
   }
 }
@@ -204,6 +212,9 @@ export function topLevelOnly(source: FeedStreamSource): FeedStreamSource {
     get mode() {
       return source.mode
     },
+    get gaps() {
+      return source.gaps ?? 0
+    },
   }
 }
 
@@ -235,6 +246,9 @@ export function refCounted(source: FeedStreamSource): FeedStreamSource {
     },
     get mode() {
       return source.mode
+    },
+    get gaps() {
+      return source.gaps ?? 0
     },
   }
 }

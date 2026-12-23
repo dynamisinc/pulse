@@ -4,7 +4,7 @@
  * The hashtag page's loading / error / soft-deleted states (demo-polish F6,
  * NFR-001, SOC-041): the header never claims "0 posts" before the posts are in or
  * after a failed read, the states are plain text, and a soft-deleted (taken-down)
- * post is neither listed nor counted. `useFeed` is stubbed so each state is
+ * post is neither listed nor counted. `useTagFeed` is stubbed so each state is
  * deterministic.
  */
 import { render, screen } from '@testing-library/react'
@@ -13,15 +13,17 @@ import { ExerciseContextProvider } from '@/core/exerciseContext'
 import { SessionProvider } from '@/core/auth'
 import { ShellContextProvider } from '@/features/participant-shell/mountContract'
 import { SEEDED_PERSONAS, toParticipantPersona } from '@/features/personas'
-import type { UseFeedResult } from '../hooks/useFeed'
+import { ONE_PAGE } from '@/test/pagedFeed'
+import type { PostView } from '@/features/social'
+import type { UseTagFeedResult } from '../hooks/useTagFeed'
 import { HashtagFeed } from './HashtagFeed'
 
-const feedState: { current: UseFeedResult } = {
-  current: { posts: [], loading: false, error: undefined },
+const feedState: { current: UseTagFeedResult } = {
+  current: { ...ONE_PAGE, pages: [[]] },
 }
 
-vi.mock('../hooks/useFeed', () => ({
-  useFeed: () => feedState.current,
+vi.mock('../hooks/useTagFeed', () => ({
+  useTagFeed: () => feedState.current,
 }))
 
 const AUTHOR = (() => {
@@ -30,7 +32,7 @@ const AUTHOR = (() => {
   return toParticipantPersona(seeded)
 })()
 
-function view(id: string, text: string, extra: object = {}): UseFeedResult['posts'][number] {
+function view(id: string, text: string, extra: object = {}): PostView {
   return {
     id,
     author: AUTHOR,
@@ -56,12 +58,12 @@ function renderFeed() {
 }
 
 beforeEach(() => {
-  feedState.current = { posts: [], loading: false, error: undefined }
+  feedState.current = { ...ONE_PAGE, pages: [[]] }
 })
 
 describe('HashtagFeed — states', () => {
   it('shows no count (and "Loading posts…") while loading — never "0 posts"', async () => {
-    feedState.current = { posts: [], loading: true, error: undefined }
+    feedState.current = { ...ONE_PAGE, pages: [], loading: true }
     renderFeed()
 
     expect(await screen.findByRole('heading', { name: '#statetag' })).toBeInTheDocument()
@@ -71,7 +73,7 @@ describe('HashtagFeed — states', () => {
   })
 
   it('shows no count and says so in text when the posts cannot be read', async () => {
-    feedState.current = { posts: [], loading: false, error: new Error('boom') }
+    feedState.current = { ...ONE_PAGE, pages: [], error: new Error('boom') }
     renderFeed()
 
     expect(await screen.findByRole('status')).toHaveTextContent('Posts aren’t available right now.')
@@ -82,12 +84,11 @@ describe('HashtagFeed — states', () => {
 
   it('neither lists nor counts a soft-deleted post', async () => {
     feedState.current = {
-      posts: [
+      ...ONE_PAGE,
+      pages: [[
         view('live-1', 'visible #statetag'),
         view('gone-1', 'removed #statetag', { status: 'taken-down' }),
-      ],
-      loading: false,
-      error: undefined,
+      ]],
     }
     renderFeed()
 
@@ -98,9 +99,8 @@ describe('HashtagFeed — states', () => {
 
   it('shows the empty state when the only tagged post is soft-deleted', async () => {
     feedState.current = {
-      posts: [view('gone-2', 'removed #statetag', { status: 'taken-down' })],
-      loading: false,
-      error: undefined,
+      ...ONE_PAGE,
+      pages: [[view('gone-2', 'removed #statetag', { status: 'taken-down' })]],
     }
     renderFeed()
 

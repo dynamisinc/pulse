@@ -7,9 +7,12 @@
  * NO COBRA, NO themed MUI.
  *
  * WHAT IT DOES. A search-as-you-type box that filters the loaded posts (text and
- * hashtag match) and the persona cast (name, handle) — client-side, no endpoint
- * (`search.ts` holds the pure matching/ordering). Results appear inline under the
- * box. Two sections:
+ * hashtag match) and the persona cast (name, handle) in the browser (`search.ts` holds
+ * the pure matching/ordering). Once the query rests, the SERVER is searched too
+ * (`GET /api/feed?q=`, feeds-discovery/08), so posts older than the loaded ones are found,
+ * with "Load older results" for more. Both sets go through the one matcher. "No results" is
+ * said only after the server has answered. If it fails, the loaded matches stay, with a
+ * notice and a retry. Results appear inline under the box. Two sections:
  *   - PEOPLE — accounts in relevance order. A verified agency and its unverified
  *     lookalike sit side by side and render IDENTICALLY except for the seal: no
  *     "official"/"unverified" label, no machine-readable tell (SOC-052/D1-008; the
@@ -58,6 +61,7 @@
  */
 
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useId,
@@ -75,13 +79,21 @@ import { scenarioNow, useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { buildAndEmit } from '@/core/telemetry'
 import { wallClockNowIso } from '@/core/time/wallClock'
+import { LoadOlder } from '../components/LoadOlder'
 import { ParticipantTooltip } from '../components/ParticipantTooltip'
+import { useVisiblePages } from '../hooks/useAssembledPages'
+import { usePostPages } from '../hooks/usePostPages'
+import { resolveFeed } from '../services/feedService'
+import type { PostPageRequest } from '../services/postPaging'
 import { sanitizeText } from '../services/sanitize'
 import { useExploreOpeners, type ExploreOpenerProps } from './exploreNavigation'
-import { parseQuery, runSearch, type SearchSort } from './search'
+import {
+  parseQuery, postTextMatches, runSearch, serverQuery, sortPages, type SearchSort,
+} from './search'
 import { PersonResultRow, PostResultRow } from './SearchResultRows'
 import { useDebouncedValue } from './useDebouncedValue'
 import { useExploreFeed } from './useExploreFeed'
+import { isVisiblePost } from './visibility'
 import styles from './SearchBox.module.css'
 
 /** How long the query must rest before it is announced and recorded. */
@@ -89,6 +101,8 @@ const SETTLE_DELAY_MS = 400
 /** Display caps; "Show all" lifts them. */
 const MAX_PEOPLE = 8
 const MAX_POSTS = 50
+/** Posts per page of the server's answer. */
+const SEARCH_PAGE_SIZE = 50
 /** The longest query recorded in telemetry. */
 const MAX_TELEMETRY_QUERY = 100
 
@@ -124,8 +138,9 @@ const NOT_SEARCHING: Settled = {
   peopleCount: 0,
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
+/** "1 post", "3 posts", or "50+ posts" when `more` have not been loaded. */
+function plural(count: number, one: string, many: string, more = false): string {
+  return `${count.toLocaleString('en-US')}${more ? '+' : ''} ${count === 1 && !more ? one : many}`
 }
 
 interface SummaryInput {
@@ -134,16 +149,18 @@ interface SummaryInput {
   readonly postsFailed: boolean
   readonly peopleFailed: boolean
   readonly postCount: number
+  /** The server has older matches that are not loaded. */
+  readonly morePosts: boolean
   readonly peopleCount: number
 }
 
 /** The query-aware summary the live region announces. Empty while loading. */
 function summaryText(input: SummaryInput): string {
-  const { echoed, loading, postsFailed, peopleFailed, postCount, peopleCount } = input
+  const { echoed, loading, postsFailed, peopleFailed, postCount, morePosts, peopleCount } = input
   if (loading) return ''
   if (postsFailed && peopleFailed) return 'Search isn’t available right now.'
   const tail = `for “${echoed}”.`
-  const posts = plural(postCount, 'post', 'posts')
+  const posts = plural(postCount, 'post', 'posts', morePosts)
   const people = plural(peopleCount, 'person', 'people')
   if (postsFailed) return `${people} ${tail} Posts aren’t available right now.`
   if (peopleFailed) return `${posts} ${tail} People aren’t available right now.`
@@ -165,6 +182,8 @@ export function SearchBox({
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SearchSort>('recent')
   const [showAll, setShowAll] = useState({ people: false, posts: false })
+  // How many server pages Top ranks as one; later pages go below (`sortPages`).
+  const [rankedPages, setRankedPages] = useState(1)
   // Typing stays instant; matching up to 200 posts per keystroke runs at lower priority.
   const deferredQuery = useDeferredValue(query)
 
@@ -178,17 +197,48 @@ export function SearchBox({
   const peopleHeadingId = `${baseId}-people`
   const postsHeadingId = `${baseId}-posts`
 
-  // Posts need their authors, so they wait for the cast as well as the feed.
-  const postsLoading = feed.loading || feed.peopleLoading
+  // The server search, for the query once it rests. Its pages stay in use while the next query
+  // is typed: the matcher below keeps only what matches what is in the box now.
+  const wanted = serverQuery(deferredQuery)
+  const asked = useDebouncedValue(wanted, SETTLE_DELAY_MS)
+  const canAsk = parseQuery(asked).kind !== 'empty'
+  const fetchPage = useCallback(
+    (page: PostPageRequest) => resolveFeed('all', { search: asked, page }),
+    [asked],
+  )
+  const server = usePostPages(fetchPage, SEARCH_PAGE_SIZE, canAsk)
+  const serverPages = useVisiblePages(server.pages, feed.personas)
+  const serverSettled = asked === wanted && canAsk && !server.loading
+  const serverFailed = serverSettled && server.error !== undefined
+  const serverAnswered = serverSettled && !serverFailed
+  const serverPending = !serverSettled
+  const hasMore = serverAnswered && server.hasMore
+
+  // Posts need their authors, so they wait for the cast. The loaded feed or the server's answer
+  // is enough to show some.
+  const postsLoading =
+    feed.peopleLoading || (!serverAnswered && (feed.loading || (feed.failed && serverPending)))
   const peopleLoading = feed.peopleLoading
-  const postsFailed = feed.failed
+  const postsFailed = feed.failed && serverFailed
   const peopleFailed = feed.peopleFailed
 
-  const results = useMemo(
+  const loaded = useMemo(
     () =>
       runSearch({ posts: feed.views, personas: feed.personas, query: deferredQuery, sort }),
     [feed.views, feed.personas, deferredQuery, sort],
   )
+  const results = useMemo(() => ({
+    ...loaded,
+    posts: sortPages(
+      [
+        loaded.posts,
+        ...serverPages.map(page => page.filter(post =>
+          isVisiblePost(post) && postTextMatches(post.text, loaded.query))),
+      ],
+      rankedPages + 1,
+      sort,
+    ),
+  }), [loaded, serverPages, rankedPages, sort])
   const searching = results.query.kind !== 'empty'
   const loading = postsLoading || peopleLoading
   const noResults = results.posts.length === 0 && results.people.length === 0
@@ -222,22 +272,25 @@ export function SearchBox({
     const peopleCount = results.people.length
     const text = summaryText({
       echoed,
-      loading,
+      loading: loading || serverPending,
       postsFailed,
       peopleFailed,
       postCount,
+      morePosts: hasMore,
       peopleCount,
     })
     return {
       query: echoed,
       text,
-      ready: !loading && !postsFailed && !peopleFailed,
+      ready: !loading && !serverPending && !postsFailed && !peopleFailed,
       postCount,
       peopleCount,
     }
   }, [
     searching,
     loading,
+    serverPending,
+    hasMore,
     postsFailed,
     peopleFailed,
     echoed,
@@ -274,6 +327,7 @@ export function SearchBox({
 
   const updateQuery = (next: string) => {
     setQuery(next)
+    setRankedPages(1)
     setShowAll(previous =>
       previous.people || previous.posts ? { people: false, posts: false } : previous,
     )
@@ -395,11 +449,13 @@ export function SearchBox({
           data-testid="search-results"
           onKeyDown={handleResultsKeyDown}
         >
-          {loading && <p className={styles.state}>Searching…</p>}
+          {(loading || (serverPending && noResults)) && (
+            <p className={styles.state}>Searching…</p>
+          )}
           {!loading && bothFailed && (
             <p className={styles.state}>Search isn’t available right now.</p>
           )}
-          {!loading && !postsFailed && !peopleFailed && noResults && (
+          {!loading && serverAnswered && !peopleFailed && noResults && !hasMore && (
             <p className={styles.state} data-testid="search-empty">
               <FontAwesomeIcon icon={faMagnifyingGlass} aria-hidden="true" />
               {` No results for “${echoed}”.`}
@@ -457,7 +513,7 @@ export function SearchBox({
                 <h2 id={postsHeadingId} className={styles.sectionTitle}>Posts</h2>
                 {!postsFailed && (
                   <span className={styles.sectionCount}>
-                    {plural(results.posts.length, 'result', 'results')}
+                    {plural(results.posts.length, 'result', 'results', hasMore)}
                   </span>
                 )}
                 {!postsFailed && (
@@ -480,7 +536,10 @@ export function SearchBox({
                             value={option.value}
                             checked={selected}
                             className={styles.sortInput}
-                            onChange={() => setSort(option.value)}
+                            onChange={() => {
+                              setSort(option.value)
+                              setRankedPages(Math.max(serverPages.length, 1))
+                            }}
                           />
                           {selected && (
                             <FontAwesomeIcon
@@ -524,6 +583,32 @@ export function SearchBox({
               )}
             </section>
           )}
+
+          {!loading && serverFailed && !postsFailed && (
+            <p className={styles.state} data-testid="search-older-failed">
+              Older posts couldn’t be searched.{' '}
+              <button
+                type="button"
+                className={styles.showAll}
+                onClick={() => { server.refresh().catch(() => { /* the notice stays */ }) }}
+              >
+                Try again
+              </button>
+            </p>
+          )}
+          <LoadOlder
+            // Loaded results come first: this appears once they are all shown.
+            hasMore={hasMore && !loading && visiblePosts.length === results.posts.length}
+            loading={server.loadingMore}
+            failed={server.loadMoreFailed}
+            onLoad={() => {
+              setShowAll(previous => ({ ...previous, posts: true }))
+              server.loadMore()
+            }}
+            shown={visiblePosts.length}
+            noun="results"
+            testId="search-load-older"
+          />
         </div>
       )}
     </div>
