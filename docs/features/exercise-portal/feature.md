@@ -46,7 +46,7 @@ Parked: D2-002 visual directions (digital / print) and D2-003 layouts (band / gr
 | 08 | [Display state and remote-control API](08-display-state-control-api.md) — **Deferred (post-December, Q-35)** | PRT-040, XC-004 | backend | — | (M) | F06 | Deferred (post-December) | — (no issue) |
 | 09 | [Top Stories module](09-top-stories-module.md) | PRT-004, PRT-006, PRT-030/031 (consumes) | frontend | 3 | L | F06, F09, F13, F14, F15 | Not Started | #773 |
 | 10 | [Social Stream and Trending modules](10-social-stream-trending.md) | PRT-005, PRT-003, NFR-002 | frontend | 3 | L | F21, F15 | Not Started | #774 |
-| 11 | [Press Room latest module](11-press-latest-module.md) | PRT-003, PRT-006 | frontend | 3 | S | F06, F15, press 01 | Not Started | #775 |
+| 11 | [Press Room latest module](11-press-latest-module.md) | PRT-003, PRT-006 | frontend | 3 | S | F06, F15, press 01 | In Review | #775 |
 | 12 | [Weather widget mount](12-weather-widget-mount.md) | PRT-003, WX-021 (consumer) | frontend | 3 | S | weather 10 | Not Started | #776 |
 | 13 | [World-state shift and alert placement](13-world-state-alert-placement.md) | PRT-010, PRT-011, D2-004 | frontend | 3 | M | F11 | Not Started | #777 |
 | 14 | [Alerts entry and RIP Alerts absorption](14-alerts-entry-absorption.md) | PRT-012, PRT-010, SOC-072 | frontend | 3 | S | F10, F11 | Not Started | #778 |
