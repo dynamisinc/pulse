@@ -408,8 +408,11 @@ export interface UseComposePostResult {
   readonly isPublishing: boolean
   /** In-fiction reason the last publish failed, or `undefined`. */
   readonly publishError: string | undefined
-  /** The failed post had attachments this composer does not hold: resending would drop them. */
-  readonly mediaNotKept: boolean
+  /**
+   * Set when the last publish failed with attachments this composer does not hold (it
+   * was sent from an earlier mount), to how it failed. Lasts until the next publish.
+   */
+  readonly lostAttachments: PublishErrorKind | undefined
   /**
    * What the last failure proves (see the module header): only 'failed' may offer
    * Retry (`publish()` again); 'refused' and 'unconfirmed' must not, or a Retry could
@@ -521,6 +524,12 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     subscribeStore,
     () => (draftOwner === undefined ? 0 : homeDraftStore.postedCount(draftOwner)),
   )
+  const keptLost = useSyncExternalStore(
+    subscribeStore,
+    () => (draftOwner === undefined ? undefined : homeDraftStore.getLostAttachments(draftOwner)),
+  )
+  // Once this composer has sent something, its own tray is what it holds.
+  const [hasSent, setHasSent] = useState(false)
   const [seenPostedCount, setSeenPostedCount] = useState(postedCount)
   if (postedCount !== seenPostedCount) {
     setSeenPostedCount(postedCount)
@@ -756,6 +765,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
       ? undefined
       : homeDraftStore.beginPublish(draftOwner)
     setIsPublishing(true)
+    setHasSent(true)
     setPublishFailure(undefined)
     let failed: HomeDraftOutcome | undefined
     const request = draftOwner === undefined
@@ -805,9 +815,7 @@ export function useComposePost(options: UseComposePostOptions = {}): UseComposeP
     isPublishing,
     publishError: publishFailure?.message ?? keptOutcome?.message,
     publishErrorKind: publishFailure?.kind ?? keptOutcome?.kind,
-    // The instance that sent it has `publishFailure` and still holds its tray.
-    mediaNotKept: publishFailure === undefined
-      && keptOutcome?.kind === 'failed' && keptOutcome.hadMedia === true,
+    lostAttachments: hasSent ? undefined : keptLost,
     posted,
     hashtags,
     mentions,

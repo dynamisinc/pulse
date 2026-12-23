@@ -76,15 +76,7 @@
  * rendering, the "Posting as" org chip, and quote-post stay out of scope.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  type FormEvent,
-  type ReactNode,
-  type Ref,
-} from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type FormEvent, type ReactNode, type Ref } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { EmojiPicker, EmojiPickerButton, useEmojiPicker } from '@/core/emoji'
@@ -243,6 +235,14 @@ export function ComposerForm({
     }
   }, [compose.posted])
 
+  // A remounted photo-only failure leaves nothing to send: Post goes from busy to
+  // `disabled`, which would drop focus to the page. Move it to the text area.
+  const postDisabled = !compose.canPublish && !compose.isPublishing
+  useLayoutEffect(() => {
+    if (!postDisabled || compose.lostAttachments === undefined) return
+    if (document.activeElement === postButtonRef.current) textRef.current?.focus()
+  }, [postDisabled, compose.lostAttachments])
+
   const hasHint = compose.mediaBlockReason !== undefined && compose.attachments.length > 0
 
   return (
@@ -285,15 +285,11 @@ export function ComposerForm({
             <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
             <span>{compose.publishError}</span>
           </p>
-          {compose.mediaNotKept && (
-            <p className={styles.publishErrorText}>
-              Your photos weren't kept — add them again
-            </p>
-          )}
           {/* Retry only when nothing was created. After a refusal or an unreadable
               2xx a Retry would be refused again / could double-post (see header). Nor when
-              the failed post's photos were lost to a remount: it would send without them. */}
-          {compose.publishErrorKind === 'failed' && !compose.isEnded && !compose.mediaNotKept && (
+              the failed post's attachments were lost to a remount: it would send without them. */}
+          {compose.publishErrorKind === 'failed' && !compose.isEnded
+            && compose.lostAttachments === undefined && (
             <button
               type="button"
               className={styles.retryButton}
@@ -304,6 +300,20 @@ export function ComposerForm({
             </button>
           )}
         </div>
+      )}
+
+      {/* Outside the banner: it stays after an edit clears that, until the next publish. */}
+      {compose.lostAttachments !== undefined && (
+        <p
+          className={styles.publishErrorText}
+          role="alert"
+          data-testid="composer-lost-attachments"
+        >
+          {compose.lostAttachments === 'unconfirmed'
+            // It may have posted: never invite a repost.
+            ? "Your attachments weren't kept. Check the feed before you post again."
+            : "Your attachments weren't kept — add them again"}
+        </p>
       )}
 
       <div className={styles.toolbar}>
@@ -331,7 +341,7 @@ export function ComposerForm({
             ref={postButtonRef}
             type="submit"
             className={styles.postButton}
-            disabled={!compose.canPublish && !compose.isPublishing}
+            disabled={postDisabled}
             aria-disabled={compose.isPublishing ? true : undefined}
             aria-label={compose.isPublishing ? busyLabel : submitLabel}
             aria-describedby={hasHint ? hintId : undefined}

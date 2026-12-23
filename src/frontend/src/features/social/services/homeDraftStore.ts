@@ -30,13 +30,15 @@ export interface HomeDraftOwner {
 export interface HomeDraftOutcome {
   readonly kind: 'failed' | 'refused' | 'unconfirmed'
   readonly message: string
-  /** The post carried attachments, which a remounted composer no longer has. */
+  /** The post carried attachments, which only the composer that sent it still holds. */
   readonly hadMedia?: boolean
 }
 
 const drafts = new Map<string, string>()
 const inFlight = new Map<string, Set<symbol>>()
 const outcomes = new Map<string, HomeDraftOutcome>()
+// Outlives the outcome: an edit clears the banner, only the next publish clears this.
+const lostAttachments = new Map<string, HomeDraftOutcome['kind']>()
 // Never reset: a bare count, and going back would look like another post.
 const postedCounts = new Map<string, number>()
 const listeners = new Map<string, Set<() => void>>()
@@ -80,6 +82,7 @@ export const homeDraftStore = {
   beginPublish(owner: HomeDraftOwner): (outcome?: HomeDraftOutcome) => void {
     const key = keyOf(owner)
     outcomes.delete(key)
+    lostAttachments.delete(key)
     const token = Symbol('publish')
     const set = inFlight.get(key) ?? new Set<symbol>()
     set.add(token)
@@ -89,6 +92,7 @@ export const homeDraftStore = {
       // A publish from before a session reset finds nothing of its own to settle.
       if (!inFlight.get(key)?.delete(token)) return
       if (outcome !== undefined) outcomes.set(key, outcome)
+      if (outcome?.hadMedia === true) lostAttachments.set(key, outcome.kind)
       notify(key)
     }
   },
@@ -107,6 +111,14 @@ export const homeDraftStore = {
     if (outcomes.delete(key)) notify(key)
   },
 
+  /**
+   * How this owner's last publish failed, if it failed with attachments. A composer
+   * that did not send it no longer has them.
+   */
+  getLostAttachments(owner: HomeDraftOwner): HomeDraftOutcome['kind'] | undefined {
+    return lostAttachments.get(keyOf(owner))
+  },
+
   /** Calls `listener` when anything above may have changed for this owner. */
   subscribe(owner: HomeDraftOwner, listener: () => void): () => void {
     const key = keyOf(owner)
@@ -120,9 +132,10 @@ export const homeDraftStore = {
 
   reset(): void {
     drafts.clear()
-    const keys = new Set([...inFlight.keys(), ...outcomes.keys()])
+    const keys = new Set([...inFlight.keys(), ...outcomes.keys(), ...lostAttachments.keys()])
     inFlight.clear()
     outcomes.clear()
+    lostAttachments.clear()
     for (const key of keys) notify(key)
   },
 }

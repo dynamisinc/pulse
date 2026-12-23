@@ -194,51 +194,102 @@ describe('a publish that hangs', () => {
   })
 })
 
-describe('a failed post with photos, remounted', () => {
-  async function postPhotoAndLeave(text: string) {
+describe('a failed publish with attachments, remounted', () => {
+  async function attachAndPost(view: ReturnType<typeof compose>, text: string) {
     const uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
-    const first = compose()
-    act(() => first.result.current.setText(text))
-    act(() => first.result.current.attachFiles([fakeFile('gate.png', 'image/png')]))
-    await act(async () => uploader.byName('gate.png').resolve())
-    const key = first.result.current.attachments[0]?.key ?? ''
-    act(() => first.result.current.setAttachmentAlt(key, 'Plant gate'))
-    act(() => first.result.current.publish())
-    expect(publishPost).toHaveBeenCalledTimes(1)
-    first.unmount()
-  }
-
-  it.each([
-    ['a photo-only post', ''],
-    ['a post with text and a photo', 'Water is over the road'],
-  ])('%s: the failed banner has no Retry and says the photos are gone', async (_label, text) => {
-    await postPhotoAndLeave(text)
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <BrandThemeProvider><Composer keepDraft /></BrandThemeProvider>
-      </QueryClientProvider>,
-    )
-
-    await act(async () => fail(serverError()))
-
-    const banner = screen.getByTestId('composer-publish-error')
-    expect(banner).toHaveTextContent("Your photos weren't kept — add them again")
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
-    expect(publishPost).toHaveBeenCalledTimes(1)
-  })
-
-  it('a composer that never left keeps its tray and its Retry', async () => {
-    const uploader = installFakeUploader(vi.mocked(uploadPickedMedia))
-    const view = compose()
+    act(() => view.result.current.setText(text))
     act(() => view.result.current.attachFiles([fakeFile('gate.png', 'image/png')]))
     await act(async () => uploader.byName('gate.png').resolve())
     const key = view.result.current.attachments[0]?.key ?? ''
     act(() => view.result.current.setAttachmentAlt(key, 'Plant gate'))
     act(() => view.result.current.publish())
+    expect(publishPost).toHaveBeenCalledTimes(1)
+  }
+
+  async function postPhotoAndLeave(text: string) {
+    const first = compose()
+    await attachAndPost(first, text)
+    first.unmount()
+  }
+
+  const renderComposer = () => render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BrandThemeProvider><Composer keepDraft /></BrandThemeProvider>
+    </QueryClientProvider>,
+  )
+
+  const note = () => screen.queryByTestId('composer-lost-attachments')
+  const ADD_AGAIN = "Your attachments weren't kept — add them again"
+  const CHECK_FIRST = "Your attachments weren't kept. Check the feed before you post again."
+
+  const refusal = () => new AxiosError('no', 'ERR_BAD_REQUEST', undefined, undefined, {
+    status: 400, statusText: 'Bad Request', data: {}, headers: {}, config: {} as never,
+  })
+
+  it.each([
+    ['failed, photo only', '', serverError, ADD_AGAIN],
+    ['failed, text and photo', 'Water is over the road', serverError, ADD_AGAIN],
+    ['refused', 'Water is over the road', refusal, ADD_AGAIN],
+    ['unconfirmed', 'Water is over the road', () => new Error('unreadable'), CHECK_FIRST],
+  ])('%s: says the attachments are gone and offers no Retry', async (_l, text, reason, words) => {
+    await postPhotoAndLeave(text)
+    renderComposer()
+
+    await act(async () => fail(reason()))
+
+    expect(note()?.textContent).toBe(words)
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(publishPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the notice through edits and another remount, until the next publish', async () => {
+    await postPhotoAndLeave('Water is over the road')
+    await act(async () => fail(serverError()))
+
+    const second = compose()
+    act(() => second.result.current.setText('Water is over the road again'))
+    expect(second.result.current.publishError).toBeUndefined()
+    expect(second.result.current.lostAttachments).toBe('failed')
+    second.unmount()
+
+    const third = compose()
+    expect(third.result.current.lostAttachments).toBe('failed')
+    act(() => third.result.current.publish())
+    expect(third.result.current.lostAttachments).toBeUndefined()
+    third.unmount()
+    expect(compose().result.current.lostAttachments).toBeUndefined()
+  })
+
+  it('a text-only failure keeps its Retry and says nothing about attachments', async () => {
+    postAndLeave()
+    renderComposer()
 
     await act(async () => fail(serverError()))
 
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(note()).not.toBeInTheDocument()
+  })
+
+  it('moves focus to the text area when Post is disabled under it', async () => {
+    await postPhotoAndLeave('')
+    renderComposer()
+    const post = screen.getByRole('button', { name: 'Posting…' })
+    act(() => post.focus())
+
+    await act(async () => fail(serverError()))
+
+    expect(post).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Post text' })).toHaveFocus()
+  })
+
+  it('a composer that never left keeps its tray, its Retry and no notice', async () => {
+    const view = compose()
+    await attachAndPost(view, '')
+
+    await act(async () => fail(serverError()))
     expect(view.result.current.publishErrorKind).toBe('failed')
-    expect(view.result.current.mediaNotKept).toBe(false)
+    expect(view.result.current.lostAttachments).toBeUndefined()
+    act(() => view.result.current.setText('an edit'))
+    expect(view.result.current.lostAttachments).toBeUndefined()
   })
 })
