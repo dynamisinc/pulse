@@ -828,7 +828,7 @@ public sealed partial class PressApprovalService
             || await SelfApprovalAllowedAsync(routing, identity.HumanId, cancellationToken));
 
     /// <summary>The authorship facts of every revision of <paramref name="itemIds"/>, in one query (re-review S-5).</summary>
-    private async Task<ILookup<Guid, RevisionFact>> RevisionFactsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken)
+    private async Task<ILookup<Guid, RevisionFact>> RevisionFactsAsync(List<Guid> itemIds, CancellationToken cancellationToken)
     {
         if (itemIds.Count == 0)
         {

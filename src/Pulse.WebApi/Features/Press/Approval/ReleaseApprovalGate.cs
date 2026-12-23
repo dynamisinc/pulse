@@ -16,7 +16,7 @@ using Pulse.WebApi.Features.Press.Kind;
 /// <remarks>
 /// <para>
 /// <b>Decision.</b> An org that does not require approval passes; an open request of such an org has lapsed and does not hold
-/// (Gate-1 W-1). A release already pending is held again on the SAME approval (nothing written; the first confirm's timing and
+/// (Gate-1 W-1), and the gate records the lapse as a <c>closed</c> row so it cannot revive (re-review S-3). A release already pending is held again on the SAME approval (nothing written; the first confirm's timing and
 /// cross-post stand). A release whose approval still covers this publish passes: latest row <c>approved</c>, content unchanged,
 /// AND the same intent (action, embargo instant, cross-post decision and its exact text; cold review CR-2). Otherwise the release
 /// is held: ONE <c>approval_requested</c> row (the routing snapshot, the author's intent, the content snapshot for the next diff)
@@ -114,7 +114,9 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
         var (required, routing) = await _settings.EffectiveAsync(org.Value, cancellationToken);
         if (!required)
         {
-            // Not required (any open request of this org has lapsed: Gate-1 W-1).
+            // Not required: any open request of this org has lapsed (Gate-1 W-1). Re-review S-3: record the lapse, so the
+            // request cannot revive if approval is switched back on.
+            await CloseLapsedAsync(release, cancellationToken);
             return ReleaseApprovalDecision.Pass;
         }
 
@@ -150,6 +152,58 @@ public sealed partial class ReleaseApprovalGate : IReleaseApprovalGate
         return retryOnLostRace
             ? await DecideAsync(release, humanId, intent, retryOnLostRace: false, cancellationToken)
             : throw new InvalidOperationException($"The approval request for release {release.Id} lost two races in a row.");
+    }
+
+    /// <summary>
+    /// Re-review S-3: when the release's latest row is an open request of an org that no longer requires approval (a lapse the
+    /// settings save's closing pass missed), writes the <c>closed</c> row the save would have written, in the name of the staff
+    /// user whose settings change caused it (staff actor). Bookkeeping only: no telemetry of its own (the settings change was
+    /// the event; the author's action emits its own). A lost slot means another write already moved the trail on: nothing to
+    /// add. Nothing is written without a settings editor to attribute it to; the trail reader's backstop still reads it as
+    /// lapsed.
+    /// </summary>
+    private async Task CloseLapsedAsync(ContentItem release, CancellationToken cancellationToken)
+    {
+        var read = await _trail.ReadTrailAsync(release.Id, cancellationToken);
+        if (read.Latest is not { Kind: PressApprovalVocabulary.KindApprovalRequested, ApprovalId: { } approvalId } open
+            || await _settings.LastEditorAsync(cancellationToken) is not { } staffUserId)
+        {
+            return;
+        }
+
+        var time = await _clock.NowAsync(release.ExerciseId, cancellationToken);
+        var row = new PressReleaseEvent
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = release.ExerciseId,
+            ContentItemId = release.Id,
+            ApprovalId = approvalId,
+            Sequence = read.NextSequence,
+            Kind = PressApprovalVocabulary.KindClosed,
+            OrgPersonaId = open.OrgPersonaId,
+            ActingHumanId = staffUserId.ToString(),
+            ActorKind = PressApprovalVocabulary.ActorStaff,
+            ScenarioTime = time.ScenarioTime,
+            WallClock = time.WallClock,
+            RequestedScenarioTime = open.RequestedScenarioTime,
+            RequestedWallClock = open.RequestedWallClock,
+            RequestedByHumanId = open.RequestedByHumanId,
+            ReleaseVersion = open.ReleaseVersion,
+        };
+        if (await _trail.SlotTakenAsync(release.Id, row.Sequence, cancellationToken))
+        {
+            return;
+        }
+
+        _db.PressReleaseEvents.Add(row);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (PressApprovalJson.IsUniqueViolation(ex))
+        {
+            _db.Entry(row).State = EntityState.Detached;
+        }
     }
 
     /// <summary>Whether the approved row's intent covers this publish or schedule exactly (CR-2).</summary>

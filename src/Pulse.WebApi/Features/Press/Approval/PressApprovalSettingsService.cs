@@ -34,6 +34,12 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
     /// <summary>The 409 when the version is stale.</summary>
     public const string StaleVersionMessage = "The approval settings were changed by someone else. Reload them and try again.";
 
+    /// <summary>
+    /// The 409 when the save's closing pass collided with an approval decision on one of the releases it closed (re-review
+    /// S-2): the settings are fine, a decision simply landed first.
+    /// </summary>
+    public const string DecisionCollisionMessage = "An approval decision landed while you were saving. Try again.";
+
     /// <summary>The 400 for a malformed route.</summary>
     public const string RouteMessage =
         "An approver names exactly one of role (participant or pio) or personaId (a persona in this exercise).";
@@ -119,8 +125,11 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
     }
 
     /// <summary>
-    /// The approver routes in effect (the inbox's <c>isApprover</c>): the default route and every override route, when approval
-    /// is on for the exercise or any org override requires it; empty otherwise.
+    /// The approver routes some org actually uses (the inbox's <c>isApprover</c>; re-review S-4): an override's own route when
+    /// that override requires approval (its <c>required</c>, or the exercise switch when it follows it); the default route when
+    /// at least one org inherits it: a requiring override that names no approver of its own, or, while the switch is on, an
+    /// org that can publish (a persona a live <c>pio</c> enrollment plays, or one paired with a press newsroom) with no
+    /// override. Empty when nothing requires approval.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The routes.</returns>
@@ -133,22 +142,42 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         }
 
         var overrides = Overrides(row);
-        if (!row.Enabled && !overrides.Any(o => o.Required == true))
+        var routes = new List<PressApprovalRouting>();
+        var defaultInherited = false;
+        foreach (var over in overrides.Where(o => o.Required ?? row.Enabled))
         {
-            return [];
+            if (over.ApproverRole is not null || over.ApproverPersonaId is not null)
+            {
+                routes.Add(new PressApprovalRouting(over.ApproverRole, over.ApproverPersonaId, row.AllowSelfApproval));
+            }
+            else
+            {
+                defaultInherited = true;
+            }
         }
 
-        var routes = new List<PressApprovalRouting>();
-        if (row.DefaultApproverRole is not null || row.DefaultApproverPersonaId is not null)
+        // With the switch on, every org that can publish without an override inherits the default.
+        if (!defaultInherited && row.Enabled)
+        {
+            defaultInherited = (await CandidateOrgsAsync(cancellationToken)).Any(org => overrides.All(o => o.OrgPersonaId != org));
+        }
+
+        if (defaultInherited && (row.DefaultApproverRole is not null || row.DefaultApproverPersonaId is not null))
         {
             routes.Add(new PressApprovalRouting(row.DefaultApproverRole, row.DefaultApproverPersonaId, row.AllowSelfApproval));
         }
 
-        routes.AddRange(overrides
-            .Where(o => o.ApproverRole is not null || o.ApproverPersonaId is not null)
-            .Select(o => new PressApprovalRouting(o.ApproverRole, o.ApproverPersonaId, row.AllowSelfApproval)));
         return routes;
     }
+
+    /// <summary>
+    /// The staff user whose settings change made an open request lapse (the last editor of the settings in force), or null
+    /// when there is no settings row or it records no editor. A lapse found later is closed in their name (re-review S-3).
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The staff user id, or null.</returns>
+    internal async Task<Guid?> LastEditorAsync(CancellationToken cancellationToken = default) =>
+        (await LiveRowAsync(tracked: false, cancellationToken))?.UpdatedByStaffUserId;
 
     /// <summary><c>GET /api/press/settings</c>.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -204,6 +233,11 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         }
 
         var time = await _clock.NowAsync(exerciseId, cancellationToken);
+
+        // Re-review S-3: what was in force BEFORE this save (null on the first), so requests that had already lapsed close too.
+        var previous = row is null ? null : Snapshot(row);
+        var previousOverrides = row is null ? [] : Overrides(row);
+        var firstSave = row is null;
         if (row is null)
         {
             row = new PressApprovalSettings { Id = Guid.NewGuid(), ExerciseId = exerciseId, CreatedWallClock = time.WallClock };
@@ -218,7 +252,8 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         row.Version = version + 1;
         row.UpdatedWallClock = time.WallClock;
         row.UpdatedByStaffUserId = staffUserId;
-        var closed = await CloseLapsedRequestsAsync(row, validated.Overrides, staffUserId, time, cancellationToken);
+        var closed = await CloseLapsedRequestsAsync(
+            row, validated.Overrides, previous, previousOverrides, staffUserId, time, cancellationToken);
         _db.TelemetryEvents.Add(SettingsEvent(row, staffUserId, time, closed));
 
         try
@@ -227,10 +262,12 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         }
         catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || PressApprovalJson.IsUniqueViolation(ex))
         {
-            // Another save won (the version token, or the one-live-row index on a racing first save).
+            // Another save won (the version token, or the one-live-row index on a racing first save): stale. A unique collision
+            // on an UPDATE can only be a closing row losing its trail slot to a decision (re-review S-2): a distinct message.
+            var message = ex is not DbUpdateConcurrencyException && !firstSave && closed > 0 ? DecisionCollisionMessage : StaleVersionMessage;
             _db.ChangeTracker.Clear();
             return PressSettingsResult.Conflict(
-                await ToDtoAsync(await LiveRowAsync(tracked: false, cancellationToken), cancellationToken), StaleVersionMessage);
+                await ToDtoAsync(await LiveRowAsync(tracked: false, cancellationToken), cancellationToken), message);
         }
 
         return PressSettingsResult.Ok(await ToDtoAsync(row, cancellationToken));
@@ -249,6 +286,18 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
                 : null;
         return (required, routing);
     }
+
+    /// <summary>A detached copy of the routing fields of <paramref name="row"/> (what was in force before a save).</summary>
+    private static PressApprovalSettings Snapshot(PressApprovalSettings row) => new()
+    {
+        Id = row.Id,
+        ExerciseId = row.ExerciseId,
+        Enabled = row.Enabled,
+        DefaultApproverRole = row.DefaultApproverRole,
+        DefaultApproverPersonaId = row.DefaultApproverPersonaId,
+        AllowSelfApproval = row.AllowSelfApproval,
+        OrgOverridesJson = row.OrgOverridesJson,
+    };
 
     private static List<StoredOrgOverride> Overrides(PressApprovalSettings row) =>
         PressApprovalJson.Read<List<StoredOrgOverride>>(row.OrgOverridesJson) ?? [];
@@ -280,12 +329,20 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
 
     /// <summary>
     /// Stages one <c>closed</c> row (staff actor) for every OPEN request whose org the new settings no longer require approval
-    /// for (Gate-1 W-1), so no release stays behind a hold nobody needs. Each slot comes from the same read that found the
-    /// request open; a racing decision collides on the unique sequence and the whole save is a 409.
+    /// for (Gate-1 W-1), so no release stays behind a hold nobody needs. Also (re-review S-3) for every open request whose org
+    /// did NOT require approval under the settings in force before this save: that request had already lapsed (the trail
+    /// reader's backstop read it as no approval), so turning approval back on must not revive it. Each slot comes from the
+    /// same read that found the request open; a racing decision collides on the unique sequence and the whole save is a 409.
     /// </summary>
     /// <returns>How many requests it closed.</returns>
     private async Task<int> CloseLapsedRequestsAsync(
-        PressApprovalSettings row, IReadOnlyList<StoredOrgOverride> overrides, Guid staffUserId, ContentEventTime time, CancellationToken cancellationToken)
+        PressApprovalSettings row,
+        IReadOnlyList<StoredOrgOverride> overrides,
+        PressApprovalSettings? previous,
+        IReadOnlyList<StoredOrgOverride> previousOverrides,
+        Guid staffUserId,
+        ContentEventTime time,
+        CancellationToken cancellationToken)
     {
         var rows = await _db.IncludingSoftDeleted<PressReleaseEvent>()
             .AsNoTracking()
@@ -298,7 +355,8 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
         {
             var latest = trail.Where(r => r.DeletedAt is null).MaxBy(r => r.Sequence);
             if (latest is null || latest.Kind != PressApprovalVocabulary.KindApprovalRequested
-                || Effective(row, overrides, latest.OrgPersonaId).Required)
+                || (Effective(row, overrides, latest.OrgPersonaId).Required
+                    && previous is not null && Effective(previous, previousOverrides, latest.OrgPersonaId).Required))
             {
                 continue;
             }
@@ -442,6 +500,24 @@ public sealed class PressApprovalSettingsService : IPressApprovalSettings
             .Select(o => new { PersonaId = o.PairedPersonaId!.Value, o.Name })
             .ToListAsync(cancellationToken);
         return rows.DistinctBy(r => r.PersonaId).ToDictionary(r => r.PersonaId, r => r.Name);
+    }
+
+    /// <summary>
+    /// The orgs that can publish a release (re-review S-4): every persona a live <c>pio</c> enrollment plays (a newsroom is
+    /// provisioned on its first release) and every persona already paired with a press newsroom.
+    /// </summary>
+    private async Task<HashSet<Guid>> CandidateOrgsAsync(CancellationToken cancellationToken)
+    {
+        var played = await _db.Enrollments
+            .AsNoTracking()
+            .Active()
+            .Where(e => e.Role == EnrollmentRoles.Pio && e.PersonaId != null)
+            .Select(e => e.PersonaId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var orgs = played.ToHashSet();
+        orgs.UnionWith((await PublishingOrgsAsync(cancellationToken)).Keys);
+        return orgs;
     }
 
     /// <summary>

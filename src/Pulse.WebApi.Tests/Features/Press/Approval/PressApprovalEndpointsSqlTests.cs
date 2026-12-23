@@ -118,6 +118,120 @@ public sealed class PressApprovalEndpointsSqlTests
         (await read.TelemetryEvents.CountAsync(e => e.EventType == ContentTelemetry.PressRelease && e.Target!.EntityId == target)).Should().Be(0);
     }
 
+    // ---- re-review S-1 / S-2 / S-6: a slot taken AFTER the pre-save check collides on the unique index ----
+
+    [RequiresDockerFact]
+    public async Task AnApproveWhoseSlotIsTakenAfterThePreSaveCheck_OnSqlServer_CollidesOnTheIndex_AndRollsBack()
+    {
+        var world = await WorldAsync();
+        var thief = new SlotThief();
+        using var factory = new ApprovalApiFactory(_seed.ConnectionString, thief: thief);
+        using var author = factory.Client(world.Host, world.AuthorToken);
+        using var approver = factory.Client(world.Host, world.ApproverToken);
+        var (releaseId, version) = await CreateAsync(author, world.Org);
+        (await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version }))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        // A return commits at the approve's slot between its SlotTakenAsync check and its insert (another connection).
+        thief.Steal = (_, staged) => CompeteAsync(staged, PressApprovalVocabulary.KindReturned);
+        thief.Kind = PressApprovalVocabulary.KindApproved;
+        var approved = await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version });
+
+        thief.Fired.Should().Be(1, "the interleave ran inside the approve's save");
+        approved.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ErrorsAsync(approved)).Should().Equal(PressApprovalService.NotPendingMessage);
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+        var kinds = await read.PressReleaseEvents.Where(e => e.ContentItemId == releaseId).OrderBy(e => e.Sequence).Select(e => e.Kind).ToListAsync();
+        kinds.Should().Equal("approval_requested", "returned");
+        (await read.ContentItems.SingleAsync(i => i.Id == releaseId)).Status.Should().Be(ChannelVocabulary.StatusDraft);
+        var target = releaseId.ToString();
+        (await read.TelemetryEvents.CountAsync(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved && e.Target!.EntityId == target))
+            .Should().Be(0, "the decision's event rolled back with its row");
+        (await read.TelemetryEvents.CountAsync(e => e.EventType == ContentTelemetry.PressRelease && e.Target!.EntityId == target)).Should().Be(0);
+    }
+
+    [RequiresDockerFact]
+    public async Task ASettingsSaveWhoseClosingRowCollidesWithADecision_OnSqlServer_Is409_WithItsOwnMessage_AndChangesNothing()
+    {
+        var world = await WorldAsync();
+        var thief = new SlotThief();
+        using var factory = new ApprovalApiFactory(_seed.ConnectionString, thief: thief);
+        using var author = factory.Client(world.Host, world.AuthorToken);
+        var (releaseId, version) = await CreateAsync(author, world.Org);
+        (await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/publish", new { confirmed = true, version }))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        // Switching approval off closes the open request; a return lands in that closing row's slot first.
+        thief.Steal = (_, staged) => CompeteAsync(staged, PressApprovalVocabulary.KindReturned);
+        thief.Kind = PressApprovalVocabulary.KindClosed;
+        PressSettingsResult saved;
+        using (var scope = factory.Services.CreateScope())
+        {
+            ((ExerciseContext)scope.ServiceProvider.GetRequiredService<IExerciseContext>()).CurrentExerciseId = world.ExerciseId;
+            saved = await scope.ServiceProvider.GetRequiredService<PressApprovalSettingsService>().UpdateAsync(
+                Guid.NewGuid(),
+                new PressApprovalSettingsWriteRequest
+                {
+                    Enabled = false,
+                    DefaultApprover = new PressApproverRouteDto { PersonaId = world.Counsel.ToString() },
+                    Version = 1,
+                });
+        }
+
+        thief.Fired.Should().Be(1);
+        saved.Outcome.Should().Be(PressSettingsOutcome.Conflict);
+        saved.Errors.Should().Equal(PressApprovalSettingsService.DecisionCollisionMessage);
+        saved.Errors.Should().NotContain(PressApprovalSettingsService.StaleVersionMessage, "nobody else changed the settings");
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+        var settings = await read.PressApprovalSettings.SingleAsync();
+        settings.Version.Should().Be(1, "the save rolled back");
+        settings.Enabled.Should().BeTrue();
+        var kinds = await read.PressReleaseEvents.Where(e => e.ContentItemId == releaseId).OrderBy(e => e.Sequence).Select(e => e.Kind).ToListAsync();
+        kinds.Should().Equal("approval_requested", "returned");
+    }
+
+    [RequiresDockerFact]
+    public async Task AnUnscheduleWhoseAuditRowCollides_OnSqlServer_Is409_NotA500_AndTheReleaseStaysScheduled()
+    {
+        var world = await WorldAsync();
+        var thief = new SlotThief();
+        using var factory = new ApprovalApiFactory(_seed.ConnectionString, thief: thief);
+        using var author = factory.Client(world.Host, world.AuthorToken);
+        using var approver = factory.Client(world.Host, world.ApproverToken);
+        var (releaseId, version) = await CreateAsync(author, world.Org);
+        (await author.PostAsJsonAsync(
+                $"/api/press/releases/{releaseId}/schedule",
+                new { confirmed = true, version, scenarioTime = "2099-01-01T00:00:00Z" }))
+            .StatusCode.Should().Be(HttpStatusCode.Accepted);
+        (await approver.PostAsJsonAsync($"/api/press/approvals/{releaseId}/approve", new { confirmed = true, version }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        int scheduledVersion;
+        await using (var check = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId }))
+        {
+            var item = await check.ContentItems.SingleAsync(i => i.Id == releaseId);
+            item.Status.Should().Be(ChannelVocabulary.StatusScheduled);
+            scheduledVersion = item.Version;
+        }
+
+        // The funnel has already updated the release inside the unschedule's transaction, so the competitor writes on the SAME
+        // connection and transaction (another connection would wait on the release row's lock): the audit row's insert collides.
+        thief.Steal = (context, staged) => context.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO PressReleaseEvents (Id, ExerciseId, ContentItemId, ApprovalId, Sequence, Kind, OrgPersonaId, ActingHumanId, ActorKind, ScenarioTime, WallClock, ReleaseVersion)
+            VALUES ({Guid.NewGuid()}, {staged.ExerciseId}, {staged.ContentItemId}, NULL, {staged.Sequence}, {PressApprovalVocabulary.KindClosed}, {staged.OrgPersonaId}, {"competitor"}, {PressApprovalVocabulary.ActorStaff}, {staged.ScenarioTime}, {staged.WallClock}, {staged.ReleaseVersion})
+            """);
+        thief.Kind = PressApprovalVocabulary.KindEmbargoCancelled;
+        var cancelled = await author.PostAsJsonAsync($"/api/press/releases/{releaseId}/unschedule", new { confirmed = true, version = scheduledVersion });
+
+        thief.Fired.Should().Be(1);
+        cancelled.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var read = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = world.ExerciseId });
+        var stored = await read.ContentItems.SingleAsync(i => i.Id == releaseId);
+        stored.Status.Should().Be(ChannelVocabulary.StatusScheduled, "the whole unschedule rolled back");
+        stored.Version.Should().Be(scheduledVersion);
+        var kinds = await read.PressReleaseEvents.Where(e => e.ContentItemId == releaseId).OrderBy(e => e.Sequence).Select(e => e.Kind).ToListAsync();
+        kinds.Should().Equal("approval_requested", "approved");
+    }
+
     [RequiresDockerFact]
     public async Task TheSettings_Are401WithoutASession_And403ForAParticipant()
     {
@@ -160,6 +274,35 @@ public sealed class PressApprovalEndpointsSqlTests
         (await approverB.GetStringAsync("/api/press/approvals")).Should().NotContain(releaseId.ToString());
         await using var raw = _fixture.CreateContext();
         (await raw.PressReleaseEvents.IgnoreQueryFilters().CountAsync(e => e.ContentItemId == releaseId)).Should().Be(1, "untouched");
+    }
+
+    /// <summary>A competing trail row at <paramref name="staged"/>'s slot, committed on another connection.</summary>
+    private async Task CompeteAsync(PressReleaseEvent staged, string kind)
+    {
+        await using var other = _fixture.CreateContext(new ExerciseContext { CurrentExerciseId = staged.ExerciseId });
+        other.PressReleaseEvents.Add(new PressReleaseEvent
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = staged.ExerciseId,
+            ContentItemId = staged.ContentItemId,
+            ApprovalId = staged.ApprovalId,
+            Sequence = staged.Sequence,
+            Kind = kind,
+            OrgPersonaId = staged.OrgPersonaId,
+            ActingHumanId = "competitor",
+            ActorKind = PressApprovalVocabulary.ActorParticipant,
+            ScenarioTime = staged.ScenarioTime,
+            WallClock = staged.WallClock,
+            ReleaseVersion = staged.ReleaseVersion,
+            Note = kind == PressApprovalVocabulary.KindReturned ? "Fix the phone number." : null,
+        });
+        await other.SaveChangesAsync();
+    }
+
+    private static async Task<string[]> ErrorsAsync(HttpResponseMessage response)
+    {
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("errors").EnumerateArray().Select(e => e.GetString()!).ToArray();
     }
 
     private static void AssertNoStaffFields(string json)
@@ -214,7 +357,7 @@ public sealed class PressApprovalEndpointsSqlTests
             await seed.SaveChangesAsync();
         }
 
-        return new ApprovalSqlWorld(exercise.Id, exercise.Host, org, authorToken, approverToken);
+        return new ApprovalSqlWorld(exercise.Id, exercise.Host, org, counsel, authorToken, approverToken);
     }
 
     private static void Enroll(PulseDbContext seed, Guid exerciseId, Guid persona, string role, string name, string token)
@@ -237,17 +380,19 @@ public sealed class PressApprovalEndpointsSqlTests
         seed.Sessions.Add(session);
     }
 
-    private sealed record ApprovalSqlWorld(Guid ExerciseId, string Host, Guid Org, string AuthorToken, string ApproverToken);
+    private sealed record ApprovalSqlWorld(Guid ExerciseId, string Host, Guid Org, Guid Counsel, string AuthorToken, string ApproverToken);
 
     private sealed class ApprovalApiFactory : WebApplicationFactory<Program>
     {
         private const string ConnectionStringEnvVar = "ConnectionStrings__DefaultConnection";
 
         private readonly InterleaveHook? _hook;
+        private readonly SlotThief? _thief;
 
-        public ApprovalApiFactory(string connectionString, InterleaveHook? hook = null)
+        public ApprovalApiFactory(string connectionString, InterleaveHook? hook = null, SlotThief? thief = null)
         {
             _hook = hook;
+            _thief = thief;
             Environment.SetEnvironmentVariable(ConnectionStringEnvVar, connectionString);
         }
 
@@ -260,6 +405,11 @@ public sealed class PressApprovalEndpointsSqlTests
                     sp.GetRequiredService<ExerciseFactsReader>(),
                     sp.GetRequiredService<TimeProvider>(),
                     hook)));
+            }
+
+            if (_thief is { } thief)
+            {
+                builder.ConfigureTestServices(services => services.ConfigureDbContext<PulseDbContext>(options => options.AddInterceptors(thief)));
             }
         }
 

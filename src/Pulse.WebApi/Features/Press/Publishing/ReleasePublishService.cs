@@ -421,7 +421,26 @@ public sealed partial class ReleasePublishService
             : 0;
         _dbContext.TelemetryEvents.Add(PressTelemetry.ForEmbargoCancelled(
             new PressEventTarget(exerciseId, release.Item.Id, release.OrgPersonaId), embargo, notified, caller, time));
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (PressApprovalJson.IsUniqueViolation(ex))
+        {
+            // Story 06 re-review S-6: the embargo-cancel audit row lost its trail slot to a concurrent approval write. The
+            // transaction rolls back (the release stays scheduled) and the caller gets the 409 with the release as it is now,
+            // never a 500.
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+
+            _dbContext.ChangeTracker.Clear();
+            LogEmbargoCancelRace(release.Item.Id);
+            return ReleasePublishResult.Conflict<ReleaseActionResultDto>(
+                await _authors.CurrentAuthorViewAsync(release.Item.Id, cancellationToken), [StaleVersionMessage]);
+        }
+
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
@@ -925,4 +944,10 @@ public sealed partial class ReleasePublishService
         Level = LogLevel.Error,
         Message = "The release approval gate answered no usable decision for release {ReleaseId}; nothing was changed.")]
     private partial void LogGateFault(Guid releaseId);
+
+    [LoggerMessage(
+        EventId = 5,
+        Level = LogLevel.Warning,
+        Message = "The embargo cancel of release {ReleaseId} lost its audit slot to a concurrent approval write; rolled back, answered 409.")]
+    private partial void LogEmbargoCancelRace(Guid releaseId);
 }

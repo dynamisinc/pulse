@@ -303,6 +303,51 @@ public sealed class PressApprovalColdReviewTests
         published.Outcome.Should().Be(ReleasePublishOutcome.Ok, string.Join("; ", published.Errors));
     }
 
+    // ---- re-review S-3: a lapsed request never revives ----
+
+    [Fact]
+    public async Task ALapsedRequest_TheSaveThatSwitchesApprovalBackOn_ClosesIt_SoItDoesNotRevive()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
+        await SwitchApprovalWithoutASaveAsync(world, enabled: false);
+        (await world.AuthorViewAsync(draft.Id)).State.Should().Be(PressVocabulary.StateDraft, "lapsed (the backstop)");
+
+        await world.RouteAsync(new PressApproverRouteDto { PersonaId = world.Counsel.ToString() });
+
+        var closed = (await world.TrailAsync(draft.Id)).Last();
+        closed.Kind.Should().Be(PressApprovalVocabulary.KindClosed);
+        closed.ApprovalId.Should().Be(Guid.Parse(approvalId));
+        closed.ActingHumanId.Should().Be(world.StaffUserId.ToString());
+        (await world.AuthorViewAsync(draft.Id)).State.Should().Be(PressVocabulary.StateDraft, "the lapsed request stays closed");
+        (await world.InboxAsync(ApprovalWorld.Approver)).Value!.Pending.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ALapsedRequest_TheAuthorsNextConfirmClosesIt_SoItDoesNotReviveEvenWithoutASave()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, approvalId) = await world.SubmittedAsync();
+        await SwitchApprovalWithoutASaveAsync(world, enabled: false);
+
+        // The author's confirm passes the (lapsed) approval gate, which records the lapse; the funnel then refuses the publish.
+        var paused = new TestGate(ContentPublishGateDecision.Hold("Writes are paused."));
+        world.Press.Funnel.Gates.Add(paused);
+        var view = await world.AuthorViewAsync(draft.Id);
+        (await world.PublishAsync(Author, draft.Id, view.Version)).Outcome.Should().Be(ReleasePublishOutcome.Conflict);
+        world.Press.Funnel.Gates.Remove(paused);
+
+        var closed = (await world.TrailAsync(draft.Id)).Last();
+        closed.Kind.Should().Be(PressApprovalVocabulary.KindClosed);
+        closed.ApprovalId.Should().Be(Guid.Parse(approvalId));
+        closed.ActorKind.Should().Be(PressApprovalVocabulary.ActorStaff, "the lapse is the settings editor's doing");
+        closed.ActingHumanId.Should().Be(world.StaffUserId.ToString());
+
+        await SwitchApprovalWithoutASaveAsync(world, enabled: true);
+        (await world.AuthorViewAsync(draft.Id)).State.Should().Be(PressVocabulary.StateDraft, "the lapsed request stays closed");
+        (await world.InboxAsync(ApprovalWorld.Approver)).Value!.Pending.Should().BeEmpty();
+    }
+
     // ---- W-2 / re-review W-1: "own" means submitted or written since the last APPROVAL ----
 
     [Fact]
@@ -427,6 +472,30 @@ public sealed class PressApprovalColdReviewTests
     }
 
     [Fact]
+    public async Task TheInbox_IsApprover_IgnoresAnOverrideRouteThatDoesNotRequireApproval()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.RouteAsync(
+            new PressApproverRouteDto { PersonaId = world.Counsel.ToString() },
+            orgs: [new PressApprovalOrgSettingWrite { OrgPersonaId = world.Org.ToString(), Required = false, Approver = new PressApproverRouteDto { PersonaId = world.Org.ToString() } }]);
+
+        (await world.InboxAsync(OrgMate)).Value!.IsApprover.Should().BeFalse("that override does not require approval");
+        (await world.InboxAsync(ApprovalWorld.Approver)).Value!.IsApprover.Should().BeFalse("the only org that can publish is exempt");
+    }
+
+    [Fact]
+    public async Task TheInbox_IsApprover_DropsTheDefaultRoute_WhenEveryOrgHasItsOwnApprover()
+    {
+        using var world = await ApprovalWorld.CreateAsync();
+        await world.RouteAsync(
+            new PressApproverRouteDto { PersonaId = world.Counsel.ToString() },
+            orgs: [new PressApprovalOrgSettingWrite { OrgPersonaId = world.Org.ToString(), Approver = new PressApproverRouteDto { PersonaId = world.Org.ToString() } }]);
+
+        (await world.InboxAsync(OrgMate)).Value!.IsApprover.Should().BeTrue("the org's own route is in use");
+        (await world.InboxAsync(ApprovalWorld.Approver)).Value!.IsApprover.Should().BeFalse("no org inherits the default route");
+    }
+
+    [Fact]
     public async Task WhenTheContentChangedWhilePending_TheDiffIsAgainstThisRequestsSnapshot()
     {
         using var world = await ApprovalWorld.CreateAsync();
@@ -465,6 +534,15 @@ public sealed class PressApprovalColdReviewTests
         world.Press.Funnel.Gates.Add(paused);
         (await world.ApproveAsync(ApprovalWorld.Approver, id)).Errors.Should().StartWith(PressApprovalService.PublishRefusedMessage);
         world.Press.Funnel.Gates.Remove(paused);
+    }
+
+    /// <summary>Flips the exercise switch in the store WITHOUT a settings save (no closing pass: a lapse the save missed).</summary>
+    private static async Task SwitchApprovalWithoutASaveAsync(ApprovalWorld world, bool enabled)
+    {
+        using var scope = world.Press.InA();
+        var row = await scope.Db.PressApprovalSettings.SingleAsync();
+        row.Enabled = enabled;
+        await scope.Db.SaveChangesAsync();
     }
 
     private static async Task StaffUnscheduleAsync(ApprovalWorld world, string id)
