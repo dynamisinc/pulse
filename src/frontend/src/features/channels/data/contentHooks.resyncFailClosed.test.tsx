@@ -59,14 +59,15 @@ function world<T, A = undefined>(
   const frames = manualFrames()
   const made = makeWrapper()
   const server = { hold: false, body: initial }
-  const held: { resolve: () => void; reject: () => void }[] = []
-  vi.spyOn(api, 'get').mockImplementation(() => {
+  const held: { resolve: () => void; reject: () => void; signal: AbortSignal | undefined }[] = []
+  vi.spyOn(api, 'get').mockImplementation((_url, config) => {
     const data = server.body
     if (!server.hold) return Promise.resolve({ data } as AxiosResponse)
     return new Promise<AxiosResponse>((resolve, reject) => {
       held.push({
         resolve: () => resolve({ data } as AxiosResponse),
         reject: () => reject(new Error('down')),
+        signal: config?.signal as AbortSignal | undefined,
       })
     })
   })
@@ -241,7 +242,7 @@ describe('useContentList after a stream gap', () => {
     expect(w.log.slice(mark).every(r => r.status === 'error')).toBe(true)
   })
 
-  it('a hung resync read is withheld, as loading, at the deadline; success brings rows back', async () => {
+  it('a hung resync read is withheld, as error, at the deadline; success brings rows back', async () => {
     const { w } = await gap()
     fakeClock()
     await w.reconnect()
@@ -249,7 +250,7 @@ describe('useContentList after a stream gap', () => {
     await pass(RECHECK_DEADLINE_MS - 1000)
     expect(headlines(w.now())).toEqual(['Headline A', 'Headline B'])
     await pass(1100)
-    expectWithheld(w.now(), 'loading')
+    expectWithheld(w.now(), 'error')
     await w.settle(0)
     await waitFor(() => expect(w.now().status).toBe('ready'))
     expect(headlines(w.now())).toEqual(['Headline B'])
@@ -262,9 +263,9 @@ describe('useContentList after a stream gap', () => {
     await pass(RECHECK_DEADLINE_MS - 5000)
     await w.reconnect()
     await pass(5100)
-    expectWithheld(w.now(), 'loading')
+    expectWithheld(w.now(), 'error')
     await w.reconnect()
-    expectWithheld(w.now(), 'loading')
+    expectWithheld(w.now(), 'error')
   })
 
   it('a reader retry that hangs gives the error state back at the deadline', async () => {
@@ -314,6 +315,62 @@ describe('useContentList after a stream gap', () => {
     await w.settle(0)
     await waitFor(() => expect(headlines(w.now())).toEqual(['Headline A', 'Headline B']))
   }, 10_000)
+})
+
+describe.each([
+  [
+    'useContentList',
+    { items: [summary({ headline: 'Headline A' })], nextCursor: null },
+    (stream: Stream) => useContentList({ channelId: 'news' }, { stream }),
+    'ready',
+  ],
+  [
+    'useContentItem',
+    MOCK_PUBLISHED_ARTICLE,
+    (stream: Stream) =>
+      useContentItem('news', 'newsline-7', 'emergency-call-delays', { stream }),
+    'found',
+  ],
+])('%s: a hung read after a stream gap', (_name, body, useHook, shownStatus) => {
+  type Result = UseContentListResult | UseContentItemResult
+
+  it('is error at the deadline; retry aborts the hung request and recovers', async () => {
+    const w = world<Result>(body, useHook)
+    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+    w.server.hold = true
+    fakeClock()
+    await w.reconnect()
+    await w.wait(1)
+    await pass(RECHECK_DEADLINE_MS + 100)
+    expect(w.now().status).toBe('error')
+    expect(w.held[0]?.signal?.aborted).toBe(false)
+    act(() => { void w.now().refetch() })
+    await w.wait(2)
+    expect(w.held[0]?.signal?.aborted).toBe(true)
+    expect(w.held[1]?.signal?.aborted).toBe(false)
+    expect(w.now().status).toBe('loading')
+    await w.settle(1)
+    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+  })
+
+  it('a hung FIRST read (nothing cached) is replaced by retry, not joined', async () => {
+    const w = world<Result>(body, (stream: Stream) => useHook(stream))
+    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+    w.server.hold = true
+    await act(async () => { void w.client.resetQueries() })
+    await w.wait(1)
+    await waitFor(() => expect(w.now().status).toBe('loading'))
+    fakeClock()
+    await w.reconnect()
+    await pass(RECHECK_DEADLINE_MS + 100)
+    expect(w.now().status).toBe('error')
+    const running = w.held.length
+    act(() => { void w.now().refetch() })
+    await w.wait(running + 1)
+    expect(w.held[running - 1]?.signal?.aborted).toBe(true)
+    await w.settle(running)
+    await waitFor(() => expect(w.now().status).toBe(shownStatus))
+  })
 })
 
 describe('useContentList: a key change drops the recheck', () => {

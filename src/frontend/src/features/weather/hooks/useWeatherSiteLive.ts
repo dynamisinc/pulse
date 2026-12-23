@@ -34,9 +34,9 @@
  * A STREAM GAP under a mounted page is the one exception (RECHECK in `readConfirmation.ts`): a
  * warning retracted while the hub was down sent no frame, so the confirmed cache may still hold
  * it, while the alert bar has already cleared it. The site stays while the resync read runs; if
- * that read FAILS it is withheld (`error` with retry, through background reads; `loading` during
- * the reader's `retry`) until a read succeeds, and with no answer within `RECHECK_DEADLINE_MS`
- * it is withheld as `loading`.
+ * that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld (`error` with
+ * retry, through background reads; `loading` during the reader's `retry`, which cancels a hung
+ * read) until a read succeeds.
  *
  * Isolation: the exercise id is read from the host-resolved exercise context only; the fetch
  * carries at most the zone slug. A frame received under another exercise is dropped by the shared

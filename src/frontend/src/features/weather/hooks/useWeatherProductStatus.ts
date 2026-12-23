@@ -32,8 +32,9 @@
  * a cancel or retraction may have been missed, so the cached standing stays only while the resync
  * read runs. If that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld
  * (`unavailable`) until a read succeeds: the page never keeps saying "in effect" for a warning
- * the alert bar has cleared. The page has no retry button for the status, so after a failure the
- * hook retries by itself through the scheduler, backing off (`STATUS_RETRY_DELAYS_MS`).
+ * the alert bar has cleared. The page has no retry button for the status, so from that moment the
+ * hook retries by itself, backing off (`STATUS_RETRY_DELAYS_MS`); a hung request is cancelled and
+ * replaced, and a hidden tab retries nothing.
  *
  * LIVE. A weather-channel frame (published, revised, retracted), a resync and a scenario-clock
  * change revalidate the read through the foundation's burst-safe window (`createRefetchScheduler`),
@@ -165,22 +166,21 @@ export function useWeatherProductStatus(
     }
   }, [enabled, schedule])
 
-  // Automatic recovery: one retry per failure, never a loop without a wait.
-  const { recheckFailure, recheckWithheld } = confirmation
-  const attemptRef = useRef(0)
+  // Automatic recovery while withheld after a gap: on a timer, so a hung retry is retried too.
+  const { recheckFailed, recheckWithheld, replaceHungRead } = confirmation
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (!recheckWithheld) attemptRef.current = 0
+    if (!recheckWithheld) setAttempt(0)
   }, [recheckWithheld])
   useEffect(() => {
-    if (recheckFailure === 0) return undefined
+    if (!recheckFailed) return undefined
     const last = STATUS_RETRY_DELAYS_MS.length - 1
-    const delay = STATUS_RETRY_DELAYS_MS[Math.min(attemptRef.current, last)]
     const timer = setTimeout(() => {
-      attemptRef.current += 1
-      schedule()
-    }, delay)
+      setAttempt(previous => previous + 1)
+      replaceHungRead()
+    }, STATUS_RETRY_DELAYS_MS[Math.min(attempt, last)])
     return () => clearTimeout(timer)
-  }, [recheckFailure, schedule])
+  }, [recheckFailed, attempt, replaceHungRead])
 
   // The zone list whose status has settled once: after that, `loading` reads as `unavailable`.
   const [settledId, setSettledId] = useState<string | null>(null)

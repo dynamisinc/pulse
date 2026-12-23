@@ -209,11 +209,11 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   re-open). Corrections are ordered by revision number, not scenario time. Offline, re-opening a
   cached article waits on loading until the network returns (fail closed, intended).
 - **Fail closed after a stream gap.** On a hub reconnect both hooks re-read. The page stays as it
-  is while that read runs, but if it fails, the cached rows or published article are withheld
-  (`OutletError` / the article error state, `NewsLoading` during the reader's retry) until a read
-  succeeds: a story retracted during the gap may still be cached. A read with no answer in 15 s
-  withholds them too (`NewsLoading`). The home and section arrivals baseline is taken again from
-  the recovered list.
+  is while that read runs, but if it fails, or has no answer in 15 s, the cached rows or published
+  article are withheld (`OutletError` / the article error state, `NewsLoading` during the reader's
+  retry, which cancels a hung request) until a read succeeds: a story retracted during the gap may
+  still be cached. A slow, hidden-tab or offline reader therefore sees the error and retry at 15 s.
+  The home and section arrivals baseline is taken again from the recovered list.
 - **Fail closed on return to a list.** `useContentList` follows the same rule (the recorded gap is
   closed): a cached home or section list is not exposed until a list read that started after the
   mount (or key change, or recreated query) has succeeded; the page is `NewsLoading` until then,

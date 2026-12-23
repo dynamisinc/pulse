@@ -71,12 +71,17 @@
  * disconnected window itself (NFR-002: no drop to loading on every reconnect). The cache is
  * withheld (`recheckWithheld`) when, before a full read begun after the latest recheck has
  * succeeded, either of these holds:
- *   - a full read begun after the first unverified recheck has FAILED. Then `recheckFailed` (the
- *     error state) stays on through background reads, so a burst cannot flap the page between
- *     error and loading; only a read the reader starts (`retryRead`) shows loading, and for at
- *     most `RECHECK_DEADLINE_MS`, so a hung retry gives the retry button back;
+ *   - a full read begun after the first unverified recheck has FAILED;
  *   - no verifying read has succeeded within `RECHECK_DEADLINE_MS` (a hung request: the client
- *     sets no timeout). This is loading, not error: nothing has failed.
+ *     sets no timeout).
+ * Both are the error state (`recheckFailed`), with the page's retry. It stays on through
+ * background reads, so a burst cannot flap the page between error and loading; only a read the
+ * reader starts (`retryRead`) shows loading, and for at most `RECHECK_DEADLINE_MS`, so a hung
+ * retry gives the retry button back. `retryRead` first CANCELS whatever is running (its request
+ * is aborted): React Query's `cancelRefetch` alone would JOIN a hung first load, which has no
+ * data. A page with no retry button calls `replaceHungRead` instead, on a backoff: it cancels
+ * the running read only if that began before the deadline or has itself run for the deadline, so
+ * a fresh read is joined, never cancelled; a hidden tab starts nothing.
  * RELEASE: a read begun after the latest recheck succeeds, OR any success newer than the last
  * failure (so a read that started after the failure but before a second reconnect releases; the
  * read that reconnect asked for withholds again if it fails). A read already running at the
@@ -86,8 +91,9 @@
  * `lastFailedTicket` (`failedTicket` is cleared by the next fetch start). The self-healing check
  * below also runs while withheld, until a read after the recheck has failed.
  * THE DEADLINE'S TRADE-OFF: on a server slower than it, or in a hidden tab or offline (the read
- * is deferred or paused), a reconnect drops the page to loading although nothing was retracted.
- * Showing a possibly retracted story for ever is the worse failure.
+ * is deferred or paused), a reconnect takes the page to the error state and its retry at the
+ * deadline although nothing was retracted. Showing a possibly retracted story for ever, or a
+ * loading page with no end, is the worse failure.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -105,7 +111,12 @@ interface Ledger {
    * The latest fetch START seen (the `fetch` action), whether or not it has reached its `queryFn`
    * (an OFFLINE fetch is paused before calling it). Only for "is a read of mine running".
    */
-  started: { readonly ticket: number; readonly loadMore: boolean } | null
+  started: {
+    readonly ticket: number
+    readonly loadMore: boolean
+    /** Wall clock, only to tell how long a request has been running. */
+    readonly at: number
+  } | null
   /** The newest FULL read ticket that succeeded (0: none). */
   confirmedTicket: number
   /**
@@ -166,6 +177,7 @@ function ensureListening(queryClient: QueryClient): void {
       ledger.started = {
         ticket: lastTicket,
         loadMore: event.action.meta?.fetchMore !== undefined,
+        at: Date.now(),
       }
       return
     }
@@ -282,14 +294,14 @@ export interface ReadConfirmation {
   readonly recheck: () => void
   /** An unverified recheck's read FAILED or is overdue: do not expose the cache. */
   readonly recheckWithheld: boolean
-  /** A read after an unverified recheck failed, and no reader's retry is running: show error. */
+  /** `recheckWithheld`, and no reader's retry is running: show the error state. */
   readonly recheckFailed: boolean
-  /** While `recheckFailed`, the ticket of the latest failure (it changes with each); else 0. */
-  readonly recheckFailure: number
   /** The latest recheck's ticket once a read begun after it has succeeded; else 0. */
   readonly recheckVerified: number
-  /** Runs a read the READER asked for: a failed recheck shows loading while it runs. */
+  /** Runs a read the READER asked for, replacing any running one; loading while it runs. */
   readonly retryRead: <T>(read: () => Promise<T>) => Promise<T>
+  /** An automatic retry: starts a read, replacing the running one only if it is hung. */
+  readonly replaceHungRead: () => void
 }
 
 /**
@@ -371,9 +383,14 @@ export function useReadConfirmation<TData = unknown>(
   let waitingSince = 0
   if (unverified) waitingSince = confirmedTicket > pending.from ? pending.ticket : pending.from
   const [overdueSince, setOverdueSince] = useState(0)
+  /** The counter when the latest deadline fired: a read with a ticket up to it predates it. */
+  const deadlineTicketRef = useRef(0)
   useEffect(() => {
     if (waitingSince === 0) return undefined
-    const timer = setTimeout(() => setOverdueSince(waitingSince), RECHECK_DEADLINE_MS)
+    const timer = setTimeout(() => {
+      deadlineTicketRef.current = lastTicket
+      setOverdueSince(waitingSince)
+    }, RECHECK_DEADLINE_MS)
     return () => clearTimeout(timer)
   }, [waitingSince])
   const overdue = waitingSince !== 0 && overdueSince === waitingSince
@@ -384,8 +401,25 @@ export function useReadConfirmation<TData = unknown>(
     retrySeq.current += 1
     const id = retrySeq.current
     setUserRetry(id)
+    // Cancel is synchronous (the request is aborted), so `read` starts a new one.
+    void queryClient.cancelQueries({ queryKey, exact: true })
     return read().finally(() => setUserRetry(current => (current === id ? 0 : current)))
-  }, [])
+    // `keyId` stands for `queryKey`, as in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, keyId])
+  const replaceHungRead = useCallback(() => {
+    if (document.visibilityState === 'hidden') return
+    const query = findQuery(queryClient, queryKey)
+    if (query === undefined) return
+    const { started } = ledgerOf(query)
+    const hung = query.state.fetchStatus !== 'idle' && started !== null
+      && (started.ticket <= deadlineTicketRef.current
+        || Date.now() - started.at >= RECHECK_DEADLINE_MS)
+    if (hung) void queryClient.cancelQueries({ queryKey, exact: true })
+    void queryClient.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false })
+    // `keyId` stands for `queryKey`, as in the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, keyId])
   useEffect(() => {
     if (userRetry === 0) return undefined
     const timer = setTimeout(() => setUserRetry(0), RECHECK_DEADLINE_MS)
@@ -393,8 +427,7 @@ export function useReadConfirmation<TData = unknown>(
   }, [userRetry])
 
   const recheckWithheld = failedSince || overdue
-  const recheckFailed = failedSince && userRetry === 0
-  const recheckFailure = recheckFailed ? lastFailedTicket : 0
+  const recheckFailed = recheckWithheld && userRetry === 0
   const recheckVerified = pending !== null && !unverified ? pending.ticket : 0
   // While withheld, a read must beat the recheck, not just the baseline.
   const rechecking = recheckWithheld && pending !== null
@@ -471,8 +504,8 @@ export function useReadConfirmation<TData = unknown>(
     recheck,
     recheckWithheld,
     recheckFailed,
-    recheckFailure,
     recheckVerified,
     retryRead,
+    replaceHungRead,
   }
 }

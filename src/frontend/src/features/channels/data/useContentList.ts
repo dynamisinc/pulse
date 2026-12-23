@@ -24,9 +24,9 @@
  *                       another outlet on an outlet-filtered list.
  *     resync            a reconnect after a gap asks for a recheck and
  *                       revalidates. The rows stay while that read runs; if it
- *                       FAILS they are withheld (`error`; `loading` during the
- *                       reader's `refetch`), and after `RECHECK_DEADLINE_MS` with
- *                       no answer they are withheld as `loading`, because a story
+ *                       FAILS, or has not answered in `RECHECK_DEADLINE_MS`, they
+ *                       are withheld (`error`; `loading` during the reader's
+ *                       `refetch`, which cancels a hung read), because a story
  *                       retracted during the gap may still be cached. The local
  *                       retraction memory is dropped (server truth wins) only
  *                       once a read begun after the reconnect has succeeded.

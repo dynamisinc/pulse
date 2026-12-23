@@ -29,9 +29,9 @@
  *     went live under a cached 404): refetched, and the local retraction is
  *     forgotten.
  *   - a reconnect after a gap (`onResync`): the item is refetched. The published
- *     article stays while that read runs; if it FAILS it is withheld (`error`;
- *     `loading` during the reader's `refetch`), and after `RECHECK_DEADLINE_MS`
- *     with no answer it is withheld as `loading`, because it may have been
+ *     article stays while that read runs; if it FAILS, or has not answered in
+ *     `RECHECK_DEADLINE_MS`, it is withheld (`error`; `loading` during the
+ *     reader's `refetch`, which cancels a hung read), because it may have been
  *     retracted during the gap. The local retraction is dropped (server truth
  *     wins) only once a read begun after the reconnect has succeeded.
  *   - frames are bound to the exercise (a frame received before a switch is
