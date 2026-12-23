@@ -25,6 +25,11 @@ this story completes the loop: the world-reaction event (PRS-022) for E8, an eva
     (`target.entityId` → the release → `payload.org`). See Follow-ups.
 - [x] **Capture disclosure (NFR-007).** Given the composer, then `GET /api/press/disclosure` (or the org DTO) serves the standing disclosure text ("Your drafting activity, including drafts and edit timing, is recorded for the exercise evaluation") for story 07's header; it is exercise-configurable text with a default.
 - [x] **Session-level labelling.** Reader-side view metrics for releases are labelled session-level, not person-level, in the read model (NWS-030/EVL-012 convention).
+  - *Note (cold review S-3, then W-A):* `views.sessionViews` counts reader sessions acting as themselves (participant actors)
+    only. Shared read-only observers (COR-015, often the largest reach cohort) are counted apart in `views.observerSessionViews`:
+    `article_view` rows the ingest stored as `actor.kind: system` with a non-empty `actor.sessionId` and
+    `payload.sessionLevel: true`, counted per row as `sessionViews` is. Staff, engine and persona rows count in neither. Both
+    fields are on the staff evaluation DTO only.
 - [x] **Isolation and role (XC-001).** The route is staff-only and exercise-scoped; participants get 403/404; cross-exercise ids 404.
 - [x] **Cross-post outcome on both paths (added 12/22, PO).** Given a release publishes with a cross-post asked for, either now or when its embargo comes due (F05 runner, nobody watching), then the server records the paired post's outcome (`posted` / `skipped` / `failed`, with the funnel's staff-only reason) and the evaluation read model shows it the same way on both paths: an embargoed release whose paired post fails reads exactly like publish-now's `pairedPost.status: failed`. Nothing reaches a participant DTO.
 - [x] **Refused runner publishes (added 12/22, PO).** Given the embargo comes due and the runner's publish is refused (the release goes back to draft; no `press_*` event), then the read model reads the funnel's `content_schedule_failed` and shows it as an embargo outcome, `refused`, with the staff-only reason; the completeness guard includes it as the funnel's event.
@@ -98,15 +103,20 @@ Real `Program` + real SQL (`[RequiresDockerFact]`), `PressEvaluationEndpointsSql
   `ARefusedEntry_KeepsItsDueTime_WhenTheAuthorReEmbargoesAfterTheRefusal`, `RefusedDueTime_ReadsTheFunnelsPrefix_AndIsNullOtherwise` (AC-11, W-3/W-4)
 - `NoPairedPersona_PublishNow_IsRecordedAsSkipped_WithTheResponsesOwnReason`, `NoPairedPersona_OnEmbargo_IsRecordedAsSkipped_TheSameWay` (AC-10, W-4)
 - `TheObserver_RecordsNothing_AndSavesNothing_WhenTheUnitOfWorkHasPendingChanges` (AC-10, W-4)
-- `EachHook_RunsInItsOwnScope_PinnedToTheReleasesExercise_NeverThePublishsDbContext` (AC-1, S-1)
+- `EachHook_RunsInItsOwnScope_PinnedToTheReleasesExerciseAndOrganization_NeverThePublishsDbContext` (AC-1, AC-9, S-1, W-B)
+- `AHookWhoseConstructorThrows_IsSkippedAlone_TheOthersStillRunInTheirPinnedScopes` (AC-1, S-a)
 - `ASoftDeletedRelease_StaysInTheReadModel_FlaggedDeleted_AndOnlyInItsOwnExercise` (AC-2, AC-9, S-2)
-- `OnlyParticipantActorViews_AreCounted` (AC-8, S-3)
+- `ReaderViews_AndObserverViews_AreCountedApart_StaffEngineAndPersonaRowsInNeither` (AC-8, AC-9, S-3, W-A)
 
 `PressEvaluationRouteFilterTests.EveryEvaluationRoute_IsGatedByThePressEvaluatorRoleFilter` (AC-9, W-4: the real
 `MapPressEvaluation()` routes run in memory; 401 / 403 / 403 / handler)
 
 `TelemetryEnvelopeAuthorityTests.ALookalikeEventType_IsRefusedWith400_ByTheAsciiGrammar_BeforeTheSetCheck`,
 `EveryShapeOfClientEventType_FitsTheGrammar` (C-1)
+
+`TelemetryEventTypeGrammarContractTests.EveryEventTypeInEveryFrontendWireContract_FitsTheGrammar`,
+`EveryKnownTelemetryEventType_InSchemaTs_FitsTheGrammar`, `EveryServerOwnedEventType_FitsTheGrammar` (C-1, S-b: reads every
+`features/*/contract/*.json` and `KNOWN_TELEMETRY_EVENT_TYPES` from source, so a client type that breaks the grammar fails CI)
 
 `ReleaseCrossPostAndRefusalTests` (added 12/22; real funnel, real `AddPress()`, one real `ContentScheduleRunner` tick)
 - `PublishNow_AFailedPairedPost_IsRecordedAsFailed_WithTheResponsesOwnReason` (AC-10)
@@ -151,8 +161,13 @@ indexed read stays (a funnel contract change otherwise); it is limited to channe
 (below). Any release-kind publish raises, including a controller publishing as the org (PRS-020). Hooks run inline on the
 publish request or the runner tick after commit. `IReleaseReactionHook` tells hooks to enqueue and return, and each hook runs
 under a 5 s timeout (its token is cancelled, the observer stops waiting, and the timeout is logged), so a hung hook cannot
-stall a publish or a tick. Each hook is resolved in its own DI scope, pinned to the release's exercise (cold review S-1), so
-it never shares the publish's `PulseDbContext`; an abandoned hook keeps its own scope until it finishes. A hook that blocks
+stall a publish or a tick. Each hook is resolved in its own DI scope, pinned to the release's exercise (cold review S-1) and
+to that exercise's organization, read once from its row through the shared `ExerciseFactsReader` by the server-resolved scope
+(W-B, the same pinning as `ContentScheduleRunner.CreateExerciseScope`), so it never shares the publish's `PulseDbContext`; an
+abandoned hook keeps its own scope until it finishes. The hooks are counted from their registrations
+(`ReleaseReactionHookRegistrations`, a singleton view of the service collection), so no unpinned scope is ever built (S-a).
+When the container cannot build the set because one hook's constructor throws, each other hook is built alone from its
+registration in its pinned scope, so only the throwing hook is skipped (logged as a hook failure). A hook that blocks
 the thread synchronously before returning its task cannot be abandoned, so the seam forbids it.
 
 **Server-owned telemetry (Gate 1 W-1, shared platform file).** `POST /api/telemetry` refuses every server-owned event type
@@ -189,9 +204,10 @@ the first attach its own `edit`, FU-9). The cross-post decision is `{ requested 
 publish), posted (paired post exists) }`. Attribution lists each acting human (with the exercise account's display name when
 there is one) and their actions (`drafted / edited / embargoed / approval / published / revised / restored`; a restore is
 the funnel's `content_published` with `action: restore` and is never counted as a publish, cold review W-2). Views are
-`article_view` counts from participant actors only (cold review S-3: staff previews, system and engine rows do not count,
-and neither do shared read-only observers, whose views the ingest stores as `system` per COR-015), labelled
-`level: "session"` with a standing label. `joinKeys` is `{ releaseId, orgPersonaId, publishedScenarioTime,
+`article_view` counts in two fields, labelled `level: "session"` with a standing label: `sessionViews` from participant
+actors only (cold review S-3: staff previews, system, engine and persona rows do not count), and `observerSessionViews` from
+shared read-only observers (W-A: the ingest stores their views as `system` with the session stamped and
+`payload.sessionLevel: true`, per COR-015; the flag is read from the payload in memory). `joinKeys` is `{ releaseId, orgPersonaId, publishedScenarioTime,
 approvalLatencySec, injectId }`, where `injectId` is `ContentItem.InjectId` (null when no inject drove the release) and `approvalLatencySec` is the last `approved` entry's latency. No EVL metric is computed.
 
 **The audit seam (`IReleaseAuditReader`, in `Features/Press/Evaluation/`).** The read model reads the embargo and approval
@@ -205,7 +221,8 @@ store (actor, both clocks, `scheduledScenarioTime`, `approversNotified`). It ret
 `posted` when the item now carries a `PairedPostId`; otherwise, when the publish asked for one, `skipped` when
 no `IPairedSocialPoster` is registered or the outlet has no paired persona in the exercise (the poster's documented null
 case), else `failed`. "Asked for one" is what the funnel resolved (call options, or the persisted ones the runner replays),
-noted per scope by `ReleaseKindDescriptor.PublishTelemetryPayload` into `ReleaseCrossPostRequests` for every release publish,
+noted per scope by `ReleaseKindDescriptor.PublishTelemetryPayload` into `ReleaseCrossPostRequests` (in `Press.Contracts`, so
+`Press.Kind` does not depend on `Press.Evaluation`, S-c) for every release publish,
 participant or staff (cold review W-1), with `press_release.payload.crossPost` as the fallback. The reasons are the funnel's own warning constants, so they match story 05's `pairedPost.message` word
 for word. It writes one new PC-5 server event, `press_crosspost_outcome` (`payload { outcome, reason?, pairedPostId?,
 orgPersonaId }`, actor = the publishing human with the org handle, scenario time = the publish instant), before the hooks
@@ -256,6 +273,10 @@ user id and a non-staff session kind.
 - **Optional F04 change (needs Tom's sign-off): carry the side-effect warnings on `PublishSideEffectsOutcome`.** The observer
   would then read the funnel's actual cross-post result instead of re-checking the poster's documented null case, which
   also closes the id-recording-save edge above.
+- **F04 change (needs Tom's sign-off): a structured `scheduledScenarioTime` on `content_schedule_failed` (cold review S-d).**
+  A refused entry's due time is parsed today from the funnel's reason text (`RefusedDueTime`, the `Scheduled publish for
+  <instant> was refused: ` prefix), and is null when the text changes shape. Carrying the due instant as a payload field
+  would remove the parse. It is a funnel change (`Features/Channels/Content/Publish/**`), so it waits for Tom.
 - **Story 06 / orchestrator: wire the `PressReleaseEvent`-backed `IReleaseAuditReader`.** Register it before `AddPress()` (or
   `services.Replace(...)`), returning embargo set/cancel and approval requested/approved/returned entries (latency, approver,
   note length) with `ApprovalsAvailable = true`. No read-model change is needed. Then un-skip the three approval cases in
