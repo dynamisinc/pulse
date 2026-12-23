@@ -31,7 +31,7 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 
 ## Implementation notes (build, 12/22)
 
-**Where it lives.** `features/press/composer/revise/**`. Shared edits are additive: `ReleaseComposer` (`mode="revise"`), `ReleaseSheet` (`datelineLocked`), `routeTable.ts`, `routes.tsx`, `release/ReleaseContainer.tsx`, `wire/ReleaseRow.tsx`, and the mocks (`pressMock.ts`, `pressPublicMock.ts`, new `revisedPublic.ts`). The story 08 publish panel is unchanged.
+**Where it lives.** `features/press/composer/revise/**`. Shared edits are additive: `ReleaseComposer` (`mode="revise"`), `ReleaseSheet` (`datelineLocked`), `routeTable.ts`, `routes.tsx`, `release/ReleaseContainer.tsx`, `wire/ReleaseRow.tsx`, and the mocks (`pressMock.ts`, `pressPublicMock.ts`, new `revisedPublic.ts`). The story 08 publish panel changes only for EndEx (see below).
 
 **Route.** `/press/compose/{id}/revise`, separate from the draft sheet so that publishing never turns the open sheet into revise mode.
 
@@ -51,7 +51,7 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 
 ## Gate 1 fold (12/22)
 
-- **After EndEx** (`useCanWrite`): no "Update this release", "New release", scheduled-row or preview "Open the release sheet", or desk returned row. Opening a revise or compose address says the exercise has ended. A sheet already open keeps its text (read-only, selectable), shows and announces "The exercise has ended. This can't be sent now.", disables sending and writes no autosave. A revise send that raced EndEx shows the shell's ended wording. A publish send that raced it shows story 08's own refusal line under the notice (that panel is unchanged).
+- **After EndEx** (`useCanWrite`): no "Update this release", "New release", scheduled-row or preview "Open the release sheet", or desk returned row. Opening a revise or compose address says the exercise has ended. A sheet already open keeps its text (read-only, selectable), shows and announces "The exercise has ended. This can't be sent now.", disables sending and writes no autosave. A revise send that raced EndEx shows the shell's ended wording. A publish send that raced it says the exercise has ended too, and a publish confirm open at EndEx sends nothing.
 - A 409 at the same version on a still-published release is worded as a hold, not as a colleague's edit.
 - The confirm's "Updated" time follows the scenario clock while the dialog is open. "Release updated" is announced once per arrival. A failed background re-read keeps the open sheet.
 
