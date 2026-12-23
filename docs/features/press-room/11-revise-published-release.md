@@ -55,6 +55,16 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 - A 409 at the same version on a still-published release is worded as a hold, not as a colleague's edit.
 - The confirm's "Updated" time follows the scenario clock while the dialog is open. "Release updated" is announced once per arrival. A failed background re-read keeps the open sheet.
 
+## Cold review fold (12/22, after story 10 `b790a3d4`)
+
+- A conflict's two lists are both measured from the version the author started from; images and
+  descriptions are listed too.
+- EndEx: the leave prompt speaks of unsaved changes; a publish, schedule or unschedule confirm that
+  was already open sends nothing; focus moves to the ended notice; a raced 403 says the exercise has
+  ended. The notice is spoken by the composer's one activity region.
+- A 408 re-reads the release; a note alone holds in-app navigation; a conflict says only "Nothing has
+  been overwritten."; the desk speaks its arrivals on the revise page too.
+
 ## Follow-ups
 - The update link is offered for any published release on a newsroom the person releases for. A release with no author view (for example one filed from the console) opens the not-found state.
 - Mock: the Harbor Point public release has no author copy, so updating it on the mock shows the not-found state.
