@@ -3,7 +3,7 @@
 <#
 .SYNOPSIS
     Pulls Azure Monitor metrics for the load-test window (post-demo-feedback/01, #547) into one CSV: the App Service
-    plan's CPU and memory, the web app's HTTP 5xx, requests, connections and response time, and the SQL database's
+    plan's CPU and memory, the web app's HTTP 5xx, requests and response time, and the SQL database's
     CPU, workers and data IO.
 
 .DESCRIPTION
@@ -69,7 +69,6 @@ function Get-MetricPlan {
         [pscustomobject]@{ Resource = $AppServicePlan; Id = $plan; Metric = 'MemoryPercentage' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'Http5xx' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'Requests' }
-        [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'AppConnections' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'HttpResponseTime' }
         [pscustomobject]@{ Resource = $WebAppName; Id = $site; Metric = 'MemoryWorkingSet' }
         [pscustomobject]@{ Resource = $SqlDatabase; Id = $sql; Metric = 'cpu_percent' }

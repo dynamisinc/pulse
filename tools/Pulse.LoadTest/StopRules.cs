@@ -124,4 +124,6 @@ internal static class Metrics
     public const string Noise = "noise";
     public const string InjectFire = "inject-fire";
     public const string Refresh = "refresh";
+    public const string EngineQueue = "engine-queue";
+    public const string EngineApprove = "engine-approve";
 }
