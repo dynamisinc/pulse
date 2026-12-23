@@ -12,9 +12,9 @@
  *    tab or Press label. Participants were already kept out of a switched-off channel by the
  *    server and the participant router.
  *  - Weather: offered (its stories have landed), so it is not listed below.
- *  - Scheduled publish: offered since the scheduled-publish runner (#701 / PR #817) merged, so it
- *    has no switch below that hides it. An item publishes when a live exercise's scenario clock
- *    reaches its scheduled time.
+ *  - Scheduled publish: offered (its switch below is on) since the scheduled-publish runner
+ *    (#701 / PR #817) merged. An item publishes when a live exercise's scenario clock reaches its
+ *    scheduled time.
  *
  * Callers ask through the two functions, never the constants, so a later server-driven flag
  * system can replace the inside of this file without touching a page. Tests that need a switch in
