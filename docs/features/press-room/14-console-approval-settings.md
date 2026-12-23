@@ -38,6 +38,7 @@ Linked tests (`src/frontend/src/features/controller/pressSettings/PressApprovalP
 - **Mid-exercise** means the exercise is live or paused (or the status is unknown). The confirm appears when approval starts OR stops being required, for the exercise or a single org. Stopping closes that org's open requests (story 06), and the confirm counts them.
 - **The confirm reads the exercise state and the counts at save time** (`useFreshExerciseState`: `GET /staff/exercise-lifecycle`; the scope status in mock mode), so a StartEx by another controller is not missed. A failed or mismatched read counts as mid-exercise.
 - Orgs added or removed since the page loaded are merged in, keeping unsaved edits.
+- **Bounded requests.** Both settings calls time out at 10 s (`REQUEST_TIMEOUT_MS`), and the confirm waits at most 8 s for fresh counts. An edited org that leaves the list is kept and can still be saved. An older read never replaces a newer cached version.
 - **A default approver is required whenever the gate is on** (story 06's 400).
 - **Self-approval** follows story 06: it applies only when the author is the sole approver, and the help line says so.
 
