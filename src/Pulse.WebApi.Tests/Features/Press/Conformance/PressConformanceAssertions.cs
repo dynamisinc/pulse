@@ -46,6 +46,9 @@ internal static class PressConformanceAssertions
         "approval", "approver", "approverId", "approverHumanId", "approvedBy", "decidedBy", "routing", "approvalSettings",
     };
 
+    /// <summary>The <c>ContentMediaDto.kind</c> values whose signed <c>url</c>/<c>posterUrl</c> may be absolute.</summary>
+    private static readonly IReadOnlySet<string> MediaKinds = new HashSet<string>(StringComparer.Ordinal) { "image", "video", "document" };
+
     /// <summary>Sends <paramref name="route"/> for <paramref name="probe"/> on <paramref name="client"/>.</summary>
     /// <param name="client">The caller's client.</param>
     /// <param name="route">The registered route.</param>
@@ -98,7 +101,7 @@ internal static class PressConformanceAssertions
     /// Scans serialized JSON and returns every XC-002 violation, as <c>"$.path: reason"</c> lines: a key in
     /// <paramref name="forbiddenKeys"/> at any depth (bar the <paramref name="allowedPathSuffixes"/>), a string value that is
     /// a wall-clock instant (within three days of the real clock; every scenario time in these suites is years away), and an
-    /// absolute URL anywhere but a signed media <c>url</c>/<c>posterUrl</c> (a <c>ContentMediaDto</c> carries <c>kind</c>).
+    /// absolute URL anywhere but a signed media <c>url</c>/<c>posterUrl</c> (a <c>ContentMediaDto</c> of kind image, video or document).
     /// </summary>
     /// <param name="json">The serialized response.</param>
     /// <param name="forbiddenKeys">The keys that must not appear.</param>
@@ -126,7 +129,12 @@ internal static class PressConformanceAssertions
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
-                var isMedia = element.TryGetProperty("kind", out _) && element.TryGetProperty("url", out _);
+                // A ContentMediaDto: a media kind and a url. Only these kinds' signed URLs are exempt (Gate-1 S-003), so an
+                // object that merely has "kind" (a revision, a content item) never launders an absolute URL.
+                var isMedia = element.TryGetProperty("kind", out var kind)
+                    && kind.ValueKind == JsonValueKind.String
+                    && MediaKinds.Contains(kind.GetString()!)
+                    && element.TryGetProperty("url", out _);
                 foreach (var property in element.EnumerateObject())
                 {
                     var childPath = $"{path}.{property.Name}";

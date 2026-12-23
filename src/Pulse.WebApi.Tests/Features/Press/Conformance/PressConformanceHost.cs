@@ -49,6 +49,8 @@ internal sealed class PressConformanceHost : WebApplicationFactory<Program>
     private readonly InMemoryDatabaseRoot _databaseRoot = new();
     private readonly string _databaseName = $"press-conformance-{Guid.NewGuid():N}";
     private readonly string? _sqlConnectionString;
+    private readonly IReadOnlyDictionary<string, string?>? _extraSettings;
+    private readonly Action<IServiceCollection>? _configureServices;
     private readonly IReadOnlyDictionary<string, string?> _settings;
 
     /// <summary>Creates the host.</summary>
@@ -58,9 +60,15 @@ internal sealed class PressConformanceHost : WebApplicationFactory<Program>
     /// tests belong in the <c>MsSqlCollection</c>; the in-memory mode never touches it (it runs in parallel with them).
     /// </param>
     /// <param name="settings">Extra configuration (e.g. a smaller upload cap).</param>
-    public PressConformanceHost(string? sqlConnectionString = null, IReadOnlyDictionary<string, string?>? settings = null)
+    /// <param name="configureServices">Test-service overrides applied last (e.g. a grant-everything org resolver).</param>
+    public PressConformanceHost(
+        string? sqlConnectionString = null,
+        IReadOnlyDictionary<string, string?>? settings = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         _sqlConnectionString = sqlConnectionString;
+        _extraSettings = settings;
+        _configureServices = configureServices;
         if (sqlConnectionString is not null)
         {
             Environment.SetEnvironmentVariable(ConnectionStringEnvVar, sqlConnectionString);
@@ -84,6 +92,15 @@ internal sealed class PressConformanceHost : WebApplicationFactory<Program>
 
         _settings = merged;
     }
+
+    /// <summary>
+    /// A second host on the SAME provider (the same SQL database, or a fresh in-memory one) with
+    /// <paramref name="configureServices"/> applied — e.g. to take a seam out of the way of the check under test.
+    /// </summary>
+    /// <param name="configureServices">The overrides.</param>
+    /// <returns>The new host; the caller disposes it.</returns>
+    public PressConformanceHost Sibling(Action<IServiceCollection> configureServices) =>
+        new(_sqlConnectionString, _extraSettings, configureServices);
 
     /// <summary>Whether this host runs the real SQL Server provider (else in-memory).</summary>
     public bool IsSql => _sqlConnectionString is not null;
@@ -131,6 +148,7 @@ internal sealed class PressConformanceHost : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IHostedService>();
+            _configureServices?.Invoke(services);
             if (IsSql)
             {
                 return;

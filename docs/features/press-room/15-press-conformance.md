@@ -1,6 +1,6 @@
 # Story: Press conformance and the compose-to-publish bench
 
-**Feature:** Press Room  ·  **Epic:** E5  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** Not Started
+**Feature:** Press Room  ·  **Epic:** E5  ·  **Phase:** 3 — December release (Tom, 10/21)  ·  **Status:** In Progress
 **Requirements:** XC-001, XC-002, XC-004, NFR-001 (+ PDF-12 #680), NFR-004, NFR-008, D4-001 (<60s bench)  ·  **Design decisions:** D4-001, D4-002, D4-003  ·  **Issue:** #751
 **Stack:** testing  ·  **World:** both  ·  **Wave:** 6  ·  **Effort:** M
 
@@ -48,7 +48,7 @@ This story is the tests. Backend safety suites (12/23), all under `src/Pulse.Web
 - `PressLeakConformanceTests.TheScanner_CatchesEachClassOfLeak` (AC-3)
 - `PressHostileContentConformanceTests.EveryCorpusPdf_ThroughThePressUploadRoute_GetsTheScannersVerdict_AndARefusalStoresNothing` (AC-4, 32 corpus files)
 - `PressHostileContentConformanceTests.ADisguisedNonPdf_IsRefused415_AndStoresNothing` (AC-4)
-- `PressHostileContentConformanceTests.AHostilePaste_IsStrippedOnCreateAutosaveAndRevise_InTheRowTheAuthorViewAndTheReleasePage` (AC-4, 8 paste payloads)
+- `PressHostileContentConformanceTests.AHostilePaste_IsStrippedOnCreateAutosaveAndRevise_InTheRowTheAuthorViewAndTheReleasePage` (AC-4, 9 paste payloads incl. an entity-encoded one; also scans the wire, the newsroom, the link card and the author list)
 - `PressHostileContentConformanceTests.TheAttachmentDownloadRoute_ServesTheReleasePdfAsAnAttachment_WithAPinnedPdfType` (AC-4)
 - `PressHostileContentConformanceTests.ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment` (AC-4, **Skipped: defect D-15-1**)
 - `PressPortalRowInvariantTests.EveryPortalRowSource_ListsOnlyLivePublishedReleases_WithANonEmptyDekAndThePublishingOrgAsOutlet` (AC-10)
@@ -70,13 +70,16 @@ F20 can lift to `Channels/Conformance/**` unchanged:
 - `PressConformanceAssertions` holds the probe sender, the bare-404 check and the JSON leak scanner.
 - `PressConformanceWorld` seeds an exercise with two orgs and makes a fresh session for each caller. It is press-specific.
 
-**The guard.** `PressRouteRegistryGuardTests` lists every mapped `/api/press/*` endpoint from the real host. It fails when
+**The guard.** `PressRouteRegistryGuardTests` lists every mapped `/api/press/*` and `/api/channels/press/*` endpoint
+from the real host. It fails when
 a mapped route is missing from the registry, and when a registry entry is no longer mapped. Adding a route means adding one
 line to `PressRouteRegistry.Routes`. The lines for the routes on open branches are already there, commented out. Uncomment
 each one when its branch merges:
 
 ```csharp
-// Story 06 (#1001)
+// Story 06 (#1001). An Approver route's Release probe must address a release that is actually PENDING APPROVAL
+// (approval on, the release submitted): extend the probe factories when uncommenting, or an allowed approver's
+// 404/409 proves nothing.
 new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
 new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release),
 new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Confirm(p)),
@@ -97,21 +100,36 @@ new("GET", "/api/press/disclosure", PressRouteAudience.Author, PressRouteTarget.
 The audiences and methods come from those branches' heads. Check each line against the route as it actually merges. For
 example, if the evaluator is meant to be refused on `GET /api/press/settings`, use `StaffController` instead.
 
-**Approver audience.** The authorization suite asserts only the refusals that hold whatever the routing settings are. Who
-may approve is story 06's own suite.
+**Approver audience.** The authorization suite asserts only the refusals that hold whatever the routing settings are.
+Every other caller is `Expect.Unchecked` (only a 5xx fails): who may approve is story 06's own suite.
+
+**The link card.** `GET /api/link-previews` is channel-agnostic and F06 owns it. The registry carries it once, as
+`PressRouteTarget.LinkCard`, for its press `path=/press/{outlet}/{slug}` probe only: the isolation, disabled-channel,
+authorization and leak suites then cover the press card. An org-scope session gets its unresolved-scope 401 (the route
+is not behind the channel gate).
+
+**Isolation, second pass (Gate-1 CR-001).** On the author routes the org grant also answers 404 for another exercise's
+release, because B's PIO holds no grant for A's org. So the first pass alone could not prove the exercise scope closed the
+door: a mutation that dropped both the global filter and the `ExerciseId` check in
+`ReleaseAuthorService.ResolveReleaseAsync` left it green. The isolation body now re-probes every author release route on
+a sibling host (same provider) whose `IReleaseOrgResolver` grants every org (`GrantAllReleaseOrgResolver`). Each must
+be the bare 404, identical to an unknown id. Mutation-checked 12/23: with that mutation, `GET /api/press/releases/{id}` and
+`POST …/revise` answer 500 and the test fails; on clean code it passes. The SQL variant runs the same pass.
 
 **Interpretations.**
 
 - **"The press list endpoint" (AC-10).** The author list `GET /api/press/releases` is the author's own workspace. It lists
   their org's drafts and embargoes by design (story 04), so it is not a portal-row source. The R-P1 "never listed" check
-  runs on the wire, each newsroom (`?outlet=`) and the featured list. On the author list, it checks only that another
+  runs on the wire, each newsroom (`?outlet=`) and the featured list. The featured list is fed by the real staff lever
+  (`POST /api/content-items/{id}/feature`): two featured releases lead it by rank, and retracting one drops it. The citizen
+  and media sessions play real `human` personas (`citizen` and `news-outlet`). On the author list, it checks only that another
   org's PIO sees none of this org's work.
 - **`crossPost` (AC-3).** It is forbidden in all participant JSON. In author JSON it is allowed only at
   `payload.crossPost`: the frozen PC-2 author payload carries the composer's own cross-post state. Any other `crossPost`
   key fails the test. `payload.inputPath` is also PC-2 author-only. `returnNote` is the one approval field authors may
   see. The `approvalId` and `approversNotified` fields of the story 05 action result are frozen PC-3 author contract.
-- **Absolute URLs (AC-3).** The only absolute URLs allowed are a signed media `url`/`posterUrl` (a SAS URL is absolute by
-  nature) and the RFC 9110 `type` URI ASP.NET Core writes on a ProblemDetails.
+- **Absolute URLs (AC-3).** The only absolute URLs allowed are a signed media `url`/`posterUrl` on an object whose `kind`
+  is `image`, `video` or `document` (a SAS URL is absolute by nature) and the RFC 9110 `type` URI ASP.NET Core writes on a ProblemDetails.
 - **Staff routes and a disabled channel (AC-1).** Assigned staff pass the channel gate by design, so the disabled-press
   404 is asserted on the participant-facing audiences only.
 - **"PIO without org grant" (AC-2).** This is a `pio` enrollment bound to no org persona. A participant enrollment cannot
@@ -127,7 +145,9 @@ may approve is story 06's own suite.
 `GET /api/media/documents/{id}` doesn't help either: it serves only the uploader or staff (`DocumentReadService`). The test
 `ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment` is Skipped and names this
 defect. The download route itself is proven safe (attachment, pinned `application/pdf`, `nosniff`, `CSP: sandbox`, a
-`.pdf` download name) through the uploader's read path.
+`.pdf` download name) through the uploader's read path. **Fix in progress** on branch `claude/press-fix-release-pdf`
+(PR to follow); no separate issue. **Story 09's attachment AC is affected**: its "a participant opens the PDF" path is
+not met on the real backend until that fix merges. Unskip the test with the fix.
 
 **SQL coverage.** `PressConformanceSqlTests` re-runs the isolation, authorization, leak and portal-row bodies on the real
 SQL provider: Testcontainers in CI, and LocalDB locally via `PULSE_TEST_SQL_CONNECTION`.

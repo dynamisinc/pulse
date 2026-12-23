@@ -46,6 +46,12 @@ public sealed class PressAuthorizationConformanceTests
 
         /// <summary>The bare 404 an unknown id gets (an existing release the caller may not see).</summary>
         NotFound,
+
+        /// <summary>
+        /// Not asserted here: the outcome depends on state this suite does not set up (e.g. story 06's approval routing for
+        /// a would-be approver). Only a 5xx fails it. The owning story's suite asserts the allowed case.
+        /// </summary>
+        Unchecked,
     }
 
     [Fact]
@@ -71,7 +77,7 @@ public sealed class PressAuthorizationConformanceTests
                 // A fresh draft per probe (by a fresh author session, so no rate bucket fills): a DELETE or publish by one
                 // caller never changes what the next caller sees.
                 PressProbe probe;
-                if (route.Target == PressRouteTarget.Permalink)
+                if (route.IsBySlug)
                 {
                     probe = new PressProbe(published.Id, published.Version, world.Org, outletSlug, contentSlug);
                 }
@@ -265,16 +271,21 @@ public sealed class PressAuthorizationConformanceTests
                 _ => throw new ArgumentOutOfRangeException(nameof(caller), caller, null),
             },
 
-            // The wire and the release page are public to every session on the exercise (D4-008). An org-scope session has
-            // no exercise scope, so the channel gate's bare 404 answers it (OrgScopeRouteSweepTests' ChannelGatedRoutes).
-            PressRouteAudience.PublicRead => caller == PressCaller.OrgAdmin ? Expect.NotFound : Expect.Allowed,
+            // The wire, the release page and the link card are public to every session on the exercise (D4-008). An
+            // org-scope session has no exercise scope: the channel gate's bare 404 answers the content routes
+            // (OrgScopeRouteSweepTests' ChannelGatedRoutes); the ungated link-card route answers its unresolved scope 401.
+            PressRouteAudience.PublicRead => caller != PressCaller.OrgAdmin
+                ? Expect.Allowed
+                : route.Target == PressRouteTarget.LinkCard ? Expect.Unauthorized : Expect.NotFound,
 
             PressRouteAudience.Approver => caller switch
             {
                 PressCaller.Citizen or PressCaller.Media or PressCaller.ReadOnly or PressCaller.Evaluator or PressCaller.Planner
                     => Expect.Refused,
                 PressCaller.OrgAdmin => Expect.Refused,
-                _ => Expect.Allowed,
+
+                // A PIO (granted or not, this org or another) and a controller may or may not be the routed approver.
+                _ => Expect.Unchecked,
             },
 
             PressRouteAudience.StaffController => caller == PressCaller.Controller ? Expect.Allowed : Expect.Refused,
@@ -294,6 +305,7 @@ public sealed class PressAuthorizationConformanceTests
         Expect.Forbidden => response.StatusCode == HttpStatusCode.Forbidden,
         Expect.Refused => response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
         Expect.NotFound => response.StatusCode == HttpStatusCode.NotFound && body.Length == 0,
+        Expect.Unchecked => (int)response.StatusCode < 500,
         _ => false,
     };
 

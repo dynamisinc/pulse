@@ -11,8 +11,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
-/// Press-room story 15 (#751): the guard that keeps the standing suites complete. Every mapped <c>/api/press/*</c>
-/// endpoint of the REAL host must be in <see cref="PressRouteRegistry"/> (so the isolation, authorization and leak suites
+/// Press-room story 15 (#751): the guard that keeps the standing suites complete. Every mapped <c>/api/press/*</c> and
+/// <c>/api/channels/press/*</c> endpoint of the REAL host must be in <see cref="PressRouteRegistry"/> (so the isolation, authorization and leak suites
 /// iterate it), every registry entry must still be mapped, and no press route may accept an exercise id in its path,
 /// query or body (COR-001: the scope is the session's alone). No database is touched.
 /// </summary>
@@ -26,10 +26,10 @@ public sealed class PressRouteRegistryGuardTests
         var registered = PressRouteRegistry.Routes.Select(r => r.Key).ToList();
 
         registered.Should().OnlyHaveUniqueItems("one line per route");
-        mapped.Where(key => Path(key).StartsWith(PressRouteRegistry.Prefix, StringComparison.Ordinal))
+        mapped.Where(key => PressRouteRegistry.Prefixes.Any(prefix => (Path(key) + "/").StartsWith(prefix, StringComparison.Ordinal)))
             .Where(key => !registered.Contains(key))
             .Should().BeEmpty(
-                "every /api/press/* route must be registered in PressRouteRegistry.Routes (one line) so the isolation, "
+                "every /api/press/* and /api/channels/press/* route must be registered in PressRouteRegistry.Routes (one line) so the isolation, "
                 + "authorization and leak suites cover it");
         registered.Where(key => !mapped.Contains(key)).Should().BeEmpty("a registry line for a route that is not mapped is stale");
     }
@@ -50,7 +50,7 @@ public sealed class PressRouteRegistryGuardTests
 
             var handler = endpoint.Metadata.GetMetadata<MethodInfo>();
             handler.Should().NotBeNull("{0} is a minimal-API endpoint whose handler can be inspected", name);
-            foreach (var parameter in handler!.GetParameters())
+            foreach (var parameter in handler!.GetParameters().Where(p => !IsService(p)))
             {
                 parameter.Name.Should().NotContainEquivalentOf("exercise", "{0}: no exercise id in a query or route parameter", name);
                 ExerciseMembersOf(parameter.ParameterType, depth: 0).Should().BeEmpty(
@@ -81,6 +81,13 @@ public sealed class PressRouteRegistryGuardTests
             yield return $"{method} /{endpoint.RoutePattern.RawText!.Trim('/')}";
         }
     }
+
+    /// <summary>A DI-resolved handler parameter (an interface, a <c>[FromServices]</c>, the request): not client input.</summary>
+    private static bool IsService(ParameterInfo parameter) =>
+        parameter.ParameterType.IsInterface
+        || parameter.GetCustomAttribute<Microsoft.AspNetCore.Mvc.FromServicesAttribute>() is not null
+        || typeof(HttpContext).IsAssignableFrom(parameter.ParameterType)
+        || parameter.ParameterType == typeof(CancellationToken);
 
     private static string Path(string key) => key[(key.IndexOf(' ', StringComparison.Ordinal) + 1)..];
 

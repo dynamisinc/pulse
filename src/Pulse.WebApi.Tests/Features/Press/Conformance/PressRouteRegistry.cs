@@ -46,6 +46,12 @@ internal enum PressRouteTarget
 
     /// <summary>A multipart PDF upload (story 02's pipeline).</summary>
     Upload,
+
+    /// <summary>
+    /// The in-sim link card of a release, by its public path (<c>?path=/press/{outletSlug}/{contentSlug}</c>): probed like a
+    /// <see cref="Permalink"/>.
+    /// </summary>
+    LinkCard,
 }
 
 /// <summary>
@@ -64,6 +70,9 @@ internal sealed record PressRoute(
     /// <summary>The route key, <c>"METHOD /pattern"</c>, the same shape the RoleMatrix suite uses.</summary>
     public string Key => $"{Method} {Pattern}";
 
+    /// <summary>Whether the route addresses one release by its public slugs (a permalink or its link card).</summary>
+    public bool IsBySlug => Target is PressRouteTarget.Permalink or PressRouteTarget.LinkCard;
+
     /// <summary>Whether the route is participant-facing (the disabled-press 404 applies; staff pass the channel gate by design).</summary>
     public bool IsParticipantFacing => Audience is PressRouteAudience.Author or PressRouteAudience.PublicRead or PressRouteAudience.Approver;
 
@@ -77,6 +86,11 @@ internal sealed record PressRoute(
         path = Regex.Replace(path, @"\{number(:int)?\}", "1");
         path = path.Replace("{outletSlug}", probe.OutletSlug, StringComparison.Ordinal)
             .Replace("{contentSlug}", probe.ContentSlug, StringComparison.Ordinal);
+        if (Target == PressRouteTarget.LinkCard)
+        {
+            return path + "?path=" + Uri.EscapeDataString($"/press/{probe.OutletSlug}/{probe.ContentSlug}");
+        }
+
         return path + (Target == PressRouteTarget.Listing && probe.Query is { } query ? query : string.Empty);
     }
 }
@@ -113,8 +127,8 @@ internal sealed record PressProbe(
 /// </remarks>
 internal static class PressRouteRegistry
 {
-    /// <summary>The prefix the guard test enumerates.</summary>
-    public const string Prefix = "/api/press/";
+    /// <summary>The prefixes the guard test enumerates: every mapped route under one of them must be registered.</summary>
+    public static IReadOnlyList<string> Prefixes { get; } = ["/api/press/", "/api/channels/press/"];
 
     /// <summary>Every registered route.</summary>
     public static IReadOnlyList<PressRoute> Routes { get; } =
@@ -139,8 +153,14 @@ internal static class PressRouteRegistry
         new("GET", "/api/channels/press/content", PressRouteAudience.PublicRead, PressRouteTarget.Listing),
         new("GET", "/api/channels/press/content/{outletSlug}/{contentSlug}", PressRouteAudience.PublicRead, PressRouteTarget.Permalink),
 
+        // ---- The in-sim link card (F06/F18, channel-agnostic route): registered for its press `path=` probe only. F06 owns the
+        // route itself (its news/weather paths are F06's suites); the guard checks it stays mapped. ----
+        new("GET", "/api/link-previews", PressRouteAudience.PublicRead, PressRouteTarget.LinkCard),
+
         // ---- Not merged yet: uncomment each line as its branch lands (the guard test names any that are missing). ----
-        // Story 06 (#1001), approvals and settings:
+        // Story 06 (#1001), approvals and settings. NOTE: an Approver route's Release probe must address a release that is
+        // actually PENDING APPROVAL (the gate on, the release submitted), or an allowed approver's 404/409 proves nothing —
+        // extend the probe factories in PressIsolationConformanceTests / PressAuthorizationConformanceTests when uncommenting.
         // new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
         // new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release),
         // new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Confirm(p)),

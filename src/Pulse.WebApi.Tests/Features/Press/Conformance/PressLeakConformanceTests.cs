@@ -103,15 +103,30 @@ public sealed class PressLeakConformanceTests
         // ---- A citizen's reads of every state. ----
         using var citizen = await world.ClientAsync(PressCaller.Citizen);
         var newsroom = await world.NewsroomSlugAsync(world.Org);
-        participantJson.Add(("wire", await GetAsync(citizen, "/api/channels/press/content?limit=50")));
-        participantJson.Add(("newsroom", await GetAsync(citizen, $"/api/channels/press/content?outlet={newsroom}&limit=50")));
-        foreach (var (state, id) in new[] { ("draft", draft.Id), ("scheduled", scheduled.Id), ("published", published.Id), ("revised", revised.Id), ("retracted", retracted.Id) })
+        // Gate-1 W-004: each read asserts its status, so a scan of an error body can never pass for a scan of the payload.
+        participantJson.Add(("wire", await GetAsync(citizen, "/api/channels/press/content?limit=50", HttpStatusCode.OK)));
+        participantJson.Add(("newsroom", await GetAsync(citizen, $"/api/channels/press/content?outlet={newsroom}&limit=50", HttpStatusCode.OK)));
+        foreach (var (state, id, visible) in new[]
+        {
+            ("draft", draft.Id, false), ("scheduled", scheduled.Id, false), ("published", published.Id, true),
+            ("revised", revised.Id, true), ("retracted", retracted.Id, false),
+        })
         {
             var row = await world.RawRowAsync(id);
             var path = $"/press/{newsroom}/{row.Slug}";
-            participantJson.Add(($"permalink ({state})", await GetAsync(citizen, $"/api/channels/press/content/{newsroom}/{row.Slug}")));
-            participantJson.Add(($"link card ({state})", await GetAsync(citizen, $"/api/link-previews?path={Uri.EscapeDataString(path)}")));
+
+            // A retracted release's permalink answers 200 with the XC-010 tombstone; a draft or scheduled one is the bare 404.
+            var permalinkStatus = visible || state == "retracted" ? HttpStatusCode.OK : HttpStatusCode.NotFound;
+            participantJson.Add(($"permalink ({state})", await GetAsync(citizen, $"/api/channels/press/content/{newsroom}/{row.Slug}", permalinkStatus)));
+
+            // The link card resolves only a live published release (InSimLinkResolver); a tombstone gets no card.
+            participantJson.Add(($"link card ({state})", await GetAsync(
+                citizen, $"/api/link-previews?path={Uri.EscapeDataString(path)}", visible ? HttpStatusCode.OK : HttpStatusCode.NotFound)));
         }
+
+        var tombstone = participantJson.Single(p => p.What == "permalink (retracted)").Json;
+        tombstone.Should().Contain("\"retractedScenarioTime\"", "the retracted permalink is the XC-010 tombstone");
+        tombstone.Should().NotContain("Retracted release", "the tombstone carries no headline or body of the retracted release");
 
         participantJson.Select(p => p.Json).Should().Contain(
             json => json.Contains("\"document\"", StringComparison.Ordinal), "the published release's attachment is in the scanned JSON");
@@ -178,10 +193,19 @@ public sealed class PressLeakConformanceTests
         return json;
     }
 
-    private static async Task<string> GetAsync(HttpClient client, string path)
+    /// <summary>Reads <paramref name="path"/>, asserting the status; a 404 must be the bare one (empty, no content type).</summary>
+    private static async Task<string> GetAsync(HttpClient client, string path, HttpStatusCode expected)
     {
         using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
-        return await response.Content.ReadAsStringAsync();
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(expected, "{0} answers {1}: {2}", path, expected, body);
+        if (expected == HttpStatusCode.NotFound)
+        {
+            body.Should().BeEmpty("{0} is the bare 404, byte-identical to an unknown id", path);
+            response.Content.Headers.ContentType.Should().BeNull("{0} is the bare 404", path);
+        }
+
+        return body;
     }
 
     private static async Task<string> UploadAsync(HttpClient author)

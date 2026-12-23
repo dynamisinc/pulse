@@ -53,6 +53,15 @@ public sealed class PressPortalRowInvariantTests
         var revised = await PressConformanceWorld.PublishAsync(author, await world.CreateDraftAsync(author, world.Write(headline: "Road closures")));
         revised = await world.ReviseAsync(author, revised);
         var retracted = await PressConformanceWorld.PublishAsync(author, await world.CreateDraftAsync(author, world.Write(headline: "Retracted never listed")));
+
+        // Gate-1 S-001: the featured list is fed by the real staff lever. Feature two published releases, see both listed,
+        // then retract one: the retraction drops it from the featured list (checked with the other sources below).
+        using var featuringCitizen = await world.ClientAsync(PressCaller.Citizen);
+        await world.FeatureAsStaffAsync(published.Id, rank: 1);
+        await world.FeatureAsStaffAsync(retracted.Id, rank: 2);
+        // featured=true is the featured block by rank, then every other live release newest first (PRT-004).
+        (await AllPagesAsync(featuringCitizen, "/api/channels/press/content?featured=true")).Select(Id).Take(2)
+            .Should().Equal([published.Id, retracted.Id], "both featured releases lead the featured list, by rank, before the retraction");
         await world.RetractAsStaffAsync(retracted.Id);
         var deleted = await world.CreateDraftAsync(author, world.Write(headline: "Deleted never listed"));
         using (var delete = await author.DeleteAsync(new Uri($"/api/press/releases/{deleted.Id}", UriKind.Relative)))
@@ -90,6 +99,8 @@ public sealed class PressPortalRowInvariantTests
         }
 
         sources[0].Items.Select(Id).Should().BeEquivalentTo(orgOf.Keys, "the wire lists exactly the live published releases");
+        sources[1].Items.Select(Id).Should().BeEquivalentTo(orgOf.Keys, "the featured list is the featured block plus every other live release");
+        sources[1].Items.Select(Id).First().Should().Be(published.Id, "the featured live release still leads; the retracted one is gone (below)");
 
         foreach (var (source, items) in sources)
         {

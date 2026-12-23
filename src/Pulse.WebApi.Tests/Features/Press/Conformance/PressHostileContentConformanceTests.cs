@@ -65,6 +65,11 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
     public static TheoryData<string, string> PasteCorpus() => new()
     {
         {
+            // Gate-1 W-003: entity-encoded markup in the FIRST block, so the dek derivation (which HTML-decodes) sees it.
+            "entity-encoded-script-in-the-dek-sentence",
+            """<p>&lt;script&gt;alert(1)&lt;/script&gt;Shelters are open at three schools &lt;iframe src=x&gt;&lt;/iframe&gt; &amp;lt;style&amp;gt; tonight.</p><p>More.</p>"""
+        },
+        {
             "word-document-with-head-script-and-style",
             """
             <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
@@ -214,6 +219,24 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         page.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonBodyOf(pageBody).Should().Contain("Shelters are open", "{0}: the prose survives on the release page", name);
         AssertNoExecutable(pageBody, $"{name}: the citizen's release page");
+
+        // Gate-1 W-003: every other surface that renders the release — the wire and newsroom rows (whose dek is derived
+        // from the body, decoding entities), the in-sim link card, and the author's list.
+        var reads = new (HttpClient Client, string Path, string What, string Marker)[]
+        {
+            (citizen, "/api/channels/press/content?limit=50", "the wire", release.Id),
+            (citizen, $"/api/channels/press/content?outlet={outlet}&limit=50", "the newsroom", release.Id),
+            (citizen, $"/api/link-previews?path={Uri.EscapeDataString($"/press/{outlet}/{slug}")}", "the link card", $"/press/{outlet}/{slug}"),
+            (author, "/api/press/releases", "the author's list", release.Id),
+        };
+        foreach (var (client, path, what, marker) in reads)
+        {
+            using var read = await client.GetAsync(new Uri(path, UriKind.Relative));
+            var readBody = await read.Content.ReadAsStringAsync();
+            read.StatusCode.Should().Be(HttpStatusCode.OK, "{0}: {1} answers — {2}", name, what, readBody);
+            readBody.Should().Contain(marker, "{0}: {1} carries the release", name, what);
+            AssertNoExecutable(readBody, $"{name}: {what}");
+        }
     }
 
     [Fact]
@@ -240,7 +263,8 @@ public sealed class PressHostileContentConformanceTests : IClassFixture<PressCon
         await AssertDownloadsAsAttachmentAsync(author, url, pdf);
     }
 
-    [Fact(Skip = "DEFECT (press 15, found 12/23): a citizen cannot download a published release's PDF. The PIO's document is "
+    [Fact(Skip = "DEFECT D-15-1 (press 15, found 12/23; fix in progress on branch claude/press-fix-release-pdf; story 09's "
+        + "attachment AC is affected): a citizen cannot download a published release's PDF. The PIO's document is "
         + "stored only in payload.document { mediaId } (ReleaseAuthorService never attaches a ContentItemMedia row), so the "
         + "participant permalink's media[] has no document entry and no signed URL; AttachmentBlock (story 09) then renders "
         + "'PDF not available', and GET /api/media/documents/{id} is uploader/staff-only (DocumentReadService). Unskip when "

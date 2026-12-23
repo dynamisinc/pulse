@@ -99,6 +99,12 @@ internal sealed class PressConformanceWorld
     /// <summary>The other org's name.</summary>
     public string OtherOrgName { get; private set; } = string.Empty;
 
+    /// <summary>The citizen's persona: a real <c>human</c> / <c>citizen</c> persona in this exercise (Gate-1 S-002).</summary>
+    public Guid CitizenPersona { get; private set; }
+
+    /// <summary>The media participant's persona: a real <c>human</c> / <c>news-outlet</c> persona (a reporter seat).</summary>
+    public Guid MediaPersona { get; private set; }
+
     /// <summary>The granted author's acting human.</summary>
     public string AuthorHumanId { get; private set; } = string.Empty;
 
@@ -165,6 +171,10 @@ internal sealed class PressConformanceWorld
 
         AddOrg(seed, world.ExerciseId, world.Org, world.OrgName, $"fultonem{suffix[..8]}");
         AddOrg(seed, world.ExerciseId, world.OtherOrg, world.OtherOrgName, $"atlwater{suffix[..8]}");
+        world.CitizenPersona = Guid.NewGuid();
+        world.MediaPersona = Guid.NewGuid();
+        AddParticipantPersona(seed, world.ExerciseId, world.CitizenPersona, "Dana Whitfield", $"danaw{suffix[..8]}", "citizen");
+        AddParticipantPersona(seed, world.ExerciseId, world.MediaPersona, "Sam Ortega, WATL", $"samwatl{suffix[..8]}", "news-outlet");
         AddPioAccount(seed, world.ExerciseId, world.Org, world.AuthorHumanId);
         AddPioAccount(seed, world.ExerciseId, world.OtherOrg, world.OtherAuthorHumanId);
         AddPioAccount(seed, world.ExerciseId, orgPersonaId: null, world.UngrantedHumanId);
@@ -216,8 +226,8 @@ internal sealed class PressConformanceWorld
         var token = $"press-{caller}-{Guid.NewGuid():N}";
         Session session = caller switch
         {
-            PressCaller.Citizen => Participant(token, "participant", $"human-citizen-{Guid.NewGuid():N}", Guid.NewGuid()),
-            PressCaller.Media => Participant(token, "participant", $"human-media-{Guid.NewGuid():N}", Guid.NewGuid()),
+            PressCaller.Citizen => Participant(token, "participant", $"human-citizen-{Guid.NewGuid():N}", CitizenPersona),
+            PressCaller.Media => Participant(token, "participant", $"human-media-{Guid.NewGuid():N}", MediaPersona),
             PressCaller.PioGranted => Participant(token, EnrollmentRoles.Pio, AuthorHumanId, Org),
             PressCaller.PioUngranted => Participant(token, EnrollmentRoles.Pio, UngrantedHumanId, personaId: null),
             PressCaller.OtherOrgPio => Participant(token, EnrollmentRoles.Pio, OtherAuthorHumanId, OtherOrg),
@@ -340,6 +350,17 @@ internal sealed class PressConformanceWorld
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
     }
 
+    /// <summary>Features a published release through the controller's staff lever (POST /api/content-items/{id}/feature).</summary>
+    /// <param name="releaseId">The release.</param>
+    /// <param name="rank">Its featured rank.</param>
+    /// <returns>A task.</returns>
+    public async Task FeatureAsStaffAsync(string releaseId, int rank)
+    {
+        using var controller = await ClientAsync(PressCaller.Controller);
+        using var response = await controller.PostAsJsonAsync($"/api/content-items/{releaseId}/feature", new { rank });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
     /// <summary>The stored row (unfiltered), for asserting the filter, not an empty table, closed the door.</summary>
     /// <param name="releaseId">The release.</param>
     /// <returns>The row.</returns>
@@ -377,6 +398,18 @@ internal sealed class PressConformanceWorld
             DisplayName = name,
             Handle = handle,
             Kind = "org",
+        });
+
+    private static void AddParticipantPersona(
+        Pulse.WebApi.Data.PulseDbContext seed, Guid exerciseId, Guid personaId, string name, string handle, string personaType) =>
+        seed.Personas.Add(new Persona
+        {
+            Id = personaId,
+            ExerciseId = exerciseId,
+            DisplayName = name,
+            Handle = handle,
+            Kind = "human",
+            PersonaType = personaType,
         });
 
     private static void AddPioAccount(Pulse.WebApi.Data.PulseDbContext seed, Guid exerciseId, Guid? orgPersonaId, string humanId)
