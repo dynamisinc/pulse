@@ -2,6 +2,7 @@ namespace Pulse.WebApi.Features.Weather;
 
 using Microsoft.AspNetCore.Routing;
 using Pulse.WebApi.Features.Weather.Read;
+using Pulse.WebApi.Features.Weather.Seed;
 using Pulse.WebApi.Features.Weather.Timeline;
 using Pulse.WebApi.Features.Weather.Zones;
 
@@ -11,7 +12,7 @@ using Pulse.WebApi.Features.Weather.Zones;
 /// </summary>
 /// <remarks>
 /// Story 02 maps the zone API (<c>/api/weather/zones*</c>), story 03 the site read (<c>/api/weather/{site,summary}</c>).
-/// Later weather backend stories (05 timeline, 15 sample seed) add their <c>Map*</c> calls HERE, guarded by <c>WeatherCompositionRootWiringTests</c>; none edits
+/// Later weather backend stories (05 timeline, 15 sample seed) added their <c>Map*</c> calls HERE, guarded by <c>WeatherCompositionRootWiringTests</c>; none edits
 /// <c>Program.cs</c>.
 /// </remarks>
 public static class WeatherEndpointRouteBuilderExtensions
@@ -26,6 +27,7 @@ public static class WeatherEndpointRouteBuilderExtensions
         endpoints.MapWeatherZones(); // story 02: /api/weather/zones*
         endpoints.MapWeatherRead(); // story 03: /api/weather/site, /api/weather/summary
         endpoints.MapWeatherTimeline(); // story 05: /api/weather/timeline, /api/weather/products/{id}/issue-update
+        endpoints.MapWeatherSampleSeed(); // story 15: /api/weather/seed-sample-timeline
 
         return endpoints;
     }

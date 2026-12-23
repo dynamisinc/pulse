@@ -5,6 +5,7 @@
  * the version list, and, on arrival from a confirmed update, a polite "Release updated"
  * announcement (the live region is mounted empty first, so it is read). The arrival flag is
  * then dropped from the history entry, so back, forward or reload does not announce it again.
+ * The same region speaks the desk's approval arrivals (story 10: one activity region a page).
  *
  * World: participant. No COBRA, no MUI.
  */
@@ -13,6 +14,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { ChannelContentDto } from '@/features/channels'
 import { PreviousVersions } from './PreviousVersions'
+import { useDeskArrivals } from '../../approval/deskAnnounce'
 import { isReleaseUpdatedState } from './revisePath'
 import { UpdateReleaseLink } from './UpdateReleaseLink'
 import styles from './revise.module.css'
@@ -22,6 +24,8 @@ export function ReleaseOwnerTools({ item }: { readonly item: ChannelContentDto }
   const navigate = useNavigate()
   const updated = isReleaseUpdatedState(state)
   const [message, setMessage] = useState('')
+  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
+  useDeskArrivals(text => setMessage(said => (said === text ? `${text}\u00a0` : text)))
 
   useEffect(() => {
     if (!updated) return

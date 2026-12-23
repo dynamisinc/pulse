@@ -439,6 +439,25 @@ describe('after EndEx (the shell write gate)', () => {
     expect(way()).toBeNull()
   })
 
+  it('keeps the returned row on the wire, without the way into the sheet', async () => {
+    const { endExercise } = mountPress('/press')
+    const row = await screen.findByTestId('returned-row')
+    const way = () => within(row).queryByRole('link')
+    expect(way()).not.toBeNull()
+    endExercise()
+    expect(way()).toBeNull()
+    expect(row.textContent).toContain(MOCK_RETURNED_RELEASE_AUTHOR.headline)
+  })
+
+  it('keeps one activity region on the release page', async () => {
+    mountPress(PUBLISHED.permalink)
+    await screen.findByRole('link', { name: UPDATE_LINK })
+    await waitFor(() => expect(
+      Array.from(document.querySelectorAll('[aria-live="polite"]'))
+        .map(node => node.getAttribute('data-testid')),
+    ).toEqual(['revise-announcer']))
+  })
+
   it('has no returned-row way into the sheet on the desk', async () => {
     const { endExercise } = mountPress('/press/compose')
     const name = `Returned for revision: ${MOCK_RETURNED_RELEASE_AUTHOR.headline}`

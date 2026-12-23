@@ -5,12 +5,13 @@
  */
 import { describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { api } from '@/core/services/api'
+import { queryClient as productionClient } from '@/core/services/queryClient'
 import * as tokenStore from '@/core/auth/tokenStore'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
@@ -37,6 +38,8 @@ import { ExerciseEndedProvider } from '@/features/participant-shell/writeGate'
 import { ApprovalReview } from './ApprovalReview'
 import {
   AUTHOR_POLL_MS,
+  DESK_POLL_MS,
+  NON_APPROVER_RECHECK_MS,
   approvalInboxKey,
   approvalReviewKey,
   useApprovalInbox,
@@ -562,10 +565,7 @@ describe('writes closing under an open confirm', () => {
 
 describe('the desk strip', () => {
   it('speaks only where the page has no arrival announcer of its own', async () => {
-    const wire = mountAt('/press')
-    await screen.findByTestId('approvals-desk')
-    expect(screen.queryByTestId('desk-announcer')).toBeNull()
-    wire.unmount()
+    // The wire, newsroom and release pages are covered in `wire/WireContainer.test.tsx`.
     mountAt('/press/approvals')
     expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
   })
@@ -1112,6 +1112,95 @@ describe('after acknowledging (re-review W-001)', () => {
     await act(async () => {})
     expect(document.activeElement).toBe(screen.getByTestId('review-paper'))
     expect(screen.queryByTestId('review-problem')).toBeNull()
+  })
+})
+
+describe('the inbox poll (load)', () => {
+  const inboxReads = (get: MockInstance<typeof api.get>) =>
+    get.mock.calls.filter(call => call[0] === '/press/approvals').length
+  const fakeTimers = () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    })
+    vi.setSystemTime(Date.parse('2031-01-01T00:00:00Z'))
+  }
+  const intervals = (n: number) => act(() => vi.advanceTimersByTimeAsync(DESK_POLL_MS * n))
+
+  /** The channel under a client with the PRODUCTION query defaults (no focus refetch, 60 s). */
+  function mountLikeProduction() {
+    const defaults = productionClient.getDefaultOptions()
+    const client = new QueryClient({
+      defaultOptions: { ...defaults, queries: { ...defaults.queries, retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/press/compose']}>
+          <Routes><Route path="/press/*" element={<PressChannel />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+  const refocus = () => act(async () => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
+
+  it('asks a non-approver rarely, and finds them made an approver', async () => {
+    setApprovalMockViewer({ approver: false })
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountLikeProduction()
+    await screen.findByTestId('release-sheet')
+    await intervals(3)
+    expect(inboxReads(get)).toBe(1)
+    setApprovalMockViewer({ approver: true })
+    // Up to the slow re-check, and no further.
+    await act(() => vi.advanceTimersByTimeAsync(
+      NON_APPROVER_RECHECK_MS - 3 * DESK_POLL_MS + 1_000,
+    ))
+    expect(await screen.findByRole('link', { name: 'Approvals (1)' })).toBeTruthy()
+    const found = inboxReads(get)
+    expect(found).toBe(2)
+    await intervals(1)
+    await intervals(1)
+    expect(inboxReads(get)).toBeGreaterThanOrEqual(found + 2)
+  })
+
+  it('re-checks a non-approver on window focus', async () => {
+    setApprovalMockViewer({ approver: false })
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountLikeProduction()
+    await screen.findByTestId('release-sheet')
+    await intervals(1)
+    await refocus()
+    await intervals(1)
+    expect(inboxReads(get)).toBe(2)
+    focusManager.setFocused(undefined)
+  })
+
+  it('does not re-read a fresh approver answer on a tab flip', async () => {
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountLikeProduction()
+    await screen.findByRole('link', { name: 'Approvals (1)' })
+    const before = inboxReads(get)
+    await refocus()
+    await act(async () => {})
+    expect(inboxReads(get)).toBe(before)
+    focusManager.setFocused(undefined)
+  })
+
+  it('keeps polling for an approver', async () => {
+    fakeTimers()
+    const get = vi.spyOn(api, 'get')
+    mountAt('/press/compose')
+    await screen.findByRole('link', { name: 'Approvals (1)' })
+    const before = inboxReads(get)
+    await intervals(1)
+    await intervals(1)
+    expect(inboxReads(get)).toBeGreaterThanOrEqual(before + 2)
   })
 })
 

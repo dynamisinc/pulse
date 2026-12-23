@@ -5,7 +5,7 @@
  * inbox and an open review POLL (the fallback path, NFR-003). Every key is scoped by the
  * session's exercise (XC-001); the id is never sent.
  *
- *  - `useApprovalInbox()`      what is routed to me (empty for a non-approver).
+ *  - `useApprovalInbox()`      what is routed to me (a non-approver gets nothing, polled rarely).
  *  - `useApprovalReview(id)`   one release under review.
  *  - `useReleaseAudit(id)`     the author org's wire record of one release.
  *  - `useReturnedReleases()`   my orgs' releases that were returned (the author's rows).
@@ -24,6 +24,10 @@ import { fetchApprovalDetail, fetchApprovalInbox, fetchReleaseAudit } from './ap
 
 export const APPROVAL_POLL_MS = 15_000
 export const AUTHOR_POLL_MS = 10_000
+/** The badge and desk strip poll slower than the approval pages themselves (load). */
+export const DESK_POLL_MS = 45_000
+/** A non-approver is asked about rarely: they may be made an approver mid-exercise. */
+export const NON_APPROVER_RECHECK_MS = 300_000
 
 export const approvalInboxKey = (exerciseId: string) =>
   [...pressRootKey(exerciseId), 'approvals'] as const
@@ -45,13 +49,24 @@ const pollEvery = (ms: number) =>
   (query: { readonly state: { readonly error: unknown } }) =>
     isDenied(query.state.error) ? false : ms
 
-export function useApprovalInbox(intervalMs = APPROVAL_POLL_MS) {
+/**
+ * `fresh: false` reuses an answer another observer (the desk) already has instead of reading
+ * again on mount.
+ */
+export function useApprovalInbox(intervalMs = APPROVAL_POLL_MS, { fresh = true } = {}) {
   const { exerciseId } = useExerciseContext()
   return useQuery({
     queryKey: approvalInboxKey(exerciseId),
     queryFn: ({ signal }) => fetchApprovalInbox(signal),
-    refetchInterval: pollEvery(intervalMs),
-    refetchOnMount: 'always',
+    refetchInterval: query => {
+      const every = pollEvery(intervalMs)(query)
+      return every !== false && query.state.data?.isApprover === false
+        ? NON_APPROVER_RECHECK_MS
+        : every
+    },
+    refetchOnMount: fresh ? 'always' : false,
+    // A non-approver is re-checked on every focus; an approver only when the answer is stale.
+    refetchOnWindowFocus: query => (query.state.data?.isApprover === false ? 'always' : true),
     retry,
   })
 }

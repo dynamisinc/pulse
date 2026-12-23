@@ -22,6 +22,7 @@ import { PressRouteView, type PressRouteViewProps } from './routes'
 import { ApprovalsDesk } from './approval/ApprovalsDesk'
 import { DeskSinkContext, type DeskSink } from './approval/deskAnnounce'
 import { matchPressRoute } from './routeTable'
+import { WIRE_ROOM_SLUG } from './contract/vocabulary'
 import { OuterThemeRoot } from './skin/OuterThemeRoot'
 import { isAdoptionOfOwnDraft } from './pages/composePath'
 import styles from './PressChannel.module.css'
@@ -57,14 +58,18 @@ export function PressChannel({ options }: PressChannelProps) {
   const { focusKey } = track
   useChannelSwitchFocus(scopeRef, focusKey)
   const match = matchPressRoute(pathname)
+  // `/press/wire-room` is the wire under its own slug.
+  const onWire = match.kind === 'wire'
+    || (match.kind === 'newsroom' && match.outletSlug === WIRE_ROOM_SLUG)
   const [sink, setSink] = useState<DeskSink | null>(null)
   return (
     <OuterThemeRoot>
       <div ref={scopeRef} tabIndex={-1} data-press-channel className={styles.channel}>
         <ApprovalsDesk
-          // Allow-list: the wire and newsroom lists (story 09) announce their own arrivals.
-          silent={!['compose', 'revise', 'approvals', 'approvalReview'].includes(match.kind)}
-          hidden={match.kind === 'approvals' || match.kind === 'approvalReview'}
+          // The wire carries the badge in its header and returned releases in its list.
+          hidden={onWire || match.kind === 'approvals' || match.kind === 'approvalReview'}
+          // Every press page speaks arrivals, in its own region when it has one (`sink`).
+          silent={match.kind === 'unknown'}
           openReleaseId={match.kind === 'compose' ? match.releaseId : null}
           sink={sink}
         />
