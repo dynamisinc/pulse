@@ -31,7 +31,8 @@ exercise green, an "EXERCISE MATERIALS" badge; not the portal skin, not COBRA, n
 Nothing pushes a hide to the shelf. It re-reads on every mount, when the tab becomes visible again
 (`visibilitychange`, not every window focus) and when the connection returns. A resource hidden
 while the tab stays visible remains on screen until one of those. Opening the shelf offline shows
-the error state with "Try again", never a cached copy.
+the error state with "Try again" and "You appear to be offline", never a cached copy. When the
+tab becomes visible again, the last read stays up for up to one round trip while the re-read runs.
 
 A disabled `portal` channel is `ChannelNotFound` from the channel route guard; an empty shelf is
 `ChannelNotFound` from this page.

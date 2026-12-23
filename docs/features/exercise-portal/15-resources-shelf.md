@@ -39,8 +39,8 @@ Files: `features/portal/resources/**`. Reuse `SanitizedBody` (F14), `ChannelNotF
 - A resource opens on a sub-route (`/portal/resources/{id}`), not in place.
 - The shelf unwraps every non-in-sim link before `SanitizedBody`, which by itself keeps https / mailto / tel.
 - A staff session gets hidden rows from the same routes (story 04); the shelf drops them.
-- The shelf re-reads on every mount, when the tab becomes visible again (`visibilitychange`, not every window focus) and on reconnect, whatever the app's 60 s `staleTime` says. A cached resource is not shown on mount until that read answers. There is no live push, so a resource hidden while the tab stays visible remains on screen until one of those.
-- Opening offline (the read is paused) shows the error state with "Try again", never a cached copy. A view already open when the connection drops keeps what it last read.
+- The shelf re-reads on every mount, when the tab becomes visible again (`visibilitychange`, not every window focus) and on reconnect, whatever the app's 60 s `staleTime` says. A cached resource is not shown on mount until that read answers. There is no live push, so a resource hidden while the tab stays visible remains on screen until one of those. When the tab becomes visible again, the last read stays on screen for up to one round trip while the re-read runs, so a resource hidden meanwhile is still readable for that long (accepted; being raised with the PO).
+- Opening offline (the read is paused) shows the error state with "Try again" and "You appear to be offline", never a cached copy. A view already open when the connection drops keeps what it last read.
 - Media URLs are the signer's absolute URLs (exempt from FC-9.3); `ContentMedia` / `resolveSafeMediaUrl` owns URL safety. Only image and document kinds are kept.
 - Query keys: `['portal', exerciseId, 'resources', 'shelf']` and `[..., 'shelf', id]`.
 - Each view opens scrolled to the top.

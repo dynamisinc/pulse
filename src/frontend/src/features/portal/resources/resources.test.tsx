@@ -4,7 +4,7 @@
  * mock, or a per-test `api.get` answer); session, exercise and telemetry
  * stamping sources are stubbed.
  */
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -229,6 +229,60 @@ describe('content', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
     expect(container.querySelector('audio')).toBeNull()
   })
+
+  it.each([
+    ['an unknown id', '/portal/resources/3e9a7c10-0000-4000-8000-000000000000'],
+    ['a deeper path', '/portal/resources/a/b'],
+    ['a malformed id', '/portal/resources/..%2F..%2Fadmin'],
+  ])('%s is participant not-found', async (_name, path) => {
+    renderShelf(path)
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(views()).toHaveLength(0)
+  })
+
+  it('never sends a request for a malformed id', async () => {
+    // Answered with a real resource, so only the client's own guard can give not-found.
+    const get = answer(FIRST)
+    renderShelf('/portal/resources/..%2F..%2Fadmin')
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('drops hidden rows a staff session is served', async () => {
+    answer([{ ...FIRST, visible: false, sortOrder: 1, version: 1 }, { ...SECOND, visible: true }])
+    renderShelf()
+    await h1('Exercise materials')
+    expect(screen.queryByText(FIRST.title)).not.toBeInTheDocument()
+    expect(screen.getByText(SECOND.title)).toBeInTheDocument()
+  })
+
+  it('treats a hidden staff row opened by id as not-found', async () => {
+    answer({ ...FIRST, visible: false })
+    renderShelf(`/portal/resources/${FIRST.id}`)
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['list', '/portal/resources', [{ id: 'x', title: 'Leaky' }]],
+    ['item', `/portal/resources/${FIRST.id}`, { id: FIRST.id, title: 'Leaky', bodyHtml: 7 }],
+  ])('fails closed on a malformed %s payload', async (_name, path, data) => {
+    answer(data)
+    renderShelf(path)
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+    expect(screen.queryByText('Leaky')).not.toBeInTheDocument()
+  })
+
+  it('never shows a cached copy before the fresh read says it is still visible', async () => {
+    const client = newClient()
+    const first = renderShelf(`/portal/resources/${FIRST.id}`, client)
+    await h1(FIRST.title)
+    first.unmount()
+
+    vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
+    renderShelf(`/portal/resources/${FIRST.id}`, client)
+    expect(screen.queryByRole('heading', { name: FIRST.title })).not.toBeInTheDocument()
+    expect(await screen.findByTestId('channel-not-found')).toBeInTheDocument()
+  })
 })
 
 describe('freshness: a hidden resource does not stay shown', () => {
@@ -259,7 +313,9 @@ describe('freshness: a hidden resource does not stay shown', () => {
   })
 
   it.each(events)('detail: becomes not-found within the stale time when %s', async event => {
-    renderShelf(`/portal/resources/${FIRST.id}`)
+    const client = newClient()
+    expect(client.getDefaultOptions().queries?.staleTime).toBe(60_000)
+    renderShelf(`/portal/resources/${FIRST.id}`, client)
     await h1(FIRST.title)
     vi.spyOn(api, 'get').mockRejectedValue(NOT_FOUND)
     comeBack[event]()
@@ -289,6 +345,26 @@ describe('offline', () => {
     expect(await screen.findByText(FIRST.title)).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(await h1(title)).toBeInTheDocument()
+  })
+})
+
+describe('offline: the retry says why it cannot work', () => {
+  const LINE = 'You appear to be offline.'
+
+  it('says so while offline, and Try again keeps saying so', async () => {
+    onlineManager.setOnline(false)
+    renderShelf()
+    expect(await screen.findByRole('alert')).toHaveTextContent(LINE)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(LINE)
+  })
+
+  it('does not say so for a failure while online, and follows the connection', async () => {
+    answer({ broken: true })
+    renderShelf()
+    expect(await screen.findByRole('alert')).not.toHaveTextContent(LINE)
+    act(() => onlineManager.setOnline(false))
+    expect(screen.getByRole('alert')).toHaveTextContent(LINE)
   })
 })
 
