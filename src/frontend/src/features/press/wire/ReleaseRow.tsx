@@ -1,0 +1,75 @@
+/**
+ * features/press/wire/ReleaseRow.tsx
+ * ---------------------------------------------------------------------------
+ * One release in a press list (press-room story 09; PRS-010): the publishing org's letterhead
+ * (`outlet.name` IS the publishing org, R-P1), the headline link, the derived dek when the
+ * server sent one, and the SCENARIO-time dateline (no Updated stamp here: a silent rewrite
+ * must show no marker). `ScheduledRow` is the author-only embargoed row (D4-003).
+ *
+ * World: participant. Skin variables, FontAwesome, no COBRA, no MUI.
+ */
+
+import { Link } from 'react-router-dom'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faPenToSquare } from '@fortawesome/free-solid-svg-icons'
+import {
+  ScenarioDateline,
+  type ChannelContentSummaryDto,
+  type ContentMediaDto,
+} from '@/features/channels'
+import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract'
+import { ScheduledChip } from '../composer/sheet/ScheduledChip'
+import { composePath } from '../pages/composePath'
+import { Letterhead } from '../shared/Letterhead'
+import styles from '../shared/press.module.css'
+
+export interface ReleaseRowProps {
+  readonly item: ChannelContentSummaryDto
+  readonly logo: ContentMediaDto | null
+}
+
+export function ReleaseRow({ item, logo }: ReleaseRowProps) {
+  const dek = item.dek?.trim() ?? ''
+  return (
+    <article className={styles.row} data-testid="release-row">
+      <Letterhead name={item.outlet.name} logo={logo} compact />
+      <h2 className={styles.rowHeadline}>
+        <Link to={item.permalink}>{item.headline}</Link>
+      </h2>
+      {dek === '' ? null : <p className={styles.dek}>{dek}</p>}
+      <p className={styles.meta}>
+        <ScenarioDateline scenarioTime={item.publishedScenarioTime} />
+      </p>
+    </article>
+  )
+}
+
+export interface ScheduledRowProps {
+  readonly release: ReleaseAuthorDto
+  readonly org: ReleaseOrgDto
+}
+
+export function ScheduledRow({ release, org }: ScheduledRowProps) {
+  return (
+    <article className={`${styles.row} ${styles.heldRow}`} data-testid="scheduled-row">
+      <Letterhead name={org.name} logo={org.letterhead.logo} compact />
+      <h2 className={styles.rowHeadline}>
+        {release.permalink === null
+          ? release.headline
+          : <Link to={release.permalink}>{release.headline}</Link>}
+      </h2>
+      <p className={styles.meta}>
+        {release.scheduledScenarioTime === null
+          ? null
+          : <ScheduledChip scheduledScenarioTime={release.scheduledScenarioTime} />}
+      </p>
+      <p className={styles.meta}>
+        <Link className={styles.action} to={composePath(release.id)}>
+          <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" />
+          <span>Open the release sheet</span>
+          <span className={styles.srOnly}>: {release.headline}</span>
+        </Link>
+      </p>
+    </article>
+  )
+}

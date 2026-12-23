@@ -13,8 +13,8 @@
  * THE URL FOLLOWS THE DRAFT, THE EDITOR DOES NOT RESTART. The first save creates the draft;
  * `onCreated` swaps the address to `/press/compose/{id}` (replace, so Back does not return to a
  * blank sheet) while the same composer stays mounted: the loader is keyed by `epoch`, which only
- * moves when the route changes to a release THE COMPOSER DID NOT CREATE. Story 08 passes the
- * slots through `slots`.
+ * moves when the route changes to a release THE COMPOSER DID NOT CREATE. The publish panel
+ * (story 08) fills `publishPanel` by default; `slots` overrides it and adds story 10's banner.
  *
  * World: participant. No COBRA, no MUI.
  */
@@ -25,6 +25,7 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { PressApiError, useRelease, useReleaseOrgs } from '../data'
 import { ADOPTED_DRAFT_STATE, composePath } from './composePath'
 import { ComposerState, ReleaseComposer, type ReleaseComposerProps } from '../composer/sheet'
+import { PublishPanel } from '../composer/publish'
 
 type Slots = Pick<ReleaseComposerProps, 'publishPanel' | 'returnedBanner'>
 
@@ -113,6 +114,7 @@ function ComposeLoader({ releaseId, onCreated, slots, debounceMs }: ComposeLoade
       orgs={orgs.orgs}
       initialRelease={releaseId === null ? null : (release.data ?? null)}
       onCreated={onCreated}
+      publishPanel={context => <PublishPanel context={context} />}
       {...(slots ?? {})}
       {...(debounceMs === undefined ? {} : { debounceMs })}
     />
