@@ -29,6 +29,8 @@ installScenarioClock()
 const scrollTo = (y: number) =>
   Object.defineProperty(window, 'scrollY', { configurable: true, value: y })
 afterEach(() => {
+  // A test that fails mid-way must not leave fake timers behind for the next one.
+  vi.useRealTimers()
   scrollTo(0)
   vi.restoreAllMocks()
 })
