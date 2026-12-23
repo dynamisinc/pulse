@@ -78,6 +78,9 @@ internal sealed class FunnelHarness : IDisposable
 
     public FailingSaveInterceptor Saves { get; } = new();
 
+    /// <summary>The root scope factory, for a background caller (the scheduler, story 05) that opens its own scopes.</summary>
+    public IServiceScopeFactory ScopeFactory => _root.GetRequiredService<IServiceScopeFactory>();
+
     /// <summary>Builds the harness.</summary>
     /// <param name="configure">Extra registrations, applied after <c>AddChannels()</c>.</param>
     /// <param name="withAlertRaiser">Whether an alert raiser (the recording fake) is registered.</param>
@@ -289,6 +292,14 @@ internal sealed class TestKindDescriptor : IContentKindDescriptor
     public JsonObject ProjectPayload(JsonObject payload) => Project?.Invoke(payload) ?? payload;
 
     public PublishOptions? ResolvePublishOptions(ContentItem item) => Derive?.Invoke(item);
+
+    /// <summary>Press-room story 05's opt-in; off (the interface default) unless a test turns it on.</summary>
+    public bool AcceptsParticipantPairedPost { get; set; }
+
+    /// <summary>Press-room story 05's kind telemetry payload; null (the interface default) unless a test sets it.</summary>
+    public Func<ContentItem, PublishTelemetryFacts, JsonObject?>? TelemetryPayload { get; set; }
+
+    public JsonObject? PublishTelemetryPayload(ContentItem item, PublishTelemetryFacts facts) => TelemetryPayload?.Invoke(item, facts);
 }
 
 internal sealed class RecordingBroadcaster : IFeedBroadcaster

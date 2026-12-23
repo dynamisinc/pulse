@@ -35,9 +35,9 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 
 **Route.** `/press/compose/{id}/revise`, separate from the draft sheet so that publishing never turns the open sheet into revise mode.
 
-**Server.** Story 05 (`origin/claude/press-05-publish-api` at `c2c07c82`, not merged) ships `POST /api/press/releases/{id}/revise` `{ kind?, note?, fields }`, answering `ReleaseActionResultDto`, or 409 with the release in `item`. The client never sends `kind`. The release is read from story 04's `GET /api/press/releases/{id}`. Only the mock has been exercised; nothing has run against a live server.
+**Server.** Story 05 ships `POST /api/press/releases/{id}/revise` `{ kind?, note?, fields }`, answering `ReleaseActionResultDto`, or 409 with the release in `item`. It is on this branch since `claude/press-11-revisions-read` was merged. The client never sends `kind`. The release is read from story 04's `GET /api/press/releases/{id}`. The client has only been exercised against the mock, never against a running server.
 
-**Previous versions (round 2).** Built against the story 05 "Contracts" section on `claude/press-11-revisions-read` (not on this branch, so mocked here): `revisions[]` carries `revisedBy`, and `GET /api/press/releases/{id}/revisions/{number}` returns the wording revision `number` replaced. The press `contract/` files are copied from that branch unchanged. Each entry reads "Before the update of {time} by {name}" ("the newsroom" when `revisedBy` is null) and opens that wording read-only, body through `SanitizedBody`. The attachment is named, not linked, and images and the dateline are not part of a version. Until the server branch merges, the route 404s live, and this branch's C# contract parity test is out of step with the copied `pressWireContract.json`.
+**Previous versions (round 2).** `revisions[]` carries `revisedBy`, and `GET /api/press/releases/{id}/revisions/{number}` returns the wording revision `number` replaced (server notes below). Each entry reads "Before the update of {time} by {name}" ("the newsroom" when `revisedBy` is null) and opens that wording read-only, body through `SanitizedBody`. The attachment is named, not linked, and images and the dateline are not part of a version.
 
 **Decisions and deviations.**
 - The dateline is read-only in revise mode: the AC names headline, body, attachment, contact and note. Images stay editable, as attachments.
@@ -56,10 +56,49 @@ RTL for entry visibility by role, confirm, conflict, no-retract assertion; axe.
 - The confirm's "Updated" time follows the scenario clock while the dialog is open. "Release updated" is announced once per arrival. A failed background re-read keeps the open sheet.
 
 ## Follow-ups
-- Merge `claude/press-11-revisions-read` (the server side of "Previous versions").
 - The update link is offered for any published release on a newsroom the person releases for. A release with no author view (for example one filed from the console) opens the not-found state.
 - Mock: the Harbor Point public release has no author copy, so updating it on the mock shows the not-found state.
 - The revise sheet's date beside "For immediate release" is today's scenario date, not the original publication date.
 - A revision of an approval-required org's release goes out without approval (approval of revisions is out of scope here).
 - Not looked at in a browser (360px layout, contrast, screen reader).
 - The compose publish panel could use the shell's ended wording for a 403 that raced EndEx.
+
+## Server implementation notes
+
+### Backend read for "Previous versions" (branch `claude/press-11-revisions-read`, on story 05 c2c07c82)
+
+Story 05's author DTO had no reviser and no way to read earlier wording. This backend addition supplies both for the
+"Previous versions" AC. The full contract is in story 05's **Contracts** section.
+
+- **Reviser.** Each `ReleaseAuthorDto.revisions[]` entry is now a `ReleaseRevisionDto`, which adds
+  `revisedBy: { displayName } | null` to the FC-3 fields.
+  - The value is the display name of the reviser's participant account, the same rule as `lastEditedBy`.
+  - It is null when a staff member or controller revised (for example a staff `correction`). Render a neutral label for null, such as "the
+    newsroom", and never anything staff-shaped.
+- **Earlier wording.** `GET /api/press/releases/{id}/revisions/{number}` returns a `ReleaseRevisionVersionDto`:
+  `{ number, kind, scenarioTime, note, revisedBy, headline, bodyHtml, contact, document }`.
+  - The sheet fields are the wording revision `number` **replaced** (the wording each visible revision replaced). The
+    current release is the latest version.
+  - The list can be built straight from `revisions[]`. Entry N reads "before the update of {scenarioTime} by
+    {revisedBy}", with the note, and opens `…/revisions/N`.
+  - `bodyHtml` is sanitized on the server. Render it only through `SanitizedBody`.
+  - Only org members can read it. Everyone else gets a bare 404, so the UI should treat a 404 as "not available", not
+    as an error to retry.
+- **Public.** Public reads are unchanged: the FC-3 marker only, with no reviser and no earlier versions.
+- **Frontend contract.**
+  - Types: `ReleaseRevisionDto` and `ReleaseRevisionVersionDto` in `features/press/contract/types.ts`.
+  - Guards: `isReleaseRevisionDto` and `isReleaseRevisionVersionDto`.
+  - Both are pinned in `pressWireContract.json`.
+- **Follow-up (not built, needs its own story; a Q-E5-4 decision):** `lastEditedBy` is the human behind the latest
+  revision of ANY kind. A staff `silent_rewrite` therefore turns it null (a staff human has no participant account) while
+  no visible revision explains the change. Basing it on the latest non-silent revision would change Q-E5-4's rule, so the
+  behaviour is unchanged here (Gate-1 S-2).
+- **Not in the version:** a previous version's `document` is metadata only (`mediaId`, `fileName`, `sizeBytes`) with
+  no signed URL, so the UI can show the file name and size but cannot link to or download that earlier file.
+- **Not in the version (by scope):** the dateline and images. Only the four sheet fields the AC names (headline, body,
+  contact, attachment) are returned.
+
+Tests: `ReleaseRevisionReadTests` (in-memory, real funnel), `ReleaseRevisionEndpointsSqlTests` (Docker, real `Program`),
+`PressCompositionRootWiringTests.ProgramCs_TheRevisionRead_IsAnAuthorRead_WithNoRateLimit` and
+`ProgramCs_MapsThePressRoutes_Once`, `PressContractParityTests` (the two new shapes and
+`RevisionShapes_CarryNoHumanIdWallClockOrPersona`), and `pressWireContract.test.ts` / `guards.test.ts`.

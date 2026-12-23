@@ -465,7 +465,7 @@ public sealed partial class ReleaseAuthorService
         var created = await _funnel.CreateDraftAsync(Write(withoutDocument, org.OutletId.ToString(), version: 0), caller, cancellationToken);
         if (created.Outcome != ContentPublishOutcome.Ok || created.Item is not { } item)
         {
-            return await FailedAsync(created, WriteDisposition.RolledBack, cancellationToken);
+            return await FailedAsync(releaseId: null, created, WriteDisposition.RolledBack, cancellationToken);
         }
 
         if (document.MediaId is not null)
@@ -474,7 +474,7 @@ public sealed partial class ReleaseAuthorService
                 Guid.Parse(item.Id), Write(fields, outletId: string.Empty, item.Version), caller, options: null, cancellationToken);
             if (attached.Outcome != ContentPublishOutcome.Ok || attached.Item is not { } withDocument)
             {
-                return await FailedAsync(attached, WriteDisposition.RolledBack, cancellationToken);
+                return await FailedAsync(releaseId: null, attached, WriteDisposition.RolledBack, cancellationToken);
             }
 
             item = withDocument;
@@ -528,10 +528,7 @@ public sealed partial class ReleaseAuthorService
         }
 
         var release = await ResolveReleaseAsync(humanId, id, cancellationToken);
-        var stored = release is null
-            ? null
-            : ReleasePayloadReader.Read(ReleasePayloadReader.TryParseObject(release.Item.PayloadJson) ?? [], fromStore: true, []);
-        if (release is null || stored is null)
+        if (release is null)
         {
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
         }
@@ -549,27 +546,88 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [EditDraftOnlyMessage]);
         }
 
+        var prepared = await PrepareEditAsync(humanId, release, request, cancellationToken);
+        if (prepared.Refusal is { } refusal)
+        {
+            return refusal;
+        }
+
+        // The FIRST attach of a document is always its own edit revision (the evaluator's attach instant, FU-9).
+        var options = new DraftUpdateOptions
+        {
+            EditCoalescingWindow = prepared.FirstAttach ? null : EditCoalescingWindow,
+            SkipUnchanged = true,
+            AcceptAttachedMedia = true,
+        };
+
+        var result = await _funnel.UpdateDraftAsync(release.Item.Id, prepared.Write!, Caller(humanId), options, cancellationToken);
+        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } updated)
+        {
+            return await FailedAsync(release.Item.Id, result, cancellationToken);
+        }
+
+        return await ToAuthorAsync(updated, cancellationToken) is { } dto
+            ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
+            : Unprojected(updated.Id, committedCreate: false);
+    }
+
+    /// <summary>
+    /// The composer's fields as the funnel write for an edit of <paramref name="release"/>: the org is fixed, images and the
+    /// attachment are resolved under the own-upload rule, the body is Word-normalized, the dek follows the R-P1 rule, and
+    /// <c>boilerplate</c> / <c>crossPost</c> are carried forward. Shared by the autosave (<see cref="UpdateAsync"/>) and
+    /// story 05's revise, so both write a release the same way. Never writes.
+    /// </summary>
+    /// <remarks>
+    /// The carried fields are read from the row loaded TRACKED on the scoped context the funnel shares (story 05 cold review
+    /// W-1). The funnel's own tracked load then resolves to that same instance, so its version check and the <c>Version</c>
+    /// concurrency token both compare against the version these fields were read at: a commit by anyone else after this read
+    /// is a 409, never an overwrite of their fields with older values.
+    /// </remarks>
+    /// <param name="humanId">The session's acting human.</param>
+    /// <param name="release">The release, as <see cref="ResolveReleaseAsync"/> resolved it for this human.</param>
+    /// <param name="request">The untrusted write (PUT-replace of the composer's fields; its <c>version</c> is kept).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The write, or the refusal (the one 404, or a 400).</returns>
+    public async Task<ReleaseEditPreparation> PrepareEditAsync(
+        string humanId, ResolvedRelease release, ReleaseWriteRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        ArgumentNullException.ThrowIfNull(request);
+
+        // Tracked (and the explicit exercise predicate restates the central filter): see the remarks.
+        var item = await _dbContext.ContentItems
+            .Where(AuthorVisible)
+            .FirstOrDefaultAsync(
+                candidate => candidate.Id == release.Item.Id && candidate.ExerciseId == release.Item.ExerciseId, cancellationToken);
+        var stored = item is null
+            ? null
+            : ReleasePayloadReader.Read(ReleasePayloadReader.TryParseObject(item.PayloadJson) ?? [], fromStore: true, []);
+        if (item is null || stored is null)
+        {
+            return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
+        }
+
         if (!string.IsNullOrWhiteSpace(request.OrgPersonaId)
             && !(TryParseId(request.OrgPersonaId, out var requestedOrg) && requestedOrg == release.OrgPersonaId))
         {
             // An org the human may not release as is the one 404; one they may is still not a move this route makes.
-            return TryParseId(request.OrgPersonaId, out var other) && await _orgs.CanReleaseAsync(humanId, other, cancellationToken)
-                ? ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, OrgFixedMessage)
-                : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            return ReleaseEditPreparation.Refuse(
+                TryParseId(request.OrgPersonaId, out var other) && await _orgs.CanReleaseAsync(humanId, other, cancellationToken)
+                    ? ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, OrgFixedMessage)
+                    : ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
         }
 
-        var item = release.Item;
         var attachedImages = await AttachedImagesAsync(item.Id, cancellationToken);
         var images = await ResolveImagesAsync(humanId, request, attachedImages, cancellationToken);
         if (images.Refusal is { } imageRefusal)
         {
-            return imageRefusal;
+            return ReleaseEditPreparation.Refuse(imageRefusal);
         }
 
         var document = await ResolveDocumentAsync(humanId, request.DocumentMediaId, stored.DocumentMediaId, cancellationToken);
         if (document.NotFound)
         {
-            return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+            return ReleaseEditPreparation.Refuse(ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound));
         }
 
         var body = WordHtmlNormalizer.Normalize(request.BodyHtml);
@@ -599,25 +657,8 @@ public sealed partial class ReleaseAuthorService
                 stored.Boilerplate,
                 stored.CrossPost));
 
-        // The FIRST attach of a document is always its own edit revision (the evaluator's attach instant, FU-9).
         var firstAttach = stored.DocumentMediaId is null && document.MediaId is not null;
-        var options = new DraftUpdateOptions
-        {
-            EditCoalescingWindow = firstAttach ? null : EditCoalescingWindow,
-            SkipUnchanged = true,
-            AcceptAttachedMedia = true,
-        };
-
-        var result = await _funnel.UpdateDraftAsync(
-            item.Id, Write(fields, outletId: string.Empty, request.Version), Caller(humanId), options, cancellationToken);
-        if (result.Outcome != ContentPublishOutcome.Ok || result.Item is not { } updated)
-        {
-            return await FailedAsync(result, cancellationToken);
-        }
-
-        return await ToAuthorAsync(updated, cancellationToken) is { } dto
-            ? ReleaseAuthorResult.Ok<ReleaseAuthorDto>(dto)
-            : Unprojected(updated.Id, committedCreate: false);
+        return new ReleaseEditPreparation(Write(fields, outletId: string.Empty, request.Version), firstAttach, Refusal: null);
     }
 
     /// <summary>
@@ -666,7 +707,34 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(await ToAuthorAsync(now, cancellationToken), [DeleteDraftOnlyMessage]);
         }
 
-        return await FailedAsync(result, cancellationToken);
+        return await FailedAsync(release.Item.Id, result, cancellationToken);
+    }
+
+    /// <summary>
+    /// The release as it is NOW in the database, as this human's author view, for a 409's <c>item</c>: re-read without
+    /// tracking (by id, in scope, participant origin only), never the tracked instance an edit's preparation read, which can
+    /// be older than the row after a lost race (story 05 re-review S-1). Null when it is no longer there or no longer
+    /// projects.
+    /// </summary>
+    /// <param name="id">The release id.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The current author view, or null.</returns>
+    /// <remarks>
+    /// This does NOT check org membership: the caller must already have resolved the release for this human through
+    /// <see cref="ResolveReleaseAsync"/> (the org check). It only narrows by exercise scope and participant origin.
+    /// </remarks>
+    internal async Task<ReleaseAuthorDto?> CurrentAuthorViewAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        if (Scope() is not { } exerciseId)
+        {
+            return null;
+        }
+
+        var row = await _dbContext.ContentItems
+            .AsNoTracking()
+            .Where(AuthorVisible)
+            .FirstOrDefaultAsync(candidate => candidate.Id == id && candidate.ExerciseId == exerciseId, cancellationToken);
+        return row is null ? null : await ToAuthorAsync(await _projector.ToStaffAsync(row, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -687,6 +755,7 @@ public sealed partial class ReleaseAuthorService
         }
 
         var state = StateOf(staff.Status);
+        var editors = await EditorsAsync(itemId, staff.ActingHumanId, cancellationToken);
         return new ReleaseAuthorDto
         {
             Id = staff.Id,
@@ -698,11 +767,18 @@ public sealed partial class ReleaseAuthorService
             Media = staff.Media,
             ScheduledScenarioTime = state == PressVocabulary.StateScheduled ? staff.ScheduledScenarioTime : null,
             UpdatedScenarioTime = staff.UpdatedScenarioTime,
-            LastEditedBy = await LastEditedByAsync(itemId, staff.ActingHumanId, cancellationToken),
+            LastEditedBy = editors.LastEditedBy,
             ReturnNote = null,
             Permalink = staff.Permalink,
             Version = staff.Version,
-            Revisions = staff.Revisions,
+            Revisions = staff.Revisions.Select(revision => new ReleaseRevisionDto
+            {
+                Number = revision.Number,
+                Kind = revision.Kind,
+                ScenarioTime = revision.ScenarioTime,
+                Note = revision.Note,
+                RevisedBy = editors.RevisedBy.GetValueOrDefault(revision.Number),
+            }).ToList(),
         };
     }
 
@@ -895,12 +971,17 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>A funnel refusal as the author result (a 409 carries the release as it is now, as the author sees it).</summary>
-    private Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(ContentPublishResult result, CancellationToken cancellationToken) =>
-        FailedAsync(result, WriteDisposition.SavedByTheFunnel, cancellationToken);
+    private Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(
+        Guid releaseId, ContentPublishResult result, CancellationToken cancellationToken) =>
+        FailedAsync(releaseId, result, WriteDisposition.SavedByTheFunnel, cancellationToken);
 
-    /// <summary>A funnel refusal as the author result; <paramref name="disposition"/> says what became of the write.</summary>
+    /// <summary>
+    /// A funnel refusal as the author result; <paramref name="disposition"/> says what became of the write. A 409 re-reads
+    /// the known <paramref name="releaseId"/> (null only for a create, whose conflict is rolled back and never shown), so a
+    /// conflict the funnel answered without an item still carries the release as it is now.
+    /// </summary>
     private async Task<ReleaseAuthorResult<ReleaseAuthorDto>> FailedAsync(
-        ContentPublishResult result, WriteDisposition disposition, CancellationToken cancellationToken)
+        Guid? releaseId, ContentPublishResult result, WriteDisposition disposition, CancellationToken cancellationToken)
     {
         switch (result.Outcome)
         {
@@ -911,7 +992,7 @@ public sealed partial class ReleaseAuthorService
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.ServerError);
             case ContentPublishOutcome.Conflict:
             case ContentPublishOutcome.Held:
-                var current = result.Item is { } item ? await ToAuthorAsync(item, cancellationToken) : null;
+                var current = releaseId is { } known ? await CurrentAuthorViewAsync(known, cancellationToken) : null;
                 return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, result.Errors);
             case ContentPublishOutcome.Invalid:
                 return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, [.. result.Errors]);
@@ -935,30 +1016,74 @@ public sealed partial class ReleaseAuthorService
     }
 
     /// <summary>
-    /// The display name of the release's last editor among the exercise's participant accounts: the latest revision's human,
-    /// else the creator. A staff editor (no participant account) is null; never an id (Q-E5-4, XC-002).
+    /// Who edited the release, as display names among the exercise's participant accounts (XC-002, never an id): the last
+    /// editor (the latest revision's human, else the creator; Q-E5-4) and the reviser of each VISIBLE revision, by number
+    /// (story 11). A human with no participant account in this exercise (a staff member or controller) has no entry.
     /// </summary>
-    private async Task<ReleaseLastEditedByDto?> LastEditedByAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
+    private async Task<ReleaseEditors> EditorsAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
     {
-        var humanId = await _dbContext.ContentItemRevisions
+        // One read of the item's history (every kind): the latest revision's human and the visible revisions are derived from
+        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1).
+        var history = await _dbContext.ContentItemRevisions
             .AsNoTracking()
             .Where(revision => revision.ContentItemId == itemId)
-            .OrderByDescending(revision => revision.Number)
-            .Select(revision => revision.ActingHumanId)
-            .FirstOrDefaultAsync(cancellationToken) ?? creatorHumanId;
-        if (string.IsNullOrWhiteSpace(humanId))
+            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible })
+            .ToListAsync(cancellationToken);
+        var latestHumanId = history.MaxBy(revision => revision.Number)?.ActingHumanId ?? creatorHumanId;
+        var visible = history.Where(revision => revision.Visible).ToList();
+
+        var names = await DisplayNamesAsync(visible.Select(revision => revision.ActingHumanId).Append(latestHumanId), cancellationToken);
+        var revisedBy = new Dictionary<int, ReleaseLastEditedByDto>();
+        foreach (var revision in visible)
         {
-            return null;
+            if (names.TryGetValue(revision.ActingHumanId, out var name))
+            {
+                revisedBy[revision.Number] = new ReleaseLastEditedByDto { DisplayName = name };
+            }
         }
 
-        var accountId = Guid.TryParse(humanId, out var parsed) ? parsed : Guid.Empty;
-        var name = await _dbContext.Accounts
+        var lastEditedBy = latestHumanId is not null && names.TryGetValue(latestHumanId, out var latestName)
+            ? new ReleaseLastEditedByDto { DisplayName = latestName }
+            : null;
+        return new ReleaseEditors(lastEditedBy, revisedBy);
+    }
+
+    /// <summary>
+    /// The display name of each of <paramref name="humanIds"/> that is a participant account in this exercise (the scoped
+    /// <c>Accounts</c> filter): the account whose <c>ActingHumanId</c> is the id, else a 1:1 account (no acting human) whose
+    /// own id it is, as the session issuer derives it. A staff id matches no account, so it has no entry; a blank name is
+    /// dropped.
+    /// </summary>
+    private async Task<Dictionary<string, string>> DisplayNamesAsync(
+        IEnumerable<string?> humanIds, CancellationToken cancellationToken)
+    {
+        var ids = humanIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id!).Distinct(StringComparer.Ordinal).ToList();
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (ids.Count == 0)
+        {
+            return names;
+        }
+
+        var accountIds = ids.Select(id => Guid.TryParse(id, out var parsed) ? parsed : Guid.Empty).Where(id => id != Guid.Empty).ToList();
+        var accounts = await _dbContext.Accounts
             .AsNoTracking()
-            .Where(a => a.ActingHumanId == humanId
-                || ((a.ActingHumanId == null || a.ActingHumanId == string.Empty) && a.Id == accountId))
-            .Select(a => a.DisplayName)
-            .FirstOrDefaultAsync(cancellationToken);
-        return string.IsNullOrWhiteSpace(name) ? null : new ReleaseLastEditedByDto { DisplayName = name };
+            .Where(a => (a.ActingHumanId != null && ids.Contains(a.ActingHumanId))
+                || ((a.ActingHumanId == null || a.ActingHumanId == string.Empty) && accountIds.Contains(a.Id)))
+            .Select(a => new { a.Id, a.ActingHumanId, a.DisplayName })
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in ids)
+        {
+            var account = accounts.FirstOrDefault(a => string.Equals(a.ActingHumanId, id, StringComparison.Ordinal))
+                ?? accounts.FirstOrDefault(a => string.IsNullOrEmpty(a.ActingHumanId)
+                    && Guid.TryParse(id, out var accountId) && a.Id == accountId);
+            if (account is not null && !string.IsNullOrWhiteSpace(account.DisplayName))
+            {
+                names[id] = account.DisplayName;
+            }
+        }
+
+        return names;
     }
 
     /// <summary>The one clock read for the draft event: native clock, then the stored instant, then the wall clock.</summary>
@@ -1089,6 +1214,21 @@ public sealed partial class ReleaseAuthorService
     }
 
     private sealed record DocumentResolution(Guid? MediaId, bool NotFound);
+
+    /// <summary>The release's last editor and the reviser of each visible revision (by number), as display names.</summary>
+    private sealed record ReleaseEditors(ReleaseLastEditedByDto? LastEditedBy, IReadOnlyDictionary<int, ReleaseLastEditedByDto> RevisedBy);
+}
+
+/// <summary>The outcome of <see cref="ReleaseAuthorService.PrepareEditAsync"/>: the funnel write, or the refusal.</summary>
+/// <param name="Write">The funnel write (its <c>version</c> is the request's), or null on a refusal.</param>
+/// <param name="FirstAttach">Whether this edit attaches the release's first document (its own <c>edit</c> revision).</param>
+/// <param name="Refusal">The refusal (the one 404, or a 400), or null.</param>
+public sealed record ReleaseEditPreparation(ContentWriteRequest? Write, bool FirstAttach, ReleaseAuthorResult<ReleaseAuthorDto>? Refusal)
+{
+    /// <summary>A refusal.</summary>
+    /// <param name="refusal">The refusal.</param>
+    /// <returns>The preparation.</returns>
+    public static ReleaseEditPreparation Refuse(ReleaseAuthorResult<ReleaseAuthorDto> refusal) => new(null, false, refusal);
 }
 
 /// <summary>A release the calling human may see (story 04's visibility rule), for stories 05 and 06.</summary>

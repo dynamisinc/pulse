@@ -116,6 +116,16 @@ public sealed partial class PressContractParityTests
     }
 
     [Theory]
+    [InlineData(typeof(ReleaseRevisionDto))]
+    [InlineData(typeof(ReleaseRevisionVersionDto))]
+    public void RevisionShapes_CarryNoHumanIdWallClockOrPersona(Type shape)
+    {
+        // Story 11 (XC-002): the reviser is a display name; no acting human id, wall clock, persona id or version token.
+        ForbiddenMembers(shape).Should().BeEmpty($"{shape.Name} is read by org members and names the reviser only in fiction");
+        shape.IsSealed.Should().BeTrue();
+    }
+
+    [Theory]
     [MemberData(nameof(ParticipantShapeNames))]
     public void ParticipantShape_IsSealedAndDerivesFromNothing(string shape)
     {
@@ -282,6 +292,10 @@ public sealed partial class PressContractParityTests
         var letterhead = new ReleaseLetterheadDto { Logo = media, Address = "141 Pryor St SW", DefaultContact = contact };
         var editedBy = new ReleaseLastEditedByDto { DisplayName = "J. Alvarez" };
         var returnNote = new ReleaseReturnNoteDto { Text = "Fix the shelter list.", ByDisplayName = "K. Lee", ScenarioTime = "2033-09-04T09:30:00-04:00" };
+        var revision = new ReleaseRevisionDto
+        {
+            Number = 2, Kind = "update", ScenarioTime = "2033-09-04T10:00:00-04:00", Note = "Adds a fourth shelter.", RevisedBy = editedBy,
+        };
 
         return new Dictionary<string, object>(StringComparer.Ordinal)
         {
@@ -308,7 +322,7 @@ public sealed partial class PressContractParityTests
                 Payload = authorPayload, Media = [media], ScheduledScenarioTime = "2033-09-04T11:00:00-04:00",
                 UpdatedScenarioTime = "2033-09-04T09:00:00-04:00", LastEditedBy = editedBy, ReturnNote = returnNote,
                 Permalink = "/press/fultonem/shelters-open", Version = 4,
-                Revisions = [new ContentRevisionDto { Number = 2, Kind = "update", ScenarioTime = "2033-09-04T10:00:00-04:00" }],
+                Revisions = [revision],
             },
             ["ReleaseWriteRequest"] = new ReleaseWriteRequest
             {
@@ -317,6 +331,12 @@ public sealed partial class PressContractParityTests
                 Images = [new ReleaseImageWriteDto { MediaId = "m-3", Alt = "Shelter entrance" }], Version = 3,
             },
             ["ReleaseImageWriteDto"] = new ReleaseImageWriteDto { MediaId = "m-3", Alt = "Shelter entrance" },
+            ["ReleaseRevisionDto"] = revision,
+            ["ReleaseRevisionVersionDto"] = new ReleaseRevisionVersionDto
+            {
+                Number = 2, Kind = "update", ScenarioTime = "2033-09-04T10:00:00-04:00", Note = "Adds a fourth shelter.",
+                RevisedBy = editedBy, Headline = "Shelters open", BodyHtml = "<p>b</p>", Contact = contact, Document = document,
+            },
         };
     }
 
@@ -346,6 +366,12 @@ public sealed partial class PressContractParityTests
             },
             ["ReleaseWriteRequest"] = new ReleaseWriteRequest(),
             ["ReleaseImageWriteDto"] = new ReleaseImageWriteDto(),
+            ["ReleaseRevisionDto"] = new ReleaseRevisionDto { Number = 2, Kind = "update", ScenarioTime = "2033-09-04T10:00:00-04:00" },
+            ["ReleaseRevisionVersionDto"] = new ReleaseRevisionVersionDto
+            {
+                Number = 2, Kind = "correction", ScenarioTime = "2033-09-04T10:00:00-04:00", Headline = "Shelters open",
+                BodyHtml = string.Empty,
+            },
         };
     }
 

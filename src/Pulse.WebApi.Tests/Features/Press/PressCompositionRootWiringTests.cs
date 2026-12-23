@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Press;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,12 +10,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Features.Media.Documents;
 using Pulse.WebApi.Features.Press;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
 using Pulse.WebApi.Features.Press.Outlets;
+using Pulse.WebApi.Features.Press.Publishing;
 
 /// <summary>
 /// Composition-root guard for the press room (FC-9.10; plain facts, no Docker): boots the REAL <c>Program</c> host and
@@ -45,6 +48,12 @@ public sealed class PressCompositionRootWiringTests
         scope.ServiceProvider.GetRequiredService<ReleaseAuthorService>().Should().NotBeNull();
         scope.ServiceProvider.GetRequiredService<IDocumentUploadAuthorizer>().Should().BeOfType<PressDocumentUploadAuthorizer>(
             "AddPress() replaces the default deny, whatever order the slices register in");
+
+        // Story 05: the publish service resolves (with F06's link-card projector), and the story 06 seams are the defaults.
+        scope.ServiceProvider.GetRequiredService<ReleasePublishService>().Should().NotBeNull();
+        scope.ServiceProvider.GetRequiredService<IPressApprovalSettings>().Should().BeOfType<ApprovalOffPressApprovalSettings>();
+        scope.ServiceProvider.GetRequiredService<IApprovalNotifier>().Should().BeOfType<NoOpApprovalNotifier>();
+        scope.ServiceProvider.GetRequiredService<IPressAuditTrail>().Should().BeOfType<NoOpPressAuditTrail>();
     }
 
     [Fact]
@@ -67,9 +76,115 @@ public sealed class PressCompositionRootWiringTests
                 "PUT /api/press/releases/{id:guid}",
                 "DELETE /api/press/releases/{id:guid}",
                 "POST /api/press/documents",
+                "POST /api/press/releases/{id:guid}/publish",
+                "POST /api/press/releases/{id:guid}/schedule",
+                "POST /api/press/releases/{id:guid}/unschedule",
+                "POST /api/press/releases/{id:guid}/revise",
+                "POST /api/press/releases/{id:guid}/crosspost-preview",
+                "GET /api/press/releases/{id:guid}/revisions/{number:int}",
             ],
-            "story 04's routes are mapped exactly once, and there is no participant retract route (Q6)");
+            "stories 04, 05 and 11's routes are mapped exactly once, and there is no participant retract route (Q6)");
     }
+
+    [Fact]
+    public void ProgramCs_TheRevisionRead_IsAnAuthorRead_WithNoRateLimit()
+    {
+        // Story 11: an author read like GET /api/press/releases/{id}: open in a paused world and, like the other author GETs, no
+        // rate limit, so browsing earlier versions can never spend the autosave's press-write budget (or press-confirm's).
+        using var factory = new WiringProbeFactory();
+
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Should().ContainSingle(e => e.RoutePattern.RawText == PressEndpoints.RevisionRoute).Subject;
+
+        endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Should().Equal("GET");
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+            .Should().BeNull("the author GETs carry no rate limit");
+        var authorView = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == PressEndpoints.ReleaseRoute
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains("GET"));
+        authorView.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()
+            .Should().BeNull("the control: the author view it matches has none either");
+        endpoint.Metadata.GetMetadata<Pulse.WebApi.Features.Identity.SharedAccess.ParticipantWritePauseMetadata>()
+            .Should().BeNull("a read stays open in a paused world, like the author view");
+    }
+
+    [Fact]
+    public void ProgramCs_TheConfirmVerbs_HaveTheirOwnRateLimit_SeparateFromTheAutosave()
+    {
+        // Story 05 cold review S-3: autosave and live-preview traffic on press-write can never 429 a publish.
+        using var factory = new WiringProbeFactory();
+
+        var policies = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith(PressEndpoints.ReleasesRoute, StringComparison.Ordinal) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(m => (
+                Route: $"{m} {e.RoutePattern.RawText}",
+                Policy: e.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName)))
+            .Where(r => !r.Route.StartsWith("GET ", StringComparison.Ordinal))
+            .ToDictionary(r => r.Route, r => r.Policy);
+
+        policies.Should().BeEquivalentTo(new Dictionary<string, string?>
+        {
+            ["POST /api/press/releases"] = PressWriteRateLimiterPolicy.PolicyName,
+            ["PUT /api/press/releases/{id:guid}"] = PressWriteRateLimiterPolicy.PolicyName,
+            ["DELETE /api/press/releases/{id:guid}"] = PressWriteRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/publish"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/schedule"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/unschedule"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/revise"] = PressConfirmRateLimiterPolicy.PolicyName,
+            ["POST /api/press/releases/{id:guid}/crosspost-preview"] = PressWriteRateLimiterPolicy.PolicyName,
+        });
+        PressConfirmRateLimiterPolicy.PolicyName.Should().NotBe(PressWriteRateLimiterPolicy.PolicyName);
+
+        // Both policies are registered by name (AddPolicy<TKey, TPolicy> keeps them in the options' unactivated map until
+        // the middleware activates them); a missing one would throw on the first request instead.
+        // This reads ASP.NET Core internals on purpose (there is no public registry); if they are renamed, nothing is found
+        // and the assertion fails, never passes vacuously.
+        var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>>().Value;
+        var registered = new[] { "PolicyMap", "UnactivatedPolicyMap" }
+            .Select(name => typeof(Microsoft.AspNetCore.RateLimiting.RateLimiterOptions)
+                .GetProperty(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(options))
+            .OfType<System.Collections.IDictionary>()
+            .SelectMany(map => map.Keys.Cast<string>())
+            .ToList();
+        registered.Should().Contain([PressWriteRateLimiterPolicy.PolicyName, PressConfirmRateLimiterPolicy.PolicyName]);
+    }
+
+    [Fact]
+    public void PressConfirmRateLimiterPolicy_AdmitsASmallBurstPerAccount_ThenRefuses()
+    {
+        var policy = new PressConfirmRateLimiterPolicy();
+        var author = Context("participant", Guid.NewGuid().ToString());
+        var sameAccountNewSession = Context("participant", SessionPrincipal.Read(author.User)!.PrincipalId);
+        var orgMate = Context("participant", Guid.NewGuid().ToString());
+
+        // One bucket per account: a second session of the same account shares it, another account has its own.
+        policy.GetPartition(sameAccountNewSession).PartitionKey.Should().Be(policy.GetPartition(author).PartitionKey);
+        policy.GetPartition(orgMate).PartitionKey.Should().NotBe(policy.GetPartition(author).PartitionKey);
+
+        var partition = policy.GetPartition(author);
+        using var limiter = partition.Factory(partition.PartitionKey);
+        var leases = Enumerable.Range(0, PressConfirmRateLimiterPolicy.TokenLimit).Select(_ => limiter.AttemptAcquire()).ToList();
+
+        leases.Should().OnlyContain(lease => lease.IsAcquired, "a human confirming a few releases back to back is admitted");
+        limiter.AttemptAcquire().IsAcquired.Should().BeFalse("then the bucket is empty");
+        policy.OnRejected.Should().NotBeNull("a rejection is the press 429 with Retry-After");
+        leases.ForEach(lease => lease.Dispose());
+    }
+
+    private static Microsoft.AspNetCore.Http.DefaultHttpContext Context(string kind, string principalId) => new()
+    {
+        User = SessionPrincipal.Create(new AuthenticatedSession
+        {
+            SessionId = Guid.NewGuid(),
+            ExerciseId = Guid.NewGuid(),
+            Kind = kind,
+            PrincipalId = principalId,
+            ActingHumanId = $"human-{Guid.NewGuid():N}",
+        }),
+    };
 
     [Fact]
     public void ProgramCs_TheJsonReleaseWrites_CarryTheReleaseBodyLimit()
@@ -78,11 +193,13 @@ public sealed class PressCompositionRootWiringTests
 
         var writes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText is PressEndpoints.ReleasesRoute or PressEndpoints.ReleaseRoute)
+            .Where(e => e.RoutePattern.RawText is PressEndpoints.ReleasesRoute or PressEndpoints.ReleaseRoute or PressEndpoints.ReviseRoute)
             .Where(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Any(m => m is "POST" or "PUT") == true)
             .ToList();
 
-        writes.Should().HaveCount(2);
+        // Create, autosave and story 05's revise (which carries the composer's full fields, Gate-1 W-3).
+        writes.Select(e => e.RoutePattern.RawText).Should().BeEquivalentTo(
+            [PressEndpoints.ReleasesRoute, PressEndpoints.ReleaseRoute, PressEndpoints.ReviseRoute]);
         writes.Should().AllSatisfy(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()!
             .MaxRequestBodySize.Should().Be(PressEndpoints.MaxReleaseRequestBodyBytes, "Kestrel answers 413 above it (NFR-009)"));
         PressEndpoints.MaxReleaseRequestBodyBytes.Should().BeGreaterThan(
@@ -109,6 +226,7 @@ public sealed class PressCompositionRootWiringTests
         [
             typeof(IReleaseApprovalGate), typeof(IReleaseReactionHook), typeof(IOrgNewsroomProvisioner),
             typeof(IReleaseOrgResolver), typeof(ReleaseAuthorService), typeof(IDocumentUploadAuthorizer),
+            typeof(ReleasePublishService), typeof(IPressApprovalSettings), typeof(IApprovalNotifier), typeof(IPressAuditTrail),
         ];
         foreach (var type in pressOwned)
         {

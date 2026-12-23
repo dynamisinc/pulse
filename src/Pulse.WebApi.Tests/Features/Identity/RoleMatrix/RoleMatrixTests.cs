@@ -411,6 +411,14 @@ public sealed class RoleMatrixTests
         Probe("DELETE /api/press/releases/{id:guid}", ParticipantSim);
         Probe("POST /api/press/documents", ParticipantSim);
 
+        // press-room story 05: the publish verbs and the cross-post preview (a read over POST, mapped on the write group).
+        // Same order: the press session filter, then the channel gate (the bare 404); the org grant is the handler's.
+        Probe("POST /api/press/releases/{id:guid}/publish", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/schedule", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/unschedule", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/revise", ParticipantSim);
+        Probe("POST /api/press/releases/{id:guid}/crosspost-preview", ParticipantSim);
+
         return rows;
     }
 }

@@ -145,9 +145,9 @@ export const RELEASE_REVISION_KEYS = wireKeys<ReleaseRevisionDto>()([
  * the release is a bare 404.
  *
  * The sheet fields (`headline`, `bodyHtml`, `contact`, `document`) are the
- * wording revision `number` REPLACED, so the versions of every entry in
- * `ReleaseAuthorDto.revisions` are the release's earlier published versions,
- * and the current `ReleaseAuthorDto` is the latest. `scenarioTime`, `note` and
+ * wording revision `number` REPLACED: each entry in `ReleaseAuthorDto.revisions`
+ * opens the wording that visible revision replaced, and the current
+ * `ReleaseAuthorDto` is the latest. `scenarioTime`, `note` and
  * `revisedBy` describe revision `number` itself: when, why and by whom that
  * wording was replaced.
  */
