@@ -52,6 +52,13 @@ routes `/press/approvals` and `/press/approvals/:releaseId`. `approvals` is now 
   (bypass or lapse) reads "Approval request closed". The author's pending panel states the social post and its text from
   the record, so it survives a reload; a publish that differs from what was approved is a 202 and reads "Pending
   approval".
+- **Cold re-review folds.** The author's sheet re-reads on each poll until it has caught up with a decision (an
+  "approved" release still reading as a draft after 3 reads is taken as a refused publish). A confirm re-reads the request
+  first and sends nothing if the request, its timing, post or content moved; approve and return carry `approvalId` (story 06 `bddbb790`;
+  its 409 is shown as sent and the new request must be acknowledged). The
+  "changed while you were reviewing" panel names formatting, link, image and alt-text changes. A decision made elsewhere
+  is announced and focused. Desk arrivals are spoken in the page's own activity region (composer and review); the
+  composer's `autosave-live` region is story 07's and stays separate.
 - **C-1.** The view branches on no role. That a controller's decision is recorded as a controller approval is story 06.
 
 ### Not ticked
