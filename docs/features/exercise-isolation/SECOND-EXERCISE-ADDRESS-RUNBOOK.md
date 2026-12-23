@@ -97,8 +97,8 @@ $SECONDID = '<the new exercise id>'
 ```
 
 Then add its content and roster as usual. **Assign `controller1`** to it as a controller: a new exercise has only its
-creator, and the step 6 script signs in as `controller1`. Move the exercise to staged or live before step 6, because
-participants are refused while it is in build. Do not send any links until step 6 passes.
+creator, and the step 6 script signs in as `controller1`. Move the exercise to live before step 6: participants
+are refused while it is in build, and see only the pre-start page while it is staged. Do not send any links until step 6 passes.
 
 ## 3. [All] Give the demo exercise its new address beside the old one
 
@@ -202,8 +202,8 @@ After the next infra run, repeat the first three checks to confirm the host name
 
 | Problem | Do this |
 |---|---|
-| The demo site misbehaves | **[A]** Take the mapping out (revert its pull request, or clear its build variable) and let Deploy Frontend finish. The demo exercise then works as it does today. The second site must not be used meanwhile, because it would show the demo exercise |
-| The second exercise's links are wrong | Correct its entry in `Authentication__ExerciseSites` (restarts the API). To turn its links off, keep the id with nothing after it (`<id>=`). **Do not remove the entry:** its links would then open the demo site. Links are built when shown, so reload the roster. Links already sent do not change |
+| The demo site misbehaves | **[A]** Take the mapping out (revert its pull request, or clear its build variable and run the Deploy Frontend workflow by hand) and wait for the deploy. The demo exercise then works as it does today. The second site must not be used meanwhile, because it would show the demo exercise |
+| The second exercise's links are wrong | Correct its entry in `Authentication__ExerciseSites` (restarts the API). To turn its links off, keep the id with nothing after it (`<id>=`). Make the same change to `exerciseSites` in `uat.bicepparam`, or the next infra run undoes it. **Do not remove the entry:** its links would then open the demo site. Links are built when shown, so reload the roster. Links already sent do not change |
 | The demo exercise's new address must go | **[A]** First move the demo site back to the old API address (first row) and check it, because it is using the new one. Then `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` The old address keeps working |
 | **[A]** Remove the second API address | Remove the DNS records, then the TLS binding and host name from the App Service |
 | **[B]** | Unlink, then delete the sign-in provider separately. Unlinking leaves it in place |
@@ -214,8 +214,9 @@ After the next infra run, repeat the first three checks to confirm the host name
 Repeat steps 1, 2 and 4 to 6 with a new name. Skip `$DEMOAPI` and step 3. An exercise keeps its host name for good, so
 use a fresh name each time.
 
-The step 5 command holds two exercises. For a third, **add to** what is already set, or the earlier ones lose their End
-lock and their links:
+**Add to every list; never replace one**, or the earlier exercises lose their End lock, links or media. In step 4 that
+means `exerciseSites`, `additionalSiteOrigins`, `endLockedExerciseIds` and the [A] CORS list. The step 5 command holds two
+exercises; for a third, use:
 
 - `Authentication__ExerciseSites=<second id>=https://<second site>,<third id>=https://<third site>`
 - `Lifecycle__EndLockedExerciseIds=<demo id>,<second id>,<third id>`
