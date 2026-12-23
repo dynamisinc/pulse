@@ -181,6 +181,7 @@ internal sealed class ApprovalWorld : IDisposable
             sp.GetRequiredService<ReleaseAuthorService>(),
             sp.GetRequiredService<ReleasePublishService>(),
             sp.GetRequiredService<ContentProjector>(),
+            sp.GetRequiredService<ExerciseFactsReader>(),
             NullLogger<PressApprovalService>.Instance);
         return await act(service);
     }

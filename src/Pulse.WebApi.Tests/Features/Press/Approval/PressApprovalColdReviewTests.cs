@@ -555,6 +555,49 @@ public sealed class PressApprovalColdReviewTests
         (await world.ApproveAsync(ApprovalWorld.Approver, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Forbidden);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheStaffAudit_NamesAStaffActorOnlyFromTheExercisesOwnOrganization(bool sameOrganization)
+    {
+        // StaffUser has no global filter: the name read is bounded .InOrganization(the exercise's organization), so a staff
+        // user of ANOTHER customer that happens to carry the same id is never named.
+        using var world = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await world.SubmittedAsync();
+        (await world.SaveSettingsAsync(new PressApprovalSettingsWriteRequest
+        {
+            Enabled = false,
+            DefaultApprover = new PressApproverRouteDto { PersonaId = world.Counsel.ToString() },
+            Version = (await world.SettingsAsync()).Version,
+        })).Outcome.Should().Be(PressSettingsOutcome.Ok);
+        using (var scope = world.Press.InA())
+        {
+            var exercise = await scope.Db.Exercises.SingleAsync(e => e.Id == world.ExerciseId);
+            scope.Db.StaffUsers.Add(new StaffUser
+            {
+                Id = world.StaffUserId,
+                OrganizationId = sameOrganization ? exercise.OrganizationId : Guid.NewGuid(),
+                ExternalSubject = $"sub-{Guid.NewGuid():N}",
+                DisplayName = "Jane Controller",
+                CreatedAt = FunnelHarness.WallStart,
+            });
+            await scope.Db.SaveChangesAsync();
+        }
+
+        var closed = (await world.WithServiceAsync(s => s.StaffAuditAsync(Guid.Parse(draft.Id)))).Value!.Last();
+
+        closed.ActorKind.Should().Be(PressApprovalVocabulary.ActorStaff);
+        closed.ActingHumanId.Should().Be(world.StaffUserId.ToString());
+        if (sameOrganization)
+        {
+            closed.ActorDisplayName.Should().Be("Jane Controller");
+        }
+        else
+        {
+            closed.ActorDisplayName.Should().BeNull("another customer's staff user is never named");
+        }
+    }
+
     [Fact]
     public async Task ASystemLapseRow_NamesNoOne_EvenWhenAnAccountsActingIdIsLiterallySystem()
     {

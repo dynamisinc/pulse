@@ -9,6 +9,7 @@ using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Kind;
@@ -125,6 +126,7 @@ public sealed partial class PressApprovalService
     private readonly ReleaseAuthorService _authors;
     private readonly ReleasePublishService _publisher;
     private readonly ContentProjector _projector;
+    private readonly ExerciseFactsReader _exerciseFacts;
     private readonly ILogger<PressApprovalService> _logger;
 
     /// <summary>Creates the service.</summary>
@@ -137,6 +139,7 @@ public sealed partial class PressApprovalService
     /// <param name="authors">Story 04's author service (the author org's visibility rule).</param>
     /// <param name="publisher">Story 05's publish path (applies an approved intent as the author).</param>
     /// <param name="projector">The funnel's projector (the release's media).</param>
+    /// <param name="exerciseFacts">The exercise's owning organization (bounds the staff audit's staff-name read).</param>
     /// <param name="logger">Diagnostics.</param>
     public PressApprovalService(
         PulseDbContext db,
@@ -148,6 +151,7 @@ public sealed partial class PressApprovalService
         ReleaseAuthorService authors,
         ReleasePublishService publisher,
         ContentProjector projector,
+        ExerciseFactsReader exerciseFacts,
         ILogger<PressApprovalService> logger)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -159,6 +163,7 @@ public sealed partial class PressApprovalService
         ArgumentNullException.ThrowIfNull(authors);
         ArgumentNullException.ThrowIfNull(publisher);
         ArgumentNullException.ThrowIfNull(projector);
+        ArgumentNullException.ThrowIfNull(exerciseFacts);
         ArgumentNullException.ThrowIfNull(logger);
         _db = db;
         _exerciseContext = exerciseContext;
@@ -169,6 +174,7 @@ public sealed partial class PressApprovalService
         _authors = authors;
         _publisher = publisher;
         _projector = projector;
+        _exerciseFacts = exerciseFacts;
         _logger = logger;
     }
 
@@ -581,7 +587,7 @@ public sealed partial class PressApprovalService
     public async Task<PressApprovalResult<IReadOnlyList<PressStaffAuditEntryDto>>> StaffAuditAsync(
         Guid releaseId, CancellationToken cancellationToken = default)
     {
-        if (Scope() is null)
+        if (Scope() is not { } exerciseId)
         {
             return PressApprovalResult.Refused<IReadOnlyList<PressStaffAuditEntryDto>>(PressApprovalOutcome.Unauthorized);
         }
@@ -604,8 +610,13 @@ public sealed partial class PressApprovalService
             .ToList();
         if (staffIds.Count > 0)
         {
+            // StaffUser carries no global filter (a staff human spans exercises): the name read is bounded to the resolved
+            // exercise's own organization, so a staff user of another customer with a matching id is never named (fails
+            // closed to no names when the organization does not resolve).
+            var organizationId = (await _exerciseFacts.GetAsync(exerciseId, cancellationToken))?.OrganizationId;
             var staff = await _db.StaffUsers
                 .AsNoTracking()
+                .InOrganization(organizationId)
                 .Where(u => staffIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.DisplayName })
                 .ToListAsync(cancellationToken);
