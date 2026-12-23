@@ -17,9 +17,15 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// </para>
 /// <para>
 /// <b>The fallback build.</b> Only on that path: an instance registration is used as is; a factory or type registration is
-/// built in the hook's own pinned scope, and the observer disposes what it built. A singleton type or factory registration
-/// is then built afresh for that publish, so a hook that keeps state (a queue) should keep it in a separate service it
-/// depends on, as <see cref="IReleaseReactionHook"/> asks.
+/// built in the hook's own pinned scope. A singleton type or factory registration is then built afresh for that publish, so
+/// a hook that keeps state (a queue) should keep it in a separate service it depends on, as <see cref="IReleaseReactionHook"/>
+/// asks.
+/// </para>
+/// <para>
+/// <b>What the observer disposes.</b> Only a hook built from a TYPE registration (<c>ActivatorUtilities</c>): that object is
+/// new and nobody else holds it. An instance registration's object belongs to the container, and a factory may return a
+/// shared object (a forwarding <c>sp =&gt; sp.GetRequiredService&lt;ConcreteHook&gt;()</c> hands back a container-owned
+/// singleton), so neither is ever disposed by the observer (fold W-1).
 /// </para>
 /// </remarks>
 public sealed class ReleaseReactionHookRegistrations
@@ -58,7 +64,10 @@ public sealed class ReleaseReactionHookRegistrations
     /// </summary>
     /// <param name="index">The hook's position in registration order.</param>
     /// <param name="services">The hook's own scope.</param>
-    /// <returns>The hook, and whether the caller built it (and so must dispose it).</returns>
+    /// <returns>
+    /// The hook, and whether the caller owns it (and so must dispose it): true only for a type registration built here; false
+    /// for an instance or a factory's result, which may be shared.
+    /// </returns>
     public (IReleaseReactionHook Hook, bool Built) Create(int index, IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -68,14 +77,18 @@ public sealed class ReleaseReactionHookRegistrations
             return (instance, false);
         }
 
-        var built = descriptor.ImplementationFactory is { } factory
-            ? factory(services)
-            : ActivatorUtilities.CreateInstance(
-                services,
-                descriptor.ImplementationType
-                    ?? throw new InvalidOperationException($"Reaction hook registration #{index} has no implementation."));
-        return built is IReleaseReactionHook hook
-            ? (hook, true)
-            : throw new InvalidOperationException($"Reaction hook registration #{index} did not build an IReleaseReactionHook.");
+        if (descriptor.ImplementationFactory is { } factory)
+        {
+            // The factory's result may be shared (a forwarding factory returns a container-owned singleton): never owned here.
+            return (AsHook(factory(services), index), false);
+        }
+
+        var type = descriptor.ImplementationType
+            ?? throw new InvalidOperationException($"Reaction hook registration #{index} has no implementation.");
+        return (AsHook(ActivatorUtilities.CreateInstance(services, type), index), true);
     }
+
+    private static IReleaseReactionHook AsHook(object built, int index) =>
+        built as IReleaseReactionHook
+            ?? throw new InvalidOperationException($"Reaction hook registration #{index} did not build an IReleaseReactionHook.");
 }

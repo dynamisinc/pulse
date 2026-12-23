@@ -325,8 +325,9 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
                 hook = scope.ServiceProvider.GetServices<IReleaseReactionHook>().ElementAt(index);
             }
 #pragma warning disable CA1031 // Another hook's constructor threw: build this one alone, so only that hook is lost.
-            catch (Exception)
+            catch (Exception ex)
             {
+                LogHookSetUnbuildable(ex, published.ContentItemId, index);
                 (hook, var built) = _hookRegistrations.Create(index, scope.ServiceProvider);
                 builtHook = built ? hook : null;
             }
@@ -537,6 +538,12 @@ public sealed partial class PressReleaseObserver : IContentPublishedObserver
         Level = LogLevel.Error,
         Message = "Release reaction hook(s) skipped for item {ItemId}: a hook scope cannot be pinned to the release's exercise and organization (COR-001).")]
     private partial void LogHookScopeUnavailable(Guid itemId);
+
+    [LoggerMessage(
+        EventId = 7488,
+        Level = LogLevel.Warning,
+        Message = "Release reaction hooks could not be built together for item {ItemId} (a hook constructor threw); building hook #{HookIndex} alone from its registration.")]
+    private partial void LogHookSetUnbuildable(Exception exception, Guid itemId, int hookIndex);
 
     [LoggerMessage(
         EventId = 7485,

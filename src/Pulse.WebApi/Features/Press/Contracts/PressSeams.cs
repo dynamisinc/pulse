@@ -97,7 +97,9 @@ public sealed record ReleaseApprovalDecision
 /// <para>
 /// <b>Register it scoped.</b> A hook whose constructor throws is skipped on its own: the observer then builds each of the
 /// other hooks from its registration, afresh in its scope. Keep anything that must outlive one publish (a queue) in a
-/// separate singleton service the hook depends on, not in the hook.
+/// separate singleton service the hook depends on, not in the hook. On that path the observer disposes only a hook it built
+/// from a type registration; an instance registration, and whatever a factory returns (which may be a shared singleton), are
+/// never disposed by it.
 /// </para>
 /// </remarks>
 public interface IReleaseReactionHook
