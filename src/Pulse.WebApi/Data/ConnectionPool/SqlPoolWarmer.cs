@@ -110,9 +110,9 @@ public sealed partial class SqlPoolWarmer : BackgroundService
                 await CheckAsync(stoppingToken).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
         {
-            // Shutting down.
+            // Shutting down. SqlClient can report a cancelled open as its own exception type.
         }
     }
 

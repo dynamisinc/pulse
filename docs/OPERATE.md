@@ -701,13 +701,17 @@ minutes after the crowd leaves, so the serverless database can still auto-pause.
 - **Check it.** The log line `SQL pool warmed: 50 connections opened in … ms` should appear shortly after the tenth person
   connects. Let it appear before starting a burst.
 - **Change or turn it off.** App setting `Database__WarmPool__Size`; `0` turns it off. Changing it restarts the API.
+- **Close the tabs afterwards.** What counts is open connections, not activity: ten or more tabs left open overnight keep
+  the database awake, and billing, until fewer than ten remain.
+- **After a database failover or resize.** Those cut the open connections, and the API does not warm the pool again by
+  itself: it refills under load, slowly. If that happens before a burst, restart the API and wait for the log line.
 - **Metrics.** While anyone is connected the API sends these to Application Insights (`customMetrics`) every 10 s. Sampling
   does not drop them:
 
 | Metric | Points to a problem when |
 |---|---|
-| `pulse.sql.hard-connects` | above 0 during load, after the pool is warm: the pool is growing |
-| `pulse.sql.active-hard-connections` | at 100: the pool is full (`Max Pool Size`) |
+| `pulse.sql.hard-connects` | above 0 during load, after the pool is warm: the pool is growing. Do not add readings up; one can repeat |
+| `pulse.sql.active-hard-connections` | near 100: a pool may be full. It is the total for the default and warm pools, each limited to 100 (`Max Pool Size`) |
 | `pulse.threadpool.delay_ms`, `pulse.threadpool.queue_length` | rising together: requests are waiting for a thread |
 | `pulse.gc.pause_total_ms` | jumping between readings (it is a running total) |
 

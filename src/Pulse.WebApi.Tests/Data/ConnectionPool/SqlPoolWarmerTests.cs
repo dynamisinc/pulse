@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -71,13 +72,20 @@ public sealed class SqlPoolWarmerTests(MsSqlContainerFixture sql)
         var (warmer, pools, registry, time, app) = Create(sql.ConnectionString);
         var people = Enumerable.Range(0, SqlPoolWarmer.LiveConnectionThreshold).Select(_ => ConnectPeople(registry, 1)).ToList();
         await warmer.CheckAsync(CancellationToken.None);
-        await using var straggler = Context(pools);
+        var stragglers = Enumerable.Range(0, Size).Select(_ => Context(pools)).ToList();
 
         people.ForEach(id => registry.Unregister(id, id.ToString()));
         time.Advance(SqlPoolWarmer.CoolAfter);
         await warmer.CheckAsync(CancellationToken.None);
-        await straggler.Database.ExecuteSqlRawAsync("SELECT 1"); // reopens the warm pool
-        (await SettledSessionIdsAsync(app)).Should().NotBeEmpty("SqlClient refills a pool that has a minimum size");
+        // Together they reopen the whole warm pool. One alone may or may not: SqlClient's own refill can stop early.
+        await Task.WhenAll(stragglers.Select(async db =>
+        {
+            await using (db)
+            {
+                await db.Database.ExecuteSqlRawAsync("WAITFOR DELAY '00:00:00.200'");
+            }
+        }));
+        (await SettledSessionIdsAsync(app)).Length.Should().BeGreaterThanOrEqualTo(Size);
 
         time.Advance(SqlPoolWarmer.CoolAfter);
         await warmer.CheckAsync(CancellationToken.None);
@@ -88,13 +96,26 @@ public sealed class SqlPoolWarmerTests(MsSqlContainerFixture sql)
     public async Task WhenTheDatabaseCannotBeReached_TheDefaultPoolStaysInUse_AndItRetriesLater()
     {
         const string unreachable = "Server=tcp:127.0.0.1,1;Database=x;User ID=x;Password=x;Connect Timeout=1;ConnectRetryCount=0";
-        var (warmer, pools, registry, _, _) = Create(unreachable);
+        var logger = new Mock<ILogger<SqlPoolWarmer>>();
+        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        int Failures() => logger.Invocations.Count(i => i.Method.Name == nameof(ILogger.Log));
+        var (_, pools, registry, time, _) = Create(unreachable);
+        using var warmer = new SqlPoolWarmer(pools, registry, time, logger.Object);
         ConnectPeople(registry, SqlPoolWarmer.LiveConnectionThreshold);
 
         await warmer.CheckAsync(CancellationToken.None);
 
         pools.IsWarm.Should().BeFalse();
         new SqlConnectionStringBuilder(pools.Current).MinPoolSize.Should().Be(0);
+        Failures().Should().Be(1);
+
+        time.Advance(SqlPoolWarmer.RetryAfter - TimeSpan.FromSeconds(1));
+        await warmer.CheckAsync(CancellationToken.None);
+        Failures().Should().Be(1, "it waits before trying again");
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await warmer.CheckAsync(CancellationToken.None);
+        Failures().Should().Be(2, "it tries again");
     }
 
     [Theory]
@@ -169,7 +190,8 @@ public sealed class SqlPoolWarmerTests(MsSqlContainerFixture sql)
     private async Task<Guid[]> SettledSessionIdsAsync(string app)
     {
         var ids = await SessionIdsAsync(app);
-        for (var quiet = 0; quiet < 10;)
+        var quiet = 0;
+        for (var i = 0; i < 300 && quiet < 10; i++)
         {
             await Task.Delay(100);
             var next = await SessionIdsAsync(app);
@@ -177,6 +199,7 @@ public sealed class SqlPoolWarmerTests(MsSqlContainerFixture sql)
             ids = next;
         }
 
+        quiet.Should().Be(10, "the pool should fill and settle within about 30 seconds");
         return ids;
     }
 

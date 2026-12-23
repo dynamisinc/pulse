@@ -5,7 +5,9 @@ using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using System.Globalization;
 using Microsoft.ApplicationInsights;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Pulse.WebApi.Features.Realtime;
 
 /// <summary>
@@ -13,27 +15,34 @@ using Pulse.WebApi.Features.Realtime;
 /// GC pauses and SqlClient's own pool counters. They go as custom METRICS, which adaptive sampling never drops (it kept
 /// about 1 request in 20 during the load test). No request, user or exercise data is included.
 /// </summary>
-public sealed class RuntimePressureReporter : BackgroundService
+public sealed partial class RuntimePressureReporter : BackgroundService
 {
     /// <summary>How often the metrics are sent.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
     private readonly SessionConnectionRegistry _connections;
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger<RuntimePressureReporter> _logger;
     private readonly TelemetryClient? _telemetry;
 
     /// <summary>Creates the reporter.</summary>
     /// <param name="connections">The live hub connections; nothing is sent when there are none.</param>
     /// <param name="timeProvider">The clock.</param>
+    /// <param name="logger">Logs a reading that failed.</param>
     /// <param name="telemetry">Application Insights; without it the reporter does nothing.</param>
     public RuntimePressureReporter(
-        SessionConnectionRegistry connections, TimeProvider timeProvider, TelemetryClient? telemetry = null)
+        SessionConnectionRegistry connections,
+        TimeProvider timeProvider,
+        ILogger<RuntimePressureReporter> logger,
+        TelemetryClient? telemetry = null)
     {
         ArgumentNullException.ThrowIfNull(connections);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
 
         _connections = connections;
         _timeProvider = timeProvider;
+        _logger = logger;
         _telemetry = telemetry;
     }
 
@@ -43,9 +52,14 @@ public sealed class RuntimePressureReporter : BackgroundService
     internal static async Task<IReadOnlyDictionary<string, double>> ReadAsync(
         IReadOnlyDictionary<string, double> sqlCounters)
     {
-        // How long a new work item waits for a thread: the direct measure of thread pool starvation.
-        var queued = Stopwatch.GetTimestamp();
-        var delay = await Task.Run(() => Stopwatch.GetElapsedTime(queued)).ConfigureAwait(false);
+        // How long a new work item waits for a thread: the direct measure of thread pool starvation. It must go to the
+        // global queue, where requests wait. Task.Run would use this thread's own queue, which is served first.
+        var started = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ThreadPool.UnsafeQueueUserWorkItem(
+            static state => state.Started.SetResult(Stopwatch.GetElapsedTime(state.Queued)),
+            (Started: started, Queued: Stopwatch.GetTimestamp()),
+            preferLocal: false);
+        var delay = await started.Task.ConfigureAwait(false);
 
         var values = new Dictionary<string, double>(StringComparer.Ordinal)
         {
@@ -71,7 +85,7 @@ public sealed class RuntimePressureReporter : BackgroundService
             return;
         }
 
-        using var sql = new SqlPoolCounterListener();
+        using var sql = SqlPoolCounterListener.Start();
         using var timer = new PeriodicTimer(Interval, _timeProvider);
         try
         {
@@ -82,9 +96,18 @@ public sealed class RuntimePressureReporter : BackgroundService
                     continue;
                 }
 
-                foreach (var (name, value) in await ReadAsync(sql.Latest).ConfigureAwait(false))
+                try
                 {
-                    _telemetry.TrackMetric(name, value);
+                    foreach (var (name, value) in await ReadAsync(sql.Latest).ConfigureAwait(false))
+                    {
+                        _telemetry.TrackMetric(name, value);
+                    }
+                }
+#pragma warning disable CA1031 // Diagnostics must never stop the host, which an escaping exception would.
+                catch (Exception exception)
+#pragma warning restore CA1031
+                {
+                    LogReadingFailed(_logger, exception);
                 }
             }
         }
@@ -93,6 +116,9 @@ public sealed class RuntimePressureReporter : BackgroundService
             // Shutting down.
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not send the runtime pressure metrics.")]
+    private static partial void LogReadingFailed(ILogger logger, Exception exception);
 
     /// <summary>Keeps the latest value of the SqlClient pool counters that show a growing or exhausted pool.</summary>
     internal sealed class SqlPoolCounterListener : EventListener
@@ -106,8 +132,24 @@ public sealed class RuntimePressureReporter : BackgroundService
 
         private readonly ConcurrentDictionary<string, double> _latest = new(StringComparer.Ordinal);
 
+        private SqlPoolCounterListener()
+        {
+        }
+
         /// <summary>The latest value per counter.</summary>
         public IReadOnlyDictionary<string, double> Latest => _latest;
+
+        /// <summary>
+        /// Starts listening. SqlClient must have been used first: enabling its counters while its event source is still
+        /// being created fails inside SqlClient, and then no counter ever arrives.
+        /// </summary>
+        /// <returns>The listener.</returns>
+        public static SqlPoolCounterListener Start()
+        {
+            // The cheapest first use that touches no database. At startup there is nothing idle to close.
+            SqlConnection.ClearAllPools();
+            return new SqlPoolCounterListener();
+        }
 
         /// <inheritdoc />
         protected override void OnEventSourceCreated(EventSource eventSource)
@@ -116,8 +158,9 @@ public sealed class RuntimePressureReporter : BackgroundService
 
             if (string.Equals(eventSource.Name, SqlClientSource, StringComparison.Ordinal))
             {
-                // No keywords: the counters only, none of SqlClient's (verbose) trace events.
-                EnableEvents(eventSource, EventLevel.Informational, EventKeywords.None, new Dictionary<string, string?>
+                // Critical, because no keywords means ALL keywords: a lower level turns on SqlClient's tracing, hundreds
+                // of events per query. Counters arrive at any level.
+                EnableEvents(eventSource, EventLevel.Critical, EventKeywords.None, new Dictionary<string, string?>
                 {
                     ["EventCounterIntervalSec"] = Interval.TotalSeconds.ToString(CultureInfo.InvariantCulture),
                 });
@@ -129,9 +172,7 @@ public sealed class RuntimePressureReporter : BackgroundService
         {
             ArgumentNullException.ThrowIfNull(eventData);
 
-            // _latest is null while the base constructor replays existing sources, before this type's fields are set.
-            if (_latest is null
-                || !string.Equals(eventData.EventName, "EventCounters", StringComparison.Ordinal)
+            if (!string.Equals(eventData.EventName, "EventCounters", StringComparison.Ordinal)
                 || eventData.Payload is not [IDictionary<string, object> counter, ..]
                 || counter["Name"] is not string name
                 || !Wanted.Contains(name))
