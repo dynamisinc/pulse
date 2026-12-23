@@ -63,10 +63,12 @@ export function extractImportSpecifiers(source: string): string[] {
     }
   }
 
-  // `import.meta.glob` pulls modules in too: one pattern, or an array of them.
-  const globs = /import\.meta\.glob(?:<[^()]*>)?\(\s*(\[[^\]]*\]|'[^']*'|"[^"]*")/g
+  // `import.meta.glob` pulls modules in too: one pattern, or an array of them. The type argument
+  // may hold parentheses (`<Record<string, () => Promise<unknown>>>`).
+  const globs =
+    /import\.meta\.glob(?:<[^'"`;]*?>)?\s*\(\s*(\[[^\]]*\]|'[^']*'|"[^"]*"|`[^`$]*`)/g
   for (const call of source.matchAll(globs)) {
-    for (const literal of (call[1] ?? '').matchAll(/['"]([^'"]+)['"]/g)) {
+    for (const literal of (call[1] ?? '').matchAll(/['"`]([^'"`]+)['"`]/g)) {
       const specifier = literal[1]
       if (specifier !== undefined && !specifier.startsWith('!')) specifiers.push(specifier)
     }

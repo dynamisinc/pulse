@@ -10,35 +10,22 @@
  * the file. Never import from app code.
  */
 
+import ts from 'typescript'
 import { FORBIDDEN_SPECIFIER_PATTERNS, extractImportSpecifiers } from '@/test/twoWorlds'
 
 /** `{ '/src/features/x/y.ts': '<source text>' }` */
 export type Sources = Readonly<Record<string, string>>
 
-/**
- * A string, template or regex literal (kept, group 1), else a block or line comment (dropped).
- * A regex literal is recognised by what precedes its `/`, so a quote or backtick inside one
- * does not open a "string".
- */
-const LITERALS = [
-  /'(?:\\.|[^'\\\n])*'/,
-  /"(?:\\.|[^"\\\n])*"/,
-  /`(?:\\.|[^`\\])*`/,
-  /(?<=(?:[=(,:[{!&|?;]|=>|\breturn)\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/[\\\n])+\//,
-]
-const COMMENT = /\/\*[\s\S]*?\*\/|\/\/.*$/
-// Built by concatenation: a template literal here would hold backticks this rule cannot nest.
-const LITERAL_OR_COMMENT = new RegExp(
-  '(' + LITERALS.map(part => part.source).join('|') + ')|' + COMMENT.source,
-  'gm',
-)
+const PRINTER = ts.createPrinter({ removeComments: true })
 
 /**
- * Source with comments removed, so prose that names a banned call does not trip a rule. Literals
- * are kept whole: the `**` of a glob pattern is not a comment.
+ * The source with comments removed, so prose that names a banned call does not trip a rule. It is
+ * PARSED and printed back by TypeScript, so `//` or `/*` inside a string, template, regex or JSX
+ * text stays put. Layout is the printer's; literals are as written.
  */
-export function codeOf(source: string): string {
-  return source.replace(LITERAL_OR_COMMENT, (_all, literal: string | undefined) => literal ?? '')
+export function codeOf(source: string, file = 'fragment.tsx'): string {
+  const kind = file.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.TSX
+  return PRINTER.printFile(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind))
 }
 
 /** A relative specifier as its `@/...` form, so one pattern covers both spellings. */
@@ -56,7 +43,7 @@ export function resolveSpecifier(fromFile: string, specifier: string): string {
 
 export function findImports(sources: Sources, banned: readonly RegExp[]): string[] {
   return Object.entries(sources).flatMap(([file, source]) =>
-    extractImportSpecifiers(codeOf(source))
+    extractImportSpecifiers(codeOf(source, file))
       .filter(spec => {
         const resolved = resolveSpecifier(file, spec)
         return banned.some(pattern => pattern.test(resolved))
@@ -64,10 +51,12 @@ export function findImports(sources: Sources, banned: readonly RegExp[]): string
       .map(spec => `${file}: ${spec}`))
 }
 
-/** Participant code: the COBRA theme / staff modules, and MUI icons. */
+/** Participant code: the COBRA theme / staff modules, the staff feature trees and MUI icons. */
 export const PARTICIPANT_BANNED_IMPORTS: readonly RegExp[] = [
   ...FORBIDDEN_SPECIFIER_PATTERNS,
   /^@mui\/icons-material/,
+  // Relative spellings arrive here already resolved (`resolveSpecifier`).
+  /^@\/features\/(controller|evaluator|planner|exerciseLifecycleAdmin)(\/|$)/,
 ]
 
 /**
@@ -104,7 +93,11 @@ const matches = (pattern: RegExp) => (code: string): boolean => pattern.test(cod
 
 /**
  * `intl-no-zone` wants `timeZone` written in the call itself: options built elsewhere are
- * flagged, and need an allowance. `local-getter` is every reading in the BROWSER's zone.
+ * flagged, and need an allowance. `format-now` is a `format()` with no instant, which formats
+ * the wall clock whatever zone it names. `local-getter` is every reading in the BROWSER's zone.
+ *
+ * LIMIT. `timeZone: undefined` and an aliased constructor (`const F = Intl.DateTimeFormat`)
+ * pass `intl-no-zone`.
  */
 export const WALL_CLOCK_RULES = {
   'wall-clock-now': matches(/\bDate\s*\.\s*now\b/),
@@ -113,6 +106,7 @@ export const WALL_CLOCK_RULES = {
   'locale-format': matches(/\.\s*toLocale\w*\s*\(/),
   'intl-no-zone': (code: string) =>
     dateTimeFormatArguments(code).some(args => !/\btimeZone\b/.test(args)),
+  'format-now': matches(/\.\s*format(?:ToParts)?\s*\(\s*(?:undefined\s*)?\)/),
   'local-getter': matches(
     /\.\s*(?:get(?:Hours|Minutes|Date|Day|Month|FullYear)|to(?:Date|Time)String)\s*\(/,
   ),
@@ -132,7 +126,7 @@ export function findWallClockReads(
   allowed: readonly WallClockAllowance[] = [],
 ): string[] {
   return Object.entries(sources).flatMap(([file, source]) => {
-    const code = codeOf(source)
+    const code = codeOf(source, file)
     return (Object.keys(WALL_CLOCK_RULES) as WallClockRule[])
       .filter(rule => WALL_CLOCK_RULES[rule](code))
       .filter(rule => !allowed.some(a => a.file === file && a.rule === rule))
@@ -146,27 +140,26 @@ export function staleAllowances(
   allowed: readonly WallClockAllowance[],
 ): string[] {
   return allowed
-    .filter(a => !WALL_CLOCK_RULES[a.rule](codeOf(sources[a.file] ?? '')))
+    .filter(a => !WALL_CLOCK_RULES[a.rule](codeOf(sources[a.file] ?? '', a.file)))
     .map(a => `${a.file}: ${a.rule}`)
 }
 
 /**
  * Writing a string into the DOM as markup. Reading `.innerHTML` is not a sink.
  *
- * LIMIT. A text rule, run after `codeOf` strips comments by pattern, not by parsing: it guesses
- * where a regex literal starts and does not know JSX text, so a quote or `/*` there can mislead
- * it. A computed name (`el[key] = html`) is not seen.
+ * LIMIT. A text rule over the comment-free source: a computed name (`el[key] = html`) is not
+ * seen.
  */
 const HTML_SINK = new RegExp([
   /dangerouslySetInnerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe/,
-  /\.(?:inner|outer)HTML\s*\+?=(?!=)/,
-  /\[\s*['"`](?:inner|outer)HTML['"`]\s*\]\s*\+?=(?!=)/,
+  /\.(?:inner|outer)HTML\s*(?:\+|\|\||\?\?|&&)?=(?!=)/,
+  /\[\s*['"`](?:inner|outer)HTML['"`]\s*\]\s*(?:\+|\|\||\?\?|&&)?=(?!=)/,
   /\b(?:inner|outer)HTML['"]?\s*:/,
-  /document\.write\b|\bsrcdoc\b/,
+  /document\.write(?:ln)?\b|\bsrcdoc\b/,
 ].map(part => part.source).join('|'), 'i')
 
 export function findHtmlSinks(sources: Sources): string[] {
   return Object.entries(sources)
-    .filter(([, source]) => HTML_SINK.test(codeOf(source)))
+    .filter(([file, source]) => HTML_SINK.test(codeOf(source, file)))
     .map(([file]) => file)
 }

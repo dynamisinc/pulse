@@ -51,6 +51,11 @@ describe('the rules catch what they claim to', () => {
     '@/theme/cobraTheme',
     '../../../theme/CobraStyles',
     '@mui/icons-material/Add',
+    '@/features/controller/console',
+    '../../controller/content/ContentStatusChip',
+    '@/features/evaluator',
+    '../../planner/x',
+    '@/features/exerciseLifecycleAdmin',
   ])('participant code may not import %s', specifier => {
     expect(findImports(from(participant, specifier), PARTICIPANT_BANNED_IMPORTS))
       .toEqual([`${participant}: ${specifier}`])
@@ -77,6 +82,10 @@ describe('the rules catch what they claim to', () => {
     ['a later glob array entry', `import.meta.glob([${q}./a.ts${q}, ${q}../../../theme/*.ts${q}])`],
     ['a root-absolute glob', `import.meta.glob<string>(${q}/src/theme/*.ts${q}, { eager: true })`],
     ['a root-absolute import', `import x from ${q}/src/theme/cobraTheme${q}`],
+    ['a template-literal glob', `import.meta.glob(${tick}@/theme/**/*.ts${tick})`],
+    ['a template-literal glob array', `import.meta.glob([${tick}@/theme/*.ts${tick}])`],
+    ['a generic glob with parentheses',
+      `import.meta.glob<Record<string, () => Promise<unknown>>>(${q}@/theme/*.ts${q})`],
   ])('participant code is caught through %s', (_name, source) => {
     expect(findImports({ [participant]: source }, PARTICIPANT_BANNED_IMPORTS)).toHaveLength(1)
   })

@@ -1,23 +1,42 @@
 /**
  * features/press/testing/conformance/timestamps.ts
  * ---------------------------------------------------------------------------
- * TEST-ONLY (story 15; COR-053). Collects EVERY time-like string a rendered surface carries, so
- * a test can compare the whole set with the scenario-time values it expects: a wall-clock or
- * browser-zone stamp added anywhere shows up as an unexpected entry.
+ * TEST-ONLY (story 15; COR-053). Collects the time-like strings a rendered surface carries, so a
+ * test can compare the whole set with the scenario-time values it expects: a wall-clock or
+ * browser-zone stamp in one of the shapes below shows up as an unexpected entry.
+ *
+ * LIMIT. It knows English shapes only, one text node or attribute at a time: a bare year or
+ * weekday, "today" / "tonight" (ordinary release copy), a time split across elements and
+ * other locales are not collected. The source rules are the second net.
  *
  * It reads visible and screen-reader text, the attributes a person is told (`aria-label`,
  * `title`) and the machine-readable ones (`datetime`, a date input's `value` / `min`).
  * LIFT TARGET: channels-foundation 20. Never import from app code.
  */
 
-const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*'
+const MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?'
+  + '|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b'
+const UNIT = '(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)'
 
 const PATTERNS: readonly RegExp[] = [
+  // "Dec 2", "December 2, 2026"
   new RegExp(`\\b${MONTH}\\.? \\d{1,2}\\b(?:, \\d{4})?`, 'gi'),
+  // "19 July 2031", "19 Jul"
+  new RegExp(`\\b\\d{1,2} ${MONTH}(?:\\.? \\d{4})?`, 'gi'),
+  // "7/19/2031"
+  /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g,
+  // ISO dates and instants
   /\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?/g,
-  /(?<![\dT:+-])\d{1,2}:\d{2}(?:\s?[AP]M\b)?/g,
-  /\b\d+\s?(?:[smhd]|min|mins|minutes?|hours?|days?) ago\b|\bjust now\b/gi,
+  // Clock times, both ends of "10:05-10:20"; not the inside or the offset of an ISO instant.
+  /(?<![\d:T])(?<!T[\d:.]+[+-])\d{1,2}:\d{2}(?:\s?[AP]M\b)?/g,
+  // "6 PM", "6pm"
+  /(?<![\d:])\b\d{1,2}\s?[ap]\.?m\.?(?![a-z])/gi,
+  // "3h ago", "2 weeks ago", "an hour ago", "just now"
+  new RegExp(`\\b(?:\\d+\\s?(?:[smhd]|${UNIT})|an? (?:few )?${UNIT}) ago\\b|\\bjust now\\b`, 'gi'),
+  // "in 19m", "in 2 days"
   /\bin (?:under a minute|\d+d(?: \d+h)?|\d+h(?: \d+m)?|\d+m)\b/g,
+  new RegExp(`\\bin (?:\\d+|an?|a few) ${UNIT}\\b`, 'gi'),
+  /\b(?:yesterday|tomorrow|(?:last|next) (?:week|month|year))\b/gi,
 ]
 
 const ATTRIBUTES = ['datetime', 'aria-label', 'title', 'min', 'value'] as const

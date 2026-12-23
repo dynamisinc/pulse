@@ -66,7 +66,11 @@ A staff surface gets the import gate only; its axe and scenario-time checks are 
 A participant approval inbox needs its own approver session or context mock beside the list entry.
 
 **Limits.** jsdom does no layout, paint or script execution: contrast is off in axe, 360px is a CSS
-tripwire, and "nothing executes" is proven structurally. The source rules are text rules: comments
-are stripped by pattern (string literals are respected, regex literals are guessed, JSX text is not), and a computed
-property name is not seen. The CSS rules do not resolve `calc()`, variables or the cascade.
+tripwire, and "nothing executes" is proven structurally. What the text rules do not see:
+- wall clock: `timeZone: undefined`, an aliased constructor (`const F = Intl.DateTimeFormat`);
+- timestamps: non-English shapes, a bare year or weekday, "today" / "tonight", a time split
+  across elements;
+- HTML sinks: a computed property name (`el[key] = html`);
+- phone width: inline `style` / `sx` widths, padding or margin added to a width, `calc()`,
+  `min()` / `clamp()`, CSS variables and the cascade.
 The runner zone is pinned to `Asia/Kolkata` per test file (`runnerZone.ts`), not globally.

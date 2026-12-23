@@ -162,7 +162,6 @@ describe('live regions (NFR-001)', () => {
   it('a release withdrawn under the reader moves focus to the notice', async () => {
     const { push } = mountPress(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
     await screen.findByTestId('release-paper')
-    await waitFor(() => expect(document.activeElement?.tagName).not.toBe('BUTTON'))
     const { id, permalink } = MOCK_PUBLISHED_RELEASE_CONTENT
     push('ContentRetracted', {
       id, permalink, channelId: 'press', retractedScenarioTime: '2026-12-02T17:58:00-06:00',

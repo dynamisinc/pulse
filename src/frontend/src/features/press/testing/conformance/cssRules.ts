@@ -8,8 +8,9 @@
 
 export const PHONE_WIDTH_PX = 360
 
-const px = (value: string, unit: string): number =>
-  Number(value) * (unit === 'px' ? 1 : unit === 'ch' ? 8 : 16)
+/** Pixels per unit on the phone: `vw` is 1% of 360px, so more than 100vw is too wide. */
+const UNIT_PX: Readonly<Record<string, number>> = { px: 1, rem: 16, em: 16, ch: 8, vw: 3.6 }
+const px = (value: string, unit: string): number => Number(value) * (UNIT_PX[unit] ?? 1)
 
 /**
  * The stylesheet without comments and without the `@media` blocks that start above 360px
@@ -37,19 +38,28 @@ export function phoneCss(css: string): string {
 
 /**
  * Phone-width declarations that force more than 360px: a literal `width` / `min-width` /
- * `inline-size` / `min-inline-size` / `flex-basis`, or fixed grid tracks (`repeat(n, ...)`
- * expanded) that add up to more. `max-width` is fine. `ch` counts as about 8px.
+ * `inline-size` / `min-inline-size` / `flex-basis` (also in the `flex` shorthand), or fixed grid
+ * tracks (`repeat(n, ...)` expanded) that add up to more. `max-width` is fine. `ch` counts as
+ * about 8px.
  */
 export function wideFixedWidths(css: string): string[] {
   const found: string[] = []
   const rules = phoneCss(css)
   for (const match of rules.matchAll(
     // eslint-disable-next-line @stylistic/max-len
-    /(?<![-\w])(width|min-width|inline-size|min-inline-size|flex-basis):\s*(\d*\.?\d+)(px|rem|em|ch)\b/g,
+    /(?<![-\w])(width|min-width|inline-size|min-inline-size|flex-basis):\s*(\d*\.?\d+)(px|rem|em|ch|vw)\b/g,
   )) {
     if (px(match[2] ?? '0', match[3] ?? 'px') > PHONE_WIDTH_PX) found.push(match[0])
   }
-  for (const match of rules.matchAll(/(?<![-\w])grid-template-columns:\s*([^;}]+)/g)) {
+  // `flex: 0 0 420px`: the one length in the shorthand is its basis.
+  for (const match of rules.matchAll(/(?<![-\w])flex:\s*([^;}]+)/g)) {
+    const basis = /(\d*\.?\d+)(px|rem|em|ch|vw)\b/.exec(match[1] ?? '')
+    if (basis !== null && px(basis[1] ?? '0', basis[2] ?? 'px') > PHONE_WIDTH_PX) {
+      found.push(match[0])
+    }
+  }
+  const grid = /(?<![-\w])grid-(?:template|auto)-columns:\s*([^;}]+)/g
+  for (const match of rules.matchAll(grid)) {
     // `minmax(0, 740px)` can shrink to nothing, so it counts as nothing.
     const tracks = (match[1] ?? '')
       .replace(
@@ -57,7 +67,7 @@ export function wideFixedWidths(css: string): string[] {
         (_all, count: string, track: string) => `${track} `.repeat(Number(count)),
       )
       .replace(/minmax\(\s*0[^)]*\)/g, '')
-    const total = Array.from(tracks.matchAll(/(\d*\.?\d+)(px|rem|em|ch)\b/g))
+    const total = Array.from(tracks.matchAll(/(\d*\.?\d+)(px|rem|em|ch|vw)\b/g))
       .reduce((sum, t) => sum + px(t[1] ?? '0', t[2] ?? 'px'), 0)
     if (total > PHONE_WIDTH_PX) found.push(match[0])
   }

@@ -66,6 +66,9 @@ describe('scenario time tripwire (COR-053)', () => {
     'at.getFullYear()',
     'at.toDateString()',
     'at.toTimeString()',
+    "new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago' }).format()",
+    'zoned.formatToParts()',
+    'zoned.format(undefined)',
   ])('catches %s', line => {
     expect(findWallClockReads({ '/src/a.ts': line })).toHaveLength(1)
   })
@@ -75,14 +78,19 @@ describe('scenario time tripwire (COR-053)', () => {
     expect(findWallClockReads({ '/src/a.ts': source })).toEqual([])
   })
 
-  it('does not take comment markers inside a string for a comment', () => {
-    const source = "const g = 'a/**/*.ts'; const u = 'x //y'; Date.now() /* end */"
-    expect(findWallClockReads({ '/src/a.ts': source })).toEqual(['/src/a.ts: wall-clock-now'])
+  it.each([
+    ['a glob and a URL in strings', "const g = 'a/**/*.ts'; const u = 'x //y'; Date.now() /* e */"],
+    ['slashes in JSX text', 'const a = <p>UNCLASSIFIED//EXERCISE {Date.now()}</p>'],
+    ['a star in JSX text', 'const a = <p>image/* {Date.now()}</p>\n/* end */'],
+    ['a nested template', 'const u = `a ${`//${host}`} ${Date.now()}`'],
+    ['a quote inside a regex', 'const q = /[\'"`]/g\n/* new Date() */\nDate.now()'],
+  ])('still sees the code after %s', (_name, source) => {
+    expect(findWallClockReads({ '/src/a.tsx': source })).toEqual(['/src/a.tsx: wall-clock-now'])
   })
 
-  it('is not thrown off by a quote or backtick inside a regex literal', () => {
-    const source = 'const q = /[\'"`]/g\n/* Date.now() */\nat.getHours()'
-    expect(findWallClockReads({ '/src/a.ts': source })).toEqual(['/src/a.ts: local-getter'])
+  it('drops a comment inside JSX', () => {
+    const source = 'const a = <p>{/* Date.now() */}text</p>'
+    expect(findWallClockReads({ '/src/a.tsx': source })).toEqual([])
   })
 
   it('accepts a zoned formatter and the UTC getters', () => {
@@ -112,7 +120,8 @@ describe('no raw-HTML sink (NFR-004)', () => {
     expect(findHtmlSinks({ a: 'el.innerHTML = x' })).toEqual(['a'])
     expect(findHtmlSinks({ a: '<div dangerouslySetInnerHTML={x} />' })).toEqual(['a'])
     for (const sink of ["el['innerHTML'] = x", 'Object.assign(el, { innerHTML: x })',
-      'el.setHTMLUnsafe(x)']) {
+      'el.setHTMLUnsafe(x)', 'el.innerHTML ||= x', 'el.outerHTML ??= x', 'el.innerHTML += x',
+      "el['innerHTML'] ??= x", 'document.writeln(x)']) {
       expect(findHtmlSinks({ a: sink }), sink).toEqual(['a'])
     }
     expect(findHtmlSinks({ a: 'return doc.body.innerHTML; if (el.innerHTML === "") {}' }))
@@ -149,6 +158,11 @@ describe('phone layout, from the CSS (the real 360px check is a browser check)',
     expect(wideFixedWidths('.a { inline-size: 400px }')).toHaveLength(1)
     expect(wideFixedWidths('.a { min-inline-size: 400px }')).toHaveLength(1)
     expect(wideFixedWidths('.a { max-inline-size: 400px }')).toEqual([])
+    expect(wideFixedWidths('.a { flex: 0 0 420px }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { flex: 1 1 220px }')).toEqual([])
+    expect(wideFixedWidths('.a { grid-auto-columns: 400px }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { width: 110vw }')).toHaveLength(1)
+    expect(wideFixedWidths('.a { width: 100vw }')).toEqual([])
   })
 
   it('finds every press stylesheet', () => {

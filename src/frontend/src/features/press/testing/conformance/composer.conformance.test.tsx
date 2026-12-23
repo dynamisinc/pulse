@@ -209,6 +209,23 @@ describe('the timestamp collector (non-vacuity)', () => {
     expect(timestampsIn(root))
       .toEqual(['2031-07-19T23:47:00Z', '3h ago', '6:47 PM', 'Jul 19, 2031'])
   })
+
+  it.each<[string, string[]]>([
+    ['7/19/2031', ['7/19/2031']],
+    ['19 July 2031', ['19 July 2031']],
+    ['at 6 PM', ['6 PM']],
+    ['Posted yesterday', ['yesterday']],
+    ['due in 2 days', ['in 2 days']],
+    ['2 weeks ago', ['2 weeks ago']],
+    ['an hour ago', ['an hour ago']],
+    ['Open 10:05-10:20', ['10:05', '10:20']],
+    ['2026-12-02T14:25:00-06:00', ['2026-12-02T14:25:00-06:00']],
+    ['2200 Harbor Road, 5 Marina Way, call 404-555-0142', []],
+  ])('reads %s', (text, expected) => {
+    const root = document.createElement('div')
+    root.textContent = text
+    expect(timestampsIn(root)).toEqual(expected)
+  })
 })
 
 describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, chips }) => {
