@@ -101,8 +101,11 @@ const site = useWeatherSite(zone, {
   onRead: (signal, key) => stampRead(queryClient, key, signal, true),
   refetchOnMount: 'always',
 })
-const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabled: true })
-// render site.site only when confirmed; show the error state when failed; otherwise loading
+const { confirmed, failed, recheck, recheckWithheld, recheckFailed, retryRead } =
+  useReadConfirmation({ queryClient, queryKey, enabled: true })
+// STREAM GAP: in `useChannelStream`'s `onResync`, call `recheck()` and THEN start a read.
+// render site.site only when confirmed && !recheckWithheld; error when failed || recheckFailed
+// (retry through `retryRead`); otherwise loading
 ```
 
 (`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.

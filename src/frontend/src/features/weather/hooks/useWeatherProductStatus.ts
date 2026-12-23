@@ -18,7 +18,9 @@
  *   `ready`        a confirmed read of that zone's site (`site`, `zoneSlug`)
  *   `unavailable`  nothing to ask, every zone answered 404, or the read failed: the page then
  *                  shows "status not confirmed" for a product it cannot place, never "in effect"
- *   `loading`      the confirming read is in flight
+ *   `loading`      the FIRST confirming read is in flight. Once this zone list has settled the
+ *                  status is never `loading` again (`unavailable` instead), so a later re-read
+ *                  cannot swap the product article for the page's pending shell
  *   `zoneSlug`     the zone the page may link to for "current alerts": the one in play or read,
  *                  never a zone that answered 404 (undefined then)
  *
@@ -28,9 +30,10 @@
  * was away can not be hidden by a cached site response. Once confirmed the data stays through
  * background refetches, with one exception: after a STREAM GAP (RECHECK in `readConfirmation.ts`)
  * a cancel or retraction may have been missed, so the cached standing stays only while the resync
- * read runs. If that read FAILS it is withheld (`unavailable`, or `loading` while a newer read
- * runs) until a read begun after the reconnect succeeds: the page never keeps saying "in effect"
- * for a warning the alert bar has cleared.
+ * read runs. If that read FAILS, or has not answered within `RECHECK_DEADLINE_MS`, it is withheld
+ * (`unavailable`) until a read succeeds: the page never keeps saying "in effect" for a warning
+ * the alert bar has cleared. The page has no retry button for the status, so after a failure the
+ * hook retries by itself through the scheduler, backing off (`STATUS_RETRY_DELAYS_MS`).
  *
  * LIVE. A weather-channel frame (published, revised, retracted), a resync and a scenario-clock
  * change revalidate the read through the foundation's burst-safe window (`createRefetchScheduler`),
@@ -62,6 +65,9 @@ import { fetchWeatherSite } from '../services/weatherSiteService'
 import { weatherReadKey, weatherSiteKey } from './weatherQueryKeys'
 
 export type WeatherProductStatusState = 'loading' | 'ready' | 'unavailable'
+
+/** The wait before each automatic retry after a failed resync read; the last one repeats. */
+export const STATUS_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000] as const
 
 export interface UseWeatherProductStatusOptions {
   /** Stream controls (`enabled`, injectable `connection` / `scheduleFrame`): tests. */
@@ -159,17 +165,43 @@ export function useWeatherProductStatus(
     }
   }, [enabled, schedule])
 
+  // Automatic recovery: one retry per failure, never a loop without a wait.
+  const { recheckFailure, recheckWithheld } = confirmation
+  const attemptRef = useRef(0)
+  useEffect(() => {
+    if (!recheckWithheld) attemptRef.current = 0
+  }, [recheckWithheld])
+  useEffect(() => {
+    if (recheckFailure === 0) return undefined
+    const last = STATUS_RETRY_DELAYS_MS.length - 1
+    const delay = STATUS_RETRY_DELAYS_MS[Math.min(attemptRef.current, last)]
+    const timer = setTimeout(() => {
+      attemptRef.current += 1
+      schedule()
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [recheckFailure, schedule])
+
+  // The zone list whose status has settled once: after that, `loading` reads as `unavailable`.
+  const [settledId, setSettledId] = useState<string | null>(null)
+  const settled = (
+    status: 'ready' | 'unavailable',
+    site: WeatherSiteDto | undefined,
+  ): UseWeatherProductStatusResult => {
+    if (settledId !== candidatesId) setSettledId(candidatesId)
+    return { status, site, zoneSlug }
+  }
+  const waiting = settledId === candidatesId ? 'unavailable' : 'loading'
+
   if (!enabled) return { status: 'unavailable', site: undefined, zoneSlug: undefined }
   // A bare 404 (the zone is gone) is DATA, believed only once confirmed: try the next zone.
   if (confirmation.confirmed && query.data?.status === 'not-found') {
     setSkip({ id: candidatesId, slugs: [...skipped, zoneSlug] })
-    return { status: 'loading', site: undefined, zoneSlug: undefined }
+    return { status: waiting, site: undefined, zoneSlug: undefined }
   }
-  if (confirmation.confirmed && !confirmation.recheckWithheld && query.data?.status === 'found') {
-    return { status: 'ready', site: query.data.data, zoneSlug }
+  if (confirmation.confirmed && !recheckWithheld && query.data?.status === 'found') {
+    return settled('ready', query.data.data)
   }
-  if (confirmation.failed || confirmation.recheckFailed) {
-    return { status: 'unavailable', site: undefined, zoneSlug }
-  }
-  return { status: 'loading', site: undefined, zoneSlug }
+  if (confirmation.failed || recheckWithheld) return settled('unavailable', undefined)
+  return { status: waiting, site: undefined, zoneSlug }
 }

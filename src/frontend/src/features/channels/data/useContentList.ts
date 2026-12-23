@@ -22,12 +22,14 @@
  *                       REVALIDATED when the client cannot know: a `featured`
  *                       list (an ordering, not a filter) or an item from
  *                       another outlet on an outlet-filtered list.
- *     resync            a reconnect after a gap clears the local retraction
- *                       memory, asks for a recheck and revalidates (server truth
- *                       wins). The rows stay while that read runs; if it FAILS they
- *                       are withheld (`error`, then `loading` during a retry) until
- *                       a read begun after the reconnect succeeds, because a story
- *                       retracted during the gap may still be cached.
+ *     resync            a reconnect after a gap asks for a recheck and
+ *                       revalidates. The rows stay while that read runs; if it
+ *                       FAILS they are withheld (`error`; `loading` during the
+ *                       reader's `refetch`), and after `RECHECK_DEADLINE_MS` with
+ *                       no answer they are withheld as `loading`, because a story
+ *                       retracted during the gap may still be cached. The local
+ *                       retraction memory is dropped (server truth wins) only
+ *                       once a read begun after the reconnect has succeeded.
  *   BURST SAFETY (HIGH-1; see `cacheWrite.ts`). Revalidations from frames go
  *   through a per-hook trailing-edge throttle (`STREAM_REFETCH_WINDOW_MS`, about
  *   2 s: a burst of N frames is at most one refetch cycle per window), never
@@ -66,8 +68,8 @@
  *   cache): see `readConfirmation.ts`. Frames that arrive meanwhile still merge into the cache
  *   (nothing shows; the confirming read's result wins). Once confirmed the rows stay through
  *   background refetches (also failed ones), merges, load-more and bursts: a mounted, confirmed
- *   list never drops back to loading (NFR-002). The ONE exception is a failed read after a
- *   stream gap (see resync above). PAGING: the confirming read refetches EVERY
+ *   list never drops back to loading (NFR-002). The ONE exception is a failed or hung read
+ *   after a stream gap (see resync above). PAGING: the confirming read refetches EVERY
  *   cached page in sequence, so the reader sees loading until all of them have landed, then all
  *   of them; a retracted row on a later cached page is withheld with the rest, and a failing
  *   page is the error state. `hasNextPage` / `fetchNextPage` are inert until confirmed. Cost:
@@ -137,6 +139,14 @@ export interface UseContentListResult {
 
 const NONE: ReadonlySet<string> = new Set()
 
+interface Retracted {
+  readonly key: string
+  readonly ids: ReadonlySet<string>
+  readonly releasable: ReadonlySet<string>
+}
+
+const forgetAll = (key: string): Retracted => ({ key, ids: NONE, releasable: NONE })
+
 export function useContentList(
   params: UseContentListParams,
   options: UseContentListOptions = {},
@@ -186,15 +196,13 @@ export function useContentList(
   }, [queryClient, queryKey])
 
   // Rows retracted while this key was mounted: a stale page must never bring one back.
-  const [retracted, setRetracted] = useState<{ key: string; ids: ReadonlySet<string> }>({
-    key: keyId,
-    ids: NONE,
-  })
+  // `releasable`: the ids recorded before a reconnect, dropped once a later read verifies them.
+  const [retracted, setRetracted] = useState<Retracted>(() => forgetAll(keyId))
   const retractedIds = retracted.key === keyId ? retracted.ids : NONE
   // A different key starts clean, so an A -> B -> A flip inside one mount never re-applies an
   // old retraction.
   useEffect(() => {
-    setRetracted(previous => (previous.key === keyId ? previous : { key: keyId, ids: NONE }))
+    setRetracted(previous => (previous.key === keyId ? previous : forgetAll(keyId)))
   }, [keyId])
 
   const tracker = useNewItemTracker(keyId)
@@ -204,9 +212,17 @@ export function useContentList(
   // after this baseline (mount, key change, recreated query) has SUCCEEDED. Frames merged
   // meanwhile still write the cache, but nothing shows and the confirming read's result wins.
   // After a stream gap (`recheck`), a failed read withholds them again.
-  const { confirmed, failed, recheck, recheckWithheld, recheckFailed } = useReadConfirmation({
-    queryClient, queryKey, enabled: true,
-  })
+  const {
+    confirmed, failed, recheck, recheckWithheld, recheckFailed, recheckVerified, retryRead,
+  } = useReadConfirmation({ queryClient, queryKey, enabled: true })
+  // Server truth wins once verified: a restore made while disconnected must not stay hidden.
+  if (recheckVerified !== 0 && retracted.releasable.size > 0) {
+    setRetracted(previous => ({
+      key: previous.key,
+      ids: new Set([...previous.ids].filter(id => !previous.releasable.has(id))),
+      releasable: NONE,
+    }))
+  }
 
   /** Applies a merge at once; a write during a running fetch asks for one follow-up refetch. */
   const write = (transform: (data: ContentListData) => ContentListData): void => {
@@ -233,7 +249,7 @@ export function useContentList(
       noteNew(item.id)
       setRetracted(previous =>
         previous.key === keyId && previous.ids.has(item.id)
-          ? { key: keyId, ids: new Set([...previous.ids].filter(id => id !== item.id)) }
+          ? { ...previous, ids: new Set([...previous.ids].filter(id => id !== item.id)) }
           : previous,
       )
       if (action === 'insert') write(data => insertPublished(data, item, filters))
@@ -242,21 +258,24 @@ export function useContentList(
     onRevised: frame => write(data => applyRevised(data, frame)),
     onRetracted: frame => {
       forget(frame.id)
-      setRetracted(previous => ({
-        key: keyId,
-        ids: new Set([...(previous.key === keyId ? previous.ids : NONE), frame.id]),
-      }))
+      setRetracted(previous => {
+        const current = previous.key === keyId ? previous : forgetAll(keyId)
+        return {
+          key: keyId,
+          ids: new Set([...current.ids, frame.id]),
+          // Heard now, so no read begun at an earlier reconnect can release it.
+          releasable: new Set([...current.releasable].filter(id => id !== frame.id)),
+        }
+      })
       write(data => removeRetracted(data, frame.id))
     },
     onResync: () => {
-      // Server truth wins after a gap: a restore made while disconnected must not stay hidden.
-      setRetracted({ key: keyId, ids: NONE })
-      // Retractions may have been missed too: if the read below fails, the rows are withheld.
+      // Keep the memory for now: a read already running can still bring a retracted row back.
+      setRetracted(previous => ({ ...previous, releasable: previous.ids }))
+      // Retractions may have been missed: if the read below fails, the rows are withheld.
       recheck()
-      // It must START after the reconnect: a running read is joined, then refetched once.
-      const scheduler = schedulerRef.current
-      if (isFetchingKey(queryClient, queryKey)) scheduler?.refetchAfterSettle()
-      else scheduler?.schedule()
+      // Joins a running read, then reads again, so one STARTS after the reconnect.
+      schedulerRef.current?.schedule()
     },
   })
 
@@ -295,7 +314,8 @@ export function useContentList(
     (): Promise<unknown> => (exposed ? rawFetchNextPage() : Promise.resolve()),
     [exposed, rawFetchNextPage],
   )
-  const { isFetching, error, refetch } = query
+  const { isFetching, error, refetch: rawRefetch } = query
+  const refetch = useCallback(() => retryRead(() => rawRefetch()), [retryRead, rawRefetch])
   const { newItemCount, clearNewItems, announcement, announcementSeq } = tracker
   return useMemo(
     () => ({

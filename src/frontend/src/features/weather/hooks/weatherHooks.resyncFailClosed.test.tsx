@@ -21,8 +21,9 @@ import {
   WEATHER_SITE_WARNING_PRODUCT,
   type WeatherSiteDto,
 } from '../contract'
-import { useWeatherProductStatus } from './useWeatherProductStatus'
-import { useWeatherSiteLive } from './useWeatherSiteLive'
+import { RECHECK_DEADLINE_MS } from '@/features/channels/data/readConfirmation'
+import { STATUS_RETRY_DELAYS_MS, useWeatherProductStatus } from './useWeatherProductStatus'
+import { useWeatherSiteLive, type UseWeatherSiteLiveResult } from './useWeatherSiteLive'
 import { resetZoneMemory } from './weatherZoneMemory'
 
 vi.mock('@/core/exerciseContext', () => ({
@@ -31,7 +32,12 @@ vi.mock('@/core/exerciseContext', () => ({
 }))
 
 beforeEach(() => resetZoneMemory())
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 const NORTH = 'kestrel-county-north'
 const CANDIDATES = [NORTH]
@@ -140,9 +146,80 @@ describe.each(HOOKS)('$name after a stream gap', ({ useHook, failedStatus }) => 
     await w.reconnect()
     expect(w.now().status).toBe(failedStatus)
     await w.wait(2)
-    await waitFor(() => expect(w.now().status).toBe('loading'))
+    expect(w.now().status).toBe(failedStatus) // a background read never flaps to loading
     await w.settle(1)
     await waitFor(() => expect(w.now().status).toBe('ready'))
     expect(shown(w.log.slice(mark))).not.toContain(HEADLINE)
   }, 10_000)
+})
+
+describe('useWeatherSiteLive: retry() after a failed resync', () => {
+  it('is loading while the reader\'s retry runs, then shows the site without the warning', async () => {
+    const w = await gap<UseWeatherSiteLiveResult>(stream => useWeatherSiteLive(NORTH, { stream }))
+    await w.reconnect()
+    await w.wait(1)
+    await w.fail(0)
+    await waitFor(() => expect(w.now().status).toBe('error'))
+    act(() => w.now().retry())
+    await w.wait(2)
+    expect(w.now().status).toBe('loading')
+    await w.settle(1)
+    await waitFor(() => expect(w.now().status).toBe('ready'))
+    expect(shown([w.now()])).not.toContain(HEADLINE)
+  })
+})
+
+describe('useWeatherProductStatus: automatic recovery', () => {
+  const useStatus = (stream: Stream) => useWeatherProductStatus(CANDIDATES, { stream })
+
+  it('retries with a growing wait that stops growing, and recovers', async () => {
+    const w = await gap(useStatus)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await w.reconnect()
+    await w.wait(1)
+    await w.fail(0)
+    const delays = [...STATUS_RETRY_DELAYS_MS, STATUS_RETRY_DELAYS_MS[3]]
+    for (const [index, delay] of delays.entries()) {
+      await pass(delay - 500)
+      expect(w.held).toHaveLength(index + 1) // no tight loop
+      await pass(600)
+      await w.wait(index + 2)
+      expect(w.now().status).toBe('unavailable')
+      if (index < delays.length - 1) await w.fail(index + 1)
+    }
+    await w.settle(delays.length)
+    await waitFor(() => expect(w.now().status).toBe('ready'))
+    expect(shown([w.now()])).not.toContain(HEADLINE)
+  }, 20_000)
+
+  it('a hung resync read is unavailable at the deadline, never loading', async () => {
+    const w = await gap(useStatus)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const mark = w.log.length
+    await w.reconnect()
+    await pass(RECHECK_DEADLINE_MS + 100)
+    expect(w.now().status).toBe('unavailable')
+    expect(w.now().site).toBeUndefined()
+    expect(w.log.slice(mark).every(r => r.status !== 'loading')).toBe(true)
+  })
+})
+
+describe('useWeatherProductStatus: once settled, never loading again', () => {
+  it('a re-read after a failed FIRST read stays unavailable', async () => {
+    let hang = false
+    vi.spyOn(api, 'get').mockImplementation(() => {
+      return hang ? new Promise(() => undefined) : Promise.reject(new Error('down'))
+    })
+    const made = makeWrapper()
+    const connection = new FakeConnection()
+    const hook = renderHook(
+      () => useWeatherProductStatus(CANDIDATES, { stream: { connection } }),
+      { wrapper: made.Wrapper, reactStrictMode: true },
+    )
+    await waitFor(() => expect(hook.result.current.status).toBe('unavailable'))
+    hang = true
+    act(() => { void made.client.invalidateQueries() })
+    await waitFor(() => expect(made.client.isFetching()).toBe(1))
+    expect(hook.result.current.status).toBe('unavailable')
+  })
 })

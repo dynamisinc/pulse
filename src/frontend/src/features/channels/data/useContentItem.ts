@@ -28,11 +28,12 @@
  *   - `ContentPublished` for this permalink (a restore, or a draft that just
  *     went live under a cached 404): refetched, and the local retraction is
  *     forgotten.
- *   - a reconnect after a gap (`onResync`): the local retraction is cleared and
- *     the item refetched (server truth wins). The published article stays while
- *     that read runs; if it FAILS it is withheld (`error`, then `loading` during a
- *     retry) until a read begun after the reconnect succeeds, because it may have
- *     been retracted during the gap.
+ *   - a reconnect after a gap (`onResync`): the item is refetched. The published
+ *     article stays while that read runs; if it FAILS it is withheld (`error`;
+ *     `loading` during the reader's `refetch`), and after `RECHECK_DEADLINE_MS`
+ *     with no answer it is withheld as `loading`, because it may have been
+ *     retracted during the gap. The local retraction is dropped (server truth
+ *     wins) only once a read begun after the reconnect has succeeded.
  *   - frames are bound to the exercise (a frame received before a switch is
  *     dropped) and `refetchOnMount: 'always'`: a re-opened article shows its
  *     cached copy but always revalidates (a retraction missed while closed
@@ -41,7 +42,7 @@
  * with correct dependencies.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useExerciseContext } from '@/core/exerciseContext'
 import type {
@@ -120,9 +121,11 @@ export function useContentItem(
 
   // The retraction received while this key was mounted: a read already in flight may still
   // resolve with the stale published body, which must not show.
+  // `releasable`: heard before a reconnect, so a verifying read may drop it.
   const [retraction, setRetraction] = useState<{
     key: string
     frame: ContentRetractedDto | null
+    releasable?: boolean
   }>({ key: keyId, frame: null })
   const retractionFrame = retraction.key === keyId ? retraction.frame : null
   // A different key starts clean (an A -> B -> A flip must not re-apply an old retraction).
@@ -144,12 +147,17 @@ export function useContentItem(
   // which the ledger fixes.
   const {
     confirmed: confirmedSinceMount, failed, recheck, recheckWithheld, recheckFailed,
+    recheckVerified, retryRead,
   } = useReadConfirmation({
     queryClient,
     queryKey,
     enabled,
     needsRead: needsConfirmingRead,
   })
+  // Server truth wins once verified: a restore made while disconnected must not stay hidden.
+  if (recheckVerified !== 0 && retraction.releasable === true) {
+    setRetraction({ key: retraction.key, frame: null })
+  }
 
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
@@ -194,18 +202,17 @@ export function useContentItem(
       else scheduler?.schedule()
     },
     onResync: () => {
-      // Server truth wins after a gap: a restore made while disconnected must not stay hidden.
-      setRetraction({ key: keyId, frame: null })
-      // A retraction may have been missed: if the read below fails, the article is withheld.
+      // Keep a retraction already heard until the read below verifies the item.
+      setRetraction(previous => ({ ...previous, releasable: previous.frame !== null }))
+      // A retraction may have been missed: if the read fails, the article is withheld.
       recheck()
-      // It must START after the reconnect: a running read is joined, then refetched once.
-      const scheduler = schedulerRef.current
-      if (isFetchingKey(queryClient, queryKey)) scheduler?.refetchAfterSettle()
-      else scheduler?.schedule()
+      // Joins a running read, then reads again, so one STARTS after the reconnect.
+      schedulerRef.current?.schedule()
     },
   })
 
-  const { data, isError, isFetching, error, refetch } = query
+  const { data, isError, isFetching, error, refetch: rawRefetch } = query
+  const refetch = useCallback(() => retryRead(() => rawRefetch()), [retryRead, rawRefetch])
   return useMemo(() => {
     let content = data?.status === 'found' ? data.content : undefined
     if (

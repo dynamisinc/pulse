@@ -20,6 +20,7 @@ import { MOCK_PUBLISHED_ARTICLE } from '../mocks'
 import { FakeConnection, makeWrapper, manualFrames, retractedFrame, summary } from './dataTestUtils'
 import { toTombstone } from './streamMerge'
 import type { FrameScheduler } from './useChannelStream'
+import { RECHECK_DEADLINE_MS } from './readConfirmation'
 import { useContentItem, type UseContentItemResult } from './useContentItem'
 import { useContentList, type UseContentListResult } from './useContentList'
 
@@ -31,10 +32,17 @@ vi.mock('@/core/exerciseContext', async importOriginal => {
 beforeEach(() => {
   ;(useExerciseContext as Mock).mockReturnValue({ exerciseId: 'ex-1', timeZone: 'America/Chicago' })
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 /** Longer than the scheduler's 2 s window, for a read that waits for it to close. */
 const PAST_WINDOW = { timeout: 4000 }
+
+/** Fake timers that still let `waitFor` run; `pass` moves the clock. */
+const fakeClock = () => vi.useFakeTimers({ shouldAdvanceTime: true })
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 interface Stream {
   readonly connection: FakeConnection
@@ -42,7 +50,11 @@ interface Stream {
 }
 
 /** A mounted hook over a server whose answer (`body`) is fixed when each read is made. */
-function world<T>(initial: unknown, useHook: (stream: Stream) => T) {
+function world<T, A = undefined>(
+  initial: unknown,
+  useHook: (stream: Stream, arg: A) => T,
+  initialArg?: A,
+) {
   const connection = new FakeConnection()
   const frames = manualFrames()
   const made = makeWrapper()
@@ -59,14 +71,16 @@ function world<T>(initial: unknown, useHook: (stream: Stream) => T) {
     })
   })
   const log: T[] = []
-  const hook = renderHook(() => {
-    const result = useHook({ connection, scheduleFrame: frames.scheduleFrame })
+  const stream = { connection, scheduleFrame: frames.scheduleFrame }
+  const hook = renderHook((arg: A) => {
+    const result = useHook(stream, arg)
     log.push(result)
     return result
-  }, { wrapper: made.Wrapper, reactStrictMode: true })
+  }, { wrapper: made.Wrapper, reactStrictMode: true, initialProps: initialArg as A })
   return {
     hook,
     log,
+    client: made.client,
     server,
     held,
     now: () => hook.result.current,
@@ -174,7 +188,7 @@ describe('useContentList after a stream gap', () => {
     await w.reconnect()
     expectWithheld(w.now(), 'error')
     await w.wait(2)
-    await waitFor(() => expect(w.now().status).toBe('loading'))
+    expectWithheld(w.now(), 'error') // the new read is not the reader's: no flap to loading
     await w.settle(1)
     await waitFor(() => expect(w.now().status).toBe('ready'))
     expect(headlines(w.now())).toEqual(['Headline B'])
@@ -187,6 +201,144 @@ describe('useContentList after a stream gap', () => {
     // The merge writes the cache, which clears the query's own error flag.
     await waitFor(() => expect(w.now().error).toBeNull())
     expectWithheld(w.now(), 'error')
+  })
+
+  it('a verified recheck is spent: a later failed background refetch keeps the rows', async () => {
+    const { w } = await gap()
+    await w.reconnect()
+    await w.wait(1)
+    await w.settle(0)
+    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline B']))
+    act(() => { void w.now().refetch() })
+    await w.wait(2)
+    await w.fail(1)
+    await waitFor(() => expect(w.now().error).not.toBeNull())
+    expect(w.now().status).toBe('ready')
+    expect(headlines(w.now())).toEqual(['Headline B'])
+  })
+
+  it('reconnect, R1, reconnect, R1 succeeds (rows stay), R2 fails: withheld', async () => {
+    const { w } = await gap()
+    await w.reconnect()
+    await w.wait(1)
+    await w.reconnect()
+    await w.settle(0)
+    expect(w.now().status).toBe('ready')
+    await w.wait(2)
+    await w.fail(1)
+    await waitFor(() => expect(w.now().status).toBe('error'))
+    expectWithheld(w.now(), 'error')
+  }, 10_000)
+
+  it('a frame-triggered read after the failure does not flap back to loading', async () => {
+    const { w } = await failedResync()
+    const mark = w.log.length
+    await w.emit('ContentPublished', row('NEW'))
+    await w.emit('ContentRevised', { ...row('X'), updatedScenarioTime: '2026-12-02T15:00:00Z' })
+    act(() => { void w.client.invalidateQueries() })
+    await w.wait(2)
+    expect(w.now().isFetching).toBe(true)
+    expect(w.log.slice(mark).every(r => r.status === 'error')).toBe(true)
+  })
+
+  it('a hung resync read is withheld, as loading, at the deadline; success brings rows back', async () => {
+    const { w } = await gap()
+    fakeClock()
+    await w.reconnect()
+    await w.wait(1)
+    await pass(RECHECK_DEADLINE_MS - 1000)
+    expect(headlines(w.now())).toEqual(['Headline A', 'Headline B'])
+    await pass(1100)
+    expectWithheld(w.now(), 'loading')
+    await w.settle(0)
+    await waitFor(() => expect(w.now().status).toBe('ready'))
+    expect(headlines(w.now())).toEqual(['Headline B'])
+  })
+
+  it('further reconnects neither restart the deadline nor lift it', async () => {
+    const { w } = await gap()
+    fakeClock()
+    await w.reconnect()
+    await pass(RECHECK_DEADLINE_MS - 5000)
+    await w.reconnect()
+    await pass(5100)
+    expectWithheld(w.now(), 'loading')
+    await w.reconnect()
+    expectWithheld(w.now(), 'loading')
+  })
+
+  it('a reader retry that hangs gives the error state back at the deadline', async () => {
+    const { w } = await failedResync()
+    fakeClock()
+    act(() => { void w.now().refetch() })
+    await w.wait(2)
+    expectWithheld(w.now(), 'loading')
+    await pass(RECHECK_DEADLINE_MS + 100)
+    expectWithheld(w.now(), 'error')
+  })
+
+  it('a cancelled read while withheld is read again, not left loading with nothing running', async () => {
+    const { w } = await gap()
+    fakeClock()
+    await w.reconnect()
+    await w.wait(1)
+    await pass(RECHECK_DEADLINE_MS + 100)
+    await act(async () => { await w.client.cancelQueries() })
+    await w.wait(2)
+    await w.settle(1)
+    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline B']))
+  })
+
+  it('a read begun before a retraction cannot bring the row back across a reconnect', async () => {
+    const { w, a } = await gap(x => act(() => { void x.now().refetch() }))
+    // The held read was made with [A, B]; the retraction is heard, then the hub drops.
+    w.server.body = page(row('C'))
+    await w.wait(1)
+    await w.emit('ContentRetracted', retractedFrame(a))
+    await w.reconnect()
+    const mark = w.log.length
+    await w.settle(0)
+    await w.wait(2)
+    expect(JSON.stringify(w.log.slice(mark).map(r => r.items))).not.toContain('Headline A')
+    await w.settle(1)
+    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline C']))
+  }, 10_000)
+
+  it('a row restored during the gap shows once the verifying read lands', async () => {
+    const { w, a, b } = await gap()
+    w.server.body = page(a, b)
+    await w.emit('ContentRetracted', retractedFrame(a))
+    await w.reconnect()
+    await w.wait(1)
+    expect(headlines(w.now())).toEqual(['Headline B'])
+    await w.settle(0)
+    await waitFor(() => expect(headlines(w.now())).toEqual(['Headline A', 'Headline B']))
+  }, 10_000)
+})
+
+describe('useContentList: a key change drops the recheck', () => {
+  it('A -> B -> A while withheld starts clean and confirms again', async () => {
+    const item = summary({ headline: 'Headline A' })
+    const w = world<UseContentListResult, string>(
+      { items: [item], nextCursor: null },
+      (stream, outletSlug) => useContentList({ channelId: 'news', outletSlug }, { stream }),
+      'newsline-7',
+    )
+    await waitFor(() => expect(w.now().status).toBe('ready'))
+    w.server.hold = true
+    await w.reconnect()
+    await w.wait(1)
+    await w.fail(0)
+    await waitFor(() => expect(w.now().status).toBe('error'))
+    w.server.hold = false
+    w.hook.rerender('the-ledger')
+    await waitFor(() => expect(w.now().status).toBe('ready'))
+    w.server.hold = true
+    w.hook.rerender('newsline-7')
+    expect(w.now().status).toBe('loading')
+    await w.wait(2)
+    await w.settle(1)
+    await waitFor(() => expect(w.now().status).toBe('ready'))
   })
 })
 
@@ -228,4 +380,48 @@ describe('useContentItem after a stream gap', () => {
     expect(w.log.slice(mark).every(r => r.status === 'found' || r.status === 'tombstone'))
       .toBe(true)
   })
+
+  it('a read already in flight at reconnect does not satisfy the recheck', async () => {
+    const w = world<UseContentItemResult>(ITEM, stream =>
+      useContentItem('news', 'newsline-7', 'emergency-call-delays', { stream }))
+    await waitFor(() => expect(w.now().status).toBe('found'))
+    w.server.hold = true
+    act(() => { void w.now().refetch() })
+    await w.wait(1)
+    await w.reconnect()
+    await w.settle(0)
+    await w.wait(2)
+    expect(w.now().status).toBe('found')
+    await w.fail(1)
+    await waitFor(() => expect(w.now().status).toBe('error'))
+    expect(w.now().item).toBeUndefined()
+  })
+
+  it('a second reconnect while withheld stays withheld, as error', async () => {
+    const w = await gap()
+    await w.fail(0)
+    await waitFor(() => expect(w.now().status).toBe('error'))
+    const mark = w.log.length
+    await w.reconnect()
+    await w.wait(2)
+    expect(w.log.slice(mark).every(r => r.status === 'error' && r.item === undefined)).toBe(true)
+  }, 10_000)
+
+  it('a retraction heard before a reconnect holds until a later read verifies it', async () => {
+    const w = world<UseContentItemResult>(ITEM, stream =>
+      useContentItem('news', 'newsline-7', 'emergency-call-delays', { stream }))
+    await waitFor(() => expect(w.now().status).toBe('found'))
+    w.server.hold = true
+    // The server is behind the frame: reads still answer with the published article.
+    await w.emit('ContentRetracted', retractedFrame(ITEM))
+    await w.wait(1)
+    await w.settle(0)
+    await w.reconnect()
+    expect(w.now().status).toBe('tombstone')
+    await w.wait(2)
+    expect(w.now().status).toBe('tombstone')
+    await w.settle(1)
+    // A read begun after the reconnect says published: server truth wins (a restore).
+    await waitFor(() => expect(w.now().status).toBe('found'))
+  }, 10_000)
 })
