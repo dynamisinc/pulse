@@ -66,6 +66,7 @@ These route families are listed in foundation FC-4 § "Channel-owned route famil
 ### PC-5 Frontend seams (`features/portal/`, barrel `index.ts`)
 `contract/` (PC-3 types + guards) · `mocks/` (normal-day / Staged, incident-day, empty-subsets fixtures; kiosk-lite reuses them) · `layout/` (`PortalLayout`, `ModuleFrame`, **`registerPortalModule({ id, channelId, region, order, Component, DisplaySlide? })`**) ·
 `skin/` (`portalTokens`, `PortalSkinScope`) · `alerts/` (`usePortalWorldState`, `AlertsEntry`) · `modules/<id>/` (one folder per module, each ending in a `register.ts`) · `kiosk/` (`KioskGate`, `useKioskMode`, `KioskFrame`, `board/KioskPortalBoard`; `useDisplayState` / `SlideRegistry` Deferred).
+Query keys: the shelf (15) owns `['portal', exerciseId, 'resources', 'shelf']` and `['portal', exerciseId, 'resources', 'shelf', id]`; the staff resources manager (16) must use different keys (the shapes differ).
 `ModuleFrame` provides `trackClick(moduleId, target)` so modules never emit telemetry themselves.
 
 ### PC-6 Telemetry (XC-004 v0 envelope; the event-type strings are registered once by foundation story 02, FC-6b — this table owns the payload/target shapes). `channel` = `portal` unless stated
@@ -73,7 +74,7 @@ These route families are listed in foundation FC-4 § "Channel-owned route famil
 |---|---|---|---|
 | `portal_view` | client (17) | `{ entityType: 'portal' }` | once per mount per session; labeled session-level in E10 |
 | `portal_module_click` | client (07 `trackClick`; 14 `usePortalLinkClickTelemetry`) | `{ entityType: 'portal_module', entityId: moduleId }` + `payload.contentId?`, **or**, for a link that belongs to no module, `{ entityType: 'portal_link', entityId: 'alerts' }` with no payload (Tom, 12/22) | one per link activation. A `topStories` click with no `contentId` is the "N new stories" control (story 09); a consumer grouping by module filters on `entityType` |
-| `resource_view` | client (15) | `{ entityType: 'portal_resource', entityId }` | |
+| `resource_view` | client (15) | `{ entityType: 'portal_resource', entityId }` | once per session per resource; a read-only session adds `payload.sessionLevel: true` (COR-015) |
 | `portal_config_changed` | server (03, written from 16) | `{ entityType: 'portal', entityId: portalConfigId }` | actor = the staff human; `payload.fields` (changed field names only, never values) |
 | `display_command` | **Deferred** (server, 08) | `{ entityType: 'display', entityId: displayId }` | actor = the staff human; `payload.command` |
 | `display_session_started` | **Deferred** (server, 05) | `{ entityType: 'display', entityId: displayId }` | **PRT-041:** actor is `{ kind: 'display', displayId }`; **no person attribution, no `actingHumanId`** (review finding D9); the display client emits nothing (no double count) |
@@ -98,7 +99,7 @@ These route families are listed in foundation FC-4 § "Channel-owned route famil
 | 12 | Thin mount of weather 10's `WeatherWidgetTile` + `useWeatherSummary` in the rail; passes through skin variables. | `features/portal/modules/weather/**` | `WeatherModule` |
 | 13 | `usePortalWorldState()` = highest active severity from the shell's `useAlerts()`; `WorldStateFrame` sets `data-world-state` and swaps a bounded set of CSS custom properties. No text. | `features/portal/alerts/worldState*` | `usePortalWorldState`, `WorldStateFrame` |
 | 14 | `AlertsEntry` (bell icon + "Alerts" text + active count) linking to the shell's `/alerts`; no new history page. | `features/portal/alerts/AlertsEntry*` | `AlertsEntry` |
-| 15 | `/portal/resources` page, `useResources`, non-news costume, `SanitizedBody`. | `features/portal/resources/**` | `ResourcesPage`, `ResourcesLink` |
+| 15 | `/portal/resources` page, `useResources`, non-news costume, `SanitizedBody`. Query keys end `'resources', 'shelf'[, id]` (16 picks different ones). | `features/portal/resources/**` | `ResourcesPage`, `ResourcesLink` |
 | 16 | COBRA surface `/staff/portal-setup`: masthead form, module toggles + order, resources manager, preview-as-participant frame. | `features/controller/portalSetup/**` | surface component for the staff registry |
 | 17 | `registerChannel({ id:'portal', pathPrefix:'/portal', landing })`, `PortalChannel` assembling skin > world-state > masthead > layout, `usePortal`, `portal_view`, loading / error shells, route focus + title. | `features/portal/PortalChannel.tsx`, `features/portal/hooks/usePortal.ts*`, `features/portal/index.ts`, `features/portal/modules/index.ts` is **orchestrator-owned** | `PortalChannel` |
 | 18 | **Kiosk-lite frame (Q-35).** `KioskGate` (orchestrator-wired above `PortalChannel` at `/portal`; honors `?display=1` only for read-only sessions), `useKioskMode`, `KioskFrame` (kiosk variant: no chrome, no nav, alert bar kept, EXERCISE chip, large type, wake lock, silent refresh, neutral re-sign-in notice), consuming the shell's kiosk variant (PP-2: participant-shell/06 AC2 + the `isWatermarkRequired` kiosk clause, built outside this feature). **No new credential, no `/display/:token`, no identity change.** | `features/portal/kiosk/frame/**` | `KioskGate`, `KioskFrame`, `useKioskMode` |
