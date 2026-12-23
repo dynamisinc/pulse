@@ -141,6 +141,11 @@ time (COR-053 kept everywhere else; the fiction is never annotated inside the fi
 Hero photo placeholder reserves a bottom-right "EXERCISE" corner chip — the in-content mark slot,
 designed now per D0 §4.7.
 
+### D2-009 — Latency on sessions with no live stream (pending PO)
+Portal 10, 2026-12-22. Passive participants, kiosk and preview open no hub (D1-011), so the
+Pulse rail and Trending re-read the newest page every 30 s and on window focus. Takedowns and
+new posts are therefore up to 30 s late for these sessions. **Pending PO acknowledgement.**
+
 ### D2 open / deferred
 - Alerts history page (PRT-012) — stub only; content pass later.
 - Kiosk/TTX mode (PRT-040/041) — not this session (user scope).
