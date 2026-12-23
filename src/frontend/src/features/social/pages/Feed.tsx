@@ -176,7 +176,8 @@
  * stream says it missed posts (`missedPosts()`), a tap on the pill reads a fresh first page. If
  * that page reaches what is already shown, it goes on top and the older pages stay. If it does
  * not, it replaces everything, so no hole is left between the new posts and the old, and a
- * waiting or own post older than that page is left to "Load older posts". If the read fails, the tap loads what the pill holds, and the next tap tries again.
+ * waiting or own post older than that page is left to "Load older posts". If the read
+ * fails, the tap loads what the pill holds, and the next tap tries again.
  *
  * LOADING STATE: the "Loading posts…" line is `<FeedSkeleton>` (F0 stub -> F5
  * fills in skeleton rows); this page only decides WHEN to show it.

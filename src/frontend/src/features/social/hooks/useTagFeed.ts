@@ -16,7 +16,7 @@ import { usePostPages, type UsePostPagesResult } from './usePostPages'
 
 export const TAG_PAGE_SIZE = 100
 
-export interface UseTagFeedResult extends Omit<UsePostPagesResult, 'pages'> {
+export interface UseTagFeedResult extends Omit<UsePostPagesResult, 'pages' | 'newestPages'> {
   /** The loaded pages, newest first, without posts taken down this session. */
   readonly pages: PostPages
 }

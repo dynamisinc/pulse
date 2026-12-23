@@ -11,8 +11,9 @@
  * `fetchPage` IS THE IDENTITY of what is being read, so pass a `useCallback`. When it changes,
  * the previous posts are dropped in the same render and an answer to the old one is ignored.
  *
- * A first page that lands replaces everything (but see `refresh`) and voids an older page still in flight, so pages
- * from two reads are never joined with a hole between them. A failed `loadMore` or `refresh`
+ * A first page that lands replaces everything (but see `refresh`) and voids an older
+ * page still in flight, so pages from two reads are never joined with a hole between them. A
+ * failed `loadMore` or `refresh`
  * leaves what is held alone.
  */
 

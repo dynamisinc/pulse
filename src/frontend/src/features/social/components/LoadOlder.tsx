@@ -4,7 +4,8 @@
  * The "Load older posts" control under a paged list (feeds-discovery/08, #345; NFR-001).
  * Participant world (Pulse Social skin): plain elements + a scoped CSS Module, no COBRA, no MUI.
  *
- * Mount it once per list and leave it mounted (with a `key` for what is listed, if that changes): it owns the polite region that says how many posts
+ * Mount it once per list and leave it mounted (with a `key` for what is listed, if that changes):
+ * it owns the polite region that says how many posts
  * a press added. (The posts themselves are not announced, or a screen reader would read a page.)
  *
  * NO SCROLL JUMP. Posts are added above this control and below the reader, and nothing here

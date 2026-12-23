@@ -17,7 +17,8 @@
  *  - HEADER: the tag as authors write it (`#WaterIssues`, the casing used most — the
  *    URL key is lowercase) and a post count ("16 posts"), shown once the posts have
  *    loaded, never a premature "0 posts". While older ones remain it reads "100+ posts".
- *    The `tag` prop may be any URL-ish form (`WaterIssues`, `#waterissues`, `%23waterissues`); `tagKey` normalizes it.
+ *    The `tag` prop may be any URL-ish form (`WaterIssues`, `#waterissues`, `%23waterissues`);
+ *    `tagKey` normalizes it.
  *  - TABS (WAI-ARIA tabs pattern, NFR-001): unique `id` + `aria-controls`, a panel
  *    labelled by the active tab, and a roving tabindex (Arrow/Home/End) so only the
  *    active tab is in the natural Tab order — mirroring `Profile.tsx`. Tab state is
@@ -37,7 +38,8 @@
  *    of the page (or a page beside another tablist) never collide on a static id.
  *
  * ISOLATION (COR-001): `useTagFeed()` sends the tag and no `exerciseId`; the session scopes it.
- * SCENARIO TIME (COR-053): this page renders no timestamp itself; each card does. Wall-clock is read once for the telemetry
+ * SCENARIO TIME (COR-053): this page renders no timestamp itself; each card does. Wall-clock is
+ * read once for the telemetry
  * envelope only, never rendered.
  *
  * VARIANT (COR-015 / D1-011): cards render `full` or `readOnly` per the shell mount
