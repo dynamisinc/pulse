@@ -208,6 +208,10 @@ with no stories is a found page (title `{Section} | {Outlet}`) with an in-fictio
   mounts with confirmed data, so its first-render baseline is safe (no "Correction added" on
   re-open). Corrections are ordered by revision number, not scenario time. Offline, re-opening a
   cached article waits on loading until the network returns (fail closed, intended).
+- **Fail closed after a stream gap.** On a hub reconnect both hooks re-read. The page stays as it
+  is while that read runs, but if it fails, the cached rows or published article are withheld
+  (`OutletError` / the article error state, `NewsLoading` during a retry) until a read begun after
+  the reconnect succeeds: a story retracted during the gap may still be cached.
 - **Fail closed on return to a list.** `useContentList` follows the same rule (the recorded gap is
   closed): a cached home or section list is not exposed until a list read that started after the
   mount (or key change, or recreated query) has succeeded; the page is `NewsLoading` until then,

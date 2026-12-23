@@ -64,6 +64,19 @@
  *
  * Confirmation is read through `useSyncExternalStore` on the ledger, so a settle re-renders the
  * hook even when the data is structurally identical.
+ *
+ * RECHECK (a stream gap under a MOUNTED hook). Frames sent while the hub was down are lost, so a
+ * confirmed cache may hold a story retracted during the gap. The hook calls `recheck()` on
+ * resync and starts a read. Only a FAILURE withholds: while that read is in flight the rows stay,
+ * as they did through the disconnected window itself (NFR-002: no drop to loading on every
+ * reconnect). If a full read that began after the recheck FAILS, `recheckWithheld` hides the
+ * cache until a full read that began after the recheck SUCCEEDS, so stale rows do not flash back
+ * during a retry. `recheckFailed` says that failure is current (no newer read running): show the
+ * error state; otherwise loading. A read already running at the recheck can neither satisfy it
+ * nor, on its own, withhold. Failures are remembered in the sticky `lastFailedTicket`
+ * (`failedTicket` is cleared by the next fetch start). A second gap before the first recheck is
+ * satisfied moves the ticket a read must beat, but keeps counting failures from the FIRST one:
+ * a reconnect never un-withholds. A new baseline drops any recheck.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -90,6 +103,8 @@ interface Ledger {
    * the query's own flag cannot tell this baseline's failure from an earlier one.
    */
   failedTicket: number
+  /** The newest FULL read ticket that ever failed (0: none). Never cleared (see RECHECK). */
+  lastFailedTicket: number
   readonly listeners: Set<() => void>
 }
 
@@ -102,7 +117,12 @@ function ledgerOf(query: object): Ledger {
   let ledger = ledgers.get(query)
   if (ledger === undefined) {
     ledger = {
-      current: null, started: null, confirmedTicket: 0, failedTicket: 0, listeners: new Set(),
+      current: null,
+      started: null,
+      confirmedTicket: 0,
+      failedTicket: 0,
+      lastFailedTicket: 0,
+      listeners: new Set(),
     }
     ledgers.set(query, ledger)
   }
@@ -147,6 +167,7 @@ function ensureListening(queryClient: QueryClient): void {
         && !(event.action.error instanceof CancelledError)
       ) {
         failing.failedTicket = running.ticket
+        failing.lastFailedTicket = Math.max(failing.lastFailedTicket, running.ticket)
         notifyAll(failing)
       }
       return
@@ -204,6 +225,15 @@ interface Baseline {
   readonly ticket: number
 }
 
+/** An outstanding (or since satisfied) recheck of one baseline. */
+interface Recheck {
+  readonly baseline: Baseline
+  /** The counter at the first still-unsatisfied recheck: a later failure withholds. */
+  readonly from: number
+  /** The counter at the latest recheck: only a read with a greater ticket satisfies it. */
+  readonly ticket: number
+}
+
 export interface ReadConfirmationOptions<TData = unknown> {
   readonly queryClient: QueryClient
   readonly queryKey: QueryKey
@@ -234,6 +264,12 @@ export interface ReadConfirmation {
    * EARLIER failure (React Query keeps `status: 'error'` through the next read): report loading.
    */
   readonly failed: boolean
+  /** The server may be ahead of the cache (a stream gap): a read begun from now must verify it. */
+  readonly recheck: () => void
+  /** A read after an unsatisfied recheck has FAILED: do not expose the cache. */
+  readonly recheckWithheld: boolean
+  /** `recheckWithheld`, and no newer read is running: the error state. */
+  readonly recheckFailed: boolean
 }
 
 /**
@@ -283,14 +319,33 @@ export function useReadConfirmation<TData = unknown>(
     }
   }, [baselineQuery])
   const snapshot = useSyncExternalStore(subscribe, () => {
-    if (baselineQuery === undefined) return '0:0'
+    if (baselineQuery === undefined) return '0:0:0'
     const ledger = ledgerOf(baselineQuery)
-    return `${ledger.confirmedTicket}:${ledger.failedTicket}`
+    return `${ledger.confirmedTicket}:${ledger.failedTicket}:${ledger.lastFailedTicket}`
   })
-  const [confirmedTicket = 0, failedTicket = 0] = snapshot.split(':').map(Number)
+  const [confirmedTicket = 0, failedTicket = 0, lastFailedTicket = 0] =
+    snapshot.split(':').map(Number)
   const confirmed = confirmedTicket > baseline.ticket
   // THIS baseline's own read failed (and none has started since).
   const failed = !confirmed && failedTicket > baseline.ticket
+
+  const [heldRecheck, setRecheck] = useState<Recheck | null>(null)
+  const recheck = useCallback(() => {
+    // Read NOW, not in the updater: React may run that after the caller's read took its ticket.
+    const ticket = lastTicket
+    const newest = baseline.query === undefined ? 0 : ledgerOf(baseline.query).confirmedTicket
+    setRecheck(previous => ({
+      baseline,
+      from: previous?.baseline === baseline && newest <= previous.ticket ? previous.from : ticket,
+      ticket,
+    }))
+  }, [baseline])
+  const pending = heldRecheck?.baseline === baseline ? heldRecheck : null
+  const recheckWithheld = pending !== null
+    && confirmedTicket <= pending.ticket
+    && lastFailedTicket > pending.from
+    && lastFailedTicket > confirmedTicket
+  const recheckFailed = recheckWithheld && failedTicket > pending.from
 
   useEffect(() => {
     if (!enabled) return
@@ -354,5 +409,5 @@ export function useReadConfirmation<TData = unknown>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseline, enabled, queryClient, keyId])
 
-  return { confirmed, failed }
+  return { confirmed, failed, recheck, recheckWithheld, recheckFailed }
 }

@@ -29,7 +29,10 @@
  *     went live under a cached 404): refetched, and the local retraction is
  *     forgotten.
  *   - a reconnect after a gap (`onResync`): the local retraction is cleared and
- *     the item refetched (server truth wins).
+ *     the item refetched (server truth wins). The published article stays while
+ *     that read runs; if it FAILS it is withheld (`error`, then `loading` during a
+ *     retry) until a read begun after the reconnect succeeds, because it may have
+ *     been retracted during the gap.
  *   - frames are bound to the exercise (a frame received before a switch is
  *     dropped) and `refetchOnMount: 'always'`: a re-opened article shows its
  *     cached copy but always revalidates (a retraction missed while closed
@@ -127,6 +130,27 @@ export function useContentItem(
     setRetraction(previous => (previous.key === keyId ? previous : { key: keyId, frame: null }))
   }, [keyId])
 
+  // FAIL CLOSED on a published item this baseline has not confirmed. A retraction that arrived
+  // while no hook for this permalink was mounted (reader on another article, the home, another
+  // channel, or a stream gap) was never heard, so the CACHED published copy may be of a retracted
+  // story. Until a read that started after this baseline has SUCCEEDED, a cached published item
+  // is not exposed at all. The mechanism (a read ledger, NOT `dataUpdateCount`, which any
+  // `setQueryData` advances) and the per-baseline confirming read live in `readConfirmation.ts`.
+  // A cached tombstone, a cached not-found and data this baseline has confirmed (a background
+  // refetch on a mounted page) are unaffected, EXCEPT after a stream gap under a mounted page
+  // (`recheck`), where a failed read withholds the published item again. The only non-read writer
+  // to an item cache is the tombstone below (published -> retracted), so the old count could not
+  // be fooled by a write; it COULD be by a read begun before the baseline that landed after it,
+  // which the ledger fixes.
+  const {
+    confirmed: confirmedSinceMount, failed, recheck, recheckWithheld, recheckFailed,
+  } = useReadConfirmation({
+    queryClient,
+    queryKey,
+    enabled,
+    needsRead: needsConfirmingRead,
+  })
+
   const frames = useExerciseBoundFrames(exerciseId, options.stream?.scheduleFrame)
 
   useChannelStream({
@@ -172,25 +196,13 @@ export function useContentItem(
     onResync: () => {
       // Server truth wins after a gap: a restore made while disconnected must not stay hidden.
       setRetraction({ key: keyId, frame: null })
-      schedulerRef.current?.schedule()
+      // A retraction may have been missed: if the read below fails, the article is withheld.
+      recheck()
+      // It must START after the reconnect: a running read is joined, then refetched once.
+      const scheduler = schedulerRef.current
+      if (isFetchingKey(queryClient, queryKey)) scheduler?.refetchAfterSettle()
+      else scheduler?.schedule()
     },
-  })
-
-  // FAIL CLOSED on a published item this baseline has not confirmed. A retraction that arrived
-  // while no hook for this permalink was mounted (reader on another article, the home, another
-  // channel, or a stream gap) was never heard, so the CACHED published copy may be of a retracted
-  // story. Until a read that started after this baseline has SUCCEEDED, a cached published item
-  // is not exposed at all. The mechanism (a read ledger, NOT `dataUpdateCount`, which any
-  // `setQueryData` advances) and the per-baseline confirming read live in `readConfirmation.ts`.
-  // A cached tombstone, a cached not-found and data this baseline has confirmed (a background
-  // refetch on a mounted page) are unaffected. The only non-read writer to an item cache is the
-  // tombstone above (published -> retracted), so the old count could not be fooled by a write;
-  // it COULD be by a read begun before the baseline that landed after it, which the ledger fixes.
-  const { confirmed: confirmedSinceMount, failed } = useReadConfirmation({
-    queryClient,
-    queryKey,
-    enabled,
-    needsRead: needsConfirmingRead,
   })
 
   const { data, isError, isFetching, error, refetch } = query
@@ -201,12 +213,12 @@ export function useContentItem(
     ) {
       content = toTombstone(content, retractionFrame)
     }
-    const withheld = content?.state === 'published' && !confirmedSinceMount
+    const withheld = content?.state === 'published' && (!confirmedSinceMount || recheckWithheld)
     if (withheld) content = undefined
     let status: ContentItemStatus = 'loading'
     if (data === undefined || withheld) {
       // While withheld, `error` only for THIS baseline's own failed read (readConfirmation.ts).
-      if (isError && (data === undefined || failed)) status = 'error'
+      if (recheckFailed || (isError && (data === undefined || failed))) status = 'error'
     } else if (data.status === 'not-found') {
       status = 'not-found'
     } else {
@@ -220,7 +232,10 @@ export function useContentItem(
       error,
       refetch,
     }
-  }, [data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount, failed])
+  }, [
+    data, isError, isFetching, error, refetch, retractionFrame, confirmedSinceMount, failed,
+    recheckWithheld, recheckFailed,
+  ])
 }
 
 /** A cached published item (or nothing cached yet) needs this baseline's own confirming read. */
