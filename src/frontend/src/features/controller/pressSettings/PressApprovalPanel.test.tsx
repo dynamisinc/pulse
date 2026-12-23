@@ -79,6 +79,19 @@ describe('toggle and routing', () => {
     expect((await getPressSettings()).version).toBe(1)
   })
 
+  it('keeps one status region mounted and focuses it after a save', async () => {
+    await open()
+    const region = screen.getByTestId('press-approval-status')
+    expect(region).toHaveAttribute('role', 'status')
+    expect(region).toBeEmptyDOMElement()
+    fireEvent.click(screen.getByRole('checkbox', { name: /approve own release/i }))
+    saveButton().focus()
+    fireEvent.click(saveButton())
+    await saved()
+    expect(screen.getByTestId('press-approval-status')).toBe(region)
+    await waitFor(() => expect(region).toHaveFocus())
+  })
+
   it('offers each persona of the exercise as an approver', async () => {
     await open()
     const select = screen.getByRole('combobox', { name: 'Default approver' })
@@ -159,6 +172,7 @@ describe('toggle and routing', () => {
     expect(gate()).toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Reload settings' }))
     await waitFor(() => expect(screen.queryByTestId('press-approval-conflict')).toBeNull())
+    await waitFor(() => expect(gate()).toHaveFocus())
     expect(gate()).not.toBeChecked()
     expect(screen.getByRole('combobox', { name: 'Default approver' }))
       .toHaveValue('role:participant')
@@ -228,11 +242,98 @@ describe('per-org overrides', () => {
     })
   })
 
+  it('adds an org that appears after load, keeping edits, and names it in the confirm', async () => {
+    setMockPressOrgs([])
+    setMockExerciseStatus('live')
+    await open()
+    fireEvent.click(gate())
+    choose('Default approver', 'role:pio')
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM', scheduledCount: 3 }])
+    fireEvent.click(saveButton())
+    expect(await screen.findByTestId('press-approval-confirm'))
+      .toHaveTextContent('County EM: 3 scheduled releases')
+    expect(screen.getByTestId(`press-org-${ORG_A}`)).toBeInTheDocument()
+    // The open confirm hides the page from the accessibility tree.
+    expect(screen.getByRole('checkbox', { name: /require approval before/i, hidden: true }))
+      .toBeChecked()
+    expect(screen.getByRole('combobox', { name: 'Default approver', hidden: true }))
+      .toHaveValue('role:pio')
+  })
+
+  it('picks up a new org when the page is revisited with cached settings', async () => {
+    setMockPressOrgs([])
+    const first = await open()
+    first.unmount()
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM' }])
+    renderRunSheet(<PressApprovalPanel />, first.queryClient)
+    expect(await screen.findByTestId(`press-org-${ORG_A}`)).toBeInTheDocument()
+  })
+
+  it('keeps "always requires approval" available after changing it', async () => {
+    writeMockPressSettings({
+      enabled: false,
+      defaultApprover: PIO,
+      allowSelfApproval: false,
+      orgs: [{ orgPersonaId: ORG_A, required: true, approver: null }],
+    })
+    await open()
+    choose('Routing for County EM', 'inherit')
+    fireEvent.click(saveButton())
+    await saved()
+    choose('Routing for County EM', 'always')
+    fireEvent.click(saveButton())
+    await waitFor(async () =>
+      expect((await getPressSettings()).orgs[0]?.required).toBe(true))
+  })
+
   it('explains an empty organization list', async () => {
     setMockPressOrgs([])
     await open()
     expect(screen.getByTestId('press-approval-no-orgs'))
       .toHaveTextContent('once it has a press newsroom')
+  })
+})
+
+describe('persona list', () => {
+  const saveRole = { role: null, personaId: 'persona-fulcoem' } as const
+
+  function holdPersonas(outcome: 'loading' | 'failed') {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (!url.includes('personas')) return real(url, config)
+      return outcome === 'loading' ? new Promise(() => {}) : Promise.reject(new Error('down'))
+    })
+  }
+
+  it.each([
+    ['loading', 'Loading personas', '(name loading)'],
+    ['failed', 'could not be loaded', '(name unavailable)'],
+  ] as const)('says when it is %s, without calling a saved persona missing', async (
+    outcome, notice, name,
+  ) => {
+    writeMockPressSettings({
+      enabled: true, defaultApprover: saveRole, allowSelfApproval: false, orgs: [],
+    })
+    holdPersonas(outcome)
+    await open()
+    await waitFor(() =>
+      expect(screen.getByTestId('press-approval-persona-notice')).toHaveTextContent(notice))
+    expect(screen.getByRole('combobox', { name: 'Default approver' }))
+      .toHaveDisplayValue(`Saved persona ${name}`)
+    expect(effective(ORG_A)).toHaveTextContent(`persona ${name}`)
+    expect(screen.queryByText(/not in the cast list/)).toBeNull()
+  })
+
+  it('says the same in the view-only rendering', async () => {
+    writeMockPressSettings({
+      enabled: true, defaultApprover: saveRole, allowSelfApproval: false, orgs: [],
+    })
+    control.can = false
+    holdPersonas('failed')
+    await open()
+    await waitFor(() => expect(screen.getByTestId('press-approval-readonly'))
+      .toHaveTextContent('Default approver: persona (name unavailable)'))
+    expect(screen.queryByText(/not in the cast list/)).toBeNull()
   })
 })
 
@@ -279,6 +380,41 @@ describe('disclosure when turned on mid-exercise', () => {
       .toHaveTextContent('County EM: 1 scheduled release')
   })
 
+  it('quotes the counts as they are when saving, not as loaded', async () => {
+    setMockExerciseStatus('live')
+    await open()
+    setMockPressOrgs([{ id: ORG_A, name: 'County EM', scheduledCount: 4 }])
+    fireEvent.click(gate())
+    choose('Default approver', 'role:pio')
+    fireEvent.click(saveButton())
+    expect(await screen.findByTestId('press-approval-confirm'))
+      .toHaveTextContent('County EM: 4 scheduled releases')
+  })
+
+  it('confirms when the exercise went live after the page loaded', async () => {
+    await open()
+    setMockExerciseStatus('live')
+    const put = vi.spyOn(api, 'put')
+    fireEvent.click(gate())
+    choose('Default approver', 'role:pio')
+    fireEvent.click(saveButton())
+    expect(await screen.findByTestId('press-approval-confirm')).toBeInTheDocument()
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('does not treat the confirm\'s own submit as a second save', async () => {
+    setMockExerciseStatus('live')
+    await turnOn()
+    const confirm = await screen.findByTestId('press-approval-confirm-confirm')
+    const get = vi.spyOn(api, 'get')
+    fireEvent.click(confirm)
+    await saved()
+    expect(screen.queryByTestId('press-approval-confirm')).toBeNull()
+    // A bubbled submit would start the pre-confirm reads again.
+    expect(get).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByTestId('press-approval-status')).toHaveFocus())
+  })
+
   it.each([
     ['the gate is turned off', () => fireEvent.click(gate())],
     ['an org is exempted', () => choose('Routing for County EM', 'exempt')],
@@ -297,7 +433,13 @@ describe('disclosure when turned on mid-exercise', () => {
     const dialog = await screen.findByTestId('press-approval-confirm')
     expect(dialog).toHaveTextContent('will be closed')
     expect(dialog).toHaveTextContent('County EM: 2 releases waiting for approval')
-    expect(dialog).toHaveTextContent('without approval')
+    expect(dialog).toHaveTextContent(
+      'These scheduled releases will now publish at their time without approval.',
+    )
+    expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'County EM: 2 releases waiting for approval',
+      'County EM: 1 scheduled release',
+    ])
     expect(dialog).not.toHaveTextContent('will be held until approved')
     expect(put).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId('press-approval-confirm-confirm'))
@@ -355,7 +497,8 @@ describe('staff only', () => {
         : api.request({ ...config, url }))
     renderRunSheet(<PressApprovalPanel />)
     expect(await screen.findByTestId('press-approval-load-error'))
-      .toHaveTextContent('Only a controller')
+      .toHaveTextContent('does not have access to view')
+    expect(screen.queryByText(/can change/)).toBeNull()
   })
 
   it('uses native, focusable controls', async () => {

@@ -23,6 +23,8 @@ interface ApproverSelectProps {
   readonly disabled?: boolean
   /** The id of the message saying what is wrong; marks the select invalid. */
   readonly errorId?: string
+  /** What to call a saved persona that is not in `personas`. */
+  readonly missingLabel?: string
   readonly onChange: (value: PressApproverRoute | null) => void
 }
 
@@ -39,7 +41,7 @@ function decode(value: string): PressApproverRoute | null {
 }
 
 export function ApproverSelect({
-  id, label, value, personas, disabled, errorId, onChange,
+  id, label, value, personas, disabled, errorId, missingLabel, onChange,
 }: ApproverSelectProps) {
   const missing = value?.personaId && !personas.some(persona => persona.id === value.personaId)
   return (
@@ -72,7 +74,9 @@ export function ApproverSelect({
           </option>
         ))}
         {missing ? (
-          <option value={`persona:${value.personaId}`}>Persona not in the cast list</option>
+          <option value={`persona:${value.personaId}`}>
+            {missingLabel ?? 'Persona not in the cast list'}
+          </option>
         ) : null}
       </optgroup>
     </CobraTextField>

@@ -55,8 +55,18 @@ export function toDraft(settings: PressApprovalSettings): SettingsDraft {
   }
 }
 
+/** The server's org list with the user's edits kept: added orgs join, removed ones leave. */
+export function mergeOrgs(draft: SettingsDraft, latest: PressApprovalSettings): SettingsDraft {
+  const orgs = toDraft(latest).orgs.map(server => {
+    const edited = draft.orgs.find(org => org.orgPersonaId === server.orgPersonaId)
+    return edited ? { ...edited, name: server.name } : server
+  })
+  return { ...draft, orgs }
+}
+
 export function withMode(org: OrgDraft, mode: OrgMode): OrgDraft {
-  return { ...org, mode, approver: null, required: mode === 'exempt' ? false : null }
+  const required = mode === 'exempt' ? false : mode === 'always' ? true : null
+  return { ...org, mode, approver: null, required }
 }
 
 function orgWrite(org: OrgDraft): PressApprovalOrgWrite {
@@ -185,7 +195,7 @@ export interface GateChange {
   readonly freed: readonly OrgImpact[]
 }
 
-/** `latest` supplies the counts: the freshest read, which may be newer than `base`. */
+/** `latest` supplies the orgs and counts: the freshest read, which may be newer than `base`. */
 export function gateChange(
   draft: SettingsDraft,
   base: PressApprovalSettings,
@@ -196,7 +206,7 @@ export function gateChange(
   const held: OrgImpact[] = []
   const closed: OrgImpact[] = []
   const freed: OrgImpact[] = []
-  for (const org of draft.orgs) {
+  for (const org of mergeOrgs(draft, latest).orgs) {
     const before = base.orgs.find(entry => entry.orgPersonaId === org.orgPersonaId)
     const was = before?.effectiveRequired ?? base.enabled
     const will = isRequired(org, draft.enabled)

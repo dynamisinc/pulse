@@ -70,14 +70,23 @@ function toError(error: unknown): PressSettingsError {
   return new PressSettingsError('failed', MESSAGES.failed)
 }
 
+const READ_DENIED = 'Your account does not have access to view the approval settings for this '
+  + 'exercise.'
+
 const mockConfig = () => (USE_MOCK_DATA ? { adapter: pressSettingsMockAdapter } : undefined)
 
-async function parsed(call: () => Promise<{ data: unknown }>): Promise<PressApprovalSettings> {
+async function parsed(
+  call: () => Promise<{ data: unknown }>,
+  forbidden?: string,
+): Promise<PressApprovalSettings> {
   let data: unknown
   try {
     data = (await call()).data
   } catch (error) {
-    throw toError(error)
+    const failure = toError(error)
+    throw failure.kind === 'forbidden' && forbidden
+      ? new PressSettingsError('forbidden', forbidden)
+      : failure
   }
   if (!isPressApprovalSettings(data)) {
     throw new PressSettingsError('failed', 'The approval settings response was malformed.')
@@ -86,7 +95,7 @@ async function parsed(call: () => Promise<{ data: unknown }>): Promise<PressAppr
 }
 
 export function getPressSettings(): Promise<PressApprovalSettings> {
-  return parsed(() => api.get<unknown>(ENDPOINT, mockConfig()))
+  return parsed(() => api.get<unknown>(ENDPOINT, mockConfig()), READ_DENIED)
 }
 
 export function savePressSettings(

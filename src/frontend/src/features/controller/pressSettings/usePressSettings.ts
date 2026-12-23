@@ -28,7 +28,12 @@ export function useSavePressSettings() {
     queryClient.setQueryData(pressSettingsKey(exerciseId), settings)
   const mutation = useMutation<
     PressApprovalSettings, PressSettingsError, PressApprovalSettingsWrite
-  >({ mutationFn: savePressSettings, onSuccess: adopt })
+  >({
+    mutationFn: savePressSettings,
+    // A read still in flight must not land afterwards and put the pre-save settings back.
+    onMutate: () => queryClient.cancelQueries({ queryKey: pressSettingsKey(exerciseId) }),
+    onSuccess: adopt,
+  })
   /** Reads the settings again. THROWS on failure: a stale cache is never passed off as fresh. */
   const reloadFromServer = () => queryClient.fetchQuery({
     queryKey: pressSettingsKey(exerciseId),

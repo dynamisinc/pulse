@@ -13,7 +13,7 @@
  *  - Renders nothing while Press is switched out of the staff UI (`isChannelOffered`, #936).
  */
 
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Box, Checkbox, CircularProgress, FormControlLabel, Stack, Typography } from '@mui/material'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -25,7 +25,6 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { CobraPrimaryButton, CobraSecondaryButton, CobraTextField } from '@/theme/styledComponents'
 import { isChannelOffered } from '@/core/config/offeredFeatures'
-import { useOptionalExerciseContext } from '@/core/exerciseContext'
 import { useStaffPersonas } from '@/features/personas'
 import { useCanControl } from '../access/useCanControl'
 import { ContentDialog } from '../content/ContentDialog'
@@ -39,6 +38,7 @@ import {
   releases,
   isDirty,
   isMidExercise,
+  mergeOrgs,
   toDraft,
   toWrite,
   validateDraft,
@@ -52,7 +52,12 @@ import {
   type SettingsDraft,
 } from './pressSettingsModel'
 import type { PressApprovalSettings } from './pressSettingsTypes'
+import { useFreshExerciseState } from './useFreshExerciseState'
 import { usePressSettings, useSavePressSettings } from './usePressSettings'
+
+type PersonaState = 'loading' | 'failed' | 'ready'
+
+const PERSONA_PENDING = { loading: '(name loading)', failed: '(name unavailable)' } as const
 
 const MODE_LABELS: Readonly<Record<OrgMode, string>> = {
   inherit: 'Inherit the exercise default',
@@ -103,6 +108,25 @@ function countsText(settings: PressApprovalSettings, orgPersonaId: string): stri
   if (org?.pendingCount) parts.push(releases(org.pendingCount, 'waiting'))
   if (org?.scheduledCount) parts.push(`${releases(org.scheduledCount, 'scheduled')}, not approved`)
   return parts.length > 0 ? `Now: ${parts.join('; ')}.` : null
+}
+
+/** Why the persona choices are missing, when they are. */
+function PersonaNotice({ state }: { state: PersonaState }) {
+  return (
+    <Typography
+      variant="body2"
+      data-testid="press-approval-persona-notice"
+      sx={{ color: state === 'failed' ? 'notifications.errorText' : 'text.secondary' }}
+    >
+      {state === 'loading' ? 'Loading personas. Only roles are listed until they arrive.' : null}
+      {state === 'failed' ? (
+        <>
+          <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden /> Problem: the persona list
+          could not be loaded, so only roles can be chosen. Reload the page to choose a persona.
+        </>
+      ) : null}
+    </Typography>
+  )
 }
 
 function ImpactList({ items, kind }: {
@@ -184,9 +208,10 @@ function ConfirmDialog({ change, busy, onConfirm, onCancel }: {
   )
 }
 
-function ReadOnlyValues({ settings, personaName }: {
+function ReadOnlyValues({ settings, personaName, personaState }: {
   settings: PressApprovalSettings
   personaName: PersonaName
+  personaState: PersonaState
 }) {
   const draft = toDraft(settings)
   return (
@@ -194,6 +219,7 @@ function ReadOnlyValues({ settings, personaName }: {
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         View only. A controller changes these settings.
       </Typography>
+      {personaState === 'ready' ? null : <PersonaNotice state={personaState} />}
       <Typography>
         Require approval before participant releases publish: {settings.enabled ? 'On' : 'Off'}
       </Typography>
@@ -222,11 +248,15 @@ function ReadOnlyValues({ settings, personaName }: {
   )
 }
 
-function OrgRow({ org, draft, personas, personaName, counts, errorId, disabled, onChange }: {
+function OrgRow({
+  org, draft, personas, personaName, missingLabel, offerAlways, counts, errorId, disabled, onChange,
+}: {
   org: OrgDraft
   draft: SettingsDraft
   personas: readonly PersonaOption[]
   personaName: PersonaName
+  missingLabel: string | undefined
+  offerAlways: boolean
   counts: string | null
   errorId: string | undefined
   disabled: boolean
@@ -253,7 +283,7 @@ function OrgRow({ org, draft, personas, personaName, counts, errorId, disabled, 
           slotProps={{ select: { native: true } }}
         >
           {(Object.keys(MODE_LABELS) as OrgMode[])
-            .filter(mode => mode !== 'always' || org.mode === 'always')
+            .filter(mode => mode !== 'always' || offerAlways)
             .map(mode => (
               <option key={mode} value={mode}>{MODE_LABELS[mode]}</option>
             ))}
@@ -262,6 +292,7 @@ function OrgRow({ org, draft, personas, personaName, counts, errorId, disabled, 
           <ApproverSelect
             id={orgApproverField(org.orgPersonaId)}
             errorId={errorId}
+            missingLabel={missingLabel}
             label={`Approver for ${org.name}`}
             value={org.approver}
             personas={personas}
@@ -282,19 +313,35 @@ function OrgRow({ org, draft, personas, personaName, counts, errorId, disabled, 
   )
 }
 
-function SettingsForm({ settings, personas, personaName }: {
+/** Orgs with a stored "always requires approval", which only the API can create. */
+const alwaysIds = (settings: PressApprovalSettings) =>
+  settings.orgs.filter(org => org.required === true).map(org => org.orgPersonaId)
+
+function SettingsForm({ settings, personas, personaName, personaState }: {
   settings: PressApprovalSettings
   personas: readonly PersonaOption[]
   personaName: PersonaName
+  personaState: PersonaState
 }) {
   const save = useSavePressSettings()
-  const status = useOptionalExerciseContext()?.status
+  const freshState = useFreshExerciseState()
   const [base, setBase] = useState(settings)
   const [draft, setDraft] = useState(() => toDraft(settings))
   const [problems, setProblems] = useState<readonly DraftProblem[]>([])
   const [confirming, setConfirming] = useState(false)
   const [reloadError, setReloadError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+  // Remembered for the life of the form, so the choice can be restored after changing it.
+  const [hadAlways, setHadAlways] = useState<readonly string[]>(() => alwaysIds(settings))
   const dirty = isDirty(draft, base)
+  const busy = save.isPending || checking
+  const statusRef = useRef<HTMLDivElement>(null)
+  const gateRef = useRef<HTMLInputElement>(null)
+  /** Where focus goes once the control that had it is disabled or gone. */
+  const focusNext = useRef<'status' | 'gate' | null>(null)
+  const missingLabel = personaState === 'ready'
+    ? undefined
+    : `Saved persona ${PERSONA_PENDING[personaState]}`
 
   const rebase = (next: PressApprovalSettings) => {
     setBase(next)
@@ -302,8 +349,16 @@ function SettingsForm({ settings, personas, personaName }: {
     setProblems([])
     setReloadError(null)
   }
-  // Newer server settings are adopted only while nothing is unsaved.
-  if (settings !== base && settings.version > base.version && !dirty) rebase(settings)
+  const newAlways = alwaysIds(settings).filter(id => !hadAlways.includes(id))
+  if (newAlways.length > 0) setHadAlways([...hadAlways, ...newAlways])
+  // Newer server settings are adopted only while nothing is unsaved. At the SAME version the
+  // stored choices cannot differ, but the org list and counts can: take them, keeping edits.
+  if (settings !== base && settings.version > base.version && !dirty) {
+    rebase(settings)
+  } else if (settings !== base && settings.version === base.version) {
+    setBase(settings)
+    setDraft(current => mergeOrgs(current, settings))
+  }
 
   const change = (next: Partial<SettingsDraft>) => {
     setDraft(current => ({ ...current, ...next }))
@@ -318,7 +373,10 @@ function SettingsForm({ settings, personas, personaName }: {
     if (sending.current) return
     sending.current = true
     save.mutate(toWrite(draft, base.version), {
-      onSuccess: rebase,
+      onSuccess: next => {
+        rebase(next)
+        focusNext.current = 'status'
+      },
       onSettled: () => {
         sending.current = false
         setConfirming(false)
@@ -332,21 +390,42 @@ function SettingsForm({ settings, personas, personaName }: {
   const errorIdFor = (field: string) =>
     problems.some(problem => problem.field === field) ? `${field}-error` : undefined
 
+  const saved = save.isSuccess && !dirty
+  useEffect(() => {
+    if (confirming) return
+    if (focusNext.current === 'status' && saved) statusRef.current?.focus()
+    else if (focusNext.current === 'gate' && !conflict) gateRef.current?.focus()
+    else return
+    focusNext.current = null
+  })
+
+  // The status and the counts are read NOW: both can have changed since the page loaded.
+  const checkingRef = useRef(false)
+  const confirmIfMidExercise = async () => {
+    if (checkingRef.current) return
+    checkingRef.current = true
+    setChecking(true)
+    const [state] = await Promise.all([
+      freshState(),
+      // If the counts cannot be re-read, the last read's counts stand.
+      save.reloadFromServer().catch(() => undefined),
+    ])
+    checkingRef.current = false
+    setChecking(false)
+    if (isMidExercise(state)) setConfirming(true)
+    else send()
+  }
+
   const submit = (event: FormEvent) => {
     // React bubbles the confirm dialog's submit up through its portal: only this form's counts.
     if (event.target !== event.currentTarget) return
     event.preventDefault()
-    if (!dirty || conflict || save.isPending) return
+    if (!dirty || conflict || busy) return
     const found = validateDraft(draft)
     setProblems(found)
     if (found.length > 0) return
-    if (isMidExercise(status) && (pending.tightens || pending.loosens)) {
-      setConfirming(true)
-      // Refresh the counts the confirm quotes. If it fails, the last read's counts stand.
-      save.reloadFromServer().catch(() => undefined)
-    } else {
-      send()
-    }
+    if (pending.tightens || pending.loosens) void confirmIfMidExercise()
+    else send()
   }
 
   const reload = async () => {
@@ -354,12 +433,14 @@ function SettingsForm({ settings, personas, personaName }: {
       save.adopt(conflict.current)
       rebase(conflict.current)
       save.reset()
+      focusNext.current = 'gate'
       return
     }
     setReloadError(null)
     try {
       rebase(await save.reloadFromServer())
       save.reset()
+      focusNext.current = 'gate'
     } catch (error) {
       setReloadError(error instanceof Error ? error.message : 'The settings could not be read.')
     }
@@ -377,8 +458,9 @@ function SettingsForm({ settings, personas, personaName }: {
         label="Require approval before participant releases publish"
         control={
           <Checkbox
+            slotProps={{ input: { ref: gateRef } }}
             checked={draft.enabled}
-            disabled={save.isPending}
+            disabled={busy}
             onChange={event => change({ enabled: event.target.checked })}
           />
         }
@@ -394,13 +476,15 @@ function SettingsForm({ settings, personas, personaName }: {
         errorId={errorIdFor(DEFAULT_APPROVER_FIELD)}
         value={draft.defaultApprover}
         personas={personas}
-        disabled={save.isPending}
+        missingLabel={missingLabel}
+        disabled={busy}
         onChange={defaultApprover => change({ defaultApprover })}
       />
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {NEEDS_DEFAULT} Choosing a persona means whoever plays it approves. A release already
         waiting stays with the approver it was sent to.
       </Typography>
+      {personaState === 'ready' ? null : <PersonaNotice state={personaState} />}
 
       <Box>
         <FormControlLabel
@@ -408,7 +492,7 @@ function SettingsForm({ settings, personas, personaName }: {
           control={
             <Checkbox
               checked={draft.allowSelfApproval}
-              disabled={save.isPending}
+              disabled={busy}
               onChange={event => change({ allowSelfApproval: event.target.checked })}
               slotProps={{ input: { 'aria-describedby': 'press-self-approval-help' } }}
             />
@@ -435,9 +519,11 @@ function SettingsForm({ settings, personas, personaName }: {
               draft={draft}
               personas={personas}
               personaName={personaName}
+              missingLabel={missingLabel}
+              offerAlways={hadAlways.includes(org.orgPersonaId)}
               counts={countsText(settings, org.orgPersonaId)}
               errorId={errorIdFor(orgApproverField(org.orgPersonaId))}
-              disabled={save.isPending}
+              disabled={busy}
               onChange={next => change({
                 orgs: draft.orgs.map(o => (o.orgPersonaId === next.orgPersonaId ? next : o)),
               })}
@@ -484,20 +570,23 @@ function SettingsForm({ settings, personas, personaName }: {
       {save.error && !conflict ? (
         <Alert testId="press-approval-save-error">{save.error.message}</Alert>
       ) : null}
-      {save.isSuccess && !dirty ? (
-        <Stack role="status" direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-          <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
-          <Typography variant="body2">Approval settings saved.</Typography>
-        </Stack>
-      ) : null}
+      {/* Always mounted, so a screen reader hears the text arrive. */}
+      <Box role="status" tabIndex={-1} ref={statusRef} data-testid="press-approval-status">
+        {saved ? (
+          <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
+            <FontAwesomeIcon icon={faCircleCheck} aria-hidden />
+            <Typography variant="body2">Approval settings saved.</Typography>
+          </Stack>
+        ) : null}
+      </Box>
 
       <Box>
         <CobraPrimaryButton
           type="submit"
-          disabled={!dirty || save.isPending || conflict !== null}
+          disabled={!dirty || busy || conflict !== null}
           startIcon={<FontAwesomeIcon icon={faFloppyDisk} />}
         >
-          {save.isPending ? 'Saving…' : 'Save approval settings'}
+          {busy ? 'Saving…' : 'Save approval settings'}
         </CobraPrimaryButton>
       </Box>
 
@@ -516,8 +605,10 @@ function SettingsForm({ settings, personas, personaName }: {
 function PanelBody() {
   const query = usePressSettings()
   const canControl = useCanControl()
-  const { personas } = useStaffPersonas()
+  const { personas, loading, error } = useStaffPersonas()
+  const personaState: PersonaState = loading ? 'loading' : error ? 'failed' : 'ready'
   const personaName: PersonaName = id => personas.find(p => p.id === id)?.displayName
+    ?? (personaState === 'ready' ? undefined : PERSONA_PENDING[personaState])
 
   if (query.isPending) {
     return (
@@ -540,8 +631,21 @@ function PanelBody() {
     )
   }
   return canControl
-    ? <SettingsForm settings={query.data} personas={personas} personaName={personaName} />
-    : <ReadOnlyValues settings={query.data} personaName={personaName} />
+    ? (
+      <SettingsForm
+        settings={query.data}
+        personas={personas}
+        personaName={personaName}
+        personaState={personaState}
+      />
+    )
+    : (
+      <ReadOnlyValues
+        settings={query.data}
+        personaName={personaName}
+        personaState={personaState}
+      />
+    )
 }
 
 export function PressApprovalPanel() {
