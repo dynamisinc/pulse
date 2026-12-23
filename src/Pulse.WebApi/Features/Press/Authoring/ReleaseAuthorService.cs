@@ -1022,17 +1022,15 @@ public sealed partial class ReleaseAuthorService
     /// </summary>
     private async Task<ReleaseEditors> EditorsAsync(Guid itemId, string? creatorHumanId, CancellationToken cancellationToken)
     {
-        var latestHumanId = await _dbContext.ContentItemRevisions
+        // One read of the item's history (every kind): the latest revision's human and the visible revisions are derived from
+        // it in memory, so a list costs two queries per release (this and the accounts), not three (story 11 Gate-1 S-1).
+        var history = await _dbContext.ContentItemRevisions
             .AsNoTracking()
             .Where(revision => revision.ContentItemId == itemId)
-            .OrderByDescending(revision => revision.Number)
-            .Select(revision => revision.ActingHumanId)
-            .FirstOrDefaultAsync(cancellationToken) ?? creatorHumanId;
-        var visible = await _dbContext.ContentItemRevisions
-            .AsNoTracking()
-            .Where(revision => revision.ContentItemId == itemId && revision.Visible)
-            .Select(revision => new { revision.Number, revision.ActingHumanId })
+            .Select(revision => new { revision.Number, revision.ActingHumanId, revision.Visible })
             .ToListAsync(cancellationToken);
+        var latestHumanId = history.MaxBy(revision => revision.Number)?.ActingHumanId ?? creatorHumanId;
+        var visible = history.Where(revision => revision.Visible).ToList();
 
         var names = await DisplayNamesAsync(visible.Select(revision => revision.ActingHumanId).Append(latestHumanId), cancellationToken);
         var revisedBy = new Dictionary<int, ReleaseLastEditedByDto>();

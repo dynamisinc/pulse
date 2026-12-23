@@ -54,6 +54,10 @@ Story 05's author DTO had no reviser and no way to read earlier wording. This ba
   - Types: `ReleaseRevisionDto` and `ReleaseRevisionVersionDto` in `features/press/contract/types.ts`.
   - Guards: `isReleaseRevisionDto` and `isReleaseRevisionVersionDto`.
   - Both are pinned in `pressWireContract.json`.
+- **Follow-up (not built, needs its own story; a Q-E5-4 decision):** `lastEditedBy` is the human behind the latest
+  revision of ANY kind. A staff `silent_rewrite` therefore turns it null (a staff human has no participant account) while
+  no visible revision explains the change. Basing it on the latest non-silent revision would change Q-E5-4's rule, so the
+  behaviour is unchanged here (Gate-1 S-2).
 - **Not in the version (by scope):** the dateline and images. Only the four sheet fields the AC names (headline, body,
   contact, attachment) are returned.
 
