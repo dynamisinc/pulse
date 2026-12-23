@@ -19,13 +19,38 @@ export type Sources = Readonly<Record<string, string>>
 const PRINTER = ts.createPrinter({ removeComments: true })
 
 /**
+ * The parser's own syntax errors. `parseDiagnostics` is not in TypeScript's public types, and the
+ * public route (`transpileModule`) also emits, which crashes on some real files. So a version
+ * that drops the property makes this THROW, never pass.
+ */
+function syntaxErrorsOf(tree: ts.SourceFile): readonly ts.Diagnostic[] {
+  const { parseDiagnostics } = tree as ts.SourceFile & {
+    readonly parseDiagnostics?: readonly ts.Diagnostic[]
+  }
+  if (parseDiagnostics === undefined) {
+    throw new Error('codeOf: this TypeScript no longer reports parse diagnostics')
+  }
+  return parseDiagnostics
+}
+
+/**
  * The source with comments removed, so prose that names a banned call does not trip a rule. It is
  * PARSED and printed back by TypeScript, so `//` or `/*` inside a string, template, regex or JSX
- * text stays put. Layout is the printer's; literals are as written.
+ * text stays put. The printer normalises layout and string quotes (to double quotes) and may add
+ * `;`, so rules must not depend on the spelling in the file. Throws if the source does not parse:
+ * a broken tree would print, and scan, as clean.
  */
 export function codeOf(source: string, file = 'fragment.tsx'): string {
+  // Anything but `.ts` (a fragment with no extension included) is read as TSX.
   const kind = file.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.TSX
-  return PRINTER.printFile(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind))
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind)
+  const [first] = syntaxErrorsOf(tree)
+  if (first !== undefined) {
+    throw new Error(
+      `${file} does not parse: ${ts.flattenDiagnosticMessageText(first.messageText, ' ')}`,
+    )
+  }
+  return PRINTER.printFile(tree)
 }
 
 /** A relative specifier as its `@/...` form, so one pattern covers both spellings. */
@@ -97,7 +122,7 @@ const matches = (pattern: RegExp) => (code: string): boolean => pattern.test(cod
  * the wall clock whatever zone it names. `local-getter` is every reading in the BROWSER's zone.
  *
  * LIMIT. `timeZone: undefined` and an aliased constructor (`const F = Intl.DateTimeFormat`)
- * pass `intl-no-zone`.
+ * pass `intl-no-zone`; a detached method (`const f = fmt.format; f()`) passes `format-now`.
  */
 export const WALL_CLOCK_RULES = {
   'wall-clock-now': matches(/\bDate\s*\.\s*now\b/),

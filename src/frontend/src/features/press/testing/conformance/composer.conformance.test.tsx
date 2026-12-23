@@ -221,6 +221,8 @@ describe('the timestamp collector (non-vacuity)', () => {
     ['Open 10:05-10:20', ['10:05', '10:20']],
     ['2026-12-02T14:25:00-06:00', ['2026-12-02T14:25:00-06:00']],
     ['2200 Harbor Road, 5 Marina Way, call 404-555-0142', []],
+    ['Route 6 may reopen', []],
+    ['3 May and MAY 4', ['3 May', 'MAY 4']],
   ])('reads %s', (text, expected) => {
     const root = document.createElement('div')
     root.textContent = text

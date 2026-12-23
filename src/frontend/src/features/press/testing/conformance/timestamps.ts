@@ -5,24 +5,32 @@
  * test can compare the whole set with the scenario-time values it expects: a wall-clock or
  * browser-zone stamp in one of the shapes below shows up as an unexpected entry.
  *
- * LIMIT. It knows English shapes only, one text node or attribute at a time: a bare year or
- * weekday, "today" / "tonight" (ordinary release copy), a time split across elements and
- * other locales are not collected. The source rules are the second net.
+ * LIMIT. It knows English shapes only, one text node or attribute at a time. Not collected: a bare
+ * year or weekday; "now", "today", "tonight" and "this week" / "this <unit>" (what
+ * `RelativeTimeFormat` says with `numeric: 'auto'`, and ordinary release copy); a lower-case
+ * month; a time split across elements; other locales. The source rules are the second net.
  *
  * It reads visible and screen-reader text, the attributes a person is told (`aria-label`,
  * `title`) and the machine-readable ones (`datetime`, a date input's `value` / `min`).
  * LIFT TARGET: channels-foundation 20. Never import from app code.
  */
 
-const MONTH = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?'
-  + '|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b'
+/**
+ * Month names as formatters print them, "Dec" or "DEC". Never lower case, so the verb in
+ * "Route 6 may reopen" is not read as May. The month patterns therefore take no `i` flag.
+ */
+const MONTHS = [
+  'Jan(?:uary)?', 'Feb(?:ruary)?', 'Mar(?:ch)?', 'Apr(?:il)?', 'May', 'June?', 'July?',
+  'Aug(?:ust)?', 'Sep(?:t(?:ember)?)?', 'Oct(?:ober)?', 'Nov(?:ember)?', 'Dec(?:ember)?',
+]
+const MONTH = `(?:${MONTHS.flatMap(month => [month, month.toUpperCase()]).join('|')})\\b`
 const UNIT = '(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)'
 
 const PATTERNS: readonly RegExp[] = [
   // "Dec 2", "December 2, 2026"
-  new RegExp(`\\b${MONTH}\\.? \\d{1,2}\\b(?:, \\d{4})?`, 'gi'),
+  new RegExp(`\\b${MONTH}\\.? \\d{1,2}\\b(?:, \\d{4})?`, 'g'),
   // "19 July 2031", "19 Jul"
-  new RegExp(`\\b\\d{1,2} ${MONTH}(?:\\.? \\d{4})?`, 'gi'),
+  new RegExp(`\\b\\d{1,2} ${MONTH}(?:\\.? \\d{4})?`, 'g'),
   // "7/19/2031"
   /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g,
   // ISO dates and instants

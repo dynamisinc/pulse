@@ -88,6 +88,16 @@ describe('scenario time tripwire (COR-053)', () => {
     expect(findWallClockReads({ '/src/a.tsx': source })).toEqual(['/src/a.tsx: wall-clock-now'])
   })
 
+  it.each([
+    ['/src/a.ts', 'const a = ('],
+    ['/src/a.tsx', 'const a = <p>unclosed'],
+    ['/src/a.ts', "const a = 'unterminated\nDate.now()"],
+    ['/src/a.ts', '/* never closed\nDate.now()'],
+  ])('throws on %s that does not parse, rather than scanning it clean: %s', (file, source) => {
+    expect(() => findWallClockReads({ [file]: source })).toThrow(`${file} does not parse`)
+    expect(() => findHtmlSinks({ [file]: source })).toThrow(`${file} does not parse`)
+  })
+
   it('drops a comment inside JSX', () => {
     const source = 'const a = <p>{/* Date.now() */}text</p>'
     expect(findWallClockReads({ '/src/a.tsx': source })).toEqual([])

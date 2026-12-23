@@ -86,6 +86,9 @@ describe('the rules catch what they claim to', () => {
     ['a template-literal glob array', `import.meta.glob([${tick}@/theme/*.ts${tick}])`],
     ['a generic glob with parentheses',
       `import.meta.glob<Record<string, () => Promise<unknown>>>(${q}@/theme/*.ts${q})`],
+    ['a glob typed with an object', `import.meta.glob<{ default: string }>(${q}@/theme/*.ts${q})`],
+    ['a glob typed with a quoted literal',
+      `import.meta.glob<{ kind: ${q}a${q} }>(${q}@/theme/*.ts${q})`],
   ])('participant code is caught through %s', (_name, source) => {
     expect(findImports({ [participant]: source }, PARTICIPANT_BANNED_IMPORTS)).toHaveLength(1)
   })

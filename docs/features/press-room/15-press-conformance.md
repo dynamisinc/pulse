@@ -68,7 +68,9 @@ A participant approval inbox needs its own approver session or context mock besi
 **Limits.** jsdom does no layout, paint or script execution: contrast is off in axe, 360px is a CSS
 tripwire, and "nothing executes" is proven structurally. What the text rules do not see:
 - wall clock: `timeZone: undefined`, an aliased constructor (`const F = Intl.DateTimeFormat`);
-- timestamps: non-English shapes, a bare year or weekday, "today" / "tonight", a time split
+- a detached formatter method (`const f = fmt.format; f()`) passes `format-now`;
+- timestamps: non-English shapes, a bare year or weekday, a lower-case month, "now", "today",
+  "tonight" and "this week" / "this <unit>" (`RelativeTimeFormat`, `numeric: 'auto'`), a time split
   across elements;
 - HTML sinks: a computed property name (`el[key] = html`);
 - phone width: inline `style` / `sx` widths, padding or margin added to a width, `calc()`,
