@@ -35,14 +35,15 @@ Linked tests (`src/frontend/src/features/controller/pressSettings/PressApprovalP
 - **Placement.** Its own staff page, `/staff/press-approval` ("Press Approval", Conduct group), not a panel under Exercise Settings: that page is planner-only and the settings API admits a controller only, so a panel there could never load.
 - **Press switch (#936).** While `isChannelOffered('press')` is false (today) the registry leaves the entry out, so there is no launcher item and a typed URL goes to the role's home page; the panel also renders nothing wherever it is mounted. Nothing else changes when the switch is flipped.
 - **Own approver** is written as `required: null` (it follows the exercise switch); **exempt** as `required: false`. A stored `required: true` (only possible through the API) is kept until the controller changes that org's routing, and reads as "Approval required".
-- **Mid-exercise** means the exercise is live or paused (or the status is unknown). The confirm also appears when a single org starts requiring approval.
+- **Mid-exercise** means the exercise is live or paused (or the status is unknown). The confirm appears when approval starts OR stops being required, for the exercise or a single org. Stopping closes that org's open requests (story 06), and the confirm counts them.
+- **A default approver is required whenever the gate is on** (story 06's 400).
 - **Self-approval** follows story 06: it applies only when the author is the sole approver, and the help line says so.
 
 ## Follow-ups
 
-- **Story 06: let any assigned staff role read the settings.** `GET /api/press/settings` is controller-only, so the "read-only roles see values" AC is met in the UI and mock but not against the live API, where an evaluator or planner gets "Only a controller...". A one-line change (`requireController: false` for the GET); no frontend change is needed.
+- **Resolved by story 06 (head 89ad2c84):** `GET /api/press/settings` admits controller, planner and evaluator; `PUT` stays controller-only. No frontend change was needed for the roles.
 - Story 06 routes to a participant role (`pio`, `participant`) or a persona. It cannot name a specific person, and has no JIC-lead or legal-reviewer role.
 - The org list holds only orgs with a press newsroom or an existing override, so an org cannot be pre-configured before it has a newsroom.
 - The DTO does not say whether anyone plays a persona, so the panel cannot warn that a persona approver is unstaffed.
-- Nothing reports how many releases are pending or scheduled, so the confirm cannot give a count.
+- Resolved by story 06: each org carries `pendingCount` and `scheduledCount`.
 
