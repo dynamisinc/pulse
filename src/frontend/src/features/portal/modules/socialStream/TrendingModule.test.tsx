@@ -10,12 +10,47 @@ import { renderPortalSubset } from '@/features/portal/layout/testing'
 import { portalModuleRegistry } from '@/features/portal/layout'
 import { post, Providers, type Click } from './testUtils'
 
-const fakes = vi.hoisted(() => ({ trending: vi.fn(), resolveFeed: vi.fn() }))
+const fakes = vi.hoisted(() => {
+  const hub = {
+    state: 'Connected' as string,
+    listeners: new Set<(state: string) => void>(),
+    emit(state: string) {
+      hub.state = state
+      for (const listener of [...hub.listeners]) listener(state)
+    },
+  }
+  return {
+    hub,
+    trending: vi.fn(),
+    /** Social's own hook, for the tests that need the ranking to follow the baseline. */
+    realTrending: undefined as unknown as typeof import('@/features/social').useTrending,
+    resolveFeed: vi.fn(),
+  }
+})
 
-vi.mock('@/features/social', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/features/social')>()),
-  useTrending: fakes.trending,
+vi.mock('@/core/realtime/connection', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/core/realtime/connection')>()),
+  realtimeConnection: {
+    get state() {
+      return fakes.hub.state
+    },
+    onStateChange(listener: (state: string) => void) {
+      fakes.hub.listeners.add(listener)
+      return () => {
+        fakes.hub.listeners.delete(listener)
+      }
+    },
+    subscribe: () => () => {},
+    start: () => Promise.resolve(),
+    stop: () => Promise.resolve(),
+  },
 }))
+
+vi.mock('@/features/social', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/social')>()
+  fakes.realTrending = actual.useTrending
+  return { ...actual, useTrending: fakes.trending }
+})
 
 vi.mock('@/features/social/services/feedService', async importOriginal => ({
   ...(await importOriginal<typeof import('@/features/social/services/feedService')>()),
@@ -38,6 +73,8 @@ const give = (tags: string[], loading = false, failed = false) => {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  fakes.hub.state = 'Connected'
+  fakes.hub.listeners.clear()
   fakes.trending.mockImplementation(() => answer)
   fakes.resolveFeed.mockReset()
   // One post per topic tag.
@@ -179,6 +216,54 @@ describe('Trending', () => {
     const { container } = await mount()
     vi.useRealTimers()
     expect(await seriousAxeViolations(container)).toEqual([])
+  })
+})
+
+describe('Trending: removals no push reported', () => {
+  const tagged = (...tags: string[]) =>
+    tags.map((tag, i) => post(`p-${tag}`, i, { text: `post #${tag}` }))
+  const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  /** A passive mount over Social's real ranking. */
+  async function mountReadOnly() {
+    fakes.trending.mockImplementation(fakes.realTrending)
+    render(
+      <Providers variant="readOnly">
+        <TrendingModule moduleId="trending" region="rail" trackClick={() => {}} />
+      </Providers>,
+    )
+    await tick(500)
+  }
+
+  it('a passive mount drops a taken-down tag on its re-read, and it stays gone', async () => {
+    fakes.resolveFeed.mockResolvedValue(tagged('a', 'b', 'c'))
+    await mountReadOnly()
+    fakes.resolveFeed.mockResolvedValue(tagged('a', 'c'))
+    await tick(30_000)
+    expect(chips()).not.toContain('#b')
+    await tick(10_000)
+    expect([...chips()].sort()).toEqual(['#a', '#c'])
+  })
+
+  it('a passive mount picks up new tags and stays populated', async () => {
+    fakes.resolveFeed.mockResolvedValue(tagged('a'))
+    await mountReadOnly()
+    fakes.resolveFeed.mockResolvedValue(tagged('x', 'y'))
+    await tick(30_000)
+    await tick(5_000)
+    expect([...chips()].sort()).toEqual(['#x', '#y'])
+  })
+
+  it('after a reconnect, drops a missed takedown though the ranking still lists it', async () => {
+    give(['A', 'B', 'C'])
+    await mount()
+    fakes.resolveFeed.mockResolvedValue(tagged('a', 'c'))
+    act(() => fakes.hub.emit('Reconnecting'))
+    act(() => fakes.hub.emit('Connected'))
+    await tick(100)
+    expect(chips()).toEqual(['#A', '#C'])
+    await tick(10_000)
+    expect(chips()).toEqual(['#A', '#C'])
   })
 })
 

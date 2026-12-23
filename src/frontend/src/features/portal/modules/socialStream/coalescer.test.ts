@@ -105,6 +105,21 @@ describe('coalescer: first content while paused', () => {
   })
 })
 
+describe('coalescer: refill after everything shown is removed', () => {
+  it('refills at once and starts a full new window', () => {
+    const t = make()
+    t.push(5)
+    vi.advanceTimersByTime(3_999)
+    t.push(10, i => i.at <= 5)
+    expect(t.ids()).toEqual(['i10', 'i9', 'i8', 'i7', 'i6'])
+    t.push(11)
+    vi.advanceTimersByTime(3_999)
+    expect(t.ids()[0]).toBe('i10')
+    vi.advanceTimersByTime(1)
+    expect(t.ids()[0]).toBe('i11')
+  })
+})
+
 describe('coalescer: bounded memory', () => {
   it('forgets ids that have left the source window', () => {
     const t = make()

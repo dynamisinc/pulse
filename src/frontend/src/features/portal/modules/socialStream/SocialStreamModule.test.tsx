@@ -320,7 +320,8 @@ describe('pause (WCAG 2.2.2), hold and announcements', () => {
     await tick(10_000)
     expect(shownIds()[0]).toBe('p6')
     expect(document.activeElement).toBe(open)
-    await act(async () => open.blur())
+    act(() => open.blur())
+    await tick(0)
     expect(shownIds()[0]).toBe('new')
   })
 
@@ -329,6 +330,11 @@ describe('pause (WCAG 2.2.2), hold and announcements', () => {
     const open = screen.getAllByTestId('post-open-target')[0]
     if (!open) throw new Error('no card')
     act(() => open.focus())
+    // As a browser answers after keyboard use, when focus moves to the list by script.
+    const matches = list().matches.bind(list())
+    vi.spyOn(list(), 'matches').mockImplementation(
+      selector => (selector === ':focus-visible' ? true : matches(selector)),
+    )
     act(() => removedPosts.add('p6'))
     await tick(0)
     expect(shownIds()).toEqual(['p5', 'p4', 'p3', 'p2'])
@@ -467,6 +473,101 @@ describe('a dialog opened from a card (portal to the body)', () => {
     expect(shownIds()).toContain('edited')
     expect(shownIds()).not.toContain('p6')
     expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement)
+  })
+})
+
+describe('focus moving within a dialog, with a browser\'s event order', () => {
+  it('keeps the hold across a microtask checkpoint between focusout and focusin', async () => {
+    fakes.resolveFeed.mockResolvedValue([
+      ...BASELINE,
+      post('edited', 8, { edited: { count: 1, scenarioTime: '2033-09-04T15:00:09.000Z' } }),
+    ])
+    await mount()
+    await tick(4_000)
+    const button = screen.getByTestId('post-edited')
+    act(() => button.focus())
+    act(() => {
+      fireEvent.click(button)
+    })
+    await tick(100)
+    const dialog = screen.getByRole('dialog')
+    const close = within(dialog).getByRole('button', { name: 'Close' })
+    // Queued while held, with the window long over: a release would apply it at once.
+    await emit(['n1', 30], ['n2', 31], ['n3', 32], ['n4', 33], ['n5', 34])
+    await tick(5_000)
+
+    fireEvent.focusOut(dialog, { relatedTarget: close })
+    // Microtasks run here in a browser; tasks do not.
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    fireEvent.focusIn(close)
+    await tick(100)
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(shownIds()).toContain('edited')
+  })
+})
+
+describe('a mount with no stream refreshes its baseline', () => {
+  const mountReadOnly = async () => {
+    render(
+      <Providers variant="readOnly">
+        <SocialStreamModule moduleId="socialStream" region="rail" trackClick={() => {}} />
+      </Providers>,
+    )
+    await tick(500)
+  }
+
+  it('shows posts published since the first read', async () => {
+    await mountReadOnly()
+    fakes.resolveFeed.mockResolvedValue([...BASELINE, post('fresh', 40)])
+    await tick(30_000)
+    expect(shownIds()).toEqual(['fresh', 'p6', 'p5', 'p4', 'p3'])
+  })
+
+  it('stays populated when more than 200 newer posts push everything off the page', async () => {
+    await mountReadOnly()
+    // The server's newest page: 200 posts, none of the first ones.
+    fakes.resolveFeed.mockResolvedValue(
+      Array.from({ length: 200 }, (_, i) => post(`n${i}`, 100 + i)),
+    )
+    await tick(30_000)
+    await tick(5_000)
+    expect(shownIds()).toEqual(['n199', 'n198', 'n197', 'n196', 'n195'])
+  })
+})
+
+describe('a missed takedown stays gone', () => {
+  const reconnect = async () => {
+    act(() => fakes.hub.emit('Reconnecting'))
+    act(() => fakes.hub.emit('Connected'))
+    await tick(100)
+  }
+
+  it('does not come back when updates resume, though the source still holds it', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    fakes.resolveFeed.mockResolvedValue(BASELINE.filter(entry => entry.id !== 'p4'))
+    await reconnect()
+    await tick(10_000)
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    await tick(5_000)
+    expect(shownIds()).toEqual(['p6', 'p5', 'p3', 'p2', 'p1'])
+  })
+
+  it('is found for a shown post that has left the 20-post source', async () => {
+    await mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause updates' }))
+    const newer = Array.from({ length: 25 }, (_, i): [string, number] => [`f${i}`, 30 + i])
+    await emit(...newer)
+    fakes.resolveFeed.mockResolvedValue([
+      ...newer.map(([id, second]) => post(id, second)),
+      ...BASELINE.filter(entry => entry.id !== 'p4'),
+    ])
+    await reconnect()
+    expect(shownIds()).toEqual(['p6', 'p5', 'p3', 'p2'])
   })
 })
 
