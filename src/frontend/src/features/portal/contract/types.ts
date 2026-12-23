@@ -83,6 +83,12 @@ export interface PortalConfigStaffDto {
   readonly cityName: string | null
   readonly tagline: string | null
   readonly logo: ContentMediaDto | null
+  /**
+   * The stored logo asset id, set even when `logo` could not be signed. Echo it on the
+   * full-replace PUT so a signing fault never erases the logo. Optional: additive (#769);
+   * older payloads and fixtures omit it.
+   */
+  readonly logoMediaId?: string | null
   readonly layoutKey: PortalLayoutKey
   readonly modules: readonly PortalModuleSettingDto[]
   readonly skinOverrides: JsonObject | null
@@ -92,7 +98,8 @@ export interface PortalConfigStaffDto {
   readonly version: number
 }
 export const PORTAL_CONFIG_STAFF_KEYS = wireKeys<PortalConfigStaffDto>()([
-  'portalName', 'cityName', 'tagline', 'logo', 'layoutKey', 'modules', 'skinOverrides', 'resolvedName', 'version',
+  'portalName', 'cityName', 'tagline', 'logo', 'logoMediaId', 'layoutKey', 'modules', 'skinOverrides', 'resolvedName',
+  'version',
 ])
 
 /** Staff `PUT /api/portal/config` body. Never an exercise id. */

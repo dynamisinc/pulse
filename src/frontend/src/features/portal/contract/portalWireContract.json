@@ -36,7 +36,8 @@
     "PortalResourceDto": ["id", "title", "summary", "bodyHtml", "media"],
     "PortalModuleSettingDto": ["id", "enabled"],
     "PortalConfigStaffDto": [
-      "portalName", "cityName", "tagline", "logo", "layoutKey", "modules", "skinOverrides", "resolvedName", "version"
+      "portalName", "cityName", "tagline", "logo", "logoMediaId", "layoutKey", "modules", "skinOverrides", "resolvedName",
+      "version"
     ],
     "PortalConfigWriteRequest": [
       "portalName", "cityName", "tagline", "logoMediaId", "layoutKey", "modules", "skinOverrides", "version"

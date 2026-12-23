@@ -108,16 +108,55 @@ public sealed class WeatherSiteResolverTests
     }
 
     [Fact]
-    public void Top_IsTheMostSevereActiveProduct_NeverAPendingOne()
+    public void Top_IsTheMostSevereCurrentProduct_AndAPendingWarningOutranksAnActiveWatch()
     {
+        // Tom sign-off 2026-12-22: the summary counts pending products (a pending warning already raises the alert bar).
         var pendingWarning = Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2), T0, "pending-warning");
         var activeWatch = Product("watch", ["north"], T0.AddHours(-1), T0.AddHours(2), T0.AddHours(-1), "active-watch");
         var activeAdvisory = Product("advisory", ["north"], T0.AddHours(-1), T0.AddHours(2), T0.AddMinutes(-1), "active-advisory");
 
         var top = WeatherSiteResolver.Top(WeatherSiteResolver.ResolveStates([pendingWarning, activeAdvisory, activeWatch], T0));
+        top!.Candidate.Should().BeSameAs(pendingWarning, "severity ranks first: a pending warning outranks an active watch");
+        top.State.Should().Be("pending");
 
-        top!.Candidate.Should().BeSameAs(activeWatch, "a watch outranks an advisory and a pending warning is not active");
-        WeatherSiteResolver.Top(WeatherSiteResolver.ResolveStates([pendingWarning], T0)).Should().BeNull();
+        var watchOnly = WeatherSiteResolver.Top(WeatherSiteResolver.ResolveStates([activeAdvisory, activeWatch], T0));
+        watchOnly!.Candidate.Should().BeSameAs(activeWatch, "a watch outranks an advisory");
+
+        var alone = WeatherSiteResolver.Top(WeatherSiteResolver.ResolveStates([pendingWarning], T0));
+        alone!.Candidate.Should().BeSameAs(pendingWarning, "a lone pending warning is the top, as it is on the alert bar");
+    }
+
+    [Fact]
+    public void Top_AtEqualSeverity_RanksActiveAbovePending_EvenWhenThePendingOneIsNewer()
+    {
+        var activeWarning = Product("warning", ["north"], T0.AddHours(-1), T0.AddHours(2), T0.AddHours(-1), "active-warning");
+        var newerPendingWarning = Product("warning", ["north"], T0.AddHours(1), T0.AddHours(3), T0.AddMinutes(-1), "pending-warning");
+        var olderActiveWatch = Product("watch", ["north"], T0.AddHours(-3), T0.AddHours(2), T0.AddHours(-3), "older-active-watch");
+        var newerPendingWatch = Product("watch", ["north"], T0.AddHours(1), T0.AddHours(3), T0.AddMinutes(-2), "pending-watch");
+
+        WeatherSiteResolver.Top(WeatherSiteResolver.ResolveStates([newerPendingWarning, activeWarning], T0))!
+            .Candidate.Should().BeSameAs(activeWarning, "active outranks pending at equal severity, before the newest tie-break");
+        WeatherSiteResolver.Top(WeatherSiteResolver.ResolveStates([newerPendingWatch, olderActiveWatch], T0))!
+            .Candidate.Should().BeSameAs(olderActiveWatch, "the same rule holds for every product type");
+    }
+
+    [Fact]
+    public void Top_NeverPicksACancelledProduct_ASupersededProduct_OrACancelNotice()
+    {
+        var cancelledWarning = Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2), T0.AddHours(-2), "cancelled-warning");
+        var cancel = Product(
+            "warning", ["north"], T0.AddHours(1), T0.AddHours(2), T0.AddHours(-1), "cancel-notice",
+            action: "cancel", supersedesPermalink: cancelledWarning.Source.Permalink);
+        var updatedWarning = Product("warning", ["north"], T0.AddHours(1), T0.AddHours(2), T0.AddHours(-2), "updated-warning");
+        var update = Product(
+            "advisory", ["north"], T0.AddHours(-1), T0.AddHours(2), T0.AddMinutes(-30), "the-update",
+            action: "update", supersedesPermalink: updatedWarning.Source.Permalink);
+
+        var resolved = WeatherSiteResolver.ResolveStates([cancelledWarning, cancel, updatedWarning, update], T0);
+
+        resolved.Where(WeatherSiteResolver.IsCurrent).Select(p => p.Candidate).Should().Equal(
+            [update], "the cancelled warning, the superseded warning and the cancel notice are never current");
+        WeatherSiteResolver.Top(resolved)!.Candidate.Should().BeSameAs(update);
     }
 
     [Fact]

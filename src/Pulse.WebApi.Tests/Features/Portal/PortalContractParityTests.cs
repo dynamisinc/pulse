@@ -443,7 +443,7 @@ public partial class PortalContractParityTests
             ["PortalConfigStaffDto"] = new PortalConfigStaffDto
             {
                 PortalName = "Fairhaven Today", CityName = "Fairhaven", Tagline = "Your city.", Logo = media,
-                LayoutKey = PortalVocabulary.LayoutAnchor, Modules = [setting],
+                LogoMediaId = "m-1", LayoutKey = PortalVocabulary.LayoutAnchor, Modules = [setting],
                 SkinOverrides = new JsonObject { ["schemaVersion"] = 1 }, ResolvedName = "Fairhaven Today", Version = 3,
             },
             ["PortalConfigWriteRequest"] = new PortalConfigWriteRequest
@@ -481,8 +481,8 @@ public partial class PortalContractParityTests
             ["PortalResourceDto"] = new PortalResourceDto { Id = "r-1", Title = "T", Summary = null, BodyHtml = null, Media = null },
             ["PortalConfigStaffDto"] = new PortalConfigStaffDto
             {
-                PortalName = null, CityName = null, Tagline = null, Logo = null, LayoutKey = PortalVocabulary.LayoutAnchor,
-                SkinOverrides = null, ResolvedName = "Local Today", Version = 0,
+                PortalName = null, CityName = null, Tagline = null, Logo = null, LogoMediaId = null,
+                LayoutKey = PortalVocabulary.LayoutAnchor, SkinOverrides = null, ResolvedName = "Local Today", Version = 0,
             },
             ["PortalConfigWriteRequest"] = new PortalConfigWriteRequest
             {
