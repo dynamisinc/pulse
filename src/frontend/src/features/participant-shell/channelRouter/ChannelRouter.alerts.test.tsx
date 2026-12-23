@@ -8,7 +8,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Link, MemoryRouter, useLocation } from 'react-router-dom'
+import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/core/services/api'
 import { ExerciseContextProvider } from '@/core/exerciseContext'
@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.spyOn(api, 'get').mockImplementation(((url: string, config?: unknown) => {
     if (url === '/channel-nav-config') {
       return answer({
-        channels: ['social', 'portal'].map(id => (
+        channels: ['social', 'portal', 'news'].map(id => (
           { id, label: id, icon: id, enabled: enabled[id] ?? false }
         )),
         currentChannelId: 'social',
@@ -80,6 +80,12 @@ beforeEach(() => {
     ),
     themeScope: ({ children }) => <>{children}</>,
   })
+  registerChannel({
+    id: 'news',
+    pathPrefix: '/news',
+    element: <h1>news heading</h1>,
+    themeScope: ({ children }) => <div data-testid="channel-news">{children}</div>,
+  })
 })
 
 afterEach(() => {
@@ -88,7 +94,13 @@ afterEach(() => {
 })
 
 function Probe() {
-  return <output data-testid="location">{useLocation().pathname}</output>
+  const navigate = useNavigate()
+  return (
+    <>
+      <output data-testid="location">{useLocation().pathname}</output>
+      <button type="button" onClick={() => void navigate(1)}>history forward</button>
+    </>
+  )
 }
 
 function renderAt(path: string) {
@@ -151,6 +163,41 @@ describe('/alerts with Social disabled and the portal enabled', () => {
     await expectAlertsPage()
     await user.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => expect(location()).toBe('/portal'))
+  })
+})
+
+describe('/alerts: cold load with Social and the portal off', () => {
+  it('Back goes to the first enabled channel, not to a not-found', async () => {
+    enabled = { social: false, portal: false, news: true }
+    const user = userEvent.setup()
+    renderAt('/alerts')
+    await expectAlertsPage()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(await screen.findByTestId('channel-news')).toBeInTheDocument()
+    expect(location()).toBe('/news')
+  })
+})
+
+describe('/alerts: scroll position', () => {
+  it('starts at the top when reached by a link, and leaves Forward / Back alone', async () => {
+    enabled = { social: true, portal: true }
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const user = userEvent.setup()
+    renderAt('/home')
+    await screen.findByTestId('channel-social')
+
+    await user.click(screen.getByRole('link', { name: 'social alerts link' }))
+    await expectAlertsPage()
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+
+    scrollTo.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await screen.findByTestId('channel-social')
+    await user.click(screen.getByRole('button', { name: 'history forward' }))
+    await screen.findByTestId('pulse-alerts-page')
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 })
 

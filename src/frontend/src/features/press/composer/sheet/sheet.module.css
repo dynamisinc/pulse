@@ -1,0 +1,876 @@
+/*
+ * features/press/composer/sheet/sheet.module.css
+ * The Wire Room letterhead sheet (press-room story 07). PARTICIPANT world: every colour,
+ * face and size comes from the `wire-room` skin's `--pulse-skin-*` variables (mounted by
+ * `OutletSkinScope`), with plain fallbacks only for when no scope is above. No COBRA, no MUI.
+ *
+ * MOBILE-FIRST. The base rules are the 360px layout: one column, a compact letterhead, no
+ * horizontal scroll (`min-width: 0`, wrapping text), and the publish-panel slot as a sticky
+ * bottom bar. From 960px the same panel element becomes the right-hand column. Coarse
+ * pointers get 44px targets (`@media (pointer: coarse)`).
+ */
+
+.ground {
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 12px 10px 24px;
+  background: var(--pulse-skin-surface, #eceae3);
+  color: var(--pulse-skin-text, #22303c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  overflow-wrap: anywhere;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.sheetColumn {
+  min-width: 0;
+}
+
+/* The publish-panel slot: a sticky bottom bar on a phone (above the shell's bottom chrome, the
+   classification banner), the right-hand column on a desktop. */
+.panel {
+  position: sticky;
+  bottom: var(--pulse-chrome-bottom, 0px);
+  z-index: 3;
+  box-sizing: border-box;
+  margin: 0 -10px -24px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--pulse-skin-bg, #ffffff);
+  border-top: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.1);
+}
+
+.slot {
+  margin-bottom: 12px;
+}
+
+/* ---- the top row: Releasing as + autosave status ---- */
+
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.help {
+  margin: 0 0 12px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--pulse-skin-text, #22303c);
+  opacity: 0.82;
+}
+
+/* ---- the sheet ---- */
+
+.paper {
+  box-sizing: border-box;
+  padding: 18px 14px 20px;
+  background: var(--pulse-skin-bg, #ffffff);
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 2px);
+  box-shadow: 0 10px 34px rgba(34, 48, 60, 0.14);
+}
+
+.letterhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 3px solid var(--pulse-skin-accent, #2f3e4e);
+}
+
+.logo,
+.monogram {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 2px;
+  object-fit: contain;
+}
+
+.monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pulse-skin-accent, #2f3e4e);
+  color: var(--pulse-skin-on-accent, #ffffff);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  letter-spacing: 0.02em;
+}
+
+.orgName {
+  margin: 0;
+  font-family: var(--pulse-skin-font-masthead, serif);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pulse-skin-accent, #2f3e4e);
+  line-height: 1.2;
+}
+
+.address {
+  margin: 3px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  opacity: 0.8;
+}
+
+.lineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 14px;
+}
+
+.releaseLine {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.date {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.6875rem;
+  opacity: 0.78;
+}
+
+.headline {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--pulse-skin-font-hed, serif);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  resize: none;
+  overflow: hidden;
+}
+
+.headline::placeholder {
+  color: var(--pulse-skin-text, #22303c);
+  /* Large bold text needs 3:1; 0.65 is about 4.4:1. */
+  opacity: 0.65;
+}
+
+.headline:focus-visible {
+  outline: 3px solid var(--pulse-skin-accent, #2f3e4e);
+  outline-offset: 2px;
+}
+
+.fieldError {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pulse-skin-breaking, #a4161a);
+}
+
+.plainInput {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 12px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: var(--pulse-skin-rule-weight, 1px) dashed var(--pulse-skin-rule, #c9ced4);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.plainInput::placeholder {
+  font-weight: 400;
+  /* 0.75 of the skin text colour on the white sheet is about 6:1 (AA needs 4.5:1). */
+  opacity: 0.75;
+}
+
+.plainInput:focus-visible {
+  outline: 3px solid var(--pulse-skin-accent, #2f3e4e);
+  outline-offset: 2px;
+}
+
+/* ---- the body editor ---- */
+
+.bodyWrap {
+  margin-top: 14px;
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 4px);
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  /* A phone gets ONE compact, scrollable row (never two); a tablet and up wraps again. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 2px;
+  padding: 4px;
+  background: var(--pulse-skin-surface, #f5f6f7);
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+}
+
+.tool {
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tool:hover {
+  background: var(--pulse-skin-rule, #e1e4e8);
+}
+
+.tool[aria-pressed='true'] {
+  background: var(--pulse-skin-accent, #2f3e4e);
+  color: var(--pulse-skin-on-accent, #ffffff);
+}
+
+.tool:focus-visible,
+.pill:focus-visible,
+.linkButton:focus-visible,
+.chipButton:focus-visible,
+.retry:focus-visible,
+.menuItem:focus-visible {
+  outline: 3px solid var(--pulse-skin-accent, #2f3e4e);
+  outline-offset: 2px;
+}
+
+.toolSeparator {
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--pulse-skin-rule, #c9ced4);
+}
+
+.linkPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px;
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  background: var(--pulse-skin-surface, #f5f6f7);
+}
+
+.linkPanel label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.linkInput {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: inherit;
+  font: inherit;
+}
+
+.editor :global(.ProseMirror) {
+  min-height: 180px;
+  padding: 12px 14px;
+  outline: none;
+  font-family: var(--pulse-skin-font-body, serif);
+  font-size: var(--pulse-skin-body-size, 1rem);
+  line-height: 1.7;
+  overflow-x: auto;
+}
+
+.editor :global(.ProseMirror:focus-visible) {
+  outline: 3px solid var(--pulse-skin-accent, #2f3e4e);
+  outline-offset: -3px;
+}
+
+.editor :global(.ProseMirror p) { margin: 0 0 0.8em; }
+.editor :global(.ProseMirror h2) { margin: 0.9em 0 0.4em; font-size: 1.25rem; font-family: var(--pulse-skin-font-hed, serif); }
+.editor :global(.ProseMirror h3) { margin: 0.8em 0 0.4em; font-size: 1.125rem; font-family: var(--pulse-skin-font-hed, serif); }
+.editor :global(.ProseMirror h4) { margin: 0.8em 0 0.4em; font-size: 1rem; font-family: var(--pulse-skin-font-hed, serif); }
+.editor :global(.ProseMirror a) { color: var(--pulse-skin-link, #1a4f8b); text-decoration: underline; }
+.editor :global(.ProseMirror blockquote) {
+  margin: 0.8em 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--pulse-skin-rule, #c9ced4);
+}
+.editor :global(.ProseMirror table) {
+  width: 100%;
+  margin: 0.8em 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.editor :global(.ProseMirror td),
+.editor :global(.ProseMirror th) {
+  padding: 4px 8px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  vertical-align: top;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.editor :global(.ProseMirror th) { background: var(--pulse-skin-surface, #f5f6f7); font-weight: 700; }
+/* The empty-body hint: the wrapper carries data-empty, so no placeholder extension is needed. */
+.editor[data-empty='true'] :global(.ProseMirror > p:first-child::before) {
+  content: 'Write the release here, or paste it from Word.';
+  float: left;
+  height: 0;
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 3px);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* ---- attachments ---- */
+
+.attachArea {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 4px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.attachArea[data-dragging='true'] {
+  border-style: solid;
+  border-color: var(--pulse-skin-accent, #2f3e4e);
+  background: var(--pulse-skin-surface, #f5f6f7);
+}
+
+.pill,
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: 999px;
+  background: var(--pulse-skin-bg, #ffffff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pill:hover {
+  border-color: var(--pulse-skin-accent, #2f3e4e);
+}
+
+.linkButton {
+  border: 0;
+  background: transparent;
+  padding: 0 6px;
+  text-decoration: underline;
+}
+
+.dropHint {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.attachment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-top: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-bottom: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+}
+
+.kicker {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.fileName {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  min-width: 0;
+}
+
+.fileSize {
+  font-size: 0.75rem;
+  opacity: 0.78;
+}
+
+.attachmentActions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--pulse-skin-accent, #2f3e4e);
+}
+
+.uploadError {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pulse-skin-breaking, #a4161a);
+}
+
+/* ---- images ---- */
+
+.images {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.imageBox {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-surface, #f5f6f7);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 360px;
+  object-fit: contain;
+}
+
+.altRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 6px;
+}
+
+.altInput {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.altPrompt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- contact ---- */
+
+.contact {
+  margin-top: 18px;
+  padding: 10px 12px;
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  background: var(--pulse-skin-surface, #f5f6f7);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.contactName {
+  margin: 6px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.contactLine {
+  margin: 1px 0 0;
+  font-size: 0.75rem;
+}
+
+.contactFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.contactField {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+/* ---- Releasing as ---- */
+
+.releasingWrap {
+  position: relative;
+}
+
+.releasingAs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: 999px;
+  background: var(--pulse-skin-bg, #ffffff);
+  font-size: 0.8125rem;
+}
+
+.releasingAs strong {
+  color: var(--pulse-skin-accent, #2f3e4e);
+}
+
+button.releasingAs {
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: inherit;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(330px, calc(100vw - 32px));
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: 6px;
+  background: var(--pulse-skin-bg, #ffffff);
+  box-shadow: 0 14px 36px rgba(34, 48, 60, 0.18);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem[aria-checked='true'] {
+  background: var(--pulse-skin-surface, #f5f6f7);
+}
+
+.menuMeta {
+  display: block;
+  font-size: 0.6875rem;
+  opacity: 0.78;
+}
+
+/* ---- autosave status ---- */
+
+.autosave {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.autosaveLabel {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* A long note wraps on a line of its own, below the label and the button. */
+.autosaveNote {
+  flex-basis: 100%;
+  font-weight: 400;
+}
+
+.retry {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ---- conflict prompt ---- */
+
+.conflict {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 2px solid var(--pulse-skin-breaking, #a4161a);
+  border-radius: var(--pulse-skin-radius, 4px);
+  background: var(--pulse-skin-bg, #ffffff);
+}
+
+.conflictTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.conflictList {
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.conflictActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- states (read-only, loading, not found) ---- */
+
+.state {
+  box-sizing: border-box;
+  max-width: 560px;
+  margin: 32px auto;
+  padding: 20px 18px;
+  background: var(--pulse-skin-bg, #ffffff);
+  border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+  border-top: 3px solid var(--pulse-skin-accent, #2f3e4e);
+}
+
+.stateTitle {
+  margin: 0 0 8px;
+  font-family: var(--pulse-skin-font-hed, serif);
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.stateText {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (pointer: coarse) {
+  /* Under 16px, iOS Safari zooms the page when an input takes focus. */
+  .plainInput,
+  .altInput,
+  .contactField,
+  .linkInput {
+    font-size: max(16px, 0.875rem);
+  }
+
+  .tool,
+  .pill,
+  .linkButton,
+  .retry,
+  .releasingAs,
+  .linkInput,
+  .altInput,
+  .contactField,
+  .plainInput,
+  .headline {
+    min-height: 44px;
+  }
+
+  .tool {
+    min-width: 44px;
+  }
+}
+
+/* A tablet and up: more air on the sheet. */
+@media (min-width: 640px) {
+  .toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .ground {
+    padding: 20px 20px 32px;
+  }
+
+  .panel {
+    margin: 0 -20px -32px;
+  }
+
+  .paper {
+    padding: 28px 32px 32px;
+  }
+
+  .logo,
+  .monogram {
+    width: 46px;
+    height: 46px;
+  }
+
+  .orgName {
+    font-size: 1.125rem;
+  }
+
+  .headline {
+    font-size: 1.75rem;
+  }
+
+  .contactFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A desktop: the panel slot is the right-hand column. */
+@media (min-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 740px) 300px;
+    justify-content: center;
+    align-items: start;
+  }
+
+  .panel {
+    position: sticky;
+    top: 16px;
+    bottom: auto;
+    margin: 0;
+    padding: 18px 20px;
+    border: var(--pulse-skin-rule-weight, 1px) solid var(--pulse-skin-rule, #c9ced4);
+    box-shadow: 0 12px 34px rgba(34, 48, 60, 0.12);
+  }
+}
+
+/* ---- small layout helpers (kept out of inline styles) ---- */
+
+.shrinkable {
+  min-width: 0;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.retryRow {
+  margin-top: 12px;
+}
+
+.conflictLead {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+}
+
+.conflictTheirs {
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+}
+
+.fixedReason {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  opacity: 0.8;
+}

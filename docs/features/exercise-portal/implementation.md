@@ -52,6 +52,8 @@ staff: `features/controller/portalSetup/`, `features/controller/topStoriesBoard/
 ```
 *(Deferred, with the two blocks above.)* The `link` in `DisplayStaffDto` is **staff-only** and necessarily absolute (the easy-login `joinUrl` precedent, EL-6); it is built by the same builder and is exempt from F19's participant-DTO tripwire. It is never in a participant or display DTO.
 
+**Additive (story 03, #769, cold review):** the staff `PortalConfigStaffDto` (`GET|PUT /api/portal/config`) also carries `logoMediaId` (string GUID or `null`): the STORED logo id, set whether or not `logo` could be signed, so the console's full-replace `PUT` never erases a logo whose signing failed. Optional in the TS type and guard so older payloads and fixtures pass. Staff-only; `PortalDto` is unchanged.
+
 ### PC-4 Routes
 **Participant API** (live session, resolved exercise scope, **no `exerciseId` in any URL or body**): `GET /api/portal` (behind `RequireChannelEnabled('portal')`), `GET /api/portal/resources`, `GET /api/portal/resources/{id}`.
 **Display API — Deferred (post-December, Q-35):** `POST /api/auth/display { token }`, `GET /api/display/state`. December's kiosk-lite uses the existing `POST /api/auth/shared` (view-only code) and the ordinary participant routes.
@@ -70,7 +72,7 @@ These route families are listed in foundation FC-4 § "Channel-owned route famil
 | `eventType` | Emitter | `target` | Notes |
 |---|---|---|---|
 | `portal_view` | client (17) | `{ entityType: 'portal' }` | once per mount per session; labeled session-level in E10 |
-| `portal_module_click` | client (07 `trackClick`; 14 `usePortalLinkClickTelemetry`) | `{ entityType: 'portal_module', entityId: moduleId }` + `payload.contentId?`, **or**, for a link that belongs to no module, `{ entityType: 'portal_link', entityId: 'alerts' }` with no payload (Tom, 12/22) | one per link activation; a consumer grouping by module filters on `entityType` |
+| `portal_module_click` | client (07 `trackClick`; 14 `usePortalLinkClickTelemetry`) | `{ entityType: 'portal_module', entityId: moduleId }` + `payload.contentId?`, **or**, for a link that belongs to no module, `{ entityType: 'portal_link', entityId: 'alerts' }` with no payload (Tom, 12/22) | one per link activation. A `topStories` click with no `contentId` is the "N new stories" control (story 09); a consumer grouping by module filters on `entityType` |
 | `resource_view` | client (15) | `{ entityType: 'portal_resource', entityId }` | |
 | `portal_config_changed` | server (03, written from 16) | `{ entityType: 'portal', entityId: portalConfigId }` | actor = the staff human; `payload.fields` (changed field names only, never values) |
 | `display_command` | **Deferred** (server, 08) | `{ entityType: 'display', entityId: displayId }` | actor = the staff human; `payload.command` |
@@ -154,7 +156,7 @@ declared in 02's contract fixtures). 17 depends on modules 09-12 only through th
 ### Integration seam (orchestrator-owned — never a wave story)
 | Seam | File(s) | Rule |
 |------|---------|------|
-| Backend composition root | `src/Pulse.WebApi/Program.cs` | `AddPortal()` / `MapPortal()` added by the orchestrator in the same PR as each backend story (03, 04, 21; 01 adds only the guard, no routes); each ships a `WebApplicationFactory<Program>` wiring test (routes mapped, services resolve). |
+| Backend composition root | `src/Pulse.WebApi/Program.cs` | Two orchestrator-owned portal pairs, neither calling the other: `AddPortalResources()` / `MapPortalResources()` (story 04, shipped first; `/api/portal/resources*`) and `AddPortal()` / `MapPortal()` (story 03; `/api/portal`, `/api/portal/config`). Later portal backend stories (21 filler, `POST /api/portal/filler/seed`) register INSIDE `AddPortal()` / `MapPortal()`; Program.cs does not change again. 01 adds only the guard. Wiring guards: `PortalResourcesCompositionRootWiringTests` (04) and `PortalCompositionRootWiringTests` (03, extended by 21; also asserts no `/api/portal*` route is mapped twice). A new staff write under `/api/portal` needs its own `NotParticipantWritePrefixes` entry (e.g. `/api/portal/filler`) and a RoleMatrix row; never exempt bare `/api/portal`. |
 | Migration order | `Migrations/*`, `PulseDbContextModelSnapshot.cs` | **E3 adds no migration** (Q-28, Tom 10/29): `PortalConfig` and `PortalResource` are created by foundation F01's **M1** ([ledger](../channels-foundation/implementation.md#migration-ledger)); `PortalDisplay` is Deferred. Only press 06's M2 follows M1. |
 | Pre-auth allowlist | `PreAuthAllowlist`, `DefaultDenySessionGateTests`, `AnonymousAccessRegressionTests` | **Nothing changes in December**: kiosk-lite adds no anonymous route (the Deferred `POST /api/auth/display` was the only one). |
 | Identity seam | `Features/Identity/**` | **None in December.** PP-1 (session purpose `display`, `TelemetryEnvelopeAuthority` actor kind) is Deferred with story 05; kiosk-lite reuses the existing `readonly` session. |

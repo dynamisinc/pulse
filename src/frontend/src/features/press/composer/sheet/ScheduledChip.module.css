@@ -1,0 +1,32 @@
+/*
+ * The amber SCHEDULED chip (press-room story 07; shared by 08 and 09). Amber is the one
+ * colour this chip owns on purpose: a scheduled release must look unmistakable on the
+ * composer, the author's wire row and the permalink, whatever the skin. The meaning is
+ * never colour alone: it is a clock icon plus the words "Scheduled" and the countdown.
+ * Text #4a2f00 on #ffd98a is 8.6:1 (WCAG AA needs 4.5:1).
+ */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 4px 12px;
+  border: 1px solid #b07400;
+  border-radius: 999px;
+  background: #ffd98a;
+  color: #4a2f00;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.icon {
+  flex: none;
+}
+
+.when {
+  font-weight: 600;
+  opacity: 0.9;
+}

@@ -33,7 +33,7 @@ const portal: PortalDto = {
 const resource: PortalResourceDto = { id: 'r-1', title: 'Contacts', summary: null, bodyHtml: null, media: null }
 
 const staffConfig: PortalConfigStaffDto = {
-  portalName: null, cityName: 'Fairhaven', tagline: null, logo: null, layoutKey: 'anchor',
+  portalName: null, cityName: 'Fairhaven', tagline: null, logo: null, logoMediaId: 'm-1', layoutKey: 'anchor',
   modules: [{ id: 'topStories', enabled: true }, { id: 'weather', enabled: false }],
   skinOverrides: { schemaVersion: 1 }, resolvedName: 'Fairhaven Today', version: 0,
 }
@@ -132,6 +132,12 @@ describe('portal guards', () => {
       })).toBe(false)
       expect(isPortalConfigStaffDto({ ...staffConfig, version: -1 })).toBe(false)
       expect(isPortalConfigStaffDto({ ...staffConfig, resolvedName: '' })).toBe(false)
+    })
+
+    it('treat logoMediaId as optional (additive) but typed when present', () => {
+      expect(isPortalConfigStaffDto(without(staffConfig, 'logoMediaId'))).toBe(true)
+      expect(isPortalConfigStaffDto({ ...staffConfig, logoMediaId: null })).toBe(true)
+      expect(isPortalConfigStaffDto({ ...staffConfig, logoMediaId: 42 })).toBe(false)
     })
 
     it('reject a staff resource without visible, version or an integer sortOrder', () => {

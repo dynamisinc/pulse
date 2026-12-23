@@ -8,6 +8,7 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { runSessionResets } from '@/core/auth/sessionReset'
 import { resetExerciseClock } from '@/core/clock'
 import { resetTelemetryBuffer } from '@/core/telemetry'
 import { renderChannel } from './renderChannel.testUtils'
@@ -16,6 +17,8 @@ const THREADABLE_POST_ID = 'post-seed-fw-advisory'
 
 beforeEach(() => resetTelemetryBuffer())
 afterEach(() => {
+  // The Home composer keeps its draft until the session ends: each test is its own session.
+  runSessionResets()
   resetExerciseClock()
   resetTelemetryBuffer()
 })

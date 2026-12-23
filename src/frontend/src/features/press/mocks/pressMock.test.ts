@@ -10,6 +10,7 @@ import {
   setPressMockScenario,
   withPressMock,
 } from './pressMock'
+import { setPublishMockRateLimit } from './publishMock'
 
 /** Press-room story 01 (#738): the scenarios ship behind the shared axios client. */
 
@@ -44,13 +45,28 @@ describe('press mock adapter', () => {
     expect(isReleaseAuthorDto(one.data)).toBe(true)
     await expect(api.get('/press/releases/nope', mock)).rejects.toSatisfy(e => statusOf(e) === 404)
     await expect(api.get('/press/other', mock)).rejects.toSatisfy(e => statusOf(e) === 404)
-    await expect(api.post('/press/releases', {}, mock)).rejects.toSatisfy(e => statusOf(e) === 404)
+    await expect(api.post('/press/other', {}, mock)).rejects.toSatisfy(e => statusOf(e) === 404)
   })
 
   it('serves the selected scenario', async () => {
     setPressMockScenario('noOrgs')
     expect((await api.get('/press/orgs', mock)).data).toEqual([])
     expect((await api.get('/press/releases', mock)).data).toEqual([])
+  })
+
+  it('refuses a cross-post over 280 code points, and can answer 429', async () => {
+    const release = MOCK_PUBLISHED_RELEASE_AUTHOR
+    const url = `/press/releases/${release.id}/publish`
+    const body = { confirmed: true, version: release.version }
+    await expect(
+      api.post(url, { ...body, crossPost: { text: '\u{1F6A8}'.repeat(281) } }, mock),
+    ).rejects.toSatisfy(e => statusOf(e) === 400)
+    setPublishMockRateLimit('publish', 1, 7)
+    await expect(api.post(url, body, mock)).rejects.toMatchObject({
+      response: { status: 429, headers: { 'retry-after': '7' } },
+    })
+    // The knob is spent; a published release is then an illegal transition.
+    await expect(api.post(url, body, mock)).rejects.toSatisfy(e => statusOf(e) === 409)
   })
 
   it('hands out a copy, so a consumer cannot mutate the fixtures', async () => {
