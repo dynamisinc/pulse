@@ -111,7 +111,7 @@ const retraction = retractedFrame({ id: 'x', channelId: 'weather', permalink: PE
 const headline = () => screen.queryByTestId(IDS.headline)
 
 describe('AC forecast tile (no active alert)', () => {
-  it('shows zone, temperature, condition, "No active alerts for {zone}" and /weather', async () => {
+  it('shows zone, temperature, condition, "No active alerts for {zone}"', async () => {
     answer = CALM
     mount()
     const tile = await screen.findByTestId(IDS.forecast)
@@ -139,6 +139,7 @@ describe('AC forecast tile (no active alert)', () => {
     mount({ zone: 'harbor-point' })
     expect(await screen.findByTestId(IDS.forecast)).toHaveTextContent('No current conditions')
     expect(calls[0]).toEqual({ zone: 'harbor-point' })
+    expect(screen.getByTestId(IDS.link)).toHaveAttribute('href', '/weather/zones/harbor-point')
     expect(JSON.stringify(calls)).not.toContain('ex-1')
   })
 })
@@ -230,14 +231,20 @@ describe('AC live refetch', () => {
     const view = mount()
     await screen.findByTestId(IDS.warning)
     await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
+    const region = screen.getByTestId(IDS.tile)
     const before = calls.length
-    answer = CALM
+    const next = deferred<WeatherSummaryDto>()
+    answer = next.promise
     act(() => {
       for (const id of ['a', 'b', 'c', 'd']) {
         view.connection.emit('ContentRetracted', { ...retraction, id })
       }
       view.frames.tick()
     })
+    // Dropped by the first retraction, before any answer.
+    await waitFor(() => expect(screen.queryByText(HEADLINE)).toBeNull())
+    expect(region).toBeEmptyDOMElement()
+    await act(async () => next.resolve(CALM))
     expect(await screen.findByTestId(IDS.forecast)).toBeInTheDocument()
     await waitFor(() => expect(view.queryClient.isFetching()).toBe(0))
     expect(calls.length).toBe(before + 1)
