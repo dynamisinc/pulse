@@ -45,7 +45,9 @@
     "PortalConfigWriteRequest": [
       "portalName", "cityName", "tagline", "logoMediaId", "layoutKey", "modules", "skinOverrides", "version"
     ],
-    "PortalResourceStaffDto": ["id", "title", "summary", "bodyHtml", "media", "sortOrder", "visible", "version"],
+    "PortalResourceStaffDto": [
+      "id", "title", "summary", "bodyHtml", "media", "mediaAssetId", "sortOrder", "visible", "version"
+    ],
     "PortalResourceWriteRequest": ["title", "summary", "bodyHtml", "mediaAssetId", "visible", "version"],
     "PortalResourceReorderRequest": ["orderedIds"]
   },
