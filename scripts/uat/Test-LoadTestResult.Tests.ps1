@@ -13,7 +13,7 @@ BeforeAll {
 
     function New-Run {
         <# One 1-minute step of 2 users: a post, a burst post and a feed read each second. -Change edits the summary; -Slow = seconds whose requests take 6 s. #>
-        param([scriptblock] $Change, [int[]] $Slow = @(), [int[]] $Failed = @(), [string[]] $Drops = @(), [hashtable] $Metric = @{}, [switch] $NoMetrics)
+        param([scriptblock] $Change, [int[]] $Slow = @(), [int[]] $Failed = @(), [string[]] $Drops = @(), [hashtable] $Metric = @{}, [string] $Join, [string] $SkipMetric, [switch] $OneReading, [switch] $NoMetrics)
         $folder = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $folder | Out-Null
         $summary = [ordered]@{
@@ -28,6 +28,7 @@ BeforeAll {
         $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $folder 'summary.json')
         $start = [DateTimeOffset]::Parse('2027-01-04T15:01:00Z')
         $rows = @('at,step,users,metric,latencyMs,status,success', '2027-01-04T15:00:10.0+00:00,1,2,join,9000,200,true') # the ramp is not judged
+        if ($Join) { $rows += "2027-01-04T15:00:11.0+00:00,1,2,join,50,$Join,false" }
         $rows += foreach ($second in 0..59) {
             foreach ($name in 'post', 'controller-post', 'feed') {
                 '{0:yyyy-MM-ddTHH:mm:ss.fffzzz},1,2,{1},{2},{3}' -f $start.AddSeconds($second), $name, $(if ($second -in $Slow) { 6000 } else { 120.5 }), $(if ($second -in $Failed) { '0,false' } else { '200,true' })
@@ -40,7 +41,7 @@ BeforeAll {
         $lines = @('timestamp,resource,metric,unit,average,maximum,total')
         # New connections while the pool fills, before the first burst item, are expected.
         $lines += '2027-01-04T15:00:20Z,ai,pulse.sql.hard-connects,,30,30,30'
-        $lines += foreach ($at in '15:01:10', '15:01:40', '15:02:00') { foreach ($name in $value.Keys) { "2027-01-04T${at}Z,r,$name,,$($value[$name]),$($value[$name]),$($value[$name])" } }
+        $lines += foreach ($at in $(if ($OneReading) { '15:01:30' } else { '15:01:10', '15:01:20', '15:01:30', '15:01:40', '15:01:50', '15:02:00' })) { foreach ($name in $value.Keys | Where-Object { $_ -ne $SkipMetric }) { "2027-01-04T${at}Z,r,$name,,$($value[$name]),$($value[$name]),$($value[$name])" } }
         # Idle padding after the run must not dilute the averages.
         $lines += '2027-01-04T15:05:00Z,r,CpuPercentage,,1,1,1'
         Set-Content -LiteralPath (Join-Path $folder 'metrics.csv') -Value $lines
@@ -98,8 +99,8 @@ Describe 'Test-LoadTestResult.ps1' {
         @{ Name = 'pulse.threadpool.delay_ms'; Value = 150; Line = 'Step 1 thread wait' }
         @{ Name = 'pulse.sql.active-hard-connections'; Value = 90; Line = 'SQL connections, most: 90' }
         @{ Name = 'pulse.sql.active-hard-connections'; Value = 12; Line = 'SQL connections open before the first burst: 12' }
-        @{ Name = 'pulse.sql.hard-connects'; Value = 3; Line = 'New SQL connections after the first burst starts: 2 of 2' }
-        @{ Name = 'Http5xx'; Value = 1; Line = 'HTTP 5xx: 3' }
+        @{ Name = 'pulse.sql.hard-connects'; Value = 3; Line = 'New SQL connections after the first burst starts: 4 of 4' }
+        @{ Name = 'Http5xx'; Value = 1; Line = 'HTTP 5xx: 6' }
     ) {
         $text = New-Run -Metric @{ $Name = $Value }
         $text | Should -Match ('\[WARN\] ' + [regex]::Escape($Line))
@@ -111,6 +112,28 @@ Describe 'Test-LoadTestResult.ps1' {
         $text = New-Run -NoMetrics
         ([regex]::Matches($text, '\[WARN\][^\r\n]*no readings')).Count | Should -Be 7
         $text | Should -Not -Match 'RESULT: PASS\.'
+    }
+
+    It 'does not take one reading, or a missing metric, as evidence' {
+        $text = New-Run -OneReading
+        $text | Should -Match '\[WARN\] Step 1 thread wait: only 1 readings, 4 due'
+        $text | Should -Match '\[WARN\] New SQL connections after the first burst starts: only 1 readings, 2 due'
+        New-Run -SkipMetric 'Http5xx' | Should -Match '\[WARN\] HTTP 5xx: no readings'
+        New-Run -SkipMetric 'CpuPercentage' | Should -Match '\[WARN\] Step 1 CPU average: no readings'
+    }
+
+    It 'fails a refused join (<_>) that the harness retried or replaced' -ForEach '429', '500' {
+        New-Run -Join $_ | Should -Match "\[FAIL\] Step 1 refused joins: 1 \(status $_\)"
+        $script:code | Should -Be 1
+    }
+
+    It 'accepts an answered approval that left one draft, and not a failed one' {
+        New-Run -Change { param($s) $s.steps[0].events = @('15:01 Approving 2 AI draft(s) answered 200; 1 published.') } | Should -Match 'RESULT: PASS\.'
+        New-Run -Change { param($s) $s.steps[0].events = @('15:01 Approving 2 AI draft(s) answered 0; 0 published.') } | Should -Match 'RESULT: INVALID'
+    }
+
+    It 'says what was run' {
+        New-Run | Should -Match 'Judged as run: 2 users, 1 min each, 120 posts/min'
     }
 
     It 'refuses a folder without a run' {

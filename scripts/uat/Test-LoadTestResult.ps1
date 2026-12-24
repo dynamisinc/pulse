@@ -75,7 +75,7 @@ function Test-LoadTestRun {
     $config = $summary.config
     $steps = @($summary.steps)
     $samples = foreach ($row in Import-Csv -LiteralPath (Join-Path $RunFolder 'samples.csv')) {
-        [pscustomobject]@{ Ms = (& $read $row.at).ToUnixTimeMilliseconds(); Metric = $row.metric; Latency = [double]::Parse($row.latencyMs, $invariant); Ok = $row.success -eq 'true' }
+        [pscustomobject]@{ Ms = (& $read $row.at).ToUnixTimeMilliseconds(); Metric = $row.metric; Latency = [double]::Parse($row.latencyMs, $invariant); Ok = $row.success -eq 'true'; Step = $row.step; Status = $row.status }
     }
 
     & $check 'VALID' 'Run completed' ($summary.completed -and $steps.Count -eq @($config.steps).Count) "$(if ($summary.completed) { 'yes' } else { "no: $($summary.stopReason)" })" 'every step, no stop rule'
@@ -97,7 +97,7 @@ function Test-LoadTestRun {
         if (-not $step.startedAt -or -not $step.endedAt) { & $check 'VALID' "$label ran" $false 'never started with every user in' 'ran'; continue }
         $from = & $toInstant $step.startedAt
         $to = & $toInstant $step.endedAt
-        $signs = @($step.events | Where-Object { $_ -match 'RESTART SUSPECTED|ended early|NOT restarted|answered' })
+        $signs = @($step.events | Where-Object { $_ -match 'RESTART SUSPECTED|ended early|NOT restarted|answered (?!2\d\d)' })
         & $check 'VALID' "$label length" ($step.durationSeconds -ge $config.stepMinutes * 60 - 5) "$($step.durationSeconds) s" "$($config.stepMinutes) min"
         & $check 'VALID' "$label burst item, white noise" ($step.burstItemFired -and $step.noiseHigh) "$($step.burstItemFired), $($step.noiseHigh)" 'both'
         & $check 'VALID' "$label paced posts sent" ($step.pacedPostsSent -eq $wantPaced) $step.pacedPostsSent $wantPaced
@@ -108,6 +108,9 @@ function Test-LoadTestRun {
         $errors = @($mine | Where-Object { -not $_.Ok })
         $rate = if ($mine) { $errors.Count / $mine.Count } else { 1 }
         & $check 'USERS' "$label joined and connected" ($step.joined -eq $step.targetUsers -and $step.connectedAtStart -eq $step.targetUsers) "$($step.joined), $($step.connectedAtStart)" $step.targetUsers
+        # Joins come before the step starts. The harness retries a 429 and replaces a failed join, so "joined" hides both.
+        $badJoins = @($samples | Where-Object { $_.Metric -eq 'join' -and $_.Step -eq $step.step -and -not $_.Ok })
+        & $check 'USERS' "$label refused joins" ($badJoins.Count -eq 0) "$($badJoins.Count)$(if ($badJoins) { " (status $(($badJoins.Status | Sort-Object -Unique) -join ', '))" })" 'none'
         & $check 'USERS' "$label failed posts" ($posts.Count -gt 0 -and @($posts | Where-Object { -not $_.Ok }).Count -eq 0) "$(@($posts | Where-Object { -not $_.Ok }).Count) of $($posts.Count)" 'none'
         & $check 'USERS' "$label failed requests" ($rate -le 0.001) "$($errors.Count) of $($mine.Count)" 'at most 0.1%'
         foreach ($limit in @{ Name = 'posting p95'; Metrics = 'post', 'reply', 'controller-post'; Ms = 1000 }, @{ Name = 'burst posting p95'; Metrics = , 'controller-post'; Ms = 1500 }, @{ Name = 'feed read p95'; Metrics = , 'feed'; Ms = 1000 }) {
@@ -126,13 +129,17 @@ function Test-LoadTestRun {
         $during = @($metrics | Where-Object { $_.At -ge $from -and $_.At -le $to })
         $cpu = @($during | Where-Object Metric -EQ 'CpuPercentage' | Where-Object Average | ForEach-Object { & $number $_.Average })
         $memory = @($during | Where-Object Metric -EQ 'MemoryPercentage' | Where-Object Maximum | ForEach-Object { & $number $_.Maximum })
+        # A few readings are not evidence for a whole step: at least 80% of those due (one a minute, or one every 10 s).
+        $minutesDue = [Math]::Max(1, [Math]::Floor(($to - $from).TotalMinutes * 0.8))
+        $readingsDue = [Math]::Max(1, [Math]::Floor(($to - $from).TotalSeconds / 10 * 0.8))
+        $few = { param($Got, $Due) if ($Got -eq 0) { 'no readings' } else { "only $Got readings, $Due due" } }
         $cpuAverage = if ($cpu) { ($cpu | Measure-Object -Average).Average }
         $memoryTop = if ($memory) { ($memory | Measure-Object -Maximum).Maximum }
-        & $check 'EVIDENCE' "$label CPU average" ($cpu -and $cpuAverage -lt 70) "$(if ($cpu) { '{0:0}%' -f $cpuAverage } else { 'no readings' })" 'under 70%'
-        & $check 'EVIDENCE' "$label memory" ($memory -and $memoryTop -lt 90) "$(if ($memory) { '{0:0}%' -f $memoryTop } else { 'no readings' })" 'under 90%'
+        & $check 'EVIDENCE' "$label CPU average" ($cpu.Count -ge $minutesDue -and $cpuAverage -lt 70) "$(if ($cpu.Count -ge $minutesDue) { '{0:0}%' -f $cpuAverage } else { & $few $cpu.Count $minutesDue })" 'under 70%'
+        & $check 'EVIDENCE' "$label memory" ($memory.Count -ge $minutesDue -and $memoryTop -lt 90) "$(if ($memory.Count -ge $minutesDue) { '{0:0}%' -f $memoryTop } else { & $few $memory.Count $minutesDue })" 'under 90%'
         $delay = @($during | Where-Object Metric -EQ 'pulse.threadpool.delay_ms' | ForEach-Object { & $number $_.Maximum })
-        & $check 'EVIDENCE' "$label thread wait" ($delay -and (Get-Percentile $delay 95) -lt 100 -and ($delay | Measure-Object -Maximum).Maximum -le 1000) `
-            "$(if ($delay) { 'p95 {0:0} ms, worst {1:0} ms' -f (Get-Percentile $delay 95), ($delay | Measure-Object -Maximum).Maximum } else { 'no readings' })" 'p95 under 100 ms, never over 1 s'
+        & $check 'EVIDENCE' "$label thread wait" ($delay.Count -ge $readingsDue -and (Get-Percentile $delay 95) -lt 100 -and ($delay | Measure-Object -Maximum).Maximum -le 1000) `
+            "$(if ($delay.Count -ge $readingsDue) { 'p95 {0:0} ms, worst {1:0} ms' -f (Get-Percentile $delay 95), ($delay | Measure-Object -Maximum).Maximum } else { & $few $delay.Count $readingsDue })" 'p95 under 100 ms, never over 1 s'
     }
 
     $ran = @($steps | Where-Object { $_.startedAt -and $_.endedAt })
@@ -145,10 +152,11 @@ function Test-LoadTestRun {
         $top = if ($open) { ($open | ForEach-Object { & $number $_.Maximum } | Measure-Object -Maximum).Maximum }
         & $check 'EVIDENCE' 'SQL connections open before the first burst' ($before -and (& $number $before[0].Maximum) -ge 50) "$(if ($before) { $before[0].Maximum } else { 'no readings' })" 'at least 50'
         & $check 'EVIDENCE' 'SQL connections, most' ($open -and $top -le 80) "$(if ($open) { $top } else { 'no readings' })" 'at most 80'
+        $due = [Math]::Max(1, [Math]::Floor(($end - $firstBurst).TotalSeconds / 10 * 0.8))
         $new = @($metrics | Where-Object { $_.Metric -eq 'pulse.sql.hard-connects' -and $_.At -ge $firstBurst -and $_.At -le $end } | ForEach-Object { & $number $_.Maximum })
-        & $check 'EVIDENCE' 'New SQL connections after the first burst starts' ($new -and ($new | Measure-Object -Maximum).Maximum -eq 0) "$(if ($new) { "$(@($new | Where-Object { $_ -gt 0 }).Count) of $($new.Count) readings above 0" } else { 'no readings' })" '0 in every reading'
-        $serverErrors = @($metrics | Where-Object { $_.Metric -eq 'Http5xx' -and $_.At -ge $all.AddMinutes(-1) -and $_.At -le $end -and $_.Total })
-        & $check 'EVIDENCE' 'HTTP 5xx' ($MetricsPath -and ($serverErrors | ForEach-Object { & $number $_.Total } | Measure-Object -Sum).Sum -eq 0) "$(if ($MetricsPath) { [double] ($serverErrors | ForEach-Object { & $number $_.Total } | Measure-Object -Sum).Sum } else { 'no readings' })" '0'
+        & $check 'EVIDENCE' 'New SQL connections after the first burst starts' ($new.Count -ge $due -and ($new | Measure-Object -Maximum).Maximum -eq 0) "$(if ($new.Count -gt 0 -and $new.Count -lt $due) { "only $($new.Count) readings, $due due" } elseif ($new.Count) { "$(@($new | Where-Object { $_ -gt 0 }).Count) of $($new.Count) readings above 0" } else { 'no readings' })" '0 in every reading'
+        $serverErrors = @($metrics | Where-Object { $_.Metric -eq 'Http5xx' -and $_.At -ge $all.AddMinutes(-1) -and $_.At -le $end -and $_.Total }) # Azure sends an explicit 0 for a quiet minute
+        & $check 'EVIDENCE' 'HTTP 5xx' ($serverErrors.Count -gt 0 -and ($serverErrors | ForEach-Object { & $number $_.Total } | Measure-Object -Sum).Sum -eq 0) "$(if ($serverErrors.Count) { [double] ($serverErrors | ForEach-Object { & $number $_.Total } | Measure-Object -Sum).Sum } else { 'no readings' })" '0'
     }
 }
 
@@ -164,6 +172,8 @@ function Invoke-LoadTestVerdict {
             Write-Host "  [$word] $($item.Name): $($item.Actual) (limit: $($item.Limit))" -ForegroundColor $color
         }
     }
+    $plan = (Get-Content -LiteralPath (Join-Path $RunFolder 'summary.json') -Raw | ConvertFrom-Json).config
+    Write-Host "Judged as run: $(@($plan.steps) -join ' then ') users, $($plan.stepMinutes) min each, $($plan.burst.postsPerMinute) posts/min bursts. Check that this is the planned run." -ForegroundColor Cyan
     $missed = @($checks | Where-Object { -not $_.Ok } | Group-Object Group -AsHashTable -AsString)[0]
     if ($missed -and $missed['USERS']) { Write-Host "RESULT: FAIL.$(if ($missed['VALID']) { ' The planned load was not fully applied either.' })" -ForegroundColor Red; return 1 }
     if ($missed -and $missed['VALID']) { Write-Host 'RESULT: INVALID. The planned load was not fully applied, so this is not a pass.' -ForegroundColor Red; return 2 }

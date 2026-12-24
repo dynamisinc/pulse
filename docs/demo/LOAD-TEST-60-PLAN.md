@@ -36,7 +36,7 @@ missed, the run is **invalid**, not a pass, and has to be repeated.
 
 | Check | Pass | December, 40 users | December, 100 users |
 |---|---|---|---|
-| Joined and connected | 60 of 60, no 429 | 40 of 40 | 100 of 100 |
+| Joined and connected | 60 of 60, and no join refused (a 429 or any other error) | 40 of 40 | 100 of 100 |
 | Failed requests | None on posts; at most 0.1% overall | 0 | 1 (a 403) |
 | Posting p95, all posts | At most 1 s | 0.5 s | 11.1 s |
 | Posting p95, 120-a-minute burst posts | At most 1.5 s | 0.65 s | 12.2 s |
