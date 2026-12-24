@@ -139,8 +139,10 @@ internal static class PressConformanceAssertions
     }
 
     /// <summary>
-    /// The value-based half of the scan (W-2): every JSON string that EQUALS one of <paramref name="humanIds"/> (an acting
-    /// human id seeded or issued in the world), as <c>"$.path: human id"</c> lines — whatever key carries it.
+    /// The value-based half of the scan (W-2): every JSON string that CONTAINS one of <paramref name="humanIds"/> (an acting
+    /// human id seeded or issued in the world), case-insensitively, as <c>"$.path: human id"</c> lines — whatever key
+    /// carries it, embedded or whole. Ids shorter than <see cref="HumanIdFloor"/> are ignored, so a short id can never
+    /// match ordinary prose (every id the world issues is a GUID-suffixed string, far above the floor).
     /// </summary>
     /// <param name="json">The serialized response.</param>
     /// <param name="humanIds">The world's acting-human ids.</param>
@@ -148,7 +150,7 @@ internal static class PressConformanceAssertions
     public static IReadOnlyList<string> HumanIdLeaks(string json, IEnumerable<string> humanIds)
     {
         ArgumentNullException.ThrowIfNull(json);
-        var ids = new HashSet<string>(humanIds, StringComparer.Ordinal);
+        var ids = humanIds.Where(id => id.Length >= HumanIdFloor).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var violations = new List<string>();
         if (!string.IsNullOrWhiteSpace(json))
         {
@@ -159,7 +161,37 @@ internal static class PressConformanceAssertions
         return violations;
     }
 
-    private static void WalkValues(JsonElement element, string path, HashSet<string> ids, List<string> violations)
+    /// <summary>
+    /// Story 06: reads an approval inbox (<c>PressApprovalInboxDto</c>) structurally — its pending release ids and
+    /// <c>isApprover</c> — or null when the body is not an inbox (a refusal, an error), so callers soft-collect a failure.
+    /// </summary>
+    /// <param name="body">The response body.</param>
+    /// <returns>The inbox shape, or null.</returns>
+    public static (IReadOnlyList<string> Pending, bool IsApprover)? ReadInbox(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("pending", out var pending) || pending.ValueKind != JsonValueKind.Array
+                || !root.TryGetProperty("isApprover", out var isApprover) || isApprover.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return null;
+            }
+
+            return (pending.EnumerateArray().Select(p => p.GetProperty("releaseId").GetString() ?? string.Empty).ToList(), isApprover.GetBoolean());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The shortest id <see cref="HumanIdLeaks"/> matches as a substring.</summary>
+    public const int HumanIdFloor = 16;
+
+    private static void WalkValues(JsonElement element, string path, List<string> ids, List<string> violations)
     {
         switch (element.ValueKind)
         {
@@ -178,8 +210,10 @@ internal static class PressConformanceAssertions
                 }
 
                 break;
-            case JsonValueKind.String when ids.Contains(element.GetString()!):
-                violations.Add($"{path}: acting human id '{element.GetString()}'");
+            case JsonValueKind.String:
+                var value = element.GetString() ?? string.Empty;
+                violations.AddRange(ids.Where(id => value.Contains(id, StringComparison.OrdinalIgnoreCase))
+                    .Select(id => $"{path}: acting human id '{id}'"));
                 break;
         }
     }

@@ -651,8 +651,9 @@ internal sealed class PressConformanceWorld
     }
 
     /// <summary>
-    /// Every acting-human id this world has seeded or issued a session for (the PIOs, the approver, each citizen / journalist
-    /// session's human, hostile approvers). No participant-world JSON may carry one as a value (XC-002).
+    /// Every acting-human id this world has seeded or issued a session for: the PIOs, the approver, each citizen / journalist
+    /// session's human, hostile approvers, each read-only viewer (<c>viewer-…</c>) and each staff session's person id. No
+    /// participant-world JSON may carry one as a value, or inside a value (XC-002).
     /// </summary>
     public IReadOnlyCollection<string> HumanIds
     {
@@ -689,21 +690,25 @@ internal sealed class PressConformanceWorld
         return session;
     }
 
-    private Session ReadOnly(string token) => new()
+    private Session ReadOnly(string token)
     {
-        Id = Guid.NewGuid(),
-        TokenHash = SessionTokens.Hash(token),
-        Kind = "readonly",
-        ExerciseId = ExerciseId,
-        PrincipalId = Guid.NewGuid().ToString(),
-        Role = "readonly",
-        ActingHumanId = $"viewer-{Guid.NewGuid():N}",
-        IsReadOnly = true,
-        IssuedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
-        ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
-    };
+        var humanId = $"viewer-{Guid.NewGuid():N}";
+        return Track(humanId, new()
+        {
+            Id = Guid.NewGuid(),
+            TokenHash = SessionTokens.Hash(token),
+            Kind = "readonly",
+            ExerciseId = ExerciseId,
+            PrincipalId = Guid.NewGuid().ToString(),
+            Role = "readonly",
+            ActingHumanId = humanId,
+            IsReadOnly = true,
+            IssuedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+        });
+    }
 
-    private static Session Staff(string token, Guid personId, Guid? exerciseId, string role) => new()
+    private Session Staff(string token, Guid personId, Guid? exerciseId, string role) => Track(personId.ToString(), new()
     {
         Id = Guid.NewGuid(),
         TokenHash = SessionTokens.Hash(token),
@@ -718,5 +723,5 @@ internal sealed class PressConformanceWorld
         IssuedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
         ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
         RefreshExpiresAt = DateTimeOffset.UtcNow.AddHours(8),
-    };
+    });
 }

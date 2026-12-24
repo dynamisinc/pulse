@@ -290,10 +290,17 @@ public sealed class PressLeakConformanceTests
             .Should().BeEmpty("a ProblemDetails type URI is the RFC's, not content");
 
         // W-2: the approval provenance keys, and an acting human id as a value under ANY key.
-        const string approval = """{ "pending": [{ "requestedByHumanId": "h-1", "requestedBy": { "displayName": "Jordan Alvarez" }, "note": "human-pio-7" }] }""";
+        const string author = "human-author-0123456789abcdef";
+        const string viewer = "viewer-fedcba9876543210";
+        var approval = $$"""
+            { "pending": [{ "requestedByHumanId": "{{author}}", "requestedBy": { "displayName": "Jordan Alvarez" },
+              "note": "Sent by {{viewer.ToUpperInvariant()}} for review" }] }
+            """;
         Leaks(approval, ApprovalProvenanceKeys).Should().ContainSingle(v => v.StartsWith("$.pending[0].requestedByHumanId", StringComparison.Ordinal));
-        HumanIdLeaks(approval, ["human-pio-7", "h-1"]).Should().HaveCount(2, "both values are acting human ids, whatever their key");
-        HumanIdLeaks(approval, ["Jordan"]).Should().BeEmpty("only an exact value match is a human id, never a substring of a name");
+        var found = HumanIdLeaks(approval, [author, viewer]);
+        found.Should().Contain(v => v.StartsWith("$.pending[0].requestedByHumanId", StringComparison.Ordinal), "a whole-value id is found");
+        found.Should().Contain(v => v.StartsWith("$.pending[0].note", StringComparison.Ordinal), "an id embedded in prose, in any case, is found (W-3)");
+        HumanIdLeaks(approval, ["Jordan"]).Should().BeEmpty("an id below the length floor never matches, so a name cannot trip the scan");
     }
 
     private static async Task<ReleaseAuthorDto> CreateAsync(

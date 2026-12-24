@@ -133,17 +133,28 @@ nothing of A.
 
 The inbox needs its own proof (review CR-001), because its filter is a query over every open request, not an id lookup.
 The grant-all pass probes every approver listing as that hostile approver of B. It must answer 200 and name none of A's
-pending release, approval id, approval org or "Exercise A". A positive control comes first: a hostile approver of A sees
-A's held release. `TheApproverInbox_RoutedByRole_ListsNoOtherExercisesApprovals` needs no hostile row. Exercise A routes
-by role (`participant`, then `pio`), so B's enrolled participant, or B's PIO, qualifies by routing alone, and B's inbox must
-still name nothing of A. A's caller of the same role sees the release first. It has a SQL twin.
+pending release, approval id, approval org or "Exercise A". B never turned approval on, so its inbox must also be
+structurally empty: no `pending` and `isApprover: false`. Markers alone are not enough, because an inbox query that ignores
+the exercise still sets `isApprover` from A's rows. A positive control runs before any cross-exercise probe can touch
+A's approval: a hostile approver of A sees A's held release.
+
+`TheApproverInbox_RoutedByRole_ListsNoOtherExercisesApprovals` needs no hostile row. Exercise A routes by role
+(`participant`, then `pio`), so B's enrolled participant, or B's PIO, qualifies by routing alone. A's caller of the same
+role sees the release first. Then:
+
+- With no approval set up in B, B's inbox is structurally empty with `isApprover: false`, and names nothing of A.
+- B's positive control: B routes its own approval org by the same role and holds one release. B's caller then sees
+  exactly that release, with `isApprover: true`, and still nothing of A.
+
+It has a SQL twin. Both checks are deterministic in-memory: they don't depend on other tests' rows in a shared database.
 
 **Approval leak scan.** The approver reviews the approval, so its inbox, detail and decision JSON may carry `approval`,
 `version` and the payload's `crossPost`. It is scanned for the staff keys, the approval trail's provenance keys
 (`requestedByHumanId`, `actorKind`, `wallClock`, `requestedWallClock`, `routing`, `fingerprint`, `snapshotJson`,
 `intentJson`; the author scan gets them too), wall clocks and absolute URLs (review W-2). Every scanned JSON, whether
-participant, author or approval, must also carry none of the world's acting-human ids as a value under any key
-(`HumanIdLeaks`). The world records every human it seeds or issues a session for. The author's
+participant, author or approval, must also carry none of the world's acting-human ids under any key, whether as the whole value or embedded in one
+(`HumanIdLeaks`: a case-insensitive substring match, ignoring ids under 16 characters). The world records every human
+it seeds or issues a session for: participants, hostile approvers, read-only viewers (`viewer-…`) and staff person ids. The author's
 pending and returned views and approval audit get the author rules, plus `timing.crossPost`: an approval-request row
 carries the timing the author asked for (`PressApprovalTimingDto`), so it is the author's own request read back. The
 staff audit is staff-world by design (it carries `actingHumanId` and the wall clock for the controller) and is not
@@ -178,6 +189,17 @@ Review folds (12/24). These three survived `0884df69`; each now fails a suite an
 - M6, `IgnoreQueryFilters` on the inbox's request query, its latest-row subquery and the drafts lookup: both the
   role-routed inbox test and the grant-all pass fail, because B's inbox names A's release, its approval id and
   "Exercise A".
+
+Second review folds (12/24). These survived `2b455282` in-memory, and the SQL run killed them only through other tests'
+rows in the shared database. Each now fails in-memory and was reverted:
+
+- M6b, `IgnoreQueryFilters` on the inbox's request query only (the drafts lookup still scoped, so no marker of A
+  reaches the body): the role-routed test and the grant-all pass fail on B's `isApprover: true` with no approval set up.
+- N1, `RoutesInEffectAsync` reading the settings row unscoped: the role-routed test fails, because A's role route makes
+  B's caller an approver (`isApprover: true`). The grant-all pass also failed in that run, but it depends on which
+  exercise's settings row is newest, so the role-routed test (a fresh host per run) is the deterministic killer.
+- N2b, the acting-human id embedded in every person display name ("Name (human-…)", `PressApprovalService.Person`): the
+  leak scan fails on the embedded id, for example at `$[0].by.displayName` in the author audits.
 
 **Mutation checks (Gate-3, 12/23).** The revisions read moved off the channel-gated group (session filter kept): the
 press-disabled pass fails with "press off answered 200 {number:1,…}". A positional `[AsParameters]` record binding

@@ -285,6 +285,21 @@ public sealed class PressIsolationConformanceTests
             }
         }
 
+        // CR-001 positive control, BEFORE any cross-exercise probe can touch A's approval (S-1): the hostile row mechanism
+        // really qualifies — a participant of A whose enrollment names A's approver persona sees A's held release — so the
+        // inbox probe below (as the same kind of hostile approver of B) is meaningful.
+        string[] approvalMarkers =
+        [
+            targets.Pending.Id, targets.PendingApprovalId, "Exercise A", a.ApprovalOrgName, a.ApprovalOrg.ToString(), a.ExerciseId.ToString(),
+        ];
+        using (var hostileA = await a.ForeignApproverClientAsync(a.ApproverPersona))
+        {
+            using var inboxA = await hostileA.GetAsync(new Uri("/api/press/approvals", UriKind.Relative));
+            inboxA.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await inboxA.Content.ReadAsStringAsync()).Should().Contain(
+                targets.Pending.Id, "a participant whose enrollment names the approver persona is routed (the probe below is meaningful)");
+        }
+
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.IsParticipantFacing && r.Target == PressRouteTarget.Release))
         {
             // Story 06: B's approver is the HOSTILE one whose enrollment names A's approver persona, so A's approval routing
@@ -308,22 +323,9 @@ public sealed class PressIsolationConformanceTests
             }
         }
 
-        // CR-001: the approver LISTINGS (the inbox) as the same hostile approver. Positive control first: the hostile row
-        // mechanism really qualifies — a participant of A whose enrollment names A's approver persona sees A's held release.
-        string[] approvalMarkers =
-        [
-            targets.Pending.Id, targets.PendingApprovalId, "Exercise A", a.ApprovalOrgName, a.ApprovalOrg.ToString(), a.ExerciseId.ToString(),
-        ];
-        using (var hostileA = await a.ForeignApproverClientAsync(a.ApproverPersona))
-        {
-            using var inboxA = await hostileA.GetAsync(new Uri("/api/press/approvals", UriKind.Relative));
-            inboxA.StatusCode.Should().Be(HttpStatusCode.OK);
-            (await inboxA.Content.ReadAsStringAsync()).Should().Contain(
-                targets.Pending.Id, "a participant whose enrollment names the approver persona is routed (the probe below is meaningful)");
-        }
-
         foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Approver && r.Target == PressRouteTarget.Listing))
         {
+            // CR-001: the approver LISTINGS (the inbox) as the same hostile approver of B.
             using var hostileB = await b.ForeignApproverClientAsync(a.ApproverPersona);
             using var cross = await SendAsync(hostileB, route, targets.For(route));
             var crossBody = await cross.Content.ReadAsStringAsync();
@@ -331,6 +333,10 @@ public sealed class PressIsolationConformanceTests
             {
                 failures.Add($"{route.Key}: exercise B's hostile approver was refused ({(int)cross.StatusCode}) — the probe proves nothing");
             }
+
+            // W-1: B never turned approval on, so B's inbox is structurally EMPTY and its caller is no approver — whatever
+            // A's rows say. (An unscoped request query shows up as isApprover; unscoped settings as isApprover too.)
+            failures.AddRange(EmptyInboxFailures($"{route.Key} as B's hostile approver", crossBody));
 
             failures.AddRange(approvalMarkers.Where(m => crossBody.Contains(m, StringComparison.OrdinalIgnoreCase))
                 .Select(m => $"{route.Key}: routed by A's approver persona, exercise B's inbox names exercise A's '{m}'"));
@@ -355,8 +361,10 @@ public sealed class PressIsolationConformanceTests
     /// CR-001, role-routed (no hostile row): exercise A routes its approval org by ROLE, so every enrolled participant (or every
     /// PIO) anywhere would qualify by routing alone (probed as <see cref="PressCaller.Approver"/>, an enrolled participant,
     /// and <see cref="PressCaller.OtherOrgPio"/>; a citizen session has no enrollment, so no role). Exercise B's caller holding that role must still get a 200 inbox naming
-    /// nothing of A — only the exercise scope (the request query, its latest-row subquery, the drafts lookup) can make that
-    /// so. A's own caller of the same role sees the held release first (the positive control).
+    /// nothing of A — only the exercise scope (the request query, its latest-row subquery, the drafts lookup, the settings read)
+    /// can make that so. A's own caller of the same role sees the held release first (the positive control). Phase 1: B has no
+    /// approval, so B's inbox must be structurally empty with <c>isApprover</c> false (W-1). Phase 2: B routes its own
+    /// approval org by the same role and holds one release; B's caller sees exactly that one, with <c>isApprover</c> true (S-2).
     /// </summary>
     /// <param name="host">The host (in-memory or SQL).</param>
     /// <returns>A task.</returns>
@@ -379,22 +387,64 @@ public sealed class PressIsolationConformanceTests
             }
 
             string[] markers = [pending.Id, approvalId, "Exercise A", a.ApprovalOrgName, a.ApprovalOrg.ToString(), a.ExerciseId.ToString()];
-            foreach (var route in PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Approver && r.Target == PressRouteTarget.Listing))
+            var inboxRoutes = PressRouteRegistry.Routes.Where(r => r.Audience == PressRouteAudience.Approver && r.Target == PressRouteTarget.Listing).ToList();
+
+            // Phase 1 (W-1): B has not turned approval on, so B's inbox is structurally EMPTY and its caller no approver.
+            foreach (var route in inboxRoutes)
             {
-                using var callerB = await b.ClientAsync(caller);
-                using var cross = await SendAsync(callerB, route, new PressProbe(pending.Id, pending.Version, b.Org));
-                var body = await cross.Content.ReadAsStringAsync();
-                if (cross.StatusCode != HttpStatusCode.OK)
+                var (status, body) = await InboxAsync(b, caller, route, pending);
+                var what = $"{route.Key} as B's {caller} (A routes by {role}, B has no approval)";
+                if (status != HttpStatusCode.OK)
                 {
-                    failures.Add($"{route.Key} as B's {caller} (A routes by {role}): refused ({(int)cross.StatusCode}) — the probe proves nothing");
+                    failures.Add($"{what}: refused ({(int)status}) — the probe proves nothing");
                 }
 
-                failures.AddRange(markers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase))
-                    .Select(m => $"{route.Key} as B's {caller} (A routes by {role}): names exercise A's '{m}'"));
+                failures.AddRange(EmptyInboxFailures(what, body));
+                failures.AddRange(markers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase)).Select(m => $"{what}: names exercise A's '{m}'"));
+            }
+
+            // Phase 2 (S-2, B's positive control): B routes ITS approval org by the same role and holds one release. B's caller
+            // is now an approver and sees exactly B's release — still nothing of A.
+            using var authorB = await b.ClientAsync(PressCaller.PioGranted);
+            await b.EnableApprovalAsync(routeByRole: role);
+            var (pendingB, _) = await b.PendingReleaseAsync(authorB, $"Exercise B role-routed {role} marker");
+            foreach (var route in inboxRoutes)
+            {
+                var (status, body) = await InboxAsync(b, caller, route, pendingB);
+                var what = $"{route.Key} as B's {caller} (A and B route by {role})";
+                var inbox = ReadInbox(body);
+                if (status != HttpStatusCode.OK || inbox is not { IsApprover: true } || inbox.Value.Pending.Count != 1 || inbox.Value.Pending[0] != pendingB.Id)
+                {
+                    failures.Add($"{what}: expected exactly B's held release {pendingB.Id} with isApprover true, got {(int)status} '{Trim(body)}'");
+                }
+
+                failures.AddRange(markers.Where(m => body.Contains(m, StringComparison.OrdinalIgnoreCase)).Select(m => $"{what}: names exercise A's '{m}'"));
             }
         }
 
         failures.Should().BeEmpty("XC-001: an approver inbox lists only its own exercise's approvals, whatever the routing says");
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> InboxAsync(
+        PressConformanceWorld world, PressCaller caller, PressRoute route, ReleaseAuthorDto release)
+    {
+        using var client = await world.ClientAsync(caller);
+        using var response = await SendAsync(client, route, new PressProbe(release.Id, release.Version, world.Org));
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>W-1: an inbox of an exercise that never turned approval on must be structurally empty, its caller no approver.</summary>
+    private static IEnumerable<string> EmptyInboxFailures(string what, string body)
+    {
+        var inbox = ReadInbox(body);
+        if (inbox is not { } shape)
+        {
+            return [$"{what}: not an inbox '{Trim(body)}'"];
+        }
+
+        return shape.Pending.Count > 0 || shape.IsApprover
+            ? [$"{what}: an exercise with no approval answered {shape.Pending.Count} pending, isApprover {shape.IsApprover}: '{Trim(body)}'"]
+            : [];
     }
 
     [Fact]
