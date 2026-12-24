@@ -189,11 +189,18 @@ describe('ShellLayout kiosk — chrome stripped (AC1)', () => {
 })
 
 describe('ShellLayout kiosk — alert bar kept (AC2, PRT-010)', () => {
-  /** The bar's a11y-relevant shape, to compare kiosk against the standard variant. */
-  function alertBarShape() {
+  /**
+   * The bar's a11y-relevant shape, to compare kiosk against the standard variant. Taken once
+   * the live region has announced the alert: the announcement is set in an effect after the
+   * first commit, so a snapshot read straight after mount can land either side of it (the bar's
+   * text includes the hidden region). Waiting for it in both variants makes the compare
+   * deterministic and also proves each announces the arrival.
+   */
+  async function settledAlertBarShape() {
     const bar = screen.getByTestId('pulse-alert-bar')
     // Story 11 moved the live region off the host onto an inner node, so rotation is not re-read.
     const live = screen.getByTestId('pulse-alert-bar-live')
+    await waitFor(() => expect(live).toHaveTextContent(ACTIVE_ALERT.message))
     return {
       role: live.getAttribute('role'),
       ariaLive: live.getAttribute('aria-live'),
@@ -210,13 +217,13 @@ describe('ShellLayout kiosk — alert bar kept (AC2, PRT-010)', () => {
     setVariant('full')
     const full = renderShell(<VariantProbe />)
     await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('full'))
-    const fullShape = alertBarShape()
+    const fullShape = await settledAlertBarShape()
     full.unmount()
 
     setVariant('kiosk')
     renderShell(<VariantProbe />)
     await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('kiosk'))
-    const kioskShape = alertBarShape()
+    const kioskShape = await settledAlertBarShape()
 
     expect(kioskShape).toEqual(fullShape)
     expect(kioskShape.role).toBe('status')
