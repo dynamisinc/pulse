@@ -285,24 +285,36 @@ describe('keep-alive', () => {
     expect(sessionCalls()).toBe(2)
   })
 
-  it.each(['pause', 'broadcast'] as const)(
-    'once over, a %s overlay left up is gone and the notice keeps focus',
-    async state => {
-      overlay(state)
-      mount(undefined, <OverlayLayer />)
-      await advance(0)
-      const layer = document.querySelector('[data-shell-layer="overlay"]') as Element
-      expect(layer).toHaveFocus()
-      expect(hiddenBySheet(layer)).toBe(false)
-      server = 'refreshRefused'
-      await advance(60_000)
-      expect(hiddenBySheet(layer)).toBe(true)
-      const shield = screen.queryByTestId('pulse-overlay-pause-alert-shield')
-      expect(shield === null || hiddenBySheet(shield)).toBe(true)
-      expect(screen.getByRole('heading', { name: 'This screen needs to be signed in again' }))
-        .toHaveFocus()
-    },
-  )
+  it('once over, a pause overlay left up is gone and the notice keeps focus', async () => {
+    overlay('pause')
+    mount(undefined, <OverlayLayer />)
+    await advance(0)
+    const layer = document.querySelector('[data-shell-layer="overlay"]') as Element
+    expect(layer).toHaveFocus()
+    expect(hiddenBySheet(layer)).toBe(false)
+    server = 'refreshRefused'
+    await advance(60_000)
+    expect(hiddenBySheet(layer)).toBe(true)
+    const shield = screen.queryByTestId('pulse-overlay-pause-alert-shield')
+    expect(shield === null || hiddenBySheet(shield)).toBe(true)
+    expect(screen.getByRole('heading', { name: 'This screen needs to be signed in again' }))
+      .toHaveFocus()
+  })
+
+  it('once over, a break-fiction (real-world) message stays on screen', async () => {
+    // "Over" can come while the hub is still open (two infrastructure 403s), so the message may
+    // be live: hiding it is unsafe; a stale one left up is a safe failure a reload clears.
+    overlay('broadcast')
+    mount(undefined, <OverlayLayer />)
+    await advance(0)
+    const layer = screen.getByTestId('pulse-overlay-break-fiction')
+    expect(hiddenBySheet(layer)).toBe(false)
+    server = 'refreshRefused'
+    await advance(60_000)
+    expect(screen.getByRole('heading', { name: 'This screen needs to be signed in again' }))
+      .toBeInTheDocument()
+    expect(hiddenBySheet(layer)).toBe(false)
+  })
 })
 
 describe('an access token near or past its expiry (client clock ahead)', () => {
