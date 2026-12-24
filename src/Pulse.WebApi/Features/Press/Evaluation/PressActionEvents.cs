@@ -55,6 +55,12 @@ public static class PressActionEvents
     /// </summary>
     public const string ApproveWithCrossPost = "approve_with_cross_post";
 
+    /// <summary>
+    /// Approve a release whose held action was a SCHEDULE (story 06): the approval, then the embargo it sets, as a schedule
+    /// does (the funnel's <c>content_scheduled</c> next to <c>press_embargo_set</c>). The publish comes later, from the runner.
+    /// </summary>
+    public const string ApproveScheduled = "approve_scheduled";
+
     /// <summary>Return a release with a note (story 06).</summary>
     public const string Return = "return";
 
@@ -77,6 +83,8 @@ public static class PressActionEvents
             [Approve] = [ChannelTelemetryEventTypes.PressApprovalApproved, ContentTelemetry.PressRelease],
             [ApproveWithCrossPost] =
                 [ChannelTelemetryEventTypes.PressApprovalApproved, ContentTelemetry.PressRelease, PressTelemetry.CrossPostOutcomeEventType],
+            [ApproveScheduled] =
+                [ChannelTelemetryEventTypes.PressApprovalApproved, ContentTelemetry.ContentScheduled, ChannelTelemetryEventTypes.PressEmbargoSet],
             [Return] = [ChannelTelemetryEventTypes.PressApprovalReturned],
         };
 

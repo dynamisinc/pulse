@@ -37,7 +37,8 @@ public sealed class PressTelemetryCompletenessTests
     [
         PressActionEvents.CreateDraft, PressActionEvents.Autosave, PressActionEvents.SetEmbargo, PressActionEvents.CancelEmbargo,
         PressActionEvents.Publish, PressActionEvents.Revise, PressActionEvents.PublishWithCrossPost, PressActionEvents.EmbargoRefused,
-        PressActionEvents.RequestApproval, PressActionEvents.Approve, PressActionEvents.ApproveWithCrossPost, PressActionEvents.Return,
+        PressActionEvents.RequestApproval, PressActionEvents.Approve, PressActionEvents.ApproveWithCrossPost,
+        PressActionEvents.ApproveScheduled, PressActionEvents.Return,
     ];
 
     [Fact]
@@ -231,7 +232,7 @@ public sealed class PressTelemetryCompletenessTests
         var decision = Payload(events.Single(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved));
         decision["approvalId"]!.GetValue<string>().Should().Be(approvalId);
         decision["approverHumanId"]!.GetValue<string>().Should().Be(ApprovalWorld.Approver);
-        decision["latencySec"]!.GetValue<double>().Should().BeGreaterThan(0, "twenty scenario minutes passed between request and decision");
+        decision["latencySec"]!.GetValue<double>().Should().Be(1200, "twenty scenario minutes passed between request and decision");
     }
 
     [Fact]
@@ -245,6 +246,25 @@ public sealed class PressTelemetryCompletenessTests
         approved.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", approved.Errors));
         AssertDeclared(PressActionEvents.ApproveWithCrossPost, events);
         AssertApprovalActors(events, approval.World, draft.Id);
+    }
+
+    [Fact]
+    public async Task ApproveScheduled_EmitsTheApproval_AndTheEmbargoItSets()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        approval.Press.Funnel.Clock.Start(approval.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var draft = await approval.DraftAsync();
+        var held = await approval.ScheduleAsync(Author, draft.Id, draft.Version, FunnelHarness.ScenarioStart.AddHours(2));
+        held.Outcome.Should().Be(ReleasePublishOutcome.Held, string.Join("; ", held.Errors));
+
+        var (approved, events) = await CapturingAsync(approval.World, () => approval.ApproveAsync(ApprovalWorld.Approver, draft.Id));
+
+        approved.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", approved.Errors));
+        AssertDeclared(PressActionEvents.ApproveScheduled, events);
+        AssertActorShape(
+            events.Where(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved).ToList(), approval.World, ApprovalWorld.Approver, draft.Id);
+        AssertActorShape(
+            events.Where(e => e.EventType != ChannelTelemetryEventTypes.PressApprovalApproved).ToList(), approval.World, Author, draft.Id);
     }
 
     [Fact]
@@ -262,6 +282,7 @@ public sealed class PressTelemetryCompletenessTests
         var payload = Payload(events.Single());
         payload["approvalId"]!.GetValue<string>().Should().Be(approvalId);
         payload["noteLength"]!.GetValue<int>().Should().Be(note.Length);
+        payload["latencySec"]!.GetValue<double>().Should().Be(0, "no scenario time passed between the request and the return");
         events.Single().Payload.Should().NotContain("third shelter", "the note length is recorded, never the note");
     }
 
