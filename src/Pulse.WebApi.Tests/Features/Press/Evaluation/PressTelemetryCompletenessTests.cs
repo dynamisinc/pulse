@@ -10,11 +10,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Content.Publish;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Features.Press.Publishing;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
+using Pulse.WebApi.Tests.Features.Press.Approval;
 using Pulse.WebApi.Tests.Features.Press.Authoring;
 using Xunit;
 using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
@@ -25,27 +27,23 @@ using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
 /// (<see cref="PressActionEvents.Declared"/>): no missing event, no undeclared type, and never <c>content_published</c> for a
 /// participant release (FC-6). Every PC-5 event carries wall + scenario time, the human (<c>actor.actingHumanId</c>), the org
 /// (<c>actor.personaId</c>, or <c>payload.orgPersonaId</c> for the funnel's <c>press_release</c>), <c>channel: 'press'</c>, and
-/// no absolute URL (FC-9.3). The approval actions are story 06's: their cases are written and skipped until it lands.
+/// no absolute URL (FC-9.3). The approval actions are story 06's, driven through its real approval service
+/// (<see cref="ApprovalWorld"/>).
 /// </summary>
 public sealed class PressTelemetryCompletenessTests
 {
-    private const string Story06Skip =
-        "Story 06 (#742, approval gate) is not on this branch: the request/approve/return verbs and their press_approval_* events land with it. Un-skip when 06 merges.";
-
-    /// <summary>The actions this file drives (live), and the ones it skips for story 06. Together: every declared action.</summary>
+    /// <summary>The actions this file drives: every declared action.</summary>
     private static readonly string[] Driven =
     [
         PressActionEvents.CreateDraft, PressActionEvents.Autosave, PressActionEvents.SetEmbargo, PressActionEvents.CancelEmbargo,
         PressActionEvents.Publish, PressActionEvents.Revise, PressActionEvents.PublishWithCrossPost, PressActionEvents.EmbargoRefused,
+        PressActionEvents.RequestApproval, PressActionEvents.Approve, PressActionEvents.ApproveWithCrossPost, PressActionEvents.Return,
     ];
 
-    private static readonly string[] SkippedForStory06 =
-        [PressActionEvents.RequestApproval, PressActionEvents.Approve, PressActionEvents.Return];
-
     [Fact]
-    public void EveryDeclaredAction_IsDrivenHere_OrSkippedForStory06_AndEveryPc5TypeBelongsToAnAction()
+    public void EveryDeclaredAction_IsDrivenHere_AndEveryPc5TypeBelongsToAnAction()
     {
-        PressActionEvents.Declared.Keys.Should().BeEquivalentTo(Driven.Concat(SkippedForStory06), "a new E5 action needs a completeness case");
+        PressActionEvents.Declared.Keys.Should().BeEquivalentTo(Driven, "a new E5 action needs a completeness case");
 
         var declared = PressActionEvents.Declared.Values.SelectMany(v => v).ToHashSet(StringComparer.Ordinal);
         PressTelemetry.All.Select(s => s.EventType).Should().OnlyContain(
@@ -203,17 +201,69 @@ public sealed class PressTelemetryCompletenessTests
         AssertActorShape(events, world, Author, draft.Id);
     }
 
-    [Fact(Skip = Story06Skip)]
-    public Task RequestApproval_EmitsExactlyPressApprovalRequested() =>
-        throw new NotImplementedException("Drive story 06's request (a publish held by the approval gate); assert PressActionEvents.RequestApproval.");
+    [Fact]
+    public async Task RequestApproval_EmitsExactlyPressApprovalRequested_WithTheActorShape()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        var draft = await approval.DraftAsync();
 
-    [Fact(Skip = Story06Skip)]
-    public Task Approve_EmitsPressApprovalApproved_AndTheFunnelsPressRelease() =>
-        throw new NotImplementedException("Drive story 06's approve (POST /api/press/approvals/{id}/approve); assert PressActionEvents.Approve, actor = approver, latencySec > 0.");
+        var (held, events) = await CapturingAsync(approval.World, () => approval.PublishAsync(Author, draft.Id, draft.Version));
 
-    [Fact(Skip = Story06Skip)]
-    public Task Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote() =>
-        throw new NotImplementedException("Drive story 06's return with a note; assert PressActionEvents.Return and payload.noteLength, never the note text.");
+        held.Outcome.Should().Be(ReleasePublishOutcome.Held, "the approval gate holds the publish and records the request");
+        AssertDeclared(PressActionEvents.RequestApproval, events);
+        AssertActorShape(events, approval.World, Author, draft.Id);
+        Payload(events.Single())["approvalId"]!.GetValue<string>().Should().Be(held.Value!.ApprovalId);
+    }
+
+    [Fact]
+    public async Task Approve_EmitsPressApprovalApproved_AndTheFunnelsPressRelease_WithALatency()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        approval.Press.Funnel.Clock.Start(approval.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+        var (draft, approvalId) = await approval.SubmittedAsync();
+        approval.Press.Funnel.Clock.Jump(approval.ExerciseId, 20);
+
+        var (approved, events) = await CapturingAsync(approval.World, () => approval.ApproveAsync(ApprovalWorld.Approver, draft.Id));
+
+        approved.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", approved.Errors));
+        AssertDeclared(PressActionEvents.Approve, events);
+        AssertApprovalActors(events, approval.World, draft.Id);
+        var decision = Payload(events.Single(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved));
+        decision["approvalId"]!.GetValue<string>().Should().Be(approvalId);
+        decision["approverHumanId"]!.GetValue<string>().Should().Be(ApprovalWorld.Approver);
+        decision["latencySec"]!.GetValue<double>().Should().BeGreaterThan(0, "twenty scenario minutes passed between request and decision");
+    }
+
+    [Fact]
+    public async Task ApproveWithCrossPost_AlsoEmitsTheCrossPostOutcome()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        var (draft, _) = await approval.SubmittedAsync(crossPostText: "Shelters are open.");
+
+        var (approved, events) = await CapturingAsync(approval.World, () => approval.ApproveAsync(ApprovalWorld.Approver, draft.Id));
+
+        approved.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", approved.Errors));
+        AssertDeclared(PressActionEvents.ApproveWithCrossPost, events);
+        AssertApprovalActors(events, approval.World, draft.Id);
+    }
+
+    [Fact]
+    public async Task Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote()
+    {
+        const string note = "Please confirm the third shelter's address before this goes out.";
+        using var approval = await ApprovalWorld.CreateAsync();
+        var (draft, approvalId) = await approval.SubmittedAsync();
+
+        var (returned, events) = await CapturingAsync(approval.World, () => approval.ReturnAsync(ApprovalWorld.Approver, draft.Id, note));
+
+        returned.Outcome.Should().Be(PressApprovalOutcome.Ok, string.Join("; ", returned.Errors));
+        AssertDeclared(PressActionEvents.Return, events);
+        AssertActorShape(events, approval.World, ApprovalWorld.Approver, draft.Id);
+        var payload = Payload(events.Single());
+        payload["approvalId"]!.GetValue<string>().Should().Be(approvalId);
+        payload["noteLength"]!.GetValue<int>().Should().Be(note.Length);
+        events.Single().Payload.Should().NotContain("third shelter", "the note length is recorded, never the note");
+    }
 
     [Fact]
     public void TheGuard_FailsOnAMissingEvent_AnUndeclaredType_OrAContentPublishedRelease()
@@ -274,6 +324,18 @@ public sealed class PressTelemetryCompletenessTests
         }
     }
 
+    /// <summary>
+    /// An approve's actors: the decision is the approver's; the publish it releases (<c>press_release</c>, and any
+    /// <c>press_crosspost_outcome</c>) stays the requesting author's, whose publish was held.
+    /// </summary>
+    private static void AssertApprovalActors(IReadOnlyList<TelemetryEvent> events, ReleaseAuthorWorld world, string itemId)
+    {
+        AssertActorShape(
+            events.Where(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved).ToList(), world, ApprovalWorld.Approver, itemId);
+        AssertActorShape(
+            events.Where(e => e.EventType != ChannelTelemetryEventTypes.PressApprovalApproved).ToList(), world, Author, itemId);
+    }
+
     private static async Task<(T Result, List<TelemetryEvent> Events)> CapturingAsync<T>(ReleaseAuthorWorld world, Func<Task<T>> action)
     {
         var before = (await world.Press.Funnel.EventsAsync()).Select(e => e.EventId).ToHashSet(StringComparer.Ordinal);
@@ -287,6 +349,8 @@ public sealed class PressTelemetryCompletenessTests
         using var scope = world.Press.InA();
         return await call(scope.Services.GetRequiredService<ReleasePublishService>());
     }
+
+    private static JsonObject Payload(TelemetryEvent e) => JsonNode.Parse(e.Payload!)!.AsObject();
 
     private static TelemetryEvent Event(string type) => new()
     {

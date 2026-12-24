@@ -49,6 +49,12 @@ public static class PressActionEvents
     /// <summary>Approve a release (story 06).</summary>
     public const string Approve = "approve";
 
+    /// <summary>
+    /// Approve a release whose held publish asked for a cross-post (story 06): the approval, the funnel's <c>press_release</c>,
+    /// and story 12's <c>press_crosspost_outcome</c>, mirroring <see cref="PublishWithCrossPost"/>.
+    /// </summary>
+    public const string ApproveWithCrossPost = "approve_with_cross_post";
+
     /// <summary>Return a release with a note (story 06).</summary>
     public const string Return = "return";
 
@@ -69,6 +75,8 @@ public static class PressActionEvents
             [Autosave] = [],
             [RequestApproval] = [ChannelTelemetryEventTypes.PressApprovalRequested],
             [Approve] = [ChannelTelemetryEventTypes.PressApprovalApproved, ContentTelemetry.PressRelease],
+            [ApproveWithCrossPost] =
+                [ChannelTelemetryEventTypes.PressApprovalApproved, ContentTelemetry.PressRelease, PressTelemetry.CrossPostOutcomeEventType],
             [Return] = [ChannelTelemetryEventTypes.PressApprovalReturned],
         };
 
@@ -76,7 +84,7 @@ public static class PressActionEvents
     public static IReadOnlyList<string> EmbargoEventTypes { get; } =
         [ChannelTelemetryEventTypes.PressEmbargoSet, ChannelTelemetryEventTypes.PressEmbargoCancelled];
 
-    /// <summary>The approval event types (story 06).</summary>
+    /// <summary>The approval event types (story 06) the evaluator read model folds into a release's approval trail.</summary>
     public static IReadOnlyList<string> ApprovalEventTypes { get; } =
     [
         ChannelTelemetryEventTypes.PressApprovalRequested, ChannelTelemetryEventTypes.PressApprovalApproved,
