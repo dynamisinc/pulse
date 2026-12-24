@@ -2,7 +2,9 @@
  * Story 15 (#751): hostile paste, client side (NFR-004). The corpus is pasted into the real
  * composer through the editor's own paste handler; nothing executable may reach the sheet, the
  * saved body or the release page, and a stored hostile body (a server-side gap) reaches the
- * page only through `SanitizedBody`. jsdom runs no script: see the limit in `hostilePaste.ts`;
+ * page only through `SanitizedBody`. Stories 10 and 11: the same corpus on the approver's
+ * review (body and diff), an earlier version's wording and the revise sheet. jsdom
+ * runs no script: see the limit in `hostilePaste.ts`;
  * the second-session browser proof and the attachment download headers are Playwright's.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -14,9 +16,15 @@ import { axiosError } from '@/features/channels/data/dataTestUtils'
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
   MOCK_KESTREL_ORG,
+  MOCK_PENDING_RELEASE_AUTHOR,
+  MOCK_PUBLISHED_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETURNED_RELEASE_AUTHOR,
 } from '../../mocks'
+import { fetchRelease } from '../../data'
+import { attachedAltOf, fieldsFromRelease, toWriteRequest } from '../../composer/sheet/draftModel'
+import { reviseRelease } from '../../composer/revise/reviseApi'
+import { revisePath } from '../../composer/revise/revisePath'
 import { registerMockPublicReleases } from '../../mocks/pressPublicMock'
 import { PublishPanel } from '../../composer/publish/PublishPanel'
 import { ReleaseComposer } from '../../composer/sheet/ReleaseComposer'
@@ -43,9 +51,14 @@ vi.mock('@/core/exerciseContext', () => {
   const scope = { exerciseId: 'ex-1', timeZone: 'America/Chicago' }
   return { useExerciseContext: () => scope, useOptionalExerciseContext: () => scope }
 })
+vi.mock('@/core/auth', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth')>(),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false, role: 'participant' }),
+}))
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...await importOriginal<typeof import('@/core/auth/session')>(),
   useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false, role: 'participant' }),
 }))
 
 installReadHarness()
@@ -243,6 +256,93 @@ describe('the release body reaches the page only through SanitizedBody', () => {
     const editor = screen.getByTestId('release-body-editable')
     await waitFor(() => expect(editor.textContent).toContain(SURVIVOR))
     expect(authored(editor)).toEqual([])
+    expect(pwned()).toBeUndefined()
+  })
+})
+
+describe('stories 10 and 11: hostile content on the approval and revision surfaces', () => {
+  const HOSTILE_TEXT = '<img src=x onerror="window.__pwned=1">'
+
+  /** Rewrites the answer of one GET, whatever it is. */
+  function answerWith<T>(path: string, change: (data: T) => T) {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+      const response = await real<T>(url, config)
+      return (url === path ? { ...response, data: change(response.data) } : response) as never
+    })
+  }
+
+  it('a stored hostile body and diff on the approver\'s review', async () => {
+    const id = MOCK_PENDING_RELEASE_AUTHOR.id
+    answerWith<{ release: object, diff: object | null }>(`/press/approvals/${id}`, data => ({
+      ...data,
+      release: { ...data.release, headline: HOSTILE_TEXT, bodyHtml: EVERYTHING },
+      diff: {
+        baseline: { approvalId: 'a', outcome: 'returned', scenarioTime: '2026-12-02T15:00:00Z' },
+        headline: { before: HOSTILE_TEXT, after: HOSTILE_TEXT },
+        dateline: null,
+        contact: [],
+        document: null,
+        bodyChanged: true,
+        body: [{ op: 'removed', text: HOSTILE_TEXT }, { op: 'added', text: HOSTILE_TEXT }],
+      },
+    }))
+    mountPress(`/press/approvals/${id}`)
+    const paper = await screen.findByTestId('review-paper')
+    const body = within(paper).getByTestId('sanitized-body')
+    await waitFor(() => expect(body.textContent).toContain(SURVIVOR))
+    expect(authored(body)).toEqual([])
+    expect(onPage(paper)).toEqual([])
+    const diff = screen.getByTestId('draft-diff')
+    expect(diff.textContent).toContain('<img src=x')
+    expect(onPage(diff)).toEqual([])
+    expect(pwned()).toBeUndefined()
+  })
+
+  it('a stored hostile body in an earlier version', async () => {
+    const id = MOCK_PUBLISHED_RELEASE_AUTHOR.id
+    const current = await fetchRelease(id)
+    await reviseRelease(id, {
+      note: HOSTILE_TEXT,
+      fields: toWriteRequest(
+        { ...fieldsFromRelease(current, MOCK_KESTREL_ORG), headline: 'Updated' },
+        MOCK_KESTREL_ORG, current.version, attachedAltOf(current),
+      ),
+    })
+    answerWith<object>(`/press/releases/${id}/revisions/1`, data => ({
+      ...data, headline: HOSTILE_TEXT, bodyHtml: EVERYTHING,
+    }))
+    mountPress(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
+    await userEvent.click(await screen.findByRole('button', { name: 'Previous versions' }))
+    const entry = await screen.findByTestId('release-version')
+    await userEvent.click(within(entry).getByRole('button', { name: /^Before the update of/ }))
+    const wording = await screen.findByTestId('version-wording')
+    const body = within(wording).getByTestId('sanitized-body')
+    await waitFor(() => expect(body.textContent).toContain(SURVIVOR))
+    expect(authored(body)).toEqual([])
+    expect(onPage(wording)).toEqual([])
+    expect(onPage(entry)).toEqual([])
+    expect(pwned()).toBeUndefined()
+  })
+
+  it('the corpus pasted into the revise sheet leaves nothing executable in the update', async () => {
+    const id = MOCK_PUBLISHED_RELEASE_AUTHOR.id
+    const post = vi.spyOn(api, 'post')
+    mountPress(revisePath(id))
+    await screen.findByTestId('revise-panel')
+    const editor = screen.getByTestId('release-body-editable')
+    pasteHtml(editor, EVERYTHING)
+    await waitFor(() => expect(editor.textContent).toContain(SURVIVOR))
+    expect(authored(editor)).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Update release' }))
+    await userEvent.click(within(await screen.findByRole('dialog'))
+      .getByRole('button', { name: 'Post update' }))
+    await waitFor(() => expect(post.mock.calls.some(c => c[0].endsWith('/revise'))).toBe(true))
+    const call = post.mock.calls.find(c => c[0].endsWith('/revise'))
+    const sent = (call?.[1] as { fields?: { bodyHtml?: string } } | undefined)?.fields?.bodyHtml
+    expect(sent).toContain(SURVIVOR)
+    expect(executableMarkup(sent ?? '')).toEqual([])
+    expect(sent).not.toMatch(/javascript:|vbscript:|data:|expression\(|\son\w+=|style=/i)
     expect(pwned()).toBeUndefined()
   })
 })

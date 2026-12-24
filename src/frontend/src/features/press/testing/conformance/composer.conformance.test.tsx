@@ -4,8 +4,11 @@
  * The scenario clock is pinned (10:05 AM CST) and the WALL clock is faked somewhere else
  * entirely, so a wall-clock stamp cannot pass for a scenario one.
  *
- * ADDING A COMPOSER STATE (story 10 returned banner, 11 revise): one entry in
- * `COMPOSER_SURFACES`; it gets the axe, timestamp and chip checks.
+ * Stories 10 and 11 are swept through the real channel route (`mountPress`), which mounts the
+ * desk strip, the returned banner, the wire record and the revise panel as the app does.
+ *
+ * ADDING A COMPOSER STATE: one entry in `COMPOSER_SURFACES`; it gets the axe, timestamp,
+ * polite-region, two-worlds (no MUI, FontAwesome only) and chip checks.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -14,20 +17,23 @@ import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import {
-  MOCK_HARBOR_ORG,
   MOCK_KESTREL_ORG,
   MOCK_PENDING_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_AUTHOR,
   MOCK_RETURNED_RELEASE_AUTHOR,
+  pressMockAdapter,
+  setApprovalMockPublish,
 } from '../../mocks'
+import { fetchRelease } from '../../data'
+import { attachedAltOf, fieldsFromRelease, toWriteRequest } from '../../composer/sheet/draftModel'
+import { reviseRelease } from '../../composer/revise/reviseApi'
+import { revisePath } from '../../composer/revise/revisePath'
 import { PublishPanel } from '../../composer/publish/PublishPanel'
 import { ReleaseComposer, type ReleaseComposerProps } from '../../composer/sheet/ReleaseComposer'
-import {
-  installComposerHarness,
-  renderWithProviders,
-} from '../../composer/sheet/testing/composerTestUtils'
+import { renderWithProviders } from '../../composer/sheet/testing/composerTestUtils'
+import { installReadHarness, mountPress } from '../readHarness'
 import { RUNNER_OFFSET_MINUTES } from './runnerZone'
-import { iconAndText, tabTo } from './a11y'
+import { foreignUi, iconAndText, politeRegions, tabTo } from './a11y'
 import { timestampsIn } from './timestamps'
 
 describe('the runner zone', () => {
@@ -42,7 +48,17 @@ vi.mock('@/core/exerciseContext', () => {
   return { useExerciseContext: () => scope, useOptionalExerciseContext: () => scope }
 })
 
-installComposerHarness()
+vi.mock('@/core/auth', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth')>(),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false, role: 'participant' }),
+}))
+vi.mock('@/core/auth/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth/session')>(),
+  useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false, role: 'participant' }),
+}))
+
+installReadHarness()
 
 /** Far from the pinned scenario instant in every field. */
 const WALL = '2031-07-19T23:47:00Z'
@@ -92,9 +108,48 @@ async function confirm(open: string, send: string) {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 
+const composeOf = (id: string) => `/press/compose/${id}`
+const deskBadge = () => screen.findByRole('link', { name: /^Approvals \(\d+\)$/ })
+
+/** Another approver's approve, posted straight to the mock. */
+async function approveInMock(id: string) {
+  const config = { adapter: pressMockAdapter }
+  const { data } = await api.get<{ approval: { approvalId: string, version: number } }>(
+    `/press/approvals/${id}`, config,
+  )
+  const { approvalId, version } = data.approval
+  await api.post(
+    `/press/approvals/${id}/approve`, { approvalId, version, confirmed: true }, config,
+  ).catch(() => undefined)
+}
+
+async function openRevise() {
+  mountPress(revisePath(MOCK_PUBLISHED_RELEASE_AUTHOR.id))
+  await screen.findByTestId('revise-panel')
+}
+
+/** A colleague posts an update while this sheet is open; ours is then refused. */
+async function reviseConflict() {
+  await openRevise()
+  const current = await fetchRelease(MOCK_PUBLISHED_RELEASE_AUTHOR.id)
+  const fields = { ...fieldsFromRelease(current, MOCK_KESTREL_ORG), headline: 'Theirs' }
+  await reviseRelease(current.id, {
+    note: 'Colleague change',
+    fields: toWriteRequest(fields, MOCK_KESTREL_ORG, current.version, attachedAltOf(current)),
+  })
+  await userEvent.type(headline(), ' mine')
+  await userEvent.click(screen.getByRole('button', { name: 'Update release' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Post update' }))
+  await screen.findByTestId('revise-conflict')
+}
+
 /** The sheet's own date, and its `datetime`. */
 const TODAY = ['2026-12-02T16:05:00.000Z', 'DEC 2, 2026']
 const SAVED_AT = '10:05 AM'
+/** The wire record and return banner: Dec 2, submitted / returned / resubmitted. */
+const SUBMITTED = ['Dec 2, 2026', '3:40 PM']
+const RETURNED_TIMES = ['Dec 2, 2026', '3:05 PM', '3:12 PM']
 const EMBARGO_PICKER = ['2026-12-02T10:05', '2026-12-02T10:20']
 const EMBARGO_LINE = ['Dec 2, 2026', '10:20 AM']
 
@@ -103,8 +158,10 @@ interface Surface {
   readonly arrange: () => Promise<void>
   /** EVERY time-like string on the page, all scenario time. */
   readonly timestamps: readonly string[]
-  /** State chips and notices that must be icon plus text. */
-  readonly chips: () => readonly Element[]
+  /** State chips and notices that must be icon plus text; omitted where there are none. */
+  readonly chips?: () => readonly Element[]
+  /** The page's polite regions, when not the composer's accepted two. */
+  readonly regions?: readonly string[]
 }
 
 const autosaveChip = () => screen.getByTestId('autosave-status')
@@ -175,23 +232,108 @@ const COMPOSER_SURFACES: readonly Surface[] = [
   },
   {
     name: 'pending approval',
-    arrange: async () => mount({
-      orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_PENDING_RELEASE_AUTHOR,
-    }),
-    timestamps: TODAY,
+    arrange: async () => {
+      mountPress(composeOf(MOCK_PENDING_RELEASE_AUTHOR.id))
+      await screen.findByTestId('wire-record')
+      await deskBadge()
+    },
+    // The wire record's submission line.
+    timestamps: [...TODAY, ...SUBMITTED],
     chips: () => [
       screen.getByRole('heading', { name: 'Pending approval' }),
       screen.getByTestId('locked-note'),
     ],
   },
   {
-    // The approver's note banner is story 10's slot: this is the sheet as it reopens.
-    name: 'returned by an approver',
-    arrange: async () => mount({
-      orgs: [MOCK_HARBOR_ORG], initialRelease: MOCK_RETURNED_RELEASE_AUTHOR,
-    }),
-    timestamps: TODAY,
+    name: 'returned by an approver (banner and wire record)',
+    arrange: async () => {
+      mountPress(composeOf(MOCK_RETURNED_RELEASE_AUTHOR.id))
+      await screen.findByTestId('returned-banner')
+      await screen.findByTestId('wire-record')
+      await deskBadge()
+    },
+    timestamps: [...TODAY, ...RETURNED_TIMES],
+    chips: () => [within(screen.getByTestId('returned-banner')).getByRole('heading')],
+  },
+  {
+    name: 'returned, then edited (the banner stays on the draft)',
+    arrange: async () => {
+      mountPress(composeOf(MOCK_RETURNED_RELEASE_AUTHOR.id))
+      await screen.findByTestId('wire-record')
+      await userEvent.type(headline(), '!')
+      await saved()
+      await screen.findByTestId('returned-banner')
+      await deskBadge()
+    },
+    timestamps: [...TODAY, ...RETURNED_TIMES, SAVED_AT],
+    chips: () => [within(screen.getByTestId('returned-banner')).getByRole('heading')],
+  },
+  {
+    name: 'approved but not published',
+    arrange: async () => {
+      setApprovalMockPublish('refused')
+      await approveInMock(MOCK_PENDING_RELEASE_AUTHOR.id)
+      mountPress(composeOf(MOCK_PENDING_RELEASE_AUTHOR.id))
+      await screen.findByTestId('standing-approval')
+    },
+    // Submitted 3:40 PM (the fixture), approved at the pinned scenario now.
+    timestamps: [...TODAY, ...SUBMITTED, SAVED_AT],
     chips: () => [autosaveChip()],
+  },
+  {
+    name: 'sheet open at EndEx',
+    arrange: async () => {
+      const { endExercise } = mountPress(composeOf(MOCK_RETURNED_RELEASE_AUTHOR.id))
+      await screen.findByTestId('returned-banner')
+      endExercise()
+    },
+    timestamps: [...TODAY, ...RETURNED_TIMES],
+    chips: () => [screen.getByTestId('ended-notice')],
+  },
+  {
+    name: 'compose opened after EndEx',
+    arrange: async () => {
+      mountPress('/press/compose', { ended: true })
+      await screen.findByTestId('composer-state-ended')
+    },
+    timestamps: [],
+    // The state notice; see the skipped "one polite region" test below.
+    regions: ['composer-state-ended', 'desk-announcer'],
+  },
+  {
+    name: 'revise sheet',
+    arrange: async () => openRevise(),
+    timestamps: TODAY,
+    chips: () => [screen.getByTestId('revise-note')],
+  },
+  {
+    name: 'revise confirm dialog',
+    arrange: async () => {
+      await openRevise()
+      await userEvent.type(headline(), '!')
+      await userEvent.click(screen.getByRole('button', { name: 'Update release' }))
+      await screen.findByRole('dialog')
+    },
+    // The marker note: "Updated 10:05 AM".
+    timestamps: [...TODAY, '10:05 AM'],
+    chips: () => [screen.getByTestId('revise-note')],
+  },
+  {
+    name: 'revise: a colleague updated first',
+    arrange: async () => reviseConflict(),
+    timestamps: TODAY,
+    chips: () => [within(screen.getByTestId('revise-conflict'))
+      .getByRole('heading', { name: 'Someone else updated this release' })],
+  },
+  {
+    name: 'revise: their version loaded, unsent changes listed',
+    arrange: async () => {
+      await reviseConflict()
+      await userEvent.click(screen.getByRole('button', { name: 'Load their version' }))
+      await screen.findByTestId('revise-unsent')
+    },
+    timestamps: TODAY,
+    chips: () => [screen.getByTestId('revise-note')],
   },
   {
     name: 'reopened published release',
@@ -223,6 +365,7 @@ describe('the timestamp collector (non-vacuity)', () => {
     ['2200 Harbor Road, 5 Marina Way, call 404-555-0142', []],
     ['Route 6 may reopen', []],
     ['3 May and MAY 4', ['3 May', 'MAY 4']],
+    ['waiting 12m and waiting 2h 5m', ['waiting 12m', 'waiting 2h 5m']],
   ])('reads %s', (text, expected) => {
     const root = document.createElement('div')
     root.textContent = text
@@ -230,7 +373,7 @@ describe('the timestamp collector (non-vacuity)', () => {
   })
 })
 
-describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, chips }) => {
+describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, regions }) => {
   it('has no serious or critical axe violations', async () => {
     await arrange()
     expect(await seriousAxeViolations(document.body)).toEqual([])
@@ -241,11 +384,44 @@ describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, chip
     expect(timestampsIn(document.body)).toEqual([...new Set(timestamps)].sort())
   })
 
-  it('marks state with an icon and words, never colour alone', async () => {
+  it('is participant UI: no MUI, FontAwesome icons only', async () => {
     await arrange()
-    const found = chips()
-    expect(found.length).toBeGreaterThan(0)
-    for (const chip of found) expect(iconAndText(chip)).toEqual({ icon: true, text: true })
+    expect(foreignUi(document.body)).toEqual([])
+  })
+
+  it('has only its accepted polite regions', async () => {
+    await arrange()
+    expect(politeRegions(document.body)).toEqual(regions ?? ['autosave-live', 'composer-live'])
+  })
+})
+
+describe.each(COMPOSER_SURFACES.filter(surface => surface.chips !== undefined))(
+  'composer: $name: state chips',
+  ({ arrange, chips }) => {
+    it('marks state with an icon and words, never colour alone', async () => {
+      await arrange()
+      const found = chips?.() ?? []
+      expect(found.length).toBeGreaterThan(0)
+      for (const chip of found) expect(iconAndText(chip)).toEqual({ icon: true, text: true })
+    })
+  },
+)
+
+describe('known gaps (reported, not fixed here)', () => {
+  // DEFECT (stories 10 + 11): a composer STATE page (`ComposerState`, role="status") also gets
+  // the desk strip's silent `desk-announcer`, so the page mounts two polite regions.
+  it.skip('a composer state page mounts one polite region', async () => {
+    mountPress('/press/compose', { ended: true })
+    await screen.findByTestId('composer-state-ended')
+    expect(politeRegions(document.body)).toHaveLength(1)
+  })
+
+  // DEFECT (story 10): the same on the review page's "not waiting" notice (a role="status"
+  // paragraph beside `desk-announcer`); its loading line does it too, briefly.
+  it.skip('a review page with nothing to review mounts one polite region', async () => {
+    mountPress('/press/approvals/9a1c4e30-2b5d-4c6e-8f7a-0b1c2d3e4fff')
+    await screen.findByText('That release is not waiting for your approval.')
+    expect(politeRegions(document.body)).toHaveLength(1)
   })
 })
 

@@ -13,9 +13,9 @@ E5 is the one channel where participants write content other participants read, 
 - [ ] **Authorization matrix.** Given roles (citizen, media, PIO with/without org grant, approver, controller, evaluator), then each route allows only the intended callers; no participant can retract, `correct`, `silent_rewrite`, read another org's drafts, or reach the staff routes.
 - [ ] **Leak test (XC-002).** Given serialized participant and author JSON for every state, then none contains `origin`, `actingHumanId`, `injectId`, `featuredRank`, `background`, wall-clock fields, `crossPost`/`approval` internals (beyond the author's return note), or absolute URLs.
 - [~] **Hostile attachments and paste (NFR-004).** Given the story-02 corpus and a paste corpus (Word HTML with scripts, handlers, `javascript:`, data URIs, CSS expressions), then hostile uploads are rejected, bodies are sanitized, and in a browser test a stored payload never executes in another session and an attachment link always downloads (`Content-Disposition: attachment`) and never renders or navigates the page. _(PARTLY: client-side paste corpus only; uploads, server sanitizing, the second-session browser proof and `Content-Disposition` are open)_
-- [~] **Accessibility sweep (NFR-001, PDF-12 #680).** Given composer (all states: empty, attachment added, embargoed, pending, returned), wire, newsroom, release page, tombstone, approval inbox/review, then axe finds no serious violations; keyboard-only walkthrough of type/paste → headline → embargo → confirm passes; live-region announcements asserted; severity/state chips are icon + text. _(PARTLY: composer 07/08, wire, newsroom, release page, tombstone, embargoed preview; the returned banner and approval inbox/review (10) are open, as is contrast (axe color-contrast off in jsdom; needs a browser run))_
+- [~] **Accessibility sweep (NFR-001, PDF-12 #680).** Given composer (all states: empty, attachment added, embargoed, pending, returned), wire, newsroom, release page, tombstone, approval inbox/review, then axe finds no serious violations; keyboard-only walkthrough of type/paste → headline → embargo → confirm passes; live-region announcements asserted; severity/state chips are icon + text. _(PARTLY: composer 07/08/11, wire, newsroom, release page, tombstone, embargoed preview, approval list and review (10), previous versions (11); contrast is open (axe color-contrast off in jsdom; needs a browser run))_
 - [~] **Mobile and two worlds.** Given 360px viewports, then composer and release page have no horizontal scroll; a lint/import test proves `features/press/**` imports no COBRA theme/styledComponents and no `@mui/icons-material`; the console editors import no participant skin. _(PARTLY: two-worlds gate done; 360px is asserted from the CSS only, the real 360px check is a browser check)_
-- [~] **Scenario time (COR-053).** Given an exercise whose scenario time differs from wall clock, then every timestamp in composer, wire, release page and approval UI shows scenario time; a tripwire scans `features/press/**` for `Date.now`/`toLocale*`. _(PARTLY: composer, wire, newsroom, release page, tombstone, embargoed preview; the approval UI (10) is open)_
+- [~] **Scenario time (COR-053).** Given an exercise whose scenario time differs from wall clock, then every timestamp in composer, wire, release page and approval UI shows scenario time; a tripwire scans `features/press/**` for `Date.now`/`toLocale*`. _(PARTLY: the frontend surfaces of 07 to 11 are swept; the AC also covers what a real exercise serves, which needs the backend and e2e suites)_
 - [ ] **Compose-to-publish bench (D4-001, rewritten for rich text first).** Given a scripted PIO (Playwright) with a prepared headline and a pasted Word body (and, in a second run, a clean PDF attachment), then paste body → type headline → release now → confirm → visible on the wire completes in **< 60s** wall time on the CI profile, recorded as a trend, not a flaky hard fail (hard fail at 3×).
 - [ ] **Embargo and approval e2e.** Given a scheduled release, then it is invisible to a citizen session, visible to the author org with the SCHEDULED chip, and appears at the scenario time including after a forward clock jump (F05 rule); with the gate on, submit → return with note → resubmit → approve → publish passes end to end and emits the expected PC-5 events.
 - [ ] **Portal-row invariants (R-P1).** Given releases in every state, then the press list endpoint and `/api/channels/press/content` never include a scheduled/embargoed or draft release, every published summary has a non-empty `dek` and `outlet.name` equal to the publishing org, and a headline-only release's dek is the `News release from {org}` fallback.
@@ -38,9 +38,17 @@ This story is the tests.
 
 ### Frontend safety suites, first round (#751)
 Vitest only, no production code changed. Covers the surfaces on `main`: composer (07/08), wire,
-newsroom and release page (09), console release editor (13) and, for the import gate only, console
-approval settings (14). The story stays In Progress: the backend suites,
-the Playwright bench and e2e, and the surfaces from 10 and 11 are not built.
+newsroom and release page (09), the approval gate (10), revise and previous versions (11), console
+release editor (13) and, for the import gate only, console approval settings (14). Story 10 added
+no staff screen. The story stays In Progress: the backend suites and the Playwright bench and e2e
+are not built.
+
+Every participant surface is also checked for no MUI element, FontAwesome icons only, and its
+polite regions (one per page; the composer's `composer-live` and `autosave-live`).
+
+**Known gap, skipped in `composer.conformance.test.tsx`.** A composer state page (`ComposerState`,
+`role="status"`) and the review page's loading / "not waiting" lines mount beside the desk strip's
+silent `desk-announcer`: two polite regions.
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 
@@ -57,14 +65,14 @@ the Playwright bench and e2e, and the surfaces from 10 and 11 are not built.
 `features/channels/testing/`. F20 should reuse them rather than write a second set.
 
 **Adding a surface.** One entry each:
-- composer state (10 returned banner, 11 revise): `COMPOSER_SURFACES`;
-- page (10 approval inbox / review, 11 previous versions): `READ_SURFACES`;
-- staff screen (10 approval desk): `STAFF_PRESS_SURFACES`;
+- composer or revise state: `COMPOSER_SURFACES`;
+- page or panel: `READ_SURFACES`;
+- staff screen: `STAFF_PRESS_SURFACES`;
 - a new stylesheet is scanned automatically; add its layout selectors to `LAYOUT_WRAPPING` if it
-  lays out a page.
+  lays out a page; a new renderer of a release body joins the `SanitizedBody` list.
 
 A staff surface gets the import gate only; its axe and scenario-time checks are its own story's.
-A participant approval inbox needs its own approver session or context mock beside the list entry.
+The approver is the press mock's default viewer (`setApprovalMockViewer` changes it).
 
 **Limits.** jsdom does no layout, paint or script execution: contrast is off in axe, 360px is a CSS
 tripwire, and "nothing executes" is proven structurally. What the text rules do not see:

@@ -42,6 +42,8 @@ const PATTERNS: readonly RegExp[] = [
   // "3h ago", "2 weeks ago", "an hour ago", "just now"
   new RegExp(`\\b(?:\\d+\\s?(?:[smhd]|${UNIT})|an? (?:few )?${UNIT}) ago\\b|\\bjust now\\b`, 'gi'),
   // "in 19m", "in 2 days"
+  // "waiting 12m", "waiting 2h 5m", "waiting 1d 3h" (the approval gate)
+  /\bwaiting (?:\d+d(?: \d+h)?|\d+h(?: \d+m)?|\d+m)\b/g,
   /\bin (?:under a minute|\d+d(?: \d+h)?|\d+h(?: \d+m)?|\d+m)\b/g,
   new RegExp(`\\bin (?:\\d+|an?|a few) ${UNIT}\\b`, 'gi'),
   /\b(?:yesterday|tomorrow|(?:last|next) (?:week|month|year))\b/gi,

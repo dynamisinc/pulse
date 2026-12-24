@@ -32,9 +32,11 @@ const STYLESHEETS = Object.keys(import.meta.glob('/src/features/press/**/*.css')
 const SHEET = 'features/press/composer/sheet/sheet.module.css'
 const PUBLISH = 'features/press/composer/publish/publish.module.css'
 const PAGES = 'features/press/shared/press.module.css'
+const APPROVAL = 'features/press/approval/approval.module.css'
+const REVISE = 'features/press/composer/revise/revise.module.css'
 
-/** The modules that lay out the composer, the confirm sheet and the read pages. */
-const WRAPPING_MODULES = [SHEET, PUBLISH, PAGES]
+/** The modules that lay out the composer, the confirm sheet, approval, revise and reading. */
+const WRAPPING_MODULES = [SHEET, PUBLISH, PAGES, APPROVAL, REVISE]
 
 /** What keeps each LAYOUT element from widening the page. */
 const LAYOUT_WRAPPING: ReadonlyArray<readonly [string, string, string]> = [
@@ -46,6 +48,15 @@ const LAYOUT_WRAPPING: ReadonlyArray<readonly [string, string, string]> = [
   [PAGES, '.ground', 'overflow-wrap: anywhere'],
   [PAGES, '.column', 'min-width: 0'],
   [PAGES, '.paper', 'min-width: 0'],
+  [APPROVAL, '.ground', 'min-width: 0'],
+  [APPROVAL, '.ground', 'overflow-wrap: anywhere'],
+  [APPROVAL, '.returned', 'overflow-wrap: anywhere'],
+  [APPROVAL, '.desk', 'overflow-wrap: anywhere'],
+  [APPROVAL, '.socialText', 'overflow-wrap: anywhere'],
+  [APPROVAL, '.textarea', 'min-width: 0'],
+  [REVISE, '.panel', 'min-width: 0'],
+  [REVISE, '.panel', 'overflow-wrap: anywhere'],
+  [REVISE, '.wording', 'overflow-wrap: anywhere'],
 ]
 
 describe('scenario time tripwire (COR-053)', () => {
@@ -146,10 +157,19 @@ describe('no raw-HTML sink (NFR-004)', () => {
     expect(findHtmlSinks(shipped)).toEqual([])
   })
 
-  it('the one press renderer of a release body hands it to SanitizedBody', () => {
-    const paper = PRESS['/src/features/press/release/ReleasePaper.tsx'] ?? ''
-    expect(paper).toMatch(/<SanitizedBody bodyHtml=\{bodyHtml\}/)
-    expect(paper.match(/\bbodyHtml\}/g)).toHaveLength(1)
+  // Every page that shows a release body's HTML: the public paper, the approver's review
+  // (story 10) and an earlier version (story 11).
+  it.each([
+    ['release/ReleasePaper.tsx', /<SanitizedBody bodyHtml=\{bodyHtml\}/],
+    ['approval/ApprovalReview.tsx', /<SanitizedBody bodyHtml=\{release\.bodyHtml\}/],
+    ['composer/revise/PreviousVersions.tsx', /<SanitizedBody bodyHtml=\{version\.bodyHtml\}/],
+  ])('%s hands the body to SanitizedBody, and nowhere else', (file, renderer) => {
+    const source = PRESS[`/src/features/press/${file}`] ?? ''
+    expect(source).toMatch(renderer)
+    // One JSX hand-off of a body per file.
+    expect(source.match(/=\{(?:\w+\.)?bodyHtml\}/g)).toHaveLength(1)
+    // And never as text.
+    expect(source).not.toMatch(/>\s*\{(?:\w+\.)?bodyHtml\}/)
   })
 })
 
