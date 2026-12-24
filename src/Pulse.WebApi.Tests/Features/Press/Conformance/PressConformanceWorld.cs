@@ -86,6 +86,8 @@ internal sealed class PressConformanceWorld
 
     private readonly PressConformanceHost _host;
     private readonly Dictionary<PressCaller, Guid> _staff = [];
+    private readonly HashSet<string> _humanIds = new(StringComparer.Ordinal);
+    private string? _approvalRole;
 
     private PressConformanceWorld(PressConformanceHost host) => _host = host;
 
@@ -451,30 +453,36 @@ internal sealed class PressConformanceWorld
     /// <summary>
     /// Story 06: turns approval on for ONE org, through the real staff route. Seeds the approval org (granted to the author as
     /// a second org) and PUTs the settings as the controller: the exercise switch stays OFF (so this world's main org still
-    /// publishes directly) and the approval org overrides it, routed to <see cref="ApproverPersona"/>. Idempotent.
+    /// publishes directly) and the approval org overrides it, routed to <see cref="ApproverPersona"/> — or, given
+    /// <paramref name="routeByRole"/>, to every participant holding that enrollment role (<c>participant</c> | <c>pio</c>).
+    /// Idempotent: a second call keeps the first call's routing. <see cref="ApprovalOrg"/> is set only once the seed and the
+    /// PUT have succeeded.
     /// </summary>
+    /// <param name="routeByRole">Route by this role instead of by the approver persona.</param>
     /// <returns>The settings version after the save.</returns>
-    public async Task<int> EnableApprovalAsync()
+    public async Task<int> EnableApprovalAsync(string? routeByRole = null)
     {
         if (ApprovalOrg != Guid.Empty)
         {
             return await ApprovalSettingsVersionAsync();
         }
 
-        ApprovalOrg = Guid.NewGuid();
-        ApprovalOrgName = $"Fulton County Manager's Office {ApprovalOrg.ToString("N")[..6]}";
+        var org = Guid.NewGuid();
+        var orgName = $"Fulton County Manager's Office {org.ToString("N")[..6]}";
         await using (var seed = _host.Db(ExerciseId))
         {
-            AddOrg(seed, ExerciseId, ApprovalOrg, ApprovalOrgName, $"fcmo{ApprovalOrg.ToString("N")[..8]}");
-            AddPioAccount(seed, ExerciseId, ApprovalOrg, AuthorHumanId);
+            AddOrg(seed, ExerciseId, org, orgName, $"fcmo{org.ToString("N")[..8]}");
+            AddPioAccount(seed, ExerciseId, org, AuthorHumanId);
             await seed.SaveChangesAsync();
         }
 
         using var controller = await ClientAsync(PressCaller.Controller);
-        using var put = await controller.PutAsJsonAsync("/api/press/settings", ApprovalSettings(await ApprovalSettingsVersionAsync()));
+        using var put = await controller.PutAsJsonAsync(
+            "/api/press/settings", ApprovalSettingsFor(org, routeByRole, await ApprovalSettingsVersionAsync()));
         var body = await put.Content.ReadAsStringAsync();
         put.StatusCode.Should().Be(HttpStatusCode.OK, "the controller turns approval on for the approval org: {0}", body);
         using var json = JsonDocument.Parse(body);
+        (ApprovalOrg, ApprovalOrgName, _approvalRole) = (org, orgName, routeByRole);
         return json.RootElement.GetProperty("version").GetInt32();
     }
 
@@ -484,13 +492,20 @@ internal sealed class PressConformanceWorld
     /// </summary>
     /// <param name="version">The settings version the write is based on.</param>
     /// <returns>The request.</returns>
-    public object ApprovalSettings(int version) => new
+    public object ApprovalSettings(int version) => ApprovalSettingsFor(ApprovalOrg, _approvalRole, version);
+
+    private object ApprovalSettingsFor(Guid org, string? routeByRole, int version) => new
     {
         enabled = false,
         allowSelfApproval = false,
-        orgs = ApprovalOrg == Guid.Empty
+        orgs = org == Guid.Empty
             ? Array.Empty<object>()
-            : [new { orgPersonaId = ApprovalOrg.ToString(), required = true, approver = new { personaId = ApproverPersona.ToString() } }],
+            : [new
+            {
+                orgPersonaId = org.ToString(),
+                required = true,
+                approver = routeByRole is null ? (object)new { personaId = ApproverPersona.ToString() } : new { role = routeByRole },
+            }],
         version,
     };
 
@@ -516,7 +531,7 @@ internal sealed class PressConformanceWorld
     public async Task<(ReleaseAuthorDto Release, string ApprovalId)> PendingReleaseAsync(HttpClient author, string headline = "Curfew lifted downtown")
     {
         ArgumentNullException.ThrowIfNull(author);
-        await EnableApprovalAsync();
+        await EnableApprovalAsync(_approvalRole);
         var draft = await CreateDraftAsync(author, Write(headline: headline) with { OrgPersonaId = ApprovalOrg.ToString() });
         using var publish = await author.PostAsJsonAsync($"/api/press/releases/{draft.Id}/publish", new { confirmed = true, version = draft.Version });
         var body = await publish.Content.ReadAsStringAsync();
@@ -635,7 +650,22 @@ internal sealed class PressConformanceWorld
         });
     }
 
-    private Session Participant(string token, string role, string humanId, Guid? personaId) => new()
+    /// <summary>
+    /// Every acting-human id this world has seeded or issued a session for (the PIOs, the approver, each citizen / journalist
+    /// session's human, hostile approvers). No participant-world JSON may carry one as a value (XC-002).
+    /// </summary>
+    public IReadOnlyCollection<string> HumanIds
+    {
+        get
+        {
+            lock (_humanIds)
+            {
+                return [.. _humanIds, AuthorHumanId, OtherAuthorHumanId, UngrantedHumanId, ApproverHumanId];
+            }
+        }
+    }
+
+    private Session Participant(string token, string role, string humanId, Guid? personaId) => Track(humanId, new()
     {
         Id = Guid.NewGuid(),
         TokenHash = SessionTokens.Hash(token),
@@ -647,7 +677,17 @@ internal sealed class PressConformanceWorld
         ActingHumanId = humanId,
         IssuedAt = DateTimeOffset.UtcNow.AddMinutes(-5),
         ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
-    };
+    });
+
+    private Session Track(string humanId, Session session)
+    {
+        lock (_humanIds)
+        {
+            _humanIds.Add(humanId);
+        }
+
+        return session;
+    }
 
     private Session ReadOnly(string token) => new()
     {

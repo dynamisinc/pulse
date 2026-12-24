@@ -10,7 +10,7 @@ E5 is the one channel where participants write content other participants read, 
 
 ## Acceptance Criteria
 - [~] **Standing isolation suite (XC-001/002).** Given every E5 route (`/api/press/*`, press reads), then the suite proves a second-exercise session gets 404 for ids and listings, no `exerciseId` is accepted in any URL/body, and disabled-press returns the same 404 as unknown. *(Backend met for the routes on main, 12/23, in-memory and on SQL. Proven: every `/api/press/*` route, the press reads and the press link card answer another exercise's id or slug with the bare 404 an unknown one gets, and its listings (also `?outlet={A's newsroom}`) name nothing of it. The author routes are re-probed with every org granted, so the exercise scope alone refuses. The SAME human enrolled as a PIO in both exercises sees none of the other's releases, orgs or uploads (creating with the other world's `documentMediaId` or image id is the bare 404), and the org-grant seam is asserted directly because HTTP masks a leaked grant. With press off, every participant route answers the bare 404 of an unknown id, and a positive control first proves each read's own target answers 2xx with press on, so that 404 is the channel gate and not a missing target (Gate-3 CR-001: an ungated revisions read now fails it). No route binds an exercise id by parameter name, by the bound name of a `[FromQuery]`/`[FromRoute]`/`[FromHeader]`/`[FromForm]` attribute on a handler parameter, an `[AsParameters]` property or a positional record's constructor parameter, or by a body member. Limit: a raw `Request.Query` read inside a handler is beyond the reflective guard; the hostile `?exerciseId=` probe is its behavioral backstop. Story 06's routes are registered (12/24): the approvals, the audits and the approval settings, with the approver routes re-probed in the grant-all pass by an approver of B whose enrollment names A's approver persona, so only the exercise scope refuses; B's controller cannot point B's settings at A's personas. Story 12's routes join as they merge. The realtime-frame half is F20's.)*
-- [~] **Authorization matrix.** Given roles (citizen, media, PIO with/without org grant, approver, controller, evaluator), then each route allows only the intended callers; no participant can retract, `correct`, `silent_rewrite`, read another org's drafts, or reach the staff routes. *(Backend met for the routes on main, 12/24, 12 callers including a routed approver (story 06). The approver is a participant playing the persona the approval settings route to; every other participant gets an empty inbox and the bare 404 for an approval, staff sessions get 403, and the settings and staff audit are staff-only. "Media" is a participant playing a reporter, since Pulse has no media enrollment role.)*
+- [~] **Authorization matrix.** Given roles (citizen, media, PIO with/without org grant, approver, controller, evaluator), then each route allows only the intended callers; no participant can retract, `correct`, `silent_rewrite`, read another org's drafts, or reach the staff routes. *(Backend met for the routes on main, 12/24, 12 callers including a routed approver (story 06). The approver is a participant playing the persona the approval settings route to; every other participant gets an empty inbox (asserted by content: no pending, `isApprover` false) and the bare 404 for an approval, staff sessions get 403, and the settings and staff audit are staff-only. "Media" is a participant playing a reporter, since Pulse has no media enrollment role.)*
 - [~] **Leak test (XC-002).** Given serialized participant and author JSON for every state, then none contains `origin`, `actingHumanId`, `injectId`, `featuredRank`, `background`, wall-clock fields, `crossPost`/`approval` internals (beyond the author's return note), or absolute URLs. *(Backend met for the routes on main, 12/23: participant and author JSON for draft, scheduled, published (with a PDF and an image), revised (with an image) and retracted, each read status-checked. The scan reads real `ContentMediaDto` objects, so a staff field on media is caught, and also forbids the tenant and identity keys `organizationId`, `tenantId`, `personId`, `staffUserId`, `enrollmentId` and `principalId`; no press DTO carries one. Story 06's approval JSON is scanned too (12/24): the approver's inbox, detail and approve and return results, and the author's pending and returned views, approval audit and notices.)*
 - [~] **Hostile attachments and paste (NFR-004).** Given the story-02 corpus and a paste corpus (Word HTML with scripts, handlers, `javascript:`, data URIs, CSS expressions), then hostile uploads are rejected, bodies are sanitized, and in a browser test a stored payload never executes in another session and an attachment link always downloads (`Content-Disposition: attachment`) and never renders or navigates the page. *(Server half met, 12/23: corpus through the press upload route; the paste corpus in the body AND hostile headline, dateline, contact and image alt text on create, autosave and revise, plus a hostile revision note; the stored row (body, headline, payload, dek, media alt) and every surface (author view, release page, wire, newsroom, link card, author list, and story 11's revisions read of the replaced version) carry no executable markup; download headers. The browser half is the e2e's. Defect D-15-1 (a citizen could not download a published release's PDF) was fixed by #1032; its test now runs and passes, in-memory and on SQL.)*
 - [ ] **Accessibility sweep (NFR-001, PDF-12 #680).** Given composer (all states: empty, attachment added, embargoed, pending, returned), wire, newsroom, release page, tombstone, approval inbox/review, then axe finds no serious violations; keyboard-only walkthrough of type/paste → headline → embargo → confirm passes; live-region announcements asserted; severity/state chips are icon + text.
@@ -38,6 +38,7 @@ This story is the tests. Backend safety suites (12/23), all under `src/Pulse.Web
 - `PressRouteRegistryGuardTests.NoPressRoute_TakesAnExerciseId_InItsPathQueryOrBody` (AC-1)
 - `PressRouteRegistryGuardTests.NoParticipantPressRoute_RetractsCorrectsOrSilentlyRewrites` (AC-2)
 - `PressIsolationConformanceTests.EveryRegisteredRoute_FromAnotherExercise_IsTheBare404ForIds_AndNamesNothingOfThisExercise` (AC-1)
+- `PressIsolationConformanceTests.TheApproverInbox_RoutedByRole_ListsNoOtherExercisesApprovals` (AC-1, story 06 inbox scope)
 - `PressIsolationConformanceTests.AnExerciseIdInTheQueryOrBody_IsIgnored_TheScopeIsTheSessions` (AC-1)
 - `PressIsolationConformanceTests.APressDisabledExercise_AnswersEveryParticipantRoute_WithTheSame404_AsAnUnknownId` (AC-1)
 - `PressAuthorizationConformanceTests.EveryRegisteredRoute_AnswersEveryCaller_AsItsAudienceAllows` (AC-2)
@@ -117,8 +118,11 @@ PUTs settings with the exercise switch OFF and one required override for that or
 `PressCaller.Approver`. The main org still publishes directly, so the other targets are unchanged. `FreshFor` makes a
 fresh held release per probe, since approve and return mutate it, and re-reads the settings version before each PUT.
 `AssertLiveAsync` now covers the approval detail (as the routed approver) and both audits, so a 404 elsewhere is the
-door. The matrix expects a real 2xx (`Expect.Ok`) from the allowed caller on every route with a `Needs`, and the
-`Unchecked` expectation is gone: the approver column is asserted for every caller.
+door. The matrix expects a real 2xx (`Expect.Ok`) from the allowed caller on every route with a `Needs` and on the staff
+reads (the settings GET), and the `Unchecked` expectation is gone: the approver column is asserted for every caller. The
+inbox is checked by content, not status (review W-1): the routed approver's inbox lists the probe's freshly held release,
+and the inbox of every other participant (citizen, journalist, both PIOs, the other org's PIO) has an empty `pending`
+and `isApprover: false`. An unknown-id probe also sends an unknown `approvalId` (S-1).
 
 **Approval and isolation.** Pass one probes every approval route from B and checks that A's approval is still open in A
 afterwards. B's approver is not routed to A's approval, though, so pass one alone cannot tell the exercise scope from the
@@ -127,8 +131,19 @@ approver persona (`ForeignApproverClientAsync`): A's routing qualifies it, and o
 controller PUTting settings that name A's org, or A's approver as a route, gets the unknown-persona 400 and echoes
 nothing of A.
 
+The inbox needs its own proof (review CR-001), because its filter is a query over every open request, not an id lookup.
+The grant-all pass probes every approver listing as that hostile approver of B. It must answer 200 and name none of A's
+pending release, approval id, approval org or "Exercise A". A positive control comes first: a hostile approver of A sees
+A's held release. `TheApproverInbox_RoutedByRole_ListsNoOtherExercisesApprovals` needs no hostile row. Exercise A routes
+by role (`participant`, then `pio`), so B's enrolled participant, or B's PIO, qualifies by routing alone, and B's inbox must
+still name nothing of A. A's caller of the same role sees the release first. It has a SQL twin.
+
 **Approval leak scan.** The approver reviews the approval, so its inbox, detail and decision JSON may carry `approval`,
-`version` and the payload's `crossPost`. It is scanned for the staff keys, wall clocks and absolute URLs. The author's
+`version` and the payload's `crossPost`. It is scanned for the staff keys, the approval trail's provenance keys
+(`requestedByHumanId`, `actorKind`, `wallClock`, `requestedWallClock`, `routing`, `fingerprint`, `snapshotJson`,
+`intentJson`; the author scan gets them too), wall clocks and absolute URLs (review W-2). Every scanned JSON, whether
+participant, author or approval, must also carry none of the world's acting-human ids as a value under any key
+(`HumanIdLeaks`). The world records every human it seeds or issues a session for. The author's
 pending and returned views and approval audit get the author rules, plus `timing.crossPost`: an approval-request row
 carries the timing the author asked for (`PressApprovalTimingDto`), so it is the author's own request read back. The
 staff audit is staff-world by design (it carries `actingHumanId` and the wall clock for the controller) and is not
@@ -153,6 +168,16 @@ handler is beyond reflection; that is the guard's stated limit.
   "names an outlet outside its exercise", not the bare 404). Pass one stays green, which is why the hostile approver
   exists.
 - The settings org-persona lookup unfiltered: isolation fails, because B's PUT naming A's org answers 200.
+
+Review folds (12/24). These three survived `0884df69`; each now fails a suite and was reverted:
+
+- M1, the inbox routing filter (`identity.Qualifies`) removed: the matrix fails, because unrouted participants get
+  non-empty inboxes with `isApprover: true`.
+- M3, `requestedByHumanId` added to `PressApprovalSummaryDto`: the leak scan fails twice over, on the provenance key
+  and on the author's human id as a value, in the approver inbox and the approver detail.
+- M6, `IgnoreQueryFilters` on the inbox's request query, its latest-row subquery and the drafts lookup: both the
+  role-routed inbox test and the grant-all pass fail, because B's inbox names A's release, its approval id and
+  "Exercise A".
 
 **Mutation checks (Gate-3, 12/23).** The revisions read moved off the channel-gated group (session filter kept): the
 press-disabled pass fails with "press off answered 200 {number:1,…}". A positional `[AsParameters]` record binding

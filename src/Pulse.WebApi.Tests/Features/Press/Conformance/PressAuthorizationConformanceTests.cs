@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Pulse.WebApi.Features.Channels.Contracts;
@@ -79,16 +80,24 @@ public sealed class PressAuthorizationConformanceTests
                 using var response = await SendAsync(client, route, probe);
                 var body = await response.Content.ReadAsStringAsync();
                 var expected = ExpectFor(route, caller);
-                if (expected == Expect.Allowed && route.Needs != PressRouteNeeds.None)
+                if (expected == Expect.Allowed
+                    && (route.Needs != PressRouteNeeds.None
+                        || (route.Method == "GET" && route.Audience is PressRouteAudience.StaffAny or PressRouteAudience.StaffController)))
                 {
-                    // The target was prepared for this route (a revision, an open approval, the current settings version), so
-                    // the allowed caller's answer must be a real success, not merely "not refused".
+                    // The target was prepared for this route (a revision, an open approval, the current settings version), or
+                    // the route is a staff read of the exercise (S-2: the settings GET), so the allowed caller's answer must be
+                    // a real success, not merely "not refused".
                     expected = Expect.Ok;
                 }
 
                 if (!Matches(expected, response, body))
                 {
                     failures.Add($"{route.Key} as {caller}: expected {expected}, got {(int)response.StatusCode} '{Trim(body)}'");
+                }
+
+                if (route.Audience == PressRouteAudience.Approver && route.Target == PressRouteTarget.Listing && response.IsSuccessStatusCode)
+                {
+                    failures.AddRange(InboxFailures(route, caller, probe, body));
                 }
 
                 if (caller == PressCaller.OtherOrgPio && route.Audience == PressRouteAudience.Author && response.IsSuccessStatusCode)
@@ -235,6 +244,29 @@ public sealed class PressAuthorizationConformanceTests
         yield return ("POST", $"/api/content-items/{id}/revise", new { kind = ChannelVocabulary.RevisionSilentRewrite, version, fields = new { headline = "Rewritten" } });
         yield return ("PUT", $"/api/content-items/{id}", new { headline = "Edited", version });
         yield return ("DELETE", $"/api/content-items/{id}", null);
+    }
+
+    /// <summary>
+    /// W-1: what a 200 inbox must hold. The routed approver's inbox lists the probe's freshly held release; every other
+    /// participant's is EMPTY with <c>isApprover</c> false (they qualify for no route), so a 200 alone proves nothing.
+    /// </summary>
+    private static IEnumerable<string> InboxFailures(PressRoute route, PressCaller caller, PressProbe probe, string body)
+    {
+        using var json = JsonDocument.Parse(body);
+        var pending = json.RootElement.GetProperty("pending").EnumerateArray()
+            .Select(p => p.GetProperty("releaseId").GetString()).ToList();
+        var isApprover = json.RootElement.GetProperty("isApprover").GetBoolean();
+        if (caller == PressCaller.Approver)
+        {
+            if (!pending.Contains(probe.ReleaseId) || !isApprover)
+            {
+                yield return $"{route.Key} as {caller}: the routed approver's inbox lacks the held release {probe.ReleaseId} (isApprover {isApprover}): '{Trim(body)}'";
+            }
+        }
+        else if (pending.Count > 0 || isApprover)
+        {
+            yield return $"{route.Key} as {caller}: a participant no route names got {pending.Count} pending (isApprover {isApprover}): '{Trim(body)}'";
+        }
     }
 
     private static Expect ExpectFor(PressRoute route, PressCaller caller)

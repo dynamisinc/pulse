@@ -49,6 +49,16 @@ internal static class PressConformanceAssertions
         "approval", "approver", "approverId", "approverHumanId", "approvedBy", "decidedBy", "routing", "approvalSettings",
     };
 
+    /// <summary>
+    /// The approval trail's provenance columns (story 06, <c>PressReleaseEvent</c>): no approver or author approval JSON may
+    /// carry one — who requested by human id, the actor kind, the wall clocks, the routing, the content fingerprint and the
+    /// stored snapshot / intent JSON. Only the staff audit carries the staff-world ones.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ApprovalProvenanceKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "requestedByHumanId", "actorKind", "wallClock", "requestedWallClock", "routing", "fingerprint", "snapshotJson", "intentJson",
+    };
+
     /// <summary>The <c>ContentMediaDto.kind</c> values whose signed <c>url</c>/<c>posterUrl</c> may be absolute.</summary>
     private static readonly IReadOnlySet<string> MediaKinds = new HashSet<string>(StringComparer.Ordinal) { "image", "video", "document" };
 
@@ -126,6 +136,52 @@ internal static class PressConformanceAssertions
         using var document = JsonDocument.Parse(json);
         Walk(document.RootElement, "$", parentIsMedia: false, keys, allowed, violations);
         return violations;
+    }
+
+    /// <summary>
+    /// The value-based half of the scan (W-2): every JSON string that EQUALS one of <paramref name="humanIds"/> (an acting
+    /// human id seeded or issued in the world), as <c>"$.path: human id"</c> lines — whatever key carries it.
+    /// </summary>
+    /// <param name="json">The serialized response.</param>
+    /// <param name="humanIds">The world's acting-human ids.</param>
+    /// <returns>The violations (empty when clean).</returns>
+    public static IReadOnlyList<string> HumanIdLeaks(string json, IEnumerable<string> humanIds)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        var ids = new HashSet<string>(humanIds, StringComparer.Ordinal);
+        var violations = new List<string>();
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            using var document = JsonDocument.Parse(json);
+            WalkValues(document.RootElement, "$", ids, violations);
+        }
+
+        return violations;
+    }
+
+    private static void WalkValues(JsonElement element, string path, HashSet<string> ids, List<string> violations)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    WalkValues(property.Value, $"{path}.{property.Name}", ids, violations);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                var index = 0;
+                foreach (var item in element.EnumerateArray())
+                {
+                    WalkValues(item, $"{path}[{index++}]", ids, violations);
+                }
+
+                break;
+            case JsonValueKind.String when ids.Contains(element.GetString()!):
+                violations.Add($"{path}: acting human id '{element.GetString()}'");
+                break;
+        }
     }
 
     private static void Walk(

@@ -205,7 +205,7 @@ internal static class PressRouteRegistry
         // the settings GET admits a controller, planner or evaluator, the PUT a controller only, and the staff audit any
         // assigned staff role (PressStaffFilter, no channel gate). Approver / audit targets are releases PENDING APPROVAL
         // and the approver caller is a routed approver (PressProbeTargets: PendingApproval, PressCaller.Approver). ----
-        new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing),
+        new("GET", "/api/press/approvals", PressRouteAudience.Approver, PressRouteTarget.Listing, Needs: PressRouteNeeds.PendingApproval),
         new("GET", "/api/press/approvals/{releaseId:guid}", PressRouteAudience.Approver, PressRouteTarget.Release, Needs: PressRouteNeeds.PendingApproval),
         new("POST", "/api/press/approvals/{releaseId:guid}/approve", PressRouteAudience.Approver, PressRouteTarget.Release, p => Approve(p), PressRouteNeeds.PendingApproval),
         new("POST", "/api/press/approvals/{releaseId:guid}/return", PressRouteAudience.Approver, PressRouteTarget.Release, p => Return(p), PressRouteNeeds.PendingApproval),

@@ -35,8 +35,10 @@ using static Pulse.WebApi.Tests.Features.Press.Conformance.PressConformanceAsser
 /// <para>
 /// <b>Approval JSON</b> (story 06): the routed approver's inbox, detail and decision results, and the author's view of a
 /// release pending approval and returned, its approval audit and its notices. The approver reviews the approval, so its JSON
-/// may carry <c>approval</c>, <c>version</c> and the payload's <c>crossPost</c>; it is scanned for the staff keys, wall
-/// clocks and absolute URLs. The author's audit and views get the author rules, plus <c>timing.crossPost</c> (the author's
+/// may carry <c>approval</c>, <c>version</c> and the payload's <c>crossPost</c>; it is scanned for the staff keys, the
+/// approval trail's provenance keys (<see cref="PressConformanceAssertions.ApprovalProvenanceKeys"/>), wall clocks and
+/// absolute URLs. Every scanned JSON (participant, author and approval) also must not carry any of the world's acting-human
+/// ids as a VALUE, under any key (<see cref="PressConformanceAssertions.HumanIdLeaks"/>). The author's audit and views get the author rules, plus <c>timing.crossPost</c> (the author's
 /// own requested timing on an approval-request row). The STAFF audit
 /// (<c>/api/press/staff/releases/{id}/audit</c>) is staff-world by design (it carries <c>actingHumanId</c> and the wall
 /// clock for the controller) and is not scanned here; the authorization matrix proves only staff reach it.
@@ -242,9 +244,13 @@ public sealed class PressLeakConformanceTests
         // ---- The scan. ----
         var participantKeys = StaffKeys.Concat(ParticipantOnlyForbiddenKeys).ToList();
         var authorKeys = StaffKeys.Concat(ApprovalInternalKeys).Append("crossPost").ToList();
+        var approverKeys = StaffKeys.Concat(ApprovalProvenanceKeys).ToList();
+        var humanIds = world.HumanIds;
+        humanIds.Should().Contain([world.AuthorHumanId, world.ApproverHumanId], "the value scan knows the author and the approver");
         var violations = participantJson.SelectMany(p => Leaks(p.Json, participantKeys).Select(v => $"participant {p.What}: {v}"))
-            .Concat(authorJson.SelectMany(a => Leaks(a.Json, authorKeys, AuthorCrossPost, AuthorAuditTimingCrossPost).Select(v => $"author {a.What}: {v}")))
-            .Concat(approverJson.SelectMany(a => Leaks(a.Json, StaffKeys).Select(v => $"approval {a.What}: {v}")))
+            .Concat(authorJson.SelectMany(a => Leaks(a.Json, authorKeys.Concat(ApprovalProvenanceKeys), AuthorCrossPost, AuthorAuditTimingCrossPost).Select(v => $"author {a.What}: {v}")))
+            .Concat(approverJson.SelectMany(a => Leaks(a.Json, approverKeys).Select(v => $"approval {a.What}: {v}")))
+            .Concat(participantJson.Concat(authorJson).Concat(approverJson).SelectMany(j => HumanIdLeaks(j.Json, humanIds).Select(v => $"{j.What}: {v}")))
             .ToList();
 
         violations.Should().BeEmpty("XC-002: no participant-world press JSON carries a staff field, a wall clock or an absolute URL");
@@ -282,6 +288,12 @@ public sealed class PressLeakConformanceTests
             v => v.Contains("forbidden key", StringComparison.Ordinal), "the author payload's own crossPost is frozen PC-2");
         Leaks("""{ "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10", "status": 409 }""", StaffKeys)
             .Should().BeEmpty("a ProblemDetails type URI is the RFC's, not content");
+
+        // W-2: the approval provenance keys, and an acting human id as a value under ANY key.
+        const string approval = """{ "pending": [{ "requestedByHumanId": "h-1", "requestedBy": { "displayName": "Jordan Alvarez" }, "note": "human-pio-7" }] }""";
+        Leaks(approval, ApprovalProvenanceKeys).Should().ContainSingle(v => v.StartsWith("$.pending[0].requestedByHumanId", StringComparison.Ordinal));
+        HumanIdLeaks(approval, ["human-pio-7", "h-1"]).Should().HaveCount(2, "both values are acting human ids, whatever their key");
+        HumanIdLeaks(approval, ["Jordan"]).Should().BeEmpty("only an exact value match is a human id, never a substring of a name");
     }
 
     private static async Task<ReleaseAuthorDto> CreateAsync(

@@ -128,7 +128,10 @@ internal sealed record PressProbeTargets(
         };
     }
 
-    /// <summary>The same probe for an id (or slug) that never existed — the 404 a refusal must be identical to.</summary>
+    /// <summary>
+    /// The same probe for an id (or slug) that never existed — the 404 a refusal must be identical to. An approval probe's
+    /// <c>approvalId</c> is unknown too, so the body names nothing that exists.
+    /// </summary>
     /// <param name="route">The route.</param>
     /// <param name="orgPersonaId">The org the probe names.</param>
     /// <returns>The probe.</returns>
@@ -137,7 +140,12 @@ internal sealed record PressProbeTargets(
         var known = For(route);
         return route.IsBySlug
             ? known with { ReleaseId = Guid.NewGuid().ToString(), OrgPersonaId = orgPersonaId, ContentSlug = "no-such-release" }
-            : known with { ReleaseId = Guid.NewGuid().ToString(), OrgPersonaId = orgPersonaId };
+            : known with
+            {
+                ReleaseId = Guid.NewGuid().ToString(),
+                OrgPersonaId = orgPersonaId,
+                ApprovalId = known.ApprovalId is null ? null : Guid.NewGuid().ToString(),
+            };
     }
 
     /// <summary>
