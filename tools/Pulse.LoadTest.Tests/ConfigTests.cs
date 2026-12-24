@@ -95,7 +95,7 @@ public class ConfigTests
         var config = Valid("--config", Path.Combine(folder.FullName, "tools", "Pulse.LoadTest", "loadtest.60-users.json"));
         config.Validate().Should().BeEmpty();
         config.Steps.Should().Equal(60, 60);
-        config.StepMinutes.Should().Be(15);
+        config.StepMinutes.Should().Be(30);
         config.JoinsPerMinute.Should().Be(60);
         config.EngineOn.Should().BeTrue();
         config.Burst.PostsPerMinute.Should().Be(120);

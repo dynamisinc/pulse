@@ -213,7 +213,7 @@ function Invoke-LoadTestMetrics {
         }
         catch {
             $failed++
-            Write-Host "  [WARN] $($item.Resource) $($item.Metric): $((($_.Exception.Message) -replace '[\r\n]+', ' ').Substring(0, [Math]::Min(200, $_.Exception.Message.Length)))" -ForegroundColor Yellow
+            Write-Host "  [WARN] $($item.Resource) $($item.Metric): $(($_.Exception.Message -replace '[\r\n]+', ' ') -replace '^(.{200}).*$', '$1')" -ForegroundColor Yellow
         }
     }
 
@@ -231,7 +231,7 @@ function Invoke-LoadTestMetrics {
     }
     catch {
         $failed++
-        Write-Host "  [WARN] $AppInsights pulse.*: $((($_.Exception.Message) -replace '[\r\n]+', ' ').Substring(0, [Math]::Min(200, $_.Exception.Message.Length)))" -ForegroundColor Yellow
+        Write-Host "  [WARN] $AppInsights pulse.*: $(($_.Exception.Message -replace '[\r\n]+', ' ') -replace '^(.{200}).*$', '$1')" -ForegroundColor Yellow
     }
 
     $folder = Split-Path -Parent $path

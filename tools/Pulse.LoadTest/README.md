@@ -9,7 +9,8 @@ harness-paced controller-as-persona writes, and writes CSV + JSON results for
 |---|---|
 | `scripts/uat/New-LoadTestExercise.ps1` | Creates the exercise on its own host name, already live, with a controller and a planner, turns the watermark on, starts the clock, imports N participants and 20 NPC authors, loads a 200-post noise pool and three 20-post burst items, and writes the join URLs to a git-ignored file. `-SeedEngine` also registers the AI engine |
 | `tools/Pulse.LoadTest` (this) | Joins at 25/min by default, then runs 20, 40 and 100 users for 10 minutes each. Each step runs noise High, the burst item and 120 posts/min for 2 minutes. It measures the run and applies the stop rules |
-| `scripts/uat/Get-LoadTestMetrics.ps1` | Azure Monitor metrics for the run window, as CSV: App Service CPU, memory, HTTP 5xx and connections, plus SQL CPU, workers and data IO |
+| `scripts/uat/Get-LoadTestMetrics.ps1` | Azure Monitor metrics for the run window, as CSV: App Service CPU, memory, HTTP 5xx and connections, plus SQL CPU, workers and data IO. Also the app's own `pulse.*` metrics (SQL connection pool, thread pool) |
+| `scripts/uat/Test-LoadTestResult.ps1` | Judges a run against the limits in [`LOAD-TEST-60-PLAN.md`](../../docs/demo/LOAD-TEST-60-PLAN.md): pass, fail, or invalid when the load was not fully applied |
 | `scripts/uat/Remove-LoadTestExercise.ps1` | Turns noise off, sets the tier to `engine`, moves the lifecycle to completed (controller) then archived (planner), and deletes the join-URL file |
 
 ## Before the run: the load-test exercise needs its own host name
