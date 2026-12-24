@@ -12,6 +12,7 @@ import { portalTokens } from '../../skin'
 import {
   BOARD_DESIGN_HEIGHT, chipReservePx, computeBoardScale, useBoardScale,
 } from './boardScale'
+import { headlineSize } from './headlineSize'
 import { KIOSK_CONTRAST, KIOSK_PALETTE, kioskAccent, kioskVars } from './kioskTokens'
 
 const SOURCES = import.meta.glob(['./**/*.{ts,tsx}', '!./**/*.test.{ts,tsx}', '!./testUtils.tsx'], {
@@ -88,6 +89,29 @@ describe('legible from the back of the room (1920x1080)', () => {
     // 4.5:1 is enough for the portal page, not for the wall.
     expect(kioskAccent('#767676')).toBe(portalTokens.palette.accent)
     expect(kioskVars('#767676')['--pulse-skin-accent']).toBe(portalTokens.palette.accent)
+  })
+})
+
+describe('long weather headlines (CR-002)', () => {
+  it.each([[41, 56], [100, 44], [150, 36], [200, 36]])('%i characters draw at %i px', (length, size) => {
+    expect(headlineSize(length)).toBe(size)
+  })
+
+  it('applies each step, and drops only the count line at the smallest', () => {
+    for (const size of [44, 36]) {
+      const step = `headline-size='${size}'\\][^{]*headline'\\]\\)\\s*\\{\\s*font-size: ${size}px`
+      expect(CSS).toMatch(new RegExp(step))
+    }
+    const count = /headline-size='36'\] \[data-testid='weather-widget-alert-count'\]/.source
+    const dropped = new RegExp(`${count}\\s*\\{\\s*display: none`)
+    expect(CSS).toMatch(dropped)
+    expect(CSS).not.toMatch(/weather-widget-headline[^{}]*\{[^}]*display: none/)
+  })
+
+  it('pins white text on the darkened chips', () => {
+    const chips = CSS.match(/data-product-type='(?:watch|advisory)'\]\s*\{[^}]*\}/g) ?? []
+    expect(chips).toHaveLength(2)
+    for (const chip of chips) expect(chip).toContain('color: #ffffff !important')
   })
 })
 

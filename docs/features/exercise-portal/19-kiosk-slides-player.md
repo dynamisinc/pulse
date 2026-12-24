@@ -22,9 +22,13 @@ changes what the room sees by publishing or pinning content (F17/22), exactly as
 ## As built (In Review)
 `features/portal/kiosk/board/` (`KioskPortalBoard`, see its README). Tests: `KioskPortalBoard.test.tsx` and `board.static.test.ts`.
 - **Verified at integration (needs story 18's gate and frame):** the board on `/portal?display=1`; the frame's large dateline; the board and chip together in the real frame; that nothing above the board keeps a tab stop. The portal channel focuses its `h1` on arrival (the board draws no ring for it).
-- **Resync fail-closed:** the board drops a block whenever its hook is `error`. The "failed post-resync read becomes `error`" half is the hooks' own (PR #1009, on `main`, not in this branch's base).
+- **Fail closed:** news, press and weather drop on a retraction, or when the read after a stream gap fails (PR #1009). The Pulse blocks have no stream on a kiosk: they drop when the 30 s re-read fails, or has not succeeded for 60 s, and return with the next good read.
+- **Takedown window (PO decision pending):** a taken-down Pulse post or trending tag can stay on a kiosk for up to 30 s, until the next re-read. No `PostRemoved` subscription was added.
+- **Follow-up, not in this story:** the participant Social feed on a mount with no stream has the same gap (a failed re-read keeps the old posts); only the portal and kiosk excerpt and trending blocks fail closed here.
+- **Weather headline:** verbatim and unclipped up to the 200-character limit: 56 / 44 / 36 px by length; past 130 characters the column widens and the "alerts in effect or pending" line is dropped.
+- **Two counts:** the header reads "N alerts above" (the alert bar's set); the weather tile's "N alerts in effect or pending" counts weather products.
 - **Composition:** lead plus three, weather column, then trending (4 tags), the newest Pulse post and the newest press release. The alert count is omitted at zero, because an unread alert set also reads as zero.
-- **Fit:** composed at 1920x1080 and zoomed to the space below the alert bar and dateline and above the chip corner. Checked in Chromium at 1280x720, 1920x1080 and 3840x2160 with a temporary harness: nothing clipped or scrolling. News and press headlines clamp; the weather headline never does.
+- **Fit:** composed at 1920x1080 and zoomed to the space below the alert bar and dateline and above the chip corner. Checked in Chromium at 1280x720, 1920x1080 and 3840x2160 with a temporary harness, including 200-character warning headlines (mixed case and all caps): nothing clipped or scrolling. News and press headlines clamp; the weather headline never does.
 - **Contrast:** fixed kiosk colours at 7:1; the watch and advisory chip hues are darkened on this board only.
 - **Pulse on a kiosk:** the shell's kiosk variant opens no social arrival stream, so new posts and takedowns arrive by the existing 30 s re-read.
 

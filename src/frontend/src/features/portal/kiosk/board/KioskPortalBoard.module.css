@@ -264,13 +264,35 @@
   line-height: 1.1;
 }
 
+/* Verbatim and never clipped: longer headlines step down (`headlineSize.ts`). */
+.weather[data-headline-size='44'] [data-testid='weather-widget-tile']
+  p:has([data-testid='weather-widget-headline']) {
+  font-size: 44px;
+}
+
+.weather[data-headline-size='36'] [data-testid='weather-widget-tile']
+  p:has([data-testid='weather-widget-headline']) {
+  font-size: 36px;
+}
+
+/* The longest also get a wider column, and give up the count line, never the headline. */
+.weather[data-headline-size='36'] {
+  flex-basis: 600px;
+}
+
+.weather[data-headline-size='36'] [data-testid='weather-widget-alert-count'] {
+  display: none;
+}
+
 /* Severity hues darkened to 7:1 under white; the icon and word carry the severity. */
 .weather [data-testid='weather-severity-chip'][data-product-type='watch'] {
   background: #1f4a36 !important;
+  color: #ffffff !important;
 }
 
 .weather [data-testid='weather-severity-chip'][data-product-type='advisory'] {
   background: #5c3200 !important;
+  color: #ffffff !important;
 }
 
 .srOnly {

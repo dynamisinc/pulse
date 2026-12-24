@@ -16,7 +16,10 @@
  * WHAT SHOWS. A block is mounted only when its module is in `portal.modules`
  * and its source channel is on (F08), and drawn only when its hook has content.
  * `loading`, `empty` and `error` draw NOTHING, so a failed read drops out and
- * the rest reflows: no error chrome on the TV, and nothing possibly retracted.
+ * the rest reflows: no error chrome on the TV. A retracted story, release or
+ * weather product leaves with its frame, or the block drops if the read after a stream
+ * gap fails. The Pulse blocks have no stream here: a takedown arrives with the 30 s
+ * re-read (up to 30 s later), and if that read fails or hangs they drop out.
  *
  * The frame draws the scenario dateline and asks the shell for the kiosk
  * variant (which draws the EXERCISE chip and, being no affordance variant,
@@ -40,12 +43,13 @@ import { PORTAL_MODULE_CHANNELS, type PortalDto, type PortalModuleId } from '../
 import { PORTAL_FALLBACK_NAME } from '../../masthead'
 import { usePressLatest } from '../../modules/pressLatest/usePressLatest'
 import { useSocialExcerpt } from '../../modules/socialStream/useSocialExcerpt'
+import { useTrendingExcerpt } from '../../modules/socialStream/useTrendingExcerpt'
 import { storyStill } from '../../modules/topStories/storyStill'
 import { useTopStories } from '../../modules/topStories/useTopStories'
 import { PortalSkinScope } from '../../skin'
 import { useBoardScale } from './boardScale'
+import { useHeadlineSize } from './headlineSize'
 import { kioskVars } from './kioskTokens'
-import { useBoardTrending } from './useBoardTrending'
 import styles from './KioskPortalBoard.module.css'
 
 export interface KioskPortalBoardProps {
@@ -54,6 +58,7 @@ export interface KioskPortalBoardProps {
 
 /** The lead plus three. */
 const BOARD_STORY_COUNT = 4
+const BOARD_TRENDING_SIZE = 4
 
 const authored = (text: string | null): text is string => text !== null && text.trim() !== ''
 
@@ -116,10 +121,12 @@ function AlertCount() {
   const count = useActiveAlerts().length
   // Nothing at zero: an unread alert set also reads as zero, and "none" would be a claim.
   if (count === 0) return null
+  // "Above" points at the bar, which this counts; the weather tile's own "alerts in
+  // effect or pending" counts weather products, a different set.
   return (
     <p className={styles.alertCount} data-testid="board-alert-count">
       <FontAwesomeIcon icon={faTriangleExclamation} aria-hidden="true" />
-      <span>{`${count} active ${count === 1 ? 'alert' : 'alerts'}`}</span>
+      <span>{`${count} ${count === 1 ? 'alert' : 'alerts'} above`}</span>
     </p>
   )
 }
@@ -127,10 +134,14 @@ function AlertCount() {
 /** The weather desk's own tile: verbatim headline, fail closed (D4-010). */
 function WeatherBlock() {
   const [status, setStatus] = useState<UseWeatherSummaryResult['status']>('loading')
+  const ref = useRef<HTMLElement>(null)
+  const size = useHeadlineSize(ref)
   return (
     // The tile stays mounted while hidden: it does the read and reports the status.
     <section
+      ref={ref}
       className={styles.weather}
+      data-headline-size={size}
       aria-labelledby="board-weather-heading"
       hidden={status !== 'ready'}
       data-testid="board-weather"
@@ -156,7 +167,7 @@ function StripSection({ id, title, className, children }: {
 }
 
 function TrendingBlock() {
-  const { slots, status } = useBoardTrending()
+  const { slots, status } = useTrendingExcerpt(BOARD_TRENDING_SIZE)
   if (status !== 'ready') return null
   return (
     <StripSection id="board-trending" title="Trending" className={styles.trending}>

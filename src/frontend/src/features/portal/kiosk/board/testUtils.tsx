@@ -83,7 +83,7 @@ export const world = {
   news: [] as ChannelContentSummaryDto[] | 'error',
   press: [] as ChannelContentSummaryDto[] | 'error',
   weather: WEATHER_SUMMARY_FIXTURE as WeatherSummaryDto | 'error',
-  alerts: [] as AlertDto[],
+  alerts: [] as AlertDto[] | 'error',
   channels: ['portal', 'news', 'social', 'press', 'weather'],
   urls: [] as string[],
 }
@@ -111,7 +111,7 @@ export function serve(url: string): Promise<unknown> {
     return world.press === 'error' ? boom() : ok({ items: world.press, nextCursor: null })
   }
   if (url === '/weather/summary') return world.weather === 'error' ? boom() : ok(world.weather)
-  if (url === '/alerts') return ok({ alerts: world.alerts })
+  if (url === '/alerts') return world.alerts === 'error' ? boom() : ok({ alerts: world.alerts })
   if (url === '/channel-nav-config') {
     return ok({
       channels: world.channels.map(id => ({ id, label: id, icon: id, enabled: true })),

@@ -136,7 +136,7 @@ describe('one composition (AC1)', () => {
     expect(screen.getByTestId('board-post')).toHaveTextContent('Stay off Riverside Drive')
     expect(screen.getByTestId('board-release')).toHaveTextContent('Release 1')
     await waitFor(() =>
-      expect(screen.getByTestId('board-alert-count')).toHaveTextContent('2 active alerts'))
+      expect(screen.getByTestId('board-alert-count')).toHaveTextContent('2 alerts above'))
   })
 
   it.each([
@@ -186,7 +186,26 @@ describe('one composition (AC1)', () => {
     world.alerts = [alert('a1', 'Evacuate zone B')]
     emit('AlertsChanged', { alerts: world.alerts })
     await waitFor(() =>
-      expect(screen.getByTestId('board-alert-count')).toHaveTextContent('1 active alert'))
+      expect(screen.getByTestId('board-alert-count')).toHaveTextContent('1 alert above'))
+  })
+})
+
+describe('the alert count is the alert bar\'s set (S-4)', () => {
+  it('keeps the same count as the bar through a failed refetch', async () => {
+    world.alerts = [alert('a1', 'Evacuate zone B'), alert('a2', 'Shelter open')]
+    renderBoard()
+    await ready()
+    const count = () => screen.getByTestId('board-alert-count').textContent
+    await waitFor(() => expect(count()).toBe('2 alerts above'))
+    const reads = () => world.urls.filter(url => url === '/alerts').length
+    const before = reads()
+    world.alerts = 'error'
+    // A malformed frame makes the bar read the set again, and that read fails.
+    emit('AlertsChanged', { nonsense: true })
+    await waitFor(() => expect(reads()).toBeGreaterThan(before))
+    await act(async () => {})
+    expect(count()).toBe('2 alerts above')
+    expect(screen.getByTestId('pulse-alert-bar')).not.toHaveAttribute('data-alert-severity', 'none')
   })
 })
 
@@ -264,6 +283,91 @@ describe('live updates and retractions (AC2)', () => {
     await ready()
     expect(pauseStore.isPaused('ex-board')).toBe(false)
   })
+})
+
+describe('takedowns on a kiosk, which has no stream (CR-001, W-1)', () => {
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const tags = () => screen.getByTestId('board-trending')
+
+  it('drops a post the next re-read no longer lists, and its tag', async () => {
+    fakeTimers()
+    renderBoard()
+    await advance(1000)
+    expect(screen.getByTestId('board-post')).toHaveTextContent('Stay off Riverside Drive')
+    expect(tags()).toHaveTextContent('#Flood')
+    fakes.resolveFeed.mockResolvedValue([post('p1', 1, 'Boil water notice lifted #Water')])
+    await advance(35_000)
+    expect(screen.queryByText(/Stay off Riverside Drive/)).toBeNull()
+    expect(screen.getByTestId('board-post')).toHaveTextContent('Boil water notice lifted')
+    expect(tags()).not.toHaveTextContent('#Flood')
+  })
+
+  it.each([
+    ['fails', () => fakes.resolveFeed.mockRejectedValue(new Error('offline')), 35_000],
+    ['hangs', () => fakes.resolveFeed.mockImplementation(() => new Promise(() => {})), 65_000],
+  ])('drops both Pulse blocks when the re-read %s, and brings them back', async (_how, broke, wait) => {
+    fakeTimers()
+    renderBoard()
+    await advance(1000)
+    expect(screen.getByTestId('board-pulse')).toBeInTheDocument()
+    expect(tags()).toBeInTheDocument()
+    broke()
+    await advance(wait)
+    expect(screen.queryByTestId('board-pulse')).toBeNull()
+    expect(screen.queryByTestId('board-trending')).toBeNull()
+    expect(screen.getByTestId('board-lead')).toBeInTheDocument()
+    fakes.resolveFeed.mockResolvedValue([post('p1', 1, 'Boil water notice lifted #Water')])
+    await advance(75_000)
+    expect(screen.getByTestId('board-post')).toHaveTextContent('Boil water notice lifted')
+    expect(tags()).toHaveTextContent('#Water')
+  })
+})
+
+describe('after a stream gap (W-2)', () => {
+  it('drops the lead, release and weather when the read that follows fails', async () => {
+    renderBoard()
+    await ready()
+    // Past the refetch throttle's window.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 2500)) })
+    world.news = 'error'
+    world.press = 'error'
+    world.weather = 'error'
+    act(() => hub().transition(HubConnectionState.Reconnecting))
+    act(() => hub().transition(HubConnectionState.Connected))
+    const slow = { timeout: 15_000 }
+    await waitFor(() => expect(screen.queryByTestId('board-lead')).toBeNull(), slow)
+    await waitFor(() => expect(screen.queryByTestId('board-release')).toBeNull(), slow)
+    await waitFor(() => expect(screen.getByTestId('board-weather')).toHaveAttribute('hidden'), slow)
+  }, 60_000)
+})
+
+describe('the weather tile as the board styles it (W-3, CR-002)', () => {
+  it('has the DOM shape the board CSS selects', async () => {
+    renderBoard()
+    await ready()
+    const headline = screen.getByTestId('weather-widget-headline')
+    expect(headline.closest('p')).not.toBeNull()
+    expect(screen.getByTestId('weather-widget-tile')).toContainElement(headline.closest('p'))
+    expect(screen.getByTestId('weather-severity-chip')).toHaveAttribute('data-product-type', 'warning')
+    expect(screen.getByTestId('weather-widget-alert-count')).toBeInTheDocument()
+  })
+
+  it('steps the headline down by length, also when it is revised in place', async () => {
+    renderBoard()
+    await ready()
+    const weather = screen.getByTestId('board-weather')
+    expect(weather).toHaveAttribute('data-headline-size', '56')
+    const headline = 'W'.repeat(200)
+    world.weather = {
+      ...WEATHER_SUMMARY_PENDING_FIXTURE,
+      top: { productType: 'warning', state: 'pending', permalink: '/weather/x/y', headline },
+    }
+    emit('AlertsChanged', { alerts: [] })
+    await waitFor(() => expect(weather).toHaveAttribute('data-headline-size', '36'), { timeout: 6000 })
+    expect(screen.getByTestId('weather-widget-headline').textContent).toBe(headline)
+  }, 15_000)
 })
 
 describe('burst legibility (AC3)', () => {

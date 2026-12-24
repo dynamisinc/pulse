@@ -144,7 +144,7 @@ describe('useUnlistedPostIds: shared reads', () => {
     const view = mountTwo()
     await tick(30_000)
     expect(reads()).toBe(1)
-    expect(view.result.current.map(found => [...found])).toEqual([['b'], ['b']])
+    expect(view.result.current.map(found => [...found.ids])).toEqual([['b'], ['b']])
     await tick(30_000)
     expect(reads()).toBe(2)
   })
@@ -182,7 +182,7 @@ describe('useUnlistedPostIds: what it judges', () => {
     await tick(30_000)
     held = ['a', 'b', 'arrived-meanwhile']
     await act(async () => answer(listing('a')))
-    expect([...view.result.current]).toEqual(['b'])
+    expect([...view.result.current.ids]).toEqual(['b'])
   })
 
   it('marks nothing missing when the read fails', async () => {
@@ -190,15 +190,51 @@ describe('useUnlistedPostIds: what it judges', () => {
     const view = mount()
     await tick(30_000)
     expect(reads()).toBe(1)
-    expect(view.result.current.size).toBe(0)
+    expect(view.result.current.ids.size).toBe(0)
   })
 
   it('keeps what it found to its own exercise', async () => {
     const view = mount()
     await tick(30_000)
-    expect([...view.result.current]).toEqual(['b'])
+    expect([...view.result.current.ids]).toEqual(['b'])
     fakes.mount.exerciseId = 'ex-b'
     view.rerender()
-    expect(view.result.current.size).toBe(0)
+    expect(view.result.current.ids.size).toBe(0)
+  })
+})
+
+describe('useUnlistedPostIds: stale (story 19, CR-001)', () => {
+  const failing = () => fakes.resolveFeed.mockRejectedValue(new Error('offline'))
+
+  it('with no stream: stale after a failed check, fresh again after a good one', async () => {
+    fakes.mount.variant = 'kiosk'
+    const view = mount()
+    await tick(30_000)
+    expect(view.result.current.stale).toBe(false)
+    failing()
+    await tick(30_000)
+    expect(view.result.current.stale).toBe(true)
+    fakes.resolveFeed.mockResolvedValue(listing('a'))
+    await tick(30_000)
+    expect(view.result.current.stale).toBe(false)
+  })
+
+  it('with no stream: a hung read goes stale after two periods', async () => {
+    fakes.mount.variant = 'kiosk'
+    fakes.resolveFeed.mockImplementation(() => new Promise<Post[]>(() => {}))
+    const view = mount()
+    await tick(59_000)
+    expect(view.result.current.stale).toBe(false)
+    await tick(1_000)
+    expect(view.result.current.stale).toBe(true)
+  })
+
+  it('with a stream: never stale, even while the hub is down and reads fail', async () => {
+    failing()
+    const view = mount()
+    act(() => fakes.hub.emit('Disconnected'))
+    await tick(180_000)
+    expect(reads()).toBeGreaterThan(0)
+    expect(view.result.current.stale).toBe(false)
   })
 })

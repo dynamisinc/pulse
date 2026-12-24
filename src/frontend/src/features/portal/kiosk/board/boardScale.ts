@@ -48,6 +48,8 @@ export function useBoardScale(ref: RefObject<HTMLElement | null>): number {
     setScale(computeBoardScale(window.innerWidth, window.innerHeight, top))
   }, [ref])
 
+  // No dependency list on purpose: what sits above the board changes with renders this
+  // hook cannot name (alerts, blocks dropping). `setScale` bails when the value is equal.
   useLayoutEffect(() => {
     measure()
   })
