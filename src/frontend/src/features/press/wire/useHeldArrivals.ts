@@ -93,6 +93,9 @@ export function useHeldArrivals<T extends { readonly id: string }>(
   const atTop = useAtTop()
   const [known, setKnown] = useState<ReadonlySet<string> | null>(null)
   if (known === null && ready) setKnown(new Set(items.map(i => i.id)))
+  // Not ready again (rows withheld after a stream gap): drop the baseline, or the emptied `known`
+  // would hold every returning row back from a scrolled reader.
+  else if (known !== null && !ready) setKnown(null)
 
   const split = useMemo(() => splitHeld(items, known), [items, known])
   const shown = atTop ? items : split.shown

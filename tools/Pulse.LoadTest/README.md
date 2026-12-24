@@ -1,4 +1,4 @@
-# Pulse.LoadTest — Saturday runbook
+# Pulse.LoadTest — runbook
 
 Load-test harness for story **post-demo-feedback/01** (#547, decisions PDF-D1..D5). It drives a throwaway
 `Load test <date>` exercise on UAT with real participant logins, one real SignalR connection per user and
@@ -7,12 +7,12 @@ harness-paced controller-as-persona writes, and writes CSV + JSON results for
 
 | Piece | What it does |
 |---|---|
-| `scripts/uat/New-LoadTestExercise.ps1` | Creates the exercise on its own host name, watermark on, staged then live, starts the clock, imports N participants and 20 NPC authors, loads a 200-post noise pool and three 20-post burst items, and writes the join URLs to a git-ignored file |
+| `scripts/uat/New-LoadTestExercise.ps1` | Creates the exercise on its own host name, already live, with a controller and a planner, turns the watermark on, starts the clock, imports N participants and 20 NPC authors, loads a 200-post noise pool and three 20-post burst items, and writes the join URLs to a git-ignored file. `-SeedEngine` also registers the AI engine |
 | `tools/Pulse.LoadTest` (this) | Joins at 25/min or less, then runs 20, 40 and 100 users for 10 minutes each. Each step runs noise High, the burst item and 120 posts/min for 2 minutes. It measures the run and applies the stop rules |
 | `scripts/uat/Get-LoadTestMetrics.ps1` | Azure Monitor metrics for the run window, as CSV: App Service CPU, memory, HTTP 5xx and connections, plus SQL CPU, workers and data IO |
-| `scripts/uat/Remove-LoadTestExercise.ps1` | Turns noise off, sets the tier to `engine`, moves the lifecycle to completed then archived, and deletes the join-URL file |
+| `scripts/uat/Remove-LoadTestExercise.ps1` | Turns noise off, sets the tier to `engine`, moves the lifecycle to completed (controller) then archived (planner), and deletes the join-URL file |
 
-## Before Saturday: the load-test exercise needs its own host name
+## Before the run: the load-test exercise needs its own host name
 
 Pulse picks the participant's exercise **from the host name** of the request. The code:
 
@@ -40,22 +40,27 @@ curl -s -o /dev/null -w '%{http_code}\n' https://$HOST/api/exercise-context   # 
 The harness is not a browser, so CORS does not matter. Each load-test exercise **keeps** its host name, and nothing can
 release it. A second run needs a fresh host name, for example `pulse-loadtest2-api…`.
 
-## Saturday sequence (about 75 minutes)
+## Sequence (about 75 minutes for all three steps)
 
 Run from the repository root with PowerShell 7.4 or later, the .NET 10 SDK and `az login` (Reader on the resource
-group, for the metrics). **Never run during a deploy:** check that no Deploy Backend run is in progress. Nobody should
-sign in to the demo during the ramp, because all joins share one 30/min bucket behind the App Service proxy.
+group, for the metrics). **Never run during a deploy:** check that no Deploy Backend run is in progress. A person runs
+the steps that need a secret (1, 2, 4, 5 and 7) in their own terminal; never paste a secret into an agent session.
+Sign-in limits count per client address (#934), so people behind the same address as the harness share its join limit.
 
 ```powershell
 # 0. Baseline. Note the demo exercise id it prints.
 pwsh scripts/uat/Test-DemoReady.ps1
 
-# 1. Staff secret for controller1, in memory only.
+# 1. Secrets, in memory only. Skip this step to be asked for each one at a hidden prompt instead.
+#    PULSE_BOOTSTRAP_SECRET is the ops bootstrap secret (creates the exercise, seeds the engine).
 pwsh scripts/uat/Copy-StaffSecret.ps1 controller1; $env:PULSE_STAFF_SECRET = Get-Clipboard
+pwsh scripts/uat/Copy-StaffSecret.ps1 planner1; $env:PULSE_PLANNER_SECRET = Get-Clipboard
 
 # 2. Create the load-test exercise. Preview first (read-only), then for real.
 pwsh scripts/uat/New-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest-api.<your-uat-domain> -WhatIf
 pwsh scripts/uat/New-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest-api.<your-uat-domain>
+#    Add -SeedEngine for a run with the AI engine on. If it fails before the roster import, fix the cause and
+#    run it again with -Resume: the host name stays with the exercise it already created.
 #    → prints the join-URL file (scripts/uat/out/loadtest-join-urls-<ts>.csv) and the next command
 
 # 3. Configure: copy the sample and fill apiHost, joinUrlFile and demoExerciseId.
@@ -78,18 +83,32 @@ pwsh scripts/uat/Remove-LoadTestExercise.ps1 -ExerciseHost pulse-loadtest-api.<y
 
 # 8. The demo is unharmed.
 pwsh scripts/uat/Test-DemoReady.ps1
-$env:PULSE_STAFF_SECRET = $null
+$env:PULSE_STAFF_SECRET = $null; $env:PULSE_PLANNER_SECRET = $null; $env:PULSE_BOOTSTRAP_SECRET = $null
 ```
 
 Then fill in [`docs/demo/LOAD-TEST-REPORT.md`](../../docs/demo/LOAD-TEST-REPORT.md) from `summary.json`,
 `steps.csv` and the metrics CSV.
+
+## With the AI engine on (`--engine-on`)
+
+By default the harness holds the pause tier at `engine` (AI paused), so no model is called. `--engine-on` measures the
+app with the AI working, as in the demo:
+
+- New-LoadTestExercise.ps1 needs `-SeedEngine`. The harness refuses to start when the exercise has no engine loop, or
+  when the server's AI provider is `Fake`.
+- Each step sets the tier to `running`. The harness approves waiting drafts every 15 s (`engine-queue` and
+  `engine-approve` in the results), because an AI post reaches the feed only once a controller approves it.
+- At the end, a stop or Ctrl+C the tier goes back to `engine`, and `summary.json` records the server's own usage
+  figures (`engineUsage`).
+- The loop lives in the app's memory. After a restart it is gone: seed again before another run.
+- This calls a paid model.
 
 ## What a step does
 
 | Minute | Action |
 |---|---|
 | Before | Connections SignalR closed for good since the last step are rebuilt. Then the ramp: joins at 25/min, evenly spaced (`POST /api/auth/join`). Each new user opens one SignalR connection to `/hubs/exercise` with the session token as `access_token`, like the web client's `accessTokenFactory`. The stop rules run during the ramp too |
-| 0 | Reads the pause tier and re-applies `engine` (idempotent; a read-back of `running` means a restart, see below). Then `PUT /api/staff/noise {level: high}` (15/min) from the controller session. If noise reports `running: false`, the scenario clock stopped: the harness restarts it with Freeze → Engine paused |
+| 0 | Reads the pause tier and re-applies `engine`, or `running` with `--engine-on` (idempotent; a read-back of `running` means a restart, see below). Then `PUT /api/staff/noise {level: high}` (15/min) from the controller session. If noise reports `running: false`, the scenario clock stopped: the harness restarts it with Freeze → Engine paused |
 | 1 | Fires the next pending `Load burst…` item (`POST /api/injects/{id}/fire`): 20 posts over 57 s. If none is left, it creates one first |
 | 2–4 | **120 posts/min**: `POST /api/posts` as `controller-as-persona`, one every 0.5 s, round-robin over the NPC personas. The loop is open, so a slow server does not lower the rate |
 | 0–10 | Every user reads the feed every 30 s, likes or reposts about once a minute, and posts about every 5 minutes. About a quarter of the posts are replies |
@@ -138,7 +157,7 @@ An App Service restart drops every SignalR connection and empties Pulse's in-mem
   users for an instant. Only the load-test exercise sees it.
 - **Sessions** are stored in the database and survive a restart.
 
-Report a restart in the report's "Deviations" row, with its time from the `events` entry.
+Report a restart in the report's "Differences from the plan", with its time from the `events` entry.
 
 ## What to watch during the run
 
@@ -148,17 +167,14 @@ Report a restart in the report's "Deviations" row, with its time from the `event
 - **Azure portal → sqldb-pulse-uat**: CPU % and workers %. It is serverless, so the first minutes include the resume.
 - The UAT web app **cannot show the load-test exercise**: its pages and live updates follow the demo's host. Do not
   switch the console to it.
-- **Audit trail on the demo exercise.** New-LoadTestExercise.ps1 signs in to the demo exercise once, only to call the
-  create route, and then signs out. That leaves two staff audit events in the demo exercise's telemetry: a staff
-  sign-in and a sign-out by `controller1`. Nothing else in the demo exercise changes. The harness and
-  Remove-LoadTestExercise.ps1 never sign in to it.
+- **The demo exercise is only read.** None of the three scripts signs in to it or writes to it.
 
 ## Reading the results
 
 | File | Contents |
 |---|---|
-| `summary.json` | Target, window, `completed`, `stopReason`, `interrupted`. Per step: users, series and fan-out figures, plus reconnects, closed connections, connect failures, and `events` (restart signs, tier re-applies, rebuilt connections) |
-| `steps.csv` | One row per step and series: count, errors, error rate, p50/p95/p99/max in ms. Also the `fan-out-lag` and `fan-out-end-to-end` rows |
+| `summary.json` | Target, window, `completed`, `stopReason`, `interrupted`. Per step: users, `series` (requests started once every user was in, plus all joins), `rampSeries` (the load while users were still joining), fan-out figures (ramp included), plus reconnects, closed connections, connect failures, and `events` (restart signs, tier re-applies, rebuilt connections) |
+| `steps.csv` | One row per step and series (`ramp-` rows are the ramp's): count, errors, error rate, p50/p95/p99/max in ms. Also the `fan-out-lag` and `fan-out-end-to-end` rows |
 | `samples.csv` | Every timed request: time, step, users, metric, latency, status |
 | `fanout-drops.csv` | Every frame that never arrived: the post, the client, and how long after that client's (re)connect it was accepted. The connect time is the one the client had when the post was sent (`clientConnectedAtSend`), so a later reconnect cannot rewrite it |
 

@@ -11,6 +11,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AxiosResponse } from 'axios'
 import { resetExerciseClock, setExerciseClock } from '@/core/clock'
+import { HubConnectionState } from '@/core/realtime/connection'
 import { api } from '@/core/services/api'
 import type { ChannelContentTombstoneDto, OutletDto } from '@/features/channels'
 import {
@@ -754,5 +755,53 @@ describe('CR-001: window states never come from the wall clock (COR-053)', () =>
     await screen.findByTestId('weather-product-page')
     expect(standing()).toBe('expired')
     expect(calls.filter(url => url === '/weather/site')).toHaveLength(1)
+  })
+})
+
+describe('After a stream gap: the product page on the recovery path', () => {
+  const reconnect = (rig: Rig) => act(async () => {
+    rig.connection.setState(HubConnectionState.Reconnecting)
+    rig.connection.setState(HubConnectionState.Connected)
+  })
+
+  it('a re-read of a withheld status never swaps the article for the pending shell', async () => {
+    const { rig } = mount('tornado-warning-2')
+    await screen.findByTestId('weather-product-page')
+    site[NORTH] = 'error'
+    await reconnect(rig)
+    await waitFor(() => expect(standing()).toBe('unconfirmed'))
+    // The next read is held: a clock or frame revalidation in flight.
+    const held = deferred<AxiosResponse>()
+    const original = vi.mocked(api.get).getMockImplementation() as Get
+    vi.mocked(api.get).mockImplementation(((url: string, config?: never) =>
+      url === '/weather/site' ? held.promise : original(url, config)) as typeof api.get)
+    act(() => { void rig.client.invalidateQueries({ predicate: q => q.queryKey.includes(NORTH) }) })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(rig.client.isFetching()).toBeGreaterThan(0)
+    expect(screen.getByTestId('weather-product-page')).toBeInTheDocument()
+    expect(standing()).toBe('unconfirmed')
+  })
+
+  it('product -> error -> loading -> tombstone still announces the withdrawal', async () => {
+    const { rig } = mount('tornado-warning-2')
+    await screen.findByTestId('weather-product-page')
+    const item = product('tornado-warning-2')
+    content['tornado-warning-2'] = 'error'
+    await reconnect(rig)
+    const retry = await screen.findByRole('button', { name: /try again/i })
+    content['tornado-warning-2'] = {
+      id: item.id,
+      channelId: 'weather',
+      kind: 'weather_product',
+      outlet: item.outlet,
+      slug: item.slug,
+      permalink: item.permalink,
+      state: 'retracted',
+      retractedScenarioTime: '2026-12-02T14:30:00Z',
+    }
+    act(() => retry.click())
+    await screen.findByTestId('weather-product-tombstone')
+    expect(screen.getByTestId('weather-withdrawn-region'))
+      .toHaveTextContent('This product has been withdrawn')
   })
 })
