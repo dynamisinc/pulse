@@ -9,10 +9,11 @@
  * ADDING A SURFACE: one entry in `READ_SURFACES`; it gets the axe, timestamp, polite-region,
  * two-worlds (no MUI, FontAwesome only) and chip checks.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { api } from '@/core/services/api'
+import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { pinScenarioClock, seriousAxeViolations } from '@/features/channels/primitives/primitivesTestUtils'
 import {
   MOCK_EMBARGOED_RELEASE_AUTHOR,
@@ -21,6 +22,8 @@ import {
   MOCK_PUBLISHED_RELEASE_AUTHOR,
   MOCK_RETURNED_RELEASE_AUTHOR,
   pressMockAdapter,
+  setApprovalMockViewer,
+  setPressMockScenario,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETRACTED_RELEASE_TOMBSTONE,
 } from '../../mocks'
@@ -29,6 +32,10 @@ import { MOCK_HARBOR_RELEASE_CONTENT } from '../../mocks/publicFixtures'
 import { fetchRelease } from '../../data'
 import { attachedAltOf, fieldsFromRelease, toWriteRequest } from '../../composer/sheet/draftModel'
 import { reviseRelease } from '../../composer/revise/reviseApi'
+import {
+  VERSION_UNAVAILABLE,
+  VERSIONS_UNAVAILABLE,
+} from '../../composer/revise/PreviousVersions'
 import { installReadHarness, mountPress, summaryFrame } from '../readHarness'
 import { RUNNER_OFFSET_MINUTES } from './runnerZone'
 import { foreignUi, iconAndText, politeRegions } from './a11y'
@@ -62,19 +69,23 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse('2031-07-19T23:47:00Z'))
 })
 
+type Page = ReturnType<typeof mountPress>
+
 interface Surface {
   readonly name: string
   readonly path: string
   /** Sets up the mock before the page mounts. */
   readonly arrange?: () => Promise<unknown> | void
   /** Resolves once the surface has fully rendered. */
-  readonly ready: () => Promise<unknown>
+  readonly ready: (page: Page) => Promise<unknown>
   /** EVERY time-like string on the page, all scenario time. */
   readonly timestamps: readonly string[]
   /** State chips on the page; omitted where there are none. */
   readonly chips?: () => readonly Element[]
   /** The one polite region the page speaks through (NFR-001); none where it says nothing. */
   readonly regions: readonly string[]
+  /** `regions` is the target, not what mounts today: the branch that fixes it. */
+  readonly regionGap?: string
 }
 
 /** Dec 2, 2:25 PM CST: the dateline's text and its `datetime`. */
@@ -85,12 +96,82 @@ const PENDING = MOCK_PENDING_RELEASE_AUTHOR.id
 const RETURNED = MOCK_RETURNED_RELEASE_AUTHOR.id
 const desk = () => screen.findByTestId('approvals-desk')
 
-async function submitInMock(id: string) {
+async function submitInMock(id: string, liftAt?: string) {
   const config = { adapter: pressMockAdapter }
   const { data } = await api.get<{ version: number }>(`/press/releases/${id}`, config)
   await api.post(
-    `/press/releases/${id}/publish`, { confirmed: true, version: data.version }, config,
+    `/press/releases/${id}/${liftAt === undefined ? 'publish' : 'schedule'}`,
+    { confirmed: true, version: data.version, ...(liftAt ? { scenarioTime: liftAt } : {}) },
+    config,
   )
+}
+
+/** Dec 3, 6:00 AM CST, after the pinned scenario now; then the same, once it has passed. */
+const LIFT = '2026-12-03T06:00:00-06:00'
+const scheduleRequest = () => submitInMock(RETURNED, LIFT)
+const lapsedRequest = async () => {
+  await scheduleRequest()
+  pinScenarioClock('2026-12-03T13:00:00Z')
+}
+
+const openApprove = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve & release' }))
+  return within(await screen.findByRole('dialog'))
+}
+const approve = async () => {
+  await userEvent.click((await openApprove()).getByRole('button', { name: 'Approve & release' }))
+  await screen.findByTestId('review-result')
+}
+const writeNote = async () => {
+  await userEvent.type(
+    await screen.findByRole('textbox', { name: /Note to the author/ }), 'Add the contact.',
+  )
+}
+const openReturn = async () => {
+  await writeNote()
+  await userEvent.click(screen.getByRole('button', { name: 'Return for revision' }))
+  return within(await screen.findByRole('dialog'))
+}
+
+/** Every later read of the pending review answers a changed release. */
+let restoreReads = () => {}
+afterEach(() => restoreReads())
+async function changeUnderReview({ client }: Page) {
+  await screen.findByRole('button', { name: 'Approve & release' })
+  const interceptor = api.interceptors.response.use(response => {
+    if (response.config.url !== `/press/approvals/${PENDING}`) return response
+    const data = response.data as { release: object }
+    return {
+      ...response,
+      data: { ...data, release: { ...data.release, headline: 'Dock Road reopens', version: 2 } },
+    }
+  })
+  restoreReads = () => api.interceptors.response.eject(interceptor)
+  await act(() => client.invalidateQueries({ queryKey: ['press', 'ex-1'] }))
+  await screen.findByTestId('changed-since-review')
+}
+
+/** Fails one kind of author read on the release page. */
+function failReads(matches: (url: string) => boolean, status: number) {
+  const real = api.get.bind(api)
+  vi.spyOn(api, 'get').mockImplementation((url, config) => (
+    matches(url) ? Promise.reject(axiosError(status)) : real(url, config)
+  ))
+}
+
+async function failedVersions(page: Page, status: number, part: 'list' | 'version', words: string) {
+  page.client.setDefaultOptions({ queries: { retry: false, retryDelay: 0 } })
+  const toggle = await screen.findByRole('button', { name: 'Previous versions' })
+  if (part === 'list') {
+    failReads(url => url === `/press/releases/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}`, status)
+    await userEvent.click(toggle)
+  } else {
+    failReads(url => url.includes('/revisions/'), status)
+    await userEvent.click(toggle)
+    const entry = within(await screen.findByTestId('release-version'))
+    await userEvent.click(entry.getByRole('button', { name: /^Before the update of/ }))
+  }
+  await screen.findByText(words, { selector: 'p' })
 }
 
 /** An update, so the public page has a marker and an earlier version. */
@@ -110,6 +191,14 @@ async function openVersions() {
 
 /** The review of the fixture's 3:40 PM request, at 6:00 PM. */
 const REVIEWED = ['Dec 2, 2026', '3:40 PM', 'waiting 2h 20m']
+/**
+ * The resubmitted release with a 6:00 AM lift: the return (3:05 / 3:12 PM), the request at
+ * 6:00 PM and the requested lift time (`requestedTimingText`, `approveTimingText`,
+ * `decisionText`).
+ */
+const EMBARGO = [
+  'Dec 2, 2026', 'Dec 3, 2026', '3:05 PM', '3:12 PM', '6:00 PM', '6:00 AM',
+]
 /** The dateline, the 6:00 PM update marker and the "Before the update of" entry. */
 const VERSIONED = [
   '2026-12-02T14:25:00-06:00', '2026-12-03T00:00:00.000Z', '2:25 PM', '6:00 PM',
@@ -120,6 +209,160 @@ const scheduledRow = () => screen.findByTestId('scheduled-row')
 const markers = () => screen.queryAllByTestId('revision-marker')
 
 const READ_SURFACES: readonly Surface[] = [
+  {
+    name: 'review of an embargo request',
+    path: `/press/approvals/${RETURNED}`,
+    arrange: scheduleRequest,
+    ready: async () => {
+      await screen.findByText(/^Requested: embargo until Dec 3, 2026, 6:00 AM CST/)
+    },
+    timestamps: [...EMBARGO, 'waiting 0m'],
+    regions: ['review-live'],
+  },
+  {
+    name: 'embargo approve confirm',
+    path: `/press/approvals/${RETURNED}`,
+    arrange: scheduleRequest,
+    ready: async () => {
+      (await openApprove()).getByText(/^Embargoed until Dec 3, 2026, 6:00 AM CST/)
+    },
+    timestamps: [...EMBARGO, 'waiting 0m'],
+    regions: ['review-live'],
+  },
+  {
+    name: 'embargo approve confirm, the time has passed',
+    path: `/press/approvals/${RETURNED}`,
+    arrange: lapsedRequest,
+    ready: async () => {
+      (await openApprove()).getByText(/Dec 3, 2026, 6:00 AM CST, has passed\.$/)
+    },
+    timestamps: [...EMBARGO, 'waiting 13h 0m'],
+    regions: ['review-live'],
+  },
+  {
+    name: 'embargo approval decided',
+    path: `/press/approvals/${RETURNED}`,
+    arrange: scheduleRequest,
+    ready: async () => {
+      await approve()
+      within(screen.getByTestId('review-result')).getByText(/^Approved\. Embargoed until Dec 3, 2026, 6:00 AM CST\./)
+    },
+    timestamps: EMBARGO,
+    regions: ['review-live'],
+    chips: () => [screen.getByTestId('review-result')],
+  },
+  {
+    name: 'return note filled',
+    path: `/press/approvals/${PENDING}`,
+    ready: writeNote,
+    timestamps: REVIEWED,
+    regions: ['review-live'],
+  },
+  {
+    name: 'return confirm dialog',
+    path: `/press/approvals/${PENDING}`,
+    ready: openReturn,
+    timestamps: REVIEWED,
+    regions: ['review-live'],
+  },
+  {
+    name: 'returned to the author',
+    path: `/press/approvals/${PENDING}`,
+    ready: async () => {
+      await userEvent.click((await openReturn()).getByRole('button', { name: 'Return to author' }))
+      await screen.findByText('Returned to the author with your note.', { selector: 'p' })
+    },
+    timestamps: ['Dec 2, 2026', '3:40 PM', '6:00 PM'],
+    regions: ['review-live'],
+    chips: () => [screen.getByTestId('review-result')],
+  },
+  {
+    name: 'changed while reviewing',
+    path: `/press/approvals/${PENDING}`,
+    ready: changeUnderReview,
+    timestamps: REVIEWED,
+    regions: ['review-live'],
+  },
+  {
+    name: 'review of my own release',
+    path: `/press/approvals/${PENDING}`,
+    arrange: () => setApprovalMockViewer({ canApprove: false }),
+    ready: () => screen.findByText(/another approver must approve it/),
+    timestamps: REVIEWED,
+    regions: ['review-live'],
+  },
+  {
+    name: 'review with decisions closed (EndEx)',
+    path: `/press/approvals/${PENDING}`,
+    ready: async ({ endExercise }) => {
+      await screen.findByRole('button', { name: 'Approve & release' })
+      endExercise()
+      await screen.findByText(/Decisions cannot be made right now/)
+    },
+    timestamps: REVIEWED,
+    regions: ['review-live'],
+  },
+  {
+    name: 'review with a decision problem',
+    path: `/press/approvals/${PENDING}`,
+    ready: async () => {
+      vi.spyOn(api, 'post').mockRejectedValueOnce(axiosError(423))
+      await userEvent.click((await openApprove()).getByRole('button', { name: 'Approve & release' }))
+      await screen.findByTestId('review-problem')
+    },
+    timestamps: REVIEWED,
+    regions: ['review-live'],
+    chips: () => [screen.getByTestId('review-problem')],
+  },
+  {
+    name: 'review with nothing waiting',
+    path: '/press/approvals/9a1c4e30-2b5d-4c6e-8f7a-0b1c2d3e4fff',
+    ready: () => screen.findByText('That release is not waiting for your approval.'),
+    timestamps: [],
+    // Today also the notice's role="status".
+    regions: ['desk-announcer'],
+    regionGap: 'claude/press-fix-desk-regions',
+  },
+  {
+    name: 'empty approvals list',
+    path: '/press/approvals',
+    arrange: () => setApprovalMockViewer({ approver: false }),
+    ready: () => screen.findByText('Nothing is waiting for your approval.'),
+    timestamps: [],
+    regions: ['desk-announcer'],
+  },
+  {
+    name: 'previous versions: the list is not available',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: async () => reviseInMock(),
+    ready: page => failedVersions(page, 404, 'list', VERSIONS_UNAVAILABLE),
+    timestamps: VERSIONED.filter(time => time !== 'Dec 2'),
+    regions: ['revise-announcer'],
+  },
+  {
+    name: 'previous versions: the list did not load',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: async () => reviseInMock(),
+    ready: page => failedVersions(page, 500, 'list', 'Earlier versions did not load.'),
+    timestamps: VERSIONED.filter(time => time !== 'Dec 2'),
+    regions: ['revise-announcer'],
+  },
+  {
+    name: 'previous versions: a version is not available',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: async () => reviseInMock(),
+    ready: page => failedVersions(page, 404, 'version', VERSION_UNAVAILABLE),
+    timestamps: VERSIONED,
+    regions: ['revise-announcer'],
+  },
+  {
+    name: 'previous versions: a version did not load',
+    path: MOCK_PUBLISHED_RELEASE_CONTENT.permalink,
+    arrange: async () => reviseInMock(),
+    ready: page => failedVersions(page, 500, 'version', 'That earlier version did not load.'),
+    timestamps: VERSIONED,
+    regions: ['revise-announcer'],
+  },
   {
     name: 'approvals list (with a cancelled embargo)',
     path: '/press/approvals',
@@ -188,7 +431,10 @@ const READ_SURFACES: readonly Surface[] = [
     ready: async () => {
       const entry = await openVersions()
       await userEvent.click(entry.getByRole('button', { name: /^Before the update of/ }))
-      await screen.findByTestId('version-wording')
+      const wording = within(await screen.findByTestId('version-wording'))
+      // The wording BEFORE the update: the original headline.
+      expect(wording.getByRole('heading').textContent)
+        .toBe(MOCK_PUBLISHED_RELEASE_CONTENT.headline)
     },
     timestamps: VERSIONED,
     regions: ['revise-announcer'],
@@ -201,6 +447,7 @@ const READ_SURFACES: readonly Surface[] = [
       await screen.findByTestId('returned-row')
       await screen.findByRole('link', { name: /^Approvals \(/ })
       await screen.findAllByTestId('release-row')
+      await screen.findAllByRole('link', { name: /^Update this release:/ })
     },
     timestamps: [
       ...KESTREL_PUBLISHED, ...HARBOR_PUBLISHED,
@@ -264,8 +511,7 @@ const READ_SURFACES: readonly Surface[] = [
 
 async function show({ path, arrange, ready }: Surface) {
   await arrange?.()
-  mountPress(path)
-  await ready()
+  await ready(mountPress(path))
 }
 
 describe.each(READ_SURFACES)('$name', surface => {
@@ -284,7 +530,9 @@ describe.each(READ_SURFACES)('$name', surface => {
     expect(foreignUi(document.body)).toEqual([])
   })
 
-  it('has one polite region', async () => {
+  // `fails`: flips when the region fix (`regionGap`) lands.
+  const regionTest = surface.regionGap === undefined ? it : it.fails
+  regionTest('has one polite region', async () => {
     await show(surface)
     await waitFor(() => expect(politeRegions(document.body)).toEqual(surface.regions))
   })

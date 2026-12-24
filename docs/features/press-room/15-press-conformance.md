@@ -46,15 +46,18 @@ are not built.
 Every participant surface is also checked for no MUI element, FontAwesome icons only, and its
 polite regions (one per page; the composer's `composer-live` and `autosave-live`).
 
-**Known gap, skipped in `composer.conformance.test.tsx`.** A composer state page (`ComposerState`,
-`role="status"`) and the review page's loading / "not waiting" lines mount beside the desk strip's
-silent `desk-announcer`: two polite regions.
+**Known gap: two polite regions.** Pinned with `it.fails` (and `regionGap` on two sweep entries),
+so those tests turn red when the fix on branch `claude/press-fix-desk-regions` (PR to follow)
+lands. A `role="status"` mounts beside the desk strip's silent `desk-announcer` on:
+- a composer state page (`ComposerState`), including compose and revise opened after EndEx;
+- the review page's "not waiting" notice, and its loading line;
+- the approvals list's loading line (`ApprovalInbox`).
 
 **Where.** `src/frontend/src/features/press/testing/conformance/`
 
 | File | Holds |
 |------|-------|
-| `twoWorlds.conformance.test.ts` | import gate, both directions |
+| `twoWorlds.conformance.test.ts` | import gate, both directions (no MUI in press but the outer theme reset) |
 | `staticSafety.conformance.test.ts` | wall-clock tripwire (allow-list with reasons, empty today), raw-HTML sinks, phone-width CSS |
 | `composer.conformance.test.tsx` | axe, timestamps, chips, live regions, keyboard-only walkthrough |
 | `readPages.conformance.test.tsx` | axe, timestamps, chips, live regions for the read pages |

@@ -61,6 +61,9 @@ describe('the rules catch what they claim to', () => {
     '@/theme/cobraTheme',
     '../../../theme/CobraStyles',
     '@mui/icons-material/Add',
+    '@mui/material',
+    '@mui/material/Button',
+    '@mui/system',
     '@/features/controller/console',
     '../../controller/content/ContentStatusChip',
     '@/features/evaluator',
@@ -120,8 +123,11 @@ describe('features/press/** (participant)', () => {
     expect(Object.keys(PRESS).length).toBeGreaterThan(40)
   })
 
-  it('imports no COBRA theme, staff module or MUI icon', () => {
-    expect(findImports(PRESS, PARTICIPANT_BANNED_IMPORTS)).toEqual([])
+  it('imports no COBRA theme, staff module or MUI', () => {
+    // The one exemption: the channel's own neutral theme, which keeps the app's (COBRA) theme
+    // out of the participant subtree. Listed exactly, so it cannot go stale or widen.
+    expect(findImports(PRESS, PARTICIPANT_BANNED_IMPORTS))
+      .toEqual(['/src/features/press/skin/OuterThemeRoot.tsx: @mui/material/styles'])
   })
 })
 

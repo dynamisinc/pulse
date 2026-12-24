@@ -162,6 +162,8 @@ interface Surface {
   readonly chips?: () => readonly Element[]
   /** The page's polite regions, when not the composer's accepted two. */
   readonly regions?: readonly string[]
+  /** `regions` is the target, not what mounts today: the branch that fixes it. */
+  readonly regionGap?: string
 }
 
 const autosaveChip = () => screen.getByTestId('autosave-status')
@@ -294,11 +296,13 @@ const COMPOSER_SURFACES: readonly Surface[] = [
     name: 'compose opened after EndEx',
     arrange: async () => {
       mountPress('/press/compose', { ended: true })
-      await screen.findByTestId('composer-state-ended')
+      const state = await screen.findByTestId('composer-state-ended')
+      expect(state.textContent).toContain('The exercise has ended')
     },
     timestamps: [],
-    // The state notice; see the skipped "one polite region" test below.
-    regions: ['composer-state-ended', 'desk-announcer'],
+    // The target: today the desk strip's `desk-announcer` mounts beside it (see `regionGap`).
+    regions: ['composer-state-ended'],
+    regionGap: 'claude/press-fix-desk-regions',
   },
   {
     name: 'revise sheet',
@@ -373,7 +377,7 @@ describe('the timestamp collector (non-vacuity)', () => {
   })
 })
 
-describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, regions }) => {
+describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, regions, regionGap }) => {
   it('has no serious or critical axe violations', async () => {
     await arrange()
     expect(await seriousAxeViolations(document.body)).toEqual([])
@@ -389,7 +393,9 @@ describe.each(COMPOSER_SURFACES)('composer: $name', ({ arrange, timestamps, regi
     expect(foreignUi(document.body)).toEqual([])
   })
 
-  it('has only its accepted polite regions', async () => {
+  // `fails`: flips when the region fix (`regionGap`) lands.
+  const regionTest = regionGap === undefined ? it : it.fails
+  regionTest('has only its accepted polite regions', async () => {
     await arrange()
     expect(politeRegions(document.body)).toEqual(regions ?? ['autosave-live', 'composer-live'])
   })
@@ -407,18 +413,17 @@ describe.each(COMPOSER_SURFACES.filter(surface => surface.chips !== undefined))(
   },
 )
 
-describe('known gaps (reported, not fixed here)', () => {
-  // DEFECT (stories 10 + 11): a composer STATE page (`ComposerState`, role="status") also gets
-  // the desk strip's silent `desk-announcer`, so the page mounts two polite regions.
-  it.skip('a composer state page mounts one polite region', async () => {
+describe('known gap: two polite regions (fix on claude/press-fix-desk-regions)', () => {
+  // Stories 10 + 11: a composer STATE page (`ComposerState`, role="status") also gets the desk
+  // strip's silent `desk-announcer`. `it.fails` turns red when the fix lands: make it `it`.
+  it.fails('a composer state page mounts one polite region', async () => {
     mountPress('/press/compose', { ended: true })
     await screen.findByTestId('composer-state-ended')
     expect(politeRegions(document.body)).toHaveLength(1)
   })
 
-  // DEFECT (story 10): the same on the review page's "not waiting" notice (a role="status"
-  // paragraph beside `desk-announcer`); its loading line does it too, briefly.
-  it.skip('a review page with nothing to review mounts one polite region', async () => {
+  // Story 10: the same on the review page's "not waiting" notice (a role="status" paragraph).
+  it.fails('a review page with nothing to review mounts one polite region', async () => {
     mountPress('/press/approvals/9a1c4e30-2b5d-4c6e-8f7a-0b1c2d3e4fff')
     await screen.findByText('That release is not waiting for your approval.')
     expect(politeRegions(document.body)).toHaveLength(1)

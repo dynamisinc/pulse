@@ -76,10 +76,15 @@ export function findImports(sources: Sources, banned: readonly RegExp[]): string
       .map(spec => `${file}: ${spec}`))
 }
 
-/** Participant code: the COBRA theme / staff modules, the staff feature trees and MUI icons. */
+/**
+ * Participant code: the COBRA theme / staff modules, the staff feature trees and MUI (press is
+ * skinned with CSS modules; `twoWorlds.conformance` names its one exemption).
+ */
 export const PARTICIPANT_BANNED_IMPORTS: readonly RegExp[] = [
   ...FORBIDDEN_SPECIFIER_PATTERNS,
   /^@mui\/icons-material/,
+  /^@mui\/material/,
+  /^@mui\/system/,
   // Relative spellings arrive here already resolved (`resolveSpecifier`).
   /^@\/features\/(controller|evaluator|planner|exerciseLifecycleAdmin)(\/|$)/,
 ]

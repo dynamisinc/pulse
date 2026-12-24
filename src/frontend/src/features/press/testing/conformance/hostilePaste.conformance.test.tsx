@@ -7,7 +7,7 @@
  * runs no script: see the limit in `hostilePaste.ts`;
  * the second-session browser proof and the attachment download headers are Playwright's.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { InternalAxiosRequestConfig } from 'axios'
@@ -263,13 +263,17 @@ describe('the release body reaches the page only through SanitizedBody', () => {
 describe('stories 10 and 11: hostile content on the approval and revision surfaces', () => {
   const HOSTILE_TEXT = '<img src=x onerror="window.__pwned=1">'
 
+  let restore = () => {}
+  afterEach(() => restore())
+
   /** Rewrites the answer of one GET, whatever it is. */
   function answerWith<T>(path: string, change: (data: T) => T) {
-    const real = api.get.bind(api)
-    vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
-      const response = await real<T>(url, config)
-      return (url === path ? { ...response, data: change(response.data) } : response) as never
-    })
+    const interceptor = api.interceptors.response.use(response => (
+      response.config.url === path
+        ? { ...response, data: change(response.data as T) }
+        : response
+    ))
+    restore = () => api.interceptors.response.eject(interceptor)
   }
 
   it('a stored hostile body and diff on the approver\'s review', async () => {
