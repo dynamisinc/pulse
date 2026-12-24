@@ -214,7 +214,9 @@ describe('the wire', () => {
       expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE)
       await userEvent.click(screen.getByRole('button', { name: 'Retry older releases' }))
       await waitFor(async () => expect(await rows()).toHaveLength(MOCK_PRESS_PAGE_SIZE + 2))
-      expect(screen.getAllByText('Older releases did not load.')).toHaveLength(1)
+      // Gone from the page, and from the region a virtual cursor would still read.
+      expect(screen.queryByText('Older releases did not load.', { selector: 'p' })).toBeNull()
+      expect(screen.getByTestId('live-region-announcer').textContent).toBe('')
       expect(screen.queryByRole('button', { name: /older releases/i })).toBeNull()
     } finally {
       unregister()

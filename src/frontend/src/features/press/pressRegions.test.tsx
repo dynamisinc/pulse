@@ -9,8 +9,9 @@ import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
-import { approvalInboxKey } from './approval/useApprovals'
+import { approvalInboxKey, approvalReviewKey } from './approval/useApprovals'
 import {
+  MOCK_EMBARGOED_RELEASE_AUTHOR,
   MOCK_PENDING_RELEASE_AUTHOR,
   MOCK_PUBLISHED_RELEASE_CONTENT,
   MOCK_RETURNED_RELEASE_AUTHOR,
@@ -53,7 +54,7 @@ function listenFor(sentence: string) {
   }
   const observer = new MutationObserver(read)
   observer.observe(channel(), { subtree: true, childList: true, characterData: true })
-  return { heard, stop: () => observer.disconnect() }
+  return { heard, prime: read, stop: () => observer.disconnect() }
 }
 
 /** An author submits a release while the page is open. */
@@ -77,7 +78,31 @@ async function expectOneRegionHearingTheDesk(client: QueryClient) {
   expect(listener.heard.times).toBe(1)
 }
 
+/** Nothing is said for a loading line: the region is there and empty, a moment later too. */
+async function expectSilence() {
+  await act(async () => { await new Promise(done => setTimeout(done, 50)) })
+  expect(spoken().replace(/\|/g, '')).toBe('')
+}
+
+const paging = (_url: string, params: unknown) =>
+  (params as { cursor?: string } | undefined)?.cursor !== undefined
+
+/** A second page of releases, so "Older releases" is offered. */
+const withOlderReleases = () => registerMockPublicReleases(
+  Array.from({ length: MOCK_PRESS_PAGE_SIZE }, (_, i) => ({
+    ...MOCK_PUBLISHED_RELEASE_CONTENT,
+    id: `old-${i}`,
+    slug: `old-${i}`,
+    permalink: `/press/kestrel-county-em/old-${i}`,
+    publishedScenarioTime: '2026-12-01T09:00:00-06:00',
+  })),
+)
+
 type Answer = 'hang' | number
+
+/** Fails a moment later, as a network does: an instant failure never shows as "in flight". */
+const later = (error: Error) =>
+  new Promise<never>((_resolve, reject) => { setTimeout(() => reject(error), 20) })
 
 /** Makes the reads whose URL matches hang or fail; everything else answers as usual. */
 function breakReads(matches: (url: string, params: unknown) => boolean, answer: Answer) {
@@ -86,7 +111,7 @@ function breakReads(matches: (url: string, params: unknown) => boolean, answer: 
     if (!matches(url, config?.params)) return real(url, config)
     return answer === 'hang'
       ? new Promise(() => {})
-      : Promise.reject(axiosError(answer, { status: answer }))
+      : later(axiosError(answer, { status: answer }))
   })
 }
 
@@ -121,7 +146,33 @@ describe('composer state pages', () => {
     const { client } = mountPress('/press/compose')
     expect(await screen.findByTestId(`composer-state-${kind}`, {}, SLOW)).toBeTruthy()
     await waitFor(() => expect(spoken()).toContain(words))
+    if (kind === 'loading') await expectSilence()
     await expectOneRegionHearingTheDesk(client)
+  }, 20_000)
+
+  it.each([
+    ['no organization to release for', 200],
+    ['not allowed to write releases', 403],
+  ])('read-only (%s): one region says so', async (_name, status) => {
+    const real = api.get.bind(api)
+    vi.spyOn(api, 'get').mockImplementation((url, config) => {
+      if (url !== '/press/orgs') return real(url, config)
+      return status === 200
+        ? Promise.resolve({ data: [], status, statusText: 'OK', headers: {}, config: {} })
+        : Promise.reject(axiosError(status, { status }))
+    })
+    const { client } = mountPress('/press/compose')
+    await screen.findByTestId('composer-state-readOnly', {}, SLOW)
+    await waitFor(() => expect(spoken()).toContain('Releases are written by press officers'))
+    await expectOneRegionHearingTheDesk(client)
+  }, 20_000)
+
+  it('EndEx on an open sheet: still the composer\u2019s two regions', async () => {
+    const { endExercise } = mountPress('/press/compose')
+    await screen.findByTestId('release-sheet', {}, SLOW)
+    endExercise()
+    await waitFor(() => expect(spoken()).toContain('The exercise has ended'))
+    expect(regions()).toHaveLength(2)
   }, 20_000)
 
   it('says the state that replaces the loading one', async () => {
@@ -151,7 +202,10 @@ describe('approval pages', () => {
     breakReads(only(reviewRead), answer)
     const { client } = mountPress(review)
     if (words !== '') await waitFor(() => expect(spoken()).toContain(words), SLOW)
-    else expect(await screen.findByText('Opening the release.')).toBeTruthy()
+    else {
+      expect(await screen.findByText('Opening the release.')).toBeTruthy()
+      await expectSilence()
+    }
     await expectOneRegionHearingTheDesk(client)
   }, 20_000)
 
@@ -170,7 +224,26 @@ describe('approval pages', () => {
     mountPress('/press/approvals')
     await screen.findByRole('heading', { level: 1, name: 'Approvals' })
     if (words !== '') await waitFor(() => expect(spoken()).toContain(words), SLOW)
+    else await expectSilence()
     await waitFor(() => expect(regions()).toHaveLength(1))
+  }, 20_000)
+
+  it('a loaded review that is refused keeps one region, which says so', async () => {
+    const { client } = mountPress(review)
+    await screen.findByTestId('review-paper')
+    breakReads(only(reviewRead), 404)
+    await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
+    await waitFor(
+      () => expect(spoken()).toContain('That release is not waiting for your approval.'), SLOW,
+    )
+    await expectOneRegionHearingTheDesk(client)
+  }, 20_000)
+
+  it('EndEx on an open review: still one region', async () => {
+    const { client, endExercise } = mountPress(review)
+    await screen.findByTestId('review-paper')
+    endExercise()
+    await expectOneRegionHearingTheDesk(client)
   }, 20_000)
 
   it('the loaded inbox: one region', async () => {
@@ -214,17 +287,7 @@ describe('read pages', () => {
   }, 20_000)
 
   it('older releases that did not load are said in the list\u2019s region', async () => {
-    const unregister = registerMockPublicReleases(
-      Array.from({ length: MOCK_PRESS_PAGE_SIZE }, (_, i) => ({
-        ...published,
-        id: `old-${i}`,
-        slug: `old-${i}`,
-        permalink: `/press/kestrel-county-em/old-${i}`,
-        publishedScenarioTime: '2026-12-01T09:00:00-06:00',
-      })),
-    )
-    const paging = (_url: string, params: unknown) =>
-      (params as { cursor?: string } | undefined)?.cursor !== undefined
+    const unregister = withOlderReleases()
     breakReads(paging, 500)
     try {
       const { client } = mountPress('/press')
@@ -236,6 +299,75 @@ describe('read pages', () => {
     } finally {
       unregister()
     }
+  }, 20_000)
+})
+
+describe('failures said again', () => {
+  const review = `/press/approvals/${PENDING}`
+
+  const item = (url: string) => url.startsWith('/channels/press/content/')
+  const list = (url: string) => url === '/channels/press/content'
+  const wire = 'The wire did not load'
+  const sheet = 'The release sheet did not open'
+
+  it.each([
+    ['the outlets', '/press', only('/outlets'), wire],
+    ['the list', '/press', list, wire],
+    ['a release', published.permalink, item, wire],
+    ['the scheduled preview', MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '', only('/press/releases'), wire],
+    ['the inbox', '/press/approvals', only('/press/approvals'), 'The approval list did not open.'],
+    ['the review', review, only(review), 'The release did not open.'],
+    ['the sheet\u2019s organizations', '/press/compose', only('/press/orgs'), sheet],
+    ['a draft', `/press/compose/${PENDING}`, only(`/press/releases/${PENDING}`), sheet],
+    ['a release to update', `/press/compose/${PENDING}/revise`, only(`/press/releases/${PENDING}`), sheet],
+  ])('%s: "Try again" that fails again is said again', async (_name, path, matches, words) => {
+    const get = breakReads(matches, 500)
+    mountPress(path)
+    await waitFor(() => expect(spoken()).toContain(words), SLOW)
+    const listener = listenFor(words)
+    // What is in the region now has been heard once.
+    listener.prime()
+    const reads = () => get.mock.calls.filter(call => matches(call[0])).length
+    const before = reads()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), SLOW)
+    await waitFor(() => expect(listener.heard.times).toBe(2), SLOW)
+    listener.stop()
+  }, 30_000)
+
+  it('older releases: a retry that fails again is said again', async () => {
+    const unregister = withOlderReleases()
+    breakReads(paging, 500)
+    try {
+      mountPress('/press')
+      const older = await screen.findByRole('button', { name: 'Older releases' }, SLOW)
+      const listener = listenFor('Older releases did not load.')
+      await userEvent.click(older)
+      await waitFor(() => expect(listener.heard.times).toBe(1), SLOW)
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Retry older releases' }, SLOW),
+      )
+      await waitFor(() => expect(listener.heard.times).toBe(2), SLOW)
+      listener.stop()
+    } finally {
+      unregister()
+    }
+  }, 30_000)
+})
+
+describe('the scheduled preview', () => {
+  const path = MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? ''
+
+  it.each([
+    ['loading', 'hang', 'press-loading', ''],
+    ['failed', 500, 'press-error', 'The wire did not load'],
+  ] as const)('%s: one region', async (_name, answer, testId, words) => {
+    breakReads(only('/press/releases'), answer)
+    const { client } = mountPress(path)
+    await screen.findByTestId(testId, {}, SLOW)
+    if (words !== '') await waitFor(() => expect(spoken()).toContain(words))
+    else await expectSilence()
+    await expectOneRegionHearingTheDesk(client)
   }, 20_000)
 })
 

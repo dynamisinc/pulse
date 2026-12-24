@@ -16,6 +16,7 @@
  *    What the region says is HELD for `HOLD_MS`: a sentence arriving meanwhile is queued (one
  *    per source, the newest wins) and spoken afterwards, so neither source clobbers or repeats
  *    the other. Arrivals alone are 5 s apart, so the hold never delays them.
+ *    With `retractOnEmpty`, `extra` going back to '' takes it out of the region (and the queue).
  *  - A count that goes DOWN (the page reset its list) is a new baseline, never an
  *    announcement.
  *
@@ -37,6 +38,8 @@ export interface LiveRegionAnnouncerProps {
   readonly noun?: { readonly one: string; readonly other: string }
   /** Another source's sentence; spoken each time the string changes. */
   readonly extra?: string
+  /** An emptied `extra` removes its sentence; by default '' is ignored. */
+  readonly retractOnEmpty?: boolean
   /** For a page whose one region has its own name. */
   readonly testId?: string
 }
@@ -49,7 +52,8 @@ export const HOLD_MS = 2_000
 type Source = 'extra' | 'arrivals'
 
 export function LiveRegionAnnouncer({
-  arrivals, noun = DEFAULT_NOUN, extra = '', testId = 'live-region-announcer',
+  arrivals, noun = DEFAULT_NOUN, extra = '', retractOnEmpty = false,
+  testId = 'live-region-announcer',
 }: LiveRegionAnnouncerProps) {
   const [message, setMessage] = useState('')
   const baseline = useRef(arrivals)
@@ -98,10 +102,18 @@ export function LiveRegionAnnouncer({
   const heard = useRef(extra)
   useEffect(() => {
     if (extra === heard.current) return
+    const before = heard.current.trim()
     heard.current = extra
     const said = extra.trim()
-    if (said !== '') speak('extra', said)
-  }, [extra, speak])
+    if (said !== '') {
+      speak('extra', said)
+      return
+    }
+    if (!retractOnEmpty) return
+    // Retracted: a reader browsing the page must not find a sentence that no longer holds.
+    delete queued.current.extra
+    if (before !== '') setMessage(shown => (shown.includes(before) ? '' : shown))
+  }, [extra, retractOnEmpty, speak])
 
   useEffect(() => {
     const delta = arrivals - baseline.current

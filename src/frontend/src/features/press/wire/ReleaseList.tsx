@@ -15,7 +15,6 @@
 
 import {
   Fragment,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -26,14 +25,13 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUp } from '@fortawesome/free-solid-svg-icons'
 import {
   ChannelNotFound,
-  LiveRegionAnnouncer,
   useContentList,
   type OutletDto,
   type UseContentListOptions,
 } from '@/features/channels'
-import { useDeskArrivals } from '../approval/deskAnnounce'
 import { PressErrorBody } from '../shared/PressStates'
 import styles from '../shared/press.module.css'
+import { usePressRegion } from '../shared/usePressRegion'
 import { ReleaseRow } from './ReleaseRow'
 import { useHeldArrivals, useListArrivals } from './useHeldArrivals'
 
@@ -60,16 +58,13 @@ function ListAnnouncer({ arrivals, olderFailed }: {
   readonly arrivals: number
   readonly olderFailed: boolean
 }) {
-  const [said, setSaid] = useState('')
-  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
-  const announce = useCallback((text: string) => {
-    setSaid(previous => (previous === text ? `${text}\u00a0` : text))
-  }, [])
-  useDeskArrivals(announce)
+  const { announce, retract, region } = usePressRegion({ arrivals, noun: NOUN })
   useEffect(() => {
-    if (olderFailed) announce(OLDER_FAILED)
-  }, [olderFailed, announce])
-  return <LiveRegionAnnouncer arrivals={arrivals} noun={NOUN} extra={said} />
+    if (!olderFailed) return
+    announce(OLDER_FAILED)
+    return () => retract(OLDER_FAILED)
+  }, [olderFailed, announce, retract])
+  return region
 }
 
 export function ReleaseList({
