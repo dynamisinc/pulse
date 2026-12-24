@@ -126,7 +126,11 @@ export function ProductPageContainer({
   // it would be announced).
   return (
     <>
-      <WithdrawnAnnouncer status={read.status} kind={read.tombstone?.kind} />
+      <WithdrawnAnnouncer
+        key={`${outletSlug}/${contentSlug}`}
+        status={read.status}
+        kind={read.tombstone?.kind}
+      />
       {renderPage()}
     </>
   )
@@ -136,17 +140,23 @@ export function ProductPageContainer({
  * Announces "This product has been withdrawn" ONCE, and only when an open product or forecast
  * becomes a tombstone (a live `ContentRetracted`). A page that first loads as a tombstone says
  * nothing here (its own `h1` is the first thing read), and the text is never written twice. The
- * region is always mounted and starts empty; leaving the tombstone (a restore) clears it.
+ * region is always mounted and starts empty; leaving the tombstone (a restore) clears it. An
+ * error or loading state in between (the article withheld after a stream gap) does not forget
+ * that the reader had the article open. Keyed by permalink, so another page starts clean.
  */
 function WithdrawnAnnouncer({ status, kind }: {
   readonly status: WeatherProductReadStatus
   readonly kind: string | undefined
 }) {
   const [previous, setPrevious] = useState(status)
+  // Whether the reader has had the article and it has not been replaced by another outcome.
+  const [wasOpen, setWasOpen] = useState(status === 'product' || status === 'forecast')
   const [message, setMessage] = useState('')
   if (status !== previous) {
     setPrevious(status)
-    if (status === 'tombstone' && (previous === 'product' || previous === 'forecast')) {
+    if (status === 'product' || status === 'forecast') setWasOpen(true)
+    else if (status === 'tombstone' || status === 'not-found') setWasOpen(false)
+    if (status === 'tombstone' && wasOpen) {
       setMessage(`This ${kind === 'forecast' ? 'forecast' : 'product'} has been withdrawn`)
     } else if (status !== 'tombstone') {
       setMessage('')

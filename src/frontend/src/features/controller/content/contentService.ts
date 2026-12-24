@@ -10,7 +10,9 @@
  *      are relative to it: `GET /content-items` IS `GET /api/content-items`).
  *   3. `getContentService()` is the mock / live flip point. It delegates to the ONE flag,
  *      `USE_MOCK_DATA`, read at CALL time (like `getInjectService`), and returns the in-memory mock
- *      (`contentMock.ts`) or the live service.
+ *      (`contentMock.ts`) or the live service. `readContentList()` (the list plus its raw
+ *      length, for the Top Stories board) makes the same choice on the same flag; it is not on
+ *      `ContentService`.
  *
  * ROUTES (staff only; every mutation also needs the `controller` role, enforced by the server):
  *
@@ -117,6 +119,36 @@ function expectItem(data: unknown, route: string): ChannelContentStaffDto {
   return data
 }
 
+/** A list read plus the RAW response length (malformed rows are dropped from `items`). */
+export interface ContentListRead {
+  readonly items: ChannelContentStaffDto[]
+  readonly rawCount: number
+}
+
+type ListFilters = Parameters<ContentService['list']>[0]
+
+async function readLiveList(filters: ListFilters): Promise<ContentListRead> {
+  const params: Record<string, string | number> = { limit: CONTENT_LIST_LIMIT }
+  if (filters.channel) params.channel = filters.channel
+  if (filters.status) params.status = filters.status
+  if (filters.outletId) params.outlet = filters.outletId
+  if (filters.kind) params.kind = filters.kind
+  const data = await call(() => api.get<unknown>(ITEMS, { params }))
+  if (!Array.isArray(data)) throw new Error(`Unrecognised content list from GET /api${ITEMS}`)
+  // A malformed row is dropped rather than failing the whole list (the run sheet's rule).
+  return { items: data.filter(isChannelContentStaffDto), rawCount: data.length }
+}
+
+/**
+ * The list with its raw length, for a caller that must know whether the server's page was full
+ * (`rawCount >= CONTENT_LIST_LIMIT`), which the filtered rows cannot say.
+ */
+export async function readContentList(filters: ListFilters): Promise<ContentListRead> {
+  if (!USE_MOCK_DATA) return readLiveList(filters)
+  const rows = await contentMock.list(filters)
+  return { items: rows.filter(isChannelContentStaffDto), rawCount: rows.length }
+}
+
 /** The live implementation. Stateless; safe to create more than once. */
 export function createLiveContentService(): ContentService {
   const post = async (
@@ -130,15 +162,7 @@ export function createLiveContentService(): ContentService {
 
   return {
     async list(filters) {
-      const params: Record<string, string | number> = { limit: CONTENT_LIST_LIMIT }
-      if (filters.channel) params.channel = filters.channel
-      if (filters.status) params.status = filters.status
-      if (filters.outletId) params.outlet = filters.outletId
-      if (filters.kind) params.kind = filters.kind
-      const data = await call(() => api.get<unknown>(ITEMS, { params }))
-      if (!Array.isArray(data)) throw new Error(`Unrecognised content list from GET /api${ITEMS}`)
-      // A malformed row is dropped rather than failing the whole list (the run sheet's rule).
-      return data.filter(isChannelContentStaffDto)
+      return (await readLiveList(filters)).items
     },
     async get(id) {
       return expectItem(await call(() => api.get<unknown>(itemPath(id))), `GET /api${itemPath(id)}`)

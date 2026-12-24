@@ -692,6 +692,29 @@ head-and-shoulders portraits. The API reads the folder once, at startup.
   library, with a warning. The location can be changed with the `AvatarLibrary__Path` app setting (relative to the app
   folder); the default is `AvatarLibrary`.
 
+## Warm SQL pool and load metrics (#1013)
+
+SqlClient opens connections one at a time, so a pool that must grow under load makes requests queue. When 10 or more live
+connections are open, the API opens 50 SQL connections in the background and only then uses them. It closes them about 5
+minutes after the crowd leaves, so the serverless database can still auto-pause.
+
+- **Check it.** The log line `SQL pool warmed: 50 connections opened in … ms` should appear shortly after the tenth person
+  connects. Let it appear before starting a burst.
+- **Change or turn it off.** App setting `Database__WarmPool__Size`; `0` turns it off. Changing it restarts the API.
+- **Close the tabs afterwards.** What counts is open connections, not activity: ten or more tabs left open overnight keep
+  the database awake, and billing, until fewer than ten remain.
+- **After a database failover or resize.** Those cut the open connections, and the API does not warm the pool again by
+  itself: it refills under load, slowly. If that happens before a burst, restart the API and wait for the log line.
+- **Metrics.** While anyone is connected the API sends these to Application Insights (`customMetrics`) every 10 s. Sampling
+  does not drop them:
+
+| Metric | Points to a problem when |
+|---|---|
+| `pulse.sql.hard-connects` | above 0 during load, after the pool is warm: the pool is growing. Do not add readings up; one can repeat |
+| `pulse.sql.active-hard-connections` | near 100: a pool may be full. It is the total for the default and warm pools, each limited to 100 (`Max Pool Size`) |
+| `pulse.threadpool.delay_ms`, `pulse.threadpool.queue_length` | rising together: requests are waiting for a thread |
+| `pulse.gc.pause_total_ms` | jumping between readings (it is a running total) |
+
 ## Incident log
 
 <!-- One dated line per incident: date · symptom · SHA · action taken. -->

@@ -29,6 +29,10 @@
  *      all, nothing pending. Retracting every known row in the SAME update that brings new rows
  *      is indistinguishable from this and also shows them (accepted).
  *
+ * NOT READY AGAIN. A list that settled can stop being ready (its rows withheld after a failed
+ * read following a stream gap). The baseline is then DROPPED and taken afresh from the next ready
+ * read: otherwise the emptied `known` would hold every returning row back as a "new story".
+ *
  * AT THE TOP, with an empty list or not, `OutletHome` merges pending stories in place (nothing
  * is under the reader), so an empty home fills at once while the reader is at scroll top and
  * holds the burst behind "N new stories" once they have scrolled.
@@ -98,6 +102,7 @@ export function useHomeArrivals(
 ): HomeArrivals {
   const [known, setKnown] = useState<ReadonlySet<string> | null>(null)
   if (known === null && ready) setKnown(new Set(items.map(item => item.id)))
+  else if (known !== null && !ready) setKnown(null)
 
   const split = useMemo(() => splitArrivals(items, known), [items, known])
 
