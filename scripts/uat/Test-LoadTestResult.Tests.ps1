@@ -88,6 +88,17 @@ Describe 'Test-LoadTestResult.ps1' {
         $script:code | Should -Be 1
     }
 
+    It 'fails, not invalid, when the server could not carry the arrivals' {
+        $never = { param($s) $s.completed = $false; $s.steps[0].startedAt = $null; $s.steps[0].stopReason = 'during the ramp: error rate' }
+        New-Run -Join '500' -Change $never | Should -Match '\[FAIL\] Step 1 stop rule: during the ramp'
+        $script:code | Should -Be 1
+    }
+
+    It 'calls a run stopped by hand (Ctrl+C) invalid' {
+        New-Run -Change { param($s) $s.completed = $false; $s.interrupted = $true; $s.steps[0].stopReason = 'interrupted (Ctrl+C)' } | Should -Match 'RESULT: INVALID'
+        $script:code | Should -Be 2
+    }
+
     It 'ignores a live update missed while that user was joining, and counts any other' {
         New-Run -Drops '1,0.4' | Should -Match '\[PASS\] Step 1 live updates lost: 0 of 100, not counting 1 while joining'
         New-Run -Drops '1,0.4', '1,25' | Should -Match '\[FAIL\] Step 1 live updates lost: 1 of 100'

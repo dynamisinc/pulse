@@ -94,6 +94,11 @@ function Test-LoadTestRun {
 
     foreach ($step in $steps) {
         $label = "Step $($step.step)"
+        # Joins come before the step starts. The harness retries a 429 and replaces a failed join, so "joined" hides both.
+        $badJoins = @($samples | Where-Object { $_.Metric -eq 'join' -and $_.Step -eq $step.step -and -not $_.Ok })
+        & $check 'USERS' "$label refused joins" ($badJoins.Count -eq 0) "$($badJoins.Count)$(if ($badJoins) { " (status $(($badJoins.Status | Sort-Object -Unique) -join ', '))" })" 'none'
+        # Before the "never started" exit below: a ramp the server could not carry is a FAIL, not an invalid run.
+        & $check 'USERS' "$label stop rule" ($summary.interrupted -or -not $step.stopReason) "$(if ($step.stopReason) { $step.stopReason } else { 'none' })" 'none tripped'
         if (-not $step.startedAt -or -not $step.endedAt) { & $check 'VALID' "$label ran" $false 'never started with every user in' 'ran'; continue }
         $from = & $toInstant $step.startedAt
         $to = & $toInstant $step.endedAt
@@ -108,9 +113,6 @@ function Test-LoadTestRun {
         $errors = @($mine | Where-Object { -not $_.Ok })
         $rate = if ($mine) { $errors.Count / $mine.Count } else { 1 }
         & $check 'USERS' "$label joined and connected" ($step.joined -eq $step.targetUsers -and $step.connectedAtStart -eq $step.targetUsers) "$($step.joined), $($step.connectedAtStart)" $step.targetUsers
-        # Joins come before the step starts. The harness retries a 429 and replaces a failed join, so "joined" hides both.
-        $badJoins = @($samples | Where-Object { $_.Metric -eq 'join' -and $_.Step -eq $step.step -and -not $_.Ok })
-        & $check 'USERS' "$label refused joins" ($badJoins.Count -eq 0) "$($badJoins.Count)$(if ($badJoins) { " (status $(($badJoins.Status | Sort-Object -Unique) -join ', '))" })" 'none'
         & $check 'USERS' "$label failed posts" ($posts.Count -gt 0 -and @($posts | Where-Object { -not $_.Ok }).Count -eq 0) "$(@($posts | Where-Object { -not $_.Ok }).Count) of $($posts.Count)" 'none'
         & $check 'USERS' "$label failed requests" ($rate -le 0.001) "$($errors.Count) of $($mine.Count)" 'at most 0.1%'
         foreach ($limit in @{ Name = 'posting p95'; Metrics = 'post', 'reply', 'controller-post'; Ms = 1000 }, @{ Name = 'burst posting p95'; Metrics = , 'controller-post'; Ms = 1500 }, @{ Name = 'feed read p95'; Metrics = , 'feed'; Ms = 1000 }) {
