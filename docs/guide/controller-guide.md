@@ -181,7 +181,8 @@ Before Start, ambient chatter does not publish and Pulse refuses a Freeze.
 > A reset does not change the exercise's state. If the header shows **STAGED**, select **Start exercise** once.
 > What you see after a reset:
 >
-> - The scenario clock is already running, because the reset sets up the engine. Compare **SCENARIO** with **LOCAL**
+> - The scenario clock is already running, because the reset sets up the engine. It starts again from the time of the
+>   reset. Compare **SCENARIO** with **LOCAL**
 >   in the header before you begin. If the scenario clock is well behind (allow for the time zone), tell Dynamis support.
 > - The pause pill reads **ENGINE PAUSED** and white noise is **Off**. The reset leaves the engine paused so that
 >   it does not react to the opening posts. To let the engine run, open the pause pill (it reads **ENGINE

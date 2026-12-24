@@ -249,19 +249,15 @@ public static class PauseTierEndpoints
     /// <see cref="PauseTierRequest.TimeZone"/>). A missing row yields a <c>null</c> clock start (a Freeze then
     /// fails closed) and a <c>null</c> status (which the lifecycle gate also refuses).
     ///
-    /// <para><b>Start point.</b> <see cref="ColdClockStart"/>, the rule going live uses too:
-    /// <see cref="Exercise.CurrentScenarioTime"/> when configured, otherwise ONE server wall-clock read. Note this is NOT identical to <c>EngineContentSeedService</c>, which uses its
-    /// wall-clock <c>now</c> unconditionally for a registration's <c>ScenarioStart</c> — the stored column is
-    /// preferred here because a Freeze may be the FIRST thing that ever starts this exercise's clock.</para>
+    /// <para><b>Start point.</b> <see cref="ColdClockStart"/>, the rule going live, the engine content seed and a runtime
+    /// reset use too: <see cref="Exercise.CurrentScenarioTime"/> when configured, otherwise ONE server wall-clock
+    /// read.</para>
     ///
     /// <para><b>Coupling to watch (COR-050).</b> Because the reaction loop never re-<c>Start</c>s a clock that is
     /// already frozen (<c>ReactionLoopHost.ShouldStartClock</c>), whichever of "a Freeze" or "the seed's first
-    /// tick" happens FIRST decides the exercise's scenario epoch. Today
-    /// <see cref="Exercise.CurrentScenarioTime"/> is a documented placeholder that is usually null, so both paths
-    /// land on a server wall-clock read and the difference is invisible. Once COR-050 populates that column for
-    /// real, a pre-seed Freeze will anchor the epoch to the stored instant while a seed-first run anchors it to
-    /// <c>now</c> — the two must be reconciled when the native scenario clock lands (B3 follow-up), not left to
-    /// ordering.</para>
+    /// tick" happens FIRST decides the exercise's scenario epoch. Both resolve it by the one rule above, so the
+    /// order does not matter; a change to where a clock starts belongs in <see cref="ColdClockStart"/>, never in one
+    /// caller.</para>
     /// </summary>
     private static async Task<ExerciseSteeringState> ResolveExerciseSteeringStateAsync(
         PulseDbContext dbContext,

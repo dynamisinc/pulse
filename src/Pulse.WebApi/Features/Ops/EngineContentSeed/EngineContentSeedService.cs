@@ -102,7 +102,7 @@ public sealed partial class EngineContentSeedService
     /// <param name="addressingInbox">The engine's official-post inbox, cleared when a fresh storyline is registered (engine-runtime/06).</param>
     /// <param name="autonomyRegistry">The per-exercise autonomy-state registry the cockpit reads/writes — the SHARED instance the registration must use (AC3).</param>
     /// <param name="exerciseClock">Read for the scenario minute the starter storyline is seeded at; never started here.</param>
-    /// <param name="timeProvider">The server wall-clock source (never client input) for <c>ScenarioStart</c> + the telemetry envelope.</param>
+    /// <param name="timeProvider">The server wall-clock source (never client input): the telemetry envelope, and <c>ScenarioStart</c> when the exercise stores no scenario time.</param>
     /// <param name="logger">Diagnostics logger — records the seeder's mutations to EXISTING rows (Gate-1 S-B); never logs a secret.</param>
     public EngineContentSeedService(
         PulseDbContext dbContext,
@@ -184,7 +184,7 @@ public sealed partial class EngineContentSeedService
 
         var exerciseId = exercise.Id;
 
-        // One wall-clock read stamps ScenarioStart + the telemetry envelope (server-authoritative, COR-053).
+        // One wall-clock read for the fallback ScenarioStart + the telemetry envelope (server-authoritative, COR-053).
         var now = _timeProvider.GetUtcNow();
 
         // 4a. Seed the persona cast (story 01) — ADDED to the tracked context, committed below with the event.
@@ -282,7 +282,7 @@ public sealed partial class EngineContentSeedService
             // Ambient chatter is set in the world by name only, never in the incident brief above (W-3).
             AmbientPlaceName = exercise.WorldName,
             TimeZone = exercise.TimeZone,
-            ScenarioStart = now,
+            ScenarioStart = ColdClockStart.ResolveInstant(exercise.CurrentScenarioTime, now),
             TimeZoneInfo = ResolveTimeZone(exercise.TimeZone),
             Storylines = [storyline],
             PersonasByHandle = personasByHandle,
