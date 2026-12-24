@@ -77,11 +77,29 @@ public class ConfigTests
     }
 
     [Theory]
-    [InlineData("26")]
-    [InlineData("30")]
+    [InlineData("101")]
+    [InlineData("200")]
     [InlineData("0")]
-    public void AJoinPaceAboveTwentyFive_IsRefused(string pace) =>
+    public void AJoinPaceOutsideOneToOneHundred_IsRefused(string pace) =>
         Valid("--joins-per-minute", pace).Validate().Should().Contain(p => p.StartsWith("joinsPerMinute", StringComparison.Ordinal));
+
+    [Fact]
+    public void TheSixtyUserConfig_IsValid_AndRunsTwoStepsWithTheEngineOn()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder.FullName, "pulse.slnx")))
+        {
+            folder = folder.Parent!;
+        }
+
+        var config = Valid("--config", Path.Combine(folder.FullName, "tools", "Pulse.LoadTest", "loadtest.60-users.json"));
+        config.Validate().Should().BeEmpty();
+        config.Steps.Should().Equal(60, 60);
+        config.StepMinutes.Should().Be(15);
+        config.JoinsPerMinute.Should().Be(60);
+        config.EngineOn.Should().BeTrue();
+        config.Burst.PostsPerMinute.Should().Be(120);
+    }
 
     [Fact]
     public void DecreasingSteps_AreRefused() =>

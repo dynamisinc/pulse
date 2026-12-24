@@ -30,7 +30,14 @@ Describe 'Get-LoadTestMetrics.ps1' {
 
     BeforeEach {
         $script:AzCalls = [System.Collections.Generic.List[string]]::new()
+        $script:RestCalls = [System.Collections.Generic.List[string]]::new()
+        $script:RuntimeJson = '{ "tables": [ { "name": "PrimaryResult", "columns": [], "rows": [] } ] }'
         Mock Invoke-Az { $script:AzCalls.Add($args -join ' '); return $script:AzJson }
+        Mock Invoke-Az -ParameterFilter { $args[0] -eq 'rest' } {
+            $script:RestCalls.Add($args -join ' ')
+            $script:RestBody = Get-Content -LiteralPath (($args[([array]::IndexOf($args, '--body') + 1)]).TrimStart('@')) -Raw | ConvertFrom-Json -AsHashtable
+            return $script:RuntimeJson
+        }
     }
 
     It 'pulls every metric for the window, one az call each, and writes CSV rows' {
@@ -87,5 +94,33 @@ Describe 'Get-LoadTestMetrics.ps1' {
     It 'refuses a window that ends before it starts, or no window at all' {
         { Resolve-MetricWindow -Start '2026-10-17T09:00:00Z' -End '2026-10-17T08:00:00Z' } | Should -Throw '*before it starts*'
         { Resolve-MetricWindow } | Should -Throw '*-Start*'
+    }
+
+    It 'adds the app runtime metrics from Application Insights for the same window' {
+        $script:RuntimeJson = '{ "tables": [ { "rows": [
+            ["2026-10-17T08:30:10.5Z", "pulse.sql.hard-connects", 0, 1, 0],
+            ["2026-10-17T08:30:20.5Z", "pulse.sql.active-hard-connections", 106, 2, 54] ] } ] }'
+        $out = Join-Path $TestDrive 'r.csv'
+        $text = (& { $script:code = Invoke-LoadTestMetrics -Start '2026-10-17T08:30:00Z' -End '2026-10-17T09:20:00Z' -OutFile $out -Subscription 's' -ResourceGroup 'rg' -AppInsights 'ai' } *>&1 | Out-String)
+        $script:code | Should -Be 0
+        $script:RestCalls.Count | Should -Be 1
+        $script:RestCalls[0] | Should -Match '^rest --method post --url https://management.azure.com/subscriptions/s/resourceGroups/rg/providers/Microsoft.Insights/components/ai/query\?'
+        $script:RestBody['timespan'] | Should -Be '2026-10-17T08:30:00Z/2026-10-17T09:20:00Z'
+        $rows = @(Import-Csv -LiteralPath $out | Where-Object resource -EQ 'ai')
+        $rows.Count | Should -Be 2
+        $rows[0].timestamp | Should -Be '2026-10-17T08:30:10Z'
+        $rows[0].maximum | Should -Be '0'
+        $rows[1].average | Should -Be '53'
+        $rows[1].maximum | Should -Be '54'
+        $text | Should -Match 'pulse.sql.active-hard-connections: 1 points, lowest 54, highest 54'
+    }
+
+    It 'says so when the runtime metrics are missing or cannot be read, and still writes the rest' {
+        $run = { (& { $script:code = Invoke-LoadTestMetrics -Start '2026-10-17T08:30:00Z' -End '2026-10-17T09:00:00Z' -OutFile (Join-Path $TestDrive 'n.csv') } *>&1 | Out-String) }
+        & $run | Should -Match '\[WARN\] appi-pulse-uat pulse\.\*: no readings'
+        $script:code | Should -Be 0
+        Mock Invoke-Az -ParameterFilter { $args[0] -eq 'rest' } { throw 'az rest failed: Forbidden' }
+        & $run | Should -Match '\[WARN\] appi-pulse-uat pulse\.\*: az rest failed: Forbidden'
+        $script:code | Should -Be 0
     }
 }

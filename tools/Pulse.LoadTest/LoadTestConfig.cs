@@ -11,8 +11,11 @@ using System.Text.Json.Serialization;
 /// </summary>
 internal sealed class LoadTestConfig
 {
-    /// <summary>The hard ceiling on the join pace: under the server's default of 30 a minute per address (PDF-D3); UAT raises it (#934).</summary>
-    public const int MaxJoinsPerMinute = 25;
+    /// <summary>The default join pace: under the server's default limit of 30 a minute per address (PDF-D3).</summary>
+    public const int DefaultJoinsPerMinute = 25;
+
+    /// <summary>The hard ceiling on the join pace: half of UAT's limit of 200 a minute per address (#934), so people signing in from the same address still can.</summary>
+    public const int MaxJoinsPerMinute = 100;
 
     /// <summary>The exercise name every target must start with (the refusal rule).</summary>
     public const string RequiredNamePrefix = "Load test";
@@ -39,7 +42,7 @@ internal sealed class LoadTestConfig
     public double StepMinutes { get; set; } = 10;
 
     /// <summary>Joins per minute (at most <see cref="MaxJoinsPerMinute"/>).</summary>
-    public int JoinsPerMinute { get; set; } = MaxJoinsPerMinute;
+    public int JoinsPerMinute { get; set; } = DefaultJoinsPerMinute;
 
     /// <summary>Rows of the join file whose name starts with this are NPC authors, never joined.</summary>
     public string NpcNamePrefix { get; set; } = "Load NPC";
@@ -119,7 +122,7 @@ internal sealed class LoadTestConfig
 
         if (JoinsPerMinute is < 1 or > MaxJoinsPerMinute)
         {
-            problems.Add($"joinsPerMinute must be between 1 and {MaxJoinsPerMinute} (the server's default join limit is 30/min per address).");
+            problems.Add($"joinsPerMinute must be between 1 and {MaxJoinsPerMinute} (the server's default join limit is 30/min per address; UAT allows 200).");
         }
 
         if (EngineApproveSeconds is < 5 or > 600)
