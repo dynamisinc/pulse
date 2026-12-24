@@ -9,7 +9,7 @@ Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 | 2, the retest | P1v3, one instance | Not run yet. Planned for the week of 28 December. See [Retest on P1v3](#retest-on-p1v3) |
 
 **Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
-The load, the steps and the limits are the same for both.
+The load, the steps and the limits are the same for both. Only the start time is chosen differently.
 
 If the confirmed headcount is above 60, add `--steps 70,70` (for 70) to the run and pass `-Participants 75` to setup.
 
@@ -86,14 +86,26 @@ the retest. No script does this part: work it out from `samples.csv`, using the 
 | **The 5-minute slowdown** | Cut each 5 minutes of the clock into 30 slots of 10 seconds, and take the median of each slot over the whole hour. **It is still there if any slot's median is at least 1.5 times the overall median.** Check every slot, in case it has moved | Slot at 2:10: 372 ms against 176 ms overall, 2.1 times. The next highest was 1.4 times |
 | **How regular it is** | Count the 5-minute blocks in which the slot with the highest median has a request over 0.6 s | 10 of 12. No other slot had more than 5 |
 
-- **The 5-minute slowdown is not a fail by itself.** It broke no limit on B1. If it is still there on P1v3, more server doesn't
-  remove it, and what runs every 5 minutes still has to be found.
+- **The 5-minute slowdown is not a fail by itself.** It broke no limit on B1. It is not Pulse code: it shows on the idle
+  server and survives app restarts, so it is probably an Azure platform job.
 - **Use the whole hour and these slot edges.** Half the data, or shifted edges, can push an ordinary slot past 1.5 times. A
   shorter slowdown can also stay under 1.5 times, so a miss means "not seen by this rule", not "gone".
 - **If there is a slow spell,** collect these for the same minute: Azure's average response time (stamped one minute later),
   the 10-second `pulse.gc.*`, `pulse.sql.*` and `pulse.threadpool.*` readings, and the app's own request log.
 - **One clean hour does not prove the slow spell is gone.** B1 had one in an hour. If they come at random about once an hour,
   roughly one hour in three has none anyway. Say "none seen in an hour", not "fixed".
+
+**One change from run 1: when it starts.** Server CPU rises for a minute in every 5. In run 1 both 2-minute bursts began just after
+that minute's slowdown had started, so the two were hardly tested together. Both stalls on 23 December began as it hit. In the
+retest each burst should cover it. This makes run 2 slightly harder than run 1, so say so if a limit is missed during a burst.
+
+- On P1v3 the rise is in the minute Azure labels 4 and 9 (24 December, idle: 7% against 2 to 3%). The labels run one minute late,
+  so it is really minute 3 of each 5-minute block.
+- A burst starts 3 minutes after the run starts and lasts 2. Starting 4 minutes 30 seconds into a block puts both bursts at
+  2:30 to 4:30, which covers minute 3. The start command below waits for that moment.
+- **Check the minute again on the day,** from the last few hours of `CpuPercentage` on the plan. It moved when UAT was resized.
+  If it has moved, change `$rise` in the start command.
+- In the report, compare the requests in that minute with the rest of the run, inside and outside the bursts.
 
 ## Getting the #1021 evidence
 
@@ -143,6 +155,15 @@ checkout that has `loadtest.60-users.json`.
    $links = (Get-ChildItem scripts/uat/out/loadtest-join-urls-*.csv | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
    $run = '--config', 'tools/Pulse.LoadTest/loadtest.60-users.json', '--api-host', 'pulse-loadtest3-api.cobrasoftware.com', '--join-urls', $links, '--demo-exercise-id', 'a72df119-81f2-48e3-acf6-c5d07a7682eb'
    dotnet run --project tools/Pulse.LoadTest -c Release -- @run --dry-run
+   ```
+
+   Then start it. This waits up to 5 minutes, so that the bursts cover the CPU rise. `$rise` is the real minute of the rise in each
+   5-minute block (0 to 4): Azure's label minus one.
+
+   ```powershell
+   $rise = 3
+   $now = Get-Date; $wait = ((($rise * 60 - 210) - (($now.Minute % 5) * 60 + $now.Second)) % 300 + 300) % 300
+   "Starting at $($now.AddSeconds($wait).ToString('HH:mm:ss'))"; Start-Sleep -Seconds $wait
    dotnet run --project tools/Pulse.LoadTest -c Release -- @run
    ```
 
