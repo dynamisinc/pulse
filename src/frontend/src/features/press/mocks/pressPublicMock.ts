@@ -13,6 +13,7 @@
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios'
 import type { ChannelContentDto, ChannelContentSummaryDto } from '@/features/channels/contract'
 import { MOCK_PRESS_OUTLETS, MOCK_PUBLIC_RELEASES, MOCK_PUBLIC_TOMBSTONES } from './publicFixtures'
+import { withRevision } from './revisedPublic'
 
 function summaryOf(item: ChannelContentDto): ChannelContentSummaryDto {
   return {
@@ -51,7 +52,8 @@ export function registerMockPublicReleases(items: readonly ChannelContentDto[]):
   }
 }
 
-const allReleases = (): ChannelContentDto[] => [...MOCK_PUBLIC_RELEASES, ...registered]
+const allReleases = (): ChannelContentDto[] =>
+  [...MOCK_PUBLIC_RELEASES, ...registered].map(withRevision)
 
 function param(config: InternalAxiosRequestConfig, name: string): string | null {
   const value = (config.params as Record<string, unknown> | undefined)?.[name]

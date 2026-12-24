@@ -13,6 +13,7 @@ import { useExerciseContext } from '@/core/exerciseContext'
 import { ChannelNotFound, type UseContentListOptions } from '@/features/channels'
 import { ApprovalInbox } from './approval/ApprovalInbox'
 import { ApprovalReview } from './approval/ApprovalReview'
+import { ReviseContainer } from './composer/revise/ReviseContainer'
 import { NewsroomContainer } from './newsroom/NewsroomContainer'
 import { ReleaseContainer } from './release/ReleaseContainer'
 import { WireContainer } from './wire/WireContainer'
@@ -53,6 +54,8 @@ export function PressRouteView({ pathname, compose, stream }: PressRouteViewProp
       )
     case 'compose':
       return <ComposeContainer releaseId={match.releaseId} {...(compose ?? {})} />
+    case 'revise':
+      return <ReviseContainer key={`${exerciseId}/${match.releaseId}`} releaseId={match.releaseId} />
     case 'approvals':
       return <ApprovalInbox />
     case 'approvalReview':

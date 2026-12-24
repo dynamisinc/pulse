@@ -16,6 +16,9 @@
  * sheet restates the SAVED copy, and its version goes on the request (the server refuses a
  * stale one). A page whose identity changed in another tab sends nothing.
  *
+ * ENDEX (story 11). A confirm that was open at EndEx sends nothing: it closes and the
+ * composer's ended notice takes focus. A send that raced EndEx says the exercise has ended.
+ *
  * AFTER A VERB the answered release is handed back to the composer (`adoptRelease`) and the
  * cache. A 409 whose release moved opens story 07's conflict prompt (`reportConflict`); it is
  * never adopted silently. When the wire does not answer, the release is re-read to learn
@@ -43,6 +46,10 @@ import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
 import { scenarioNow, useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
+import {
+  EXERCISE_ENDED_WRITE_MESSAGE,
+  useExerciseEndedFlag,
+} from '@/features/participant-shell/writeGate'
 import { requestedTimingText } from '../../approval/approvalText'
 import { returnedReleasesKey, useReleaseAudit } from '../../approval/useApprovals'
 import type { ReleaseAuthorDto } from '../../contract'
@@ -153,7 +160,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const {
     release, org, blockedReason, locked, autosaveState, heldImageCount, fields,
     uploading, isUploading,
-    flush, adoptRelease, announce, setEmbargoTime, reportConflict,
+    flush, adoptRelease, announce, setEmbargoTime, reportConflict, focusEndedNotice,
   } = context
   const { exerciseId, timeZone } = useExerciseContext()
   const queryClient = useQueryClient()
@@ -190,6 +197,13 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const headingRef = useRef<HTMLHeadingElement>(null)
   const primaryRef = useRef<HTMLButtonElement>(null)
   const focusResult = useRef(false)
+  const ended = useExerciseEndedFlag()
+  // Read after each await: EndEx may land while a flush or a verb is in flight.
+  const endedRef = useRef(ended)
+  useEffect(() => {
+    endedRef.current = ended
+  }, [ended])
+  const confirmWasOpen = useRef(false)
 
   const state = release?.state ?? 'draft'
   const editable = isEditableState(state)
@@ -306,6 +320,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       return null
     }
     const result = await flush()
+    // Nothing is saved after EndEx: that is not a failed save to report.
+    if (endedRef.current) return null
     if (!result.ok || result.release === null) {
       fail(NOT_SAVED_PROBLEM)
       return null
@@ -320,7 +336,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     try {
       setFailure(null)
       const saved = await savedCopy()
-      if (saved === null) return
+      if (saved === null || endedRef.current) return
       const copy = saved.release
       const right = kind === 'unschedule' ? copy.state === 'scheduled' : isEditableState(copy.state)
       if (!right || copy.orgPersonaId !== org.personaId || copy.headline.trim() === '') {
@@ -380,6 +396,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     extra: { held: boolean, pairedPost: PostOutcome },
   ) => {
     focusResult.current = true
+    // It went out: the new state's heading takes focus, not the ended notice.
+    confirmWasOpen.current = false
     setLost(null)
     setDoubt(null)
     setFailure(null)
@@ -513,7 +531,10 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       if (cooldownRef.current !== null) clearTimeout(cooldownRef.current)
       cooldownRef.current = setTimeout(() => setCoolingDown(false), error.retryAfterMs ?? 5000)
     }
-    fail(refusalText(status, error.retryAfterMs, error.detail), !settled && doubt !== null)
+    const text = status === 403 && endedRef.current
+      ? EXERCISE_ENDED_WRITE_MESSAGE
+      : refusalText(status, error.retryAfterMs, error.detail)
+    fail(text, !settled && doubt !== null)
   }
 
   const confirm = async (action: Pending) => {
@@ -521,8 +542,10 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
     busyRef.current = true
     setSending(true)
     try {
+      // Ended: send nothing. The dialog closes and the ended notice takes focus, which says it.
+      if (endedRef.current) return
       const saved = await savedCopy()
-      if (saved === null) return
+      if (endedRef.current || saved === null) return
       if (saved.release.id !== action.releaseId || saved.release.version !== action.version) {
         fail(CHANGED_PROBLEM)
         return
@@ -552,6 +575,18 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       setPending(null)
     }
   }
+
+  // After EndEx the dialog's opener is disabled: focus goes to the notice instead. Declared
+  // after the result-focus effect, and after the dialog's own focus return, so it wins.
+  useEffect(() => {
+    if (pending !== null) {
+      confirmWasOpen.current = true
+      return
+    }
+    if (!confirmWasOpen.current) return
+    confirmWasOpen.current = false
+    if (ended) focusEndedNotice()
+  }, [pending, ended, focusEndedNotice])
 
   const blocked = reason !== null || opening
 

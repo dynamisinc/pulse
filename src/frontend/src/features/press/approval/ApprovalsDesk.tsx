@@ -24,6 +24,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { OutletSkinScope } from '@/features/channels/skin'
+import { useCanWrite } from '@/features/participant-shell/writeGate'
 import { WIRE_ROOM_SLUG } from '../contract/vocabulary'
 import { composePath } from '../pages/composePath'
 import { DeskAnnouncer } from './DeskAnnouncer'
@@ -54,7 +55,10 @@ function Desk({
   hidden = false, silent = false, openReleaseId = null, sink = null,
 }: ApprovalsDeskProps) {
   const inbox = useApprovalInbox(DESK_POLL_MS)
-  const returned = useReturnedReleases(DESK_POLL_MS).filter(r => r.id !== openReleaseId)
+  // Returned rows lead into the sheet, so they go after EndEx (the approver badge is a read).
+  const canWrite = useCanWrite()
+  const returned = useReturnedReleases(DESK_POLL_MS)
+    .filter(r => canWrite && r.id !== openReleaseId)
   const [arrivals, setArrivals] = useState<
     { readonly seen: ReadonlySet<string> | null, readonly count: number }
   >({ seen: null, count: 0 })

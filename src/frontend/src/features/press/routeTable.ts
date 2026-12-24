@@ -11,6 +11,7 @@
  *   /press/:outletSlug/:contentSlug a release
  *   /press/compose                  a new release
  *   /press/compose/:releaseId       an existing draft / returned release
+ *   /press/compose/:releaseId/revise update a published release (story 11)
  *   /press/approvals                the approver inbox (story 10)
  *   /press/approvals/:releaseId     one release under review (story 10)
  *
@@ -27,6 +28,7 @@ export type PressRouteMatch =
   | { readonly kind: 'newsroom'; readonly outletSlug: string }
   | { readonly kind: 'release'; readonly outletSlug: string; readonly contentSlug: string }
   | { readonly kind: 'compose'; readonly releaseId: string | null }
+  | { readonly kind: 'revise'; readonly releaseId: string }
   | { readonly kind: 'approvals' }
   | { readonly kind: 'approvalReview'; readonly releaseId: string }
   | { readonly kind: 'unknown' }
@@ -38,6 +40,7 @@ export const PRESS_ROUTES: readonly RouteObject[] = [
   { id: 'release', path: '/press/:outletSlug/:contentSlug' },
   { id: 'compose', path: '/press/compose' },
   { id: 'composeRelease', path: '/press/compose/:releaseId' },
+  { id: 'revise', path: '/press/compose/:releaseId/revise' },
   { id: 'approvals', path: '/press/approvals' },
   { id: 'approvalReview', path: '/press/approvals/:releaseId' },
 ]
@@ -61,6 +64,10 @@ export function matchPressRoute(pathname: string): PressRouteMatch {
     case 'composeRelease': {
       const releaseId = match.params.releaseId
       return releaseId ? { kind: 'compose', releaseId } : { kind: 'unknown' }
+    }
+    case 'revise': {
+      const releaseId = match.params.releaseId
+      return releaseId ? { kind: 'revise', releaseId } : { kind: 'unknown' }
     }
     case 'approvals':
       return { kind: 'approvals' }

@@ -3,7 +3,7 @@
  * inbox, the draft-diff review, approve (one confirm), return (required note), the author's
  * returned banner and wire record, the cancelled-embargo trace, C-1, no leak, a11y.
  */
-import { describe, expect, it, vi, type MockInstance } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
@@ -23,7 +23,10 @@ import {
   setApprovalMockPublish,
   setApprovalMockViewer,
   setPressMockScenario,
+  MOCK_PUBLISHED_RELEASE_AUTHOR,
+  MOCK_PUBLISHED_RELEASE_CONTENT,
 } from '../mocks'
+import { installPressPublicMock } from '../mocks/installPressPublicMock'
 import { PressChannel } from '../PressChannel'
 import { matchPressRoute } from '../routeTable'
 import {
@@ -44,9 +47,11 @@ import {
   useApprovalInbox,
 } from './useApprovals'
 
-vi.mock('@/core/exerciseContext', () => ({
-  useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
-}))
+vi.mock('@/core/exerciseContext', () => {
+  const scope = { exerciseId: 'ex-1', timeZone: 'America/New_York' }
+  // The release page's view telemetry reads the optional one.
+  return { useExerciseContext: () => scope, useOptionalExerciseContext: () => scope }
+})
 
 const session = { isReadOnly: false, role: 'participant' }
 vi.mock('@/core/auth', () => ({ useSession: () => session }))
@@ -937,6 +942,13 @@ describe('a decision made elsewhere (re-review F4)', () => {
 })
 
 describe('one activity region per page (re-review F6)', () => {
+  // The release page reads the public route too.
+  let uninstall = () => {}
+  beforeEach(() => {
+    uninstall = installPressPublicMock()
+  })
+  afterEach(() => uninstall())
+
   const polite = () => Array.from(document.querySelectorAll('[aria-live="polite"]'))
     .map(node => node.getAttribute('data-testid'))
 
@@ -944,6 +956,10 @@ describe('one activity region per page (re-review F6)', () => {
     ['review', `/press/approvals/${PENDING}`, 'review-paper', 'review-live', ['review-live']],
     ['composer', '/press/compose', 'release-sheet', 'composer-live',
       ['composer-live', 'autosave-live']],
+    ['revise', `/press/compose/${MOCK_PUBLISHED_RELEASE_AUTHOR.id}/revise`, 'revise-panel',
+      'composer-live', ['composer-live', 'autosave-live']],
+    ['release', MOCK_PUBLISHED_RELEASE_CONTENT.permalink, 'release-paper',
+      'revise-announcer', ['revise-announcer']],
   ])('speaks new arrivals through the %s page region', async (_, path, ready, region, regions) => {
     const { client } = mountAt(path)
     await screen.findByTestId(ready)

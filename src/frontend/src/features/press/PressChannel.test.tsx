@@ -13,6 +13,11 @@ import { PressChannel } from './PressChannel'
 import { matchPressRoute } from './routeTable'
 import { installComposerHarness, renderWithProviders } from './composer/sheet/testing/composerTestUtils'
 
+// The write gate (`useCanWrite`) reads the session.
+vi.mock('@/core/auth/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth/session')>(),
+  useSession: () => ({ isReadOnly: false }),
+}))
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
 }))

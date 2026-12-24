@@ -30,6 +30,7 @@ vi.mock('@/core/exerciseContext', () => {
 vi.mock('@/core/auth/session', async importOriginal => ({
   ...await importOriginal<typeof import('@/core/auth/session')>(),
   useOptionalSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
+  useSession: () => ({ accountId: 'acct-1', isReadOnly: false }),
 }))
 
 installReadHarness()
@@ -61,7 +62,8 @@ describe('the wire', () => {
     const [first, second] = [at(all, 0), at(all, 1)]
     expect(screen.getByRole('heading', { level: 1, name: 'The Wire Room' })).toBeTruthy()
     expect(screen.getByRole('main')).toBeTruthy()
-    expect(within(first).getByRole('link').getAttribute('href'))
+    expect(within(first).getByRole('link', { name: MOCK_PUBLISHED_RELEASE_CONTENT.headline })
+      .getAttribute('href'))
       .toBe(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
     expect(within(first).getByText('Kestrel County EM')).toBeTruthy()
     expect(within(first).getByText(MOCK_PUBLISHED_RELEASE_CONTENT.dek ?? '')).toBeTruthy()
