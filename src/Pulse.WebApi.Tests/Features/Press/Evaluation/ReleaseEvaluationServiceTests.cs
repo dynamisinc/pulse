@@ -234,6 +234,30 @@ public sealed class ReleaseEvaluationServiceTests
     }
 
     [Fact]
+    public async Task TheApprovalLatencyJoinKey_IsTheLatestApprovingDecisions_WhenThereAreSeveral()
+    {
+        var reader = new FakeAuditReader();
+        using var world = await ReleaseAuthorWorld.CreateAsync(configure: services => services.Replace(
+            ServiceDescriptor.Scoped<IReleaseAuditReader>(_ => reader)));
+        var draft = await world.CreateAsync();
+        var id = Guid.Parse(draft.Id);
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var t0 = FunnelHarness.ScenarioStart;
+        reader.Trails[id] = new ReleaseAuditTrail(
+            [],
+            [
+                new(ReleaseAuditKinds.ApprovalRequested, first, t0, t0, Author, null, 0, null),
+                new(ReleaseAuditKinds.ApprovalApproved, first, t0.AddMinutes(10), t0.AddMinutes(10), "human-approver", "human-approver", 600, null),
+                new(ReleaseAuditKinds.ApprovalRequested, second, t0.AddMinutes(30), t0.AddMinutes(30), Author, null, 0, null),
+                new(ReleaseAuditKinds.ApprovalApproved, second, t0.AddMinutes(32), t0.AddMinutes(32), "human-approver", "human-approver", 120, null),
+            ]);
+
+        var release = (await ListAsync(world.Press.InA())).Releases.Single();
+
+        release.JoinKeys.ApprovalLatencySec.Should().Be(120, "the latest approving decision's latency, never the first one's");
+    }
+
+    [Fact]
     public async Task ThePayloads_CarryNoAbsoluteUrl()
     {
         var seeded = await SeededAsync();

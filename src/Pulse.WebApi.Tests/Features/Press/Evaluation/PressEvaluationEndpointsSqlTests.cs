@@ -23,7 +23,8 @@ using Xunit;
 /// Press-room story 12 (#748), AC "Isolation and role (XC-001)" and AC "Capture disclosure", against the REAL <c>Program</c>
 /// pipeline and real SQL (Docker only): the evaluation routes admit an evaluator or a controller of the exercise; a planner, a
 /// participant (PIO) and a read-only session get 403 and an anonymous caller 401; another exercise's release id is the bare
-/// 404 on every evaluation route and never listed; the disclosure is served to the composer's participant session only.
+/// 404 on every evaluation route and never listed; the disclosure is served to the composer's participant session only; and
+/// a held publish (story 06's approval gate) comes back in the list as a requested approval with its id and latency.
 /// </summary>
 [Collection(MsSqlCollection.Name)]
 public sealed class PressEvaluationEndpointsSqlTests
@@ -104,6 +105,42 @@ public sealed class PressEvaluationEndpointsSqlTests
         json.RootElement.GetProperty("approvalsAvailable").GetBoolean().Should().BeTrue("the reader reads story 06's approval events");
         release.GetProperty("approvals").GetArrayLength().Should().Be(0, "this release was never sent for approval");
         body.Should().NotContain("http://").And.NotContain("https://");
+    }
+
+    [RequiresDockerFact]
+    public async Task AHeldPublish_ComesBackAsARequestedApproval_WithItsIdAndLatency()
+    {
+        var world = await WorldAsync();
+        await RouteApprovalsAsync(world);
+        using var factory = new PressApiFactory(_seed.ConnectionString);
+        using var author = factory.Client(world.Host, world.AuthorToken);
+        var created = await author.PostAsJsonAsync("/api/press/releases", new ReleaseWriteRequest
+        {
+            OrgPersonaId = world.Org.ToString(),
+            Headline = "Shelters open at three county schools",
+            BodyHtml = "<p>Fulton County has opened three shelters.</p>",
+            Dateline = "FULTON COUNTY, Ga. —",
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        var release = (await created.Content.ReadFromJsonAsync<ReleaseAuthorDto>())!;
+
+        var held = await author.PostAsJsonAsync($"/api/press/releases/{release.Id}/publish", new { confirmed = true, version = release.Version });
+        held.StatusCode.Should().Be(HttpStatusCode.Accepted, "approval is on: the publish is held and the request recorded");
+        string approvalId;
+        using (var heldJson = JsonDocument.Parse(await held.Content.ReadAsStringAsync()))
+        {
+            approvalId = heldJson.RootElement.GetProperty("approvalId").GetString()!;
+        }
+
+        using var evaluator = factory.Client(world.Host, await _seed.Moderation.SeedStaffSessionAsync(world.ExerciseId, [(world.ExerciseId, EnrollmentRoles.Evaluator)]));
+        using var json = JsonDocument.Parse(await evaluator.GetStringAsync(PressEvaluationEndpoints.ReleasesRoute));
+        var approvals = json.RootElement.GetProperty("releases").EnumerateArray()
+            .Single(r => r.GetProperty("releaseId").GetString() == release.Id)
+            .GetProperty("approvals").EnumerateArray().ToList();
+        var request = approvals.Should().ContainSingle("one request, no decision yet").Subject;
+        request.GetProperty("kind").GetString().Should().Be(ReleaseAuditKinds.ApprovalRequested);
+        request.GetProperty("approvalId").GetString().Should().Be(approvalId);
+        request.GetProperty("latencySec").GetDouble().Should().Be(0, "a request's latency is 0");
     }
 
     [RequiresDockerFact]
@@ -236,6 +273,54 @@ public sealed class PressEvaluationEndpointsSqlTests
         }
 
         return new PressWorld(exercise.Id, exercise.Host, org, token);
+    }
+
+    /// <summary>Turns approval on for every org, routed to a County Counsel persona played by an enrolled approver.</summary>
+    private async Task RouteApprovalsAsync(PressWorld world)
+    {
+        var counsel = Guid.NewGuid();
+        var humanId = $"human-{Guid.NewGuid():N}";
+        var enrollment = new Enrollment
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = world.ExerciseId,
+            Role = EnrollmentRoles.Participant,
+            PersonaId = counsel,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+
+        await using var seed = _fixture.CreateContext();
+        seed.Personas.Add(new Persona
+        {
+            Id = counsel,
+            ExerciseId = world.ExerciseId,
+            DisplayName = "County Counsel",
+            Handle = $"counsel{counsel:N}"[..20],
+            Kind = "org",
+        });
+        seed.Enrollments.Add(enrollment);
+        seed.Accounts.Add(new Account
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = world.ExerciseId,
+            Username = $"apr-{Guid.NewGuid():N}"[..20],
+            DisplayName = "Riley Chen",
+            EnrollmentId = enrollment.Id,
+            ActingHumanId = humanId,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+        seed.PressApprovalSettings.Add(new PressApprovalSettings
+        {
+            Id = Guid.NewGuid(),
+            ExerciseId = world.ExerciseId,
+            Enabled = true,
+            DefaultApproverPersonaId = counsel,
+            OrgOverridesJson = "[]",
+            Version = 1,
+            CreatedWallClock = DateTimeOffset.UtcNow,
+            UpdatedWallClock = DateTimeOffset.UtcNow,
+        });
+        await seed.SaveChangesAsync();
     }
 
     private sealed record PressWorld(Guid ExerciseId, string Host, Guid Org, string AuthorToken);

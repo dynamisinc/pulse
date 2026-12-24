@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Press.Authoring;
 using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Evaluation;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -47,7 +49,7 @@ public sealed class ReleaseApprovalAuditTests
             trail.Approvals[1].ActingHumanId.Should().Be(ApprovalWorld.Approver);
             trail.Approvals[1].ApproverHumanId.Should().Be(ApprovalWorld.Approver, "from the payload");
             trail.Approvals[1].NoteLength.Should().Be(note.Length, "the note length, never the note");
-            trail.Approvals[1].LatencySec.Should().NotBeNull();
+            trail.Approvals[1].LatencySec.Should().Be(0, "no time passed between the request and the return");
             trail.Embargo.Should().BeEmpty("approval rows are never read as embargo entries");
         }
 
@@ -79,7 +81,7 @@ public sealed class ReleaseApprovalAuditTests
         var approvedEvent = (await approval.EventsForAsync(draft.Id))
             .Single(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved);
         var latency = JsonNode.Parse(approvedEvent.Payload!)!["latencySec"]!.GetValue<double>();
-        latency.Should().BeGreaterThan(0, "twenty scenario minutes passed");
+        latency.Should().Be(1200, "twenty scenario minutes passed between the request and the decision");
 
         using var scope = approval.Press.InA();
         var list = (await scope.Services.GetRequiredService<ReleaseEvaluationService>().ListAsync()).Value!;
@@ -94,13 +96,86 @@ public sealed class ReleaseApprovalAuditTests
     }
 
     [Fact]
+    public async Task ARequestReturnedThenRequestedAgainAndApproved_ReadsInOrder_AndTheLatencyIsTheSecondCycles()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        var funnel = approval.Press.Funnel;
+        funnel.Clock.Start(approval.ExerciseId, FunnelHarness.ScenarioStart, TimeZoneInfo.Utc);
+
+        // Cycle 1: request, then return at once.
+        var (draft, firstApproval) = await approval.SubmittedAsync();
+        (await approval.ReturnAsync(ApprovalWorld.Approver, draft.Id, "Check the address.")).Outcome.Should().Be(PressApprovalOutcome.Ok);
+
+        // Cycle 2: later, the author edits and requests again; one running minute plus a twenty-minute jump after that (1260
+        // scenario seconds), the approver approves.
+        funnel.Time.Advance(TimeSpan.FromMinutes(1));
+        funnel.Clock.Jump(approval.ExerciseId, 5);
+        var current = await funnel.ItemAsync(draft.Id);
+        var edited = await approval.World.UpdateAsync(
+            Author, draft.Id, Write(approval.Org, body: "<p>Fulton County has opened three shelters at the schools.</p>", version: current.Version));
+        edited.Outcome.Should().Be(ReleaseAuthorOutcome.Ok);
+        var held = await approval.PublishAsync(Author, draft.Id, edited.Value!.Version);
+        held.Outcome.Should().Be(Pulse.WebApi.Features.Press.Publishing.ReleasePublishOutcome.Held);
+        var secondApproval = held.Value!.ApprovalId!;
+        secondApproval.Should().NotBe(firstApproval, "a new request is a new approval");
+
+        funnel.Time.Advance(TimeSpan.FromMinutes(1));
+        funnel.Clock.Jump(approval.ExerciseId, 20);
+        (await approval.ApproveAsync(ApprovalWorld.Approver, draft.Id)).Outcome.Should().Be(PressApprovalOutcome.Ok);
+        var secondCycleLatency = JsonNode.Parse((await approval.EventsForAsync(draft.Id))
+            .Single(e => e.EventType == ChannelTelemetryEventTypes.PressApprovalApproved).Payload!)!["latencySec"]!.GetValue<double>();
+
+        using var scope = approval.Press.InA();
+        var release = (await scope.Services.GetRequiredService<ReleaseEvaluationService>().ListAsync()).Value!.Releases
+            .Single(r => r.ReleaseId == draft.Id);
+        release.Approvals.Select(a => a.Kind).Should().Equal(
+            [ReleaseAuditKinds.ApprovalRequested, ReleaseAuditKinds.ApprovalReturned, ReleaseAuditKinds.ApprovalRequested, ReleaseAuditKinds.ApprovalApproved],
+            "the trail is oldest first");
+        release.Approvals.Select(a => a.ApprovalId).Should().Equal(firstApproval, firstApproval, secondApproval, secondApproval);
+        release.Approvals[1].LatencySec.Should().Be(0, "the first cycle was returned at once");
+        release.Approvals[3].ApprovalId.Should().Be(secondApproval, "the approve decided the second request");
+        secondCycleLatency.Should().Be(1260, "a running minute and a twenty-minute jump from the second request to the approve");
+        release.JoinKeys.ApprovalLatencySec.Should().Be(secondCycleLatency, "the approving decision's latency, not the first cycle's");
+    }
+
+    [Fact]
+    public async Task AnApprovalRow_WithNoReadableApprovalId_IsSkipped_TheGoodOneIsRead()
+    {
+        using var approval = await ApprovalWorld.CreateAsync();
+        var draft = await approval.DraftAsync();
+        var good = Guid.NewGuid();
+        using (var scope = approval.Press.InA())
+        {
+            scope.Db.TelemetryEvents.AddRange(
+                ApprovalRow(approval.ExerciseId, draft.Id, "{\"latencySec\":0}"),
+                ApprovalRow(approval.ExerciseId, draft.Id, "{\"approvalId\":\"not-a-guid\",\"latencySec\":0}"),
+                ApprovalRow(approval.ExerciseId, draft.Id, "{\"approvalId\":\"" + good + "\",\"latencySec\":0}"));
+            await scope.Db.SaveChangesAsync();
+        }
+
+        using (var scope = approval.Press.InA())
+        {
+            var id = Guid.Parse(draft.Id);
+            var trail = (await scope.Services.GetRequiredService<IReleaseAuditReader>().ReadAsync([id]))[id];
+            trail.Approvals.Should().ContainSingle("a row with no readable approval id is skipped, never an error")
+                .Which.ApprovalId.Should().Be(good);
+        }
+    }
+
+    [Fact]
     public void TheDerivedAttachmentRow_IsNotAMediaChange_ThePayloadDocumentIs()
     {
         var mediaId = Guid.NewGuid().ToString();
         var inline = Guid.NewGuid().ToString();
-        JsonObject Snapshot(bool document, bool attachmentRow, bool inlineImage)
+        var attachedImage = Guid.NewGuid().ToString();
+        JsonObject Snapshot(bool document, bool attachmentRow, bool inlineImage, bool imageAsAttachment = false)
         {
             var media = new JsonArray();
+            if (imageAsAttachment)
+            {
+                media.Add(new JsonObject { ["mediaId"] = attachedImage, ["role"] = ChannelVocabulary.MediaRoleAttachment, ["alt"] = "A map" });
+            }
+
             if (inlineImage)
             {
                 media.Add(new JsonObject { ["mediaId"] = inline, ["role"] = ChannelVocabulary.MediaRoleInline, ["alt"] = "A shelter" });
@@ -126,5 +201,23 @@ public sealed class ReleaseApprovalAuditTests
             .Should().BeEmpty("a pre-fix release's healing save (the row appearing) changes nothing the author did");
         ReleaseEditDiff.Summarize(Snapshot(true, true, false), Snapshot(true, true, true)).ChangedFields
             .Should().Equal(["media"], "any other media change still counts");
+        ReleaseEditDiff.Summarize(Snapshot(true, true, false), Snapshot(true, true, false, imageAsAttachment: true)).ChangedFields
+            .Should().Equal(["media"], "an image a staff, inject or engine writer attached is a real media change, not the derived row");
     }
+
+    private static TelemetryEvent ApprovalRow(Guid exerciseId, string itemId, string payload) => new()
+    {
+        EventId = Guid.NewGuid().ToString(),
+        SchemaVersion = "v0",
+        ExerciseId = exerciseId,
+        EventType = ChannelTelemetryEventTypes.PressApprovalRequested,
+        Channel = ChannelVocabulary.Press,
+        Actor = new TelemetryActor { Kind = "participant", ParticipantId = $"acct-{Guid.NewGuid():N}", ActingHumanId = Author },
+        WallClockTime = FunnelHarness.WallStart,
+        ScenarioTime = FunnelHarness.ScenarioStart,
+        TimeZone = "UTC",
+        Target = new TelemetryTarget { EntityType = "content_item", EntityId = itemId },
+        Payload = payload,
+        EmittedAt = FunnelHarness.WallStart,
+    };
 }

@@ -25,9 +25,10 @@ using Pulse.WebApi.Features.Press.Contracts;
 /// value is null, never an error, and an approval row with no readable <c>approvalId</c> is skipped.
 /// </para>
 /// <para>
-/// <b>Known limit.</b> Only the three approval events are read. A staff bypass of a pending approval, or a settings change
-/// that closes one, writes no <c>press_approval_*</c> event, so such a request still reads as pending here (story 12
-/// follow-up).
+/// <b>Known limit.</b> Only the three approval events are read. Three paths close a pending approval without one: a staff
+/// bypass (<c>ReleaseApprovalBypassObserver</c>), a settings save that closes it, and the gate's <c>CloseLapsedAsync</c> (an
+/// open request of an org that no longer requires approval). None writes a <c>press_approval_*</c> event, so such a request
+/// still reads as pending here (story 12 follow-up). Entries are oldest first (wall clock, then scenario time).
 /// </para>
 /// </remarks>
 public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
@@ -78,7 +79,7 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
                 group => group.Key,
                 group =>
                 {
-                    var ordered = group.OrderBy(row => row.WallClockTime).ToList();
+                    var ordered = group.OrderBy(row => row.WallClockTime).ThenBy(row => row.ScenarioTime).ToList();
                     var embargo = ordered
                         .Where(row => PressActionEvents.EmbargoEventTypes.Contains(row.EventType, StringComparer.Ordinal))
                         .Select(row =>

@@ -150,9 +150,13 @@ public static partial class ReleaseEditDiff
 
             if (key == "media")
             {
-                // The attachment row is derived from payload.document (#1032), which is diffed above: comparing it here would
-                // report a PDF attach twice, and a pre-fix release's healing save (the row appearing, nothing else) as a change.
-                if (!JsonNode.DeepEquals(MediaWithoutAttachments(before[key]), MediaWithoutAttachments(after[key])))
+                // The funnel derives one attachment row from payload.document (#1032), which is diffed above: comparing it here
+                // would report a PDF attach twice, and a pre-fix release's healing save (the row appearing, nothing else) as a
+                // change. Only THAT row is dropped: any other attachment row (an image a staff, inject or engine writer attached)
+                // is a real media change.
+                if (!JsonNode.DeepEquals(
+                    MediaWithoutDerivedDocument(before[key], DocumentMediaId(before)),
+                    MediaWithoutDerivedDocument(after[key], DocumentMediaId(after))))
                 {
                     changed.Add(key);
                 }
@@ -169,8 +173,11 @@ public static partial class ReleaseEditDiff
         return changed;
     }
 
-    /// <summary>The snapshot's <c>media</c> rows without the <c>attachment</c> ones (absent media reads as none).</summary>
-    private static JsonArray MediaWithoutAttachments(JsonNode? media)
+    /// <summary>
+    /// The snapshot's <c>media</c> rows without the one the funnel derived from <paramref name="documentMediaId"/> (role
+    /// <c>attachment</c> and that media id); absent media reads as none.
+    /// </summary>
+    private static JsonArray MediaWithoutDerivedDocument(JsonNode? media, Guid? documentMediaId)
     {
         var rows = new JsonArray();
         if (media is not JsonArray array)
@@ -180,10 +187,15 @@ public static partial class ReleaseEditDiff
 
         foreach (var row in array)
         {
-            if (row is JsonObject obj
+            if (documentMediaId is { } document
+                && row is JsonObject obj
                 && obj["role"] is JsonValue role
                 && role.GetValueKind() == JsonValueKind.String
-                && role.GetValue<string>() == ChannelVocabulary.MediaRoleAttachment)
+                && role.GetValue<string>() == ChannelVocabulary.MediaRoleAttachment
+                && obj["mediaId"] is JsonValue id
+                && id.GetValueKind() == JsonValueKind.String
+                && Guid.TryParse(id.GetValue<string>(), out var rowMediaId)
+                && rowMediaId == document)
             {
                 continue;
             }
@@ -193,6 +205,16 @@ public static partial class ReleaseEditDiff
 
         return rows;
     }
+
+    /// <summary>The snapshot's <c>payload.document.mediaId</c>, or null when it has no readable one.</summary>
+    private static Guid? DocumentMediaId(JsonObject snapshot) =>
+        snapshot["payload"] is JsonObject payload
+            && payload["document"] is JsonObject document
+            && document["mediaId"] is JsonValue mediaId
+            && mediaId.GetValueKind() == JsonValueKind.String
+            && Guid.TryParse(mediaId.GetValue<string>(), out var id)
+            ? id
+            : null;
 
     private static IEnumerable<string> Keys(JsonObject before, JsonObject after) =>
         before.Select(p => p.Key).Concat(after.Select(p => p.Key)).Distinct(StringComparer.Ordinal);
