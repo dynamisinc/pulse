@@ -16,3 +16,4 @@
 import './topStories/register' // story 09 (#773)
 import './socialStream/register' // story 10 (#774): Social Stream + Trending
 import './pressLatest/register' // story 11 (#775)
+import './weather/register' // story 12 (#776)
