@@ -294,6 +294,13 @@ user id and a non-staff session kind.
   `services.Replace(...)`), returning embargo set/cancel and approval requested/approved/returned entries (latency, approver,
   note length) with `ApprovalsAvailable = true`. No read-model change is needed. Then un-skip the three approval cases in
   `PressTelemetryCompletenessTests` and drive 06's verbs. Also extend `PressCompositionRootWiringTests` (the reader type).
+  *Status after merging story 06 (#1001, 12/24):* 06 landed without registering a reader. Its approval verbs already write
+  the PC-5 `press_approval_requested` / `press_approval_approved` / `press_approval_returned` events
+  (`PressTelemetry.ForApproval`, from `PressApprovalService` and `ReleaseApprovalGate`), so no new events are needed for
+  story 12. What remains is reading them: either 06's `PressReleaseEvent`-backed reader, or teaching
+  `TelemetryReleaseAuditReader` to read those rows. Until then the read model still reports approvals as unavailable
+  (`approvalsAvailable: false`) and the three approval cases stay skipped. Not changed in the merge (no new behavior
+  without a story decision).
 - **Story 07 client switch.** The composer header hardcodes the disclosure string; 07 is in an open PR. Once it merges, fetch
   `GET /api/press/disclosure` (mock fixture first) so an exercise-configured text reaches the header.
 - **F03 text rules for `ext.press.*`** (already raised by story 01 for the letterhead). The disclosure key needs the same
