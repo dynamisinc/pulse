@@ -17,14 +17,18 @@
  *                      neither `GET /portal` nor emits `portal_view`
  *   anything else      the participant `ChannelNotFound`
  *
+ * KIOSK-LITE (story 18, #782). `/portal?display=1` under the shared view-only
+ * login goes through `KioskGate` to `KioskPortalHome`: the same page without the
+ * alerts entry, the Resources link or footer, and without `portal_view`. The
+ * shelf routes redirect back to the display. Nobody else is affected.
+ *
  * The compliance chrome, the one alert bar and the cross-channel nav are the
  * shell's; the portal adds none of them.
  *
  * WORLD AND SKIN. Participant. The registered `themeScope` is a pass-through
  * (the router renders it with no props, so a `PortalSkinScope` there would lose
  * the server's `skinOverrides`); the page mounts `PortalSkinScope` itself, once
- * it has the DTO. No `display=1` logic here: the kiosk gate is story 18's and
- * wraps this element.
+ * it has the DTO. The `display=1` gate itself lives in `./kiosk/frame`.
  *
  * FOCUS AND TITLE. A path change inside the channel focuses the `h1`
  * (`useChannelSwitchFocus`, as News does); `useFocusOnSettle` follows it to the
@@ -34,7 +38,7 @@
  */
 
 import { useRef, type ReactNode, type RefObject } from 'react'
-import { Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ChannelNotFound, useChannelTitle } from '@/features/channels/routing'
 import { useChannelSwitchFocus } from '@/features/participant-shell/channelRouter/useChannelSwitchFocus'
 import { AlertsEntry, WorldStateFrame } from './alerts'
@@ -42,6 +46,7 @@ import type { PortalDto } from './contract'
 import { useFocusOnSettle } from './hooks/useFocusOnSettle'
 import { usePortal } from './hooks/usePortal'
 import { usePortalViewTelemetry } from './hooks/usePortalViewTelemetry'
+import { KioskGate, useKioskMode, useRetryWithBackoff } from './kiosk/frame'
 import { PortalLayout } from './layout'
 import { PORTAL_FALLBACK_NAME, PortalMasthead } from './masthead'
 import { PortalLoading, PortalUnavailable } from './PortalStates'
@@ -87,6 +92,35 @@ function PortalHome({ scopeRef }: { readonly scopeRef: RefObject<HTMLElement | n
   return <PortalLoading />
 }
 
+/** The normal page as the display shows it, until the board (story 19) replaces it. */
+function KioskPortalPage({ portal }: { readonly portal: PortalDto }) {
+  return (
+    <PortalSkinScope skinOverrides={portal.skinOverrides}>
+      <WorldStateFrame masthead={<PortalMasthead masthead={portal.masthead} />}>
+        <PortalLayout layoutKey={portal.layoutKey} modules={portal.modules} />
+      </WorldStateFrame>
+    </PortalSkinScope>
+  )
+}
+
+/** The display's read: no `portal_view`, no error screen or button; it retries by itself. */
+function KioskPortalHome() {
+  const { data, isError, errorUpdateCount, refetch } = usePortal()
+  useChannelTitle(data?.masthead.name.trim() || PORTAL_FALLBACK_NAME)
+  useRetryWithBackoff(
+    isError && data === undefined, data !== undefined, errorUpdateCount, refetch,
+  )
+
+  if (data === undefined) return <PortalLoading />
+  const kioskContent = <KioskPortalPage portal={data} />
+  return kioskContent
+}
+
+/** The shelf is out of fiction and interactive: never on the display. */
+function ShelfRoute() {
+  return useKioskMode() ? <Navigate to="/portal?display=1" replace /> : <ResourcesPage />
+}
+
 export function PortalChannel() {
   const { pathname } = useLocation()
   const scopeRef = useRef<HTMLDivElement>(null)
@@ -95,8 +129,15 @@ export function PortalChannel() {
   return (
     <div ref={scopeRef} tabIndex={-1} data-portal-channel style={{ outline: 'none' }}>
       <Routes>
-        <Route path="/portal" element={<PortalHome scopeRef={scopeRef} />} />
-        <Route path="/portal/resources/*" element={<ResourcesPage />} />
+        <Route
+          path="/portal"
+          element={(
+            <KioskGate kiosk={<KioskPortalHome />}>
+              <PortalHome scopeRef={scopeRef} />
+            </KioskGate>
+          )}
+        />
+        <Route path="/portal/resources/*" element={<ShelfRoute />} />
         <Route path="*" element={<ChannelNotFound />} />
       </Routes>
     </div>
