@@ -321,6 +321,10 @@ warning: "@{handle} was taken out of the AI cast because a participant now posts
 the AI cast**. That is intended: the PIO posts as it, and the starter storyline's silence test still waits for its
 official statement. The reset output's `personasCastableClosed` is always 0 now; the seed no longer closes anything.
 
+The reset also sets the channels, unschedules scheduled items, clears Weather leftovers and checks that personas made
+in the console are unchanged (#945): see
+[`scripts/uat/README-seed.md`](../scripts/uat/README-seed.md#the-exercises-set-up-945).
+
 ## Timeout auto-send (swamped mode): single instance only
 
 `uat` authorizes timeout auto-send (`generationTimeoutAutoSendAuthorized = true` in

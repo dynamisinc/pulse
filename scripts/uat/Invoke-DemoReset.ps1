@@ -28,24 +28,42 @@
          archived with the rest. A rehearsal's noise level and pool survive the restart fallback, and step 2
          restarts the clock, so without this noise could publish into the opening feed. If noise cannot be
          turned off or does not settle, the run stops.
-      2. Reset-DemoState.ps1: the engine loop re-seed (with -AutoConfirmResponses if you pass it).
-      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items and the news articles,
-         vetoes stale drafts.
+         Then the exercise's set-up (#945), in one staff session, before step 2 lets the clock run again:
+           1c. notes the customer personas (the ones STAFF made in the console: createdByStaff in GET
+               /api/personas) and the accounts bound to them, for the comparison in 5b;
+           1d. unschedules every content item still 'scheduled', on any channel (POST
+               /api/content-items/{id}/unschedule), and names each one. The item goes back to draft; without
+               this it would publish itself in the middle of the demo;
+           1e. sets the channels to exactly Social, News and Weather (Portal and Press off). Already right:
+               nothing is written and no planner signs in. Otherwise the change needs a PLANNER
+               (-PlannerUsername): PUT /api/staff/exercise-settings replaces the whole settings block, so every
+               other setting is sent back exactly as read, and both are checked afterwards.
+      2. Reset-DemoState.ps1: the engine loop re-seed, with auto-confirm, so that an official post calms the crowd
+         (-AutoConfirmResponses:$false turns it off). It fails if the server did not apply auto-confirm.
+      3. Clear-DemoContent.ps1: archives old posts, the MSEL-imported run-sheet items, the news articles, and the
+         weather products and weather alerts; vetoes stale drafts. It never touches a persona, account, outlet or
+         weather zone.
       4. Seed-DemoContent.ps1 -RunSheet exceptMsel: the opening feed, pins, noise pool, media marking, the run
          sheet without the msel items (DF-16), and pause tier engine (DF-38).
       5. Seed-DemoNews.ps1: the news outlets and the opening articles from docs/demo/pack/news-pack.json. It
          runs after step 3 (which archives the old articles) and after step 4, so the articles are stamped
-         after the opening feed. It does not turn the news channel on: a planner does that once, in Exercise
-         Settings (README-seed.md, News); step 6 fails until it is on.
+         after the opening feed. Step 1e turned the news channel on.
+         5b. Reads the customer personas again and compares them with 1c: the run stops, naming each persona, if
+         one was changed, archived, unbound or removed.
       6. Test-DemoReady.ps1: the pre-flight (its check 12 is the news).
 
-    -SkipNews leaves news out, for a demo that does not use the channel: step 3 gets -KeepNews, step 5 is not
-    run, and step 6 gets -SkipNews.
+    -SkipNews leaves news out, for a demo that does not use the channel: step 1e leaves the News channel as it is,
+    step 3 gets -KeepNews, step 5 is not run, and step 6 gets -SkipNews. Scheduled news items are still
+    unscheduled.
+
+    ONE EXERCISE. Everything acts on the exercise bound to -ApiHost: each script resolves it from that host, and a
+    staff session reaches no other. For a second demo exercise, pass its own -ApiHost. Add -ExerciseId to be sure:
+    if the host is bound to another exercise, the run stops before it writes anything.
 
     If a step after step 1 fails, the script makes a best-effort POST /api/steering/pause-tier { tier: engine }
     before it exits, so a half-reset world (step 1 left the tier at running) does not leave the engine reacting,
     and prints the tier it ended on in red (or says to pause the engine from the console if that call fails).
- Its results also go to scripts/uat/logs/demo-ready-<timestamp>.json.
+    The pre-flight's results also go to scripts/uat/logs/demo-ready-<timestamp>.json.
 
     -WhatIf prints the plan and each script's own preview, and writes nothing: no runtime reset and no restart
     (step 1 is described, not run), Reset-DemoState.ps1 -CheckOnly (its read-only mode; it has no -WhatIf),
@@ -55,7 +73,9 @@
 
     A transcript of the whole run goes to scripts/uat/logs/demo-reset-<yyyyMMdd-HHmmss>.log (git-ignored).
 
-    SECRETS. This script takes no secret and passes none to another script, on a command line or otherwise.
+    SECRETS. This script takes no secret and passes none to another script, on a command line or otherwise. The
+    planner's (step 1e, only when a channel must change) comes from $env:PULSE_PLANNER_SECRET, else the App Service
+    setting through YOUR az login; PULSE_STAFF_SECRET is never tried for the planner.
     Step 1 reads the staff secret like Import-Roster.ps1 ($env:PULSE_STAFF_SECRET, else the App Service setting
     through YOUR az login); the other scripts get their own: Reset-DemoState.ps1 the bootstrap secret
     (PULSE_BOOTSTRAP_SECRET or az), Clear-DemoContent.ps1 an Entra token from your az login, Seed-DemoContent.ps1
@@ -79,10 +99,16 @@
     The staff controller for the runtime reset, the seed and the pre-flight.
 
 .PARAMETER ExerciseId
-    Passed to Test-DemoReady.ps1. The other scripts resolve the exercise from -ApiHost.
+    A safety check: the exercise you mean to reset. Every step acts on the exercise bound to -ApiHost; if that is
+    another one, the run stops before it writes anything. Also passed to Test-DemoReady.ps1.
+
+.PARAMETER PlannerUsername
+    The staff planner who changes the channels (step 1e), used only when a channel is wrong. The planner must be
+    assigned to the exercise. Default planner1.
 
 .PARAMETER AutoConfirmResponses
-    Passed to Reset-DemoState.ps1 (step 2): demo beat 4's setting.
+    Passed to Reset-DemoState.ps1 (step 2): demo beat 4's setting. ON by default since #945;
+    -AutoConfirmResponses:$false turns it off.
 
 .PARAMETER AllowLiveProvider
     Passed to Test-DemoReady.ps1 (step 6): its check 4 then accepts a live generation provider (AzureOpenAI or ClaudeFoundry), for a
@@ -108,13 +134,16 @@
     pwsh scripts/uat/Invoke-DemoReset.ps1 -WhatIf
 
 .EXAMPLE
-    pwsh scripts/uat/Invoke-DemoReset.ps1 -AutoConfirmResponses
+    pwsh scripts/uat/Invoke-DemoReset.ps1
 
 .EXAMPLE
-    pwsh scripts/uat/Invoke-DemoReset.ps1 -AutoConfirmResponses -ReloadFiredRunSheet     # after a rehearsal
+    pwsh scripts/uat/Invoke-DemoReset.ps1 -ReloadFiredRunSheet     # after a rehearsal
 
 .EXAMPLE
-    pwsh scripts/uat/Invoke-DemoReset.ps1 -AutoConfirmResponses -AllowLiveProvider      # the demo runs the live AI
+    pwsh scripts/uat/Invoke-DemoReset.ps1 -AllowLiveProvider      # the demo runs the live AI
+
+.EXAMPLE
+    pwsh scripts/uat/Invoke-DemoReset.ps1 -ApiHost second.example.test -ExerciseId <guid> -WhatIf   # another exercise
 #>
 [CmdletBinding()]
 param(
@@ -122,8 +151,9 @@ param(
     [ValidateNotNullOrEmpty()] [string] $ApiHost = 'app-pulse-api-uat-dynamis.azurewebsites.net',
     [string] $SiteUrl = 'https://pulse-uat.cobrasoftware.com',
     [ValidateNotNullOrEmpty()] [string] $StaffUsername = 'controller1',
+    [ValidateNotNullOrEmpty()] [string] $PlannerUsername = 'planner1',
     [string] $ExerciseId,
-    [switch] $AutoConfirmResponses,
+    [switch] $AutoConfirmResponses = $true,
     [switch] $ReloadFiredRunSheet,
     [switch] $AllowLiveProvider,
     [switch] $SkipNews,
@@ -200,6 +230,7 @@ function Invoke-PulseApi {
         [Parameter(Mandatory)] [string] $Path,
         [string] $Token,
         [AllowNull()] [object] $Body,
+        [string] $JsonText,          # a body that is JSON already, sent as it is (instead of -Body)
         [int] $TimeoutSec = 90
     )
     $headers = @{ Accept = 'application/json' }
@@ -209,8 +240,8 @@ function Invoke-PulseApi {
         SkipHttpErrorCheck = $true; MaximumRedirection = 0; Debug = $false; Verbose = $false; ErrorAction = 'Stop'
     }
     if ($BaseUrl -like 'http://*') { $request['AllowUnencryptedAuthentication'] = $true }
-    if ($null -ne $Body) {
-        $request['Body'] = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Body -Compress -Depth 5))
+    if ($JsonText -or $null -ne $Body) {
+        $request['Body'] = [Text.Encoding]::UTF8.GetBytes($(if ($JsonText) { $JsonText } else { ConvertTo-Json -InputObject $Body -Compress -Depth 5 }))
         $request['ContentType'] = 'application/json; charset=utf-8'
     }
     $bare = ($Path -split '\?', 2)[0]
@@ -251,10 +282,14 @@ function Get-ExerciseId {
 }
 
 function Get-StaffSecret {
-    <# $env:PULSE_STAFF_SECRET, otherwise the App Service setting through the caller's az login. Never printed. #>
-    param([Parameter(Mandatory)] [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
-    if ($env:PULSE_STAFF_SECRET) { return $env:PULSE_STAFF_SECRET }
-    $hint = "Set PULSE_STAFF_SECRET instead (Copy-StaffSecret.ps1 $StaffUsername copies the secret to the clipboard)."
+    <#
+        The secret variable (PULSE_STAFF_SECRET; PULSE_PLANNER_SECRET for the planner), otherwise the App Service
+        setting through the caller's az login. Never printed.
+    #>
+    param([Parameter(Mandatory)] [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName, [string] $SecretVariable = 'PULSE_STAFF_SECRET')
+    $fromEnvironment = [Environment]::GetEnvironmentVariable($SecretVariable)
+    if ($fromEnvironment) { return $fromEnvironment }
+    $hint = "Set $SecretVariable instead (Copy-StaffSecret.ps1 $StaffUsername copies the secret to the clipboard)."
     try {
         $json = Invoke-Az webapp config appsettings list --resource-group $ResourceGroup --name $WebAppName --subscription $Subscription `
             --query "[?starts_with(name, 'Authentication__StaffIdentity__Accounts__') && ends_with(name, '__Username')]" -o json
@@ -262,7 +297,7 @@ function Get-StaffSecret {
     }
     catch { throw "Could not read the staff logins from ${WebAppName}: $($_.Exception.Message) $hint" }
     $entry = $names | Where-Object { $_.value -ieq $StaffUsername } | Select-Object -First 1
-    if (-not $entry) { throw "No staff login '$StaffUsername' is configured on $WebAppName. Use -StaffUsername, or $hint" }
+    if (-not $entry) { throw "No staff login '$StaffUsername' is configured on $WebAppName. Name another login, or $hint" }
     $index = [regex]::Match([string] $entry.name, '__Accounts__(\d+)__').Groups[1].Value
     try {
         $value = Invoke-Az webapp config appsettings list --resource-group $ResourceGroup --name $WebAppName --subscription $Subscription `
@@ -400,9 +435,9 @@ function Wait-ApiStatus {
 
 function Connect-DemoStaff {
     <# The host's exercise, the staff secret and the sign-in, as one call. The secret is dropped at once. #>
-    param([string] $BaseUrl, [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    param([string] $BaseUrl, [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName, [string] $SecretVariable = 'PULSE_STAFF_SECRET')
     $exerciseId = Get-ExerciseId -BaseUrl $BaseUrl
-    $secret = Get-StaffSecret -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+    $secret = Get-StaffSecret -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName -SecretVariable $SecretVariable
     try { return (Connect-StaffSession -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Secret $secret -ExerciseId $exerciseId) }
     finally { $secret = $null }
 }
@@ -410,7 +445,7 @@ function Connect-DemoStaff {
 function Set-EngineTierAfterFailure {
     <#
     .SYNOPSIS
-        After a failed step 2 to 6: best effort POST /api/steering/pause-tier { tier: engine }, so a half-reset world
+        After a failure past step 1 (1b to 6): best effort POST /api/steering/pause-tier { tier: engine }, so a half-reset world
         never leaves the engine reacting. Never throws; prints the tier it ended on in red.
     #>
     param([string] $BaseUrl, [string] $StaffUsername, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
@@ -476,7 +511,7 @@ function Invoke-RuntimeReset {
         [Parameter(Mandatory)] [string] $BaseUrl,
         [Parameter(Mandatory)] [string] $StaffUsername,
         [string] $ApiHost, [string] $SiteUrl, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName,
-        [int] $RestartTimeoutMinutes, [int] $PollSeconds
+        [int] $RestartTimeoutMinutes, [int] $PollSeconds, [string] $ExerciseId
     )
     $session = $null
     try {
@@ -485,6 +520,14 @@ function Invoke-RuntimeReset {
         if ($health -ne 200) { return [pscustomobject]@{ Ok = $false; Detail = "/health -> $health after 2 min: the App Service is down or still starting" } }
         $ready = Wait-ApiStatus -BaseUrl $BaseUrl -Path '/health/ready'
         if ($ready -ne 200) { return [pscustomobject]@{ Ok = $false; Detail = "/health/ready -> $ready after 2 min: serverless SQL has not woken; run again in a minute" } }
+        if ($ExerciseId) {
+            # Before any write: the exercise the caller named must be the one this host is bound to.
+            $bound = Get-ExerciseId -BaseUrl $BaseUrl
+            $wanted = [guid]::Empty
+            if (-not [guid]::TryParse($ExerciseId, [ref] $wanted) -or $wanted.ToString('D') -ne $bound) {
+                return [pscustomobject]@{ Ok = $false; Detail = "-ExerciseId is $(Get-PrintableText $ExerciseId -Max 60), but $BaseUrl is bound to exercise $bound. Nothing was changed. Pass the -ApiHost of the exercise you mean" }
+            }
+        }
         $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
         Write-Host "    Signed in as $StaffUsername." -ForegroundColor DarkGray
 
@@ -527,6 +570,206 @@ function Invoke-RuntimeReset {
     finally {
         if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null }
     }
+}
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+# The exercise's set-up (#945): customer personas, scheduled items, channels
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+$DemoChannels = 'social', 'news', 'weather'
+
+function Get-CustomerPersonas {
+    <#
+    .SYNOPSIS
+        The personas staff made in the console (createdByStaff, set by the server when a planner or controller
+        creates one; the seeds, the roster and the ops routes leave it false), archived ones included, each with
+        the participant accounts bound to it. Returns an ordered map: id -> { Handle; Fields }. Throws when either
+        read fails, so a reset never runs without its comparison.
+    #>
+    param([string] $BaseUrl, [string] $Token)
+    $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/personas?includeArchived=true' -Token $Token
+    if ($read.Status -ne 200 -or $read.Text -notmatch '^\s*\[') { throw "GET /api/personas -> $($read.Status): the customer personas cannot be read" }
+    $roster = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/roster' -Token $Token
+    if ($roster.Status -ne 200 -or $roster.Json -isnot [System.Collections.IDictionary] -or -not $roster.Json.Contains('participants')) { throw "GET /api/staff/roster -> $($roster.Status): the accounts bound to the customer personas cannot be read" }
+    $bound = @{}
+    foreach ($entry in @($roster.Json['participants'])) {
+        if ($entry -isnot [System.Collections.IDictionary] -or $entry['persona'] -isnot [System.Collections.IDictionary]) { continue }
+        $id = [string] $entry['persona']['id']
+        $bound[$id] = @($bound[$id]) + @([string] $entry['id']) | Where-Object { $_ }
+    }
+    $personas = [ordered]@{}
+    foreach ($persona in @($read.Json)) {
+        if ($persona -isnot [System.Collections.IDictionary] -or $persona['createdByStaff'] -ne $true) { continue }
+        $fields = [ordered]@{}
+        foreach ($name in 'handle', 'displayName', 'kind', 'personaType', 'verified', 'bio', 'location', 'voiceNotes', 'backstory', 'imitatesPersonaId', 'archived', 'castable') { $fields[$name] = [string] $persona[$name] }
+        # The image addresses are signed afresh on each read, so only whether there is one can be compared.
+        foreach ($name in 'avatarUrl', 'bannerUrl') { $fields[$name] = if ($persona[$name]) { 'set' } else { 'none' } }
+        $fields['bound accounts'] = (@($bound[[string] $persona['id']]) | Where-Object { $_ } | Sort-Object) -join ','
+        $personas[[string] $persona['id']] = [pscustomobject]@{ Handle = Get-PrintableText $persona['handle'] -Max 60; Fields = $fields }
+    }
+    return $personas
+}
+
+function Compare-CustomerPersonas {
+    <# What differs from -Before to -After, one line per persona. One made meanwhile is no loss, so it is ignored. #>
+    param([System.Collections.IDictionary] $Before, [System.Collections.IDictionary] $After)
+    foreach ($id in $Before.Keys) {
+        $handle = $Before[$id].Handle
+        if (-not $After.Contains($id)) { "@$handle is gone"; continue }
+        $changed = @(foreach ($name in $Before[$id].Fields.Keys) { if ($Before[$id].Fields[$name] -cne $After[$id].Fields[$name]) { $name } })
+        if ($changed) { "@$handle changed: $($changed -join ', ')" }
+    }
+}
+
+function Clear-ScheduledItems {
+    <#
+    .SYNOPSIS
+        Unschedules every content item of the session's exercise still 'scheduled', on any channel, and prints each.
+        The list holds at most 200, so it is read again until it is empty. An item that cannot be unscheduled (it
+        published meanwhile, or the server refused) is only a failure if it is still scheduled at the end.
+        Returns @{ Ok; Detail }.
+    #>
+    param([string] $BaseUrl, [string] $Token, [int] $MaxPasses = 5)
+    $done = 0
+    $refused = @{}
+    for ($pass = 1; $pass -le $MaxPasses; $pass++) {
+        $list = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/content-items?status=scheduled&limit=200' -Token $Token
+        if ($list.Status -ne 200 -or $list.Text -notmatch '^\s*\[') { return [pscustomobject]@{ Ok = $false; Detail = "GET /api/content-items?status=scheduled -> $($list.Status): the scheduled items cannot be read ($done unscheduled so far)" } }
+        $items = @(@($list.Json) | Where-Object { $_ -is [System.Collections.IDictionary] })
+        if ($items.Count -eq 0) { return [pscustomobject]@{ Ok = $true; Detail = "$(if ($done) { "$done item(s) put back to draft; " })none left scheduled on any channel" } }
+        if ($pass -eq $MaxPasses) { break }
+        foreach ($item in $items) {
+            $id = [string] $item['id']
+            $what = Format-ScheduledItem $item
+            $answer = Invoke-PulseApi -BaseUrl $BaseUrl -Method POST -Path "/api/content-items/$([Uri]::EscapeDataString($id))/unschedule" -Token $Token
+            if ($answer.Status -eq 200) { $done++; Write-Host "    Unscheduled (now a draft): $what" -ForegroundColor Yellow }
+            else { $refused[$id] = $answer.Status }
+        }
+    }
+    $left = @($items | ForEach-Object { "$(Format-ScheduledItem $_) (unschedule -> $($refused[[string] $_['id']]))" })
+    return [pscustomobject]@{ Ok = $false; Detail = "$($left.Count) item(s) are still scheduled: $($left -join '; '). Unschedule them in the console, then run again" }
+}
+
+function Format-ScheduledItem {
+    <# "news article 'Headline' for 2027-01-12 18:05 UTC (scenario time)", printable. #>
+    param([System.Collections.IDictionary] $Item)
+    $time = $Item['scheduledScenarioTime']
+    $when = if ($time -is [datetime] -or $time -is [DateTimeOffset]) { $time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", [cultureinfo]::InvariantCulture) } elseif ($time) { Get-PrintableText $time -Max 40 } else { 'no time' }
+    return "$(Get-PrintableText $Item['channelId'] -Max 20) $(Get-PrintableText $Item['kind'] -Max 30) '$(Get-PrintableText $Item['headline'] -Max 80)' for $when (scenario time)"
+}
+
+function Read-ExerciseSettings {
+    <#
+        GET /api/staff/exercise-settings, kept as JSON nodes: ConvertFrom-Json would turn the schedule's instants
+        into local dates. Returns { Node; Enabled (the enabled channel ids) }.
+    #>
+    param([string] $BaseUrl, [string] $Token)
+    $read = Invoke-PulseApi -BaseUrl $BaseUrl -Method GET -Path '/api/staff/exercise-settings' -Token $Token
+    if ($read.Status -ne 200 -or $read.Json -isnot [System.Collections.IDictionary] -or -not @($read.Json['channels']).Count) { throw "GET /api/staff/exercise-settings -> $($read.Status): the channels cannot be read" }
+    return [pscustomobject]@{
+        Node    = [System.Text.Json.Nodes.JsonNode]::Parse($read.Text)
+        Enabled = @($read.Json['channels'] | Where-Object { $_['enabled'] -eq $true } | ForEach-Object { [string] $_['id'] })
+    }
+}
+
+function Get-SettingText {
+    <# One setting's JSON, for a comparison; a schedule instant as UTC, because the server stores it so. #>
+    param([System.Text.Json.Nodes.JsonObject] $Node, [string] $Name)
+    $value = $Node[$Name]
+    if ($null -eq $value) { return 'null' }
+    $instant = [DateTimeOffset]::MinValue
+    if ($Name -in 'scheduledStartAt', 'scheduledEndAt' -and [DateTimeOffset]::TryParse([string] $value.GetValue[string](), [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref] $instant)) { return $instant.ToUniversalTime().ToString('O') }
+    return $value.ToJsonString()
+}
+
+function Set-DemoChannels {
+    <#
+    .SYNOPSIS
+        Step 1e: exactly Social, News and Weather on. The PUT is planner only and a FULL REPLACE, so the planner's own
+        read of the settings is sent back whole, with only the channels changed. Returns @{ Ok; Detail }.
+    #>
+    param([string] $BaseUrl, [string] $Token, [string] $PlannerUsername, [switch] $SkipNews, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    $settings = Read-ExerciseSettings -BaseUrl $BaseUrl -Token $Token
+    $wanted = @($DemoChannels | Where-Object { $_ -ne 'news' -or -not $SkipNews -or $settings.Enabled -contains 'news' })
+    $isRight = { param($Enabled) -not (Compare-Object @($Enabled) @($wanted)) }
+    if ($settings.Enabled.Count -and (& $isRight $settings.Enabled)) { return [pscustomobject]@{ Ok = $true; Detail = "already exactly $($wanted -join ', '); nothing written" } }
+    $was = if ($settings.Enabled.Count) { $settings.Enabled -join ', ' } else { 'none' }
+
+    $planner = $null
+    try {
+        try { $planner = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $PlannerUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName -SecretVariable 'PULSE_PLANNER_SECRET' }
+        catch { return [pscustomobject]@{ Ok = $false; Detail = "channels are $was, expected $($wanted -join ', '), and only a planner can change them. Planner sign-in: $($_.Exception.Message) Or set the channels in Exercise Settings, then run again" } }
+        # Read again as the planner, just before the write, so the block sent back is the current one.
+        $before = (Read-ExerciseSettings -BaseUrl $BaseUrl -Token $planner.Token).Node
+        $body = $before.DeepClone()
+        foreach ($name in 'exerciseId', 'channels') { [void] $body.Remove($name) }
+        $list = [System.Text.Json.Nodes.JsonArray]::new()
+        foreach ($id in $wanted) { $list.Add([System.Text.Json.Nodes.JsonValue]::Create([string] $id)) }
+        $body['enabledChannels'] = $list
+        $put = Invoke-PulseApi -BaseUrl $BaseUrl -Method PUT -Path '/api/staff/exercise-settings' -Token $planner.Token -JsonText $body.ToJsonString()
+        if ($put.Status -ne 200) { return [pscustomobject]@{ Ok = $false; Detail = "PUT /api/staff/exercise-settings as $PlannerUsername -> $($put.Status) $(Get-PrintableText $put.Text -Max 200) (403: not a planner of this exercise). The channels are still $was" } }
+        $after = Read-ExerciseSettings -BaseUrl $BaseUrl -Token $planner.Token
+    }
+    finally { if ($planner) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $planner.Token; $planner.Token = $null } }
+
+    if (-not $after.Enabled.Count -or -not (& $isRight $after.Enabled)) { return [pscustomobject]@{ Ok = $false; Detail = "the channels read back as $($after.Enabled -join ', ') after the write, expected $($wanted -join ', ')" } }
+    $lost = @($before | ForEach-Object Key | Where-Object { $_ -ne 'channels' -and (Get-SettingText $before $_) -cne (Get-SettingText $after.Node $_) })
+    if ($lost) { return [pscustomobject]@{ Ok = $false; Detail = "the channels are right, but these settings changed with them: $($lost -join ', '). Check Exercise Settings" } }
+    return [pscustomobject]@{ Ok = $true; Detail = "$($wanted -join ', ') (was $was), set by $PlannerUsername; every other setting unchanged" }
+}
+
+function Invoke-DemoSetup {
+    <#
+    .SYNOPSIS
+        Steps 1c to 1e in one staff session, stopping at the first failure; prints each. Returns @{ Failed (the step's
+        name, or $null); Personas (the 1c snapshot) }. Signs out whatever happens.
+    #>
+    param([string] $BaseUrl, [string] $StaffUsername, [string] $PlannerUsername, [switch] $SkipNews, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    $azure = @{ Subscription = $Subscription; ResourceGroup = $ResourceGroup; WebAppName = $WebAppName }
+    $session = $null
+    $personas = $null
+    $step = '1c. Customer personas noted'
+    try {
+        Write-Host "`n$step" -ForegroundColor Cyan
+        $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername @azure
+        $personas = Get-CustomerPersonas -BaseUrl $BaseUrl -Token $session.Token
+        $names = @($personas.Values | ForEach-Object { "@$($_.Handle)" }) -join ', '
+        Write-Host "  [PASS] $step — $(if ($personas.Count) { "$($personas.Count) made by staff: $names" } else { 'none made by staff, so nothing to protect' })" -ForegroundColor Green
+
+        $step = '1d. Scheduled items unscheduled'
+        Write-Host "`n$step" -ForegroundColor Cyan
+        $result = Clear-ScheduledItems -BaseUrl $BaseUrl -Token $session.Token
+        if (-not $result.Ok) { throw $result.Detail }
+        Write-Host "  [PASS] $step — $($result.Detail)" -ForegroundColor Green
+
+        $step = '1e. Channels set'
+        Write-Host "`n$step" -ForegroundColor Cyan
+        $result = Set-DemoChannels -BaseUrl $BaseUrl -Token $session.Token -PlannerUsername $PlannerUsername -SkipNews:$SkipNews @azure
+        if (-not $result.Ok) { throw $result.Detail }
+        Write-Host "  [PASS] $step — $($result.Detail)" -ForegroundColor Green
+        return [pscustomobject]@{ Failed = $null; Personas = $personas }
+    }
+    catch {
+        Write-Host "  [FAIL] $step — $($_.Exception.Message)" -ForegroundColor Red
+        return [pscustomobject]@{ Failed = $step; Personas = $personas }
+    }
+    finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null } }
+}
+
+function Test-CustomerPersonasKept {
+    <# Step 5b: the customer personas as 1c noted them? Returns @{ Ok; Detail }. Signs out whatever happens. #>
+    param([string] $BaseUrl, [string] $StaffUsername, [System.Collections.IDictionary] $Before, [string] $Subscription, [string] $ResourceGroup, [string] $WebAppName)
+    if ($Before.Count -eq 0) { return [pscustomobject]@{ Ok = $true; Detail = 'there were none to protect' } }
+    $session = $null
+    try {
+        $session = Connect-DemoStaff -BaseUrl $BaseUrl -StaffUsername $StaffUsername -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+        $after = Get-CustomerPersonas -BaseUrl $BaseUrl -Token $session.Token
+        $differences = @(Compare-CustomerPersonas -Before $Before -After $after)
+        if ($differences) { return [pscustomobject]@{ Ok = $false; Detail = "this run changed the customer's set-up: $($differences -join '; '). Put it back in the console's People and persona pages before the demo" } }
+        return [pscustomobject]@{ Ok = $true; Detail = "all $($Before.Count) unchanged, with their accounts" }
+    }
+    catch { return [pscustomobject]@{ Ok = $false; Detail = $_.Exception.Message } }
+    finally { if ($session) { Disconnect-StaffSession -BaseUrl $BaseUrl -Token $session.Token; $session.Token = $null } }
 }
 
 function Get-DemoResetPlan {
@@ -575,8 +818,9 @@ function Invoke-DemoReset {
         [Parameter(Mandatory)] [string] $ApiHost,
         [string] $SiteUrl,
         [Parameter(Mandatory)] [string] $StaffUsername,
+        [string] $PlannerUsername = 'planner1',
         [string] $ExerciseId,
-        [switch] $AutoConfirmResponses,
+        [switch] $AutoConfirmResponses = $true,
         [switch] $ReloadFiredRunSheet,
         [switch] $AllowLiveProvider,
         [switch] $SkipNews,
@@ -615,6 +859,7 @@ function Invoke-DemoReset {
 
         Write-Host "`nPlan:" -ForegroundColor Cyan
         Write-Host '  1. Runtime reset: POST /api/steering/runtime-state/reset (story 18); on 404, Reset-DemoState.ps1 -Restart, then poll until the new process serves; then white noise off and settled'
+        Write-Host "     Then: note the customer personas; unschedule every scheduled item; channels exactly Social, News, Weather (as $PlannerUsername, only if they are not)"
         foreach ($step in $plan) {
             $note = if ($step.Run) { '' } else { '   (not run with -WhatIf)' }
             Write-Host "  $($step.Number). $($step.Name): $($step.Script) $(Format-StepArguments $step.Arguments)$note"
@@ -625,11 +870,15 @@ function Invoke-DemoReset {
         if ($WhatIf) {
             Write-Host '    WhatIf: would POST /api/steering/runtime-state/reset as a staff controller (no sign-in now, nothing sent).'
             Write-Host '    WhatIf: would then PUT /api/staff/noise { level: off } and wait until postedCount is still for 10 s.'
+            Write-Host '    WhatIf: would then read the customer personas (staff-made) and their accounts, to compare after step 5.'
+            Write-Host '    WhatIf: would then unschedule every content item still scheduled, on any channel, naming each.'
+            Write-Host "    WhatIf: would then set the channels to exactly Social, News and Weather$(if ($SkipNews) { ' (News left as it is: -SkipNews)' }), as $PlannerUsername, if they are not already."
+            Write-Host '    WhatIf: Test-DemoReady.ps1 (read-only) lists the personas, scheduled items and channels as they are now.'
         }
         else {
             $resetArguments = @{
                 BaseUrl = $baseUrl; StaffUsername = $StaffUsername; ApiHost = $ApiHost; SiteUrl = $SiteUrl; Subscription = $Subscription
-                ResourceGroup = $ResourceGroup; WebAppName = $WebAppName; RestartTimeoutMinutes = $RestartTimeoutMinutes; PollSeconds = $PollSeconds
+                ResourceGroup = $ResourceGroup; WebAppName = $WebAppName; RestartTimeoutMinutes = $RestartTimeoutMinutes; PollSeconds = $PollSeconds; ExerciseId = $ExerciseId
             }
             $result = Invoke-RuntimeReset @resetArguments
             if ($result.Ok) { Write-Host "  [PASS] 1. Runtime reset — $($result.Detail)" -ForegroundColor Green }
@@ -646,10 +895,25 @@ function Invoke-DemoReset {
                     $failures.Add('1b. White noise off')
                 }
             }
+            if ($failures.Count -eq 0) {
+                $setup = Invoke-DemoSetup -BaseUrl $baseUrl -StaffUsername $StaffUsername -PlannerUsername $PlannerUsername -SkipNews:$SkipNews -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+                if ($setup.Failed) { $failures.Add($setup.Failed) }
+            }
         }
 
         foreach ($step in $plan) {
             if ($failures.Count -and -not $WhatIf) { break }
+            if ($step.Number -eq 6 -and -not $WhatIf) {
+                # After every step that writes, before the pre-flight.
+                Write-Host "`n5b. Customer personas unchanged" -ForegroundColor Cyan
+                $kept = Test-CustomerPersonasKept -BaseUrl $baseUrl -StaffUsername $StaffUsername -Before $setup.Personas -Subscription $Subscription -ResourceGroup $ResourceGroup -WebAppName $WebAppName
+                if (-not $kept.Ok) {
+                    Write-Host "  [FAIL] 5b. Customer personas unchanged — $($kept.Detail)" -ForegroundColor Red
+                    $failures.Add('5b. Customer personas unchanged')
+                    break
+                }
+                Write-Host "  [PASS] 5b. Customer personas unchanged — $($kept.Detail)" -ForegroundColor Green
+            }
             Write-Host "`n$($step.Number). $($step.Name): $($step.Script) $(Format-StepArguments $step.Arguments)" -ForegroundColor Cyan
             if (-not $step.Run) { Write-Host '    WhatIf: not run (it would only report the state before the reset).'; continue }
             $code = 1
@@ -689,7 +953,7 @@ function Invoke-DemoReset {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $runArguments = @{
-    WhatIf = $WhatIf; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; ExerciseId = $ExerciseId
+    WhatIf = $WhatIf; ApiHost = $ApiHost; SiteUrl = $SiteUrl; StaffUsername = $StaffUsername; PlannerUsername = $PlannerUsername; ExerciseId = $ExerciseId
     AutoConfirmResponses = $AutoConfirmResponses; ReloadFiredRunSheet = $ReloadFiredRunSheet; AllowLiveProvider = $AllowLiveProvider
     SkipNews = $SkipNews
     RestartTimeoutMinutes = $RestartTimeoutMinutes; PollSeconds = $PollSeconds; LogDirectory = $LogDirectory
