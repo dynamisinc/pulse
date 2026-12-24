@@ -11,16 +11,16 @@ Results go in [`LOAD-TEST-REPORT.md`](LOAD-TEST-REPORT.md).
 **Question.** Is UAT's server enough for the 12 January demo at up to 60 people? Run 1 asked it of B1, run 2 asks it of P1v3.
 The load, the steps and the limits are the same for both.
 
-If the confirmed headcount is above 60, add `--steps 70,70` (for 70) to the run and give setup about 5 more participants.
+If the confirmed headcount is above 60, add `--steps 70,70` (for 70) to the run and pass `-Participants 75` to setup.
 
 ## The run
 
 | Item | Value | Why |
 |---|---|---|
 | Users | 60, AI engine on | The expected maximum |
-| Arrival | 60 joins a minute | Everyone signs in within a minute, as when a room is told to start. The last run used 25 a minute. UAT allows 200 a minute per address |
-| Length | 2 steps of 30 minutes at the same 60 users | An hour with two bursts, one early and one after the app has been busy for a while. The second December stall came with no burst running, so quiet time counts too. An hour also covers memory growth (B1 already sits above 80%), and everyone's session renewing at almost the same moment, about 55 minutes in |
-| Each step | Background posts at High, one 20-post burst item at minute 1, 120 posts a minute from minute 2 to 4 | Same as December, so the numbers compare |
+| Arrival | 60 joins a minute | Everyone signs in within a minute, as when a room is told to start. The 23 December runs used 25 a minute. UAT allows 200 a minute per address |
+| Length | 2 steps of 30 minutes at the same 60 users | An hour with two bursts, one early and one after the app has been busy for a while. The second December stall came with no burst running, so quiet time counts too. An hour also covers memory growth (B1 sat above 80%), and everyone's session renewing at almost the same moment, about 55 minutes in |
+| Each step | Background posts at High, one 20-post burst item at minute 1, 120 posts a minute from minute 2 to 4 | Same as 23 December, so the numbers compare |
 | Config | `tools/Pulse.LoadTest/loadtest.60-users.json` | |
 
 The run is about 62 minutes. It does not prove two hours, which is the length of the rehearsal and the demo.
@@ -32,14 +32,14 @@ after, so the connections should be open well before either.
 ## Pass and fail
 
 Decided before the run. **Each step must pass on its own**, over the time when all 60 are in. The two live-update rows also
-include the arrivals. `scripts/uat/Test-LoadTestResult.ps1` does the checking. On the December runs it passes 40 users and
+include the arrivals. `scripts/uat/Test-LoadTestResult.ps1` does the checking. On the 23 December runs it passes 40 users and
 fails 100, with the stall at 14:47 UTC.
 
 **First, the run must be valid:** both steps complete, both burst items fire, all 240 paced posts are sent in each, white noise
 is on, at least one AI draft is published, and no restart or failed control call is logged. If users were fine but one of these
 missed, the run is **invalid**, not a pass, and has to be repeated.
 
-| Check | Pass | December, 40 users | December, 100 users |
+| Check | Pass | 23 December, 40 users | 23 December, 100 users |
 |---|---|---|---|
 | Joined and connected | 60 of 60, and no join refused (a 429 or any other error) | 40 of 40 | 100 of 100 |
 | Failed requests | None on posts; at most 0.1% overall | 0 | 1 (a 403) |
@@ -76,17 +76,20 @@ UAT moved from B1 to P1v3 (2 vCPU, 8 GB) on 24 December at 21:35 UTC, still one 
 **The size is not the only change.** The build is newer too (`c32310aa` or later, against `a6186102`). If the result is better,
 that shows UAT as it now stands is better, not that the bigger server alone did it. Write the deployed build in the report.
 
-Two things from run 1 are checked again ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). These rules were set before
-the retest. All use `samples.csv`: feed reads, reactions, posts and replies, while all 60 are in.
+The slow spell and the 5-minute slowdown from run 1 are checked again ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). These rules were set before
+the retest. No script does this part: work it out from `samples.csv`, using the metrics `feed`, `reaction`, `post` and `reply`
+(not `controller-post`), while all 60 are in. Only the stall limit comes from `Test-LoadTestResult.ps1`, which counts every request.
 
 | Look for | How | B1 result |
 |---|---|---|
 | **The slow spell** | The stall limit above decides pass or fail. Also list every request over 1.5 s, with its time | 22% in the worst 10 seconds. 29 requests over 1.5 s in the hour, 85 over 1 s |
 | **The 5-minute slowdown** | Cut each 5 minutes of the clock into 30 slots of 10 seconds, and take the median of each slot over the whole hour. **It is still there if any slot's median is at least 1.5 times the overall median.** Check every slot, in case it has moved | Slot at 2:10: 372 ms against 176 ms overall, 2.1 times. The next highest was 1.4 times |
-| **How regular it is** | Count the 5-minute blocks in which that slot has a request over 0.6 s | 10 of 12. No other slot had more than 5 |
+| **How regular it is** | Count the 5-minute blocks in which the slot with the highest median has a request over 0.6 s | 10 of 12. No other slot had more than 5 |
 
 - **The 5-minute slowdown is not a fail by itself.** It broke no limit on B1. If it is still there on P1v3, more server doesn't
   remove it, and what runs every 5 minutes still has to be found.
+- **Use the whole hour and these slot edges.** Half the data, or shifted edges, can push an ordinary slot past 1.5 times. A
+  shorter slowdown can also stay under 1.5 times, so a miss means "not seen by this rule", not "gone".
 - **If there is a slow spell,** collect these for the same minute: Azure's average response time (stamped one minute later),
   the 10-second `pulse.gc.*`, `pulse.sql.*` and `pulse.threadpool.*` readings, and the app's own request log.
 - **One clean hour does not prove the slow spell is gone.** B1 had one in an hour. If they come at random about once an hour,
@@ -150,6 +153,8 @@ checkout that has `loadtest.60-users.json`.
    pwsh scripts/uat/Get-LoadTestMetrics.ps1 -SummaryPath $folder/summary.json -OutFile $folder/metrics.csv
    pwsh scripts/uat/Test-LoadTestResult.ps1 -RunFolder $folder -MetricsPath $folder/metrics.csv
    ```
+
+   Then do the checks in [Retest on P1v3](#retest-on-p1v3).
 
 5. Tear down, even if the run failed. This doesn't have to wait for step 4.
 

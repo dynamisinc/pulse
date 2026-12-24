@@ -7,7 +7,7 @@ Runbook: [`tools/Pulse.LoadTest/README.md`](../../tools/Pulse.LoadTest/README.md
 
 **Question.** How many participants does UAT carry today, where does it bend, and what does a real exercise need?
 
-**Answer.** On its current B1 server, UAT carried 40 participants comfortably. It got through 100, but the app stalled for
+**Answer.** On B1, UAT carried 40 participants comfortably. It got through 100, but the app stalled for
 about 30 seconds. It could not carry 200. Don't run 100 people on B1: move to a bigger server and repeat the 100-user
 test on it first.
 
@@ -123,7 +123,7 @@ Scaling up for a day and back down costs a few dollars.
 
 1. ~~Get App Service quota for P1v3 and P2v3 in Central US~~ Done
    ([#935](https://github.com/dynamisinc/pulse/issues/935)).
-2. Repeat 100 users on P1v3, after #322. Use P2v3 if CPU stays above about 70% or the stall comes back.
+2. Repeat 100 users on P1v3, after #322. Use P2v3 if CPU stays above about 70%. If the stall comes back, look for its cause first.
 3. Look into the stall (#1013) whatever the size.
 
 ## 5. One-slide summary
@@ -196,7 +196,7 @@ size has been load-tested. This run does not prove two hours.
 - Test output: `loadtest-results/run-20261223-142147/` (40) and `run-20261223-144036/` (100 and 200), kept out of git.
 - Metrics: `scripts/uat/logs/loadtest-metrics-20261223-1416.csv` and `-1435.csv`, kept out of git.
 - Teardown: the exercise is archived and its sign-in link files are deleted. The test address and certificate are removed
-  from the App Service. UAT was never resized: it is still B1 with one instance, and `/health` answers normally.
+  from the App Service. UAT was not resized for the test: it was still B1 with one instance when it ended.
 - `Test-DemoReady.ps1` was not run. The demo exercise was checked only for being live and reachable. A deploy restarted
   the API after the test, so the demo's AI engine needs seeding again before use.
 - 24 December run: `loadtest-results/run-20261224-145421/`, with its metrics in `metrics.csv`, kept out of git. The exercise is
