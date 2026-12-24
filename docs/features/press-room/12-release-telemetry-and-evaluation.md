@@ -11,14 +11,18 @@ this story completes the loop: the world-reaction event (PRS-022) for E8, an eva
 ## Acceptance Criteria
 - [x] **Reaction hook (PRS-022).** Given a release publishes (now, scheduled, approved), then `PressReleaseObserver` (an `IContentPublishedObserver`, F04) raises `ReleasePublishedEvent { contentId, orgPersonaId, scenarioTime, headline, documentPresent, crossPosted }` to every `IReleaseReactionHook`; E8/E10 consumers attach there; a failing hook never fails the publish; a no-op default exists so E8 is not a prerequisite.
 - [x] **Evaluator read model.** Given `GET /api/press/evaluation/releases` (staff evaluator/controller roles), then each release returns: first draft scenario time, first attachment time (when one exists), publish time, the draft→publish duration (and attach→publish when an attachment exists), revision count with each `edit`/`update` timestamp and acting human, input path (`rich` / `attachment` / `both`), embargo set/cancel events, approval requested/decided/returned with latencies, cross-post decision, and per-human attribution behind the org handle; wall and scenario time both present (staff DTO only).
-  - *Note (Gate 1 W-2):* the embargo and approval parts are met through the `IReleaseAuditReader` seam. The default reader
-    serves embargo events and reports approvals as unavailable (`approvalsAvailable: false`, "unknown", not "none"). The live
-    approval half lands with story 06's reader.
+  - *Note (Gate 1 W-2, then 12/24 after story 06):* the embargo and approval parts are read through the `IReleaseAuditReader`
+    seam. Its registered reader, `TelemetryReleaseAuditReader`, reads the PC-5 events from the telemetry store: story 05's
+    `press_embargo_set` / `press_embargo_cancelled`, and story 06's `press_approval_requested` / `press_approval_approved` /
+    `press_approval_returned` (approval id, latency, approver and note length from the payload; the acting human and both
+    clocks from the envelope), so `approvalsAvailable` is true and `joinKeys.approvalLatencySec` is filled. **Not covered:** a
+    staff bypass of a pending approval, and a settings change that closes one, write no `press_approval_*` event, so such a
+    request still reads as pending (see Follow-ups).
 - [x] **Edit timeline (PRS-004).** Given a release's `ContentItemRevision` `edit` rows, then the read model exposes a timeline with a "what changed" summary between drafts (text-length delta and changed fields; full snapshot diff on demand), sufficient to show "the hedge was added in revision 3".
 - [x] **Latency joins (EVL-010).** Given a release linked to a storyline/inject with an expected response (E10's join), then the model exposes the keys E10 needs (release id, org, scenario publish time, approval latency separately); E5 computes no EVL metric itself.
 - [x] **Completeness guard.** Given the PC-5 vocabulary, then a test fails when an E5 action (create draft, set/cancel embargo, publish, revise, request/approve/return) completes without its declared event, or emits a type not declared, or emits `content_published` for a participant release (FC-6: `press_release` only).
-  - *Note (Gate 1 W-2):* the approval actions (request, approve, return) are met through the `IReleaseAuditReader` seam and are
-    the 3 skipped cases in `PressTelemetryCompletenessTests`. They are un-skipped and driven when story 06 lands.
+  - *Note (12/24, after story 06):* the approval actions (request, approve, approve with a cross-post, return) are driven
+    through story 06's real approval service like every other action; nothing in `PressTelemetryCompletenessTests` is skipped.
 - [x] **Actor shape (XC-004, COR-018).** Every E5 event carries wall + scenario time, `actor.actingHumanId` (the human behind the shared org account), `actor.orgPersonaId`, `channel: 'press'`; none carries absolute URLs (FC-9.3).
   - *Note (Gate 1 W-3):* F04's `content_revised` and `content_scheduled` do not carry `actor.orgPersonaId` for the press kind
     (F04's envelope, unchanged here). Until F04 adds it, E10 joins those rows to the org through the item
@@ -64,7 +68,7 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `TheReadModel_CarriesEveryAcField_InBothClocks` (AC-2, AC-4)
 - `TheEditTimeline_SaysWhatChanged_AndTheHedgeWasAddedInRevision3` (AC-3, incl. the diff on demand)
 - `Views_AreLabelledSessionLevel_AndCountOnlyThisReleasesViews` (AC-8)
-- `Approvals_FromTheAuditSeam_CarryLatencies_AndTheJoinKeysKeepApprovalLatencySeparate` (AC-2 approvals, AC-4; a fake `IReleaseAuditReader` stands in for story 06)
+- `Approvals_FromTheAuditSeam_CarryLatencies_AndTheJoinKeysKeepApprovalLatencySeparate` (AC-2 approvals, AC-4; a fake `IReleaseAuditReader` for the projection)
 - `ThePayloads_CarryNoAbsoluteUrl` (AC-6, FC-9.3)
 - `AnotherExercise_SeesNoneOfThisExercisesReleases_AndItsIdsAreTheBare404` (AC-9: A sees only A, IDOR 404, `IgnoreQueryFilters` proves the rows exist)
 - `AnUnresolvedScope_FailsClosed_AndANonReleaseOrMissingRevisionIs404` (AC-9: null / `Guid.Empty` scope)
@@ -83,8 +87,14 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `ARefusedRunnerPublish_EmitsExactlyTheFunnelsContentScheduleFailed_AndNoPressEvent` (AC-5, AC-11; one real runner tick)
 - `Revise_EmitsExactlyContentRevised` (AC-5, AC-6)
 - `TheGuard_FailsOnAMissingEvent_AnUndeclaredType_OrAContentPublishedRelease` (AC-5: the guard bites)
-- **Skipped until story 06:** `RequestApproval_EmitsExactlyPressApprovalRequested`,
-  `Approve_EmitsPressApprovalApproved_AndTheFunnelsPressRelease`, `Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote` (AC-5)
+- `RequestApproval_EmitsExactlyPressApprovalRequested_WithTheActorShape`, `Approve_EmitsPressApprovalApproved_AndTheFunnelsPressRelease_WithALatency`,
+  `ApproveWithCrossPost_AlsoEmitsTheCrossPostOutcome`, `Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote`
+  (AC-5, AC-6, AC-10; story 06's real verbs. The decision is the approver's; the publish it releases stays the author's)
+
+`ReleaseApprovalAuditTests` (12/24, after story 06)
+- `TheDefaultAuditReader_ReadsApprovals_OnlyFromItsOwnExercise` (AC-2, AC-9: B and an unset scope read nothing; the rows exist)
+- `TheReadModel_ShowsARealRequestThenApprove_WithItsLatency_InTheJoinKeysToo` (AC-2, AC-4)
+- `TheDerivedAttachmentRow_IsNotAMediaChange_ThePayloadDocumentIs` (AC-3)
 
 `ReleaseEditDiffAndDisclosureTests`
 - `Summarize_ReportsTheTextDelta_AndTheChangedFields_TopLevelAndPayload`, `Summarize_OfIdenticalStates_ChangesNothing_AndTextLengthIgnoresMarkupAndEntities`,
@@ -205,7 +215,9 @@ on the resolved exercise):
 - `GET /api/press/evaluation/releases/{id}`: `{ release, approvalsAvailable, timeline }`. Each timeline entry is a revision with
   `change { textLengthBefore, textLengthAfter, textLengthDelta, changedFields }`. Revision *n* changed `snapshot(n)` into
   `snapshot(n + 1)`, and the last one changed into the release as it is now (rebuilt in F04's snapshot shape). Server-derived
-  `slug` and `payload.org` are never reported.
+  `slug` and `payload.org` are never reported, and `media` is compared without its `attachment` rows: since #1032 the funnel
+  derives that row from `payload.document`, which is already reported as `document`, so a PDF attach is not also `media`, and
+  a pre-fix release's healing save (the row appearing, nothing else) reports nothing.
 - `GET /api/press/evaluation/releases/{id}/revisions/{number}`: the full before/after snapshots (the "diff on demand"). The
   `{number}` segment has no route constraint, so a non-number reaches the role gate first and then gets the bare 404. With an
   `:int` constraint it would fall out of routing as an unauthenticated 404, which the org-scope route sweep would reject.
@@ -226,8 +238,10 @@ approvalLatencySec, injectId }`, where `injectId` is `ContentItem.InjectId` (nul
 **The audit seam (`IReleaseAuditReader`, in `Features/Press/Evaluation/`).** The read model reads the embargo and approval
 trail only through `ReadAsync(releaseIds)` plus `ApprovalsAvailable`. It takes no exercise id. The default,
 `TelemetryReleaseAuditReader`, reads the `press_embargo_set` / `press_embargo_cancelled` rows story 05 commits to the telemetry
-store (actor, both clocks, `scheduledScenarioTime`, `approversNotified`). It returns **no approval events** and
-`ApprovalsAvailable = false`, so the DTO says "unknown" rather than "none".
+store (actor, both clocks, `scheduledScenarioTime`, `approversNotified`) and, since story 06, the `press_approval_*` rows its
+gate and approval service commit (`approvalId`, `latencySec`, `approverHumanId`, `noteLength` from the payload; actor and
+clocks from the envelope; a row with no readable `approvalId` is skipped). `ApprovalsAvailable` is true. Same filtered
+context, same channel-and-type filter, no filter bypass.
 
 **Cross-post outcome (AC-10, added 12/22).** The funnel's `PublishSideEffectsOutcome` carries no side-effect result, so
 `PressReleaseObserver` records it from the facts the funnel leaves in the same unit of work, right after its side effects ran:
@@ -259,9 +273,10 @@ refusal is not attributed to anyone as a publish. `PressActionEvents` gains `pub
 through one real `ContentScheduleRunner` tick.
 
 **Completeness guard (AC-5).** `PressActionEvents.Declared` is the action → events table. Approve declares
-`press_approval_approved` plus the funnel's `press_release`, because an approve publishes. Revise declares the funnel's
+`press_approval_approved` plus the funnel's `press_release`, because an approve publishes; `approve_with_cross_post` adds
+`press_crosspost_outcome`, mirroring `publish_with_cross_post`. Revise declares the funnel's
 `content_revised`. Schedule and unschedule declare the funnel's `content_scheduled` next to the PC-5 event. Autosave declares
-nothing. A test fails if any declared action is neither driven nor skipped.
+nothing. A test fails if any declared action is not driven.
 
 **Actor shape (AC-6).** Asserted on every PC-5 event the branch emits. `press_release` is built by the funnel from the caller,
 so its org is `payload.orgPersonaId` (the story 05 W-5 decision), not `actor.personaId`. The funnel's `content_scheduled` /
@@ -290,17 +305,12 @@ user id and a non-staff session kind.
   A refused entry's due time is parsed today from the funnel's reason text (`RefusedDueTime`, the `Scheduled publish for
   <instant> was refused: ` prefix), and is null when the text changes shape. Carrying the due instant as a payload field
   would remove the parse. It is a funnel change (`Features/Channels/Content/Publish/**`), so it waits for Tom.
-- **Story 06 / orchestrator: wire the `PressReleaseEvent`-backed `IReleaseAuditReader`.** Register it before `AddPress()` (or
-  `services.Replace(...)`), returning embargo set/cancel and approval requested/approved/returned entries (latency, approver,
-  note length) with `ApprovalsAvailable = true`. No read-model change is needed. Then un-skip the three approval cases in
-  `PressTelemetryCompletenessTests` and drive 06's verbs. Also extend `PressCompositionRootWiringTests` (the reader type).
-  *Status after merging story 06 (#1001, 12/24):* 06 landed without registering a reader. Its approval verbs already write
-  the PC-5 `press_approval_requested` / `press_approval_approved` / `press_approval_returned` events
-  (`PressTelemetry.ForApproval`, from `PressApprovalService` and `ReleaseApprovalGate`), so no new events are needed for
-  story 12. What remains is reading them: either 06's `PressReleaseEvent`-backed reader, or teaching
-  `TelemetryReleaseAuditReader` to read those rows. Until then the read model still reports approvals as unavailable
-  (`approvalsAvailable: false`) and the three approval cases stay skipped. Not changed in the merge (no new behavior
-  without a story decision).
+- **Approvals closed without a decision event read as pending.** The evaluator trail is built from the three
+  `press_approval_*` events. A staff bypass of a pending approval (`ReleaseApprovalBypassObserver`) and a settings change that
+  closes a pending one write no such event, so the evaluator view still shows that request as pending, with no decision or
+  latency. Closing it needs either a PC-5 event for those closes (a story 06 / contract change) or a reader over story 06's
+  `PressReleaseEvent` trail, which records them. (Resolved otherwise: the reader now reads story 06's approval events, and
+  the completeness guard drives its verbs with nothing skipped.)
 - **Story 07 client switch.** The composer header hardcodes the disclosure string; 07 is in an open PR. Once it merges, fetch
   `GET /api/press/disclosure` (mock fixture first) so an exercise-configured text reaches the header.
 - **F03 text rules for `ext.press.*`** (already raised by story 01 for the letterhead). The disclosure key needs the same
