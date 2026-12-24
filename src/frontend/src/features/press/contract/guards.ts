@@ -45,6 +45,8 @@ import type {
   ReleaseOrgRefDto,
   ReleaseParticipantPayloadDto,
   ReleaseReturnNoteDto,
+  ReleaseRevisionDto,
+  ReleaseRevisionVersionDto,
 } from './types'
 
 type Candidate = Record<string, unknown>
@@ -186,6 +188,31 @@ export function isReleaseReturnNoteDto(value: unknown): value is ReleaseReturnNo
   )
 }
 
+/** An author-view revision: FC-3's revision fields plus a nullable `revisedBy` (story 11). */
+export function isReleaseRevisionDto(value: unknown): value is ReleaseRevisionDto {
+  const c = asRecord(value)
+  return (
+    !!c &&
+    isContentRevisionDto(c) &&
+    (c.revisedBy === null || isReleaseLastEditedByDto(c.revisedBy))
+  )
+}
+
+/** `GET /api/press/releases/{id}/revisions/{number}`: one earlier version (story 11). */
+export function isReleaseRevisionVersionDto(value: unknown): value is ReleaseRevisionVersionDto {
+  const c = asRecord(value)
+  return (
+    !!c &&
+    // The revision half is FC-3's participant revision (update / correction); extra keys tolerated.
+    isContentRevisionDto(c) &&
+    (c.revisedBy === null || isReleaseLastEditedByDto(c.revisedBy)) &&
+    typeof c.headline === 'string' &&
+    typeof c.bodyHtml === 'string' &&
+    (c.contact === null || isReleaseContactDto(c.contact)) &&
+    (c.document === null || isReleaseDocumentDto(c.document))
+  )
+}
+
 export function isReleaseAuthorDto(value: unknown): value is ReleaseAuthorDto {
   const c = asRecord(value)
   return (
@@ -203,7 +230,7 @@ export function isReleaseAuthorDto(value: unknown): value is ReleaseAuthorDto {
     (c.returnNote === null || isReleaseReturnNoteDto(c.returnNote)) &&
     (c.permalink === null || isHostRelativePath(c.permalink)) &&
     isCount(c.version) &&
-    isArrayOf(c.revisions, isContentRevisionDto)
+    isArrayOf(c.revisions, isReleaseRevisionDto)
   )
 }
 

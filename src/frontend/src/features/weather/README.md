@@ -99,12 +99,16 @@ const site = useWeatherSite(zone, {
   onRead: (signal, key) => stampRead(queryClient, key, signal, true),
   refetchOnMount: 'always',
 })
-const { confirmed, failed } = useReadConfirmation({ queryClient, queryKey, enabled: true })
-// render site.site only when confirmed; show the error state when failed; otherwise loading
+const { confirmed, failed, recheck, recheckWithheld, recheckFailed, retryRead } =
+  useReadConfirmation({ queryClient, queryKey, enabled: true })
+// STREAM GAP: in `useChannelStream`'s `onResync`, call `recheck()` and THEN start a read.
+// render site.site only when confirmed && !recheckWithheld; error when failed || recheckFailed
+// (retry through `retryRead`); otherwise loading
 ```
 
 (`stampRead`, `useReadConfirmation` from `channels/data/readConfirmation`.) `''` means the default zone.
-`useWeatherSummary` already applies it: its `ready` is safe to render.
+`useWeatherSummary` already applies it, the stream-gap recheck included: its `ready` is safe to
+render. With no button on the tile, it also retries by itself (`useRecheckRecovery`).
 
 ## Widget (story 10)
 `widget/WeatherWidgetTile` over `hooks/useWeatherSummary`: the portal tile and kiosk face. The contract

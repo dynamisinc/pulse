@@ -192,9 +192,9 @@ public class ResultWriterTests
             ["post"] = new("post", 10, 1, 0.1, 100, 200, 300, 400),
         };
         var fan = new FanOutSummary(5, 1, 0, 0, 0, 0, 10, 20, 30, 40, 50, 60);
-        var step = new StepSummary(1, 20, 20, 20, null, null, null, "error rate \"x\"", true, true, 240, series, fan, 2, 0, 0, []);
-        var summary = new RunSummary("https://h/", "id", "Load test", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, false, "s", false, 0,
-            new ConfigEcho([20], 10, 25, new(), new(), new(), new()), [step]);
+        var step = new StepSummary(1, 20, 20, 20, null, null, null, "error rate \"x\"", true, true, 240, 0, 0, series, new Dictionary<string, SeriesSummary>(), fan, 2, 0, 0, []);
+        var summary = new RunSummary("https://h/", "id", "Load test", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, false, "s", false, 0, null,
+            new ConfigEcho([20], 10, 25, new(), new(), new(), new(), false), [step]);
 
         var lines = ResultWriter.StepsCsv(summary).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 

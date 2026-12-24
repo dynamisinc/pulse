@@ -93,6 +93,10 @@ describe('layout: touch and focus', () => {
     expect(LINK_CSS).toMatch(/\.link:focus-visible\s*\{[^}]*outline:\s*3px solid/)
   })
 
+  it.each(['frame', 'body'])('a hidden .%s stays hidden over any display rule (keepMounted)', name => {
+    expect(FRAME_CSS).toMatch(new RegExp(`\\.${name}\\[hidden\\]\\s*\\{[^}]*display:\\s*none`))
+  })
+
   it('"See all" has a visible focus style', () => {
     expect(FRAME_CSS).toMatch(/\.seeAll:focus-visible\s*\{[^}]*outline:\s*3px solid/)
   })
