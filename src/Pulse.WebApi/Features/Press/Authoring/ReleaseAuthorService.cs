@@ -85,8 +85,12 @@ public sealed partial class ReleaseAuthorService
     /// <summary>The 400 for a malformed <c>org</c> filter.</summary>
     public const string OrgFilterMessage = "org must be an organization persona id.";
 
-    /// <summary>The 409 when a participant edits anything but a draft (story 06 adds <c>returned</c>).</summary>
+    /// <summary>The 409 when a participant edits anything but a draft or a returned release.</summary>
     public const string EditDraftOnlyMessage = "Only a draft can be edited. Cancel the embargo to edit.";
+
+    /// <summary>The 409 when a participant edits or deletes a release that is waiting for approval (story 06).</summary>
+    public const string PendingApprovalMessage =
+        "This release is waiting for approval. It cannot be changed until an approver approves or returns it.";
 
     /// <summary>The 409 when a participant deletes anything but a draft.</summary>
     public const string DeleteDraftOnlyMessage =
@@ -110,6 +114,8 @@ public sealed partial class ReleaseAuthorService
     private readonly IExerciseClock _clock;
     private readonly ExerciseFactsReader _exerciseFacts;
     private readonly TimeProvider _time;
+    private readonly IReleaseApprovalStates _approvals;
+    private readonly IPressApprovalSettings _approvalSettings;
     private readonly IMediaUrlSigner? _signer;
     private readonly ILogger<ReleaseAuthorService> _logger;
 
@@ -123,6 +129,8 @@ public sealed partial class ReleaseAuthorService
     /// <param name="clock">The native scenario clock (COR-053).</param>
     /// <param name="exerciseFacts">The exercise's time zone and stored scenario instant.</param>
     /// <param name="time">The server wall clock.</param>
+    /// <param name="approvals">Story 06: each release's approval phase (<c>pending_approval</c> / <c>returned</c>).</param>
+    /// <param name="approvalSettings">Story 06: whether an org requires approval (<c>ReleaseOrgDto.approvalRequired</c>).</param>
     /// <param name="logger">Diagnostics.</param>
     /// <param name="signer">Signs a letterhead logo URL; optional (no logo without it).</param>
     public ReleaseAuthorService(
@@ -135,6 +143,8 @@ public sealed partial class ReleaseAuthorService
         IExerciseClock clock,
         ExerciseFactsReader exerciseFacts,
         TimeProvider time,
+        IReleaseApprovalStates approvals,
+        IPressApprovalSettings approvalSettings,
         ILogger<ReleaseAuthorService> logger,
         IMediaUrlSigner? signer = null)
     {
@@ -147,6 +157,8 @@ public sealed partial class ReleaseAuthorService
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(exerciseFacts);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(approvals);
+        ArgumentNullException.ThrowIfNull(approvalSettings);
         ArgumentNullException.ThrowIfNull(logger);
 
         _dbContext = dbContext;
@@ -158,6 +170,8 @@ public sealed partial class ReleaseAuthorService
         _clock = clock;
         _exerciseFacts = exerciseFacts;
         _time = time;
+        _approvals = approvals;
+        _approvalSettings = approvalSettings;
         _logger = logger;
         _signer = signer;
     }
@@ -175,6 +189,32 @@ public sealed partial class ReleaseAuthorService
         ChannelVocabulary.StatusRetracted => PressVocabulary.StateRetracted,
         _ => PressVocabulary.StateDraft,
     };
+
+    /// <summary>
+    /// The release state with story 06's approval states: a foundation <c>draft</c> is <c>pending_approval</c> while its
+    /// latest approval record is an open request, and <c>returned</c> while it was returned AT THIS VERSION (a hold and a
+    /// return never bump the version; the first saved edit does, which clears the return). Anything else is
+    /// <see cref="StateOf(string)"/>.
+    /// </summary>
+    /// <param name="status">The <c>ContentItem.Status</c>.</param>
+    /// <param name="version">The release's current version.</param>
+    /// <param name="approval">The release's approval state.</param>
+    /// <returns>The <see cref="PressVocabulary.ReleaseStates"/> value.</returns>
+    public static string StateOf(string status, int version, ReleaseApprovalState? approval)
+    {
+        var state = StateOf(status);
+        if (state != PressVocabulary.StateDraft || approval is null)
+        {
+            return state;
+        }
+
+        return approval.Phase switch
+        {
+            ReleaseApprovalPhase.Pending => PressVocabulary.StatePendingApproval,
+            ReleaseApprovalPhase.Returned when approval.ReleaseVersion == version => PressVocabulary.StateReturned,
+            _ => state,
+        };
+    }
 
     /// <summary><c>GET /api/press/orgs</c>: the orgs <paramref name="humanId"/> may release as, with letterhead defaults.</summary>
     /// <param name="humanId">The session's acting human.</param>
@@ -201,6 +241,8 @@ public sealed partial class ReleaseAuthorService
             .ToListAsync(cancellationToken);
         var logos = await SignLogosAsync(newsrooms, cancellationToken);
         var byId = newsrooms.ToDictionary(outlet => outlet.Id);
+        var required = await _approvalSettings.RequiredOrgsAsync(
+            orgs.Where(org => byId.ContainsKey(org.OutletId)).Select(org => org.PersonaId).Distinct().ToList(), cancellationToken);
 
         return ReleaseAuthorResult.Ok<IReadOnlyList<ReleaseOrgDto>>(orgs
             .Where(org => byId.ContainsKey(org.OutletId))
@@ -218,8 +260,8 @@ public sealed partial class ReleaseAuthorService
                     PairedHandle = handle,
                     Letterhead = PressLetterhead.Read(byId[org.OutletId].SkinOverridesJson, logos.GetValueOrDefault(org.OutletId)),
 
-                    // Approval routing is story 06's; off by default (PRS-016).
-                    ApprovalRequired = false,
+                    // Story 06: the effective per-org setting (off by default, PRS-016).
+                    ApprovalRequired = required.Contains(org.PersonaId),
                 };
             })
             .ToList());
@@ -282,10 +324,14 @@ public sealed partial class ReleaseAuthorService
             .Where(item => outletIds.Contains(item.OutletId));
         if (!string.IsNullOrWhiteSpace(state))
         {
-            // The state filter runs in SQL: the foundation statuses that map to the requested state (none yet for the
-            // approval states, which story 06 derives).
+            // The state filter runs in SQL on the foundation statuses that map to the requested state; the approval states
+            // (story 06) live on a foundation draft, so draft / pending_approval / returned narrow to drafts here and to the
+            // exact state below, from the approval records.
+            var foundation = state is PressVocabulary.StatePendingApproval or PressVocabulary.StateReturned
+                ? PressVocabulary.StateDraft
+                : state;
             var statuses = ChannelVocabulary.ContentStatuses
-                .Where(status => string.Equals(StateOf(status), state, StringComparison.Ordinal))
+                .Where(status => string.Equals(StateOf(status), foundation, StringComparison.Ordinal))
                 .ToList();
             query = query.Where(item => statuses.Contains(item.Status));
         }
@@ -297,11 +343,16 @@ public sealed partial class ReleaseAuthorService
             .ThenByDescending(item => item.CreatedWallClock)
             .ThenByDescending(item => item.Id)
             .Take(ListCandidateCap)
-            .Select(item => new { item.Id, item.PayloadJson })
+            .Select(item => new { item.Id, item.PayloadJson, item.Status, item.Version })
             .ToListAsync(cancellationToken);
 
-        var ids = candidates
+        var visible = candidates
             .Where(c => OrgOf(c.PayloadJson) is { } orgPersonaId && personaIds.Contains(orgPersonaId))
+            .ToList();
+        var approvals = await _approvals.ReadAsync(visible.Select(c => c.Id).ToList(), cancellationToken);
+        var ids = visible
+            .Where(c => string.IsNullOrWhiteSpace(state)
+                || string.Equals(StateOf(c.Status, c.Version, approvals.GetValueOrDefault(c.Id)), state, StringComparison.Ordinal))
             .Take(ListLimit)
             .Select(c => c.Id)
             .ToList();
@@ -314,7 +365,10 @@ public sealed partial class ReleaseAuthorService
         foreach (var id in ids)
         {
             if (items.TryGetValue(id, out var item)
-                && await ToAuthorAsync(await _projector.ToStaffAsync(item, cancellationToken), cancellationToken) is { } dto)
+                && await ToAuthorAsync(
+                    await _projector.ToStaffAsync(item, cancellationToken),
+                    approvals.GetValueOrDefault(id) ?? ReleaseApprovalState.None,
+                    cancellationToken) is { } dto)
             {
                 releases.Add(dto);
             }
@@ -371,7 +425,8 @@ public sealed partial class ReleaseAuthorService
             return null;
         }
 
-        return new ResolvedRelease(item, orgPersonaId, StateOf(item.Status));
+        var approval = (await _approvals.ReadAsync([item.Id], cancellationToken)).GetValueOrDefault(item.Id);
+        return new ResolvedRelease(item, orgPersonaId, StateOf(item.Status, item.Version, approval));
     }
 
     /// <summary>
@@ -538,12 +593,14 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.Invalid, BodyRequiredMessage);
         }
 
-        // Only a draft is edited here (story 06 adds returned). A scheduled release is unscheduled first (Q-E5-9); a later
-        // schedule between this read and the save bumps the version, so the funnel's version check still refuses it.
-        if (release.State != PressVocabulary.StateDraft)
+        // Only a draft or a returned release is edited here; one waiting for approval is frozen until an approver acts
+        // (story 06). A scheduled release is unscheduled first (Q-E5-9); a later schedule between this read and the save
+        // bumps the version, so the funnel's version check still refuses it.
+        if (release.State is not (PressVocabulary.StateDraft or PressVocabulary.StateReturned))
         {
             var current = await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
-            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [EditDraftOnlyMessage]);
+            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(
+                current, [release.State == PressVocabulary.StatePendingApproval ? PendingApprovalMessage : EditDraftOnlyMessage]);
         }
 
         var prepared = await PrepareEditAsync(humanId, release, request, cancellationToken);
@@ -684,10 +741,11 @@ public sealed partial class ReleaseAuthorService
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
         }
 
-        if (release.State != PressVocabulary.StateDraft)
+        if (release.State is not (PressVocabulary.StateDraft or PressVocabulary.StateReturned))
         {
             var current = await ToAuthorAsync(await _projector.ToStaffAsync(release.Item, cancellationToken), cancellationToken);
-            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(current, [DeleteDraftOnlyMessage]);
+            return ReleaseAuthorResult.Conflict<ReleaseAuthorDto>(
+                current, [release.State == PressVocabulary.StatePendingApproval ? PendingApprovalMessage : DeleteDraftOnlyMessage]);
         }
 
         // The funnel re-checks "still a draft, still this version" on the item it loads and saves on the concurrency token,
@@ -747,14 +805,25 @@ public sealed partial class ReleaseAuthorService
     public async Task<ReleaseAuthorDto?> ToAuthorAsync(ChannelContentStaffDto staff, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(staff);
+        return Guid.TryParse(staff.Id, out var itemId)
+            ? await ToAuthorAsync(
+                staff,
+                (await _approvals.ReadAsync([itemId], cancellationToken)).GetValueOrDefault(itemId) ?? ReleaseApprovalState.None,
+                cancellationToken)
+            : null;
+    }
 
+    /// <summary>The author view with the release's approval state already read (a list reads them in one query).</summary>
+    private async Task<ReleaseAuthorDto?> ToAuthorAsync(
+        ChannelContentStaffDto staff, ReleaseApprovalState approval, CancellationToken cancellationToken)
+    {
         var payload = ReleasePayloadReader.Read(staff.Payload, fromStore: true, []);
         if (payload is null || !Guid.TryParse(staff.Id, out var itemId))
         {
             return null;
         }
 
-        var state = StateOf(staff.Status);
+        var state = StateOf(staff.Status, staff.Version, approval);
         var editors = await EditorsAsync(itemId, staff.ActingHumanId, cancellationToken);
         return new ReleaseAuthorDto
         {
@@ -768,7 +837,7 @@ public sealed partial class ReleaseAuthorService
             ScheduledScenarioTime = state == PressVocabulary.StateScheduled ? staff.ScheduledScenarioTime : null,
             UpdatedScenarioTime = staff.UpdatedScenarioTime,
             LastEditedBy = editors.LastEditedBy,
-            ReturnNote = null,
+            ReturnNote = state == PressVocabulary.StateReturned ? approval.ReturnNote : null,
             Permalink = staff.Permalink,
             Version = staff.Version,
             Revisions = staff.Revisions.Select(revision => new ReleaseRevisionDto
@@ -1096,8 +1165,11 @@ public sealed partial class ReleaseAuthorService
         return new ContentEventTime(now, scenario, timeZone);
     }
 
-    /// <summary>Signs the newsrooms' logos; a storage fault degrades to logo-less letterheads, never a failed read.</summary>
-    private async Task<IReadOnlyDictionary<Guid, ContentMediaDto>> SignLogosAsync(
+    /// <summary>
+    /// Signs the newsrooms' logos; a storage fault degrades to logo-less letterheads, never a failed read. Story 06's approval
+    /// review reuses it for the org letterhead.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<Guid, ContentMediaDto>> SignLogosAsync(
         IReadOnlyCollection<Outlet> newsrooms, CancellationToken cancellationToken)
     {
         var mediaIds = newsrooms.Select(outlet => outlet.LogoMediaId).OfType<Guid>().Distinct().ToList();

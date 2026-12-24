@@ -431,6 +431,14 @@ public sealed class RoleMatrixTests
         Probe("POST /api/press/releases/{id:guid}/revise", ParticipantSim);
         Probe("POST /api/press/releases/{id:guid}/crosspost-preview", ParticipantSim);
 
+        // press-room story 06: approve / return are participant paper (C-1: a controller acts through a participant session),
+        // on the same press write group (session filter, channel gate, read-only deny). The settings WRITE is controller-only:
+        // PressStaffFilter(requireController) — no staff session 403, an org session (no exercise) 401, a non-controller 403.
+        // (The settings READ also admits planner and evaluator for story 14's console: PressSettingsReadRoleTests.)
+        Probe("POST /api/press/approvals/{releaseId:guid}/approve", ParticipantSim);
+        Probe("POST /api/press/approvals/{releaseId:guid}/return", ParticipantSim);
+        Probe("PUT /api/press/settings", ControllerOnly);
+
         return rows;
     }
 }
