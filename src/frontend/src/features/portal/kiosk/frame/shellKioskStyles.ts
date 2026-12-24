@@ -22,13 +22,17 @@ ${BAR} [data-testid="pulse-alert-bar-details"] { display: none !important; }
 `
 
 /**
- * Added once the sign-in is over. Nothing in the shell can update any more, so neither the bar nor
- * an overlay (pause, EndEx, break-fiction, and the shield over the bar) can still be live: a
- * cancelled emergency or a lifted pause must not stay on the room's screen. The notice is all that
- * is left, with the shell's EXERCISE chip.
+ * Added once the sign-in is over. The bar and the calm overlays (pause, EndEx, and the shield over
+ * the bar) can no longer be trusted to be current, so they go: a cancelled emergency or a lifted
+ * pause must not stay on the room's screen. The notice is left, with the shell's EXERCISE chip.
+ *
+ * The BREAK-FICTION overlay (CTL-024, a real-world message) is the exception and stays. "Over" can
+ * be reached while the realtime connection is still open (two infrastructure 403s, or a hub that
+ * outlives the session), so a live real-world message could still arrive; hiding one is unsafe,
+ * while a stale one left up is a safe failure that a reload clears.
  */
 export const SHELL_KIOSK_OVER_STYLES = `
 ${BAR},
-[data-shell-layer="overlay"],
+[data-shell-layer="overlay"]:not([data-testid="pulse-overlay-break-fiction"]),
 [data-testid="pulse-overlay-pause-alert-shield"] { display: none !important; }
 `

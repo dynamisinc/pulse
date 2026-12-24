@@ -21,7 +21,9 @@ back) restarts the shared connection. When the sign-in is over the screen shows 
 notice and the EXERCISE chip: the alert bar is hidden, because it could no longer update.
 
 Shell overlays (pause, EndEx, break-fiction) show over the display as for anyone. Once the sign-in
-has ended they are hidden with the bar: they could no longer update, so none of them can be live.
+has ended the pause and EndEx pages are hidden with the bar, since they can no longer be trusted to
+be current. A break-fiction (real-world) message stays: the realtime connection may still be open,
+so it could be live, and a stale one left up is cleared by a reload.
 
 In kiosk the emergency band lists the other active alerts instead of "+N more". Every 5 minutes the
 screen's active queries are read again (config changes, a module whose first read failed).
