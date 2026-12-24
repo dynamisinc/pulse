@@ -24,9 +24,15 @@ import {
 } from '@/features/app-shell'
 import { hideChannels, resetOfferedFeatures } from '@/test/offeredFeatures'
 import { STAFF_ROUTE_REGISTRY, buildStaffRouteRegistry } from './staffRouteRegistry'
-import { isChannelOffered } from '@/core/config/offeredFeatures'
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
+
+/**
+ * Entries declared only while `isChannelOffered('portal')` is true. Exact lists leave them out, so
+ * switching Portal on or off (`core/config/offeredFeatures`) needs no test change. A new
+ * Portal-gated entry is added here; its own suite covers it.
+ */
+const PORTAL_GATED_IDS: readonly string[] = ['portal-setup', 'top-stories-board']
 
 // The tables below never depend on today's switch values (#936): Press starts hidden here, and
 // its own tests offer it.
@@ -174,11 +180,8 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
     // printable report; 'channel-content' (channels-foundation 17) is content authoring;
     // 'weather-zones' (weather 13) is the weather zone admin.
-    // Surfaces declared only while the Portal channel is offered (portal 16 and 22) are left
-    // out, so turning Portal on does not change this list.
-    const portalGated = isChannelOffered('portal') ? ['portal-setup', 'top-stories-board'] : []
     const ids = staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)
-    expect(ids.filter(id => !portalGated.includes(id))).toEqual([
+    expect(ids.filter(id => !PORTAL_GATED_IDS.includes(id))).toEqual([
       'controller-console',
       'exercise-management',
       'participant-admin',
