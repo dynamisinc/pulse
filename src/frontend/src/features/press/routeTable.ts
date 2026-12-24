@@ -11,6 +11,8 @@
  *   /press/:outletSlug/:contentSlug a release
  *   /press/compose                  a new release
  *   /press/compose/:releaseId       an existing draft / returned release
+ *   /press/approvals                the approver inbox (story 10)
+ *   /press/approvals/:releaseId     one release under review (story 10)
  *
  * Static segments outrank params, so `compose` is never read as a newsroom slug. Anything
  * unmatched is `{ kind: 'unknown' }` (the participant not-found).
@@ -25,6 +27,8 @@ export type PressRouteMatch =
   | { readonly kind: 'newsroom'; readonly outletSlug: string }
   | { readonly kind: 'release'; readonly outletSlug: string; readonly contentSlug: string }
   | { readonly kind: 'compose'; readonly releaseId: string | null }
+  | { readonly kind: 'approvals' }
+  | { readonly kind: 'approvalReview'; readonly releaseId: string }
   | { readonly kind: 'unknown' }
 
 /** The table. Order is irrelevant: the router ranks by specificity. */
@@ -34,6 +38,8 @@ export const PRESS_ROUTES: readonly RouteObject[] = [
   { id: 'release', path: '/press/:outletSlug/:contentSlug' },
   { id: 'compose', path: '/press/compose' },
   { id: 'composeRelease', path: '/press/compose/:releaseId' },
+  { id: 'approvals', path: '/press/approvals' },
+  { id: 'approvalReview', path: '/press/approvals/:releaseId' },
 ]
 
 /** Which press view a pathname is. */
@@ -55,6 +61,12 @@ export function matchPressRoute(pathname: string): PressRouteMatch {
     case 'composeRelease': {
       const releaseId = match.params.releaseId
       return releaseId ? { kind: 'compose', releaseId } : { kind: 'unknown' }
+    }
+    case 'approvals':
+      return { kind: 'approvals' }
+    case 'approvalReview': {
+      const releaseId = match.params.releaseId
+      return releaseId ? { kind: 'approvalReview', releaseId } : { kind: 'unknown' }
     }
     default:
       return { kind: 'unknown' }

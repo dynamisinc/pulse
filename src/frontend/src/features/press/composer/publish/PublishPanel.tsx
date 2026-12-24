@@ -8,7 +8,7 @@
  *                      one primary action ("Publish to the wire" / "Schedule release" /
  *                      "Submit for approval") -> ONE confirm sheet -> the verb
  *   scheduled          the embargo time and "Cancel embargo" -> one confirm
- *   pending_approval   "Pending approval"
+ *   pending_approval   "Pending approval" and what was requested (story 10)
  *   published          the permalink and the cross-post outcome
  *
  * FLUSH FIRST, FAIL CLOSED. `flush()` runs before the sheet opens AND again before the verb;
@@ -43,6 +43,8 @@ import { isPageIdentityCurrent } from '@/core/auth/tokenStore'
 import { scenarioNow, useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
+import { requestedTimingText } from '../../approval/approvalText'
+import { returnedReleasesKey, useReleaseAudit } from '../../approval/useApprovals'
 import type { ReleaseAuthorDto } from '../../contract'
 import { fetchRelease, pressReleaseKey } from '../../data'
 import type { ComposerSlotContext } from '../sheet'
@@ -61,8 +63,9 @@ import {
 } from './publishApi'
 import {
   CHANGED_PROBLEM,
+  CHANGE_NEEDS_APPROVAL_NOTE,
   COOLING_REASON,
-  DECIDED_ON_APPROVAL_NOTE,
+  KEPT_FOR_APPROVAL_NOTE,
   NO_SOCIAL_ACCOUNT_WARNING,
   CROSS_POST_MAX,
   NOT_SAVED_PROBLEM,
@@ -99,6 +102,14 @@ interface Pending {
   readonly approval: boolean
   readonly heldImages: number
   readonly headlineOnly: boolean
+}
+
+/** What a held request asked for, as far as this page knows. */
+interface Requested {
+  readonly releaseId: string
+  readonly embargoIso: string | null
+  /** undefined: two requests differed and the server kept the first, which one is not known. */
+  readonly post: Pending['post'] | undefined
 }
 
 /**
@@ -170,6 +181,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const [lost, setLost] = useState<Pending | null>(null)
   const [doubt, setDoubt] = useState<{ readonly seen: readonly unknown[] | null } | null>(null)
   const [heldVersion, setHeldVersion] = useState<number | null>(null)
+  const [requested, setRequested] = useState<Requested | null>(null)
   const [coolingDown, setCoolingDown] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [trigger, setTrigger] = useState<HTMLElement | null>(null)
@@ -190,7 +202,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const handle = preview.card === undefined ? org.pairedHandle : preview.card.handle
   const shownText = postText ?? defaultPostText(fields.headline)
   const approval = org.approvalRequired
-  const submitted = heldVersion !== null && release?.version === heldVersion
+  // A return keeps the version, so it must end "submitted" by itself.
+  const submitted = heldVersion !== null && release?.version === heldVersion && state !== 'returned'
+  const waitingForApproval = submitted || state === 'pending_approval'
+  // The record is what the server kept (the FIRST confirm stands), so it wins over this page.
+  const trail = useReleaseAudit(waitingForApproval ? (release?.id ?? null) : null)
 
   // A problem is about what was on screen: the next edit or state change clears it.
   // (Adjusting state during render is React's pattern for this.)
@@ -212,6 +228,8 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const [shownState, setShownState] = useState(state)
   if (shownState !== state) {
     setShownState(state)
+    // Decided: an approved release that could not go out is a draft at the same version.
+    if (shownState === 'pending_approval') setHeldVersion(null)
     if (shownState === 'scheduled' && state === 'draft') {
       setTiming('now')
       setLocal('')
@@ -375,7 +393,16 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
       announce('Embargo cancelled. This release is a draft again.')
     } else if (extra.held) {
       setHeldVersion(next.version)
-      // Neither is kept on a hold, so the sheet must not go on saying it is embargoed.
+      // A resubmission ends the author's "returned" row.
+      void queryClient.invalidateQueries({ queryKey: returnedReleasesKey(exerciseId) })
+      const differs = lost !== null && lost.releaseId === action.releaseId
+        && (lost.post?.text !== action.post?.text || lost.embargoIso !== action.embargoIso)
+      setRequested({
+        releaseId: next.id,
+        embargoIso: action.embargoIso,
+        post: differs ? undefined : action.post,
+      })
+      // The sheet is not embargoed until an approver says so.
       setTiming('now')
       announce('Submitted for approval. Pending approval. It is not public yet.')
     } else if (action.kind === 'schedule') {
@@ -469,6 +496,11 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
           return
         }
       }
+      // Already waiting (a hold keeps the version): show the release as waiting.
+      if (error.current.state === 'pending_approval' && error.current.version === action.version
+        && describeChanges(fields, error.current, org).length === 0) {
+        adopt(error.current)
+      }
       if (error.current.version !== action.version) {
         // The server's copy settles what became of the lost request.
         setDoubt(null)
@@ -546,12 +578,53 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
   const postOutcome = lostLine
     ?? (outcome?.pairedPost ? pairedPostText(outcome.pairedPost, outcome.handle) : null)
 
+  /** The timing and social post being waited on: the record's after a reload. */
+  const requestedNow = (): { line: string, postText: string | null } | null => {
+    const latest = trail.data?.[trail.data.length - 1]
+    const recorded = latest?.kind === 'approval_requested' ? latest.timing : null
+    const here = requested !== null && requested.releaseId === release?.id ? requested : null
+    const timing = recorded ?? (here === null ? null : {
+      action: here.embargoIso === null ? 'publish' as const : 'schedule' as const,
+      scheduledScenarioTime: here.embargoIso,
+    })
+    if (timing === null) return null
+    // undefined: not known here (two requests differed, and the record has not answered).
+    const asked = recorded === null
+      ? here?.post
+      : recorded.crossPost
+        ? { handle: here?.post?.handle ?? org.pairedHandle, text: recorded.crossPostText }
+        : null
+    const post = asked === undefined
+      ? ''
+      : asked === null
+        ? '; no social post'
+        : asked.handle === null
+          ? '; the social post will be skipped'
+          : `; social post from ${asked.handle}`
+    return {
+      line: `Requested: ${requestedTimingText(timing, timeZone)}${post}.`,
+      postText: asked?.handle ? asked.text : null,
+    }
+  }
+
   let content
-  if (submitted || state === 'pending_approval') {
+  if (waitingForApproval) {
+    const asked = requestedNow()
     content = (
       <>
         {heading(faHourglassHalf, 'Pending approval')}
         <p className={styles.hint}>It is not public yet. An approver has to release it.</p>
+        {asked === null
+          ? null
+          : <p className={styles.hint} data-testid="requested-line">{asked.line}</p>}
+        {asked === null || asked.postText === null
+          ? null
+          : (
+            <p className={styles.hint} data-testid="requested-post">
+              {`Social post text: ${asked.postText}`}
+            </p>
+          )}
+        <p className={styles.hint}>{CHANGE_NEEDS_APPROVAL_NOTE}</p>
       </>
     )
   } else if (state === 'published') {
@@ -672,7 +745,7 @@ export function PublishPanel({ context, previewDebounceMs }: PublishPanelProps) 
               <p className={styles.hint}>
                 <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />{' '}
                 This organization&apos;s releases need approval before they go public.
-                {` ${DECIDED_ON_APPROVAL_NOTE}`}
+                {` ${KEPT_FOR_APPROVAL_NOTE}`}
               </p>
             )
             : null}
@@ -764,14 +837,17 @@ function confirmContent(pending: Pending, describe: (iso: string) => string) {
       cancelLabel: 'Keep it scheduled',
     }
   }
-  // A hold by the approval gate keeps neither, so neither is promised (story 06 open item).
-  if (!pending.approval) {
-    rows.push(
-      { label: 'Timing', value: when === null ? 'Now' : `Embargoed until ${when}` },
-      { label: 'Social post', value: postRow(pending.post) },
-    )
-  }
-  const skipped = !pending.approval && pending.post !== null && pending.post.handle === null
+  // A hold keeps both and approval applies them (story 06), so both are restated.
+  rows.push(
+    {
+      label: 'Timing',
+      value: when === null
+        ? pending.approval ? 'As soon as it is approved' : 'Now'
+        : `Embargoed until ${when}`,
+    },
+    { label: 'Social post', value: postRow(pending.post) },
+  )
+  const skipped = pending.post !== null && pending.post.handle === null
   const warnings = [
     ...(skipped ? [NO_SOCIAL_ACCOUNT_WARNING] : []),
     ...(pending.heldImages > 0 ? [heldImageWarning(pending.heldImages)] : []),
@@ -783,7 +859,11 @@ function confirmContent(pending: Pending, describe: (iso: string) => string) {
       : pending.kind === 'schedule' ? 'Schedule this release?' : 'Publish this release?',
     rows,
     notes: pending.approval
-      ? ['This is not public yet. An approver has to release it.', DECIDED_ON_APPROVAL_NOTE]
+      ? [
+        'This is not public yet. An approver has to release it.',
+        KEPT_FOR_APPROVAL_NOTE,
+        CHANGE_NEEDS_APPROVAL_NOTE,
+      ]
       : [],
     warnings,
     confirmLabel: pending.approval
