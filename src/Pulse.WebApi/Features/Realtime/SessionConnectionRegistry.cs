@@ -52,6 +52,18 @@ public sealed class SessionConnectionRegistry
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Dictionary<string, RegisteredConnection>> _bySession = [];
 
+    /// <summary>How many live connections are registered, across every session and exercise (a count only).</summary>
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _bySession.Values.Sum(connections => connections.Count);
+            }
+        }
+    }
+
     /// <summary>Records that <paramref name="context"/> was opened under <paramref name="sessionId"/>.</summary>
     /// <param name="sessionId">The persisted session id of the connecting principal.</param>
     /// <param name="exerciseId">The exercise whose groups the connection joined.</param>

@@ -11,12 +11,15 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Channels.Contracts;
+using Pulse.WebApi.Features.Media;
 using Pulse.WebApi.Features.Portal.Contracts;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.ExerciseConfiguration.Lifecycle;
+using Pulse.WebApi.Tests.Features.Social;
 using Xunit;
 
 /// <summary>
@@ -315,6 +318,7 @@ public sealed class PortalResourceEndpointsTests
         created.Media.Role.Should().Be(ChannelVocabulary.MediaRoleInline);
         created.Media.Url.Should().NotBeNullOrEmpty();
         created.Media.Alt.Should().Be("Quick-start guide");
+        created.MediaAssetId.Should().Be(image.ToString(), "the staff row also names the stored asset id");
     }
 
     [RequiresDockerTheory]
@@ -358,6 +362,73 @@ public sealed class PortalResourceEndpointsTests
         var media = (await response.Content.ReadFromJsonAsync<WireStaffResource>())!.Media!;
         media.Kind.Should().Be(MediaKinds.Document);
         media.Role.Should().Be(ChannelVocabulary.MediaRoleAttachment, "the shelf links a PDF as a download, never inline");
+    }
+
+    [RequiresDockerFact]
+    public async Task ASignerFault_KeepsTheStoredMediaAssetIdOnTheStaffRead_AndNeverOnTheParticipantRead()
+    {
+        // Story 16 Gate-1 W-2: the console writes by full replace, so the staff read must name the stored attachment even
+        // when it cannot be signed (mirrors story 03's logoMediaId). The participant shape stays without it (XC-002).
+        await using var host = await PortalResourceTestHost.StartAsync(
+            _fixture.ConnectionString!,
+            configureServices: services => services.AddScoped<IMediaUrlSigner>(
+                _ => new ThrowingMediaUrlSigner(new InvalidOperationException("storage unavailable"))));
+        var (exerciseId, staff) = await host.SeedExerciseAsync();
+        var image = await host.AddMediaAssetAsync(exerciseId);
+        var row = await host.AddResourceAsync(exerciseId, "Quick-start guide", sortOrder: 1, mediaAssetId: image);
+        host.ActAs(exerciseId, staff);
+
+        var one = await host.GetAsync($"{Route}/{row.Id}");
+        one.StatusCode.Should().Be(HttpStatusCode.OK, "a storage fault degrades, never fails the read");
+        var staffRow = (await one.Content.ReadFromJsonAsync<WireStaffResource>())!;
+        staffRow.Media.Should().BeNull("the signer is down");
+        staffRow.MediaAssetId.Should().Be(image.ToString(), "the stored id survives a signing fault");
+        var staffList = (await (await host.GetAsync(Route)).Content.ReadFromJsonAsync<List<WireStaffResource>>())!;
+        staffList.Should().ContainSingle().Which.MediaAssetId.Should().Be(image.ToString());
+
+        host.ActAs(exerciseId, staffUserId: null);
+        foreach (var path in new[] { Route, $"{Route}/{row.Id}" })
+        {
+            var response = await host.GetAsync(path);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var json = await response.Content.ReadAsStringAsync();
+            json.Should().Contain(row.Id.ToString(), "{0} must serve the row, so the XC-002 checks below are not vacuous", path);
+            json.Should().NotContain("mediaAssetId", "XC-002: {0} is the participant shape; the stored id is staff-only", path);
+            json.Should().NotContain(image.ToString(), "{0} names no unsigned attachment to a participant", path);
+        }
+    }
+
+    [RequiresDockerFact]
+    public async Task ASignerFault_AConsoleHideEchoingTheReadMediaAssetId_KeepsTheAttachment()
+    {
+        // The bug end to end (story 16 Gate-1 W-2): with the signer down, the console reads the row and writes it back by
+        // full replace (here: a hide), echoing mediaAssetId and version. The stored attachment must survive.
+        await using var host = await PortalResourceTestHost.StartAsync(
+            _fixture.ConnectionString!,
+            configureServices: services => services.AddScoped<IMediaUrlSigner>(
+                _ => new ThrowingMediaUrlSigner(new InvalidOperationException("storage unavailable"))));
+        var (exerciseId, staff) = await host.SeedExerciseAsync();
+        var image = await host.AddMediaAssetAsync(exerciseId);
+        var row = await host.AddResourceAsync(exerciseId, "Quick-start guide", sortOrder: 1, mediaAssetId: image);
+        host.ActAs(exerciseId, staff);
+
+        var read = (await (await host.GetAsync($"{Route}/{row.Id}")).Content.ReadFromJsonAsync<WireStaffResource>())!;
+        read.Media.Should().BeNull("the signer is down");
+
+        var response = await host.PutAsync(row.Id, PortalResourceTestHost.Body(
+            title: read.Title,
+            summary: read.Summary,
+            bodyHtml: read.BodyHtml,
+            mediaAssetId: read.MediaAssetId,
+            visible: false,
+            version: read.Version));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "a hide during a signing fault is an ordinary edit");
+        (await response.Content.ReadFromJsonAsync<WireStaffResource>())!.MediaAssetId.Should().Be(image.ToString());
+        await using var db = host.Db(exerciseId);
+        var stored = await db.PortalResources.AsNoTracking().SingleAsync(r => r.Id == row.Id);
+        stored.MediaAssetId.Should().Be(image, "echoing the read's mediaAssetId keeps the attachment");
+        stored.Visible.Should().BeFalse();
     }
 
     // ---- AC "Participant read" ----------------------------------------------------------------------

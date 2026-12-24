@@ -15,6 +15,7 @@ internal sealed record RunSummary(
     string? StopReason,
     bool Interrupted,
     long UntrackedFrames,
+    System.Text.Json.Nodes.JsonNode? EngineUsage,
     ConfigEcho Config,
     IReadOnlyList<StepSummary> Steps);
 
@@ -26,7 +27,8 @@ internal sealed record ConfigEcho(
     ActivityMix Activity,
     BurstSettings Burst,
     StopRuleSettings StopRules,
-    FanOutSettings FanOut);
+    FanOutSettings FanOut,
+    bool EngineOn);
 
 /// <summary>One step's numbers.</summary>
 internal sealed record StepSummary(
@@ -41,7 +43,10 @@ internal sealed record StepSummary(
     bool NoiseHigh,
     bool BurstItemFired,
     int PacedPostsSent,
+    int EngineDraftsApproved,
+    int EnginePostsApproved,
     IReadOnlyDictionary<string, SeriesSummary> Series,
+    IReadOnlyDictionary<string, SeriesSummary> RampSeries,
     FanOutSummary FanOut,
     long Reconnects,
     long ConnectionsClosed,
@@ -74,6 +79,12 @@ internal static class ResultWriter
             foreach (var series in step.Series.Values.OrderBy(s => s.Name, StringComparer.Ordinal))
             {
                 csv.AppendLine(Row(step.Step, step.TargetUsers, series.Name, series.Count, series.Errors, series.ErrorRate,
+                    series.P50Ms, series.P95Ms, series.P99Ms, series.MaxMs, step.StopReason));
+            }
+
+            foreach (var series in step.RampSeries.Values.OrderBy(s => s.Name, StringComparer.Ordinal))
+            {
+                csv.AppendLine(Row(step.Step, step.TargetUsers, "ramp-" + series.Name, series.Count, series.Errors, series.ErrorRate,
                     series.P50Ms, series.P95Ms, series.P99Ms, series.MaxMs, step.StopReason));
             }
 

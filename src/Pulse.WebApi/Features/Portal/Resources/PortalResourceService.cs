@@ -382,6 +382,7 @@ public sealed partial class PortalResourceService : IPortalResourceService
         Summary = row.Summary,
         BodyHtml = row.BodyHtml,
         Media = MediaFor(row, media),
+        MediaAssetId = row.MediaAssetId?.ToString(),
         SortOrder = row.SortOrder,
         Visible = row.Visible,
         Version = row.Version,

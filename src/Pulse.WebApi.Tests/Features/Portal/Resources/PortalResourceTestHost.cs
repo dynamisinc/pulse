@@ -58,7 +58,12 @@ internal sealed class PortalResourceTestHost : IAsyncDisposable
         _caller.StaffUserId = staffUserId;
     }
 
-    public static async Task<PortalResourceTestHost> StartAsync(string connectionString, bool documentsEnabled = false)
+    /// <summary>
+    /// Starts the host. <paramref name="configureServices"/> runs after the default doubles are registered, so a later
+    /// registration (e.g. a faulting <see cref="IMediaUrlSigner"/>) wins.
+    /// </summary>
+    public static async Task<PortalResourceTestHost> StartAsync(
+        string connectionString, bool documentsEnabled = false, Action<IServiceCollection>? configureServices = null)
     {
         var caller = new CallerHolder();
 
@@ -89,6 +94,7 @@ internal sealed class PortalResourceTestHost : IAsyncDisposable
                 : null));
         builder.Services.RemoveAll<IExerciseContext>();
         builder.Services.AddScoped<IExerciseContext>(_ => new ExerciseContext { CurrentExerciseId = caller.ExerciseId });
+        configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
         app.MapPortalResources();
@@ -234,7 +240,15 @@ internal sealed record WireMedia(string Id, string Kind, string Role, string Url
 internal sealed record WireResource(string Id, string Title, string? Summary, string? BodyHtml, WireMedia? Media);
 
 internal sealed record WireStaffResource(
-    string Id, string Title, string? Summary, string? BodyHtml, WireMedia? Media, int SortOrder, bool Visible, int Version)
+    string Id,
+    string Title,
+    string? Summary,
+    string? BodyHtml,
+    WireMedia? Media,
+    string? MediaAssetId,
+    int SortOrder,
+    bool Visible,
+    int Version)
 {
     public Guid Guid => Guid.Parse(Id);
 }

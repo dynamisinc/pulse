@@ -443,16 +443,30 @@ describe('Top Stories: after a stream gap', () => {
     await waitFor(() => expect(headlines()).toEqual(converged), { timeout: 4000 })
   })
 
-  it('shows the list as `useContentList` has it when the read after a resync fails', async () => {
+  it('withholds the list (module hidden) when the read after a resync fails', async () => {
     await heldWithPushedOut()
     drop()
     get.mockImplementation(async () => { throw new Error('down') })
     const reads = get.mock.calls.length
     reconnect()
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(reads), { timeout: 4000 })
-    await act(async () => {})
-    expect(headlines()).toEqual(titles(10, 1, 2, 3, 4, 5, 6))
+    // A failed read after a stream gap WITHHOLDS the cached list (a story retracted in the gap
+    // may be in it), so the module is in its error state and the frame hides it: no headline.
+    await waitFor(() => expect(headlines()).toEqual([]), { timeout: 4000 })
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
   })
+
+  it('comes back by itself after a failed resync: no publish, no remount', async () => {
+    render()
+    await ready()
+    drop()
+    const answer = get.getMockImplementation() as () => Promise<AxiosResponse>
+    get.mockImplementation(async () => { throw new Error('down') })
+    reconnect()
+    await waitFor(() => expect(headlines()).toEqual([]), { timeout: 4000 })
+    get.mockImplementation(answer)
+    await waitFor(() => expect(headlines()).toEqual(titles(1, 2, 3)), { timeout: 6000 })
+  }, 15_000)
 
   it('holds again on the next publish, from the converged list', async () => {
     await heldWithPushedOut()

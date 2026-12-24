@@ -32,6 +32,8 @@ only (a new optional field), never by renaming or narrowing.
    | `moduleId`, `title` | The `h2` heading, also the `section`'s accessible name. |
    | `status` | `'loading'`: heading over a static skeleton, `aria-busy`. `'ready'`: children. `'empty'` / `'error'`: **nothing at all**, heading and link included (fail closed, D2-005). Map "no items" to `'empty'`, never to a placeholder box. |
    | `seeAll?` (default `true`), `seeAllLabel?` (default `"See all"`) | The in-content link to the source channel's home (PRT-020, conflict C-1). It renders only while that channel is enabled. Its accessible name is `"{label} {title}"`. |
+   | `seeAllTo?` | Where "See all" goes when not the channel home (a module that shows one page of its channel). |
+   | `keepMounted?` (default `false`) | For a child that does the read and reports the status: children stay mounted in `loading` / `empty` / `error`, `hidden`. |
    | `announce?: { arrivals, noun? }` | The polite live-region slot (F14 `LiveRegionAnnouncer`). Pass a running arrival count. Never assertive: the alert bar owns that. |
 
 3. Register it once, from `modules/<id>/register.ts`:
