@@ -2,9 +2,15 @@
  * LiveRegionAnnouncer: one polite region, "N new stories", at most once per 5 s.
  */
 import { act, render, screen } from '@testing-library/react'
+import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ANNOUNCE_WINDOW_MS, arrivalMessage, createArrivalCoalescer } from './arrivalCoalescer'
-import { HOLD_MS, LiveRegionAnnouncer } from './LiveRegionAnnouncer'
+import {
+  HOLD_MS,
+  LiveRegionAnnouncer,
+  MAX_QUEUED,
+  type LiveRegionHandle,
+} from './LiveRegionAnnouncer'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -185,5 +191,95 @@ describe('LiveRegionAnnouncer', () => {
     })
     rerender(<LiveRegionAnnouncer arrivals={2} extra="1 new release to approve" />)
     expect(text()).toBe('2 new stories')
+  })
+})
+
+describe('LiveRegionAnnouncer handle (a page with several sentences)', () => {
+  const noun = { one: 'release', other: 'releases' }
+  const wait = (ms: number) => act(() => {
+    vi.advanceTimersByTime(ms)
+  })
+
+  function mount() {
+    const handle = createRef<LiveRegionHandle>()
+    const view = render(<LiveRegionAnnouncer arrivals={0} noun={noun} ref={handle} />)
+    const push = (...sentences: string[]) => act(() => {
+      sentences.forEach(sentence => handle.current?.push(sentence))
+    })
+    const retract = (sentence: string) => act(() => handle.current?.retract(sentence))
+    return { ...view, push, retract }
+  }
+
+  it('says every sentence pushed in one batch, in order, one per hold', () => {
+    const { push } = mount()
+    push('First.', 'Second.', 'Third.')
+    expect(text()).toBe('First.')
+    wait(HOLD_MS)
+    expect(text()).toBe('Second.')
+    wait(HOLD_MS)
+    expect(text()).toBe('Third.')
+  })
+
+  it('changes the region again for the same sentence said after the hold', () => {
+    const { push } = mount()
+    const region = () => screen.getByTestId('live-region-announcer').textContent
+    push('Not sent.')
+    const first = region()
+    wait(HOLD_MS + 1)
+    push('Not sent.')
+    expect(text()).toBe('Not sent.')
+    expect(region()).not.toBe(first)
+  })
+
+  it('keeps only the newest waiting sentences under a flood', () => {
+    const { push } = mount()
+    push('held', ...Array.from({ length: MAX_QUEUED + 2 }, (_, i) => `queued ${i}`))
+    wait(HOLD_MS)
+    expect(text()).toBe('queued 2')
+  })
+
+  it('never says a queued sentence that was retracted', () => {
+    const { push, retract } = mount()
+    push('1 new release to approve', 'It failed.', 'Release updated.')
+    retract('It failed.')
+    expect(text()).toBe('1 new release to approve')
+    wait(HOLD_MS)
+    expect(text()).toBe('Release updated.')
+  })
+
+  it('takes a shown sentence out at once, and says what was waiting', () => {
+    const { push, retract } = mount()
+    push('It failed.', '1 new release to approve')
+    retract('It failed.')
+    expect(text()).toBe('1 new release to approve')
+    retract('1 new release to approve')
+    expect(text()).toBe('')
+    // Nothing is held any more: the next sentence does not wait.
+    push('It failed.')
+    expect(text()).toBe('It failed.')
+  })
+
+  it('takes a stale sentence out after its hold, and leaves a later one alone', () => {
+    const { push, retract } = mount()
+    push('It failed.')
+    wait(HOLD_MS * 3)
+    retract('It failed.')
+    expect(text()).toBe('')
+    push('1 new release to approve')
+    retract('It failed.')
+    expect(text()).toBe('1 new release to approve')
+  })
+
+  it('leaves no timers behind when unmounted with sentences held and waiting', () => {
+    const handle = createRef<LiveRegionHandle>()
+    const view = render(<LiveRegionAnnouncer arrivals={0} noun={noun} ref={handle} />)
+    act(() => {
+      handle.current?.push('held')
+      handle.current?.push('waiting')
+    })
+    view.rerender(<LiveRegionAnnouncer arrivals={2} noun={noun} ref={handle} />)
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    view.unmount()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

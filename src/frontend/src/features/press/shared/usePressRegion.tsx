@@ -5,46 +5,49 @@
  * registers as the desk sink (`deskAnnounce`) so the desk strip mounts no second region, and
  * gives the page:
  *
- *  - `announce(text)`: say it (the same words twice are said twice);
- *  - `retract(text)`: what it described is over, so take it out of the region, where a
- *    virtual-cursor reader would still find it. A later sentence is left alone.
+ *  - `announce(text)`: queue it to be said (each call is said, in order);
+ *  - `say`: the sentence of the page's current STATE ('' for none). It is said when it appears
+ *    or changes, and taken back out when it no longer holds, so a virtual-cursor reader does
+ *    not find a stale failure.
+ *
+ * Keep `region` mounted in one place across the page's states: a region that is inserted and
+ * filled at once may be missed by a screen reader.
  *
  * World: participant. No COBRA, no MUI.
  */
 
-import { useCallback, useState, type ReactNode } from 'react'
-import { LiveRegionAnnouncer, type LiveRegionAnnouncerProps } from '@/features/channels'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
+import {
+  LiveRegionAnnouncer,
+  type LiveRegionAnnouncerProps,
+  type LiveRegionHandle,
+} from '@/features/channels'
 import { useDeskArrivals } from '../approval/deskAnnounce'
 
 export type PressRegionOptions = Partial<
   Pick<LiveRegionAnnouncerProps, 'arrivals' | 'noun' | 'testId'>
->
+> & { readonly say?: string }
 
 export interface PressRegion {
   readonly announce: (text: string) => void
-  readonly retract: (text: string) => void
   readonly region: ReactNode
 }
 
 export function usePressRegion(options: PressRegionOptions = {}): PressRegion {
-  const { arrivals = 0, noun, testId } = options
-  const [said, setSaid] = useState('')
-  // A repeat of identical text is skipped by screen readers: alternate a trailing space.
-  const announce = useCallback((text: string) => {
-    setSaid(previous => (previous === text ? `${text}\u00a0` : text))
-  }, [])
-  const retract = useCallback((text: string) => {
-    setSaid(previous => (previous.trim() === text ? '' : previous))
-  }, [])
+  const { arrivals = 0, noun, testId, say = '' } = options
+  const handle = useRef<LiveRegionHandle>(null)
+  const announce = useCallback((text: string) => handle.current?.push(text), [])
   useDeskArrivals(announce)
+
+  useEffect(() => {
+    if (say === '') return
+    const region = handle.current
+    region?.push(say)
+    return () => region?.retract(say)
+  }, [say])
+
   const region = (
-    <LiveRegionAnnouncer
-      arrivals={arrivals}
-      noun={noun}
-      testId={testId}
-      extra={said}
-      retractOnEmpty
-    />
+    <LiveRegionAnnouncer ref={handle} arrivals={arrivals} noun={noun} testId={testId} />
   )
-  return { announce, retract, region }
+  return { announce, region }
 }

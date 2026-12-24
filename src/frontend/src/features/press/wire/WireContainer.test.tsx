@@ -544,7 +544,9 @@ describe('the approval gate on the wire (story 10)', () => {
 
   it('speaks arrivals on the release page, and leaves the newsroom to its list', async () => {
     const release = mountPress(MOCK_PUBLISHED_RELEASE_CONTENT.permalink)
-    expect(await screen.findByTestId('desk-announcer')).toBeTruthy()
+    // The page's own region takes them: no desk region beside it.
+    expect(await screen.findByTestId('revise-announcer')).toBeTruthy()
+    expect(screen.queryByTestId('desk-announcer')).toBeNull()
     release.unmount()
     mountPress('/press/kestrel-county-em')
     await screen.findByTestId('approvals-desk')

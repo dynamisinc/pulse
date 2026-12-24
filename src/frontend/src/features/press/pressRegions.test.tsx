@@ -140,7 +140,10 @@ describe('composer state pages', () => {
 
   it.each([
     ['loading', 'hang', 'loading', ''],
-    ['failed', 500, 'error', 'The release sheet did not open'],
+    [
+      'failed', 500, 'error',
+      'The release sheet did not open. Check the connection and try again.',
+    ],
   ] as const)('the sheet %s: one region', async (_name, answer, kind, words) => {
     breakReads(only('/press/orgs'), answer)
     const { client } = mountPress('/press/compose')
@@ -231,11 +234,13 @@ describe('approval pages', () => {
   it('a loaded review that is refused keeps one region, which says so', async () => {
     const { client } = mountPress(review)
     await screen.findByTestId('review-paper')
+    const node = screen.getByTestId('review-live')
     breakReads(only(reviewRead), 404)
     await act(() => client.invalidateQueries({ queryKey: approvalReviewKey('ex-1', PENDING) }))
     await waitFor(
       () => expect(spoken()).toContain('That release is not waiting for your approval.'), SLOW,
     )
+    expect(screen.getByTestId('review-live')).toBe(node)
     await expectOneRegionHearingTheDesk(client)
   }, 20_000)
 
@@ -280,6 +285,12 @@ describe('read pages', () => {
     await expectOneRegionHearingTheDesk(client)
   }, 20_000)
 
+  it('a published release: one region', async () => {
+    const { client } = mountPress(published.permalink)
+    await screen.findByTestId('revise-announcer', {}, SLOW)
+    await expectOneRegionHearingTheDesk(client)
+  }, 20_000)
+
   it('a withdrawn release: one region', async () => {
     const { client } = mountPress(MOCK_RETRACTED_RELEASE_TOMBSTONE.permalink)
     await screen.findByTestId('release-tombstone')
@@ -307,23 +318,44 @@ describe('failures said again', () => {
 
   const item = (url: string) => url.startsWith('/channels/press/content/')
   const list = (url: string) => url === '/channels/press/content'
-  const wire = 'The wire did not load'
-  const sheet = 'The release sheet did not open'
+  const wire = 'The wire did not load. Check the connection and try again.'
+  const sheet = 'The release sheet did not open. Check the connection and try again.'
+  const page = 'press-page-announcer'
 
+  // `loading`: the region that is there while the read is in flight, which must be the one that
+  // then says the failure, the retry and the failure again (null: another container loads first).
   it.each([
-    ['the outlets', '/press', only('/outlets'), wire],
-    ['the list', '/press', list, wire],
-    ['a release', published.permalink, item, wire],
-    ['the scheduled preview', MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '', only('/press/releases'), wire],
-    ['the inbox', '/press/approvals', only('/press/approvals'), 'The approval list did not open.'],
-    ['the review', review, only(review), 'The release did not open.'],
-    ['the sheet\u2019s organizations', '/press/compose', only('/press/orgs'), sheet],
-    ['a draft', `/press/compose/${PENDING}`, only(`/press/releases/${PENDING}`), sheet],
-    ['a release to update', `/press/compose/${PENDING}/revise`, only(`/press/releases/${PENDING}`), sheet],
-  ])('%s: "Try again" that fails again is said again', async (_name, path, matches, words) => {
+    ['the outlets', '/press', only('/outlets'), wire, page],
+    ['the list', '/press', list, wire, 'live-region-announcer'],
+    ['a release', published.permalink, item, wire, page],
+    [
+      'the scheduled preview',
+      MOCK_EMBARGOED_RELEASE_AUTHOR.permalink ?? '', only('/press/releases'), wire, null,
+    ],
+    [
+      'the inbox', '/press/approvals', only('/press/approvals'),
+      'The approval list did not open.', page,
+    ],
+    ['the review', review, only(review), 'The release did not open.', 'review-live'],
+    ['the sheet\u2019s organizations', '/press/compose', only('/press/orgs'), sheet, page],
+    ['a draft', `/press/compose/${PENDING}`, only(`/press/releases/${PENDING}`), sheet, page],
+    [
+      'a release to update',
+      `/press/compose/${PENDING}/revise`, only(`/press/releases/${PENDING}`), sheet, page,
+    ],
+  ])('%s: one region node, and a second failure is said', async (
+    _name, path, matches, words, loading,
+  ) => {
     const get = breakReads(matches, 500)
     mountPress(path)
+    let node: HTMLElement | undefined
+    if (loading !== null) {
+      node = await screen.findByTestId(loading)
+      expect(node.textContent).toBe('')
+    }
     await waitFor(() => expect(spoken()).toContain(words), SLOW)
+    node ??= regions()[0]
+    expect(regions()).toEqual([node])
     const listener = listenFor(words)
     // What is in the region now has been heard once.
     listener.prime()
@@ -332,6 +364,7 @@ describe('failures said again', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(reads()).toBeGreaterThan(before), SLOW)
     await waitFor(() => expect(listener.heard.times).toBe(2), SLOW)
+    expect(regions()).toEqual([node])
     listener.stop()
   }, 30_000)
 

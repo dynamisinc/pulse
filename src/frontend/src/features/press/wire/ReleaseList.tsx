@@ -15,7 +15,6 @@
 
 import {
   Fragment,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,7 +28,7 @@ import {
   type OutletDto,
   type UseContentListOptions,
 } from '@/features/channels'
-import { PressErrorBody } from '../shared/PressStates'
+import { LOAD_FAILED_SAID, PressErrorBody } from '../shared/PressStates'
 import styles from '../shared/press.module.css'
 import { usePressRegion } from '../shared/usePressRegion'
 import { ReleaseRow } from './ReleaseRow'
@@ -50,23 +49,6 @@ const NOUN = { one: 'release', other: 'releases' } as const
 
 const OLDER_FAILED = 'Older releases did not load.'
 
-/**
- * The list's one polite region; the desk's approval arrivals (story 10) and a failed request for
- * older releases are spoken in it too.
- */
-function ListAnnouncer({ arrivals, olderFailed }: {
-  readonly arrivals: number
-  readonly olderFailed: boolean
-}) {
-  const { announce, retract, region } = usePressRegion({ arrivals, noun: NOUN })
-  useEffect(() => {
-    if (!olderFailed) return
-    announce(OLDER_FAILED)
-    return () => retract(OLDER_FAILED)
-  }, [olderFailed, announce, retract])
-  return region
-}
-
 export function ReleaseList({
   outletSlug, outlets, emptyTitle, emptyText, lead, stream,
 }: ReleaseListProps) {
@@ -74,6 +56,14 @@ export function ReleaseList({
   const ready = list.status === 'ready'
   const { shown, heldCount, firstHeldId, merge } = useHeldArrivals(list.items, ready)
   const arrivals = useListArrivals(list.items, ready)
+  // The list's one polite region, mounted across its states: arrivals, the desk's (story 10)
+  // and a failed read. Older releases are "not failed" while a retry is in flight.
+  const olderFailed = list.isFetchNextPageError && !list.isFetchingNextPage
+  const { region } = usePressRegion({
+    arrivals,
+    noun: NOUN,
+    say: list.status === 'error' ? LOAD_FAILED_SAID : olderFailed ? OLDER_FAILED : '',
+  })
   // After "Show N new releases" the button is gone: focus goes to the first row it revealed.
   const listRef = useRef<HTMLUListElement>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
@@ -87,16 +77,19 @@ export function ReleaseList({
   }, [focusId, shown])
 
   if (list.status === 'not-found') return <ChannelNotFound />
-  if (list.status === 'error') return <PressErrorBody as="h2" onRetry={() => void list.refetch()} />
+  if (list.status === 'error') {
+    return (
+      <>
+        {region}
+        <PressErrorBody as="h2" onRetry={() => void list.refetch()} />
+      </>
+    )
+  }
 
   const leading = lead?.(new Set(list.items.map(i => i.permalink)))
   return (
     <>
-      <ListAnnouncer
-        arrivals={arrivals}
-        // False while a retry is in flight, so a second failure is said again.
-        olderFailed={list.isFetchNextPageError && !list.isFetchingNextPage}
-      />
+      {region}
       {heldCount === 0
         ? null
         : (

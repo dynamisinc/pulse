@@ -22,7 +22,7 @@ import { WIRE_ROOM_SLUG } from '../contract/vocabulary'
 import { Letterhead } from '../shared/Letterhead'
 import { letterheadAddressOf, newsroomsOf } from '../shared/outlets'
 import { PressFrame } from '../shared/PressFrame'
-import { PressError, PressLoading } from '../shared/PressStates'
+import { PressState } from '../shared/PressStates'
 import styles from '../shared/press.module.css'
 import { NewReleaseLink } from '../wire/NewReleaseLink'
 import { ReleaseList } from '../wire/ReleaseList'
@@ -37,8 +37,8 @@ export function NewsroomContainer({ outletSlug, stream }: NewsroomContainerProps
   const lookup = useOutlets('press')
   if (outletSlug === WIRE_ROOM_SLUG) return <WireContainer stream={stream} />
   if (lookup.status === 'not-found') return <ChannelNotFound />
-  if (lookup.status === 'error') return <PressError onRetry={() => void lookup.refetch()} />
-  if (lookup.outlets === undefined) return <PressLoading />
+  if (lookup.status === 'error') return <PressState onRetry={() => void lookup.refetch()} />
+  if (lookup.outlets === undefined) return <PressState />
   const newsrooms = newsroomsOf(lookup.outlets)
   const outlet = newsrooms.find(o => o.slug === outletSlug)
   if (outlet === undefined) return <ChannelNotFound />

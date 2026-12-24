@@ -10,8 +10,8 @@
  *
  * The body reaches the DOM only through `SanitizedBody` (NFR-004).
  *
- * ONE POLITE REGION: the loaded review speaks through `ReviewActions`; before that, and once the
- * request is gone, `PageAnnouncer` does.
+ * ONE POLITE REGION (`review-live`), owned here and mounted across loading, failure, the loaded
+ * review and a refusal; `ReviewActions` speaks through it.
  *
  * World: participant. CSS Module over skin variables, FontAwesome, no COBRA, no MUI.
  */
@@ -23,7 +23,7 @@ import { faArrowLeft, faFilePdf } from '@fortawesome/free-solid-svg-icons'
 import { useScenarioTime } from '@/core/clock'
 import { useExerciseContext } from '@/core/exerciseContext'
 import { ContentMedia, SanitizedBody } from '@/features/channels/primitives'
-import { PageAnnouncer } from '../shared/PageAnnouncer'
+import { usePressRegion } from '../shared/usePressRegion'
 import { formatBytes } from '../composer/sheet/draftModel'
 import { ApprovalFrame } from './ApprovalFrame'
 import { APPROVALS_PATH } from './approvalPath'
@@ -69,7 +69,11 @@ function Review({ releaseId }: { readonly releaseId: string }) {
   // Once a decision is known, a later refusal must not wipe it off the page.
   const keep = decided !== null && review.data !== undefined
   const refused = gone && !keep
-  const loaded = !refused && review.data !== undefined
+  const failed = review.data === undefined && review.isError
+  const { announce, region } = usePressRegion({
+    testId: 'review-live',
+    say: refused ? NOT_WAITING : failed ? NOT_OPENED : '',
+  })
 
   useEffect(() => {
     document.title = 'Review release \u00b7 The Wire Room'
@@ -85,9 +89,7 @@ function Review({ releaseId }: { readonly releaseId: string }) {
       </p>
       <main>
         <h1 className={styles.title}>Review release</h1>
-        {loaded
-          ? null
-          : <PageAnnouncer say={refused ? NOT_WAITING : review.isError ? NOT_OPENED : ''} />}
+        {region}
         {refused
           ? (
             <>
@@ -108,7 +110,14 @@ function Review({ releaseId }: { readonly releaseId: string }) {
                 </div>
               )
               : <p className={styles.notice}>Opening the release.</p>
-            : <Loaded detail={review.data} decided={decided} onDecided={setDecided} />}
+            : (
+              <Loaded
+                detail={review.data}
+                decided={decided}
+                onDecided={setDecided}
+                announce={announce}
+              />
+            )}
       </main>
     </ApprovalFrame>
   )
@@ -118,9 +127,10 @@ interface LoadedProps {
   readonly detail: ApprovalDetailDto
   readonly decided: ApprovalDecisionDto | null
   readonly onDecided: (decision: ApprovalDecisionDto) => void
+  readonly announce: (text: string) => void
 }
 
-function Loaded({ detail, decided, onDecided }: LoadedProps) {
+function Loaded({ detail, decided, onDecided, announce }: LoadedProps) {
   const { timeZone } = useExerciseContext()
   const { now } = useScenarioTime(timeZone, 15_000)
   const { approval, release, diff, audit } = detail
@@ -248,6 +258,7 @@ function Loaded({ detail, decided, onDecided }: LoadedProps) {
         decided={decided}
         onDecided={onDecided}
         statusRef={statusRef}
+        announce={announce}
       />
       <WireRecord entries={audit} />
     </>
