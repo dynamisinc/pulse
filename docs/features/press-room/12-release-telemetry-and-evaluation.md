@@ -15,7 +15,7 @@ this story completes the loop: the world-reaction event (PRS-022) for E8, an eva
     seam. Its registered reader, `TelemetryReleaseAuditReader`, reads the PC-5 events from the telemetry store: story 05's
     `press_embargo_set` / `press_embargo_cancelled`, and story 06's `press_approval_requested` / `press_approval_approved` /
     `press_approval_returned` (approval id, latency, approver and note length from the payload; the acting human and both
-    clocks from the envelope), oldest first, so `approvalsAvailable` is true and `joinKeys.approvalLatencySec` is the latest
+    clocks from the envelope), oldest first (wall clock, then scenario time, then a request before a decision, then event id), so `approvalsAvailable` is true and `joinKeys.approvalLatencySec` is the latest
     approving decision's latency. **Not covered:** three paths close a pending approval without a `press_approval_*` event (a
     staff bypass, a settings save that closes it, and the gate's `CloseLapsedAsync` for an org that no longer requires
     approval), so such a request still reads as pending (see Follow-ups).
@@ -91,6 +91,7 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `TheGuard_FailsOnAMissingEvent_AnUndeclaredType_OrAContentPublishedRelease` (AC-5: the guard bites)
 - `RequestApproval_EmitsExactlyPressApprovalRequested_WithTheActorShape`, `Approve_EmitsPressApprovalApproved_AndTheFunnelsPressRelease_WithALatency`,
   `ApproveWithCrossPost_AlsoEmitsTheCrossPostOutcome`, `ApproveScheduled_EmitsTheApproval_AndTheEmbargoItSets`,
+  `ApprovingALapsedSchedule_PublishesNow_AndEmitsExactlyApprovesSet`,
   `Return_EmitsExactlyPressApprovalReturned_WithTheNoteLengthNotTheNote` (AC-5, AC-6, AC-10; story 06's real verbs. The
   decision is the approver's; the publish or embargo it releases stays the author's)
 
@@ -100,9 +101,13 @@ In-memory (`PressHarness` over the real funnel and the real `AddPress()`), `src/
 - `ARequestReturnedThenRequestedAgainAndApproved_ReadsInOrder_AndTheLatencyIsTheSecondCycles` (AC-2, AC-4: oldest first; the
   approve names the second request; the join key is the second cycle's latency)
 - `AnApprovalRow_WithNoReadableApprovalId_IsSkipped_TheGoodOneIsRead` (AC-2)
+- `EqualInstants_ReadByScenarioTimeThenRequestFirstThenEventId_NotByInsertionOrder` (AC-2: wall clock, then scenario time,
+  then a request before a decision, then event id)
 - `TheDerivedAttachmentRow_IsNotAMediaChange_ThePayloadDocumentIs` (AC-3; an image in role `attachment` still reports `media`)
+- `EachSnapshot_DropsTheRowDerivedFromItsOwnDocument` (AC-3: a PDF swap and a detach report only `document`)
 
-`ReleaseEvaluationServiceTests.TheApprovalLatencyJoinKey_IsTheLatestApprovingDecisions_WhenThereAreSeveral` (AC-4)
+`ReleaseEvaluationServiceTests.TheApprovalLatencyJoinKey_IsTheLatestApprovingDecisions_WhenThereAreSeveral`,
+`TheApprovalLatencyJoinKey_IgnoresALaterReturn`, `TheApprovalLatencyJoinKey_IsNull_WhenNothingWasApproved` (AC-4)
 
 `PressEvaluationEndpointsSqlTests.AHeldPublish_ComesBackAsARequestedApproval_WithItsIdAndLatency` (AC-2, real SQL and pipeline)
 
@@ -287,7 +292,8 @@ through one real `ContentScheduleRunner` tick.
 **Completeness guard (AC-5).** `PressActionEvents.Declared` is the action → events table. Approve declares
 `press_approval_approved` plus the funnel's `press_release`, because an approve publishes; `approve_with_cross_post` adds
 `press_crosspost_outcome`, mirroring `publish_with_cross_post`; `approve_scheduled` (approving a held schedule) declares
-the approval plus the embargo it sets, the funnel's `content_scheduled` and `press_embargo_set`. Revise declares the funnel's
+the approval plus the embargo it sets, the funnel's `content_scheduled` and `press_embargo_set`. It covers only an embargo
+time still in the future: approving a schedule whose time has lapsed publishes now, and that is `approve`. Revise declares the funnel's
 `content_revised`. Schedule and unschedule declare the funnel's `content_scheduled` next to the PC-5 event. Autosave declares
 nothing. A test fails if any declared action is not driven.
 
