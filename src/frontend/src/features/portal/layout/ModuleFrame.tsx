@@ -12,6 +12,9 @@
  *  - `loading` shows the heading over a quiet static skeleton. `empty` and
  *    `error` render NOTHING, heading and link included, and tell the layout so
  *    an emptied region collapses (fail closed: no placeholder box).
+ *  - `keepMounted` (story 12) is for a module whose child does the read and
+ *    reports the status: the children stay mounted in every state, and the
+ *    frame or body is `hidden` where it would have been left out.
  *
  * Styling comes from the skin variables (`--pulse-skin-*`) with neutral
  * fallbacks. Participant world: CSS Module, no COBRA, no MUI component.
@@ -39,6 +42,13 @@ export interface ModuleFrameProps {
   readonly seeAll?: boolean
   /** The link's visible text. Default `"See all"`; its accessible name appends the title. */
   readonly seeAllLabel?: string
+  /**
+   * A host-relative path for "See all" when the module shows one page of its channel rather than
+   * the channel home (the default). Enablement still gates the link.
+   */
+  readonly seeAllTo?: string
+  /** Keep `children` mounted (but hidden) while `loading`, `empty` or `error`. Default `false`. */
+  readonly keepMounted?: boolean
   /** Arrivals to announce politely, as F14's `LiveRegionAnnouncer` counts them. */
   readonly announce?: {
     readonly arrivals: number
@@ -49,6 +59,7 @@ export interface ModuleFrameProps {
 
 export function ModuleFrame(props: ModuleFrameProps) {
   const { moduleId, title, status, seeAll = true, seeAllLabel = 'See all', announce, children } = props
+  const { seeAllTo, keepMounted = false } = props
   const headingId = useId()
   const environment = usePortalFrameEnvironment()
   const slot = usePortalLayoutSlot()
@@ -60,7 +71,7 @@ export function ModuleFrame(props: ModuleFrameProps) {
     return () => slot.setModuleHidden(moduleId, false)
   }, [slot, moduleId, hidden])
 
-  if (hidden) return null
+  if (hidden && !keepMounted) return null
 
   const channelId = PORTAL_MODULE_CHANNELS[moduleId]
   const showSeeAll = seeAll && environment.isChannelEnabled(channelId)
@@ -73,13 +84,14 @@ export function ModuleFrame(props: ModuleFrameProps) {
       aria-busy={loading || undefined}
       data-portal-module={moduleId}
       data-status={status}
+      hidden={hidden || undefined}
     >
       <div className={styles.header}>
         <h2 id={headingId} className={styles.heading}>{title}</h2>
         {showSeeAll && (
           <ModuleLink
             moduleId={moduleId}
-            to={channelHomePath(channelId)}
+            to={seeAllTo ?? channelHomePath(channelId)}
             className={styles.seeAll}
             // Distinct names per module; starts with the visible text (WCAG 2.5.3 label in name).
             aria-label={`${seeAllLabel} ${title}`}
@@ -91,15 +103,16 @@ export function ModuleFrame(props: ModuleFrameProps) {
         )}
       </div>
       {announce && <LiveRegionAnnouncer arrivals={announce.arrivals} noun={announce.noun} />}
-      {loading ? (
+      {loading && (
         <div className={styles.loading} data-testid="module-loading">
           <span className={styles.srOnly}>Loading</span>
           <span className={styles.skeletonLine} aria-hidden="true" />
           <span className={styles.skeletonLine} aria-hidden="true" />
           <span className={styles.skeletonLineShort} aria-hidden="true" />
         </div>
-      ) : (
-        <div className={styles.body}>{children}</div>
+      )}
+      {(!loading || keepMounted) && (
+        <div className={styles.body} hidden={loading || undefined}>{children}</div>
       )}
     </section>
   )

@@ -12,6 +12,15 @@
   font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
 }
 
+/* `keepMounted`: a class that sets `display` would otherwise beat the `hidden` attribute. */
+.frame[hidden] {
+  display: none;
+}
+
+.body[hidden] {
+  display: none;
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
