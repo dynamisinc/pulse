@@ -120,7 +120,7 @@ public sealed class PressCompositionRootWiringTests
         scope.ServiceProvider.GetServices<IReleaseReactionHook>().Should().ContainSingle()
             .Which.Should().BeOfType<NoOpReleaseReactionHook>("E8 is not a prerequisite: the no-op default is the only hook");
         scope.ServiceProvider.GetRequiredService<IReleaseAuditReader>().Should().BeOfType<TelemetryReleaseAuditReader>(
-            "until story 06 wires its PressReleaseEvent-backed reader");
+            "the embargo and approval trail is read from the PC-5 events in the telemetry store");
         scope.ServiceProvider.GetRequiredService<IPressDisclosureSource>().Should().BeOfType<WireRoomPressDisclosureSource>();
         scope.ServiceProvider.GetRequiredService<ReleaseEvaluationService>().Should().NotBeNull();
     }

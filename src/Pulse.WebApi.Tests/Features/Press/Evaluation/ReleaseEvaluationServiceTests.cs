@@ -25,8 +25,8 @@ using static Pulse.WebApi.Tests.Features.Press.Authoring.ReleaseAuthorWorld;
 
 /// <summary>
 /// Press-room story 12 (#748): the evaluator read model over a seeded draft → edits → attach → embargo set/cancel → publish →
-/// revise timeline (EF in-memory, the real <c>AddPress()</c>), with a fake audit reader standing in for story 06's approval
-/// trail. Covers the read model's fields (AC "Evaluator read model"), the edit timeline and the diff on demand (AC "Edit
+/// revise timeline (EF in-memory, the real <c>AddPress()</c>), with a fake audit reader for the approval-trail projection
+/// (the real reader over story 06's events is <c>ReleaseApprovalAuditTests</c>). Covers the read model's fields (AC "Evaluator read model"), the edit timeline and the diff on demand (AC "Edit
 /// timeline"), the join keys (AC "Latency joins"), session-level views (AC "Session-level labelling") and the service-side
 /// isolation (AC "Isolation and role", the HTTP role gate is <c>PressEvaluationEndpointsSqlTests</c>).
 /// </summary>
@@ -42,7 +42,8 @@ public sealed class ReleaseEvaluationServiceTests
 
         var list = await ListAsync(world.Press.InA());
 
-        list.ApprovalsAvailable.Should().BeFalse("story 06 is not wired: approvals are unknown, not none");
+        list.ApprovalsAvailable.Should().BeTrue("the default reader reads story 06's approval events");
+        list.Releases.Single().Approvals.Should().BeEmpty("this release was never sent for approval");
         var release = list.Releases.Should().ContainSingle().Subject;
         var item = await world.Press.Funnel.ItemAsync(seeded.Id);
 
@@ -112,7 +113,8 @@ public sealed class ReleaseEvaluationServiceTests
         detail.Release.ReleaseId.Should().Be(seeded.Id);
         detail.Timeline.Should().HaveCount(4);
         detail.Timeline[0].Change.ChangedFields.Should().Contain("headline").And.NotContain("slug", "the slug follows the headline");
-        detail.Timeline[1].Change.ChangedFields.Should().Contain("document").And.Contain("inputPath");
+        detail.Timeline[1].Change.ChangedFields.Should().Contain("document").And.Contain("inputPath")
+            .And.NotContain("media", "the attachment row is derived from payload.document (#1032), already reported");
         detail.Timeline[1].Change.TextLengthDelta.Should().Be(0, "attaching a PDF changes no body text");
 
         var hedge = detail.Timeline[2];

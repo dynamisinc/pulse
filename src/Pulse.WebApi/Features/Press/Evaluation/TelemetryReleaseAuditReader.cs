@@ -9,17 +9,26 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Press.Contracts;
 
 /// <summary>
-/// The default <see cref="IReleaseAuditReader"/> (press-room story 12, #748), built from what exists before story 06: the
-/// telemetry store. It returns each release's <c>press_embargo_set</c> / <c>press_embargo_cancelled</c> events (story 05
-/// emits them in the same unit of work as the state change) and NO approval events; <see cref="ApprovalsAvailable"/> is
-/// false so the read model labels approvals unavailable. Story 06's <c>PressReleaseEvent</c>-backed reader replaces it.
+/// The <see cref="IReleaseAuditReader"/> (press-room story 12, #748): reads the release audit trail from the telemetry store.
+/// It returns each release's <c>press_embargo_set</c> / <c>press_embargo_cancelled</c> events (story 05 emits them in the same
+/// unit of work as the state change) and its <c>press_approval_requested</c> / <c>press_approval_approved</c> /
+/// <c>press_approval_returned</c> events (story 06 emits them the same way, from <c>ReleaseApprovalGate</c> and
+/// <c>PressApprovalService</c>); <see cref="ApprovalsAvailable"/> is true.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Every read goes through the request's <see cref="PulseDbContext"/>, so the central exercise filter confines it to the
-/// resolved scope (XC-001). It reads only rows on channel <c>press</c> whose type is a declared PC-5 embargo type. Those types
-/// are server-owned: <c>POST /api/telemetry</c> refuses them from every client (<c>ServerOwnedTelemetryEventTypes</c>), so a
-/// matching row was written in-process by the press slice. The channel and type filter selects the rows; the HTTP refusal is
-/// what makes them trustworthy. Payloads are parsed defensively: an unreadable value is null, never an error.
+/// resolved scope (XC-001). It reads only rows on channel <c>press</c> whose type is a declared PC-5 embargo or approval type.
+/// Those types are server-owned: <c>POST /api/telemetry</c> refuses them from every client
+/// (<c>ServerOwnedTelemetryEventTypes</c>), so a matching row was written in-process by the press slice. The channel and type
+/// filter selects the rows; the HTTP refusal is what makes them trustworthy. Payloads are parsed defensively: an unreadable
+/// value is null, never an error, and an approval row with no readable <c>approvalId</c> is skipped.
+/// </para>
+/// <para>
+/// <b>Known limit.</b> Only the three approval events are read. A staff bypass of a pending approval, or a settings change
+/// that closes one, writes no <c>press_approval_*</c> event, so such a request still reads as pending here (story 12
+/// follow-up).
+/// </para>
 /// </remarks>
 public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
 {
@@ -34,7 +43,7 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
     }
 
     /// <inheritdoc />
-    public bool ApprovalsAvailable => false;
+    public bool ApprovalsAvailable => true;
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, ReleaseAuditTrail>> ReadAsync(
@@ -47,7 +56,7 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
         }
 
         var ids = releaseIds.Select(id => id.ToString()).ToList();
-        var types = PressActionEvents.EmbargoEventTypes.ToList();
+        var types = PressActionEvents.EmbargoEventTypes.Concat(PressActionEvents.ApprovalEventTypes).ToList();
         var rows = await _dbContext.TelemetryEvents
             .AsNoTracking()
             .Where(e => e.Channel == PressTelemetry.Channel && types.Contains(e.EventType) && ids.Contains(e.Target!.EntityId!))
@@ -67,9 +76,11 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
             .GroupBy(row => Guid.Parse(row.EntityId!))
             .ToDictionary(
                 group => group.Key,
-                group => new ReleaseAuditTrail(
-                    group
-                        .OrderBy(row => row.WallClockTime)
+                group =>
+                {
+                    var ordered = group.OrderBy(row => row.WallClockTime).ToList();
+                    var embargo = ordered
+                        .Where(row => PressActionEvents.EmbargoEventTypes.Contains(row.EventType, StringComparer.Ordinal))
                         .Select(row =>
                         {
                             var payload = TryParse(row.Payload);
@@ -83,8 +94,44 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
                                 row.ActingHumanId,
                                 ReadInt(payload, "approversNotified"));
                         })
-                        .ToList(),
-                    []));
+                        .ToList();
+                    var approvals = ordered
+                        .Where(row => PressActionEvents.ApprovalEventTypes.Contains(row.EventType, StringComparer.Ordinal))
+                        .Select(row => ApprovalEntry(row.EventType, TryParse(row.Payload), row.ScenarioTime, row.WallClockTime, row.ActingHumanId))
+                        .OfType<ReleaseApprovalEntry>()
+                        .ToList();
+                    return new ReleaseAuditTrail(embargo, approvals);
+                });
+    }
+
+    /// <summary>
+    /// One approval row as an entry: the approval id, latency, approver and note length from the payload (PC-5's approval
+    /// shape: <c>approvalId</c>, <c>latencySec</c>, <c>approverHumanId</c>, <c>noteLength</c>); the acting human and both clocks
+    /// from the envelope. Null when the payload has no readable approval id.
+    /// </summary>
+    private static ReleaseApprovalEntry? ApprovalEntry(
+        string eventType, JsonObject? payload, DateTimeOffset scenarioTime, DateTimeOffset wallClock, string? actingHumanId)
+    {
+        if (!Guid.TryParse(ReadString(payload, "approvalId"), out var approvalId))
+        {
+            return null;
+        }
+
+        var kind = eventType switch
+        {
+            ChannelTelemetryEventTypes.PressApprovalRequested => ReleaseAuditKinds.ApprovalRequested,
+            ChannelTelemetryEventTypes.PressApprovalApproved => ReleaseAuditKinds.ApprovalApproved,
+            _ => ReleaseAuditKinds.ApprovalReturned,
+        };
+        return new ReleaseApprovalEntry(
+            kind,
+            approvalId,
+            scenarioTime,
+            wallClock,
+            actingHumanId,
+            ReadString(payload, "approverHumanId"),
+            ReadDouble(payload, "latencySec"),
+            ReadInt(payload, "noteLength"));
     }
 
     /// <summary>Parses a stored payload, or null when it is not a JSON object.</summary>
@@ -123,6 +170,15 @@ public sealed class TelemetryReleaseAuditReader : IReleaseAuditReader
     /// <returns>The integer, or null.</returns>
     internal static int? ReadInt(JsonObject? payload, string key) =>
         payload?[key] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var number)
+            ? number
+            : null;
+
+    /// <summary>Reads a number as a double, or null.</summary>
+    /// <param name="payload">The payload.</param>
+    /// <param name="key">The key.</param>
+    /// <returns>The number, or null.</returns>
+    internal static double? ReadDouble(JsonObject? payload, string key) =>
+        payload?[key] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<double>(out var number)
             ? number
             : null;
 

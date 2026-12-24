@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.Channels.Contracts;
 
 /// <summary>
 /// The "what changed" of the edit timeline (press-room story 12, #748; PRS-004). A <see cref="ContentItemRevision"/>'s
@@ -147,6 +148,18 @@ public static partial class ReleaseEditDiff
                 continue;
             }
 
+            if (key == "media")
+            {
+                // The attachment row is derived from payload.document (#1032), which is diffed above: comparing it here would
+                // report a PDF attach twice, and a pre-fix release's healing save (the row appearing, nothing else) as a change.
+                if (!JsonNode.DeepEquals(MediaWithoutAttachments(before[key]), MediaWithoutAttachments(after[key])))
+                {
+                    changed.Add(key);
+                }
+
+                continue;
+            }
+
             if (!JsonNode.DeepEquals(before[key], after[key]))
             {
                 changed.Add(key);
@@ -154,6 +167,31 @@ public static partial class ReleaseEditDiff
         }
 
         return changed;
+    }
+
+    /// <summary>The snapshot's <c>media</c> rows without the <c>attachment</c> ones (absent media reads as none).</summary>
+    private static JsonArray MediaWithoutAttachments(JsonNode? media)
+    {
+        var rows = new JsonArray();
+        if (media is not JsonArray array)
+        {
+            return rows;
+        }
+
+        foreach (var row in array)
+        {
+            if (row is JsonObject obj
+                && obj["role"] is JsonValue role
+                && role.GetValueKind() == JsonValueKind.String
+                && role.GetValue<string>() == ChannelVocabulary.MediaRoleAttachment)
+            {
+                continue;
+            }
+
+            rows.Add(row?.DeepClone());
+        }
+
+        return rows;
     }
 
     private static IEnumerable<string> Keys(JsonObject before, JsonObject after) =>

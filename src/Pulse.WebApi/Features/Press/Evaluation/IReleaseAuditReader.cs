@@ -2,14 +2,13 @@ namespace Pulse.WebApi.Features.Press.Evaluation;
 
 /// <summary>
 /// The read seam behind the evaluator read model's release audit trail (press-room story 12, #748): the embargo set/cancel
-/// events and the approval requested/approved/returned events with their latencies. Story 06's <c>PressReleaseEvent</c> table
-/// (migration M2) is the authority for both; until it lands, the default (<see cref="TelemetryReleaseAuditReader"/>) reads
-/// what the telemetry store already holds (the embargo events story 05 emits) and reports approvals as unavailable.
+/// events and the approval requested/approved/returned events with their latencies. The registered implementation,
+/// <see cref="TelemetryReleaseAuditReader"/>, reads both from the PC-5 events stories 05 and 06 write to the telemetry store.
 /// </summary>
 /// <remarks>
 /// Resolved in the request's exercise scope; it takes no exercise id (XC-001), so it can never read another exercise's rows.
-/// Story 06 (or the orchestrator) registers the <c>PressReleaseEvent</c>-backed implementation before <c>AddPress()</c>, or
-/// with <c>Replace</c>; the read model needs no change.
+/// Another implementation (for example one over story 06's <c>PressReleaseEvent</c> table) may be registered before
+/// <c>AddPress()</c>, or with <c>Replace</c>; the read model needs no change.
 /// </remarks>
 public interface IReleaseAuditReader
 {
@@ -21,8 +20,8 @@ public interface IReleaseAuditReader
         IReadOnlyCollection<Guid> releaseIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether this reader can see approval events at all. False for the default reader (story 06 not wired), so the read model
-    /// says approvals are unavailable rather than implying none happened.
+    /// Whether this reader can see approval events at all. When false, the read model says approvals are unavailable rather
+    /// than implying none happened. <see cref="TelemetryReleaseAuditReader"/> reports true.
     /// </summary>
     bool ApprovalsAvailable { get; }
 }

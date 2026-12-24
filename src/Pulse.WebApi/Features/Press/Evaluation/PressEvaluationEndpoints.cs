@@ -43,8 +43,9 @@ public static class PressEvaluationEndpoints
 
     /// <summary>
     /// Registers story 12's services: the reaction observer (an F04 <see cref="IContentPublishedObserver"/>), the audit-trail
-    /// read seam's default, the disclosure source and the read model. TryAdd throughout: story 06 replaces
-    /// <see cref="IReleaseAuditReader"/> by registering its own first (or with <c>Replace</c>).
+    /// reader (<see cref="TelemetryReleaseAuditReader"/>: the embargo and approval events from the telemetry store), the
+    /// disclosure source and the read model. TryAdd throughout, so another <see cref="IReleaseAuditReader"/> registered first
+    /// (or with <c>Replace</c>) wins.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection, for chaining.</returns>

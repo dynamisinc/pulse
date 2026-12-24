@@ -74,8 +74,8 @@ public static class PressServiceCollectionExtensions
         services.TryAddScoped<ReleasePublishService>();
 
         // ---- Story 12 (#748) BEGIN: release telemetry, evaluation and the reaction hook (Features/Press/Evaluation). ----
-        // The PressReleaseObserver (F04 observer -> every IReleaseReactionHook), the IReleaseAuditReader default (story 06
-        // replaces it with its PressReleaseEvent-backed reader), the disclosure source and the evaluator read model.
+        // The PressReleaseObserver (F04 observer -> every IReleaseReactionHook), the IReleaseAuditReader (the embargo and
+        // approval events from the telemetry store), the disclosure source and the evaluator read model.
         services.AddPressEvaluation();
         // ---- Story 12 END. ----
 
