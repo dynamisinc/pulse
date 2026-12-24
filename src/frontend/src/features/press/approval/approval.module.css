@@ -1,0 +1,326 @@
+/*
+ * features/press/approval/approval.module.css
+ * The approval gate in the wire's letterhead world (press-room story 10). PARTICIPANT world:
+ * colours and faces from the `wire-room` skin variables, with plain fallbacks. MOBILE-FIRST:
+ * the base rules are the 360px layout (one column, the diff stacks); wider only adds room.
+ */
+
+.ground {
+  min-width: 0;
+  padding: 12px;
+  background: var(--pulse-skin-surface, #eceae3);
+  color: var(--pulse-skin-text, #22303c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  overflow-wrap: anywhere;
+}
+
+.column {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.title,
+.headline,
+.rowHeadline,
+.sectionTitle {
+  font-family: var(--pulse-skin-font-hed, serif);
+}
+
+.title {
+  margin: 0 0 12px;
+  font-size: 1.5rem;
+}
+
+.sectionTitle,
+.rowHeadline {
+  margin: 2px 0;
+  font-size: 1.0625rem;
+}
+
+.kicker {
+  display: block;
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 4px 0;
+  font-size: 0.8125rem;
+}
+
+.requested {
+  margin: 4px 0 12px;
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+.hint {
+  margin: 4px 0;
+  font-size: 0.75rem;
+}
+
+.notice {
+  margin: 8px 0;
+  font-size: 0.875rem;
+}
+
+.list,
+.recordList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row,
+.paper,
+.diff,
+.record,
+.returnBox {
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 14px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+}
+
+.recordList li {
+  padding: 6px 0;
+  border-top: 1px solid var(--pulse-skin-rule, #c9ced4);
+  font-size: 0.8125rem;
+}
+
+.recordNote {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.dateline {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.headline {
+  margin: 0 0 8px;
+  font-size: 1.375rem;
+}
+
+.attachment,
+.result,
+.problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.contact {
+  margin-top: 12px;
+  font-size: 0.8125rem;
+}
+
+.change {
+  margin: 10px 0 0;
+}
+
+.change p {
+  margin: 4px 0;
+}
+
+.runs {
+  white-space: pre-wrap;
+}
+
+/* Never colour alone: a visible label, a line through or a shade, and <ins>/<del>. */
+.del,
+.ins {
+  text-decoration: none;
+}
+
+.delText {
+  text-decoration: line-through;
+}
+
+.ins {
+  background: var(--pulse-skin-surface, #eceae3);
+  outline: 1px solid var(--pulse-skin-accent, #2f3e4e);
+}
+
+.mark {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.actions {
+  margin-bottom: 12px;
+}
+
+.primary,
+.secondary {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--pulse-skin-accent, #2f3e4e);
+  border-radius: var(--pulse-skin-radius, 3px);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--pulse-skin-accent, #2f3e4e);
+  color: var(--pulse-skin-on-accent, #ffffff);
+}
+
+.secondary {
+  background: var(--pulse-skin-bg, #ffffff);
+  color: inherit;
+}
+
+.secondary[aria-disabled='true'] {
+  border-style: dashed;
+  background: var(--pulse-skin-surface, #eceae3);
+  cursor: not-allowed;
+}
+
+.textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--pulse-skin-rule, #c9ced4);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: inherit;
+  font: inherit;
+  /* Under 16px, iOS Safari zooms the page when an input takes focus. */
+  font-size: max(16px, 0.875rem);
+  resize: vertical;
+}
+
+.result {
+  font-weight: 700;
+}
+
+.result p {
+  margin: 0 0 4px;
+}
+
+.problem {
+  margin: 6px 0;
+  font-weight: 600;
+  color: var(--pulse-skin-breaking, #a4161a);
+}
+
+.returned {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 2px solid var(--pulse-skin-breaking, #a4161a);
+  border-radius: var(--pulse-skin-radius, 3px);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #22303c);
+  overflow-wrap: anywhere;
+}
+
+.returnedTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.returnedBy {
+  margin: 4px 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.returnedNote {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.desk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pulse-skin-rule, #c9ced4);
+  background: var(--pulse-skin-bg, #ffffff);
+  color: var(--pulse-skin-text, #22303c);
+  font-family: var(--pulse-skin-font-body, system-ui, sans-serif);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.badge,
+.returnedRow,
+.back,
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--pulse-skin-link, #1a4f8b);
+  font-weight: 700;
+}
+
+.badge:focus-visible,
+.returnedRow:focus-visible,
+.back:focus-visible,
+.link:focus-visible,
+.primary:focus-visible,
+.secondary:focus-visible,
+.textarea:focus-visible,
+.result:focus-visible,
+.paper:focus-visible {
+  outline: 3px solid var(--pulse-skin-accent, #2f3e4e);
+  outline-offset: 2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .ground {
+    padding: 24px;
+  }
+
+  .primary,
+  .secondary {
+    width: auto;
+  }
+}
+
+/* The social post an approver is signing off: its line breaks as typed. */
+.socialPost {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--pulse-skin-accent, #2f3e4e);
+}
+
+.socialText {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

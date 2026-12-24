@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Tests.Features.Press;
 
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,7 @@ using Pulse.WebApi.Features.Channels.Contracts;
 using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Staff;
 using Pulse.WebApi.Features.Press;
+using Pulse.WebApi.Features.Press.Approval;
 using Pulse.WebApi.Features.Press.Contracts;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Channels.Publish;
@@ -36,6 +38,13 @@ internal sealed class PressHarness : IDisposable
                     ChannelVocabulary.KindArticle, ChannelVocabulary.News, ISanitizerProfileRegistry.RichBasic));
                 services.AddPress();
                 services.TryAddScoped<ExerciseFactsReader>();
+
+                // Story 06: FunnelHarness pins the gate list to its own test gates; add the REAL publish-time approval gate
+                // AddPress() registers, so every press test runs the funnel exactly as production does.
+                services.TryAddScoped<ReleaseApprovalPublishGate>();
+                services.RemoveAll<IEnumerable<IContentPublishGate>>();
+                services.AddScoped<IEnumerable<IContentPublishGate>>(
+                    sp => [.. Funnel!.Gates, sp.GetRequiredService<ReleaseApprovalPublishGate>()]);
                 services.RemoveAll<ICurrentStaffSessionAccessor>();
                 services.AddScoped<ICurrentStaffSessionAccessor>(_ => new StubCurrentStaffSessionAccessor(
                     _staff.StaffUserId is { } staff ? new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = staff } : null));

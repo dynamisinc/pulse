@@ -266,6 +266,9 @@
 .restateRow dd {
   margin: 2px 0 0;
   font-weight: 600;
+  /* The social post and the return note go out with their line breaks. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .dialogNote {

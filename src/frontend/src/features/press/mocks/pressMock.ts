@@ -21,6 +21,10 @@
  *                                     a PDF, 422 for a file named "unsafe")
  *   POST   /press/releases/{id}/{verb}  publish, schedule, unschedule and the
  *                                     cross-post preview (story 08, `publishMock`)
+ *   POST   /press/releases/{id}/revise  an `update` revision of a published release (story 11);
+ *                                     the public mock reads follow it (`revisedPublic`)
+ *   GET    /press/releases/{id}/revisions/{number}
+ *                                     the wording that mock revision replaced (story 11)
  *
  * Writes land in an in-memory OVERLAY (drafts and edited fixtures), cleared by
  * `resetPressMockScenario` / `setPressMockScenario`, so the dev loop behaves
@@ -42,9 +46,12 @@ import type {
   ReleaseContactDto,
   ReleaseDocumentDto,
   ReleaseOrgDto,
+  ReleaseRevisionVersionDto,
 } from '../contract/types'
 import { PRESS_SCENARIOS, type PressScenarioKey } from './fixtures'
+import { auditMock, resetApprovalMock, routeApprovalMock } from './approvalMock'
 import { resetPublishMock, routePublishMock } from './publishMock'
+import { resetRevisedPublic, setRevisedPublic } from './revisedPublic'
 
 /**
  * The SINGLE mock/live flip point for every press request. Mock in dev/test
@@ -63,10 +70,12 @@ interface MockOverlay {
   readonly releases: Map<string, ReleaseAuthorDto>
   readonly deleted: Set<string>
   readonly documents: Map<string, ReleaseDocumentDto>
+  /** What each mock revision replaced, by `{id}/{number}`. */
+  readonly versions: Map<string, ReleaseRevisionVersionDto>
 }
 
 function freshOverlay(): MockOverlay {
-  return { releases: new Map(), deleted: new Set(), documents: new Map() }
+  return { releases: new Map(), deleted: new Set(), documents: new Map(), versions: new Map() }
 }
 
 let overlay = freshOverlay()
@@ -76,6 +85,8 @@ export function setPressMockScenario(key: PressScenarioKey): void {
   activeScenario = key
   overlay = freshOverlay()
   resetPublishMock()
+  resetApprovalMock()
+  resetRevisedPublic()
 }
 
 /** Restores the default scenario (`activeNewsrooms`); call it in a test's cleanup. */
@@ -83,6 +94,8 @@ export function resetPressMockScenario(): void {
   activeScenario = DEFAULT_SCENARIO
   overlay = freshOverlay()
   resetPublishMock()
+  resetApprovalMock()
+  resetRevisedPublic()
 }
 
 /** The scenario the adapter serves now. */
@@ -295,9 +308,49 @@ function updateDraft(id: string, body: Candidate): [number, unknown] {
   // Like the server (story 04, OrgFixedMessage): a release's organization is fixed at creation.
   if (typeof body.orgPersonaId === 'string' && body.orgPersonaId !== current.orgPersonaId) return [400, null]
   const org = PRESS_SCENARIOS[activeScenario].orgs.find(o => o.personaId === current.orgPersonaId)
-  const updated = applyWrite(current, body, org)
+  // Seeds the gate's record from the copy an approver returned, for the next diff.
+  if (current.state === 'returned') auditMock(current)
+  const written = applyWrite(current, body, org)
+  // Story 06: the first saved edit of a returned release makes it a draft again.
+  const updated: ReleaseAuthorDto = current.state === 'returned'
+    ? { ...written, state: 'draft', returnNote: null }
+    : written
   overlay.releases.set(id, updated)
   return [200, updated]
+}
+
+/** Story 05's `revise`: a visible `update` of a published release, PUT-replace of its fields. */
+function reviseRelease(id: string, body: Candidate): [number, unknown] {
+  const current = readOne(id)
+  if (!current) return [404, null]
+  const fields = asRecord(body.fields)
+  if (fields === null || (body.kind != null && body.kind !== 'update')) return [400, null]
+  if (current.state !== 'published' || fields.version !== current.version) {
+    return [409, conflictBody(current)]
+  }
+  if (typeof fields.headline !== 'string' || fields.headline.trim() === '') return [400, null]
+  const note = stringOrNull(body.note)
+  if (note !== null && note.length > 1000) return [400, null]
+  const org = PRESS_SCENARIOS[activeScenario].orgs.find(o => o.personaId === current.orgPersonaId)
+  const written = applyWrite(current, fields, org)
+  const revision = {
+    number: current.revisions.length + 1,
+    kind: 'update' as const,
+    scenarioTime: scenarioNow().toISOString(),
+    note,
+    revisedBy: { displayName: 'Dana Whitfield' },
+  }
+  overlay.versions.set(`${id}/${revision.number}`, {
+    ...revision,
+    headline: current.headline,
+    bodyHtml: current.bodyHtml,
+    contact: current.payload.contact,
+    document: current.payload.document,
+  })
+  const revised: ReleaseAuthorDto = { ...written, revisions: [...current.revisions, revision] }
+  overlay.releases.set(id, revised)
+  setRevisedPublic(revised)
+  return [200, { release: revised, pairedPost: null, approvalId: null, approversNotified: null }]
 }
 
 function uploadDocument(config: InternalAxiosRequestConfig): [number, unknown] {
@@ -334,6 +387,15 @@ function route(config: InternalAxiosRequestConfig): [number, unknown, Record<str
   if (segments[1] === 'orgs' && segments.length === 2) {
     return method === 'get' ? [200, scenario.orgs] : [404, null]
   }
+  const store = {
+    orgs: scenario.orgs,
+    releases: readAll,
+    read: readOne,
+    write: (release: ReleaseAuthorDto) => { overlay.releases.set(release.id, release) },
+  }
+  if (segments[1] === 'approvals' && segments.length <= 4) {
+    return routeApprovalMock(method, segments.slice(1), bodyOf(config), store)
+  }
   if (segments[1] !== 'releases') return [404, null]
 
   if (segments.length === 2) {
@@ -344,12 +406,20 @@ function route(config: InternalAxiosRequestConfig): [number, unknown, Record<str
     }
     return [404, null]
   }
+  if (segments.length === 4 && segments[3] === 'audit') {
+    const found = method === 'get' ? readOne(segments[2] ?? '') : undefined
+    return found ? [200, auditMock(found)] : [404, null]
+  }
+  if (segments.length === 5 && segments[3] === 'revisions') {
+    const version = overlay.versions.get(`${segments[2]}/${segments[4]}`)
+    return method === 'get' && version ? [200, version] : [404, null]
+  }
+  if (segments.length === 4 && segments[3] === 'revise') {
+    const body = bodyOf(config)
+    return method === 'post' && body ? reviseRelease(segments[2] ?? '', body) : [404, null]
+  }
   if (segments.length === 4) {
-    return routePublishMock(method, segments[2] ?? '', segments[3] ?? '', bodyOf(config), {
-      orgs: scenario.orgs,
-      read: readOne,
-      write: release => { overlay.releases.set(release.id, release) },
-    })
+    return routePublishMock(method, segments[2] ?? '', segments[3] ?? '', bodyOf(config), store)
   }
   if (segments.length !== 3) return [404, null]
   const id = segments[2] ?? ''

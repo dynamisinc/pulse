@@ -102,12 +102,12 @@ public static class PauseOverlayServiceCollectionExtensions
         services.AddSingleton<IPauseOverlayPublisher, PauseOverlayPublisher>();
 
         // #390: a LIFECYCLE transition pushes the participant overlay too (the push side of the GET's
-        // "lifecycle wins"). REPLACES AddExerciseLifecycle()'s TryAdded no-op — RemoveAll + add, so it wins in either
-        // wiring order, exactly like the publisher swap above. A singleton that reads through the ComposedOverlayStateReader
+        // "lifecycle wins"). One of several observers, so it is ADDED (TryAddEnumerable: once, however often this runs)
+        // and never evicts another slice's. A singleton that reads through the ComposedOverlayStateReader
         // registered above (its OWN scope per notification, committed state at ticket time — PR #651 review W1): see
         // LifecycleOverlayPublisher's remarks for why not scoped.
-        services.RemoveAll<IExerciseLifecycleTransitionObserver>();
-        services.AddSingleton<IExerciseLifecycleTransitionObserver, LifecycleOverlayPublisher>();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IExerciseLifecycleTransitionObserver, LifecycleOverlayPublisher>());
 
         // The READ side (Tom's ruling, 2026-07-27): the pause store contributes to the exercise-configuration
         // overlay seam by DECORATING the lifecycle projection — endex > pre-start > pause > none. See

@@ -1,16 +1,22 @@
 namespace Pulse.WebApi.Tests.Features.EngineRuntime.Persistence;
 
 using System;
+using System.Collections.Generic;
+using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Pulse.Core.Features.Autonomy.Models;
+using Pulse.Core.Features.Autonomy.Services;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
+using Pulse.WebApi.Features.EngineRuntime;
 using Pulse.WebApi.Features.EngineRuntime.Clock;
 using Pulse.WebApi.Features.EngineRuntime.Persistence;
 using Pulse.WebApi.Features.EngineRuntime.Steering;
@@ -60,6 +66,7 @@ public sealed class RequestAbortAndRefreezeTests
             new ExerciseContext { CurrentExerciseId = exerciseId },
             new StubCurrentStaffSessionAccessor(new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = Guid.NewGuid() }),
             new ExerciseFactsReader(db),
+            new ReactionLoopRegistry(),
             new FakeTimeProvider(WallNow));
 
         var state = await service.ResetAsync(request.Token);
@@ -67,6 +74,49 @@ public sealed class RequestAbortAndRefreezeTests
         request.IsCancellationRequested.Should().BeTrue();
         state!.Persisted.Should().BeTrue();
         world.Store.Rows.Should().NotContainKey(exerciseId, "a request abort never skips the reset's delete");
+    }
+
+    /// <summary>#654: the read of the stored scenario time comes before the clear, so SQL hanging must not block the reset.</summary>
+    [Fact]
+    public async Task AResetWhoseExerciseReadHangs_StillClearsTheClock_AndRestartsFromNow()
+    {
+        var world = new World(new NullPauseOverlayPublisher());
+        var exerciseId = Guid.NewGuid();
+        world.Clock.Start(exerciseId, ScenarioStart, TimeZoneInfo.Utc);
+        var loops = new ReactionLoopRegistry();
+        var loop = new ReactionLoopRegistration
+        {
+            ExerciseId = exerciseId,
+            ExerciseBrief = "A fictional water-utility incident.",
+            TimeZone = "UTC",
+            ScenarioStart = ScenarioStart,
+            TimeZoneInfo = TimeZoneInfo.Utc,
+            Storylines = [],
+            PersonasByHandle = new Dictionary<string, EnginePersona>(),
+            Autonomy = EngineAutonomyState.Create(exerciseId, AutonomyLevel.Suggest),
+            ControllerDeskId = Guid.NewGuid(),
+        };
+        loops.Register(loop);
+        await using var db = new PulseDbContext(
+            new DbContextOptionsBuilder<PulseDbContext>()
+                .UseSqlServer("Server=never-opened;Database=pulse")
+                .AddInterceptors(new HangingConnection())
+                .Options);
+        var service = new RuntimeStateResetService(
+            world.Registry,
+            world.Writer,
+            world.Clock,
+            new ExerciseContext { CurrentExerciseId = exerciseId },
+            new StubCurrentStaffSessionAccessor(new CurrentStaffSession { SessionId = Guid.NewGuid(), StaffUserId = Guid.NewGuid() }),
+            new ExerciseFactsReader(db),
+            loops,
+            new FakeTimeProvider(WallNow));
+
+        var state = await service.ResetAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+        state!.Tier.Should().Be("running");
+        world.Clock.IsRunning(exerciseId).Should().BeFalse("the reset still cleared the clock");
+        loop.ScenarioStart.Should().Be(WallNow, "with no stored time to read, the loop restarts the clock from now");
     }
 
     [Fact]
@@ -138,5 +188,16 @@ public sealed class RequestAbortAndRefreezeTests
         public ExerciseRuntimeStateWriter Writer { get; }
 
         public PauseTierRegistry Registry { get; }
+    }
+
+    /// <summary>A connection open that never finishes on its own; only the caller's token ends it.</summary>
+    private sealed class HangingConnection : DbConnectionInterceptor
+    {
+        public override async ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return result;
+        }
     }
 }

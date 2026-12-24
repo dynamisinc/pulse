@@ -5,11 +5,11 @@
  * story 15-explore; SOC-042, feeds-discovery/03 "lite", SOC-052/D1-008).
  * Participant world — PURE, UI-free, COBRA-free: no React, no clock, no network.
  *
- * SCOPE. Everything here runs over data the client ALREADY has — the newest-200
- * top-level feed (`useFeed`) and the participant-projection persona cast
- * (`usePersonas`). There is no search endpoint, no index, no recents. A match
- * therefore means "in what is loaded", and nothing in this module can reach
- * another exercise's content (COR-001).
+ * SCOPE. Everything here runs over data the client ALREADY has: the live Explore baseline,
+ * the pages the server found for the same query (`GET /api/feed?q=`, feeds-discovery/08, which
+ * is how posts older than the baseline are reached), and the persona cast. The server filter is a
+ * superset of this matcher, so running this over both gives one rule for a match. Nothing in this
+ * module can reach another exercise's content (COR-001).
  *
  * QUERY GRAMMAR (deliberately tiny; "advanced operators" are out of scope):
  *   - Trimmed, case-insensitive, whitespace-separated TERMS that must ALL appear
@@ -127,17 +127,56 @@ export function sortPosts(posts: readonly PostView[], sort: SearchSort): PostVie
   return [...posts].sort(sort === 'top' ? compareTop : compareRecent)
 }
 
+/**
+ * Orders posts loaded a page at a time without moving the ones already on screen (NFR-001). The
+ * first `settled` pages are ranked together; each later page is ranked on its own and goes below.
+ * Under `recent` that is newest first, with posts that share an instant kept in page order. Under
+ * `top` a popular older post does not jump in above the reader; it takes its place when `settled`
+ * next catches up.
+ */
+export function sortPages(
+  pages: readonly (readonly PostView[])[],
+  settled: number,
+  sort: SearchSort,
+): PostView[] {
+  const seen = new Set<string>()
+  const unseen = (posts: readonly PostView[]) => posts.filter(post => {
+    if (seen.has(post.id)) return false
+    seen.add(post.id)
+    return true
+  })
+  return [
+    ...sortPosts(unseen(pages.slice(0, settled).flat()), sort),
+    ...pages.slice(settled).flatMap(page => sortPosts(unseen(page), sort)),
+  ]
+}
+
 // -----------------------------------------------------------------------------
 // Matching
 // -----------------------------------------------------------------------------
 
-function postMatches(post: PostView, query: ParsedQuery): boolean {
-  if (query.kind === 'empty' || !isVisiblePost(post)) return false
+/** Whether a post's text matches `query`; nothing matches the empty query. */
+export function postTextMatches(text: string, query: ParsedQuery): boolean {
+  if (query.kind === 'empty') return false
   if (query.kind === 'hashtag') {
-    return extractHashtags(post.text).some(tag => tag.startsWith(query.needle))
+    return extractHashtags(text).some(tag => tag.startsWith(query.needle))
   }
-  const haystack = post.text.toLowerCase()
+  const haystack = text.toLowerCase()
   return query.terms.every(term => haystack.includes(term))
+}
+
+/** The server refuses a longer query or more words than this (`PostTextFilter`). */
+const MAX_SERVER_QUERY = 100
+const MAX_SERVER_TERMS = 10
+
+/**
+ * `query` as the server accepts it. A cut query matches at least everything the whole one does,
+ * and the results are matched again here, so a very long search still gives the right posts.
+ */
+export function serverQuery(query: string): string {
+  return query.trim().split(/\s+/).slice(0, MAX_SERVER_TERMS).join(' ').slice(0, MAX_SERVER_QUERY)
+    .replace(/[\uD800-\uDBFF]$/, '') // half an emoji cannot be sent
+    .trimEnd()
 }
 
 /** Posts matching `query`, in the requested order. */
@@ -147,7 +186,7 @@ export function searchPosts(
   sort: SearchSort,
 ): PostView[] {
   return sortPosts(
-    posts.filter(post => postMatches(post, query)),
+    posts.filter(post => isVisiblePost(post) && postTextMatches(post.text, query)),
     sort,
   )
 }

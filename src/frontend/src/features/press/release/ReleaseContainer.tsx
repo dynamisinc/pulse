@@ -26,6 +26,7 @@ import {
   type UseContentItemOptions,
 } from '@/features/channels'
 import { useChannelTitle } from '@/features/channels/routing'
+import { ReleaseOwnerTools } from '../composer/revise/ReleaseOwnerTools'
 import { isReleaseParticipantPayload } from '../contract'
 import { letterheadAddressOf, skinnedOutletFor } from '../shared/outlets'
 import { PressFrame } from '../shared/PressFrame'
@@ -107,6 +108,7 @@ function Published({ item, outlets }: {
           document={payload?.document ?? null}
           pairedPostId={item.pairedPostId}
         />
+        <ReleaseOwnerTools item={item} />
       </main>
     </PressFrame>
   )

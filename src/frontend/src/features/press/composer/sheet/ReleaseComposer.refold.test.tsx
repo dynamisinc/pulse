@@ -28,6 +28,11 @@ vi.mock('@/core/auth/tokenStore', async importOriginal => ({
   getPageSessionMarker: () => markers.page,
   isPageIdentityCurrent: () => markers.session === markers.page,
 }))
+// The write gate (`useCanWrite`) reads the session.
+vi.mock('@/core/auth/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/core/auth/session')>(),
+  useSession: () => ({ isReadOnly: false }),
+}))
 vi.mock('@/core/exerciseContext', () => ({
   useExerciseContext: () => ({ exerciseId: 'ex-1', timeZone: 'America/New_York' }),
 }))

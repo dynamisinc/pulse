@@ -5,16 +5,19 @@
  * `useExploreFeed` stubbed so each is deterministic:
  *  - loading shows "Searching…" and announces nothing;
  *  - when the feed read fails but the cast loads (or the reverse), THAT section says
- *    so in text and the other still works (L2);
+ *    so in text and the other still works (L2) (the server search failed as well: with its
+ *    answer there would be posts to show);
  *  - past the 8-person / 50-post caps a single "Show all N" / "Show fewer" button
  *    reveals the rest and keeps focus (L3);
  *  - the unsearchable query shows nothing.
  */
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Persona } from '@/features/personas'
 import type { PostView } from '../components/post/types'
+import { api } from '@/core/services/api'
 import { renderExplore, resetExplore } from './exploreTestUtils'
 import { SearchBox } from './SearchBox'
 import type { UseExploreFeedResult } from './useExploreFeed'
@@ -75,8 +78,16 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetExplore()
 })
+
+/** Fails the server's half of the search too. */
+function failServerSearch() {
+  const real = api.get.bind(api)
+  vi.spyOn(api, 'get').mockImplementation(((url: string, config?: AxiosRequestConfig) =>
+    url === '/feed' ? Promise.reject(new Error('boom')) : real(url, config)) as typeof api.get)
+}
 
 async function search(query: string) {
   const user = userEvent.setup()
@@ -105,6 +116,7 @@ describe('SearchBox — loading and failure, per section', () => {
 
   it('shows "Posts aren’t available right now." in the Posts section while People still work', async () => {
     feedState.current = ready({ failed: true, views: [] })
+    failServerSearch()
     await search('match person 1')
 
     const people = await screen.findByTestId('search-people')
@@ -128,6 +140,7 @@ describe('SearchBox — loading and failure, per section', () => {
 
   it('says so once when both reads failed', async () => {
     feedState.current = ready({ failed: true, peopleFailed: true, views: [], personas: [] })
+    failServerSearch()
     await search('anything')
 
     expect(await screen.findByText('Search isn’t available right now.')).toBeInTheDocument()
@@ -144,6 +157,7 @@ describe('SearchBox — loading and failure, per section', () => {
 
   it('announces the failed section along with the working one', async () => {
     feedState.current = ready({ failed: true, views: [] })
+    failServerSearch()
     await search('match person 1')
 
     await waitFor(

@@ -3,6 +3,7 @@ namespace Pulse.WebApi.Features.EngineRuntime.Clock;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.Core.Features.Storylines.Services;
+using Pulse.WebApi.Features.ExerciseConfiguration.Lifecycle;
 
 /// <summary>
 /// Composition-root extension for the native scenario clock (story 03). The orchestrator wires the single
@@ -26,6 +27,9 @@ public static class ExerciseClockServiceCollectionExtensions
     /// <see cref="NullExerciseClockChangeSink"/> via <c>TryAddSingleton</c>; story 18's
     /// <c>AddExerciseRuntimePersistence()</c> replaces it (in either wiring order) with the queue that writes the
     /// anchor through to <c>ExerciseRuntimeStates</c>.
+    /// <see cref="StartClockOnLiveObserver"/> joins the lifecycle's transition observers, so going live runs the clock
+    /// (engine-runtime/09). <c>Program.cs</c> calls this before <c>AddPauseParticipantOverlay()</c>, so the clock starts
+    /// ahead of the overlay push, which can take seconds.
     /// A <see cref="TimeProvider"/> is registered (<see cref="TimeProvider.System"/>) only if the host has not
     /// already supplied one, so the monotonic time source is swappable for tests.
     /// </summary>
@@ -39,6 +43,8 @@ public static class ExerciseClockServiceCollectionExtensions
         services.TryAddSingleton<IExerciseClockChangeSink, NullExerciseClockChangeSink>();
         services.TryAddSingleton<IExerciseClock, ExerciseClockService>();
         services.TryAddScoped<IScenarioClock, ScenarioClockAdapter>();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IExerciseLifecycleTransitionObserver, StartClockOnLiveObserver>());
 
         return services;
     }

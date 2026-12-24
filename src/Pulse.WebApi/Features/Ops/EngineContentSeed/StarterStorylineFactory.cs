@@ -88,7 +88,7 @@ public static class StarterStorylineFactory
     /// Builds one seeded starter storyline for <paramref name="exerciseId"/> from the given persona
     /// <paramref name="personaHandles"/>. The storyline is created via <see cref="Storyline.Create"/> with the
     /// canned Fairhaven constants and a citizens-first <c>ParticipatingPersonas</c> order, then armed with
-    /// <see cref="Storyline.Seed"/> at scenario minute 0 — so it is immediately eligible for observe/measure on
+    /// <see cref="Storyline.Seed"/> at <paramref name="scenarioMinute"/> — so it is immediately eligible for observe/measure on
     /// the very next loop tick after registration, with no further setup.
     /// </summary>
     /// <param name="exerciseId">The exercise the storyline is scoped to (COR-001); must not be empty.</param>
@@ -97,11 +97,16 @@ public static class StarterStorylineFactory
     /// strings (no compile-time dependency on story 01's types); reordered citizens-first here.
     /// </param>
     /// <param name="options">Optional tuning (the <c>responseWindowMinutes</c> override); defaults applied when null.</param>
-    /// <returns>A <see cref="Storyline"/> in <see cref="StorylinePhase.Seeded"/> at scenario minute 0.</returns>
+    /// <param name="scenarioMinute">
+    /// The exercise clock's minute now: 0 on a cold clock. Start can have been running the clock for an hour before the
+    /// engine is seeded (engine-runtime/09), and that hour is not silence on this storyline.
+    /// </param>
+    /// <returns>A <see cref="Storyline"/> in <see cref="StorylinePhase.Seeded"/> at <paramref name="scenarioMinute"/>.</returns>
     public static Storyline Build(
         Guid exerciseId,
         IReadOnlyList<string> personaHandles,
-        StarterStorylineOptions? options = null)
+        StarterStorylineOptions? options = null,
+        int scenarioMinute = 0)
     {
         ArgumentNullException.ThrowIfNull(personaHandles);
         if (exerciseId == Guid.Empty)
@@ -125,8 +130,8 @@ public static class StarterStorylineFactory
             participatingPersonas: ordered,
             hashtags: [PrimaryHashtag]);
 
-        // Dormant → Seeded, tick baseline anchored at scenario minute 0 (AC3).
-        storyline.Seed(0);
+        // Dormant → Seeded, tick baseline anchored at the clock's current minute (AC3), so silence counts from here.
+        storyline.Seed(scenarioMinute);
         return storyline;
     }
 

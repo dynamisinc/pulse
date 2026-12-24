@@ -25,6 +25,7 @@ import {
 import { useChannelTitle } from '@/features/channels/routing'
 import { createScenarioTimeFormatter } from '@/features/channels/primitives/dateline/datelineFormats'
 import { useExerciseContext } from '@/core/exerciseContext'
+import { useCanWrite } from '@/features/participant-shell/writeGate'
 import type { ReleaseAuthorDto, ReleaseOrgDto } from '../contract'
 import { ScheduledChip } from '../composer/sheet/ScheduledChip'
 import { composePath } from '../pages/composePath'
@@ -112,6 +113,7 @@ function Preview({ release, org, outlets }: {
 }) {
   useChannelTitle(release.headline)
   const { timeZone } = useExerciseContext()
+  const canWrite = useCanWrite()
   const at = release.scheduledScenarioTime ?? ''
   const formatted = createScenarioTimeFormatter(at, timeZone, () => '')
   const until = `${formatted.shortDate()}, ${formatted.time()}`
@@ -122,9 +124,13 @@ function Preview({ release, org, outlets }: {
         <div className={styles.banner} data-testid="scheduled-banner">
           <ScheduledChip scheduledScenarioTime={at} />
           <p>Only people who release for {org.name} can see this until then.</p>
-          <Link className={styles.action} to={composePath(release.id)}>
-            Open the release sheet
-          </Link>
+          {canWrite
+            ? (
+              <Link className={styles.action} to={composePath(release.id)}>
+                Open the release sheet
+              </Link>
+            )
+            : null}
         </div>
         <ReleasePaper
           orgName={org.name}

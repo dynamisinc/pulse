@@ -27,7 +27,6 @@ import { resetTelemetryBuffer } from '@/core/telemetry'
 import { api } from '@/core/services/api'
 import type { Persona, UsePersonasResult } from '@/features/personas'
 import { ShellContextProvider } from '@/features/participant-shell/mountContract'
-import type { UseFeedResult } from '../hooks/useFeed'
 import { SocialDirectoryProvider } from '../layout/SocialDirectoryProvider'
 import { Profile } from './Profile'
 
@@ -56,12 +55,6 @@ const usePersonasMock = vi.fn<() => UsePersonasResult>(() => ({
   error: undefined,
 }))
 
-const useFeedMock = vi.fn<() => UseFeedResult>(() => ({
-  posts: [],
-  loading: false,
-  error: undefined,
-}))
-
 vi.mock('@/features/personas', async importOriginal => {
   const actual = await importOriginal<typeof import('@/features/personas')>()
   return {
@@ -69,11 +62,6 @@ vi.mock('@/features/personas', async importOriginal => {
     usePersonas: () => usePersonasMock(),
   }
 })
-
-vi.mock('../hooks/useFeed', () => ({
-  useFeed: () => useFeedMock(),
-  useFeedWithCast: () => useFeedMock(),
-}))
 
 function renderProfile() {
   return render(

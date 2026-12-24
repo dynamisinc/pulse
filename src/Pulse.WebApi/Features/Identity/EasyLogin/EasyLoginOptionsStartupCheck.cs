@@ -8,6 +8,8 @@ using Microsoft.Extensions.Options;
 /// <summary>
 /// Logs, once at host startup, every <c>Authentication:EasyLogin</c> key whose configured value was refused and
 /// replaced by its default (review W-2: configuration must not take the API down, but a typo must not go unnoticed).
+/// It does the same for a bad entry in <see cref="JoinUrlBuilder.ExerciseSitesKey"/> (#938), which would otherwise show up
+/// only as missing links, or as links to the shared site.
 /// It also materialises <c>IOptions&lt;EasyLoginOptions&gt;</c>, so the clamped values exist before the first request.
 /// Registered by <see cref="EasyLoginFoundationExtensions.AddEasyLoginFoundation"/>.
 /// </summary>
@@ -49,6 +51,12 @@ public sealed partial class EasyLoginOptionsStartupCheck : IHostedService
             LogValueRefused(key);
         }
 
+        _ = JoinUrlBuilder.ParseExerciseSites(_configuration[JoinUrlBuilder.ExerciseSitesKey], out var rejectedSites);
+        if (rejectedSites > 0)
+        {
+            LogExerciseSitesRefused(JoinUrlBuilder.ExerciseSitesKey, rejectedSites);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -60,4 +68,10 @@ public sealed partial class EasyLoginOptionsStartupCheck : IHostedService
         Level = LogLevel.Warning,
         Message = "Configuration key '{Key}' has a value that is not a whole number in its allowed range; the easy-login default is used instead.")]
     private partial void LogValueRefused(string key);
+
+    [LoggerMessage(
+        EventId = 2,
+        Level = LogLevel.Warning,
+        Message = "Configuration key '{Key}' has {Count} entries that are not usable '<exercise id>=<https site address>' pairs. An exercise listed with a bad address has no participant links; an entry with a bad exercise id is ignored.")]
+    private partial void LogExerciseSitesRefused(string key, int count);
 }
