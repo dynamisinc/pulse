@@ -265,7 +265,7 @@ describe('non-interactive, read-only, silent', () => {
     const sheet = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n')
     expect(sheet).toContain('html, body { overflow: hidden; }')
     expect(sheet).toMatch(
-      /pulse-alert-bar"\] span[^{]*\{ font-size: max\(28px, 1\.4584vw\) !important/,
+      /pulse-alert-bar"\] span[^{]*\{\s*font-size: var\(--kiosk-alert-type, 1\.4584vw\) !important/,
     )
   })
 

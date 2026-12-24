@@ -5,19 +5,22 @@
  * rendered as a `<style>` so they leave with it:
  *   - no page scroll;
  *   - the shell's alert bar at display size (its inline sizes are 11-13px, hence `!important`)
- *     and without the pointer; "Details" is a pure control, so it is not drawn. The bar publishes
- *     its own height, so the frame moves down with it.
+ *     (scaled with the viewport and fitted by `useAlertBarFit`) and without the pointer;
+ *     "Details" is a pure control, so it is not drawn. The bar publishes its own height, so the
+ *     frame moves down with it.
  * Severity styling, chip icon and label, and the live region stay the shell's (PRT-010).
  *
  * World: participant (display).
  */
-import { KIOSK_TYPE } from './kioskTokens'
+import { ALERT_BAR_TYPE_VAR, alertBarType } from './alertBarFit'
 import { KIOSK_ALERT_BAR_SELECTOR as BAR } from './useNonInteractive'
 
 export const SHELL_KIOSK_STYLES = `
 html, body { overflow: hidden; }
 ${BAR}, ${BAR} * { cursor: none !important; pointer-events: none !important; }
-${BAR} span, ${BAR} button { font-size: ${KIOSK_TYPE.base} !important; }
+${BAR} span, ${BAR} button {
+  font-size: var(${ALERT_BAR_TYPE_VAR}, ${alertBarType(0)}) !important;
+}
 ${BAR} [data-testid="pulse-alert-bar-details"] { display: none !important; }
 `
 

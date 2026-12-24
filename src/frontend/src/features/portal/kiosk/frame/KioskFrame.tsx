@@ -7,7 +7,8 @@
  * sign-out row; the alert bar stays; the SHELL draws the EXERCISE chip (so the frame draws none).
  * The frame adds a large scenario-time dateline, a clipped non-interactive box for `children`,
  * the keep-alive / wake lock an unattended screen needs, and the signed-out notice, which
- * replaces everything (dateline, alert bar and overlays too: nothing on screen may go stale).
+ * replaces the dateline, the content, the alert bar and the pause / EndEx overlays (nothing on
+ * screen may go stale). A break-fiction message is the exception: it may be live, so it stays.
  * No writes and no telemetry.
  *
  * World: participant (display). CSS Module over the frame's own tokens; no COBRA, no MUI.
@@ -19,6 +20,7 @@ import {
   useShellContext,
 } from '@/features/participant-shell/mountContract'
 import { KioskExpired } from './KioskExpired'
+import { useAlertBarFit } from './useAlertBarFit'
 import { KIOSK_CSS_VARS } from './kioskTokens'
 import { SHELL_KIOSK_OVER_STYLES, SHELL_KIOSK_STYLES } from './shellKioskStyles'
 import type { KioskFrameProps } from './types'
@@ -42,6 +44,7 @@ export function KioskFrame({ children }: KioskFrameProps) {
   useKioskDataRefresh(!over)
   useWakeLock()
   useNonInteractive(frameRef)
+  useAlertBarFit(frameRef)
 
   return (
     <div
