@@ -1,6 +1,6 @@
 # Story: Kiosk-lite — display mode on `/portal?display=1` and the kiosk frame
 
-**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21); **re-scoped 10/29 (Q-35: kiosk-lite only)**  ·  **Status:** Not Started
+**Feature:** Exercise portal  ·  **Epic:** E3  ·  **Phase:** 3 — December release (Tom, 10/21); **re-scoped 10/29 (Q-35: kiosk-lite only)**  ·  **Status:** In Review
 **Requirements:** PRT-040 (kiosk-lite subset), PRT-041, COR-053, NFR-001, NFR-008, XC-001  ·  **Design decisions:** D2 brief ("the newsroom wall display"), D7-008 (kiosk variant), Q-35 (Tom, 10/29)  ·  **Issue:** #782
 **Stack:** frontend  ·  **World:** participant (display)  ·  **Wave:** 4 (E3-local; combined **CW5**, after PP-2)  ·  **Effort:** M (was L)
 
@@ -19,12 +19,25 @@ and "refresh until EndEx" (a screen left past the refresh window needs the code 
 
 ## Acceptance Criteria
 - [ ] **Entry without a new credential.** Given a session from the existing shared view-only login (`isReadOnly`), when it opens `/portal?display=1`, then a `KioskGate` (an element the orchestrator wires at the `/portal` route above `PortalChannel`) mounts the shell in `variant: 'kiosk'` around `KioskFrame` containing the portal; without `display=1` the gate is a no-op; and `display=1` is **honored only for read-only sessions** — a participant or staff session carrying the parameter renders the normal portal with normal chrome. No new endpoint, credential, anonymous route, `PreAuthAllowlist` entry or identity/telemetry-authority change is introduced (a diff-scope test asserts nothing under `Features/Identity/**` or `Telemetry/**` changed).
-- [ ] **Kiosk variant (PP-2 consumed).** Given the frame, then the shell (PP-2) renders it: compliance chrome and channel nav are **removed**, the **alert bar persists** (PRT-010), the content fills the viewport, there is no scroll, no pointer cursor, and no focusable control; `affordancesAvailable('kiosk')` stays false; the shell overlays (pause, EndEx, break-fiction) still render over the screen.
-- [ ] **Watermark forced (NFR-008, PP-2 clause, Q-33).** Given chrome is stripped, then `isWatermarkRequired` is true for `kiosk` (the helper clause ships with PP-2; this story adds the test over the frame) and a permanent EXERCISE chip is drawn in the bottom-right of the frame on every render (text, AA contrast); a test fails if chrome and the chip are ever both off.
+- [x] **Kiosk variant (PP-2 consumed).** Given the frame, then the shell (PP-2) renders it: compliance chrome and channel nav are **removed**, the **alert bar persists** (PRT-010), the content fills the viewport, there is no scroll, no pointer cursor, and no focusable control; `affordancesAvailable('kiosk')` stays false; the shell overlays (pause, EndEx, break-fiction) still render over the screen.
+- [x] **Watermark forced (NFR-008, PP-2 clause, Q-33).** Given chrome is stripped, then `isWatermarkRequired` is true for `kiosk` (the helper clause ships with PP-2; this story adds the test over the frame) and a permanent EXERCISE chip is drawn in the bottom-right of the frame on every render (text, AA contrast); a test fails if chrome and the chip are ever both off.
 - [ ] **Legible from the back of the room.** Given 1920×1080, then base type is ≥ 28 CSS px and headlines ≥ 56 px, text/background contrast is ≥ 7:1 in the frame's own tokens, and the layout holds at 1280×720 and 3840×2160 without clipping (a viewport matrix test).
 - [ ] **Unattended.** Given the screen is left on, then the session refreshes silently before expiry, a dropped connection retries with backoff while **keeping the last content on screen** (no error chrome on the TV), a `navigator.wakeLock` is requested best-effort, and when the refresh window ends the screen shows a neutral, fiction-safe "This screen needs to be signed in again" with a link to the standard sign-in (view-only code) — never a stack trace, never a request loop.
-- [ ] **Read-only and attribution (PRT-041).** Given the frame, then it performs no writes and emits no client telemetry; any attempt to call a mutating route is a `403` from the existing write filter; the session counts as the existing view-only `login` event (ephemeral identity, no person).
-- [ ] **Scenario time.** Given the frame's dateline, then it is the large scenario-time dateline through `ScenarioDateline`, never wall clock (COR-053).
+- [x] **Read-only and attribution (PRT-041).** Given the frame, then it performs no writes and emits no client telemetry; any attempt to call a mutating route is a `403` from the existing write filter; the session counts as the existing view-only `login` event (ephemeral identity, no person).
+- [x] **Scenario time.** Given the frame's dateline, then it is the large scenario-time dateline through `ScenarioDateline`, never wall clock (COR-053).
+
+## As built (2026-12-23)
+Code in `features/portal/kiosk/frame/` (see its README); `PortalChannel` wires `KioskGate` at `/portal`. Tests: `kioskMode.test.tsx`, `unattended.test.tsx`, `frame.static.test.ts`.
+- **Gate.** `display=1` and read-only, exercise scope, participant world and role, no person, no persona. `isReadOnly` alone would admit the staff preview.
+- **Shelf.** `/portal/resources...?display=1` under that session redirects to `/portal?display=1`; the alerts entry is also omitted (a navigation control).
+- **AC1, unticked.** The diff-scope clause is verified by review: the diff touches no backend file. There is no branch-comparison test (it would fail every later identity change); a static test asserts the frame makes no write and names no display endpoint.
+- **AC4, unticked.** "Without clipping" is verified at integration (browser check): jsdom does no layout.
+- **AC5, unticked (PO decision).** The refresh happens transparently on the first 401 after access expiry, within a minute, not before expiry. Refreshing ahead of expiry needs `core/services/api.ts`. A `SessionExpiredError` (a client clock ahead of the server) is rechecked in 5 s, not treated as the end.
+- **Realtime.** A good heartbeat, or the network returning, restarts the shared connection if SignalR has given up.
+- **Signed out.** The notice replaces the dateline and content; the alert bar and shell overlays are hidden (neither can update, so neither can be live). The shell's EXERCISE chip remains.
+- **Unattended extras.** A 403 ends the display only twice in a row, a beat apart; a heartbeat is abandoned after 20 s (`resolveSession` gained an optional `timeoutMs`); active queries are re-read every 5 minutes.
+- **Alert bar.** "Details" hidden and type raised to the kiosk base size, from the frame. One additive shell change: in kiosk the emergency band lists the other active alerts instead of "+N more" (`AlertBar` `expandStack`, PRT-010).
+- **Not verified here.** The viewport matrix checks type sizes and no-scroll rules, not rendered clipping. The interim content (the normal page) is clipped to one screen and keeps its own type sizes; story 19's board must use the frame's `--kiosk-*` tokens and fit its box.
 
 ## Out of Scope
 The slide/portal board content (19); **Deferred (post-December, Q-35): the per-display credential and `/display/:token` route (05), display state and remote control (08), the console display control (20), `PortalDisplay`, PP-1, the `/display/*` hosting headers, per-display revoke and telemetry**; fullscreen API control (needs a user gesture; the operator presses F11), audio.
