@@ -47,13 +47,20 @@ export function createTagMemory() {
   }
 }
 
+export interface RemovedOnlyHashtags {
+  /** The tags that have gone. */
+  readonly tags: ReadonlySet<string>
+  /** As `useUnlistedPostIds`: takedowns cannot currently be asked about (no stream). */
+  readonly stale: boolean
+}
+
 /**
  * Normalized tags (no `#`), as `TrendingTopic.tag`. `getShownTags` names the tags on
  * screen and must be stable.
  */
 export function useRemovedOnlyHashtags(
   getShownTags: () => readonly string[],
-): ReadonlySet<string> {
+): RemovedOnlyHashtags {
   const { exerciseId } = useExerciseContext()
   const { posts } = useExploreBaseline()
   const removed = useRemovedPostIds()
@@ -62,14 +69,14 @@ export function useRemovedOnlyHashtags(
     return createTagMemory()
   }, [exerciseId])
   const getIds = useCallback(() => memory.ids(), [memory])
-  const unlisted = useUnlistedPostIds(getIds)
+  const { ids: unlisted, stale } = useUnlistedPostIds(getIds)
 
   useEffect(() => {
     memory.update(posts, getShownTags())
   }, [memory, posts, getShownTags])
 
   // `memory` holds what earlier batches carried; the current one is read directly.
-  return useMemo(() => {
+  const tags = useMemo(() => {
     const isGone = (id: string) => removed.has(id) || unlisted.has(id)
     const carried = new Set<string>()
     for (const post of posts) {
@@ -85,4 +92,5 @@ export function useRemovedOnlyHashtags(
     }
     return gone
   }, [posts, removed, unlisted, memory])
+  return useMemo(() => ({ tags, stale }), [tags, stale])
 }
