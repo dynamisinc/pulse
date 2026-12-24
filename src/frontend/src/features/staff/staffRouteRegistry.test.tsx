@@ -32,7 +32,7 @@ vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
  * switching Portal on or off (`core/config/offeredFeatures`) needs no test change. A new
  * Portal-gated entry is added here; its own suite covers it.
  */
-const PORTAL_GATED_IDS: readonly string[] = ['top-stories-board']
+const PORTAL_GATED_IDS: readonly string[] = ['portal-setup', 'top-stories-board']
 
 // The tables below never depend on today's switch values (#936): Press starts hidden here, and
 // its own tests offer it.

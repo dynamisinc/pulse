@@ -18,6 +18,10 @@ cross-cutting XC-001/002 and NFR-004 stored-XSS surface).
 selection). COR-005's conduct-time behavior is amended by D5-012(g) (static identity badge during
 conduct) — see `docs/features/console-shell/03-static-identity-badge.md`.
 
+Hosting for per-exercise addresses (#322, #938): decision note
+[`EXERCISE-ADDRESS-HOSTING-OPTIONS.md`](EXERCISE-ADDRESS-HOSTING-OPTIONS.md) and
+[`SECOND-EXERCISE-ADDRESS-RUNBOOK.md`](SECOND-EXERCISE-ADDRESS-RUNBOOK.md).
+
 ## Stories
 | # | Story | Requirement(s) | Status | Issue |
 |---|-------|----------------|--------|-------|

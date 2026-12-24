@@ -92,7 +92,10 @@ _Screenshots to follow (Android banner and iOS sheet via mock overrides)._
   way around (see *On a phone or tablet* below for where they are). A number on **Notifications**
   shows how many you have not read yet.
 - **Read an account's earlier posts.** A profile lists the account's posts newest first. Older posts show a full date
-  instead of "2d ago". Select **Load older posts** under the list to go further back.
+  instead of "2d ago". Select **Load older posts** under the list to go further back. It works on every tab.
+- **Go further back anywhere.** **Home**, **Following** and hashtag pages start with the newest posts and have the same
+  **Load older posts** button at the bottom. A search looks through every post, not only the ones on your screen; when
+  there are more matches, select **Load older results**.
 
 ![A post opened as a conversation, with replies below it.](img/participant-thread.png)
 

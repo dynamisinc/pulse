@@ -65,6 +65,26 @@ export const PORTAL_TELEMETRY_SHAPES = [
   },
 ] as const satisfies readonly PortalTelemetryShape[]
 
+/**
+ * The NON-MODULE portal links `portal_module_click` also reports: an alternative
+ * to its `portal_module` target, for a link that belongs to no module (story 14).
+ * Additive: the module target above is unchanged. No payload.
+ */
+export const PORTAL_LINK_CLICK_TARGETS = [
+  {
+    eventType: 'portal_module_click', entityType: 'portal_link', entityIds: ['alerts'],
+    payloadKeys: [],
+  },
+] as const satisfies readonly {
+  readonly eventType: KnownTelemetryEventType
+  readonly entityType: 'portal_link'
+  readonly entityIds: readonly string[]
+  readonly payloadKeys: readonly string[]
+}[]
+
+/** The `target.entityId` of a tracked non-module portal link. */
+export type PortalLinkId = (typeof PORTAL_LINK_CLICK_TARGETS)[number]['entityIds'][number]
+
 export type PortalTelemetryEventType = (typeof PORTAL_TELEMETRY_SHAPES)[number]['eventType']
 
 /** The payload a portal CLIENT event carries (undefined = no payload). */

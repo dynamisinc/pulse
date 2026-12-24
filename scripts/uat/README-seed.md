@@ -39,7 +39,7 @@ pwsh scripts/uat/Test-DemoReady.ps1 -Json                                       
 **What it runs, stopping at the first failure and naming the step:**
 
 1. `POST /api/steering/runtime-state/reset` (story 18, DF-28): pause tier running, scenario clock unstarted, overlay
-   none. Until story 18 is deployed the route answers 404 and the script falls back to `Reset-DemoState.ps1 -Restart`,
+   none. The engine loop starts the clock again within seconds, from the time of the reset (#654). Until story 18 is deployed the route answers 404 and the script falls back to `Reset-DemoState.ps1 -Restart`,
    then polls `/health` and the pause tier until the new process answers (it marks the old process first, so
    "running" can only come from the new one) instead of waiting a fixed 8 minutes.
    Then white noise goes off (`PUT /api/staff/noise`, checked) and the script waits until no noise post has landed
@@ -327,8 +327,8 @@ compare that allowlist with the story files. News has its own routes, and its ow
 
 **Scenario time and the order on the page.** The server stamps a publish with the scenario clock's time when
 the clock is running. With the clock stopped it uses the exercise's stored scenario time, **the same instant for
-every article** (wall-clock time only when the exercise has none). A demo reset leaves the clock stopped, and
-the client cannot backdate an article. So:
+every article** (wall-clock time only when the exercise has none). After a demo reset the clock is running again by
+the news step, because step 2 sets up the engine. The client cannot backdate an article. So:
 
 - **The lead is fixed.** An outlet's page leads with its newest **featured** story, or with its newest story
   when none is featured (`news/home/homeModel.ts`). The pack features exactly one article per outlet (`n01`,
@@ -338,8 +338,8 @@ the client cannot backdate an article. So:
   all carry one time and the server breaks the tie by item id: the order is stable from one read to the next,
   but arbitrary, and different after each seed. The seed says so when it happens (`[INFO] ... tie-break`).
 - **For a natural newest-first order** (pack order, the last article newest), seed while the scenario clock is
-  running (the exercise started and not frozen): then run `Seed-DemoNews.ps1` by hand, after a
-  `Clear-DemoContent.ps1` if news is already there. The reset itself seeds with the clock stopped.
+  running. `Invoke-DemoReset.ps1` does. If you seed by hand, check that the exercise is started and not frozen, and run
+  `Clear-DemoContent.ps1` first if news is already there.
 - Every seeded article reads as published at seed time, while the opening feed reaches back six hours. Seed
   news on the morning of the session.
 - Someone who features another story in an outlet changes its lead (the newest featured one leads). The

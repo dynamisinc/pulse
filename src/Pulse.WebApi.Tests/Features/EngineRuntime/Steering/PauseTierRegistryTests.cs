@@ -84,6 +84,8 @@ public sealed class PauseTierRegistryTests
             .Returns((Guid id) => started.Contains(id) && !frozen.Contains(id));
         clock.Setup(c => c.Start(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeZoneInfo>()))
             .Callback((Guid id, DateTimeOffset _, TimeZoneInfo _) => started.Add(id));
+        clock.Setup(c => c.StartIfUnstarted(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeZoneInfo>()))
+            .Returns((Guid id, DateTimeOffset _, TimeZoneInfo _) => started.Add(id));
         clock.Setup(c => c.Freeze(It.IsAny<Guid>())).Callback((Guid id) =>
         {
             if (!started.Contains(id))
@@ -368,6 +370,8 @@ public sealed class PauseTierRegistryTests
         clock.Verify(c => c.Unfreeze(It.IsAny<Guid>()), Times.Never);
         clock.Verify(c => c.Start(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeZoneInfo>()), Times.Never,
             "only a Freeze ever needs to start a cold clock");
+        clock.Verify(
+            c => c.StartIfUnstarted(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<TimeZoneInfo>()), Times.Never);
     }
 
     // ---- the overlay-publisher seam (story 08) --------------------------------------------------

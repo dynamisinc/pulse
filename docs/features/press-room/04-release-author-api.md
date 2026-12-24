@@ -241,3 +241,35 @@ only for ids already attached; they keep their stored alt. A blank alt on an att
 - **Story 15:** the list goes through `ListOrgsAsync`, which needs a live newsroom, while get/put/delete go through
   `CanReleaseAsync`, which checks the grant only. They differ when a newsroom is disabled or not yet provisioned (for example
   while the world is paused): the release is reachable by id but absent from the list.
+
+**Defect fold D-15-1 (12/23, found by story 15's conformance suite).** A citizen could not download a published release's
+PDF: the document lived only in `payload.document { mediaId }`, so the permalink's `media[]` had no entry and no signed URL
+(story 09's `AttachmentBlock` showed "PDF not available").
+
+**Tom's sign-off (Option A): "funnel derives the release attachment row from `payload.document`, all writers, 2026-12-23".**
+The F04 funnel now derives the release's one `attachment` media row from the validated `payload.document` on every create,
+edit and revise, for every writer: this service, story 13's console editor, injects and the engine (story 05's sign-off note
+records the funnel rules). This service writes the PDF only as `payload.document` again; its first, service-side row sync
+was removed so there is one writer of the row. The participant projector signs the row like an image, and only a published
+release is on the participant path (a retraction is a tombstone with no media). No wire-contract or migration change: the
+release kind already allowed `document` media and `ContentMediaDto` already carries `kind: 'document'` / `role: 'attachment'`.
+The author view's `media[]` carries the document too (the composer reads only `kind: 'image'`), which covers org-mates
+downloading each other's attachment.
+- **The staff gap is closed.** A console- or inject-written release with a PDF downloads for a citizen like a PIO's.
+- **No backfill and no data migration (Tom).** A release written before the fix heals on its next save. Until then it has
+  no download; a release already scheduled publishes through the runner without a save, so it also has none until edited.
+- **Participant rule.** A PIO's PDF is a row only if it is their own upload or already a row; an org-mate saving a release
+  written before the fix (the PDF another PIO uploaded, payload-only) keeps it payload-only until its uploader saves.
+- **Images with a PDF (Gate 1 W-2).** The row takes one of the funnel's `MaxMediaPerItem` (20) slots, so a release with a PDF
+  carries at most 19 images; past that the funnel's 400 names the limit (`ContentPublishService.PayloadDocumentMediaLimitMessage`).
+  The create checks it up front, before its draft is written. A release written before the fix with 20 images and a payload
+  PDF keeps the PDF payload-only on its next save rather than refusing it.
+- **Signed URLs outlive a retraction or detach (DP-11).** A signed URL minted while the release was published stays valid
+  until it expires (up to about 13 hours) after a retraction, a detach or a revise that swaps the PDF, exactly as for
+  images: the read paths stop minting new ones at once, but a URL already handed out cannot be revoked per request.
+- Tests: `ReleaseAttachmentRowTests` (in-memory: create, autosave swap/detach, org-mate keep, older releases, revise, org-mate
+  revise, retract, cross-exercise, staff-scheduled via the runner, engine-written, the slot cap) and
+  `ReleaseAttachmentEndpointsSqlTests` (real `Program`, SQL): `ACitizenReadingThePublishedRelease_GetsASignedAttachmentUrl_ThatDownloadsAsAnAttachment`,
+  `AConsoleWrittenRelease_WithAPdf_Published_DownloadsForACitizen`, `ADraftOrScheduledRelease_ExposesNothing_ToACitizen_OrAnotherOrgsPio`,
+  `AnotherExercise_AndAnotherOrganization_GetTheBare404_ForThePublishedRelease`, `RevisingThenDetachingThePdf_IsWhatACitizenGets`,
+  `ARetractedRelease_IsATombstone_WithNoDownload`; the funnel's own rules are `PayloadDocumentDerivationTests`.

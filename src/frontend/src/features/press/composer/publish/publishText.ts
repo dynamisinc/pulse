@@ -31,6 +31,8 @@ export const CHANGED_PROBLEM =
   'This release changed since you reviewed it. Nothing was sent. Check it, then try again.'
 export const UNCONFIRMED_PROBLEM =
   'The wire did not answer, so this may or may not have gone out. Check the release before you try again.'
+/** Story 06's participant 409 on a publish of a release that is already waiting. */
+export const PENDING_PROBLEM = 'Not published: this release is waiting for approval.'
 export const UPLOADING_REASON = 'An attachment is still uploading. Wait for it to finish.'
 export const UNCONFIRMED_POST = 'Social post: not confirmed. Check Social.'
 export const UNCONFIRMED_SCHEDULED_POST
@@ -40,7 +42,11 @@ export const NOT_SENT_PROBLEM = 'The wire did not answer. Nothing was sent. Try 
 
 export const NO_SOCIAL_ACCOUNT_WARNING =
   'There is no social account to post from, so the social post will be skipped.'
-export const DECIDED_ON_APPROVAL_NOTE = 'Timing and the social post are decided on approval.'
+/** Story 06 keeps what was asked on the request and applies it on approval. */
+export const KEPT_FOR_APPROVAL_NOTE =
+  'Your timing and social post choices are kept and applied if it is approved.'
+export const CHANGE_NEEDS_APPROVAL_NOTE =
+  'The approval covers the release as submitted: a later change needs a new approval.'
 
 /**
  * A refusal while an earlier request's outcome is unknown: "nothing was sent" is only true of
@@ -85,7 +91,7 @@ export function refusalText(
     case 404:
       return 'Your account cannot release this right now. Nothing was sent.'
     case 409:
-      return CHANGED_PROBLEM
+      return detail?.includes(PENDING_PROBLEM) ? PENDING_PROBLEM : CHANGED_PROBLEM
     case 423:
     case 503:
       return 'Releasing is paused right now. Nothing was sent. Try again shortly.'

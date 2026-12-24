@@ -25,6 +25,10 @@ describe('publish.module.css', () => {
     expect(desktop).toMatch(/\.toggle\s*\{[^}]*display:\s*none/)
   })
 
+  it('restates the social post and the note with their line breaks', () => {
+    expect(base).toMatch(/\.restateRow dd\s*\{[^}]*white-space:\s*pre-wrap/)
+  })
+
   it('keeps the confirm sheet between the banners and below an alert', () => {
     expect(base).toMatch(/\.scrim\s*\{[^}]*--pulse-chrome-top[^}]*--pulse-alert-height/)
     expect(base).not.toMatch(/z-index:\s*\d{3,}/)

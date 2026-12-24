@@ -70,7 +70,7 @@ public sealed class RosterLinkDtoFactory
             IssuedAt = issuedAt,
             LastUsedAt = lastUsedAt,
             UseCount = link.UseCount,
-            JoinUrl = token is null ? null : _joinUrlBuilder.Build(token),
+            JoinUrl = token is null ? null : _joinUrlBuilder.Build(link.ExerciseId, token),
             NeedsReissue = token is null ? true : null,
         };
     }

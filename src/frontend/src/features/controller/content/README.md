@@ -11,6 +11,7 @@ Kind-specific editors plug in; this folder owns everything around them.
 | `ContentAuthoringRoute.tsx` | Route component (`CONTENT_AUTHORING_ROUTE` in `routeMeta.ts`, `/staff/content`). The staff route registry mounts it (orchestrator-owned). `?preview={id}` opens a preview. |
 | `ContentAuthoringShell.tsx` | List + editor views, New group, read-only gating, outcome line. |
 | `ContentList.tsx`, `ContentStatusChip.tsx` | Filterable list; status as text + icon + colour. Polls for live sync. |
+| `ScheduleFailureNotice.tsx`, `scheduleFailure.ts` | "Didn't publish" on a draft whose scheduled publish failed, in the list row and the editor: when it was due and why, in plain words. The due time is read from the prefix of the server's `lastError`, because the server clears `scheduledScenarioTime`. |
 | `ContentEditorView.tsx`, `useDraftEditor.ts` | Editor wrapper: autosave, 409 conflict, validation, actions. |
 | `Publish/Schedule/Revise/RetractDialog.tsx` | One explicit confirmation each; retract of a published item is type-to-confirm. |
 | `ParticipantContentPreview.tsx` | PARTICIPANT-world render of `/preview` (no COBRA, no MUI); `ContentPreviewPane.tsx` is its staff frame. |

@@ -14,7 +14,7 @@ if (args.Contains("--help") || args.Contains("-h"))
           --demo-exercise-id <guid>    the demo exercise: the harness refuses to run against it (required)
           --staff-username <name>      controller login (secret: PULSE_STAFF_SECRET or a hidden prompt)
           --steps 20,40,100            users per step        --step-minutes 10
-          --joins-per-minute 25        at most 25            --out <dir>  (default loadtest-results)
+          --joins-per-minute 25        at most 100; above 25 only on UAT    --out <dir>  (default loadtest-results)
           --burst-posts-per-minute 120 --burst-minutes 2     --no-burst-item
           --engine-on                  AI engine running during the steps, drafts approved (needs a seeded engine)
           --dry-run                    preflight only (refusal checks, join file, sign-in); no load

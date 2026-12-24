@@ -13,7 +13,7 @@ using System.Collections.Concurrent;
 /// discrete offset. Registered as a singleton — it is the one clock the whole host reads.</para>
 ///
 /// <para><b>Survives a restart (demo-feedback story 18, DF-24/DF-25).</b> Every anchor change
-/// (<see cref="Start"/>, <see cref="Freeze"/>, <see cref="Unfreeze"/>, <see cref="Jump"/>) also records the matching
+/// (<see cref="Start"/>, <see cref="StartIfUnstarted"/>, <see cref="Freeze"/>, <see cref="Unfreeze"/>, <see cref="Jump"/>) also records the matching
 /// UTC wall instant beside the monotonic one and then tells the <see cref="IExerciseClockChangeSink"/>, which QUEUES
 /// a write of the anchor to the exercise's <c>ExerciseRuntimeStates</c> row (fire-and-observe). The readers stay
 /// synchronous and in-memory: <see cref="CurrentScenarioMinute"/> never waits on SQL. At startup the rehydrator
@@ -73,14 +73,23 @@ public sealed class ExerciseClockService : IExerciseClock, IExerciseClockPersist
         RequireExercise(exerciseId);
         ArgumentNullException.ThrowIfNull(timeZone);
 
-        _clocks[exerciseId] = new ExerciseClockState(
-            scenarioStart,
-            timeZone,
-            TimeSpan.Zero,
-            _timeProvider.GetTimestamp(),
-            _timeProvider.GetUtcNow(),
-            frozen: false);
+        _clocks[exerciseId] = NewlyStarted(scenarioStart, timeZone);
         NotifyChanged(exerciseId);
+    }
+
+    /// <inheritdoc />
+    public bool StartIfUnstarted(Guid exerciseId, DateTimeOffset scenarioStart, TimeZoneInfo timeZone)
+    {
+        RequireExercise(exerciseId);
+        ArgumentNullException.ThrowIfNull(timeZone);
+
+        if (!_clocks.TryAdd(exerciseId, NewlyStarted(scenarioStart, timeZone)))
+        {
+            return false;
+        }
+
+        NotifyChanged(exerciseId);
+        return true;
     }
 
     /// <inheritdoc />
@@ -191,6 +200,15 @@ public sealed class ExerciseClockService : IExerciseClock, IExerciseClockPersist
 #pragma warning restore CA1031
         }
     }
+
+    private ExerciseClockState NewlyStarted(DateTimeOffset scenarioStart, TimeZoneInfo timeZone) =>
+        new(
+            scenarioStart,
+            timeZone,
+            TimeSpan.Zero,
+            _timeProvider.GetTimestamp(),
+            _timeProvider.GetUtcNow(),
+            frozen: false);
 
     private ExerciseClockState Require(Guid exerciseId)
     {

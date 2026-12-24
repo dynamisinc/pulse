@@ -100,8 +100,8 @@ holding page.
 Pulse keeps two clocks:
 
 - **Scenario time** is the time inside the exercise story. The scenario clock stops while the world is
-  frozen, and is shown in the exercise's time zone. Selecting **Start exercise** does not start the
-  clock: see [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
+  frozen, and is shown in the exercise's time zone. Selecting **Start exercise** runs the
+  clock, if it is not already running: see [Starting the exercise](controller-guide.md#starting-the-exercise-startex).
 - **Real time** (wall-clock time) is the actual time of day.
 
 **Players only ever see scenario time.** Every timestamp on a post, reply or notification is scenario

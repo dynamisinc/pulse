@@ -43,6 +43,7 @@ class FakeFeedStreamSource implements FeedStreamSource {
   startCalls = 0
   stopCalls = 0
   mode: FeedTransportMode = 'realtime'
+  gaps = 0
 
   subscribe(handler: FeedStreamHandler): () => void {
     this.handler = handler
@@ -490,5 +491,48 @@ describe('useFeedStream — discard(ids) removes buffered posts and keeps the co
     rerender()
 
     expect(result.current.discard).toBe(first)
+  })
+})
+
+describe('useFeedStream: posts the stream may have missed (feeds-discovery/08)', () => {
+  const mount = (fake: FakeFeedStreamSource) =>
+    renderHook(() => useFeedStream({ enabled: true, source: fake })).result
+
+  it('reports nothing missed while the live connection holds and the buffer has room', () => {
+    const fake = new FakeFeedStreamSource()
+    const result = mount(fake)
+    act(() => fake.push(buildView('a')))
+    expect(result.current.missedPosts()).toBe(false)
+  })
+
+  it('reports an eviction, until a catch-up lands', () => {
+    const fake = new FakeFeedStreamSource()
+    const result = mount(fake)
+    act(() => {
+      for (let n = 0; n <= FEED_STREAM_BUFFER_CAP; n += 1) fake.push(buildView(`p-${n}`))
+    })
+    expect(result.current.missedPosts()).toBe(true)
+    result.current.beginCatchUp()()
+    expect(result.current.missedPosts()).toBe(false)
+  })
+
+  it('reports a lost connection even once it is back, and one lost during the catch-up', () => {
+    const fake = new FakeFeedStreamSource()
+    const result = mount(fake)
+    fake.gaps = 1
+    expect(result.current.missedPosts()).toBe(true)
+
+    const caughtUp = result.current.beginCatchUp()
+    fake.gaps = 2
+    caughtUp()
+    expect(result.current.missedPosts()).toBe(true)
+  })
+
+  it('reports a feed read before the connection was live', () => {
+    const fake = new FakeFeedStreamSource()
+    fake.mode = 'connecting'
+    const result = mount(fake)
+    fake.mode = 'realtime'
+    expect(result.current.missedPosts()).toBe(true)
   })
 })

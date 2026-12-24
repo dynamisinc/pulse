@@ -23,7 +23,7 @@ public enum LinkEmailOutcome
     /// <summary>Email delivery is not configured on this host (<c>503</c>). Nothing was sent.</summary>
     NotConfigured,
 
-    /// <summary><c>Authentication:FrontendBaseUrl</c> is not usable, so no join link can be built (<c>503</c>). Nothing was sent.</summary>
+    /// <summary>The exercise has no usable site address (<c>JoinUrlBuilder</c>), so no join link can be built (<c>503</c>). Nothing was sent.</summary>
     JoinLinksUnavailable,
 }
 
@@ -86,7 +86,7 @@ public sealed class LinkEmailResult
 
     /// <summary>The <c>503</c> detail when no join link can be built.</summary>
     public const string JoinLinksUnavailableMessage =
-        "Join links are not configured on this server (Authentication:FrontendBaseUrl is not set), so no link can be emailed.";
+        "Join links are not configured on this server for this exercise (check Authentication:FrontendBaseUrl and Authentication:ExerciseSites), so no link can be emailed.";
 
     private LinkEmailResult(LinkEmailOutcome outcome, RosterEmailResultDto? body, string? message)
     {

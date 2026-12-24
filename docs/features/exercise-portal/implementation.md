@@ -73,7 +73,7 @@ Query keys: the shelf (15) owns `['portal', exerciseId, 'resources', 'shelf']` a
 | `eventType` | Emitter | `target` | Notes |
 |---|---|---|---|
 | `portal_view` | client (17) | `{ entityType: 'portal' }` | once per mount per session; labeled session-level in E10 |
-| `portal_module_click` | client (07 `trackClick`) | `{ entityType: 'portal_module', entityId: moduleId }` + `payload.contentId?` | one per link activation. A `topStories` click with no `contentId` is the "N new stories" control (story 09) |
+| `portal_module_click` | client (07 `trackClick`; 14 `usePortalLinkClickTelemetry`) | `{ entityType: 'portal_module', entityId: moduleId }` + `payload.contentId?`, **or**, for a link that belongs to no module, `{ entityType: 'portal_link', entityId: 'alerts' }` with no payload (Tom, 12/22) | one per link activation. A `topStories` click with no `contentId` is the "N new stories" control (story 09); a consumer grouping by module filters on `entityType` |
 | `resource_view` | client (15) | `{ entityType: 'portal_resource', entityId }` | once per session per resource; a read-only session adds `payload.sessionLevel: true` (COR-015) |
 | `portal_config_changed` | server (03, written from 16) | `{ entityType: 'portal', entityId: portalConfigId }` | actor = the staff human; `payload.fields` (changed field names only, never values) |
 | `display_command` | **Deferred** (server, 08) | `{ entityType: 'display', entityId: displayId }` | actor = the staff human; `payload.command` |

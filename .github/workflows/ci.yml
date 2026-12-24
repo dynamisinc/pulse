@@ -56,12 +56,21 @@ jobs:
           # Same-origin /api when blank (validateEnv.ts). Build must not depend on deploy-time secrets.
           VITE_API_URL: ""
 
+  # Pulse.WebApi.Tests runs one test at a time and took ~2.5 h in one job, so it is split over several, each with its
+  # own process and SQL Server. scripts/ci/backend_shard.py works the split out from the built test list (a new test
+  # needs no change here) and fails a job that did not run exactly its share. To change the number of jobs, edit the
+  # `shard` list; the free GitHub plan runs 20 jobs at once across the whole organization.
   backend:
-    name: Backend (.NET / Pulse.Core)
+    name: Backend ${{ matrix.shard }}/${{ strategy.job-total }} (.NET / Pulse.Core)
     runs-on: ubuntu-latest
-    # A hung test host must fail the job, not hold the runner for 6 h (PR #817). A green run took ~30 min in Nov 2026
-    # and ~1 h 40 min by Dec 2026 (the Docker SQL suites grew), so the cap sits well above that.
-    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    # A hung test host must fail the job, not hold the runner for 6 h (PR #817).
+    timeout-minutes: 60
+    env:
+      SHARD_DIR: ${{ github.workspace }}/TestResults/shard
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -79,9 +88,42 @@ jobs:
       - name: Build
         run: dotnet build pulse.slnx --configuration Release --no-restore
 
-      - name: Test
+      # Every other test project, whole. Excluding the split one (rather than naming these) means a project added to
+      # pulse.slnx later still runs.
+      - name: Test (other projects)
+        if: ${{ matrix.shard == 1 }}
+        run: >-
+          dotnet test pulse.slnx --configuration Release --no-build --filter "FullyQualifiedName!~Pulse.WebApi.Tests."
+          --blame-hang-timeout 15m --blame-hang-dump-type none
+
+      - name: Plan this job's share of Pulse.WebApi.Tests
+        run: |
+          mkdir -p "$SHARD_DIR"
+          dotnet vstest src/Pulse.WebApi.Tests/bin/Release/net10.0/Pulse.WebApi.Tests.dll \
+            --ListFullyQualifiedTests --ListTestsTargetPath:"$SHARD_DIR/all.txt"
+          python3 scripts/ci/backend_shard.py plan --tests "$SHARD_DIR/all.txt" \
+            --shard ${{ matrix.shard }} --of ${{ strategy.job-total }} \
+            --filter "$SHARD_DIR/filter.txt" --expected "$SHARD_DIR/expected.txt"
+
+      - name: Test (Pulse.WebApi.Tests share)
         # --blame-hang-timeout: a single test stuck this long aborts the run and the log names it (no dump file).
-        run: dotnet test pulse.slnx --configuration Release --no-build --blame-hang-timeout 15m --blame-hang-dump-type none
+        run: >-
+          dotnet test src/Pulse.WebApi.Tests/Pulse.WebApi.Tests.csproj --configuration Release --no-build
+          --filter "$(cat "$SHARD_DIR/filter.txt")" --logger "trx;LogFileName=shard.trx" --results-directory "$SHARD_DIR"
+          --blame-hang-timeout 15m --blame-hang-dump-type none
+
+      - name: Check the whole share ran
+        run: python3 scripts/ci/backend_shard.py verify --expected "$SHARD_DIR/expected.txt" --trx "$SHARD_DIR/shard.trx"
+
+      # Per-test timings, for when a job gets slow again.
+      - name: Keep the test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results-${{ matrix.shard }}
+          path: TestResults/shard/shard.trx
+          if-no-files-found: ignore
+          retention-days: 7
 
   infra:
     name: Infra (Bicep)

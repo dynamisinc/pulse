@@ -210,7 +210,11 @@ public sealed class ReactionLoopHost : BackgroundService
     {
         if (ShouldStartClock(_exerciseClock, registration.ExerciseId))
         {
-            _exerciseClock.Start(registration.ExerciseId, registration.ScenarioStart, registration.TimeZoneInfo);
+            // Atomic: a controller's Start or Freeze that lands after the check above keeps the clock it set.
+            // The CURRENT registration, not this pass's snapshot: the engine can have been set up again since the pass
+            // began, and a reset clock must never come back at the replaced setup's time.
+            var current = _registry.Active.FirstOrDefault(loop => loop.ExerciseId == registration.ExerciseId) ?? registration;
+            _exerciseClock.StartIfUnstarted(current.ExerciseId, current.ScenarioStart, current.TimeZoneInfo);
         }
     }
 }
@@ -258,8 +262,25 @@ public sealed class ReactionLoopRegistration
     /// <summary>The exercise IANA time zone (XC-008), e.g. <c>America/Chicago</c> — the telemetry envelope zone.</summary>
     public required string TimeZone { get; init; }
 
-    /// <summary>The scenario start instant the clock reads as scenario minute 0 (COR-050).</summary>
-    public required DateTimeOffset ScenarioStart { get; init; }
+    /// <summary>
+    /// The scenario start instant the clock reads as scenario minute 0 (COR-050): set at registration, and moved on by a
+    /// runtime reset (<see cref="RestartScenarioAt"/>).
+    /// </summary>
+    public required DateTimeOffset ScenarioStart
+    {
+        get => (DateTimeOffset)Volatile.Read(ref _scenarioStart);
+        init => _scenarioStart = value;
+    }
+
+    // Boxed so the loop's thread never sees half of a reset's write (a DateTimeOffset is wider than one atomic store).
+    private object _scenarioStart = default(DateTimeOffset);
+
+    /// <summary>
+    /// Moves the instant the loop starts an UNSTARTED clock at. A runtime reset calls it BEFORE it clears the clock;
+    /// otherwise the next tick would restart the clock at the time the engine was set up. It never touches the clock.
+    /// </summary>
+    /// <param name="scenarioStart">The new start instant.</param>
+    public void RestartScenarioAt(DateTimeOffset scenarioStart) => Volatile.Write(ref _scenarioStart, scenarioStart);
 
     /// <summary>The <see cref="TimeZoneInfo"/> the scenario instant is expressed in (drives the clock).</summary>
     public required TimeZoneInfo TimeZoneInfo { get; init; }

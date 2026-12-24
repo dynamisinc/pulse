@@ -10,10 +10,13 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pulse.WebApi.Data;
 using Pulse.WebApi.Data.Entities;
 using Pulse.WebApi.Features.Identity.Accounts;
 using Pulse.WebApi.Features.Identity.Credentials;
+using Pulse.WebApi.Features.Identity.EasyLogin;
 using Pulse.WebApi.Features.Identity.Sessions;
 using Pulse.WebApi.Tests.Data;
 using Pulse.WebApi.Tests.Features.Identity.PersonalLinks;
@@ -116,6 +119,42 @@ public sealed class ParticipantCredentialHttpTests
         }
 
         mailer.Sent.Should().BeEmpty("no email to send to, and the second host has no mailer");
+    }
+
+    [RequiresDockerFact]
+    public async Task ParticipantResetLinks_OfAnExerciseWithItsOwnSite_OpenThatSite()
+    {
+        var (org, _) = await _staff.SeedOrganizationAsync();
+        var (exercise, host) = await _world.SeedExerciseAsync(org);
+        var controller = await SeedStaffAsync(org, exercise, "controller");
+        var account = await _world.SeedAccountAsync(exercise);
+        var mailer = new RecordingPulseMailer();
+
+        await using var factory = new CredentialProbeFactory(
+            _fixture.ConnectionString!,
+            configureServices: services =>
+            {
+                services.RemoveAll<IPulseMailer>();
+                services.AddSingleton<IPulseMailer>(mailer);
+            },
+            settings: new Dictionary<string, string?> { [JoinUrlBuilder.ExerciseSitesKey] = $"{exercise}=https://second.example" });
+
+        using (var client = ParticipantCredentialTestWorld.HostClient(factory, host, controller.Token))
+        using (var response = await AccountIdCallers["password-reset"](client, account.Id))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("resetUrl").GetString()
+                .Should().StartWith("https://second.example/reset#token=", "#938: staff may be on another site; the link follows the exercise");
+        }
+
+        using (var anonymous = ParticipantCredentialTestWorld.HostClient(factory, host))
+        using (var response = await anonymous.PostAsJsonAsync(CredentialEndpoints.ParticipantForgotRoute, new { email = account.Email }))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        }
+
+        mailer.SentTo(account.Email!).Should().HaveCount(2)
+            .And.OnlyContain(mail => mail.Link.StartsWith("https://second.example/reset#token=", StringComparison.Ordinal));
     }
 
     [RequiresDockerFact]

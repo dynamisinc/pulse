@@ -129,7 +129,7 @@ public sealed partial class ParticipantCredentialAdminService
         }
 
         // Checked before the id is read, so it discloses nothing about the id.
-        if (!_urls.TryGetBase(out var baseUrl))
+        if (!_urls.TryGetParticipantBase(staff.ExerciseId, out var baseUrl))
         {
             return ParticipantCredentialAdminResult.Unavailable();
         }
