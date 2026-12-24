@@ -9,6 +9,46 @@
 > `pairedPost`), `IContentKindDescriptor.PublishTelemetryPayload`, and `ReviseOptions.AcceptAttachedMedia`. **Condition:**
 > each changes nothing while unset, pinned by tests (`FunnelReleaseSeamTests`: default members answer false / null, the
 > revise flag defaults to false, a non-opting kind and an unset flag behave exactly as before).
+>
+> **Funnel sign-off (Tom, 2026-12-23, press defect D-15-1, Option A).** "Funnel derives the release attachment row from
+> `payload.document`, all writers, 2026-12-23." Two additive default members on `IContentKindDescriptor`:
+> `DerivesPayloadDocument` (false) and `PayloadDocumentMediaId(payload)` (null); only `release` opts in. For an opting kind,
+> `ContentPublishService.PrepareAsync` (create, edit, revise) drops every `document` entry from the write's `media` and
+> appends the payload's document as the one `attachment` row (`ContentPublishService.PayloadDocument.cs`). Rules:
+> - **Isolation:** the id is resolved through the central exercise query filter (the guarantee) and only as a `document`
+>   asset; unknown, another exercise's or a non-document id is a 400 (`MediaNotFoundMessage`) and never a row. The explicit
+>   `ExerciseId` predicate in that lookup is belt-and-braces behind the filter: on its own it is redundant, and no test
+>   separates it (the cross-exercise test fails only when the filter is bypassed too). The release descriptor's own
+>   validation normally refuses such an id first, as `DocumentNotFound`.
+> - **Writers:** staff, engine and inject callers may attach any document in the exercise (the funnel's existing staff media
+>   rule). A participant's document is a row only if it is their own upload or, with `AcceptAttachedMedia`, already a row;
+>   otherwise it stays payload-only, never a row, on a save or a revise
+>   (`ReleaseAttachmentRowTests.APublishedReleaseWrittenBeforeTheRowExisted_AnOrgMatesReviseDoesNotTurnThePdfIntoARow_ButTheUploadersDoes`).
+> - **Dropped media and the warning (Gate 1 S-4):** a `document` entry in the write's `media` is dropped silently when it is
+>   the payload's document or has EVER been a row on the item, soft-deleted rows included (the console round-tripping: after
+>   a save it updates only `version`, so its next save after a swap or detach still sends the old row; read through
+>   `IncludingSoftDeleted`, which keeps the exercise predicate). Any other adds `PayloadDocumentIgnoredMediaMessage` to the
+>   result's `SideEffectWarnings` (through `ContentPublishNotes`). The warning reaches the API response body
+>   (`sideEffectWarnings`), so an API caller who lists a PDF in `media` can see why it was not attached; the staff
+>   console does not show warnings on create or save (it shows them on publish, schedule, revise, retract, restore,
+>   unschedule and delete). Only a write that goes ahead carries the note. Pinned by `PayloadDocumentDerivationTests`
+>   (`TheConsolesSecondSave_AfterASwapOrDetach_StillSendingTheOldRow_IsSilent_AndTheRowsStayRight`,
+>   `ACreateWhoseMediaNamesItsOwnPayloadPdf_IsSilent_AndWritesOneRow`, `ARefusedWrite_LeavesNoNote_ForTheNextChangeInTheSameScope`).
+>   Asset kinds come from `ResolveMediaAsync`'s one read (Gate 1 S-2); the derivation adds no query for the strip.
+> - **Startup rule (Gate 1 S-3):** `ContentKindStartupCheck` refuses a kind with `DerivesPayloadDocument` whose
+>   `AllowedMediaKinds` lacks `document`.
+> - **Scheduled edits (Gate 1 W-1):** the runner publishes without `PrepareAsync`, so the row it serves is the one the last
+>   edit derived; a staff swap or detach of a scheduled release's PDF is what the runner publishes
+>   (`ReleaseAttachmentRowTests.AStaffEditOfAScheduledReleasesPdf_IsWhatTheRunnerPublishes`).
+> - **Cap:** the row takes one of `MaxMediaPerItem` (20) slots; past it a 400 (`PayloadDocumentMediaLimitMessage`), except an
+>   item written before D-15-1 whose stored payload already names the document with no row: that save keeps it payload-only.
+> - **No backfill, no data migration** (Tom): older releases heal on their next save with a free slot. A scheduled release
+>   written before the fix is published by the runner without a save, so it publishes without a download until edited.
+> - This closes the staff gap: story 13's console editor and inject-fired releases get the row with no frontend change (the
+>   console round-trips the item's `media`, derived row included; the funnel drops and re-derives it).
+> - Pinned by `PayloadDocumentDerivationTests` (funnel, the test descriptor does not validate the id), `ReleaseAttachmentRowTests`
+>   and `ReleaseAttachmentEndpointsSqlTests.AConsoleWrittenRelease_WithAPdf_Published_DownloadsForACitizen`; a kind that does
+>   not opt in gets no row and its media unchanged (`AKindThatDoesNotDerive_GetsNoRow_AndItsMediaAreExactlyWhatItSends`).
 
 ## Context
 The verbs that make a release visible: publish now, embargo/schedule, cancel the embargo, revise after publish, and the optional social cross-post. All go through `IContentPublishService`

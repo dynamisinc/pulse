@@ -45,6 +45,14 @@ using Pulse.WebApi.Features.Press.Outlets;
 /// its own <c>edit</c> revision (the evaluator's "attach" instant).
 /// </para>
 /// <para>
+/// <b>The attachment row (press defect D-15-1).</b> This service writes the PDF only as <c>payload.document { mediaId }</c>.
+/// The F04 funnel derives the release's one <c>attachment</c> media row from it on every write, for every writer
+/// (<see cref="IContentKindDescriptor.DerivesPayloadDocument"/>; Tom, 2026-12-23), and the participant permalink signs that
+/// row like an image once the release is published. The funnel applies the participant own-uploads rule and the
+/// <see cref="ContentPublishService.MaxMediaPerItem"/> slot cap; the create checks the cap up front only because it writes
+/// the draft before attaching the PDF.
+/// </para>
+/// <para>
 /// <b>XC-002.</b> The <see cref="ReleaseAuthorDto"/> is built field by field from the funnel's staff view; no staff field
 /// (origin, inject id, featured rank, background, wall clock, acting human) is copied, and the last editor is a display name.
 /// </para>
@@ -479,6 +487,14 @@ public sealed partial class ReleaseAuthorService
         if (document.NotFound)
         {
             return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(ReleaseAuthorOutcome.NotFound);
+        }
+
+        if (document.MediaId is not null && images.Media!.Count > ContentPublishService.MaxMediaPerItem - 1)
+        {
+            // The funnel's slot cap (the PDF's derived row takes one slot), checked before anything is written: the create
+            // writes the draft first and attaches the PDF second, and only a relational provider would roll that back.
+            return ReleaseAuthorResult.Refused<ReleaseAuthorDto>(
+                ReleaseAuthorOutcome.Invalid, ContentPublishService.PayloadDocumentMediaLimitMessage);
         }
 
         var contact = request.Contact;
@@ -1011,7 +1027,7 @@ public sealed partial class ReleaseAuthorService
 
     /// <summary>
     /// The attachment: none, the release's CURRENT document (whoever uploaded it), or the human's own document upload in
-    /// this exercise. Anything else is the one 404.
+    /// this exercise. Anything else is the one 404. (Whether it also becomes the downloadable row is the funnel's call.)
     /// </summary>
     private async Task<DocumentResolution> ResolveDocumentAsync(
         string humanId, string? requested, Guid? current, CancellationToken cancellationToken)
