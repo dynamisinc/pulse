@@ -1,13 +1,15 @@
 # Exercise address hosting: decision note
 
 **Issues:** #322 (the site address picks the exercise), #938 (a second exercise on its own UAT address); longer term #679
-**Status:** **DECIDED by Tom, week of 21 Dec 2026.** Built behind switches that are off; nothing in Azure was changed.
+**Status:** **DECIDED by Tom, week of 21 Dec 2026.** The site and CORS changes are behind switches that are off. The API
+reads a named site as soon as it is deployed. Nothing in Azure was changed.
 **Runbook:** [`SECOND-EXERCISE-ADDRESS-RUNBOOK.md`](SECOND-EXERCISE-ADDRESS-RUNBOOK.md)
 
 ## Decision
 
 **Every exercise gets its own site address. All sites share one API address, and the site tells the API which site it
-is.** This replaces the recommendation this note first made (option (a), an API host name per exercise).
+is.** Exercise addresses are `<slug>.pulse.cobrasoftware.com` (Tom). UAT's first exercise keeps
+`pulse-uat.cobrasoftware.com`. This replaces the recommendation this note first made (option (a), an API host name per exercise).
 
 **Why.** The API host name was only ever a way to carry one fact: which site the person opened. The site can say that
 itself. The result is the same isolation with less to run:
@@ -31,20 +33,31 @@ itself. The result is the same isolation with less to run:
    address would show the demo exercise.
 3. **No name means `Host`, as before.** Scripts, health checks, the load test and pages that were already open keep
    working.
-4. **A session works only on its own exercise's site.** A participant session is refused (403) anywhere else, as before.
+4. **A session reads and writes only on its own exercise's site.** A participant session is refused (403) anywhere else, as before.
    When the site is named, so is a view-only session. Staff sessions carry their own exercise and work on any site, as
-   before; that is what makes the exercise switcher work.
+   before; that is what makes the exercise switcher work. Renewing a
+   token and using a password-reset link are not tied to a site; both act only on the session or account they belong to.
 5. **CORS follows the stored addresses.** The API allows an `https` site whose host name is stored on an exercise, and
    only when the page names that same site. An old or wrongly built page at a second address is therefore refused by the
-   browser, not shown the demo exercise. The addresses are read in one query at most once a minute, whatever is asked.
+   browser, not shown the demo exercise. The addresses are read in one query about once a minute, however many calls arrive.
 
 ## Security
 
-**Naming the site gives a caller nothing new.** `Host` was always chosen by the client: anyone could call another
-exercise's bound address. Neither one proves anything. The session check keeps exercises apart, and it stays.
-`X-Forwarded-Host` is still ignored.
+**Naming the site proves nothing, and neither did `Host`.** Both are chosen by the client: anyone could already call
+another exercise's bound address. The session check keeps exercises apart, and it stays. `X-Forwarded-Host` is still
+ignored.
 
-That argument has two conditions, and both needed work:
+**One thing does widen.** `Host` reached only addresses bound to the App Service. A named site reaches **every** exercise
+with a stored address, from the moment it is created, even while it is in build. A caller with no session who knows or
+guesses the address can read its id, name, time zone and status, and can try to sign in. Trying uses the same per-IP
+limits, but enough wrong tries can lock that exercise's view-only code for a while. No content is readable. This would be
+true of any exercise with a public address; it now starts earlier.
+
+Three things needed work for this to be safe:
+
+- **Two exercises must not claim one address.** An address that matches two resolves to neither. The database checked
+  each of the two address columns alone, so an admin of any customer could have typed the demo site's address into a new
+  exercise and taken it offline. Creating an exercise now refuses an address that any exercise already answers to.
 
 - **The session check must cover every session on the live feed.** It did not. A view-only session was checked nowhere,
   so it could join another exercise's live feed by using that exercise's address. That gap was there before, and one
@@ -53,8 +66,8 @@ That argument has two conditions, and both needed work:
   a cache between sibling sites. Every scoped answer now carries `Vary: X-Pulse-Site`.
 
 **Credentials in CORS.** The live-feed client asks for credentialed requests, so the API must allow them. The API has no
-cookies, so an allowed site gains nothing from it. Someone who can create an exercise can choose its host name, and so
-add an allowed site; for the same reason that site gains nothing any other HTTP client does not have.
+cookies, so an allowed site gets nobody's session from it. An org admin chooses a new exercise's host name, and so can add
+an allowed site. #679 should limit those names to the base domain.
 
 ## What is still set by hand for each exercise
 
@@ -63,7 +76,47 @@ add an allowed site; for the same reason that site gains nothing any other HTTP 
 | Site CNAME and binding | Static Web App | #679 |
 | Join-link address (`Authentication__ExerciseSites`, restart) | Links are built from settings | Building links from the exercise's stored site address |
 | End lock (restart) | Demo protection (#941) | Not wanted |
-| Media access on blob storage | Storage has its own CORS list | One rule for `https://*.cobrasoftware.com`, if that is acceptable |
+| Media access on blob storage | Storage has its own CORS list | One rule for `https://*.pulse.cobrasoftware.com`; storage accepts a wildcard subdomain [13] |
+
+## Towards an address per exercise by name (#679)
+
+The goal is `<slug>.pulse.cobrasoftware.com` for every exercise, with no manual step. #679 keeps its decisions: slug
+addresses, a rename keeps the old address as an alias, 90-day quarantine. Nothing built here has to be undone for it.
+
+**Already fits.** The site sends the full host name it was opened at, so a new slug needs no site build and no setting in
+the site. The API's CORS check uses the same rule as resolution, so a new exercise needs no API deploy.
+
+**Stored names.** An exercise created without a host name is stored with a bare label (its slug plus 8 characters). That
+did not resolve as an address. `ExerciseAddresses:BaseDomain` closes the gap: with it set to `pulse.cobrasoftware.com`,
+`<label>.pulse.cobrasoftware.com` finds the exercise stored under `<label>`. It is a setting for each environment, **off by
+default**, and needs no migration. The alternative, storing the full name, would write the environment's domain into every
+row and break them all if it changed.
+
+- Exactly one label, under exactly that domain. `pulse.cobrasoftware.com` itself is no exercise unless one is given that
+  full name. Sibling products (`cloud.`, `cadence.`) are not under it, so they never match.
+- Full stored names still work beside it. If a label and a full name claim the same address, it resolves to neither.
+
+**Left for #679:** a database rule for the address check (today it is a check before the insert), reserved names,
+aliases and quarantine, join links built from the address, and slugs without the 8 extra characters if Tom wants them.
+
+**What the shared API address changes: only the site needs a wildcard address and certificate.** The API, the live feed and
+the client-IP limits stay as they are, which removes most of the work and risk that Front Door had below.
+
+| Hosting for the site alone | Wildcard address | Certificate | Limit | Added cost per month |
+|---|---|---|---|---|
+| **Static Web Apps, as now** | The docs describe none; each address is added by hand or script | Free, automatic, one per address [6] | Free 2 per app; Standard 5 or 6 (Microsoft's pages disagree) [8] | $0, or $9 on Standard |
+| **App Service serving the site's files** | Supported [5] | The free one does not cover wildcards [5]. Needs a bought certificate, or a renewal job | 500 per app [14] | $0 on the plan already running, plus the certificate |
+| **Front Door in front of the site** | Supported [7] | Managed wildcard certificates need a manual DNS step at each renewal. One kept in Key Vault is picked up within 72 hours of renewal [7] | 100 per profile (Standard) [14] | About $44 plus usage |
+
+Static Web Apps is enough for about five exercises and then stops, so it does not reach the goal. Tom decided on 29 Oct to
+choose at build. On today's facts App Service looks the better fit: it adds no new service. The renewal job and its owner
+are the open point for both.
+
+**One wildcard cannot serve two environments.** `*.pulse.cobrasoftware.com` points at one place, and a wildcard certificate
+covers one level only. If UAT and a later production both need slug addresses, one of them needs its own base domain, for
+example `<slug>.pulse-uat.cobrasoftware.com` for UAT. The second UAT exercise will sit under `pulse.cobrasoftware.com` for
+now. That works, because a DNS record for one name wins over a wildcard, but the name must be released before production
+uses it.
 
 ## Later: one address per customer
 
@@ -191,3 +244,5 @@ Needed under every option, and still used:
 10. [Secure the origin behind Front Door](https://learn.microsoft.com/en-us/azure/frontdoor/origin-security)
 11. [App Service CORS](https://learn.microsoft.com/en-us/azure/app-service/app-service-web-tutorial-rest-api)
 12. [Front Door FAQ](https://learn.microsoft.com/en-us/azure/frontdoor/front-door-faq)
+13. [CORS for Azure Storage](https://learn.microsoft.com/en-us/rest/api/storageservices/cross-origin-resource-sharing--cors--support-for-the-azure-storage-services) (checked 24 Dec 2026)
+14. [Azure subscription and service limits](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits) (checked 24 Dec 2026)

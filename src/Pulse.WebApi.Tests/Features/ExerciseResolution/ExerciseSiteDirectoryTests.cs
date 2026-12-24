@@ -71,6 +71,21 @@ public class ExerciseSiteDirectoryTests
         (await harness.AskAsync("one.example.com")).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AFailedRefresh_KeepsTheLastGoodList()
+    {
+        using var harness = new Harness();
+        await harness.AddAsync("one.example.com", null);
+        (await harness.AskAsync("one.example.com")).Should().BeTrue();
+
+        harness.Fail = true;
+        harness.Clock.Advance(ExerciseSiteDirectory.Lifetime);
+
+        (await harness.AskAsync("one.example.com")).Should().BeTrue("one database blip must not block a known site");
+        (await harness.AskAsync("other.example.com")).Should().BeFalse();
+        harness.Reads.Should().Be(2);
+    }
+
     private sealed class Harness : IServiceScopeFactory, IDisposable
     {
         private readonly ServiceProvider _services;

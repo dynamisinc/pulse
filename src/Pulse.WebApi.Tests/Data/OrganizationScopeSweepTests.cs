@@ -191,7 +191,9 @@ public sealed class OrganizationScopeSweepTests
         // the address itself, and every later read is bounded .InOrganization(the candidate's organization).
         // #322: +1 for ExerciseSiteDirectory, the CORS check's list of every exercise's own site address. It runs on a
         // preflight, before any tenant is known, reads host names only and tells the caller one yes or no.
-        ["ResolutionRoot"] = 19,
+        // #322: +1 for ExerciseAddressConflicts, the "is this address taken" check before an exercise is created. Addresses
+        // are unique across customers because resolution precedes the tenant; the caller learns one yes or no.
+        ["ResolutionRoot"] = 20,
 
         // exercise-lifecycle-admin: +1 for OrganizationResolutionMiddleware, the production writer of
         // IOrganizationContext. It reads the authenticated caller's OWN StaffUser row (by the id their

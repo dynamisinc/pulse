@@ -11,13 +11,13 @@ API address, API DNS record or API certificate is needed.
 
 | Step | What | Why there |
 |---|---|---|
-| 1 | Merge and deploy the code | Changes nothing by itself. The API and site can deploy in either order |
+| 1 | Merge and deploy the code | The demo site does not change. The API and site can deploy in either order |
 | 2 | Store the demo site's address on the demo exercise | **Before step 6**, or the demo site finds no exercise |
 | 3 | Create the second exercise | It needs an id for step 4 |
 | 4 | Set the API settings (one restart) | Before step 5 |
 | 5 | Empty the App Service CORS list | **After step 4**, or the live feed stops |
 | 6 | Turn on the site switch and deploy the site | After step 2 |
-| 7 | Bind the second site address | Last, so nobody can open it early |
+| 7 | Bind the second site address | Last, so nobody can open the site early |
 
 If a step is missed, the second site shows nothing. It does not show the demo exercise: the API allows its pages only
 when they name their own site. Pages already open from before step 6 name no site, and keep working as they do today.
@@ -37,14 +37,20 @@ Set these once. The commands are PowerShell.
 $RG = 'rg-pulse-uat-centralus'; $APP = 'app-pulse-api-uat-dynamis'; $SWA = 'stapp-pulse-uat'
 $API = "https://$APP.azurewebsites.net"
 $DEMOSITE = 'pulse-uat.cobrasoftware.com'
-$SITE = '<second-name>.cobrasoftware.com'          # what people open
+$SITE = '<slug>.pulse.cobrasoftware.com'           # what people open; Tom picks the slug
 $DEMOID = 'a72df119-81f2-48e3-acf6-c5d07a7682eb'   # check it against uat.bicepparam
 ```
 
 ## 1. Deploy the code
 
-Merge the pull request. Both deploy workflows run. Check that nothing changed: the demo site signs in and its live feed
-updates.
+Merge the pull request. Both deploy workflows run. Check that the demo site signs in and its live feed updates. Then check
+that the **new** API is the one answering, or the later checks can pass by mistake:
+
+```powershell
+curl.exe -s -o NUL -w '%{http_code}' -H "X-Pulse-Site: nobody.example.com" "$API/api/exercise-context"
+```
+
+It must print `404`. The old API ignores the header and prints `200`.
 
 ## 2. Store the demo site's address on the demo exercise
 
@@ -70,12 +76,13 @@ It takes effect at once, with no restart. **Do not go on until this prints the d
 curl.exe -s -H "X-Pulse-Site: $DEMOSITE" "$API/api/exercise-context"
 ```
 
-A 404 means the address is not stored.
+A 404 means the address is not stored. From now on nobody can create an exercise with this address: the app refuses it.
 
 ## 3. Create the second exercise
 
 Create it from the org-scope console or with `POST /api/org/exercises`. Set its host name to `$SITE` **at creation**,
-because the app cannot change it afterwards. Note the new id:
+because the app cannot change it afterwards. Enter the full name, not only the slug: `ExerciseAddresses__BaseDomain` is not
+set on UAT, so a bare slug would not resolve. Note the new id:
 
 ```powershell
 $SECONDID = '<the new exercise id>'
@@ -89,7 +96,8 @@ it is in build, and see only the pre-start page while it is staged. Do not send 
 curl.exe -s -H "X-Pulse-Site: $SITE" "$API/api/exercise-context"
 ```
 
-Expect the second exercise's id.
+Expect the second exercise's id. **The exercise is reachable at the API from now on,** before its site exists: anyone who
+knows its address can read its name and status and try to sign in. Do not put anything sensitive in its name.
 
 ## 4. Set the API settings, in one restart
 
@@ -106,6 +114,9 @@ az webapp config appsettings list -g $RG -n $APP --query "[?name=='Lifecycle__En
 az webapp config appsettings set -g $RG -n $APP -o none --settings "Cors__AppOwned=true" "Authentication__ExerciseSites=$SECONDID=https://$SITE" "Lifecycle__EndLockedExerciseIds=$DEMOID,$SECONDID"
 ```
 
+Until step 5 is done, both the API and App Service answer CORS, so the demo site's live feed may drop. That is not yet a
+failed rollout: finish step 5 before judging it.
+
 If the first block shows other ids or sites, include them in the second. Wait for `curl.exe -s "$API/health"` to answer
 `Healthy`.
 
@@ -121,15 +132,16 @@ az webapp cors remove -g $RG -n $APP --allowed-origins "https://$DEMOSITE"
 az webapp cors show -g $RG -n $APP
 ```
 
-`allowedOrigins` must be an empty list. If other addresses are listed, remove them the same way. Then check both sites:
+`allowedOrigins` must be an empty list. If other addresses are listed, remove them the same way. Wait until
+`curl.exe -s "$API/health"` answers `Healthy` again, then check both sites:
 
 ```powershell
 foreach ($s in $DEMOSITE, $SITE) { curl.exe -s -i -X OPTIONS -H "Origin: https://$s" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: authorization,x-pulse-site" "$API/api/session" | Select-String '^HTTP|access-control' }
 ```
 
 Each must show its own address in **one** `Access-Control-Allow-Origin` line and `true` in **one**
-`Access-Control-Allow-Credentials` line. If the demo site's answer is wrong, roll back at once (last section). A newly
-created exercise can take up to a minute to be allowed.
+`Access-Control-Allow-Credentials` line. If the demo site's answer is still wrong after a second
+try, roll back at once (last section). A newly created exercise can take up to a minute to be allowed.
 
 Reload the demo site and check that a new post appears live.
 
@@ -144,8 +156,8 @@ Wait for the workflow, reload the demo site, and check that it signs in, shows i
 
 ## 7. Bind the second site address
 
-Add **one** DNS record at GoDaddy: a CNAME from `<second-name>` to the Static Web App's own host name. Enter the name
-without the zone, or it is added twice. Then bind it; the certificate is issued automatically.
+Add **one** DNS record at GoDaddy: a CNAME named `<slug>.pulse` to the Static Web App's own host name. Enter the name
+without `.cobrasoftware.com`, or it is added twice. Then bind it; the certificate is issued automatically.
 
 ```powershell
 az staticwebapp show -g $RG -n $SWA --query defaultHostname -o tsv
@@ -209,10 +221,12 @@ The restarts cleared engine state. Before the next rehearsal, follow the reset s
 
 | Problem | Do this |
 |---|---|
-| The demo site finds no exercise after step 6 | Check step 2 with its `curl` command first; storing the address fixes it at once. Otherwise clear `VITE_SEND_SITE_ADDRESS` and run Deploy Frontend. The demo site then works as it does today, and the second site is refused by the browser |
-| The demo site's calls or live feed are blocked after step 4 or 5 | Put the App Service list back: `az webapp cors add -g $RG -n $APP --allowed-origins "https://$DEMOSITE"`. Check that `az webapp cors show` says `supportCredentials: true`, or the live feed stays down; it is a tick box on the app's CORS page in the portal. Then set `Cors__AppOwned=false` (restarts the API). The second site stops working |
+| The demo site finds no exercise after step 6 | Check step 2 with its `curl` command first; storing the address fixes it at once. Otherwise clear `VITE_SEND_SITE_ADDRESS`, run Deploy Frontend, and ask people to reload: a page keeps sending its address until it is reloaded. The demo site then works as it does today, and the second site is refused by the browser |
+| A site finds no exercise although its address is stored | Two exercises may hold the address; it then resolves to neither. Run the `SELECT` in step 2 with that address. If it returns two rows, correct the wrong one in SQL. The app refuses to create such a pair, but an SQL edit can still make one |
+| The demo site's calls or live feed are blocked after step 4 or 5 | Put the App Service list back: `az webapp cors add -g $RG -n $APP --allowed-origins "https://$DEMOSITE"`. Check that `az webapp cors show` says `supportCredentials: true`, or the live feed stays down; it is a tick box on the app's CORS page in the portal. Then set `Cors__AppOwned=false` (restarts the API). If step 8 is merged, set `appOwnsCors` back to `false` in `uat.bicepparam` too, or the next infra run brings the fault back. The second site stops working |
+| The API must go back to a build from before this change | **First** put the App Service list back (row above). The old build cannot answer CORS for the live feed. Turn the site switch off as well; the second site stops working |
 | The second exercise's links are wrong | Correct its entry in `Authentication__ExerciseSites` (restarts the API). To turn its links off, keep the id with nothing after it (`<id>=`). Make the same change to `exerciseSites` in `uat.bicepparam`. **Do not remove the entry:** its links would then open the demo site. Links are built when shown, so reload the roster. Links already sent do not change |
-| The demo exercise's stored site address must go | Turn the site switch off first (first row). Then `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` |
+| The demo exercise's stored site address must go | Turn the site switch off first (first row), and wait until every open page has been reloaded: one that has not would find no exercise. Then `UPDATE Exercises SET BrandedDomain = NULL WHERE Id = '<demo exercise id>';` |
 
 ## Repeat for another exercise
 

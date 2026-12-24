@@ -16,7 +16,8 @@ using Microsoft.AspNetCore.Http;
 /// </para>
 /// <para>
 /// <b>Trust (COR-001).</b> The value is chosen by the client, as <c>Host</c> always was, so it selects which exercise is
-/// ASKED FOR and proves nothing. What keeps exercises apart is unchanged: a participant session is refused on any
+/// ASKED FOR and proves nothing. It does reach further than <c>Host</c>: any stored address works, not only those bound to
+/// the App Service, so an exercise is reachable (for its name, and to attempt a sign-in) as soon as it exists. What keeps exercises apart is unchanged: a participant session is refused on any
 /// exercise but its own (<c>SessionAuthenticationMiddleware</c>, <c>ExerciseRealtimeHub</c>). <c>X-Forwarded-Host</c> is
 /// still ignored.
 /// </para>

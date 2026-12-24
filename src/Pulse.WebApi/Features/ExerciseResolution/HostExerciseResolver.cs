@@ -35,17 +35,23 @@ public sealed partial class HostExerciseResolver : IHostExerciseResolver
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<HostExerciseResolver> _logger;
+    private readonly ExerciseBaseDomain _baseDomain;
 
     /// <summary>Creates the resolver over the root scope factory it uses to open isolated lookup scopes.</summary>
     /// <param name="scopeFactory">Factory for the short-lived DI scope each lookup runs in (see remarks).</param>
     /// <param name="logger">Diagnostics logger (a swallowed lookup failure is logged as a warning).</param>
-    public HostExerciseResolver(IServiceScopeFactory scopeFactory, ILogger<HostExerciseResolver> logger)
+    /// <param name="baseDomain">The environment's base domain for bare stored labels; omitted, only full names match.</param>
+    public HostExerciseResolver(
+        IServiceScopeFactory scopeFactory,
+        ILogger<HostExerciseResolver> logger,
+        ExerciseBaseDomain? baseDomain = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(logger);
 
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _baseDomain = baseDomain ?? ExerciseBaseDomain.None;
     }
 
     /// <inheritdoc />
@@ -69,12 +75,17 @@ public sealed partial class HostExerciseResolver : IHostExerciseResolver
             // Fetch up to TWO matches so an ambiguous host (one exercise's Hostname equalling a DIFFERENT
             // exercise's BrandedDomain — there is no cross-column uniqueness guard) is detected rather than
             // silently resolved to an arbitrary row (a nondeterministic cross-exercise misroute).
+            // With a base domain configured, {label}.{base domain} also matches a bare stored label (ExerciseBaseDomain). A
+            // label and a full name that claim the same address are two matches, and so resolve to neither.
+            var label = _baseDomain.LabelOf(host);
+
             // org-scope-exempt(ResolutionRoot): this read IS the scope resolution — a bare Host header mapped
             // to an exercise before any tenant is known. A tenant bound here would return zero rows for every
             // request and blank the platform; the tenant is DERIVED from whichever exercise this resolves to.
             var matchingExerciseIds = await dbContext.Exercises
                 .AsNoTracking()
-                .Where(exercise => exercise.Hostname == host || exercise.BrandedDomain == host)
+                .Where(exercise => exercise.Hostname == host || exercise.BrandedDomain == host
+                    || (label != null && exercise.Hostname == label))
                 .Select(exercise => exercise.Id)
                 .Take(2)
                 .ToListAsync(cancellationToken);

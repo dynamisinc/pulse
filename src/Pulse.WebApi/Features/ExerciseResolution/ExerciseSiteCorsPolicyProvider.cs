@@ -22,12 +22,13 @@ using Microsoft.Net.Http.Headers;
 /// <b>An exercise site must name itself.</b> Its origin is allowed only when the request also names that same site
 /// (<see cref="RequestedSite"/>), or, on a preflight, asks to send the header that does. A build of the site that does not
 /// name its address would be answered from the API's own <c>Host</c>, that is, with ANOTHER exercise's content. This way
-/// the browser refuses it instead.
+/// the browser refuses it instead. The configured frontend address (<c>Authentication:FrontendBaseUrl</c>) is exempt, so
+/// its already-open pages keep working; the API's own <c>Host</c> must therefore stay with that site's exercise.
 /// </para>
 /// <para>
 /// <b>Credentials.</b> The live-feed client asks for credentialed requests, so the browser needs the allow header. The API
-/// has no cookies: a session token is only ever sent by script that already holds it, so an allowed origin gains nothing
-/// that any other HTTP client does not have.
+/// has no cookies: a session token is only ever sent by script that already holds it, so an allowed origin gets no
+/// one's session.
 /// </para>
 /// </remarks>
 public sealed class ExerciseSiteCorsPolicyProvider : ICorsPolicyProvider
@@ -55,7 +56,8 @@ public sealed class ExerciseSiteCorsPolicyProvider : ICorsPolicyProvider
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        // The answer depends on the origin, a refusal included, so no cache may replay it to another origin.
+        // The answer depends on the origin, a refusal included, so no cache may replay it to another origin. (A request
+        // without an Origin never gets here.)
         context.Response.Headers.Append(HeaderNames.Vary, HeaderNames.Origin);
 
         var configured = await _inner.GetPolicyAsync(context, policyName);

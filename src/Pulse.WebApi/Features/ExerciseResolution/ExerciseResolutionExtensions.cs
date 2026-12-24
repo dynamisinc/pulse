@@ -1,6 +1,7 @@
 namespace Pulse.WebApi.Features.ExerciseResolution;
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
@@ -25,6 +26,9 @@ public static class ExerciseResolutionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.AddSingleton(provider => provider.GetService<IConfiguration>() is { } configuration
+            ? new ExerciseBaseDomain(configuration)
+            : ExerciseBaseDomain.None);
         services.AddSingleton<IHostExerciseResolver, HostExerciseResolver>();
 
         return services;

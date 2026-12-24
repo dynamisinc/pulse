@@ -135,6 +135,9 @@ param additionalSiteOrigins array = []
 @description('#322: the API answers CORS itself and allows every provisioned exercise site. Empties the App Service CORS list, which otherwise overrides the app, and sets Cors:AppOwned. False by default: the App Service list allows frontendUrl only. Turn on only after the API build that reads Cors:AppOwned is deployed (SECOND-EXERCISE-ADDRESS-RUNBOOK.md).')
 param appOwnsCors bool = false
 
+@description('ExerciseAddresses:BaseDomain (#322, #679): with a base domain set, <label>.<base domain> is the address of the exercise stored under that bare label. Bare host name, one per environment. Empty by default: only full stored names match.')
+param exerciseBaseDomain string = ''
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End (EndEx) is turned off, so a protected demo exercise can never be ended by mistake (an ended exercise cannot be reopened). Empty by default: every exercise can be ended.')
 param endLockedExerciseIds string = ''
 
@@ -434,6 +437,7 @@ module webApp 'modules/webapp.bicep' = if (deployWebApp) {
     frontendUrl: frontendUrl
     exerciseSites: exerciseSites
     appOwnsCors: appOwnsCors
+    exerciseBaseDomain: exerciseBaseDomain
     endLockedExerciseIds: endLockedExerciseIds
     // Email (easy-login/13) — KEYLESS: endpoint + sender only, read from module communication's outputs
     // (the managed sender's domain is service-generated, so it cannot be a local). No connection string

@@ -200,8 +200,8 @@ public sealed partial class ExerciseRealtimeHub : Hub
         }
 
         // The group comes from the ADDRESS, which the client chooses, so the session must belong to that exercise.
-        // The session middleware already refuses a participant mismatch; a READ-ONLY session is not host-bound there,
-        // and without this check one could listen to any exercise by naming its address (#322, COR-001).
+        // The session middleware already refuses a participant mismatch; a READ-ONLY one is not
+        // checked there when no site is named, and without this check one could listen to any exercise by naming its address (#322, COR-001).
         if (principal is not null && principal.ExerciseId != exerciseId.Value)
         {
             Context.Abort();

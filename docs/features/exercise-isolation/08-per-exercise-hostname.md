@@ -70,6 +70,11 @@ sites call the same API address, so the API's `Host` cannot tell them apart. The
 - [x] Given `Cors:AppOwned` is on, then the API allows a provisioned `https` site that names itself, and refuses every
       other origin. A page at an exercise address that does not name itself is refused.
 - [x] Every scoped response varies by `X-Pulse-Site`, so no cache can replay one exercise's answer to another.
+- [x] Given a configured base domain (`ExerciseAddresses:BaseDomain`, off by default), when a site is exactly one label
+      under it, then it also finds the exercise stored under that bare label. The base domain itself, deeper names and
+      look-alike domains find nothing, and CORS gives the same answer.
+- [x] Given an address that any exercise already answers to (its host name, its site address, or its label under the base
+      domain), when an exercise is created with it, then it is refused.
 - [ ] Two exercises run on their own addresses on UAT (the runbook has been run).
 
 ### Cross-cutting
@@ -124,7 +129,7 @@ COR-015 shared credential (story 06) is the paired onboarding half.
 - Resolution and fail-closed cases: `RequestedSiteTests`. Two exercises on one API address over REST, the live feed and
   CORS, through `Program.cs`: `SharedApiAddressTests`. The same against real SQL rows:
   `SessionScopeIsolationTests.TwoExercises_OnOneApiAddress_AreToldApartByTheNamedSite_AndASessionNeverCrosses`.
-- Address list behind CORS: `ExerciseSiteDirectoryTests`. Site side (all calls, refresh, logout, live-feed URL):
+- Slug addresses under a base domain: `ExerciseBaseDomainTests`. Address list behind CORS: `ExerciseSiteDirectoryTests`. Site side (all calls, refresh, logout, live-feed URL):
   `siteAddress.test.ts`.
 
 ### Backend test linkage (B2 Wave 1 build)

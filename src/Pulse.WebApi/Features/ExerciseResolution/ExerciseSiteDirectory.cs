@@ -17,13 +17,14 @@ public interface IExerciseSiteDirectory
 
 /// <summary>
 /// The provisioned exercise addresses, held in memory for <see cref="Lifetime"/> and read in ONE query. However many
-/// preflights arrive, and whatever origins they invent, the database sees at most one read per lifetime. A new
+/// preflights arrive, and whatever origins they invent, the database sees one read per lifetime, or one per
+/// <see cref="RetryDelay"/> while reads fail. A new
 /// exercise's site is therefore allowed within a minute, with no deploy and no restart.
 /// </summary>
 /// <remarks>
 /// It decides only which sites' pages a browser lets read the API's answers. It never decides which exercise a request
-/// belongs to: <see cref="HostExerciseResolver"/> does that, uncached, on every request. A failed read allows nothing
-/// (fail closed) and is retried after <see cref="RetryDelay"/>.
+/// belongs to: <see cref="HostExerciseResolver"/> does that, uncached, on every request. A failed read keeps the last good
+/// list, so one database blip does not block every site; before any good read, nothing is allowed (fail closed).
 /// </remarks>
 public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDisposable
 {
@@ -33,9 +34,13 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     /// <summary>How long a failed read is remembered, so an unavailable database is not asked once per preflight.</summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long one read may take.</summary>
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ExerciseSiteDirectory> _logger;
+    private readonly ExerciseBaseDomain _baseDomain;
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private volatile Snapshot? _snapshot;
 
@@ -43,10 +48,12 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     /// <param name="scopeFactory">Opens the short-lived scope each read runs in, never the request's.</param>
     /// <param name="timeProvider">The clock the lifetime is measured on.</param>
     /// <param name="logger">Diagnostics logger.</param>
+    /// <param name="baseDomain">The base domain for bare stored labels; omitted, only full names match.</param>
     public ExerciseSiteDirectory(
         IServiceScopeFactory scopeFactory,
         TimeProvider timeProvider,
-        ILogger<ExerciseSiteDirectory> logger)
+        ILogger<ExerciseSiteDirectory> logger,
+        ExerciseBaseDomain? baseDomain = null)
     {
         ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -55,6 +62,7 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
         _scopeFactory = scopeFactory;
         _timeProvider = timeProvider;
         _logger = logger;
+        _baseDomain = baseDomain ?? ExerciseBaseDomain.None;
     }
 
     /// <inheritdoc />
@@ -64,7 +72,7 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
 
         if (Current() is { } fresh)
         {
-            return fresh.Hosts.Contains(host);
+            return IsKnown(fresh, host);
         }
 
         await _refresh.WaitAsync(cancellationToken);
@@ -74,11 +82,12 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
             var snapshot = Current();
             if (snapshot is null)
             {
-                snapshot = await ReadAsync(cancellationToken);
+                // Not the caller's token: a caller that hangs up must not throw away a read others will use.
+                snapshot = await ReadAsync();
                 _snapshot = snapshot;
             }
 
-            return snapshot.Hosts.Contains(host);
+            return IsKnown(snapshot, host);
         }
         finally
         {
@@ -89,15 +98,22 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
     /// <inheritdoc />
     public void Dispose() => _refresh.Dispose();
 
+    /// <summary>The match <see cref="HostExerciseResolver"/> makes: a full stored name, or a stored label under the base domain.</summary>
+    private bool IsKnown(Snapshot snapshot, string host) =>
+        snapshot.Hostnames.Contains(host)
+        || snapshot.BrandedDomains.Contains(host)
+        || (_baseDomain.LabelOf(host) is { } label && snapshot.Hostnames.Contains(label));
+
     private Snapshot? Current() =>
         _snapshot is { } snapshot && _timeProvider.GetElapsedTime(snapshot.ReadAt) < snapshot.ValidFor
             ? snapshot
             : null;
 
-    private async Task<Snapshot> ReadAsync(CancellationToken cancellationToken)
+    private async Task<Snapshot> ReadAsync()
     {
         try
         {
+            using var timeout = new CancellationTokenSource(ReadTimeout);
             await using var scope = _scopeFactory.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
 
@@ -107,27 +123,27 @@ public sealed partial class ExerciseSiteDirectory : IExerciseSiteDirectory, IDis
                 .AsNoTracking()
                 .Where(exercise => exercise.Hostname != null || exercise.BrandedDomain != null)
                 .Select(exercise => new { exercise.Hostname, exercise.BrandedDomain })
-                .ToListAsync(cancellationToken);
+                .ToListAsync(timeout.Token);
 
-            var hosts = rows
-                .SelectMany(row => new[] { row.Hostname, row.BrandedDomain })
-                .OfType<string>()
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            return new Snapshot(hosts, _timeProvider.GetTimestamp(), Lifetime);
+            return new Snapshot(
+                rows.Select(row => row.Hostname).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase),
+                rows.Select(row => row.BrandedDomain).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase),
+                _timeProvider.GetTimestamp(), Lifetime);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
             LogReadFailed(ex);
-            return new Snapshot(new HashSet<string>(), _timeProvider.GetTimestamp(), RetryDelay);
+            var last = _snapshot ?? new Snapshot(new HashSet<string>(), new HashSet<string>(), 0, RetryDelay);
+            return last with { ReadAt = _timeProvider.GetTimestamp(), ValidFor = RetryDelay };
         }
     }
 
     [LoggerMessage(
         EventId = 1,
         Level = LogLevel.Warning,
-        Message = "Could not read the exercise site addresses; cross-origin calls from exercise sites are refused until the next read.")]
+        Message = "Could not read the exercise site addresses; keeping the last good list, or allowing no exercise site if there is none.")]
     private partial void LogReadFailed(Exception exception);
 
-    private sealed record Snapshot(IReadOnlySet<string> Hosts, long ReadAt, TimeSpan ValidFor);
+    private sealed record Snapshot(
+        IReadOnlySet<string> Hostnames, IReadOnlySet<string> BrandedDomains, long ReadAt, TimeSpan ValidFor);
 }

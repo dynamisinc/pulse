@@ -15,6 +15,9 @@ param exerciseSites string = ''
 @description('#322: true empties the App Service CORS list and sets Cors:AppOwned, so the API answers CORS itself and allows every provisioned exercise site. While that list is not empty it overrides the app.')
 param appOwnsCors bool = false
 
+@description('ExerciseAddresses:BaseDomain (#322, #679): the domain bare stored labels sit under. Empty = only full stored names match.')
+param exerciseBaseDomain string = ''
+
 @description('Lifecycle:EndLockedExerciseIds (#941): comma-separated exercise ids whose End is turned off. Empty = none.')
 param endLockedExerciseIds string = ''
 
@@ -374,6 +377,10 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
         {
           name: 'Cors__AppOwned'
           value: appOwnsCors ? 'true' : 'false'
+        }
+        {
+          name: 'ExerciseAddresses__BaseDomain'
+          value: exerciseBaseDomain
         }
         // Exercise lifecycle (#941): exercises whose End is turned off. Kept here, not set by hand only, because a
         // deployment replaces the whole app-settings list. Changing it restarts the app.
