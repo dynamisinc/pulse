@@ -15,7 +15,8 @@
  * TAKEDOWN. Social's `useRemovedPostIds` (every `PostRemoved` push) blanks a shown post
  * at once, however long ago it left the source window. `useUnlistedPostIds` does the
  * same for a takedown no push reported (a connection gap; a mount with no hub), and
- * the window heuristic below covers a post that vanishes from the live read.
+ * the window heuristic below covers a post that vanishes from the live read. A mount with
+ * no stream that cannot re-read (`stale`) blanks every slot and reports `error`.
  *
  * `useSocialExcerptStore` / `useSocialExcerptFeed` are the two halves the module keeps
  * in separate components, so the visible list commits only when it actually changes,
@@ -80,7 +81,7 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
     ...sourceRef.current.map(post => post.id),
     ...store.getSnapshot().slots.flatMap(post => (post ? [post.id] : [])),
   ])], [store])
-  const unlisted = useUnlistedPostIds(candidateIds)
+  const { ids: unlisted, stale } = useUnlistedPostIds(candidateIds)
 
   useEffect(() => {
     const byId = new Map(personas.map(persona => [persona.id, persona]))
@@ -94,6 +95,11 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
     const present = new Set(posts.map(post => post.id))
     const times = posts.map(post => Date.parse(post.scenarioTime))
     const oldest = Math.min(...times)
+    // Stale: nothing held can be vouched for, so nothing is offered and every slot blanks.
+    if (stale) {
+      store.push({ items: [], settled: true, failed: true, isGone: () => true })
+      return
+    }
     store.push({
       items,
       settled: !loading && !personasLoading,
@@ -106,7 +112,7 @@ export function useSocialExcerptFeed(store: Coalescer<PostView>): void {
           (posts.length < SOURCE_LIMIT || oldest < Date.parse(post.scenarioTime))
         ),
     })
-  }, [store, posts, loading, failed, personas, personasLoading, error, removed, unlisted])
+  }, [store, posts, loading, failed, personas, personasLoading, error, removed, unlisted, stale])
 }
 
 export interface SocialExcerpt {

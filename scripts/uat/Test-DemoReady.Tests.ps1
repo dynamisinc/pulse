@@ -133,8 +133,23 @@ BeforeAll {
         $fake.Routes['GET /api/staff/exercise-settings'] = @{ Status = 200; Body = [ordered]@{ name = 'Kestrel Demo'; channels = @(
                     [ordered]@{ id = 'social'; label = 'Social'; enabled = $true }
                     [ordered]@{ id = 'news'; label = 'News'; enabled = $true }
+                    [ordered]@{ id = 'portal'; label = 'Portal'; enabled = $false }
+                    [ordered]@{ id = 'press'; label = 'Press'; enabled = $false }
+                    [ordered]@{ id = 'weather'; label = 'Weather'; enabled = $true }
                 )
             }
+        }
+        # The set-up (checks 13 to 16, #945).
+        $fake.Routes['GET /api/weather/zones/staff'] = @{ Status = 200; Body = [ordered]@{ canAuthor = $true; zones = @([ordered]@{ id = 'z1'; slug = 'kestrel-county'; name = 'Kestrel County'; kind = 'county' }) } }
+        $fake.Routes['GET /api/content-items?channel=weather&limit=200'] = @{ Status = 200; Body = @() }
+        $fake.Routes['GET /api/content-items?status=scheduled&limit=200'] = @{ Status = 200; Body = @() }
+        $fake.Routes['GET /api/alerts'] = @{ Status = 200; Body = [ordered]@{ alerts = @() } }
+        $fake.Routes['GET /api/outlets/staff?channel=weather'] = @{ Status = 200; Body = @([ordered]@{ id = 'w1'; slug = 'weather-desk'; enabled = $true; pairedPersonaId = 'persona-weather' }) }
+        $fake.Routes['GET /api/personas?includeArchived=true'] = @{ Status = 200; Body = @(
+                [ordered]@{ id = 'p1'; handle = 'SampleAgency'; createdByStaff = $true; archived = $false; castable = $false }
+                [ordered]@{ id = 'p2'; handle = 'SampleOutlet'; createdByStaff = $true; archived = $false; castable = $false }
+                [ordered]@{ id = 'p3'; handle = 'tbrandt41'; createdByStaff = $false; archived = $false; castable = $true }
+            )
         }
         $fake.Routes['GET /api/outlets/staff'] = @{ Status = 200; Body = @(
                 [ordered]@{ id = 'bbbbbbbb-0000-4000-8000-000000000001'; slug = 'metro-desk-9'; enabled = $true }
@@ -242,11 +257,11 @@ Describe 'Test-DemoReady.ps1' {
     }
 
     Describe 'A demo-ready exercise' {
-        It 'passes every check (1 to 12), each naming its expected value, and returns 0' {
+        It 'passes every check (1 to 16), each naming its expected value, and returns 0' {
             $run = Invoke-Ready
             $run.Code | Should -Be 0
-            @($run.Results | Where-Object { $_.status -ne 'PASS' -and $_.check -ne 'Noise posts in the opening feed' }) | Should -BeNullOrEmpty
-            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12')
+            @($run.Results | Where-Object { $_.status -ne 'PASS' -and $_.check -notin 'Noise posts in the opening feed', 'Auto-confirm' }) | Should -BeNullOrEmpty
+            @($run.Results.number | Sort-Object -Unique { [int] $_ }) | Should -Be @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16')
             foreach ($result in $run.Results) { $result.detail | Should -Match 'expected' }
             $run.Text | Should -Match 'READY — '
         }
@@ -301,16 +316,16 @@ Describe 'Test-DemoReady.ps1' {
 
         It 'is read-only and scoped: only GETs, on the news routes, each with the session token' {
             Invoke-Ready | Out-Null
-            $calls = @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or $_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' })
-            $calls.Count | Should -Be 13
+            $calls = @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or ($_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' -and $_.Query -notmatch 'weather|status=scheduled') })
+            $calls.Count | Should -Be 14       # the settings are read twice: here and for check 13
             @($global:ReadyFake.Calls | Where-Object { $_.Path -eq '/api/channels/news/content' } | ForEach-Object Query) | Should -Be @(
                 '?outlet=metro-desk-9&featured=true&limit=50', '?outlet=courier-ledger&featured=true&limit=50'
                 '?outlet=metro-desk-9', '?outlet=courier-ledger'       # the outlet page's own read, for the lead
             )
             @($calls.Method | Select-Object -Unique) | Should -Be 'GET'
             foreach ($call in $calls) { $call.Headers['Authorization'] | Should -BeExactly "Bearer $($global:ReadyFake.Token)" }
-            ($global:ReadyFake.Calls | Where-Object Path -eq '/api/outlets/staff').Query | Should -Be '?channel=news'
-            @(($global:ReadyFake.Calls | Where-Object Path -eq '/api/content-items').Query) | Should -Be @('?channel=news&limit=200', '?channel=news&status=retracted&limit=200')
+            ($global:ReadyFake.Calls | Where-Object Path -eq '/api/outlets/staff')[0].Query | Should -Be '?channel=news'
+            @(($global:ReadyFake.Calls | Where-Object { $_.Path -eq '/api/content-items' -and $_.Query -like '*channel=news*' }).Query) | Should -Be @('?channel=news&limit=200', '?channel=news&status=retracted&limit=200')
             @($global:ReadyFake.Calls | Where-Object Path -like '/api/content-items/*') | Should -BeNullOrEmpty -Because 'the staff list held every item, so none is read by id'
         }
 
@@ -583,18 +598,18 @@ Describe 'Test-DemoReady.ps1' {
             $run = Invoke-Ready -Extra @{ NewsPackPath = (Join-Path $TestDrive 'no-such-news-pack.json') }
             (Get-Result $run 12 'News pack').status | Should -Be 'FAIL'
             (Get-Result $run 12 'News pack').detail | Should -Match 'expected a readable news pack; no file at'
-            @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or $_.Path -eq '/api/outlets/staff' }) | Should -BeNullOrEmpty
+            @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/news/*' -or ($_.Path -eq '/api/outlets/staff' -and $_.Query -like '*news*') }) | Should -BeNullOrEmpty
             $run.Code | Should -Be 1
         }
 
         It '-SkipNews: one SKIP line, no news request, and the run is still READY' {
-            foreach ($key in @($global:ReadyFake.Routes.Keys | Where-Object { $_ -like '*news*' -or $_ -like '*exercise-settings' -or $_ -like '*outlets*' -or $_ -like '*content-items' })) { $global:ReadyFake.Routes.Remove($key) }
+            foreach ($key in @($global:ReadyFake.Routes.Keys | Where-Object { $_ -like '*news*' })) { $global:ReadyFake.Routes.Remove($key) }
             $run = Invoke-Ready -Extra @{ SkipNews = $true }
             $news = @($run.Results | Where-Object number -eq '12')
             $news.Count | Should -Be 1
             $news[0].status | Should -Be 'SKIP'
             $news[0].detail | Should -Match 'not checked \(-SkipNews\)'
-            @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/*' -or $_.Path -in '/api/staff/exercise-settings', '/api/outlets/staff', '/api/content-items' }) | Should -BeNullOrEmpty
+            @($global:ReadyFake.Calls | Where-Object { $_.Path -like '/api/channels/*' -or $_.Query -like '*news*' }) | Should -BeNullOrEmpty
             $run.Code | Should -Be 0
         }
 
@@ -605,6 +620,126 @@ Describe 'Test-DemoReady.ps1' {
                 $slug | Should -Match '^[a-z0-9-]{1,70}$' -Because $article['key']
                 @(Find-NewsItem -Article $article -Items @(@{ outlet = @{ slug = $article['outlet'] }; slug = "$slug-2" })).Count | Should -Be 1
             }
+        }
+    }
+
+    Describe 'Checks 13 to 16: the exercise''s set-up (#945)' {
+        BeforeAll {
+            function New-WeatherItem([string] $Status, [string] $Headline) { [ordered]@{ id = [guid]::NewGuid().ToString(); channelId = 'weather'; kind = 'weather.product'; headline = $Headline; status = $Status } }
+        }
+
+        It '13: <Case> is a FAIL that names it' -ForEach @(
+            @{ Case = 'Social off'; Id = 'social'; On = $false; Expected = 'OFF: social' }
+            @{ Case = 'News off'; Id = 'news'; On = $false; Expected = 'OFF: news' }
+            @{ Case = 'Weather off'; Id = 'weather'; On = $false; Expected = 'OFF: weather' }
+            @{ Case = 'Portal on'; Id = 'portal'; On = $true; Expected = 'ON but not in this demo: portal' }
+            @{ Case = 'Press on'; Id = 'press'; On = $true; Expected = 'ON but not in this demo: press' }
+        ) {
+            ($global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels | Where-Object { $_.id -eq $Id }).enabled = $On
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            $result = Get-Result $run 13 'Channels'
+            $result.status | Should -Be 'FAIL'
+            $result.detail | Should -Match "$Expected\. Run Invoke-DemoReset\.ps1"
+        }
+
+        It '13: -SkipNews accepts News <State>, and still fails on Press' -ForEach @(@{ State = 'off'; On = $false }, @{ State = 'on'; On = $true }) {
+            $channels = $global:ReadyFake.Routes['GET /api/staff/exercise-settings'].Body.channels
+            ($channels | Where-Object { $_.id -eq 'news' }).enabled = $On
+            (Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels').status | Should -Be 'PASS'
+            ($channels | Where-Object { $_.id -eq 'press' }).enabled = $true
+            (Get-Result (Invoke-Ready -Extra @{ SkipNews = $true }) 13 'Channels').status | Should -Be 'FAIL'
+        }
+
+        It '14: no weather zone is a FAIL that says who adds one and where' {
+            $global:ReadyFake.Routes['GET /api/weather/zones/staff'].Body.zones = @()
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            (Get-Result $run 14 'Weather zones').detail | Should -Match 'got none.*A CONTROLLER adds one: .*/staff/weather-zones'
+        }
+
+        It '14: a published product fails; a draft or a retracted one only warns; a scheduled one is left to check 15' {
+            $route = $global:ReadyFake.Routes['GET /api/content-items?channel=weather&limit=200']
+            $route.Body = @((New-WeatherItem 'published' 'Test warning'), (New-WeatherItem 'draft' 'Test draft'))
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            (Get-Result $run 14 'Weather products').detail | Should -Match "participants can see 1 of 2: weather weather\.product 'Test warning' \(published\); weather weather\.product 'Test draft' \(draft\)"
+            $route.Body = @((New-WeatherItem 'draft' 'Test draft'), (New-WeatherItem 'retracted' 'Old one'))
+            $run = Invoke-Ready
+            $run.Code | Should -Be 0
+            (Get-Result $run 14 'Weather products').status | Should -Be 'WARN'
+            $route.Body = @(New-WeatherItem 'scheduled' 'Later')
+            (Get-Result (Invoke-Ready) 14 'Weather products').status | Should -Be 'PASS'
+        }
+
+        It '14: an active alert from <Source> is a <Status>' -ForEach @(@{ Source = 'weather'; Status = 'FAIL' }, @{ Source = 'news'; Status = 'WARN' }, @{ Source = $null; Status = 'WARN' }) {
+            $global:ReadyFake.Routes['GET /api/alerts'].Body.alerts = @([ordered]@{ id = 'a'; severity = 'advisory'; message = 'Test alert'; sourceChannel = $Source })
+            $result = Get-Result (Invoke-Ready) 14 'Weather alerts'
+            $result.status | Should -Be $Status
+            $result.detail | Should -Match "'Test alert' \($(if ($Source) { $Source } else { 'raised by hand' })\)"
+        }
+
+        It '14: a post by the weather outlet''s account is a FAIL' {
+            $global:ReadyFake.Routes['GET /api/feed'].Body[2]['authorPersonaId'] = 'persona-weather'
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            (Get-Result $run 14 'Weather posts').detail | Should -Match "got 1, the newest 'Opening post one'"
+        }
+
+        It '14: a feed that cannot be read is a FAIL for the weather posts, not a pass' {
+            $global:ReadyFake.Routes['GET /api/feed'] = @{ Status = 500; Body = $null }
+            (Get-Result (Invoke-Ready) 14 'Weather posts').status | Should -Be 'FAIL'
+            $global:ReadyFake.Routes['GET /api/feed'] = @{ Status = 200; Body = @() }
+            (Get-Result (Invoke-Ready) 14 'Weather posts').status | Should -Be 'PASS' -Because 'an empty feed was read'
+        }
+
+        It '15: scheduled items on any channel are a FAIL that lists channel, kind, headline and scheduled scenario time' {
+            $global:ReadyFake.Routes['GET /api/content-items?status=scheduled&limit=200'].Body = @(
+                [ordered]@{ id = 'i1'; channelId = 'press'; kind = 'press.release'; headline = 'Sample release'; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T19:30:00+00:00' }
+                [ordered]@{ id = 'i2'; channelId = 'news'; kind = 'article'; headline = 'Bridge reopens'; status = 'scheduled'; scheduledScenarioTime = '2027-01-12T14:00:00-06:00' }
+            )
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            (Get-Result $run 15 'Scheduled items').detail | Should -Match "got 2: press press\.release 'Sample release' at scenario time 2027-01-12 19:30 UTC; news article 'Bridge reopens' at scenario time 2027-01-12 20:00 UTC"
+        }
+
+        It '16: lists the staff-made personas only; <Case> is a WARN' -ForEach @(
+            @{ Case = 'an archived one'; Change = { param($P) $P[1].archived = $true }; Expected = 'archived: @SampleOutlet' }
+            @{ Case = 'one the AI may post as'; Change = { param($P) $P[0].castable = $true }; Expected = 'the AI may post as @SampleAgency' }
+            @{ Case = 'none at all'; Change = { param($P) $P[0].createdByStaff = $false; $P[1].createdByStaff = $false }; Expected = 'got none' }
+        ) {
+            $result = Get-Result (Invoke-Ready) 16 'Customer personas'
+            $result.status | Should -Be 'PASS'
+            $result.detail | Should -Match 'got 2: @SampleAgency, @SampleOutlet\.'
+            $result.detail | Should -Not -Match 'tbrandt41'
+            & $Change $global:ReadyFake.Routes['GET /api/personas?includeArchived=true'].Body
+            $run = Invoke-Ready
+            $run.Code | Should -Be 0
+            $result = Get-Result $run 16 'Customer personas'
+            $result.status | Should -Be 'WARN'
+            $result.detail | Should -Match $Expected
+        }
+
+        It 'a read that is refused is a FAIL, never a silent pass: <Route>' -ForEach @(
+            @{ Route = 'GET /api/staff/exercise-settings'; Number = 13; Check = 'Channels' }
+            @{ Route = 'GET /api/weather/zones/staff'; Number = 14; Check = 'Weather zones' }
+            @{ Route = 'GET /api/content-items?channel=weather&limit=200'; Number = 14; Check = 'Weather products' }
+            @{ Route = 'GET /api/alerts'; Number = 14; Check = 'Weather alerts' }
+            @{ Route = 'GET /api/outlets/staff?channel=weather'; Number = 14; Check = 'Weather posts' }
+            @{ Route = 'GET /api/content-items?status=scheduled&limit=200'; Number = 15; Check = 'Scheduled items' }
+            @{ Route = 'GET /api/personas?includeArchived=true'; Number = 16; Check = 'Customer personas' }
+        ) {
+            $global:ReadyFake.Routes[$Route] = @{ Status = 403; Body = $null }
+            $run = Invoke-Ready
+            $run.Code | Should -Be 1
+            (Get-Result $run $Number $Check).status | Should -Be 'FAIL'
+            (Get-Result $run $Number $Check).detail | Should -Match '403'
+        }
+
+        It 'auto-confirm is a SKIP that says why, not a pass' {
+            $result = Get-Result (Invoke-Ready) 4 'Auto-confirm'
+            $result.status | Should -Be 'SKIP'
+            $result.detail | Should -Match 'no route reports it'
         }
     }
 
@@ -861,7 +996,7 @@ Describe 'Test-DemoReady.ps1' {
                 $result.status | Should -Be 'FAIL'
                 $result.detail | Should -Match 'demo pack could not be loaded'
             }
-            @($run.Results | Where-Object status -eq 'SKIP' | Where-Object check -ne 'Noise posts in the opening feed') | Should -BeNullOrEmpty
+            @($run.Results | Where-Object status -eq 'SKIP' | Where-Object check -notin 'Noise posts in the opening feed', 'Auto-confirm') | Should -BeNullOrEmpty
             $run.Text | Should -Match 'NOT READY'
         }
     }
@@ -1064,7 +1199,7 @@ Describe 'Test-DemoReady.ps1' {
             $doc.exerciseId | Should -Be $global:ReadyFake.ExerciseId
             $doc.counts.fail | Should -Be 0
             @($doc.results).Count | Should -BeGreaterThan 10
-            @($doc.results | Where-Object { $_.status -ne 'PASS' -and $_.check -ne 'Noise posts in the opening feed' }) | Should -BeNullOrEmpty
+            @($doc.results | Where-Object { $_.status -ne 'PASS' -and $_.check -notin 'Noise posts in the opening feed', 'Auto-confirm' }) | Should -BeNullOrEmpty
 
             Mock Write-ReadyJson { }
             Invoke-Ready | Out-Null

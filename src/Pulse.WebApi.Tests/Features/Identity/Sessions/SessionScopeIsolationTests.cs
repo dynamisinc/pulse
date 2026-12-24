@@ -86,6 +86,37 @@ public sealed class SessionScopeIsolationTests
     }
 
     [RequiresDockerFact]
+    public async Task TwoExercises_OnOneApiAddress_AreToldApartByTheNamedSite_AndASessionNeverCrosses()
+    {
+        // #322: both sites call the API at exercise A's own address and name themselves.
+        var (exerciseA, exerciseB, hostA, hostB, postA, postB) = await SeedTwoExercisesAsync();
+        var tokenA = $"shared-a-{Guid.NewGuid():N}";
+        var tokenB = $"shared-b-{Guid.NewGuid():N}";
+        var viewerA = $"shared-view-a-{Guid.NewGuid():N}";
+        await SeedSessionAsync("participant", tokenA, exerciseA);
+        await SeedSessionAsync("participant", tokenB, exerciseB);
+        await SeedSessionAsync("readonly", viewerA, exerciseA);
+        await using var testHost = await SessionAuthenticationTestHost.StartAsync(_fixture.ConnectionString!);
+
+        async Task<HttpResponseMessage> GetAsync(string? token, string site)
+        {
+            using var client = testHost.CreateClient(hostA, token);
+            client.DefaultRequestHeaders.Add("X-Pulse-Site", site);
+            return await client.GetAsync(new Uri("/test/posts", UriKind.Relative));
+        }
+
+        (await ParseIdsAsync(await GetAsync(tokenA, hostA))).Should().Equal(postA.ToString());
+        (await ParseIdsAsync(await GetAsync(tokenB, hostB))).Should().Equal(postB.ToString());
+        (await ParseIdsAsync(await GetAsync(null, hostB))).Should().Equal([postB.ToString()], "the site wins over Host");
+        (await ParseIdsAsync(await GetAsync(null, "unknown.example.com"))).Should().BeEmpty("never Host's rows");
+
+        (await GetAsync(tokenA, hostB)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await GetAsync(tokenB, hostA)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await GetAsync(viewerA, hostB)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await GetAsync(tokenA, "unknown.example.com")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [RequiresDockerFact]
     public async Task StaffSession_OnUnknownHost_StillSeesSessionExerciseRows()
     {
         var (exerciseA, _, _, _, postA, postB) = await SeedTwoExercisesAsync();
