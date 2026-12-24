@@ -251,7 +251,9 @@ describe('non-interactive, read-only, silent', () => {
     state.alerts = ALERTS
     mount('/portal?display=1')
     await page()
-    await screen.findByRole('heading', { level: 2, name: FIXTURE_TITLES.topStories })
+    // The display shows the kiosk board (story 19), never the module layout.
+    await screen.findByTestId('kiosk-portal-board')
+    expect(screen.queryByRole('heading', { name: FIXTURE_TITLES.topStories })).not.toBeInTheDocument()
     await waitFor(() => {
       expect(root().querySelectorAll('a[href], button:not([disabled]), input:not([disabled])'))
         .toHaveLength(0)
@@ -302,7 +304,9 @@ describe('non-interactive, read-only, silent', () => {
     const writes = (['post', 'put', 'patch', 'delete'] as const).map(method => vi.spyOn(api, method))
     mount('/portal?display=1')
     await page()
-    await screen.findByRole('heading', { level: 2, name: FIXTURE_TITLES.topStories })
+    // The display shows the kiosk board (story 19), never the module layout.
+    await screen.findByTestId('kiosk-portal-board')
+    expect(screen.queryByRole('heading', { name: FIXTURE_TITLES.topStories })).not.toBeInTheDocument()
     for (const link of screen.getByTestId('kiosk-body').querySelectorAll('a')) fireEvent.click(link)
     expect(getEmittedTelemetryEvents()).toEqual([])
     for (const write of writes) expect(write).not.toHaveBeenCalled()

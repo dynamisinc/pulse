@@ -37,7 +37,7 @@ Code in `features/portal/kiosk/frame/` (see its README); `PortalChannel` wires `
 - **Signed out.** The notice replaces the dateline and content; the alert bar and shell overlays are hidden (neither can update, so neither can be live). The shell's EXERCISE chip remains.
 - **Unattended extras.** A 403 ends the display only twice in a row, a beat apart; a heartbeat is abandoned after 20 s (`resolveSession` gained an optional `timeoutMs`); active queries are re-read every 5 minutes.
 - **Alert bar.** "Details" hidden and type raised to the kiosk base size, from the frame. One additive shell change: in kiosk the emergency band lists the other active alerts instead of "+N more" (`AlertBar` `expandStack`, PRT-010).
-- **Not verified here.** The viewport matrix checks type sizes and no-scroll rules, not rendered clipping. The interim content (the normal page) is clipped to one screen and keeps its own type sizes; story 19's board must use the frame's `--kiosk-*` tokens and fit its box.
+- **Not verified here.** The viewport matrix checks type sizes and no-scroll rules, not rendered clipping. The frame's content is story 19's board (wired by the orchestrator on the story-19 branch); the fit at 1280×720, 1920×1080 and 3840×2160 is checked in the browser at integration.
 
 ## Out of Scope
 The slide/portal board content (19); **Deferred (post-December, Q-35): the per-display credential and `/display/:token` route (05), display state and remote control (08), the console display control (20), `PortalDisplay`, PP-1, the `/display/*` hosting headers, per-display revoke and telemetry**; fullscreen API control (needs a user gesture; the operator presses F11), audio.

@@ -18,9 +18,10 @@
  *   anything else      the participant `ChannelNotFound`
  *
  * KIOSK-LITE (story 18, #782). `/portal?display=1` under the shared view-only
- * login goes through `KioskGate` to `KioskPortalHome`: the same page without the
- * alerts entry, the Resources link or footer, and without `portal_view`. The
- * shelf routes redirect back to the display. Nobody else is affected.
+ * login goes through `KioskGate` to `KioskPortalHome`, which shows the kiosk
+ * board (story 19, #783, `KioskPortalBoard`) inside the frame: no alerts entry,
+ * no Resources link or footer, no `portal_view`. The shelf routes redirect back
+ * to the display. Nobody else is affected.
  *
  * The compliance chrome, the one alert bar and the cross-channel nav are the
  * shell's; the portal adds none of them.
@@ -46,6 +47,7 @@ import type { PortalDto } from './contract'
 import { useFocusOnSettle } from './hooks/useFocusOnSettle'
 import { usePortal } from './hooks/usePortal'
 import { usePortalViewTelemetry } from './hooks/usePortalViewTelemetry'
+import { KioskPortalBoard } from './kiosk/board'
 import { KioskGate, useKioskMode, useRetryWithBackoff } from './kiosk/frame'
 import { PortalLayout } from './layout'
 import { PORTAL_FALLBACK_NAME, PortalMasthead } from './masthead'
@@ -92,17 +94,6 @@ function PortalHome({ scopeRef }: { readonly scopeRef: RefObject<HTMLElement | n
   return <PortalLoading />
 }
 
-/** The normal page as the display shows it, until the board (story 19) replaces it. */
-function KioskPortalPage({ portal }: { readonly portal: PortalDto }) {
-  return (
-    <PortalSkinScope skinOverrides={portal.skinOverrides}>
-      <WorldStateFrame masthead={<PortalMasthead masthead={portal.masthead} />}>
-        <PortalLayout layoutKey={portal.layoutKey} modules={portal.modules} />
-      </WorldStateFrame>
-    </PortalSkinScope>
-  )
-}
-
 /** The display's read: no `portal_view`, no error screen or button; it retries by itself. */
 function KioskPortalHome() {
   const { data, isError, errorUpdateCount, refetch } = usePortal()
@@ -112,8 +103,7 @@ function KioskPortalHome() {
   )
 
   if (data === undefined) return <PortalLoading />
-  const kioskContent = <KioskPortalPage portal={data} />
-  return kioskContent
+  return <KioskPortalBoard portal={data} />
 }
 
 /** The shelf is out of fiction and interactive: never on the display. */
