@@ -188,6 +188,43 @@ public partial class PostSanitizerTests
         ReferenceSanitize(result).Should().Be(result, "the output is stable: stripping it again changes nothing ({0})", shape);
     }
 
+    [Theory]
+    [InlineData("nested-rebuild")]
+    [InlineData("unclosed-script-openers")]
+    [InlineData("openers-without-close")]
+    [InlineData("nested-script-rebuild")]
+    public void Sanitize_AdversarialInput_CostGrowsWithItsLength_NotWithItsSquare(string shape)
+    {
+        // Compares the sanitizer with itself, so a slow or busy machine cannot fail it: 8x the input costs about 8x
+        // when linear and about 64x when quadratic, and the limit sits between the two.
+        const int factor = 8;
+        const double limit = 3 * factor;
+        var small = Adversarial(shape, PostIngestService.MaxRawTextLength);
+        var large = Adversarial(shape, factor * PostIngestService.MaxRawTextLength);
+
+        // The fastest of many interleaved runs is the least disturbed one (JIT tiers, GC, preemption). The time budget
+        // only matters when the sanitizer is slow: the test then fails in seconds rather than minutes.
+        var fastestSmall = TimeSpan.MaxValue;
+        var fastestLarge = TimeSpan.MaxValue;
+        var budget = Stopwatch.StartNew();
+        for (var round = 0; round < 40 && (round < 3 || budget.Elapsed < TimeSpan.FromSeconds(10)); round++)
+        {
+            fastestSmall = Fastest(fastestSmall, small);
+            fastestLarge = Fastest(fastestLarge, large);
+        }
+
+        (fastestLarge / fastestSmall).Should().BeLessThan(
+            limit, "{0}x the input must cost about {0}x, not {0} squared ({1}: {2} against {3})", factor, shape, fastestLarge, fastestSmall);
+
+        static TimeSpan Fastest(TimeSpan best, string input)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            PostSanitizer.Sanitize(input);
+            stopwatch.Stop();
+            return stopwatch.Elapsed < best ? stopwatch.Elapsed : best;
+        }
+    }
+
     [Fact]
     public void Sanitize_DeeplyNestedRebuildingTags_AreAllStripped()
     {
