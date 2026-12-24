@@ -27,6 +27,13 @@ import { STAFF_ROUTE_REGISTRY, buildStaffRouteRegistry } from './staffRouteRegis
 
 vi.mock('@/core/services/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }))
 
+/**
+ * Entries declared only while `isChannelOffered('portal')` is true. Exact lists leave them out, so
+ * switching Portal on or off (`core/config/offeredFeatures`) needs no test change. A new
+ * Portal-gated entry is added here; its own suite covers it.
+ */
+const PORTAL_GATED_IDS: readonly string[] = ['top-stories-board']
+
 // The tables below never depend on today's switch values (#936): Press starts hidden here, and
 // its own tests offer it.
 vi.mock('@/core/config/offeredFeatures', async () => {
@@ -173,7 +180,8 @@ describe('STAFF_ROUTE_REGISTRY — the participant-admin entry (easy-login, Gate
     // DF-20 (seam S-4) adds exercise-management; 'exercise-report' (demo-feedback 29) is the
     // printable report; 'channel-content' (channels-foundation 17) is content authoring;
     // 'weather-zones' (weather 13) is the weather zone admin.
-    expect(staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)).toEqual([
+    const ids = staffRoutesForRole(STAFF_ROUTE_REGISTRY, 'controller').map(e => e.id)
+    expect(ids.filter(id => !PORTAL_GATED_IDS.includes(id))).toEqual([
       'controller-console',
       'exercise-management',
       'participant-admin',
