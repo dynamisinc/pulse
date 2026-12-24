@@ -118,8 +118,8 @@ Scaling up for a day and back down costs a few dollars.
 
 **Before the 8 January rehearsal and the 12 January demo**
 
-1. Get App Service quota for P1v3 and P2v3 in Central US
-   ([#935](https://github.com/dynamisinc/pulse/issues/935)). Nothing above B1 is possible without it.
+1. ~~Get App Service quota for P1v3 and P2v3 in Central US~~ Done
+   ([#935](https://github.com/dynamisinc/pulse/issues/935)).
 2. Repeat 100 users on P1v3, after #322. Use P2v3 if CPU stays above about 70% or the stall comes back.
 3. Look into the stall (#1013) whatever the size.
 
@@ -161,18 +161,18 @@ limits means B1 is not enough for 60.
 **The slow spell** ([#1039](https://github.com/dynamisinc/pulse/issues/1039)). From 15:24:09 to about 15:24:14 UTC, requests took 1.5 to 4 seconds, and 8 took
 more than 3. It came almost 29 minutes after everyone was in, well after the burst. Nothing failed and nobody was disconnected.
 
-- **The delay was on the server, not in the test computer or its network.** Azure's response time shows the same peak (7.1 s at
-  worst), stamped one minute later. Its other peaks are shifted by a minute too. The app's own log has one request from the
+- **The delay was on the server, not in the test computer or its network.** Azure's average response time shows the same peak
+  (0.44 s, against 0.13 s the minute before), stamped one minute later. Its other peaks are shifted by a minute too. The app's own log has one request from the
   spell, and it took 1.6 s inside the app.
 - It was not #1013 again. The pool held 50 open connections, no new ones were opened, and at most 3 thread pool items were
   waiting in the 10-second readings.
-- Database CPU was at most 9% that minute.
+- Database CPU was at most 14% in that minute and the next.
 - .NET garbage collection paused the app for 0.41 s in those 10 seconds, the most in the run. That explains only a small part.
 - **The cause is not proven.** The app itself used about 16% CPU that minute and the whole server about 40%, but one-minute
   figures can't show what a single core did for 5 seconds.
 
 **A smaller slowdown repeats every 5 minutes.** For about 10 seconds, starting 2 minutes 10 seconds into each 5-minute block of
-the clock (14:57:10, 15:02:10 and so on), the typical request took about twice as long: 373 ms against 176 ms. Requests over
+the clock (14:57:10, 15:02:10 and so on), the typical request took about twice as long: 372 ms against 176 ms overall. Requests over
 0.6 s appeared in 10 of the 12 blocks. The 40-user run in December slowed at the same clock times, so it does not come from when
 a test starts. It broke no limit. The slow spell did not fall on this pattern, so the two may be unrelated.
 
@@ -183,8 +183,8 @@ showed a new connection. The thread pool delay never passed 114 ms.
 0.41 s.
 
 **Recommendation.** Scale UAT up for the demo and the rehearsals
-([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. The scale-up needs its own yes from Tom. If UAT
-stays on B1, 60 people will probably get through, but should expect a short pause now and then. No larger size has been
+([#935](https://github.com/dynamisinc/pulse/issues/935)), and scale back down after. The scale-up needs its own yes from Tom. This hour
+saw one pause of this kind. No larger size has been
 load-tested. This run does not prove two hours.
 
 ## Appendix: run artefacts
