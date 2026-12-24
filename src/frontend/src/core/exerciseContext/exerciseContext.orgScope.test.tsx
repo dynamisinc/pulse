@@ -156,6 +156,8 @@ describe('ExerciseContextProvider org scope (#967)', () => {
       </ExerciseContextProvider>,
     )
     await screen.findByTestId('probe')
+    // Captured in an effect, which can run after the probe is on screen (a loaded machine).
+    await waitFor(() => expect(grabbed.refresh).toBeDefined())
 
     // The server now answers 404 and calls the session org scope; a refresh must not follow it.
     exerciseContext = config => reject(config, 404)

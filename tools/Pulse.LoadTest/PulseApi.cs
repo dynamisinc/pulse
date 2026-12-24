@@ -95,7 +95,7 @@ internal sealed class PulseApi : IDisposable
     /// <summary>GET /api/exercise-context — the exercise the host resolves to (exerciseId, exerciseName, timeZone, status).</summary>
     public Task<ApiResult> GetExerciseContextAsync(CancellationToken ct) => SendAsync(HttpMethod.Get, "/api/exercise-context", null, null, null, ct);
 
-    /// <summary>POST /api/auth/join {token} — a participant session (rate-limited: 30/min, one global bucket).</summary>
+    /// <summary>POST /api/auth/join {token} — a participant session (rate-limited per client address).</summary>
     public Task<ApiResult> JoinAsync(string joinToken, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, "/api/auth/join", null, new { token = joinToken }, Metrics.Join, ct);
 
@@ -196,6 +196,21 @@ internal sealed class PulseApi : IDisposable
     /// <summary>POST /api/steering/pause-tier {tier, actingHumanId} (controller; idempotent for the same tier).</summary>
     public Task<ApiResult> SetPauseTierAsync(PulseSession staff, string tier, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, "/api/steering/pause-tier", staff, new { tier, actingHumanId = staff.ActingHumanId }, null, ct);
+
+    /// <summary>GET /api/engine/settings — {effectiveProvider, ambientPolicy: {voiceablePersonaIds, ...}, ...}.</summary>
+    public Task<ApiResult> GetEngineSettingsAsync(PulseSession staff, CancellationToken ct) => SendAsync(HttpMethod.Get, "/api/engine/settings", staff, null, null, ct);
+
+    /// <summary>GET /api/engine/review-queue — the AI drafts waiting for a controller ([{draftId, posts, ...}]).</summary>
+    public Task<ApiResult> GetReviewQueueAsync(PulseSession staff, CancellationToken ct) =>
+        SendAsync(HttpMethod.Get, "/api/engine/review-queue", staff, null, Metrics.EngineQueue, ct);
+
+    /// <summary>POST /api/engine/review/batch-approve {draftIds, actingHumanId, timeZone} (controller) — [{draftId, outcome}].</summary>
+    public Task<ApiResult> ApproveDraftsAsync(PulseSession staff, IReadOnlyList<string> draftIds, string timeZone, CancellationToken ct) =>
+        SendAsync(HttpMethod.Post, "/api/engine/review/batch-approve", staff, new { draftIds, actingHumanId = staff.ActingHumanId, timeZone }, Metrics.EngineApprove, ct);
+
+    /// <summary>GET /api/engine/usage?windowMinutes=N — model calls, tokens and latency of this exercise's engine.</summary>
+    public Task<ApiResult> GetEngineUsageAsync(PulseSession staff, int windowMinutes, CancellationToken ct) =>
+        SendAsync(HttpMethod.Get, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"/api/engine/usage?windowMinutes={windowMinutes}"), staff, null, null, ct);
 
     /// <summary>GET /api/injects — the run sheet ({items: [{id, kind, title, status, order, ...}], pauseTier}).</summary>
     public Task<ApiResult> GetInjectsAsync(PulseSession staff, CancellationToken ct) => SendAsync(HttpMethod.Get, "/api/injects", staff, null, null, ct);
