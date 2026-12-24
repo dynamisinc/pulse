@@ -105,13 +105,13 @@ Import from `@/features/weather` (which re-exports `features/weather/widget/inde
 
 | Export | Shape |
 |---|---|
-| `WeatherWidgetTile` | `{ zone?: string; size?: 'standard' \| 'display'; onStatus?(status); stream? }`. `size` defaults to `standard`; `stream` is for tests. |
+| `WeatherWidgetTile` | `{ zone?: string; size?: 'standard' \| 'display'; onStatus?(status, zoneSlug?); stream? }`. `size` defaults to `standard`; `stream` is for tests. |
 | `useWeatherSummary(zone?, { stream?, onRead? })` | `{ status: 'loading' \| 'ready' \| 'not-found' \| 'error', summary, isFetching, error, refetch }`; `summary` only when `ready`. |
 | `WEATHER_WIDGET_TEST_IDS` | `tile`, `forecast`, `warning`, `zone`, `temperature`, `noAlerts`, `link`, `headline`, `count`, `pending` (the chip keeps `weather-severity-chip`). |
 | `WEATHER_SUMMARY_REVALIDATE_MS` | 30 000. |
 
 - **Host needs:** the session's exercise context, the app's React Query client, and (for `standard`) a router. Nothing else is passed in; no exercise id is ever a prop or a request field.
-- **The tile draws nothing** while unconfirmed, on an error, on a malformed body or on a 404 (`weather` disabled); a `standard` tile that has shown content keeps an empty, box-less live region while re-reading or after a failed read. A module that wants to hide its frame and heading passes `onStatus` (no second hook instance): it is called with `loading`, `ready`, `not-found` or `error` on mount and on each change. Hide the frame visually and keep the tile mounted, since an unmounted tile reports nothing. `loading` recurs for one read after a retraction.
+- **The tile draws nothing** while unconfirmed, on an error, on a malformed body or on a 404 (`weather` disabled); a `standard` tile that has shown content keeps an empty, box-less live region while re-reading or after a failed read. A module that wants to hide its frame and heading passes `onStatus` (no second hook instance): it is called with `loading`, `ready`, `not-found` or `error` on mount and on each change, with the shown zone's slug as a second argument while `ready`. Hide the frame visually and keep the tile mounted, since an unmounted tile reports nothing. `loading` recurs for one read after a retraction.
 - **Live region:** `standard` is `aria-live="polite"`; the host adds none. `display` has no live region, link or focusable element.
 - **Wording:** the count reads "N alert(s) in effect or pending"; a pending `top` adds "PENDING" with a clock icon (the site panel's wording), with no countdown, in both sizes. The forecast face reads "No active alerts for {zone}".
 - **Links:** forecast face to the named zone's page (`/weather/zones/{slug}`); warning face's headline to the product permalink.

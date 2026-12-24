@@ -3,8 +3,9 @@
  * "Author-visible embargo" (wire row), live add / retract, staged empty, isolation, a11y.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within, renderHook } from '@testing-library/react'
+import { act, screen, waitFor, within, renderHook } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { HubConnectionState } from '@/core/realtime/connection'
 import { api } from '@/core/services/api'
 import { axiosError } from '@/features/channels/data/dataTestUtils'
 import { seriousAxeViolations, pinScenarioClock } from '@/features/channels/primitives/primitivesTestUtils'
@@ -389,5 +390,26 @@ describe('useListArrivals', () => {
     const view = arrivals([])
     view.rerender({ items: [row('a', 13)] })
     expect(view.result.current).toBe(1)
+  })
+})
+
+describe('the wire on the recovery path after a stream gap', () => {
+  it('shows the returning releases to a scrolled reader, not behind "Show N new"', async () => {
+    const { setHubState } = mountPress('/press')
+    expect(await rows()).toHaveLength(2)
+    setScroll(600)
+    const real = api.get.bind(api)
+    const get = vi.spyOn(api, 'get').mockImplementation((url, config) =>
+      url === '/channels/press/content' ? Promise.reject(axiosError(500)) : real(url, config))
+    act(() => {
+      setHubState(HubConnectionState.Reconnecting)
+      setHubState(HubConnectionState.Connected)
+    })
+    const retry = await screen.findByRole('button', { name: /try again/i })
+    get.mockImplementation(real)
+    await userEvent.click(retry)
+    expect(await rows()).toHaveLength(2)
+    expect(screen.queryByTestId('press-empty')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^show \d+ new/i })).toBeNull()
   })
 })

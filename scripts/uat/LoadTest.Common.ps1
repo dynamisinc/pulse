@@ -76,10 +76,12 @@ function Invoke-PulseApi {
         [Parameter(Mandatory)] [string] $Path,
         [string] $Token,
         [AllowNull()] [object] $Body,
+        [string] $BootstrapSecret,
         [int] $TimeoutSec = 90
     )
     $headers = @{ Accept = 'application/json' }
     if ($Token) { $headers['Authorization'] = "Bearer $Token" }
+    if ($BootstrapSecret) { $headers['X-Bootstrap-Secret'] = $BootstrapSecret }
     $request = @{
         Uri = "$BaseUrl$Path"; Method = $Method; Headers = $headers; TimeoutSec = $TimeoutSec
         SkipHttpErrorCheck = $true; MaximumRedirection = 0; Debug = $false; Verbose = $false; ErrorAction = 'Stop'
@@ -143,13 +145,23 @@ function Get-ExerciseContext {
 }
 
 function Read-StaffSecret {
-    <# The staff secret: $env:PULSE_STAFF_SECRET, otherwise a hidden prompt. Never printed. #>
-    param([Parameter(Mandatory)] [string] $StaffUsername)
-    if ($env:PULSE_STAFF_SECRET) { return $env:PULSE_STAFF_SECRET }
+    <# The staff secret: $env:PULSE_STAFF_SECRET (or -Variable's), otherwise a hidden prompt. Never printed. #>
+    param([Parameter(Mandatory)] [string] $StaffUsername, [string] $Variable = 'PULSE_STAFF_SECRET')
+    $fromEnvironment = [Environment]::GetEnvironmentVariable($Variable)
+    if ($fromEnvironment) { return $fromEnvironment }
     $secure = Read-Host "Staff secret for '$StaffUsername' (hidden; Copy-StaffSecret.ps1 $StaffUsername puts it on the clipboard)" -AsSecureString
     $secret = [System.Net.NetworkCredential]::new('', $secure).Password
     $secure = $null
-    if ([string]::IsNullOrWhiteSpace($secret)) { throw 'No staff secret given. Set PULSE_STAFF_SECRET or type it at the prompt.' }
+    if ([string]::IsNullOrWhiteSpace($secret)) { throw "No staff secret given. Set $Variable or type it at the prompt." }
+    return $secret
+}
+
+function Read-BootstrapSecret {
+    <# The ops bootstrap secret: $env:PULSE_BOOTSTRAP_SECRET, otherwise a hidden prompt. Never printed. #>
+    if ($env:PULSE_BOOTSTRAP_SECRET) { return $env:PULSE_BOOTSTRAP_SECRET }
+    $secure = Read-Host 'Ops bootstrap secret (hidden)' -AsSecureString
+    $secret = [System.Net.NetworkCredential]::new('', $secure).Password
+    if ([string]::IsNullOrWhiteSpace($secret)) { throw 'No bootstrap secret given. Set PULSE_BOOTSTRAP_SECRET or type it at the prompt.' }
     return $secret
 }
 
@@ -170,7 +182,7 @@ function Connect-StaffSession {
         return $result
     }
     switch ($response.Status) {
-        401 { throw "Sign-in was refused (401): '$StaffUsername' or its secret was rejected. Check -StaffUsername and PULSE_STAFF_SECRET." }
+        401 { throw "Sign-in was refused (401): '$StaffUsername' or its secret was rejected. Check that user name and its secret (PULSE_STAFF_SECRET, or PULSE_PLANNER_SECRET for the planner)." }
         403 { throw "Sign-in was refused (403): '$StaffUsername' is not assigned to exercise $ExerciseId." }
         429 { throw 'Sign-in was refused (429): too many sign-in attempts (10 a minute). Wait a minute and run again.' }
         default { throw "Sign-in failed ($($response.Status))." }

@@ -47,17 +47,17 @@ Parked: D2-002 visual directions (digital / print) and D2-003 layouts (band / gr
 | 09 | [Top Stories module](09-top-stories-module.md) | PRT-004, PRT-006, PRT-030/031 (consumes) | frontend | 3 | L | F06, F09, F13, F14, F15 | Not Started | #773 |
 | 10 | [Social Stream and Trending modules](10-social-stream-trending.md) | PRT-005, PRT-003, NFR-002 | frontend | 3 | L | F21, F15 | Not Started | #774 |
 | 11 | [Press Room latest module](11-press-latest-module.md) | PRT-003, PRT-006 | frontend | 3 | S | F06, F15, press 01 | In Review | #775 |
-| 12 | [Weather widget mount](12-weather-widget-mount.md) | PRT-003, WX-021 (consumer) | frontend | 3 | S | weather 10 | Not Started | #776 |
+| 12 | [Weather widget mount](12-weather-widget-mount.md) | PRT-003, WX-021 (consumer) | frontend | 3 | S | weather 10 | In Review | #776 |
 | 13 | [World-state shift and alert placement](13-world-state-alert-placement.md) | PRT-010, PRT-011, D2-004 | frontend | 3 | M | F11 | Not Started | #777 |
 | 14 | [Alerts entry and RIP Alerts absorption](14-alerts-entry-absorption.md) | PRT-012, PRT-010, SOC-072 | frontend | 3 | S | F10, F11 | Not Started | #778 |
-| 15 | [Resources shelf](15-resources-shelf.md) | PRT-022, NFR-004 | frontend | 3 | M | F14 | Not Started | #779 |
+| 15 | [Resources shelf](15-resources-shelf.md) | PRT-022, NFR-004 | frontend | 3 | M | F14 | In Review | #779 |
 | 16 | [Console: portal setup](16-console-portal-setup.md) | PRT-002, PRT-003, PRT-022 | frontend (staff) | 3 | L | F17 | Not Started | #780 |
 | 17 | [Portal mount, landing and telemetry](17-portal-mount-landing.md) | PRT-001, PRT-006, PRT-020/021, XC-004 | frontend | 4 | L | F12 | Not Started | #781 |
 | 18 | [Kiosk-lite: `/portal?display=1` and the kiosk frame](18-kiosk-route-frame.md) | PRT-040 (lite), PRT-041, NFR-008 | frontend | 4 | M | PP-2 = foundation 22 (#788) | Not Started | #782 |
 | 19 | [Kiosk-lite portal board](19-kiosk-slides-player.md) | PRT-040 (lite), NFR-002 | frontend | 4 | M | F15 | Not Started | #783 |
 | 20 | [Console: display control](20-console-display-control.md) — **Deferred (post-December, Q-35)** | PRT-040, COR-052 (pairing) | frontend (staff) | — | (L) | F07, F17 | Deferred (post-December) | — (no issue) |
 | 21 | [Evergreen filler starter pack](21-evergreen-filler-pack.md) | PRT-030, PRT-031 | backend | 4 | M | F04, F05, F07 | Not Started | #784 |
-| 22 | [Console: Top Stories board](22-console-top-stories-board.md) | PRT-004 | frontend (staff) | 4 | S | F07 | Not Started | #785 |
+| 22 | [Console: Top Stories board](22-console-top-stories-board.md) | PRT-004 | frontend (staff) | 4 | S | F07 | In Review | #785 |
 | 23 | [Portal conformance](23-portal-conformance.md) | XC-001, NFR-001 (#680), NFR-002/008, COR-053 | testing | 5 | M | F20 | Not Started | #786 |
 
 Totals: **20 in-scope stories** — 4 L (09, 10, 16, 17), 11 M (02, 03, 04, 06, 07, 13, 15, 18, 19, 21, 23), 5 S (01, 11, 12, 14, 22); **3 Deferred (post-December: 05, 08, 20)** — ≈ 31.5 sittings (was 23 stories / 8 L / 11 M / 4 S / ≈ 40.5: 05, 08, 20 deferred; 18 and 19 L → M; 01 M → S). Stack mix: 4 backend (01, 03, 04, 21), 1 fullstack (02), 2 staff-world (16, 22), 1 testing (23), the rest participant frontend. `F##` = channels-foundation story number; `R-x` = a request to a channel (see

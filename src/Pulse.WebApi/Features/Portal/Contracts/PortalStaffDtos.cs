@@ -127,6 +127,16 @@ public sealed record PortalResourceStaffDto
     [JsonPropertyName("media")]
     public ContentMediaDto? Media { get; init; }
 
+    /// <summary>
+    /// The STORED media asset id, or null; set whether or not <see cref="Media"/> could be signed, so a console that echoes
+    /// it back on the full-replace <c>PUT</c> never erases an attachment whose signing failed. When signing succeeds the
+    /// participant <see cref="PortalResourceDto"/> already carries the asset id as <c>media.id</c> (FC-3, by design); what is
+    /// staff-only (XC-002) is this key, and an id with no signed media behind it: a participant read names no unsigned
+    /// attachment. Additive (story 16 Gate-1 W-2), mirroring story 03's <c>logoMediaId</c>.
+    /// </summary>
+    [JsonPropertyName("mediaAssetId")]
+    public string? MediaAssetId { get; init; }
+
     /// <summary>The shelf position (ascending).</summary>
     [JsonPropertyName("sortOrder")]
     public required int SortOrder { get; init; }

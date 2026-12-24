@@ -893,11 +893,13 @@ already used in this exercise.") and puts the cursor back in **Handle** so you c
 > **Match the MSEL:** if you plan to import a Cadence MSEL, type each handle exactly as the MSEL writes it, so
 > imported items find the persona.
 
-> **Not voiced by the AI:** a persona you create is never used by the AI engine. Only you post as it.
+> **Not in the AI cast:** a persona you create starts **Not in AI cast**, so the AI engine does not post as
+> it; only staff do. To change that, switch on **Include in AI cast** in **Edit persona** (see the
+> [Planner guide](planner-guide.md#to-include-a-persona-in-the-ai-cast)).
 
 ### To edit a persona's profile
 
-![The Edit persona dialog with handle, display name, bio, location, verified, avatar and banner](img/persona-edit.png)
+![The Edit persona dialog with handle, display name, bio, voice notes, backstory, location and verified](img/persona-edit.png)
 
 1. Press <kbd>Ctrl</kbd>+<kbd>K</kbd> and select the persona.
 2. In the post panel's persona context, select **Edit persona**.

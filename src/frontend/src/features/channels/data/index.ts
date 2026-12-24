@@ -40,5 +40,6 @@ export type { ContentListData, ContentListPage } from './streamMerge'
  * fail-closed confirmation ledger and the burst-safe refetch window the list/item hooks use.
  */
 export { stampRead, useReadConfirmation } from './readConfirmation'
+export { RECHECK_RETRY_DELAYS_MS, useRecheckRecovery } from './useRecheckRecovery'
 export { createRefetchScheduler, STREAM_REFETCH_WINDOW_MS, type RefetchScheduler } from './cacheWrite'
 export { useExerciseBoundFrames } from './useExerciseBoundFrames'
