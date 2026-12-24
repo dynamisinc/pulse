@@ -101,7 +101,8 @@ public sealed class PressEvaluationEndpointsSqlTests
         release.GetProperty("published").GetProperty("wallClock").GetString().Should().NotBeNullOrEmpty();
         release.GetProperty("views").GetProperty("level").GetString().Should().Be("session");
         release.GetProperty("joinKeys").GetProperty("releaseId").GetString().Should().Be(releaseA);
-        json.RootElement.GetProperty("approvalsAvailable").GetBoolean().Should().BeFalse();
+        json.RootElement.GetProperty("approvalsAvailable").GetBoolean().Should().BeTrue("the reader reads story 06's approval events");
+        release.GetProperty("approvals").GetArrayLength().Should().Be(0, "this release was never sent for approval");
         body.Should().NotContain("http://").And.NotContain("https://");
     }
 
